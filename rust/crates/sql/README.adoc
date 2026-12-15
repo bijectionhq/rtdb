@@ -230,7 +230,7 @@ Scales larger than precision are valid when the unscaled coefficient fits, such 
 `rtdb-plan::CastTarget` is an immutable passive value retaining the distinction between an unspecified decimal target and fixed metadata.
 Native prepared statements rebind that target against the current parameter types on each execution.
 
-`tests/decimal_casts.rs` maps `xtdb.sql-test/decimal-casting`; expression cast sources also map `test-cast-list-elementwise`, `test-cast-pg-array-text-to-list`, and `test-cast-list-applies-element-cast-opts`.
+`tests/decimal_casts.rs` maps `xtdb.sql-test/decimal-casting`; expression and XTQL cast sources also map `test-cast-list-elementwise`, `test-cast-pg-array-text-to-list`, and `test-cast-list-applies-element-cast-opts`.
 Decimal values, explicit SQL scale arguments, and result metadata retain the full signed 32-bit scale; the SQL grammar still requires unsigned scale arguments.
 ROUND over a decimal or integer requires a constant scale and derives its result metadata from that scale, while FLOOR and CEIL return doubles.
 ROUND over a DOUBLE input accepts a scale supplied by a column or parameter.
@@ -409,6 +409,29 @@ Later COPY options are still parsed, including after an unrecognized first forma
 Generic tokenizer literal admission and query-literal decoding still require the broader lexical compatibility work.
 Quoted identifiers preserve doubled interior quote or backtick delimiters in query and control names, matching the pinned identifier visitors.
 
+== Inline XTQL
+
+XTQL string queries enter the ordinary SQL query-expression path, including derived tables, CTEs, set operations, scalar and quantified subqueries, and INSERT sources.
+SQL syntax retains the embedded text and any explicit argument syntax.
+The bounded SQL syntax pass finishes before resolving argument ordinals, decoding embedded text, or admitting its metadata against the caller budget.
+Resolving that syntax reads XTQL and assigns SQL argument slots in source order under the originating raw metadata budget.
+Their parsed descriptors retain the original token span, and the binder recognizes each injected table reference by that span and its generated name together.
+User-written table and CTE names remain ordinary catalog or lexical references.
+SQL and XTQL share the preparation's transient column allocator and internal parameter cursor; the returned relation is immutable.
+
+A top-level XTQL function without an explicit SQL argument list claims parameter positions where its query expression occurs in the original SQL text.
+An explicit argument list maps function arguments to the supplied anonymous or numbered SQL parameter positions.
+Non-function queries ignore explicit placeholders; those placeholders still occupy anonymous lexical slots but do not themselves contribute to the prepared statement's external arity.
+Nested XTQL and SQL applies allocate beyond the containing statement's external positions.
+Native prepared execution binds the embedded query again against the current argument types and catalog.
+The SQL series endpoint policy applies to the containing SQL expressions; embedded XTQL series retain their explicit step and endpoint arguments.
+
+`tests/inline_xtql.rs` maps `xtdb.sql-test/inline-xtql`, including the parameter-position cases for 5995, and adds query-expression placement, alias isolation, error-span, and shared apply-allocation assertions.
+`rtdb-node/tests/statement.rs` retains a dynamic prepared-parameter rebinding case.
+`tests/series_inline.rs` covers SQL endpoint policy alongside embedded XTQL three- and four-argument series.
+The shared XTQL function registry and SQL surfaces still have the independently documented gaps; embedding does not expand those languages' supported operators.
+All execution results and complete upstream inline-query comparisons remain unverified.
+
 Date and timestamp comparison casts apply to UTF-8 literals; parameters and document strings retain their runtime types.
 Scalar SQL IN lists of at most eight items lower to equality disjunctions, matching the reference planner's literal-cast boundary.
 Longer lists and explicit ROW constructors lower to a relational mark with a single candidate column.
@@ -468,7 +491,7 @@ The final identifier must match the SQL function registry before shared expressi
 Dedicated syntax keeps its grammar-specific schema permissions.
 Unknown names, expression-only names such as `random` and `double`, and three-part function names fail binding.
 Generic function arity follows the SQL registry, including two-argument LOG and nonempty LEAST/GREATEST.
-The numeric catalogue includes `log10`, `sinh`, `cosh`, `tanh` and `mod`.
+The numeric catalogue includes `log10`, `sinh`, `cosh`, `tanh` and `mod`; expression and XTQL callers also expose the `double` conversion.
 `tests/math_catalogue.rs` covers nulls, result types and native numeric dispatch as unexecuted source.
 The catalogue regressions also preserve discarded scalar payloads and null arguments without losing the control or union selection that the reference evaluator still demands.
 
@@ -555,11 +578,11 @@ Each query preparation binds `CURRENT_TIMESTAMP` output metadata to its command'
 Timestamp literals and datetime cast targets accept both `TIME ZONE` and `TIMEZONE` in their WITH and WITHOUT qualifiers.
 `tests/temporal_functions.rs` covers planning and execution for fields, units, bins, clocks, aliases and rejected forms.
 
-Field access uses `(expression).field` for struct members.
-Missing struct members and unsupported source types return null.
+Field access uses `(expression).field` for Struct members and Transit map fields, including stored error data and transaction-key records.
+Missing Struct members and unsupported source types return null; Transit map access checks keyword keys before string keys and suppresses final false or null values.
 `tests/field_access.rs` records parameter refinement, result types and expression-demand regressions as unexecuted source.
 
-SQL LIKE and ILIKE use the native Java-compatible pattern matcher.
+SQL LIKE and ILIKE share the native Java-compatible pattern matcher with XTQL's generic calls.
 The pinned SQL visitor ignores the ESCAPE expression, including its value, referenced columns and function calls.
 Binary LIKE retains the reference hexadecimal wildcard transformation; binary ILIKE is rejected.
 `tests/like_calls.rs` covers those behaviors and nullable parameters as unexecuted regression source.
@@ -584,6 +607,7 @@ The decoded interval retains year-month, month-day-micro or month-day-nano metad
 Invalid literals fail during preparation with the original input and parser message in the SQL planning error, including in unused expressions and settings.
 The planner accumulates interval diagnostics in encounter order and constructs their error envelope before publishing a prepared statement.
 Query literal admission precedes group-expression replacement; HAVING, SELECT and GROUP BY retain the source planner's diagnostic order, including nested queries.
+The shared internal names `single_field_interval` and `multi_field_interval` are available through XTQL generic calls and remain outside SQL named-function syntax.
 Numeric FLOOR and CEIL parser forms lower to the shared scalar evaluators.
 `tests/interval_constructors.rs` records the interval dialect boundary and literal qualifier checks.
 `tests/temporal_casts.rs` covers the original interval literal assertions and their prepared schema, Arrow output and RANGE stride.
@@ -593,7 +617,7 @@ Numeric FLOOR and CEIL parser forms lower to the shared scalar evaluators.
 `->` and `->>` select an exact string field name or a zero-based integer list position.
 `#>` and `#>>` traverse a literal array of string and integer steps; an empty path returns the input.
 The `>>` forms cast the selected result to UTF8, retaining null for a missing field or list position.
-These operators use the same struct and list field readers as other expressions.
+These operators use the same struct, list and Transit field readers as other expressions.
 Field names retain their literal spelling and case.
 Integer JSON positions use zero-based `nth` indexing, and positions outside the list return null.
 Parameters, scalar expressions and nonliteral path arrays are rejected as access metadata, including inside unused query settings.

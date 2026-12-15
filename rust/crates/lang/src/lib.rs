@@ -1,7 +1,7 @@
 //! Single definition of the RTDB query language (Pass I §3.2–§3.4).
 //!
 //! `rtdb-lang` sits below `rtdb-plan` and owns:
-//! - One [`FunctionCatalog`] shared read-only by SQL.
+//! - One [`FunctionCatalog`] shared read-only by SQL and XTQL.
 //! - Closed callable identities (`ScalarId`, `AggregateId`, `WindowId`, `TableFnId`) and host
 //!   extension handles (`ExtensionFnId`).
 //! - One module per callable family in [`functions`], with `Body::{Compute, Effect}` separating
@@ -53,8 +53,8 @@ pub use functions::temporal::{
 pub use kernel::{ColumnFn, Kernel, Operand, RowFn};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
-    CastTarget, CastTimezone, DecimalRounding, IntervalField, IntervalQualifier,
-    TemporalField, boolean_type,
+    CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
+    MALFORMED_XTQL_CAST, TemporalField, boolean_type,
     default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only,
     is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar,
     unify_temporal, validate_comparison_types, validate_equality_types, validate_predicate_comparison_types, validate_sort_key_types,
@@ -117,27 +117,6 @@ mod tests {
         assert_eq!(catalog.resolve("sleep"), Some(Resolved::Scalar(ScalarId::Sleep)));
         assert_eq!(catalog.resolve("pg_sleep"), Some(Resolved::Scalar(ScalarId::Sleep)));
         assert_eq!(catalog.resolve("pg_sleep_for"), Some(Resolved::Scalar(ScalarId::Sleep)));
-    }
-
-    #[test]
-    fn period_predicates_use_sql_names() {
-        let catalog = FunctionCatalog::builtins();
-        for id in [ScalarId::PeriodContains, ScalarId::PeriodEquals, ScalarId::PeriodOverlaps,
-            ScalarId::PeriodStrictlyContains, ScalarId::PeriodStrictlyOverlaps,
-            ScalarId::PeriodPrecedes, ScalarId::PeriodStrictlyPrecedes, ScalarId::PeriodImmediatelyPrecedes,
-            ScalarId::PeriodSucceeds, ScalarId::PeriodStrictlySucceeds, ScalarId::PeriodImmediatelySucceeds,
-            ScalarId::PeriodLags, ScalarId::PeriodStrictlyLags, ScalarId::PeriodImmediatelyLags,
-            ScalarId::PeriodLeads, ScalarId::PeriodStrictlyLeads, ScalarId::PeriodImmediatelyLeads,
-        ] {
-            let name = id.canonical_name();
-            assert_eq!(catalog.resolve(name), Some(Resolved::Scalar(id)));
-            assert_eq!(catalog.resolve(&format!("{name}?")), None);
-        }
-        for name in ["boolean?", "nil?", "number?", "integer?", "float?", "keyword?", "list?",
-            "map?", "false?", "true?", "string?", "uuid?", "set?",
-        ] {
-            assert_eq!(catalog.resolve(name), None);
-        }
     }
 
     #[test]

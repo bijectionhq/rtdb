@@ -53,6 +53,7 @@ pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
         26 => |_| Err(unsupported_text_type(26)),
         2205 => |_| Err(unsupported_text_type(2205)),
         24 => |_| Err(unsupported_text_type(24)),
+        16384 => |_| Err(unsupported_text_type(16384)),
         _ => return None,
     })
 }

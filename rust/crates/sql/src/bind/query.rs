@@ -172,6 +172,42 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         self.expression_binder().expr(expression, &Schema::default(), &BTreeMap::new())
     }
 
+    pub(super) fn inline_xtql(&mut self, xtql: &ast::EmbeddedXtql) -> Result<Arc<Relation>> {
+        let inline = self
+            .queries
+            .input
+            .inline_xtql
+            .iter()
+            .find(|inline| inline.span == xtql.span)
+            .ok_or_else(|| error("Inline XTQL query was not resolved"))?;
+        let arguments = inline
+            .parameters
+            .iter()
+            .map(|index| {
+                (
+                    *index,
+                    self.queries
+                        .input
+                        .options
+                        .parameter_types
+                        .get(index)
+                        .cloned()
+                        .unwrap_or(LogicalType::Nothing),
+                )
+            })
+            .collect::<Vec<_>>();
+        self.expressions
+            .ids
+            .compile_inline(
+                self.queries.input.memory,
+                &inline.query,
+                self.queries.input.catalog,
+                &arguments,
+                &self.queries.input.options.default_timezone,
+            )
+            .map_err(|err| inline.error(err))
+    }
+
     pub(super) fn record_values(&mut self, records: &[ast::Expr], columns: Vec<String>) -> Result<Arc<Relation>> {
         let records = self.bind_records(records)?;
         self.records(records, columns)
@@ -412,6 +448,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             }
             ast::QueryBody::Values(values) => self.values(&values.rows),
             ast::QueryBody::Records(records) => self.records_query(records),
+            ast::QueryBody::Xtql(xtql) => self.inline_xtql(xtql),
             ast::QueryBody::SetOperation { left, op, all, right, .. } => {
                 let left = self.set_expr(left)?;
                 let right = self.set_expr(right)?;
@@ -1206,6 +1243,13 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     context.expression_binder().expr(expr, &Schema::default(), &BTreeMap::new())
                 })?;
                 self.list_table(expr, alias.as_ref(), *with_ordinality, ListTableKind::Unnest)
+            }
+            ast::TableFactor::Xtql { xtql, alias, .. } => {
+                let relation = self.inline_xtql(xtql)?;
+                match alias {
+                    Some(alias) => self.alias(relation, alias),
+                    None => Ok(relation),
+                }
             }
         }
     }

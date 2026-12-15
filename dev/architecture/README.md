@@ -226,7 +226,7 @@ The writer takes a resolved transaction through the resolution port.
 
 ## 5. Query engine
 
-**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-sql`, `rtdb-sql-indexes`.
+**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL binding into `rtdb-plan` contracts over `rtdb-sql-syntax`.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, scalar compute kernels, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
@@ -255,7 +255,8 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
 - `rtdb-plan` derives a bound plan's places and claim footprints using Foundation types including `rtdb-value::id::RowKeying`, with `rtdb-keys` used in its tests.
 - `rtdb-eval -> rtdb-lang` and `rtdb-eval -> rtdb-plan` bind and execute synchronous `Program`s over `rtdb-columnar` batches.
-- `rtdb-sql` uses `rtdb-lang` for language definitions and `rtdb-plan` for plan binding.
+- `rtdb-sql` uses `rtdb-lang` for language definitions, `rtdb-plan` for plan binding and `rtdb-xtql` for embedded queries.
+- `rtdb-xtql` binds EDN forms using `rtdb-lang` and `rtdb-plan`.
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
 - `rtdb-query-scan` uses `rtdb-plan` for scan contracts and `rtdb-columnar` for batch access.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
@@ -321,7 +322,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`.
+**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
 **Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers, the gRPC path router, Arrow Flight framing and the node's one HTTP/2 gRPC listener (`server::{ServerHandle, ServerDriver}`).
 That listener accepts connections from its own socket, a pool member's relay or the cell ingress, fences each one's answer egress, and dispatches every call through the router.
@@ -360,7 +361,8 @@ Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections, and `rtdb-identity::ingress` to admit the cell ingress's client certificates.
 `rtdb-grpc` uses `rtdb-net` for the streams its HTTP/2 listener accepts and `rtdb-database` for their answer-egress fence.
-`rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams; it terminates no TLS and declines an SSLRequest.
+`rtdb-xtdb-wire` owns the passive Transit codec.
+`rtdb-pgwire` uses `rtdb-xtdb-wire` for Transit, `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams; it terminates no TLS and declines an SSLRequest.
 
 ## 10. Roots
 

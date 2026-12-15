@@ -112,7 +112,7 @@ pub struct CopyTarget(Vec<Identifier>);
 
 impl CopyTarget {
     pub fn resolve(self, format: Option<CopyFormat>) -> Result<(TableRef, CopyFormat)> {
-        let format = format.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_COPY_FORMAT, "COPY IN requires a valid format: 'arrow-file', 'arrow-stream'").with_context("format", serde_json::Value::Null))?;
+        let format = format.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_COPY_FORMAT, "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'").with_context("format", serde_json::Value::Null))?;
         let table = match self.0.as_slice() {
             [table] => TableRef::new("public", table.normalized()),
             [schema, table] => TableRef::new(schema.normalized(), table.normalized()),

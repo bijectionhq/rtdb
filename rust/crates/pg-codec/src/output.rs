@@ -39,7 +39,7 @@ impl SessionEnvironment {
     pub fn parameter(&self, name: &str) -> Option<&str> { self.parameters.get(name).and_then(Option::as_deref) }
     pub fn fallback(&self) -> PgType { Self::fallback_for(self.parameter("fallback_output_format")) }
     /// The type a `Default` column takes under a session's `fallback_output_format` setting.
-    pub fn fallback_for(setting: Option<&str>) -> PgType { match setting.map(str::to_ascii_lowercase).as_deref() { Some("json-ld" | "json_ld") => PgType::JsonLd, _ => PgType::Json } }
+    pub fn fallback_for(setting: Option<&str>) -> PgType { match setting.map(str::to_ascii_lowercase).as_deref() { Some("json-ld" | "json_ld") => PgType::JsonLd, Some("transit") => PgType::Transit, _ => PgType::Json } }
 }
 
 /// Null and undefined produce no payload; other values retain their serialization reservation in the result.
@@ -101,7 +101,7 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
         PgType::Oid | PgType::RegClass | PgType::RegProc => { let number = match value { Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) | Value::I32(value) => *value as u32, _ => return Err(incompatible(ty, value)) }; number.to_string().into_bytes() }
         PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s => array_write(ty, format, value, environment)?,
         PgType::Json | PgType::JsonLd => { let mut output = String::new(); json(value, ty == PgType::JsonLd, &mut output, 0)?; output.into_bytes() }
-        PgType::Jsonb | PgType::Default => return Err(unsupported(ty, "writer")),
+        PgType::Transit | PgType::Jsonb | PgType::Default => return Err(unsupported(ty, "writer")),
     };
     Ok(bytes)
 }
@@ -398,8 +398,11 @@ fn timestamp_text(value: i64, unit: TimeUnit, timezone: Option<&str>, dialect: T
     rtdb_value::temporal_text::timestamp_with_dialect(value, unit, timezone, dialect)
 }
 
-/// Encodes an anomaly as plain JSON.
-pub fn encode_error(error: &Anomaly) -> Result<Vec<u8>> {
+/// An anomaly's plain JSON projection, whatever the JSON fallback format: an error carries no JSON-LD tags.
+pub fn encode_error(error: &Anomaly, format: PgType) -> Result<Vec<u8>> {
+    if format == PgType::Transit {
+        return Err(unsupported(format, "error writer"));
+    }
     let mut output = Vec::new();
     write_json(&mut output, &rtdb_value::diagnostics::JsonAnomaly::from(error))?;
     Ok(output)

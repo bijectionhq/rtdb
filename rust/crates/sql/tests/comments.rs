@@ -17,7 +17,7 @@ fn comments_do_not_contribute_query_tokens_or_parameters() {
     let options = PrepareOptions::default();
     let expected = prepare("SELECT 2 AS v", &EmptyCatalog, &options).unwrap();
     for source in [
-        "SELECT /*! $99; SELECT $$ignored$$ */ 2 AS v",
+        "SELECT /*! $99; XTQL $$invalid$$ */ 2 AS v",
         "SELECT /*+ ?; nonsense */ 2 AS v",
         "/*!40101 SELECT $99; */ SELECT 2 AS v",
         "SELECT /* /*! nested */ ignored */ 2 AS v",

@@ -1,0 +1,51 @@
+= XTQL query preparation
+
+Use one EDN query form per XTQL statement.
+For example, the following query returns one row with a column named `v` and the value 7.
+
+[source,sql]
+----
+XTQL $$(rel [{:v 7}] [v])$$
+----
+
+The query can also scan a table in the current database.
+
+[source,sql]
+----
+XTQL $$(-> (from :people [first_name age]) (where (> age 18)) (order-by first_name))$$
+----
+
+== Binding
+
+`read` produces EDN forms with UTF-8 byte spans.
+`parse_query_in` produces query, clause, binding, temporal-filter, and expression values.
+`compile_in` binds those values against one supplied catalog and produces `rtdb-plan::PreparedStatement`.
+The reader, parser, and compiler are passive.
+Standalone compilation owns a transient column-ID allocator and nested parameter bindings.
+Embedded compilation borrows the enclosing SQL preparation's allocators.
+The supplied catalog retains the visibility basis.
+`compile_query_in` binds a parsed query with explicit external parameter positions and advances the caller-owned internal parameter cursor for nested applies.
+
+Native lowering covers scans, explicit and parameter relations, pipelines, unification, joins, left joins, projections, filters, unnest, ordering, limits, offsets, union-all, ordinary aggregates, and scalar/existence/pull subqueries.
+Shared variables produce SQL equality predicates.
+Parameterized dependent relations use `RelationNode::Apply`.
+Bindings remain local to the dependent plan and do not increase external parameter arity.
+Left-join unification predicates execute inside the dependent plan before null extension.
+Shorthand binding symbols remain logic variables even when a function parameter has the same spelling.
+Scan value predicates remain above temporal resolution.
+Use `#(rel % [age])` to read a list of documents from the first query argument.
+Declared function parameters use their exact symbol spelling, and SQL-inline functions take the argument positions assigned by the SQL statement.
+An explicit `nil` for the optional database, temporal filters or join bindings selects the same default as omitting the option.
+An expression map derives each field name by dropping the first UTF-16 code unit from the key's string representation.
+Use keyword keys such as `:name` to express the field name directly.
+
+== Compatibility limits
+
+The shared plan and executor implement SQL ordered-set percentiles.
+Use SQL `PERCENTILE_CONT` or `PERCENTILE_DISC` with `WITHIN GROUP` for the ordered-set syntax.
+The XTQL planner reports an invalid expression for these calls.
+
+The native scalar registry covers a subset of JVM functions, casts, temporal operations and collection operations.
+Reader evaluation, reader conditionals, automatic namespace aliases, unreadable Java objects and regex objects are outside the native text surface.
+The host executes the resulting logical plan through the shared query engine.
+See link:../sql/tests/inline_xtql.rs[SQL integration examples] and link:tests/contracts.rs[query plan tests].

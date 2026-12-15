@@ -47,6 +47,7 @@ impl Parser<'_> {
             || self.is_kw("RECORDS")
             || self.is_kw("WITH")
             || self.is_kw("SETTING")
+            || self.is_kw("XTQL")
     }
 
     pub(super) fn parse_query_body(&mut self, min_prec: u8) -> Result<QueryBody, ParseError> {
@@ -66,6 +67,8 @@ impl Parser<'_> {
                 }
             }
             QueryBody::Records(records)
+        } else if self.is_kw("XTQL") {
+            QueryBody::Xtql(self.parse_embedded_xtql()?)
         } else if self.eat_punct(Punct::LParen) {
             let inner = self.parse_query()?;
             self.expect_punct(Punct::RParen)?;
@@ -529,6 +532,15 @@ impl Parser<'_> {
     fn parse_table_factor(&mut self) -> Result<TableFactor, ParseError> {
         let start = self.current().span;
         let lateral = self.eat_kw("LATERAL");
+        if self.is_kw("XTQL") {
+            let xtql = self.parse_embedded_xtql()?;
+            let alias = self.parse_optional_table_alias()?;
+            return Ok(TableFactor::Xtql {
+                xtql,
+                alias,
+                span: start.merge(self.prev_span()),
+            });
+        }
         if self.eat_kw("UNNEST") {
             self.expect_punct(Punct::LParen)?;
             let expr = self.parse_expr_bp(0)?;

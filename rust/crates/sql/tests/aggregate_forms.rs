@@ -238,6 +238,34 @@ async fn repeated_aggregate_occurrences_in_nested_expressions_having_and_explain
 }
 
 #[tokio::test]
+async fn xtql_factory_aliases_explain_the_canonical_aggregate_and_quantifier() {
+    let context = context();
+    for name in ["sum_all", "sum-all", "sum-distinct", "array_agg", "array-agg", "array-agg-distinct", "array_agg-distinct", "row-count", "row_count", "SUM_ALL", "sUm-DiStInCt", "ArRaY_aGg-DiStInCt", "RoW-CoUnT"] {
+        let normalized = name.to_ascii_lowercase().replace('-', "_");
+        let args = if normalized.starts_with("row") { "" } else { " v" };
+        let source = format!("(-> (rel [{{:v 1}} {{:v 1}}] [v]) (aggregate {{:result ({name}{args})}}))");
+        let mut prepared = rtdb_xtql::compile_in(&source, &context.catalog, &rtdb_xtql::CompileOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
+        let (factory, expected) = match normalized.as_str() {
+            "sum_all" => ("sum", Value::I64(2)),
+            "row_count" => ("row-count", Value::I64(2)),
+            "sum_distinct" => ("sum_distinct", Value::I64(1)),
+            "array_agg" => ("array-agg", Value::list(vec![Value::I64(1), Value::I64(1)])),
+            "array_agg_distinct" => ("array-agg_distinct", Value::list(vec![Value::I64(1)])),
+            _ => unreachable!(),
+        };
+        assert_eq!(collect(&context, prepared.clone()).await.unwrap(), [vec![expected]], "{name}");
+        let Statement::Query(relation) = prepared.statement else { panic!("Expected query") };
+        prepared.statement = Statement::Explain { relation, mode: ExplainMode::Plan };
+        let forms = aggregate_forms(&collect(&context, prepared).await.unwrap());
+        assert_eq!(forms[0].trim_start_matches('(').split([' ', ')']).next(), Some(factory), "{name}: {forms:?}");
+    }
+    for name in ["average", "any", "vec_agg_distinct", "bool_and_all", "var_pop_distinct"] {
+        let source = format!("(-> (rel [{{:v 1}}] [v]) (aggregate {{:result ({name} v)}}))");
+        assert!(rtdb_xtql::compile_in(&source, &context.catalog, &rtdb_xtql::CompileOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(), "{name}");
+    }
+}
+
+#[tokio::test]
 async fn group_by_a_select_alias_groups_by_its_expression_unless_an_input_column_has_the_name() {
     let context = context();
     assert_eq!(sql(&context, "SELECT UPPER(c) AS cat, COUNT(*) AS cnt FROM (VALUES ('a'),('a'),('b')) t(c) GROUP BY cat ORDER BY cat").await.unwrap(),

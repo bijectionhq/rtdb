@@ -10,6 +10,7 @@ use rtdb_format::ipc::copy_stream::{COPY_STREAM_END, CopyStreamEncoder, CopyStre
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
 use rtdb_session::session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
+use rtdb_pg_codec::Format;
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
@@ -21,6 +22,7 @@ use crate::wire::{Frame, Writer};
 #[cfg(unix)]
 mod spool;
 mod stream_headers;
+mod transit;
 
 use stream_headers::StreamHeaders;
 
@@ -202,7 +204,7 @@ impl CopyInput {
             CopyFormat::ArrowStream if autocommit => COPY_RETAINED_STREAM_BYTES,
             CopyFormat::ArrowStream => COPY_INPUT_SCRATCH_BYTES,
             CopyFormat::ArrowFile if autocommit => COPY_INPUT_SCRATCH_BYTES,
-            CopyFormat::ArrowFile => 0,
+            CopyFormat::ArrowFile | CopyFormat::TransitJson | CopyFormat::TransitMsgpack => 0,
         };
         let storage = if retention_limit == 0 { CopyStorage::Empty } else {
             CopyStorage::Retained(RetainedInput {
@@ -220,6 +222,7 @@ impl CopyInput {
             _reservation: reservation,
         })
     }
+    pub fn wire_format(&self) -> Format { if self.format == CopyFormat::TransitJson { Format::Text } else { Format::Binary } }
     pub fn append(&mut self, Frame { body, mut charge, .. }: Frame) -> Result<()> {
         let length = self.checked_length(body.len())?;
         if body.is_empty() { return Ok(()); }
@@ -261,20 +264,37 @@ impl CopyInput {
     pub async fn finish(mut self, session: &mut Session, host: &SessionHost, cancellation: &CancellationToken) -> Result<u64> {
         if let CopyStorage::Spool(file) = &mut self.storage { file.flush().map_err(io_error)?; }
         if session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::COPY_IN_READ_ONLY_TX, "COPY is not allowed in a READ ONLY transaction")); }
-        let autocommit = session.state().status() == TransactionStatus::Idle;
-        let ArrowCopy { table, batches, _decoder, _input } = self.arrow_reader(host.memory(), autocommit)?;
-        let mut count = 0u64;
-        for batch in batches {
-            if cancellation.is_cancelled() { return Err(cancelled()); }
-            let batch = batch?;
-            count = count.checked_add(batch.num_rows() as u64).ok_or_else(|| protocol("COPY row count overflow"))?;
-            // An explicit transaction can hold this batch after COPY releases its decoder reservation.
-            let batch = FundedBatch::admit_raw(batch, host.memory())?;
-            let documents = IngestDocuments::from_arrow(&batch, host.memory())?;
-            let operation = PutDocuments::arrow(table.clone(), documents);
-            Self::submit(operation, session, host, cancellation).await?;
+        match self.format {
+            CopyFormat::TransitJson | CopyFormat::TransitMsgpack => {
+                let size = usize::try_from(self.length).map_err(io_error)?;
+                let _scratch = host.memory().reserve(size.checked_mul(256).and_then(|n| n.checked_add(65_536)).ok_or_else(|| protocol("COPY allocation overflow"))?)?;
+                let owns_transaction = session.state().status() == TransactionStatus::Idle;
+                let mut file = match self.storage {
+                    CopyStorage::Spool(file) => file,
+                    _ => tempfile::tempfile().map_err(io_error)?,
+                };
+                let documents = transit::read(&mut file, self.format, size, owns_transaction, host.memory())?;
+                let count = documents.row_count() as u64;
+                Self::submit(documents.into_operation(self.table.clone(), host.memory())?, session, host, cancellation).await?;
+                Ok(count)
+            }
+            CopyFormat::ArrowFile | CopyFormat::ArrowStream => {
+                let autocommit = session.state().status() == TransactionStatus::Idle;
+                let ArrowCopy { table, batches, _decoder, _input } = self.arrow_reader(host.memory(), autocommit)?;
+                let mut count = 0u64;
+                for batch in batches {
+                    if cancellation.is_cancelled() { return Err(cancelled()); }
+                    let batch = batch?;
+                    count = count.checked_add(batch.num_rows() as u64).ok_or_else(|| protocol("COPY row count overflow"))?;
+                    // An explicit transaction can hold this batch after COPY releases its decoder reservation.
+                    let batch = FundedBatch::admit_raw(batch, host.memory())?;
+                    let documents = IngestDocuments::from_arrow(&batch, host.memory())?;
+                    let operation = PutDocuments::arrow(table.clone(), documents);
+                    Self::submit(operation, session, host, cancellation).await?;
+                }
+                Ok(count)
+            }
         }
-        Ok(count)
     }
 
     fn arrow_reader(self, memory: &Arc<MemoryBudget>, autocommit: bool) -> Result<ArrowCopy> {
@@ -415,15 +435,15 @@ mod tests {
 
     #[test]
     fn copy_checks_disk_limit_before_spooling_and_releases_memory_on_drop() {
-        for format in [CopyFormat::ArrowFile, CopyFormat::ArrowStream] {
+        for format in [CopyFormat::TransitJson, CopyFormat::ArrowStream] {
             let memory = MemoryBudget::new(1 << 20);
-            let mut copy = CopyInput::new(rtdb_value::id::TableRef::new("public", "docs"), format, &memory, 3, false).unwrap();
+            let mut copy = CopyInput::new(rtdb_value::id::TableRef::new("public", "docs"), format, &memory, 3, true).unwrap();
             assert!(spool_bytes(&mut copy).is_none());
             assert_eq!(append(&mut copy, b"abcd").unwrap_err().code.name, "rtdb.pgwire/copy-limit");
             assert!(spool_bytes(&mut copy).is_none());
             append(&mut copy, b"abc").unwrap();
             assert_eq!(append(&mut copy, b"d").unwrap_err().code.name, "rtdb.pgwire/copy-limit");
-            assert_eq!(spool_bytes(&mut copy).as_deref(), (format == CopyFormat::ArrowFile).then_some(b"abc".as_slice()));
+            assert_eq!(spool_bytes(&mut copy).as_deref(), (format == CopyFormat::TransitJson).then_some(b"abc".as_slice()));
             assert_eq!(copy.length, 3); drop(copy); assert_eq!(memory.used_bytes(), 0);
         }
     }

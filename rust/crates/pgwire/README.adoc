@@ -2,7 +2,7 @@
 
 Serves the PostgreSQL frontend protocol through the session host port.
 `rtdb-pgwire` implements a PostgreSQL v3 frontend over native Rust sockets and the sessions of the node's one `rtdb_session::host::SessionHost`.
-It uses native SQL preparation, query cursors, transaction resolution, authentication, and Arrow IPC.
+It uses native SQL preparation, query cursors, transaction resolution, authentication, Arrow IPC, and Transit codecs.
 It starts no JVM process and delegates no application operation to a JVM server.
 Arrow COPY admits unsigned integer cells at the corresponding signed width before submitting logical documents.
 The retained input file preserves the original Arrow bytes.
@@ -111,10 +111,12 @@ These extensions serve native deployments and preserve the classic authenticatio
 The protocol checks the configured byte limit on every COPY input frame.
 An admitted first Arrow frame can stay in memory, with a retention limit of 256 KiB for autocommit Arrow streams and 8 KiB for explicit Arrow streams and autocommit Arrow files.
 When more storage is needed, COPY writes the retained prefix to a temporary file and spools subsequent bytes there.
-Arrow files seek to the footer during preflight.
+Transit inputs spool to a temporary file and Arrow files seek to the footer during preflight.
 CopyFail, disconnect, shutdown, and completion release the COPY input and its temporary file.
 A server-side COPY input failure releases the partial input and discards queued COPY frames.
 Simple COPY reports ReadyForQuery after the failure and extended COPY waits for Sync.
+Transit JSON and MessagePack accept multiple top-level documents, resetting the Transit cache for each value.
+Transit COPY commits one batch when no transaction is open.
 Arrow file and stream COPY preserve record-batch boundaries and commit one transaction per batch outside an explicit transaction.
 Inside an explicit transaction, all batches remain buffered until the user's commit or rollback.
 Keyword document keys use the source normalization, including `:xt/id` to `_id`; the literal string `xt/id` remains a different key.
@@ -132,20 +134,21 @@ The input frame retains the source bytes for the duration of the message.
 Nested SQL `PREPARE` statements reached in a Simple Query share a retained copy of the normalized message for later source positions.
 A borrowed syntax reservation ends when preparation consumes the tree.
 A retained syntax reservation follows its registered wrappers and bound portals.
-Each statement resolves its parameters and control expressions against the context reached during execution.
+Each statement resolves its parameters, embedded XTQL and control expressions against the context reached during execution.
 A reached planning or execution error is reported in statement order, with subsequent statements subject to normal transaction status.
 After CopyDone, Arrow COPY completes framing and allocation preflight before the first batch submission.
 It checks metadata and compressed buffer lengths and holds the decoding reservation through the reader and each selected-value conversion.
 In autocommit, the retained-stream reader borrows message metadata and suitably aligned bodies from the admitted bytes.
 Unaligned bodies and explicit transactions on the retained path use independent body buffers.
 The large-stream reader reuses bounded cached framing and reads the rest from the spool.
+Transit COPY reserves the bounded file's decoding allowance before reading it into memory.
 Temporary-file reads and writes run synchronously on the owning future; cancellation is observed between those operations and during asynchronous transaction work.
 TLS internals, compiler scratch, and worst-case nested codec amplification still need complete retained-allocation qualification.
 
 == Source regression coverage
 
 `tests/protocol.rs` starts the native Node and server within each test source and speaks protocol frames directly.
-It covers password authentication, simple transaction visibility and rollback, binary parameters/results, exact-limit portal suspension, extended-error recovery, Arrow file/stream batch boundaries, COPY rollback/failure, pre-authentication limits, SSL refusal and upgrade with the pinned test certificate, and joined shutdown.
+It covers password authentication, simple transaction visibility and rollback, binary parameters/results, exact-limit portal suspension, extended-error recovery, fragmented Transit COPY, Arrow file/stream batch boundaries, COPY rollback/failure, pre-authentication limits, SSL refusal and upgrade with the pinned test certificate, and joined shutdown.
 Internal cases cover frame reservation lifetime, malformed payloads, temporary-file cleanup, disk limits, cancellation registration, and peer-disconnect cancellation.
 These cases map to `src/test/clojure/xtdb/pgwire_protocol_test.clj`, `src/test/clojure/xtdb/pgwire/copy_test.clj`, and the pinned `pgwire.clj`/`pgwire/io.clj` lifecycle.
 

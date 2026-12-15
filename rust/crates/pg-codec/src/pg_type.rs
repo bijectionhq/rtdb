@@ -12,7 +12,7 @@ use crate::errors::UNSUPPORTED_NUMERIC_WIDTH;
 pub enum PgType {
     Default, Null, Int8, Int4, Int2, Float4, Float8, Bool, Text, VarChar, Numeric,
     Timestamp, TimestampTz, Date, Time, Interval, Duration, TsTzRange, Bytes,
-    Int4s, Int8s, Texts, Uuid, Keyword, Oid, RegClass, RegProc, Json, JsonLd, Jsonb, Float4s, Float8s,
+    Int4s, Int8s, Texts, Uuid, Keyword, Oid, RegClass, RegProc, Json, JsonLd, Jsonb, Transit, Float4s, Float8s,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +35,7 @@ impl PgType {
         Self::VarChar, Self::Numeric, Self::Timestamp, Self::TimestampTz, Self::Date, Self::Time,
         Self::Interval, Self::Duration, Self::TsTzRange, Self::Bytes, Self::Int4s, Self::Int8s,
         Self::Texts, Self::Uuid, Self::Keyword, Self::Oid, Self::RegClass, Self::RegProc,
-        Self::Json, Self::Jsonb, Self::Float4s, Self::Float8s,
+        Self::Json, Self::Jsonb, Self::Transit, Self::Float4s, Self::Float8s,
     ];
 
     pub fn descriptor(self) -> PgTypeDescriptor {
@@ -71,6 +71,7 @@ impl PgType {
             Self::RegProc => ("regproc", 24, -1, 'N', "regprocsend", "regprocrecv"),
             Self::Json | Self::JsonLd => ("json", 114, -1, 'U', "json_send", "json_recv"),
             Self::Jsonb => ("jsonb", 3802, -1, 'U', "jsonb_send", "jsonb_recv"),
+            Self::Transit => ("transit", 16384, -1, 'U', "transit_send", "transit_recv"),
         };
         PgTypeDescriptor {
             name, oid, length, category, send, receive,
@@ -87,12 +88,12 @@ impl PgType {
         Self::ALL.iter().copied().find(|ty| ty.descriptor().oid == oid)
     }
 
-    /// The declared Arrow parameter type; JSON decodes to value-dependent types.
+    /// The declared Arrow parameter type; JSON and Transit decode to value-dependent types.
     pub fn logical_type(self) -> Option<LogicalType> {
         use ScalarType as S;
         let scalar = match self {
             Self::Null => return Some(LogicalType::Null),
-            Self::Json | Self::JsonLd | Self::Jsonb => return None,
+            Self::Json | Self::JsonLd | Self::Jsonb | Self::Transit => return None,
             Self::Default | Self::Text | Self::VarChar => S::Utf8,
             Self::Int8 => S::I64, Self::Int4 => S::I32, Self::Int2 => S::I16,
             Self::Float4 => S::F32, Self::Float8 => S::F64, Self::Bool => S::Bool,
@@ -175,7 +176,7 @@ impl PgType {
     pub fn data_type(self) -> &'static str {
         match self {
             Self::Int4s | Self::Int8s | Self::Texts | Self::Float4s | Self::Float8s => "ARRAY",
-            Self::Default | Self::Duration | Self::Keyword => "USER-DEFINED",
+            Self::Default | Self::Duration | Self::Keyword | Self::Transit => "USER-DEFINED",
             _ => self.format_name(),
         }
     }

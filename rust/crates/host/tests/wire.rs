@@ -555,26 +555,28 @@ async fn extended_error_discards_messages_through_sync_and_simple_query_recovers
 }
 
 #[tokio::test]
-async fn copy_fail_discards_arrow_input_and_leaves_the_connection_usable() {
+async fn transit_copy_fragments_normalize_keyword_ids_and_copy_fail_discards_the_file() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    assert_eq!(tags(&client.query("INSERT INTO docs (_id) VALUES (10)").await), b"CZ");
-
-    client.send(b'Q', &cstring("COPY docs FROM STDIN WITH (FORMAT 'arrow-stream')")).await;
-    assert_eq!(client.receive().await, (b'G', vec![1, 0, 1, 0, 1]));
-    client.send(b'd', &arrow_copy_bytes(false, 0)).await;
-    client.send(b'f', &cstring("cancelled by client")).await;
+    client.send(b'Q', &cstring("COPY docs FROM STDIN WITH (FORMAT 'transit-json')")).await;
+    assert_eq!(client.receive().await, (b'G', vec![0, 0, 1, 0, 0]));
+    let bytes = br#"["^ ","~:xt/id",1,"~:n",10]["^ ","_id",2,"n",20]"#;
+    for chunk in bytes.chunks(7) { client.send(b'd', chunk).await; }
+    client.send(b'c', &[]).await; let complete = client.through(b'Z').await;
+    assert_eq!(tags(&complete), b"CZ"); assert_eq!(complete[0].1, b"COPY 2\0");
+    assert_eq!(rows(&client.query("SELECT n FROM docs ORDER BY _id").await), vec![vec![Some(b"10".to_vec())], vec![Some(b"20".to_vec())]]);
+    client.send(b'Q', &cstring("COPY docs FROM STDIN WITH (FORMAT 'transit-json')")).await; assert_eq!(client.receive().await.0, b'G');
+    client.send(b'd', br#"["^ ","_id",3,"n",30]"#).await; client.send(b'f', &cstring("cancelled by client")).await;
     assert_eq!(tags(&client.through(b'Z').await), b"Z");
-    assert_eq!(rows(&client.query("SELECT _id FROM docs").await), [vec![Some(b"10".to_vec())]]);
-    drop(client);
-    running.stop().await;
+    assert_eq!(rows(&client.query("SELECT n FROM docs ORDER BY _id").await).len(), 2);
+    drop(client); running.stop().await;
 }
 
 #[tokio::test]
 async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail() {
     let running = Running::start(ServerConfig { maximum_copy_bytes: 32, ..Default::default() }, None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let sql = "COPY docs FROM STDIN WITH (FORMAT 'arrow-stream')";
+    let sql = "COPY docs FROM STDIN WITH (FORMAT 'transit-json')";
     assert_eq!(tags(&client.query("INSERT INTO docs (_id) VALUES (10)").await), b"CZ");
 
     for extended in [false, true] {
@@ -590,7 +592,7 @@ async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail()
             assert_eq!(client.receive().await.0, b'G');
         }
 
-        client.send(b'd', &arrow_copy_bytes(false, 11)[..16]).await;
+        client.send(b'd', br#"["^ ","_id",11]"#).await;
         client.send(b'd', &[b' '; 32]).await;
         let (tag, body) = client.receive().await;
         assert_eq!(tag, b'E');
@@ -614,6 +616,42 @@ async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail()
         assert_eq!(rows(&result), [vec![Some(b"10".to_vec())]]);
     }
 
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn transit_copy_msgpack_decodes_across_pages_and_rejects_a_truncated_tail_atomically() {
+    use rtdb_xtdb_wire::{TransitValue as T, wire::encode_msgpack};
+
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let sql = "COPY docs FROM STDIN WITH (FORMAT 'transit-msgpack')";
+    for start in [0, 130] {
+        client.send(b'Q', &cstring(sql)).await;
+        assert_eq!(client.receive().await, (b'G', vec![1, 0, 1, 0, 1]));
+        let mut bytes = (start..start + 130).flat_map(|id| {
+            let mut fields = vec![(T::String("_id".into()), T::Integer(id))];
+            if id >= 128 { fields.push((T::String("late".into()), T::Integer(id + 1))); }
+            encode_msgpack(&T::Map(fields)).unwrap()
+        }).collect::<Vec<_>>();
+        if start != 0 { bytes.extend_from_slice(&[0xdd, 0]); }
+        for chunk in bytes.chunks(19) { client.send(b'd', chunk).await; }
+        client.send(b'c', &[]).await;
+        let result = client.through(b'Z').await;
+        if start == 0 {
+            assert_eq!(tags(&result), b"CZ");
+            assert_eq!(result[0].1, b"COPY 130\0");
+        } else {
+            assert_eq!(tags(&result), b"EZ");
+        }
+        assert_eq!(rows(&client.query("SELECT COUNT(*) FROM docs").await), vec![vec![Some(b"130".to_vec())]]);
+    }
+    assert_eq!(rows(&client.query("SELECT _id, late FROM docs WHERE _id >= 127 ORDER BY _id").await), [
+        vec![Some(b"127".to_vec()), None],
+        vec![Some(b"128".to_vec()), Some(b"129".to_vec())],
+        vec![Some(b"129".to_vec()), Some(b"130".to_vec())],
+    ]);
     drop(client);
     running.stop().await;
 }
@@ -885,7 +923,7 @@ async fn describe_sends_parameter_oids_only_for_the_reference_statement_kinds() 
         ("control_extra", "SET TIME ZONE 'UTC'", vec![25], None, b'n'),
         ("begin", "BEGIN", vec![23], Some(vec![23]), b'n'),
         ("set_tx", "SET TRANSACTION READ ONLY", vec![23], Some(vec![23]), b'n'),
-        ("copy_input", "COPY docs FROM STDIN WITH (FORMAT 'arrow-stream')", vec![], Some(vec![]), b'n'),
+        ("copy_input", "COPY docs FROM STDIN WITH (FORMAT 'transit-json')", vec![], Some(vec![]), b'n'),
         ("show", "SHOW TIME ZONE", vec![23], Some(vec![]), b'T'),
         ("query_extra", "SELECT $1 AS value", vec![23, 999_999], Some(vec![23]), b'T'),
         ("query_missing", "SELECT $2 AS value", vec![23], Some(vec![23, 25]), b'T'),
@@ -1346,6 +1384,7 @@ async fn simple_batch_rejects_sql_grammar_before_session_effects() {
         "SET TIME ZONE 'America/New_York'; PREPARE SELECT AS SELECT 7",
         "SET TIME ZONE 'America/New_York'; PREPARE p AS PREPARE SELECT AS SELECT 7",
         "SET TIME ZONE 'America/New_York';; SELECT 7",
+        "SET TIME ZONE 'America/New_York'; XTQL $$($$; SELEC 7",
     ] {
         let frames = client.query(sql).await;
         assert_eq!(tags(&frames), b"EZ", "{sql}");
@@ -1367,11 +1406,15 @@ async fn simple_batch_rejects_sql_grammar_before_session_effects() {
 async fn simple_batch_binds_each_statement_and_continues_after_reached_errors() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let source = "SET TIME ZONE 'America/New_York'; PREPARE p AS SELECT unknown_combo(); SELECT 7";
-    let frames = client.query(source).await;
-    assert_eq!(tags(&frames), b"SCETDCZ");
-    assert_eq!(rows(&frames), [vec![Some(b"7".to_vec())]]);
-    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"UTC".to_vec())]]);
+    for source in [
+        "SET TIME ZONE 'America/New_York'; XTQL $$($$; SELECT 7",
+        "SET TIME ZONE 'America/New_York'; PREPARE p AS SELECT unknown_combo(); SELECT 7",
+    ] {
+        let frames = client.query(source).await;
+        assert_eq!(tags(&frames), b"SCETDCZ", "{source}");
+        assert_eq!(rows(&frames), [vec![Some(b"7".to_vec())]]);
+        assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"UTC".to_vec())]]);
+    }
     let frames = client.query("PREPARE first_query AS SELECT 7; EXECUTE first_query;").await;
     assert_eq!(tags(&frames), b"CTDCZ");
     assert_eq!(rows(&frames), [vec![Some(b"7".to_vec())]]);
@@ -1605,16 +1648,18 @@ async fn simple_batch_grammar_errors_preserve_transactions_and_reached_errors_fa
         let detail = body.split(|byte| *byte == 0).find_map(|field| field.strip_prefix(b"D")).unwrap();
         serde_json::from_slice::<serde_json::Value>(detail).unwrap()
     };
-    assert_eq!(client.query("BEGIN").await.last().unwrap().1, b"T");
-    let failed = client.query("SELECT $0").await;
-    assert_eq!(tags(&failed), b"EZ");
-    assert_eq!(failed[1].1, b"E");
-    assert_eq!(error_detail(&failed[0].1)["code"], "rtdb.sql/sql-error");
-    let context = client.query("SELECT 42").await;
-    assert_eq!(tags(&context), b"EZ");
-    assert_eq!(context[1].1, b"E");
-    assert_eq!(error_detail(&context[0].1)["code"], "rtdb.session/tx-failed");
-    assert_eq!(client.query("ROLLBACK").await.last().unwrap().1, b"I");
+    for (sql, code) in [("XTQL $$[$$", "xtql/edn-reader"), ("SELECT $0", "rtdb.sql/sql-error")] {
+        assert_eq!(client.query("BEGIN").await.last().unwrap().1, b"T");
+        let failed = client.query(sql).await;
+        assert_eq!(tags(&failed), b"EZ");
+        assert_eq!(failed[1].1, b"E");
+        assert_eq!(error_detail(&failed[0].1)["code"], code);
+        let context = client.query("SELECT 42").await;
+        assert_eq!(tags(&context), b"EZ");
+        assert_eq!(context[1].1, b"E");
+        assert_eq!(error_detail(&context[0].1)["code"], "rtdb.session/tx-failed");
+        assert_eq!(client.query("ROLLBACK").await.last().unwrap().1, b"I");
+    }
     drop(client);
     running.stop().await;
 }
@@ -1901,7 +1946,7 @@ async fn extended_prepare_rejects_nested_grammar_before_acknowledgment_and_keeps
 async fn extended_prepare_reports_a_reached_leaf_error_at_its_original_input_span() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let source = "-- début\r\nPREPARE parent AS PREPARE child AS\n  SELECT $0";
+    let source = "-- début\r\nPREPARE parent AS PREPARE child AS\n  XTQL $$($$";
     client.parse("wire", source, &[23]).await;
     let mut describe = vec![b'S'];
     describe.extend_from_slice(&cstring("wire"));
@@ -1925,11 +1970,11 @@ async fn extended_prepare_reports_a_reached_leaf_error_at_its_original_input_spa
     let reached = client.through(b'Z').await;
     assert_eq!(tags(&reached), b"2EZ");
     assert_eq!(reached[2].1, b"I");
-    let start = source.find("$0").unwrap();
+    let start = source.find("$$").unwrap();
     let error = prepare_error_detail(&reached[1]);
-    assert_eq!(error["code"], "rtdb.sql/sql-error");
+    assert_eq!(error["code"], "xtql/edn-reader");
     assert_eq!(error["data"]["position"], serde_json::json!(start + 1));
-    assert_eq!(error["data"]["span"], serde_json::json!({"start": start, "end": start + "$0".len()}));
+    assert_eq!(error["data"]["span"], serde_json::json!({"start": start, "end": start + "$$($$".len()}));
     drop(client);
     running.stop().await;
 }
@@ -1978,7 +2023,7 @@ async fn extended_prepare_portals_keep_their_body_across_name_replacement_and_re
 async fn nested_simple_prepare_reports_a_later_execute_error_in_the_normalized_message() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
-    let normalized = "SELECT 'café';\r\n/* ☕ */ PREPARE err_root AS PREPARE err_leaf AS SELECT $0";
+    let normalized = "SELECT 'café';\r\n/* ☕ */ PREPARE err_root AS PREPARE err_leaf AS XTQL $$($$";
     let source = format!("\u{2003}{normalized}; ");
     let outer = client.query(&source).await;
     assert_eq!(tags(&outer), b"TDCCZ");
@@ -1993,10 +2038,10 @@ async fn nested_simple_prepare_reports_a_later_execute_error_in_the_normalized_m
     assert_eq!(tags(&reached), b"2EZ");
     assert_eq!(reached[2].1, b"I");
     let error = prepare_error_detail(&reached[1]);
-    let start = normalized.find("$0").unwrap();
-    assert_eq!(error["code"], "rtdb.sql/sql-error");
+    let start = normalized.find("$$").unwrap();
+    assert_eq!(error["code"], "xtql/edn-reader");
     assert_eq!(error["data"]["position"], serde_json::json!(start + 1));
-    assert_eq!(error["data"]["span"], serde_json::json!({"start": start, "end": start + "$0".len()}));
+    assert_eq!(error["data"]["span"], serde_json::json!({"start": start, "end": start + "$$($$".len()}));
     drop(client);
     running.stop().await;
 }
@@ -2185,9 +2230,11 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     assert_eq!(rows(&reader.query("SELECT _id FROM docs").await).len(), 1, "a read grant reads");
     let refused = reader.query("INSERT INTO docs (_id) VALUES (2)").await;
     assert!(refused.iter().any(|(tag, body)| *tag == b'E' && String::from_utf8_lossy(body).contains("read-only-grant")), "and does not write: {refused:?}");
-    let refused = reader.query("COPY docs FROM STDIN WITH (FORMAT 'arrow-stream')").await;
-    assert_eq!(tags(&refused), b"EZ", "a read grant's COPY is refused before the server asks for input");
-    assert!(String::from_utf8_lossy(&refused[0].1).contains("read-only-grant"), "{refused:?}");
+    for format in ["arrow-stream", "transit-json", "transit-msgpack"] {
+        let refused = reader.query(&format!("COPY docs FROM STDIN WITH (FORMAT '{format}')")).await;
+        assert_eq!(tags(&refused), b"EZ", "a read grant's COPY is refused before the server asks for input");
+        assert!(String::from_utf8_lossy(&refused[0].1).contains("read-only-grant"), "{refused:?}");
+    }
     let mut ordinary = start_as(&running.server, "ordinary").await.unwrap();
     assert_eq!(rows(&ordinary.query("SELECT _id FROM docs").await).len(), 1);
     let outsider = start_as(&running.server, "outsider").await.err().expect("explicit denial takes precedence over a default write grant");
@@ -3416,6 +3463,22 @@ async fn an_extended_prepare_replaces_the_sql_definition_only_when_executed() {
     let replacement = client.query("EXECUTE target").await;
     assert_eq!(tags(&replacement), b"TDCZ");
     assert_eq!(rows(&replacement), [vec![Some(b"new".to_vec())]]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn copy_fail_discards_arrow_input_and_leaves_the_connection_usable() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id) VALUES (10)").await), b"CZ");
+
+    client.send(b'Q', &cstring("COPY docs FROM STDIN WITH (FORMAT 'arrow-stream')")).await;
+    assert_eq!(client.receive().await, (b'G', vec![1, 0, 1, 0, 1]));
+    client.send(b'd', &arrow_copy_bytes(false, 0)).await;
+    client.send(b'f', &cstring("cancelled by client")).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"Z");
+    assert_eq!(rows(&client.query("SELECT _id FROM docs").await), [vec![Some(b"10".to_vec())]]);
     drop(client);
     running.stop().await;
 }

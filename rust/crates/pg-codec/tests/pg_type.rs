@@ -11,6 +11,7 @@ fn pgtype_values_distinguish_wire_aliases_and_unknown_oids() {
     assert_eq!(P::from_oid(25), Some(P::Text));
     assert_eq!(P::from_oid(114), Some(P::Json));
     assert_eq!(P::from_oid(99999), None);
+    assert!(P::Transit.logical_type().is_none());
     assert_eq!(P::Null.logical_type(), Some(L::Null));
 }
 

@@ -62,3 +62,7 @@ pub const SYNTAX_BUDGET: Code = Code::new(
     "rtdb.sql/syntax-budget",
     Kind::Fault(FaultKind::Internal),
 );
+pub const FN_ARITY_ERROR: Code = Code::new(
+    "xtql/fn-arity-error",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

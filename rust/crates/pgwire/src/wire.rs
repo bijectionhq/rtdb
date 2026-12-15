@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_pg_codec::{EncodedValue, Format, PgType};
+use rtdb_pg_codec::{EncodedValue, Format};
+use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use rtdb_auth::AnswerRelease;
@@ -141,11 +142,11 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         for value in values { match value { None => self.output.write_i32(-1).await.map_err(delivery)?, Some(value) => { self.output.write_i32(i32::try_from(value.as_slice().len()).map_err(|_| protocol("Value too large"))?).await.map_err(delivery)?; self.output.write_all(value.as_slice()).await.map_err(delivery)?; } } }
         Ok(())
     }
-    pub async fn error(&mut self, error: &Anomaly, fatal: bool) -> Step<()> {
+    pub async fn error(&mut self, error: &Anomaly, fallback: PgType, fatal: bool) -> Step<()> {
         let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.diagnostic_code().len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
         let retained = error.context.iter().try_fold(retained, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|n| n.checked_add(json_bytes(value).ok()?)).ok_or_else(|| protocol("Error detail too large")))?;
         let _scratch = self.memory.reserve(retained.checked_mul(32).and_then(|n| n.checked_add(8192)).ok_or_else(|| protocol("Error detail too large"))?)?;
-        let detail = rtdb_pg_codec::encode_error(error).ok().and_then(|bytes| String::from_utf8(bytes).ok());
+        let detail = rtdb_pg_codec::encode_error(error, fallback).ok().and_then(|bytes| String::from_utf8(bytes).ok());
         let hint = error.retry_after().map(|delay| format!("retry after {} ms", delay.as_millis()));
         let severity = if fatal { "FATAL" } else { "ERROR" };
         let generation = error.moved_to().map(|(_, generation)| generation.to_string());
@@ -220,22 +221,24 @@ mod tests {
     async fn nullable_error_primary_text_and_structured_details_preserve_their_policies() {
         for message in [None, Some(String::new()), Some("detail".into())] {
             let error = Anomaly { message: message.clone(), ..Anomaly::from_code(rtdb_value::error::Code::new("test/error", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "") };
-            let memory = MemoryBudget::new(1 << 20);
-            let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-            writer.error(&error, false).await.unwrap();
-            let bytes = writer.into_inner();
-            assert_eq!(bytes[0], b'E');
-            assert_eq!(i32::from_be_bytes(bytes[1..5].try_into().unwrap()) as usize, bytes.len() - 1);
-            let mut input = Input::new(&bytes[5..]);
-            let mut fields = BTreeMap::new();
-            loop { let tag = input.byte().unwrap(); if tag == 0 { break; } fields.insert(tag, input.string().unwrap()); }
-            input.end().unwrap();
-            assert_eq!(fields[&b'M'], message.as_deref().unwrap_or(""));
-            assert!(!fields.contains_key(&ANOMALY_CODE_FIELD));
-            let detail = rtdb_pg_codec::encode_error(&error).ok();
-            assert_eq!(fields.get(&b'D').map(|value| value.as_bytes()), detail.as_deref());
-            assert_eq!(error.message, message);
-            assert_eq!(memory.used_bytes(), 0);
+            for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
+                let memory = MemoryBudget::new(1 << 20);
+                let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+                writer.error(&error, fallback, false).await.unwrap();
+                let bytes = writer.into_inner();
+                assert_eq!(bytes[0], b'E');
+                assert_eq!(i32::from_be_bytes(bytes[1..5].try_into().unwrap()) as usize, bytes.len() - 1);
+                let mut input = Input::new(&bytes[5..]);
+                let mut fields = BTreeMap::new();
+                loop { let tag = input.byte().unwrap(); if tag == 0 { break; } fields.insert(tag, input.string().unwrap()); }
+                input.end().unwrap();
+                assert_eq!(fields[&b'M'], message.as_deref().unwrap_or(""));
+                assert!(!fields.contains_key(&ANOMALY_CODE_FIELD));
+                let detail = rtdb_pg_codec::encode_error(&error, fallback).ok();
+                assert_eq!(fields.get(&b'D').map(|value| value.as_bytes()), detail.as_deref());
+                assert_eq!(error.message, message);
+                assert_eq!(memory.used_bytes(), 0);
+            }
         }
     }
 
@@ -265,14 +268,16 @@ mod tests {
             (BusyKind::SpanBusy, "rtdb/span-busy", "55P03"),
         ] {
             let error = Anomaly::from_code(Code::new(producer_code, Kind::Busy(leaf)), "busy");
-            let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
-            writer.error(&error, false).await.unwrap();
-            let bytes = writer.into_inner();
-            let fields = bytes[5..].split(|byte| *byte == 0);
-            assert!(fields.clone().any(|field| field.strip_prefix(b"C") == Some(state.as_bytes())), "{producer_code}");
-            assert!(fields.clone().any(|field| {
-                field.strip_prefix(&[ANOMALY_CODE_FIELD]) == Some(producer_code.as_bytes())
-            }), "{producer_code}");
+            for format in [PgType::Json, PgType::JsonLd, PgType::Transit] {
+                let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
+                writer.error(&error, format, false).await.unwrap();
+                let bytes = writer.into_inner();
+                let fields = bytes[5..].split(|byte| *byte == 0);
+                assert!(fields.clone().any(|field| field.strip_prefix(b"C") == Some(state.as_bytes())), "{producer_code}");
+                assert!(fields.clone().any(|field| {
+                    field.strip_prefix(&[ANOMALY_CODE_FIELD]) == Some(producer_code.as_bytes())
+                }), "{producer_code}");
+            }
         }
     }
 
@@ -280,7 +285,7 @@ mod tests {
     async fn an_out_of_date_prepared_query_is_marked_for_revalidation_by_its_kind() {
         let fields = |error: Anomaly| async move {
             let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
-            writer.error(&error, false).await.unwrap();
+            writer.error(&error, PgType::Json, false).await.unwrap();
             let bytes = writer.into_inner();
             bytes[5..].split(|byte| *byte == 0).map(<[u8]>::to_vec).collect::<Vec<_>>()
         };
@@ -292,12 +297,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn placement_error_fields_carry_the_kinds_name() {
-        let field = |error: &Anomaly| {
+    async fn placement_error_fields_carry_the_kinds_name_independent_of_the_detail_format() {
+        let field = |error: &Anomaly, fallback| {
             let error = error.clone();
             async move {
                 let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
-                writer.error(&error, false).await.unwrap();
+                writer.error(&error, fallback, false).await.unwrap();
                 let bytes = writer.into_inner();
                 bytes[5..].split(|byte| *byte == 0).find_map(|field| field.strip_prefix(&[ANOMALY_CODE_FIELD]).map(<[u8]>::to_vec))
             }
@@ -307,16 +312,18 @@ mod tests {
             ("rtdb.storage/closed", Kind::Unavailable(UnavailableKind::Stopping), "rtdb.error/unavailable-stopping"),
         ] {
             let error = Anomaly::from_code(rtdb_value::error::Code::new(code, kind.clone()), "writer stopped");
-            assert_eq!(field(&error).await.as_deref(), Some(wire.as_bytes()), "{kind:?}");
+            for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
+                assert_eq!(field(&error, fallback).await.as_deref(), Some(wire.as_bytes()), "{kind:?}");
+            }
             let same_text = Anomaly::from_code(rtdb_value::error::Code::new(code, Kind::Unavailable(UnavailableKind::Unavailable)), "");
-            assert_eq!(field(&same_text).await, None, "the code text selects nothing");
+            assert_eq!(field(&same_text, PgType::Json).await, None, "the code text selects nothing");
         }
     }
 
     #[tokio::test]
     async fn a_moved_refusal_names_its_pool_and_route_generation_in_typed_fields() {
         let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
-        writer.error(&Anomaly::moved("pool-b", 9), true).await.unwrap();
+        writer.error(&Anomaly::moved("pool-b", 9), PgType::Transit, true).await.unwrap();
         let bytes = writer.into_inner();
         let fields: Vec<Vec<u8>> = bytes[5..].split(|byte| *byte == 0).map(<[u8]>::to_vec).collect();
         assert!(fields.contains(&b"C08004".to_vec()));

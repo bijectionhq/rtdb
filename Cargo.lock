@@ -4478,6 +4478,7 @@ dependencies = [
  "rtdb-value",
  "rtdb-wire",
  "rtdb-writer",
+ "rtdb-xtdb-wire",
  "rustls",
  "serde",
  "serde_json",
@@ -4893,6 +4894,7 @@ dependencies = [
  "rtdb-pg-codec",
  "rtdb-session",
  "rtdb-value",
+ "rtdb-xtdb-wire",
  "serde",
  "serde_json",
  "tempfile",
@@ -5246,6 +5248,7 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-wire",
+ "rtdb-xtql",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5277,6 +5280,7 @@ dependencies = [
  "rtdb-text",
  "rtdb-unit-store",
  "rtdb-value",
+ "rtdb-xtql",
  "serde_json",
  "sha2 0.10.9",
  "stacker",
@@ -5608,6 +5612,48 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-xtdb-wire"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "base64 0.22.1",
+ "half",
+ "num-bigint",
+ "rtdb-budget",
+ "rtdb-columnar",
+ "rtdb-pg-codec",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-xtql"
+version = "0.1.0"
+dependencies = [
+ "bigdecimal",
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "rtdb-budget",
+ "rtdb-columnar",
+ "rtdb-effects",
+ "rtdb-eval",
+ "rtdb-lang",
+ "rtdb-plan",
+ "rtdb-query",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

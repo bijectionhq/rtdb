@@ -195,19 +195,24 @@ fn current_finite_membership_reaches_long_candidate_construction_before_matching
 }
 
 #[test]
-fn sql_keeps_scalar_controls_and_selected_effect_payloads() {
+fn sql_and_xtql_keep_scalar_controls_and_selected_effect_payloads() {
     let runtime = DeterministicEffects::new(Seed(6), FaultPlan::empty()).unwrap();
     let effects = runtime.effects();
     runtime.block_on(async move {
         let ctx = context(&effects);
-        for (sql_source, rows, elapsed) in [
-            ("SELECT POWER(1 / 0,NULL)", vec![Value::Null], Duration::ZERO),
-            ("SELECT NULLIF(PG_SLEEP(0.005),1 / 0)", vec![Value::Null], Duration::from_millis(5)),
+        for (sql_source, xtql_expr, rows, elapsed) in [
+            ("SELECT POWER(1 / 0,NULL)", "(power (/ 1 0) nil)", vec![Value::Null], Duration::ZERO),
+            ("SELECT NULLIF(PG_SLEEP(0.005),1 / 0)", "(nullif (sleep (cast \"PT0.005S\" #xt/type [:duration :milli])) (/ 1 0))", vec![Value::Null], Duration::from_millis(5)),
         ] {
+            let xtql_source = format!("(-> (rel [{{}}] []) (return {{:v {xtql_expr}}}))");
             for output in OUTPUTS {
+                let xtql = rtdb_xtql::compile_in(&xtql_source, &ctx.catalog, &Default::default(), &ctx.memory).unwrap();
                 let sql = observe(&ctx, sql(sql_source, &ctx).unwrap(), vec![], output, &effects).await.unwrap();
+                let xtql = observe(&ctx, xtql, vec![], output, &effects).await.unwrap();
                 assert_eq!(sql.rows, rows, "{sql_source} {output:?}");
+                assert_eq!(xtql.rows, rows, "{xtql_source} {output:?}");
                 assert_eq!(sql.elapsed, elapsed, "{sql_source} {output:?}");
+                assert_eq!(xtql.elapsed, elapsed, "{xtql_source} {output:?}");
             }
         }
 

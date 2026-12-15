@@ -1540,14 +1540,16 @@ mod shared_plan_tests {
     }
 
     #[test]
-    fn over_budget_syntax_can_prepare_without_syntax_retention() {
+    fn inline_xtql_and_over_budget_syntax_can_prepare_without_syntax_retention() {
         let state = MemoryDatabase::default();
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let large = format!("SELECT 1 AS n /* {} */", "x".repeat(40 * 1024));
-        let prepared = PreparedSql::prepare_with_cache(&large, &context, Default::default(), Some(&plans)).unwrap();
-        assert_eq!(prepared.prepared_schema().unwrap().fields()[0].name, "n");
-        assert_eq!(plans.stats().syntax_retained_bytes, 0);
+        for source in [r#"XTQL $$(rel [{:n 1}] [n])$$"#, &large] {
+            let prepared = PreparedSql::prepare_with_cache(source, &context, Default::default(), Some(&plans)).unwrap();
+            assert_eq!(prepared.prepared_schema().unwrap().fields()[0].name, "n");
+            assert_eq!(plans.stats().syntax_retained_bytes, 0);
+        }
     }
 
 
@@ -1601,18 +1603,18 @@ mod shared_plan_tests {
         let cache_memory = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&cache_memory));
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
-        let source = "SELECT 'é';\nPREPARE bad AS SELECT $0;";
+        let source = "SELECT 'é';\nPREPARE bad AS XTQL $$(from {:table :docs :db :absent} [v])$$;";
         let mut batch = parse_statement_batch(source, &context.memory).unwrap();
         drop(batch.next_for_execution().unwrap());
         let BatchExecution::Prepare(prepare) = batch.next_for_execution().unwrap() else { panic!("expected PREPARE"); };
         let (_, SqlPrepareChild::Command { syntax: ExecutableSyntax::Sql(syntax), allocation }) =
             prepare.into_child().unwrap() else { panic!("expected a query child"); };
-        let start = source.find("$0").unwrap();
-        let end = start + "$0".len();
+        let start = source.find("XTQL").unwrap();
+        let end = start + syntax.source().len();
 
         let Err(error) = PreparedSql::prepare_typed_statement(syntax, context.binding(), vec!["public".into()], &[], true, Some(&plans))
-            else { panic!("expected parameter resolution to fail"); };
-        assert_eq!(error.code.name, "rtdb.sql/sql-error");
+            else { panic!("expected database resolution to fail"); };
+        assert_eq!(error.code.name, "rtdb.cell/unknown-db");
         assert_eq!(error.context["position"], serde_json::json!(start + 1));
         assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": end}));
         assert_eq!(cache_memory.used_bytes(), 0);

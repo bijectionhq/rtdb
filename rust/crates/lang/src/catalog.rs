@@ -1,4 +1,4 @@
-//! Single immutable `FunctionCatalog` and closed callable identities for SQL
+//! Single immutable `FunctionCatalog` and closed callable identities for SQL and XTQL
 //! (Pass I §3.2, M4, M6, M7, M8, M9, M12a).
 //!
 //! - Separate closed identities per callable kind (`ScalarId`, `AggregateId`, `WindowId`,
@@ -52,7 +52,8 @@ pub enum ScalarId {
     Eq, NotEq, Lt, LtEq, Gt, GtEq, StrictEq, NullEq, DistinctFrom,
     Compare, CompareNullsFirst, CompareNullsLast, FloatSortKey, IdEqAny,
     IsNull, IsTrue, IsFalse, Not,
-    Boolean,
+    Boolean, BooleanPred, NilPred, NumberPred, IntegerPred, FloatPred, KeywordPred, ListPred, MapPred, FalsePred,
+    TruePred, StringPred, UuidPred, SetPred,
     // Bitwise
     BitAnd, BitOr, BitXor, BitNot, BitShiftLeft, BitShiftRight,
     // String & regex
@@ -117,7 +118,10 @@ impl ScalarId {
             S::Compare => "compare", S::CompareNullsFirst => "compare_nulls_first", S::CompareNullsLast => "compare_nulls_last",
             S::FloatSortKey => "_float_sort_key", S::IdEqAny => "_id_eq_any",
             S::IsNull => "is_null", S::IsTrue => "is_true", S::IsFalse => "is_false", S::Not => "not",
-            S::Boolean => "boolean",
+            S::Boolean => "boolean", S::BooleanPred => "boolean?", S::NilPred => "nil?", S::NumberPred => "number?",
+            S::IntegerPred => "integer?", S::FloatPred => "float?", S::KeywordPred => "keyword?",
+            S::ListPred => "list?", S::MapPred => "map?", S::FalsePred => "false?",
+            S::TruePred => "true?", S::StringPred => "string?", S::UuidPred => "uuid?", S::SetPred => "set?",
             S::BitAnd => "bit_and", S::BitOr => "bit_or", S::BitXor => "bit_xor", S::BitNot => "bit_not",
             S::BitShiftLeft => "bit_shift_left", S::BitShiftRight => "bit_shift_right",
             S::Concat => "concat", S::Length => "character_length", S::OctetLength => "octet_length",
@@ -600,7 +604,7 @@ pub enum Selected {
     },
 }
 
-/// Immutable catalog of all builtins and assembled host extensions, shared read-only by SQL.
+/// Immutable catalog of all builtins and assembled host extensions, shared read-only by SQL and XTQL.
 #[derive(Clone)]
 pub struct FunctionCatalog {
     by_name: BTreeMap<String, Resolved>,

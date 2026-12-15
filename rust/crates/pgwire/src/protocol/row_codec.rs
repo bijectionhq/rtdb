@@ -1,6 +1,31 @@
-//! PostgreSQL row encoding, with charged storage.
+//! PostgreSQL row and Transit value encoding, with charged storage.
 
 use super::*;
+
+pub(super) fn decode_transit_argument(
+    name: &str,
+    bytes: &[u8],
+    memory: &Arc<MemoryBudget>,
+) -> Result<(arrow_schema::Field, arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
+    let bound = bytes
+        .len()
+        .checked_mul(64)
+        .and_then(|n| n.checked_add(8192))
+        .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?;
+    let _scratch = memory.reserve(bound)?;
+    let value = rtdb_xtdb_wire::TransitCodec::decode_json(bytes)
+        .map_err(rtdb_xtdb_wire::TransitRefusal::into_anomaly)?;
+    let logical = value.logical_type();
+    let field = rtdb_columnar::to_field(name, &logical)?;
+    let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value))?;
+    let charge = memory.reserve(
+        array
+            .get_array_memory_size()
+            .checked_add(256)
+            .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?,
+    )?;
+    Ok((field, array, charge))
+}
 
 pub(super) fn write_cell(
     encoder: &CellEncoder<'_>,
@@ -8,6 +33,14 @@ pub(super) fn write_cell(
     memory: &Arc<MemoryBudget>,
     out: &mut DataRow,
 ) -> Result<()> {
+    if encoder.pg_type() == PgType::Transit {
+        if cell.is_null()? {
+            return out.null_cell();
+        }
+        let mut payload = DataRowPayload::new(out, true);
+        rtdb_xtdb_wire::write_arrow_json(&mut payload, cell)?;
+        return payload.finish();
+    }
     let mut payload = DataRowPayload::new(out, encoder.pg_type() != PgType::Numeric);
     if encoder.write_cell(cell, memory, &mut payload)? {
         payload.finish()

@@ -34,7 +34,7 @@ use rtdb_value::{error::Result, logical::LogicalType};
 pub struct PrepareOptions {
     pub search_path: Vec<String>,
     pub parameter_types: BTreeMap<usize, LogicalType>,
-    /// Execution-zone metadata for SQL casts; defaults to UTC.
+    /// Execution-zone metadata for SQL casts and inline XTQL; defaults to UTC.
     pub default_timezone: String,
     /// Makes GENERATE_SERIES exclude its endpoint; RANGE always excludes it.
     /// Defaults to false.

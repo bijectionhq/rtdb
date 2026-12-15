@@ -1,6 +1,10 @@
 -- allium: 3
 -- SQL statement settings, scalar expressions, casts, result types and window functions.
 
+-- Standalone and inline XTQL bind against the same admitted catalog and snapshot as SQL.
+-- Inline XTQL takes only SQL parameters as arguments and charges syntax and embedded metadata to the caller.
+-- Pgwire accepts Transit values and COPY input in Transit JSON and MessagePack.
+-- COPY checks write authority before accepting input and decodes the complete Transit stream before submitting documents.
 ---- Statement settings
 
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.

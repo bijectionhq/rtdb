@@ -10,12 +10,27 @@ use rtdb_value::{
 };
 
 #[derive(Clone, Debug)]
+pub(crate) struct InlineXtql {
+    pub span: Span,
+    pub query: rtdb_xtql::Query,
+    pub parameters: Vec<usize>,
+    _metadata: Arc<MemoryReservation>,
+}
+
+impl InlineXtql {
+    pub fn error(&self, error: Anomaly) -> Anomaly {
+        located(error, self.span)
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct ParsedStatement<'input> {
     pub span: SourceSpan,
     pub(crate) source: StatementSource<'input>,
     pub(crate) tree: Arc<StatementTree<()>>,
     pub(crate) memory: Arc<MemoryBudget>,
     parameter_count: usize,
+    pub(crate) inline_xtql: Vec<InlineXtql>,
 }
 
 /// Resolved read syntax for a complete SQL input with its original coordinates.
@@ -40,11 +55,12 @@ impl CachedReadSyntax {
             tree: Arc::clone(&self.tree),
             memory: Arc::clone(memory),
             parameter_count: self.parameter_count,
+            inline_xtql: Vec::new(),
         }
     }
 }
 
-/// A complete SQL syntax tree with pending argument assignments.
+/// A complete SQL syntax tree with pending argument assignments and embedded XTQL text.
 #[derive(Clone, Debug)]
 pub struct StatementSyntax<'input> {
     syntax: DeferredStatementSyntax<'input>,
@@ -127,18 +143,22 @@ impl<'input> DeferredStatementSyntax<'input> {
     fn resolve(mut self, memory: Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
         let mut resolver = OperandResolver {
             source: self.tree.source.input,
+            memory: &memory,
             next_anonymous: 0,
             count: 0,
+            inline: Vec::new(),
         };
         resolver.visit_statement(&mut self.tree.statement)?;
         let source = self.tree.source;
         let parameter_count = resolver.count;
+        let inline_xtql = resolver.inline;
         Ok(ParsedStatement {
             span: self.span,
             source,
             tree: Arc::new(self.tree.with_source(())),
             memory,
             parameter_count,
+            inline_xtql,
         })
     }
 }
@@ -262,6 +282,7 @@ impl<'input> ParsedStatement<'input> {
     pub fn cacheable_read_bytes(&self) -> Option<usize> {
         if self.kind() != StatementKind::Query
             || self.is_explain()
+            || !self.inline_xtql.is_empty()
             || self.source.span().start != 0
             || self.source.span().end != self.source.input.len()
         {
@@ -366,12 +387,13 @@ fn extract_snapshot_selector(settings: &[ast::Setting]) -> Result<QuerySettings>
     })
 }
 
-/// Parses SQL syntax and resolves its operands.
+/// Parses SQL syntax and charges reached inline XTQL metadata to `memory`.
 pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
     parse_syntax_in(sql, memory)?.resolve()
 }
 
 /// Parses the surrounding SQL and carries the caller's budget into `StatementSyntaxBatch::resolve_in`.
+/// Resolution interprets embedded XTQL text.
 /// Token and syntax-tree scratch is charged to a bounded child of `memory`, so a caller's budget admits the parse itself.
 pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<StatementSyntaxBatch<'input>> {
     let memory_owned = Arc::clone(memory);
@@ -466,7 +488,9 @@ pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomal
                     | "A regular SQL string literal cannot contain a line feed"
                     | "Expected an SQL statement before the semicolon"
                     | "Expected an SQL statement between semicolons"
-                    | "USING requires CHARACTERS or OCTETS"),
+                    | "USING requires CHARACTERS or OCTETS"
+                    | "XTQL arguments must be SQL parameters"
+                    | "Expected closing parenthesis after XTQL parameters"),
                 ) => msg.to_owned(),
                 _ => format!("Errors parsing SQL statement:\n  - {err}"),
             };
@@ -481,6 +505,12 @@ pub(crate) fn sql_error(message: impl Into<String>, _source: &str, span: Span) -
     Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message)
         .with_context("position", serde_json::json!(span.start + 1))
         .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
+}
+
+fn located(error: Anomaly, span: Span) -> Anomaly {
+    error
+        .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
+        .with_context("position", serde_json::json!(span.start + 1))
 }
 
 pub(crate) fn statement_span(statement: &ast::Statement) -> Span {
@@ -680,26 +710,76 @@ fn assign_expr_simple(expr: &mut ast::Expr, next: &mut usize) {
 
 struct OperandResolver<'a> {
     source: &'a str,
+    memory: &'a Arc<MemoryBudget>,
     next_anonymous: usize,
     count: usize,
+    inline: Vec<InlineXtql>,
 }
 
 impl OperandResolver<'_> {
-    fn claim_param(&mut self, slot: Option<usize>, span: Span) -> Result<usize> {
-        let index = match slot {
+    fn allocate_param(&mut self, slot: Option<usize>, span: Span) -> Result<usize> {
+        match slot {
             None => {
-                let index = self.next_anonymous;
-                self.next_anonymous = index
+                let idx = self.next_anonymous;
+                self.next_anonymous = idx
                     .checked_add(1)
                     .ok_or_else(|| sql_error("SQL parameter count overflow", self.source, span))?;
-                index
+                Ok(idx)
             }
             Some(one_based) => one_based
                 .checked_sub(1)
-                .ok_or_else(|| sql_error("SQL parameters use ? or a positive $n index", self.source, span))?,
-        };
+                .ok_or_else(|| sql_error("SQL parameters use ? or a positive $n index", self.source, span)),
+        }
+    }
+
+    fn claim_param(&mut self, slot: Option<usize>, span: Span) -> Result<usize> {
+        let index = self.allocate_param(slot, span)?;
         self.count = self.count.max(index + 1);
         Ok(index)
+    }
+
+    fn resolve_xtql(&mut self, xtql: &ast::EmbeddedXtql) -> Result<()> {
+        let credit = rtdb_budget::credit::Credit::with_chunk(self.memory, 0);
+        let query = rtdb_xtql::read_in(&xtql.text, &credit)
+            .and_then(|form| rtdb_xtql::parse_query_in(&form, self.memory))
+            .map_err(|err| located(err, xtql.literal_span))?;
+        let arity = match &query {
+            rtdb_xtql::Query::Function { parameters, .. } => Some(parameters.len()),
+            _ => None,
+        };
+        let parameters: Vec<usize> = match &xtql.args {
+            Some(args) => args
+                .iter()
+                .map(|&(slot, span)| self.allocate_param(slot, span))
+                .collect::<Result<_>>()?,
+            None => {
+                let end = self
+                    .next_anonymous
+                    .checked_add(arity.unwrap_or(0))
+                    .ok_or_else(|| sql_error("SQL parameter count overflow", self.source, xtql.span))?;
+                let params = (self.next_anonymous..end).collect();
+                self.next_anonymous = end;
+                params
+            }
+        };
+        if let Some(arity) = arity {
+            if arity != parameters.len() {
+                return Err(located(
+                    Anomaly::from_code(crate::errors::FN_ARITY_ERROR, format!("XTQL fn expects {arity} argument(s), got {}", parameters.len())),
+                    xtql.span,
+                ));
+            }
+            if let Some(&max_idx) = parameters.iter().max() {
+                self.count = self.count.max(max_idx + 1);
+            }
+        }
+        let parameters = if arity.is_some() { parameters } else { Vec::new() };
+        let bytes = std::mem::size_of::<InlineXtql>()
+            .saturating_add(xtql.text.len())
+            .saturating_add(std::mem::size_of_val(parameters.as_slice()));
+        let metadata = self.memory.reserve(bytes).map_err(|error| located(error, xtql.literal_span))?;
+        self.inline.push(InlineXtql { span: xtql.span, query, parameters, _metadata: metadata });
+        Ok(())
     }
 
     fn visit_statement(&mut self, statement: &mut ast::Statement) -> Result<()> {
@@ -879,6 +959,7 @@ impl OperandResolver<'_> {
                 self.visit_query_body(right)
             }
             ast::QueryBody::Parenthesized(q) => self.visit_query(q),
+            ast::QueryBody::Xtql(xtql) => self.resolve_xtql(xtql),
         }
     }
 
@@ -951,6 +1032,7 @@ impl OperandResolver<'_> {
                 Ok(())
             }
             ast::TableFactor::NestedJoin { inner, .. } => self.visit_table_with_joins(inner),
+            ast::TableFactor::Xtql { xtql, .. } => self.resolve_xtql(xtql),
         }
     }
 
