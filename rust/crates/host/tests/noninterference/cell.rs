@@ -181,10 +181,10 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let right = verbs::database_route(&private.bind(visitor.clone(), None), request.clone())
         .await
         .unwrap();
-    assert_eq!(left, right);
+    assert_eq!(left.reply(), right.reply());
     assert_eq!((before_access.opens(), after_access.opens()), (0, 0));
     assert!(matches!(
-        right.outcome,
+        &right.reply().outcome,
         Some(cell::route_reply::Outcome::Refusal(data::Refusal {
             reason: Some(data::refusal::Reason::Unauthorized(_)),
             ..
@@ -194,7 +194,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         .await
         .unwrap();
     assert!(
-        matches!(visible.outcome, Some(cell::route_reply::Outcome::Route(route)) if route.pool == "pool")
+        matches!(&visible.reply().outcome, Some(cell::route_reply::Outcome::Route(route)) if route.pool == "pool")
     );
 
     let tenant = after.tenant.as_ref().unwrap();
