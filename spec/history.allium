@@ -2,6 +2,8 @@
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
 
+-- Positional unit scopes include empty binding premises so a following field retains its position.
+-- A map with no binding premises decodes with empty premises.
 -- Each persisted family reads and writes its current schema identity.
 -- Frame reading, restoration and candidate admission refuse superseded identities as BehindSchema.
 -- A trust observation requires the exact TxBatch and PrincipalRevocationCheckpoint identities at its physical predecessor.

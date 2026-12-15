@@ -344,7 +344,7 @@ pub struct UnitScopes {
     markers: BTreeSet<([u8; 32], Place)>,
     #[serde(default)]
     grants: BTreeMap<u64, ScopedGrantEntry>,
-    #[serde(default, skip_serializing_if = "BindingPremises::is_empty")]
+    #[serde(default)]
     binding_premises: BindingPremises,
 }
 
@@ -497,6 +497,16 @@ mod tests {
     fn key(byte: u8) -> UnitAnchorKey { UnitAnchorKey::of(&[byte; 8]).unwrap() }
 
     fn place(byte: u8) -> Place { Place::At([byte, 0, 0, 0]) }
+
+    #[test]
+    fn positional_unit_scopes_write_empty_binding_premises_before_the_next_field() {
+        let scopes = UnitScopes::default();
+        let bytes = bincode::serialize(&(&scopes, 0x7f_u8)).unwrap();
+        assert_eq!(bincode::deserialize::<(UnitScopes, u8)>(&bytes).unwrap(), (scopes.clone(), 0x7f));
+        let mut map = serde_json::to_value(&scopes).unwrap();
+        map.as_object_mut().unwrap().remove("binding_premises");
+        assert_eq!(serde_json::from_value::<UnitScopes>(map).unwrap(), scopes);
+    }
 
     #[test]
     fn k2_an_attach_is_refused_under_a_freeze_and_after_a_closure() {
