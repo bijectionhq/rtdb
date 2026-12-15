@@ -855,7 +855,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let cell_id = CellId::new("cell").unwrap();
     let scope = Scope { cell: cell_id.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
     let raw = Arc::new(logkeeper::MemoryRegisters::new());
-    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+    let keepers = MemoryKeepers::at_wall_epoch(3, 3, 1_000, 1).in_cell(cell_id.clone()).unwrap();
     let tier = LogTier::new(
         rtdb_log::keeper::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), Placement::Static(keepers.members())),
         raw.clone(), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
