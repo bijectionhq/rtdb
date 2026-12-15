@@ -35,7 +35,8 @@ fn deferred_array(node: &ProgramNode) -> bool {
         ProgramNode::Lowered(LoweredNode::List { .. }) => true,
         ProgramNode::Lowered(LoweredNode::Call { dispatch, .. })
         | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, .. }) => {
-            dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim)
+            dispatch.scalar_id() == rtdb_lang::ScalarId::RangeBins
+                || dispatch.evaluation_policy().access == OperandAccess::Array(ArrayAccess::Trim)
         }
         ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => list_cast(input, plan),
         _ => false,
@@ -177,7 +178,17 @@ impl ProgramRun<'_> {
             }
             _ => {}
         }
-        let value = self.array_operand(node, input, row, ctx)?;
+        let value = match unwrap_run_const(node) {
+            ProgramNode::Lowered(LoweredNode::Call { dispatch, args, result_type })
+            | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type })
+                if dispatch.scalar_id() == rtdb_lang::ScalarId::RangeBins =>
+            {
+                // Keep the compact time-bin list until the array consumer asks for its contents.
+                self.eval_call(dispatch, args, result_type, input, row, ctx)?
+                    .pop().expect("an array operand receives one row")
+            }
+            _ => self.array_operand(node, input, row, ctx)?,
+        };
         let list = match value {
             Value::List(list) | Value::FixedSizeList(list) => list,
             Value::Set(values) => ListValue::from(values),
