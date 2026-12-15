@@ -1281,6 +1281,10 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a time resolves to the last position whose batch time is at or below it",
+            "let step = 1_u64 << (high.0 - low.0).ilog2();", ("let step = high.0 - low.0 + 1;",),
+        )
+        self.check_rejected_replacements(
+            shell, "a time resolves to the last position whose batch time is at or below it",
             "is_none_or(|time| time <= asked)",
             ("is_none_or(|time| time < asked)", "is_none_or(|time| time >= asked)"),
         )
@@ -2447,8 +2451,12 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a command arriving during an append joins only if it is batchable",
-            "Some(Submission::Write(work)) if work.batchable() => {\n                        let mut group",
-            ("Some(Submission::Write(work)) => {\n                        let mut group",),
+            "Some(Submission::Write(work)) if work.batchable() => {\n                        stage_ready(",
+            ("Some(Submission::Write(work)) => {\n                        stage_ready(",),
+        )
+        self.check_rejected_replacements(
+            shell, "a command arriving during an append joins only if it is batchable",
+            "fill(input, barrier, &mut arrivals, remaining);", ("arrivals.extend(input.try_recv());",),
         )
         serial = (
             "let resolved = Box::pin(database.apply_serial_transaction(\n"

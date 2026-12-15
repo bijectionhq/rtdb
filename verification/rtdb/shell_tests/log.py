@@ -568,6 +568,10 @@ class LogShellTests(ShellCase):
         map_ = "the signed floor uses the aligned stream position for its version"
         parked = "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)"
         for law, original, replacement in (
+            ("the awake floor is resolved under the observed writer",
+             "observed.writer_epoch != writer_epoch.epoch.0", "false"),
+            ("the awake floor is resolved under the observed writer",
+             "raise_restorable_floor(observed, floor, at)", "raise_restorable_floor(observed, floor, Lsn(floor.position))"),
             (phys, "if through < at) {", "if through < Lsn(floor.position)) {"),
             (phys, "append.at() <= at", "append.at().0 <= floor.position"),
             (map_, "self.stream.own_lsn(version)", "Ok(Lsn(version.0))"),

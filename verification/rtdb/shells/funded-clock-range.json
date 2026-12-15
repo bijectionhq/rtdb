@@ -78,7 +78,7 @@
         "rust/crates/session/src/connection/write_retry.rs"
       ],
       "require": {
-        "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s+submitting\\.not_after\\(\\),\\s+resolved\\.claim,\\s+fingerprint,\\s+memory\\)\\?\\s*\\.with_visibility\\(resolved\\.visibility\\)\\s*\\.with_permit_provenance\\(admitted\\.cloned\\(\\)\\)\\?;\\s+match\\s+submit\\(writer,\\s+submitting,\\s+request,\\s+clocks,\\s+cancellation\\)\\.await\\?"
+        "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s+submitting\\.not_after\\(\\),\\s+resolved\\.claim,\\s+fingerprint,\\s+memory\\)\\?\\s*\\.with_visibility\\(resolved\\.visibility\\)\\s*\\.with_permit_provenance\\(admitted\\.cloned\\(\\)\\)\\?;\\s+let resolved_at = clocks\\.monotonic\\.now\\(\\);\\s*let outcome = submit\\(writer, submitting, request, clocks, cancellation\\)\\.await;\\s*tracing::debug!\\([^;]*\\);\\s*match outcome\\? \\{"
       }
     },
     {
@@ -155,7 +155,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a session write resolves at a linearizable read with every table resident": "let at = ReadSelector::linearizable\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*admitted\\.open_read\\(&head\\.all_tables\\(\\)\\?\\)\\.await\\.map\\(DatabaseRead::from\\)"
+        "a session write resolves at a linearizable read with every table resident": "async fn write_read\\([^)]*\\) -> Result<DatabaseRead> \\{\\s*self\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let at = ReadSelector::linearizable\\(\\);\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let cut = self\\.placed\\.runtime_now\\(\\);\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*let tables = head\\.all_tables\\(\\)\\?;\\s*let read = admitted\\.open_read\\(&tables\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(DatabaseRead::from\\(read\\)\\)"
       }
     },
     {

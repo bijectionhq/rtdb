@@ -939,14 +939,22 @@ class WriterShellTests(ShellCase):
         shell = "group-commit"
         for law, original, replacement in (
             ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
-             'let InFlight { waiters, writer_epoch, .. } = flight.pop_front().expect("the batch that landed");',
-             'let InFlight { waiters, writer_epoch, .. } = flight.pop_back().expect("the batch that landed");'),
+             'let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_front().expect("the batch that landed");',
+             'let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_back().expect("the batch that landed");'),
             ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
-             "flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent });",
-             "flight.push_front(InFlight { waiters, writer_epoch: authority.writer_epoch, sent });"),
+             "flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent, sent_at, through });",
+             "flight.push_front(InFlight { waiters, writer_epoch: authority.writer_epoch, sent, sent_at, through });"),
             ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
-             "Sending::Busy(batch) => {\n                    unclaimed.push_front((waiters, batch));",
-             "Sending::Busy(batch) => {\n                    unclaimed.push_back((waiters, batch));"),
+             "gate = SendGate::Busy;", "gate = SendGate::Open;"),
+            ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
+             "flight.len() < pipeline_depth", "flight.len() <= pipeline_depth"),
+            ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
+             "for batch in again.into_iter().rev() {", "for batch in again {"),
+            ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
+             "let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, frame_digests)", "let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, vec![])"),
+            ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
+             "}\n                    unclaimed.push_front((waiters, batch));",
+             "}\n                    unclaimed.push_back((waiters, batch));"),
             ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
              "!flight.back().is_some_and(|batch| batch.sent.holds)", "!flight.back().is_some_and(|_| false)"),
             ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
@@ -1109,6 +1117,8 @@ class WriterShellTests(ShellCase):
     def test_flush_merges_and_applies_home_masking_marks(self):
         shell = "shard-flush-erasure"
         for law, original, replacement in (
+            ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
+             "rows.masking_erased(&self.meta.source_erasures(&self.erased), &self.memory)", "Ok(rows)"),
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
             ("earliest is the issuer-wise min of two marks, None lowest",
@@ -1538,8 +1548,12 @@ class WriterShellTests(ShellCase):
              "submitting.not_after(), resolved.claim, fingerprint, memory)?",
              "Timestamp::MAX, resolved.claim, fingerprint, memory)?"),
             ("each session attempt guards its resolved operations with its claim",
-             "match submit(writer, submitting, request, clocks, cancellation).await?",
-             "match submit(writer, &mut Submitting::new(SubmissionKey::for_commit(None, Timestamp::MIN, None), Timestamp::MIN, None), request, clocks, cancellation).await?"),
+             "let outcome = submit(writer, submitting, request, clocks, cancellation).await;",
+             "let outcome = submit(writer, &mut Submitting::new(SubmissionKey::for_commit(None, Timestamp::MIN, None), Timestamp::MIN, None), request, clocks, cancellation).await;"),
+            ("a session write resolves at a linearizable read with every table resident",
+             "let at = ReadSelector::linearizable();", "let at = ReadSelector::latest();"),
+            ("a session write resolves at a linearizable read with every table resident",
+             "let tables = head.all_tables()?;", "let tables = Vec::new();"),
             ("the cell guards the supplied resolved effects with the admitted claim",
              "window: Window { not_after: Some(not_after), ..Window::default() },",
              "window: Window::default(),"),
@@ -1769,8 +1783,8 @@ class WriterShellTests(ShellCase):
         basis_gate = ("if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) { "
                       "work.origin.fail(error); continue; }")
         for law, original, replacement in (
-            (queued, "for work in queued {\n        let key = work.key();",
-             f"for work in queued {{\n        {basis_gate}\n        let key = work.key();"),
+            (queued, "work.observe_queue(deciding);\n        let key = work.key();",
+             f"work.observe_queue(deciding);\n        {basis_gate}\n        let key = work.key();"),
             (queued, "keys.clear();\n        }",
              f"keys.clear();\n            {basis_gate}\n        }}"),
             (queued, "joined.0.entry(key).or_default().push(work);",

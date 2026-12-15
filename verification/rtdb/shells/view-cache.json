@@ -81,7 +81,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<\\x27_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let \\(head, mark\\) = self\\s*\\.request\\(\\|reply\\| Submission::Control\\(Box::new\\(ports::WriterControl::PlannedHead \\{ cut, reply \\}\\)\\)\\)\\s*\\.await\\?;"
+        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<'_>\\)> \\{\\s*let started = self\\.monotonic\\.now\\(\\);\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let confirmed = self\\.monotonic\\.now\\(\\);\\s*let \\(head, mark\\) = self\\s*\\.request\\(\\|reply\\| Submission::Control\\(Box::new\\(ports::WriterControl::PlannedHead \\{ cut, reply \\}\\)\\)\\)\\s*\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(\\(head, self\\.planned\\(mark\\)\\)\\)"
       }
     },
     {
@@ -298,7 +298,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "an active query carries the captured head and its admission into its admitted read": "HeldRead::from\\(self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?\\)"
+        "an active query carries the captured head and its admission into its admitted read": "async fn admit_query\\(&self, at: ReadSelector, cancellation: &CancellationToken\\) -> Result<HeldRead> \\{\\s*self\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let read = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(HeldRead::from\\(read\\)\\)"
       }
     },
     {
@@ -306,7 +306,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a session write reads the admitted head and cut with every table resident": "(?s)async fn write_read\\b(?:(?!\\n    \\}).)*?let at = ReadSelector::linearizable\\(\\);(?:(?!\\n    \\}).)*?let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*admitted\\.open_read\\(&head\\.all_tables\\(\\)\\?\\)\\.await\\.map\\(DatabaseRead::from\\)"
+        "a session write reads the admitted head and cut with every table resident": "async fn write_read\\([^)]*\\) -> Result<DatabaseRead> \\{\\s*self\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*let at = ReadSelector::linearizable\\(\\);\\s*let start = self\\.placed\\.runtime_now\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let cut = self\\.placed\\.runtime_now\\(\\);\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*let tables = head\\.all_tables\\(\\)\\?;\\s*let read = admitted\\.open_read\\(&tables\\)\\.await\\?;\\s*tracing::debug!\\([^;]*\\);\\s*Ok\\(DatabaseRead::from\\(read\\)\\)"
       }
     },
     {
