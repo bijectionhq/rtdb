@@ -59,17 +59,13 @@ impl WriterCore {
     /// The caller holds the single-log order point after settling all ambiguous appends.
     /// Compare custody with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
     pub(in crate::pipeline) async fn retire_staged_payload_keys(&self) -> Result<()> {
-        let authority = self.authority()?;
-        if !self.flush_read().settled_for_flush(authority)? { return Err(rtdb_log::no_writer()); }
+        let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
         let root = self.state().transactions.head().meta.staging_root().clone();
         retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &root).await
     }
 
     pub(super) fn publication_pages(&self) -> Result<PublicationPages> {
-        let authority = self.authority()?;
-        if !self.flush_read().settled_for_flush(authority)? {
-            return Err(rtdb_log::no_writer());
-        }
+        let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
         Ok(self.publication_pages_under(authority, rtdb_log::segment_log::next(self.state().head)?))
     }
 
