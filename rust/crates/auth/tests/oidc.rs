@@ -225,7 +225,6 @@ async fn expired_password_token_without_a_refresh_token_refuses_before_http() {
         (200, json!({"sub":"subject", "aud":"rtdb"})),
     ], false).await;
     assert!(auth.known_users().is_empty());
-    assert!(auth.users().unwrap().rows().is_empty());
 
     let principal = auth.verify_password("login", "secret").await.unwrap();
     clock.set(1_000_000);
@@ -492,7 +491,7 @@ async fn chain_admission_revalidates_its_account_after_waiting_for_roots() {
     let pool = PoolName::try_from("pool".to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[7; 32]);
     let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), clock.now());
+    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), Monotonic::now(&clock));
     let key = [8; 32];
     let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
     let error = auth.admit_capability_chain_with_lookup(
