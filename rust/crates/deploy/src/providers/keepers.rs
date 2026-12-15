@@ -125,7 +125,7 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
         let kind = logkeeper_contract::SignKind::WriterBinding;
         let signature = transport.0.sign(kind, b"binding").unwrap();
-        let verifier = verifier(identity.trust());
+        let verifier = verifier(identity.trust(), Replication::Standard);
         let caller = verifier.verify_caller(now, kind, b"binding", &signature).unwrap();
         assert_eq!(caller, *transport_identity(&identity).unwrap().caller());
         assert_eq!(verifier.verify_caller(now, kind, b"other binding", &signature), None);
