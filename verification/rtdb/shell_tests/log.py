@@ -961,7 +961,7 @@ class LogShellTests(ShellCase):
 
     def test_covered_drop_does_not_forget_a_segment_still_needed(self):
         self.check_rejected_replacements(
-            "seat-roll", "a covered drop advances only through full tail segments and forgets the successful drops",
-            "Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {}",
+            "seat-roll", "a covered drop advances only through full tail segments as an oldest-first prefix and forgets the successful drops",
+            "Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => break,",
             ("Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => dropped.push(segment.id),",),
         )

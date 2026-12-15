@@ -121,7 +121,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "restore time resolves later versions before falling back to an inherited cut": "let opened = self\\.open_restore_basis\\(observed, floor, BasisRequest::AsOf\\(time\\)\\)\\.await\\?;\\s*Ok\\(TerminalCut \\{ position: opened\\.cut\\(\\)\\.position\\(\\), time_micros: opened\\.recorded_time\\(\\)\\.map\\(\\|time\\| time\\.0\\) \\}\\)[\\s\\S]*?let inherited = head\\.meta\\.inherited_birth_version\\(\\)\\.filter\\(\\|version\\| version\\.0 == floor\\.position\\)[\\s\\S]*?open_basis\\(head, &self\\.database\\.buffers, basis, request, Version\\(floor\\.position\\)",
+        "restore time resolves later versions before falling back to an inherited cut": "let opened = self\\.open_restore_basis\\(observed, floor, BasisRequest::AsOf\\(time\\)\\)\\.await\\?;\\s*Ok\\(TerminalCut \\{ position: opened\\.cut\\(\\)\\.position\\(\\), time_micros: opened\\.recorded_time\\(\\)\\.map\\(\\|time\\| time\\.0\\) \\}\\)[\\s\\S]*?let inherited = self\\.birth_version\\(\\)\\.await\\?\\.filter\\(\\|version\\| version\\.0 == floor\\.position\\)[\\s\\S]*?open_basis\\(head, &self\\.database\\.buffers, basis, request, Version\\(floor\\.position\\)",
         "an awake restore persists the validated version of its time cut": "let selected = history\\.open_restore_basis\\(&observed, floor, BasisRequest::AsOf\\(time\\)\\)\\.await\\?;\\s*let position = selected\\.cut\\(\\)\\.position\\(\\);[\\s\\S]*?self\\.flushed_point\\(selected\\.cut\\(\\)\\.version\\(\\), selected\\.recorded_time\\(\\), time\\)\\.await\\?[\\s\\S]*?let restore = Restore \\{\\s*position, cap: point\\.cap, marker_commit: Some\\(time\\)"
       },
       "forbid": {

@@ -18,7 +18,7 @@ class TransactionShellTests(ShellCase):
             ("the admitted trust arm is decoded only after predecessor validation",
              "            admit_trust()?;", ""),
             ("active trim keeps a published basis at the successor floor predecessor",
-             ".take_while(|end| protected_bases.contains(end))", ""),
+             ".filter(|end| protected_bases.contains(end))", ""),
         ):
             self.check_rejected_replacements("retained-trust-predecessor", law, original, (mutant,))
 
@@ -1558,7 +1558,8 @@ class TransactionShellTests(ShellCase):
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
              "entry.read_into(store, domain, &mut delta, db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
             ("an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)",
-             "erased.close_units(self.units.iter().copied(), deadline);", ""),
+             "erased.close_units(self.units.iter().copied(), deadline);\n        erased.close_generations(&self.purged_generations);",
+             "erased.close_generations(&self.purged_generations);"),
             ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
              "            self.close_units([unit], deadline);\n", ""),
             ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
@@ -3523,7 +3524,7 @@ class TransactionShellTests(ShellCase):
             ("roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;",
              ("roots = before;",)),
             ("let append = bind(roots)", ("let append = bind(before)",)),
-            ("if let Some(armed) = edit.apply(reactions.version(), slots)? {", ("if let Some(armed) = None {",)),
+            ("let armed = edit.apply(reactions.version(), slots)?;", ("let armed = None;",)),
             ("index.stage_rows_ending(roots, rows, self.transition)",
              ("index.stage_rows_ending(roots, BTreeMap::new(), self.transition)",)),
         ):

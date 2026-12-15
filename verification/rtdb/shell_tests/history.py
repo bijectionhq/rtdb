@@ -332,8 +332,8 @@ class HistoryShellTests(ShellCase):
              'if record.kind() != crate::derived::entity_history::DESCRIPTOR.id.as_str()',
              ('if false', 'if record.kind() == crate::derived::entity_history::DESCRIPTOR.id.as_str()')),
             ('an entry read records the legal deadline of each unit it closes (K11)',
-             'erased.due_units(self.units.iter().copied(), self.erase_by);',
-             ('',)),
+             'erased.close_generations(&self.purged_generations);\n        erased.due_units(self.units.iter().copied(), self.erase_by);',
+             ('erased.close_generations(&self.purged_generations);',)),
             ('a closed unit keeps the earliest legal deadline of the erases that closed it (K11)',
              '*earliest = (*earliest).min(erase_by);',
              ('*earliest = (*earliest).max(erase_by);',)),
@@ -2493,7 +2493,7 @@ class HistoryShellTests(ShellCase):
         )
         for original, mutants in (
             ("let deadline = self.inflight()?.deadline(self.t_e);", ("let deadline = Timestamp::MAX;",)),
-            ("erased.close_units(self.units.iter().copied(), deadline);", ("",)),
+            ("erased.close_units(self.units.iter().copied(), deadline);\n        erased.close_generations(&self.purged_generations);", ("erased.close_generations(&self.purged_generations);",)),
             ("erased.close_bulk(*issuer.as_bytes(), position, bulk.set.root, digests.into(), deadline);", ("",)),
             ("entry.read_into(store, domain, &mut delta, db, position, &subjects, limit).await?;", ("",)),
         ):

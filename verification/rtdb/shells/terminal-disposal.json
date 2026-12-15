@@ -146,7 +146,7 @@
         "rust/crates/lineage/src/lineage_secrets.rs"
       ],
       "require": {
-        "only the key home's whole-lineage destruction witnesses a database destroy": "let Some\\(founder\\) = birth_founder\\(self\\.0\\.store\\.as_ref\\(\\), database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*self\\.0\\.keys\\.retired\\(LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await\\s*\\.map_err\\(\\|error\\| key_home_error\\(founder, error\\)\\)"
+        "only the key home's whole-lineage destruction witnesses a database destroy": "let Some\\(birth\\) = read_birth\\(self\\.0\\.store\\.as_ref\\(\\), database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*let founder = birth\\.founder\\(\\);\\s*self\\.0\\.keys\\.retired\\(LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await\\s*\\.map_err\\(\\|error\\| key_home_error\\(founder, error\\)\\)"
       }
     },
     {

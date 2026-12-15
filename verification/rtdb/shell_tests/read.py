@@ -562,7 +562,7 @@ class ReadShellTests(ShellCase):
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool).await?",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool).await?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             ").await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
+             ").await?;\n        database.hold_birth_erases(&root)?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
              "database.install_committed(state);"),
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time).await.map(ChangeWindow::Stopped);",

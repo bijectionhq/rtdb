@@ -2806,7 +2806,7 @@ class ControlPlaneShellTests(ShellCase):
             ("inherited-restore", "a forked head with no birth evidence refuses rather than reporting no birth",
              "let at = next(root_lsn)?;", "let at = next(self.database.state().stream.own_lsn(Version(root_lsn.0))?)?;"),
             ("inherited-restore", "rewind uses inherited proof only at the floor and exact above it",
-             "head.meta.inherited_birth_version().is_some_and(|inherited| target <= inherited)",
+             "self.birth_version().await?.is_some_and(|inherited| target <= inherited)",
              "head.meta.birth_edge().is_some_and(|edge| target <= edge.through)"),
             ("restore-scales", "unseated fork restore admits versions through the folded inherited frontier",
              "let frontier = if let Some(inherited) = self.unwoken_version() {", "let frontier = if let Some(inherited) = None {"),
@@ -3397,8 +3397,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_pool_adoption_keeps_inherited_versions_distinct_from_positions(self):
         for law, original, mutant in (
             ("pool adoption reads the logical birth version from the checked source fold",
-             "inherited_version: folded.meta.inherited_birth_version(),",
-             "inherited_version: folded.meta.birth_root_lsn().map(|lsn| Version(lsn.0)),"),
+             "let inherited_version = match folded.meta.inherited_birth_version() {\n            Some(inherited) => Some(inherited),\n            None => self.imported_birth(log.database()).await?.map(|imported| imported.birth_version()),\n        };",
+             "let inherited_version = folded.meta.birth_root_lsn().map(|lsn| Version(lsn.0));"),
             ("the adoption port carries a typed inherited version alongside the recorded position",
              "source: &DbRef, inherited_version: Option<Version>, origin: Option<BirthOrigin>",
              "source: &DbRef, inherited_version: Option<u64>, origin: Option<BirthOrigin>"),
@@ -3597,8 +3597,8 @@ class ControlPlaneShellTests(ShellCase):
              "if !annex.lineage_stamps.contains(&namespace.0) { return Err(registers_unavailable()); }",
              ""),
             ("only cell control can relay recovery work to a pool (R84 Appendix F R1)",
-             "Request::FenceRecovery(_) => !own.is_control() && peer.scope.is_control(),",
-             "Request::FenceRecovery(_) => !own.is_control(),"),
+             "Request::FenceRecovery(_) | Request::PartnerRecovery(_) => !own.is_control() && peer.scope.is_control(),",
+             "Request::FenceRecovery(_) | Request::PartnerRecovery(_) => !own.is_control(),"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
