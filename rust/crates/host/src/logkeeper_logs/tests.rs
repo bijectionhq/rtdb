@@ -58,16 +58,12 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
     assert!(matches!(keys.get(&target, first).await, Err(SegmentKeyError::Corrupt(_))));
     assert!(matches!(keys.get(&foreign, first).await, Err(SegmentKeyError::Invalid(_))));
 
-    let path = format!("keys/domain/db/{:032x}/seg/{:032x}", source.db.0, first.0);
-    let (wrapped, _) = primary.get(&path).await.unwrap().unwrap();
-    let mut legacy = wrapped.to_vec();
-    assert_eq!(&legacy[..4], b"RKH1");
-    assert_eq!(legacy[12], 3);
-    legacy[12] = 2;
-    for bucket in [primary, secondary] {
-        let (_, tag) = bucket.get(&path).await.unwrap().unwrap();
-        bucket.put_if(&path, Bytes::copy_from_slice(&legacy), Condition::Matches(tag)).await.unwrap();
-    }
+    let path = format!("db/{:032x}/seg/{:032x}", source.db.0, first.0);
+    let stored = home.read(&path).await.unwrap().unwrap();
+    let mut legacy = stored.payload.to_vec();
+    assert_eq!(legacy[0], 4);
+    legacy[0] = 2;
+    home.commit(&path, keyhome::Change::Replace { base: &stored, payload: &legacy }).await.unwrap();
     let reopened = keyhome::SegmentKeys::new(home, kms);
     assert!(matches!(reopened.segment_key(source.pool.name.as_str(), source.db.0, first.0).await,
         Err(keyhome::Error::Unsupported(_))));
@@ -156,7 +152,8 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
     keys.create(&db, segment, HeadVersion(1), &Key32::new([2; 32])).await.unwrap();
     home.commit("kek/old", Change::Retire).await.unwrap();
     let reopened = keyhome::SegmentKeys::new(home.clone(), kms);
-    assert!(matches!(reopened.get(&db, segment).await, Err(SegmentKeyError::Punctured)));
+    assert!(matches!(reopened.get(&db, segment).await,
+        Err(SegmentKeyError::Corrupt(message)) if message.contains("missing pool KEK")));
 
     let port = SegmentKeyHome(home.clone());
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);

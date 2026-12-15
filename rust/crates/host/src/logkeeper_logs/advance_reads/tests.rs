@@ -72,8 +72,9 @@ impl OwnerTails for ScriptedTails {
         self.held_views.lock().push(view);
         let answer = self.holds.lock().remove(0);
         let release = self.release.clone();
-        let mut guard = Cancelled(Arc::clone(&self.dropped), false);
+        let dropped = Arc::clone(&self.dropped);
         Box::pin(async move {
+            let mut guard = Cancelled(dropped, false);
             if let Some(release) = release {
                 release.notified().await;
             }

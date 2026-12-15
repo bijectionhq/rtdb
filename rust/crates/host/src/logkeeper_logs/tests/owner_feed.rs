@@ -163,9 +163,9 @@ impl OwnerFeed {
         assert_eq!(self.calls.load(Ordering::Relaxed), 1);
         let FeedPollError::KeeperRefused(error) = error else { unreachable!() };
         let reason = refusal(&rtdb_log::log_error(error));
-        assert_eq!(reason, proto::refusal::Reason::Forbidden(proto::Empty {}));
+        assert_eq!(reason, proto::refusal::Reason::Unauthorized(proto::refusal::Unauthorized::default()));
         let wire = proto::Refusal { reason: Some(reason), ..Default::default() };
-        assert_eq!(wire.encode_to_vec(), [0x9a, 0x02, 0x00]); // field 35, empty message
+        assert_eq!(wire.encode_to_vec(), [0x7a, 0x00]); // field 15, with no grant-root evidence
     }
 }
 
