@@ -61,9 +61,9 @@ theorem committed_position_survives_port_projection :
   let state := stateOf reached
   let writerFact : Fact Nat := ⟨1, 1, quorum, 6, .writer⟩
   have writerFactPresent : writerFact ∈ state.facts := List.Mem.tail _ List.mem_cons_self
-  let seal : BatchSeal (List Nat) := ⟨1, 0, [], [7], [7], 1⟩
+  let batchSeal : BatchSeal (List Nat) := ⟨1, 0, [], [7], [7], 1⟩
   refine ⟨state, reached, ?_, rfl, rfl, ?_, ?_, ?_⟩
-  · refine ⟨⟨1, [7], fun _ => 7, .committed 1 seal⟩, ?_, 0, [7], by decide, ?_⟩
+  · refine ⟨⟨1, [7], fun _ => 7, .committed 1 batchSeal⟩, ?_, 0, [7], by decide, ?_⟩
     · exact ⟨rfl, rfl, by decide, rfl,
         ⟨⟨genesis, rfl, by decide⟩, rfl, ⟨writerFact, writerFactPresent, rfl, rfl, by decide⟩⟩,
         fun _ lost => by cases lost⟩

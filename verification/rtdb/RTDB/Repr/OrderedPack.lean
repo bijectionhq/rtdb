@@ -110,7 +110,9 @@ theorem selection_reads_the_unique_cover {scope first last spans} (chain : Tiles
   | some chosen =>
     have lookup : spans.find? (fun span => span.coversAt generation) = some chosen := found
     have inList := List.mem_of_find?_eq_some lookup
-    have covers : chosen.covers generation := of_decide_eq_true (List.find?_some lookup)
+    have hit : chosen.coversAt generation = true := List.find?_some (p := fun span : Span => span.coversAt generation) lookup
+    have covers : chosen.covers generation :=
+      of_decide_eq_true (p := chosen.after < generation ∧ generation ≤ chosen.through) hit
     have same := unique chosen inList covers
     exact ⟨chosen, rfl, covers, fun other listed hits => (unique other listed hits).trans same.symm⟩
 
