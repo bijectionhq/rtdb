@@ -19,6 +19,7 @@
 
 mod certificate;
 pub mod contract;
+#[cfg(test)]
 pub mod faulty;
 pub mod ingress;
 pub mod issuance;

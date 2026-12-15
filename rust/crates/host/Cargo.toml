@@ -116,7 +116,7 @@ logkeeper-testkit.workspace = true
 prost-types.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api.workspace = true
-rtdb-blob.workspace = true
+rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-adapter-server.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
@@ -129,6 +129,7 @@ rtdb-row-deadlines.workspace = true
 rtdb-history.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
+rtdb-net = { workspace = true, features = ["test-support"] }
 rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-plan.workspace = true

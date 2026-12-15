@@ -2,6 +2,7 @@
 
 pub mod contract;
 pub mod error;
+#[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
 pub mod io_lane;
 pub mod io_region;

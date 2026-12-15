@@ -41,6 +41,7 @@ struct MountedSpace {
 }
 
 impl MountedSpace {
+    #[cfg(any(test, feature = "test-support"))]
     fn faulty(
         self,
         consultation: rtdb_effects::deterministic::Consultation,
@@ -422,6 +423,7 @@ impl RegisterSpace {
     }
 
     /// Decorates the space's underlying [`BlobStore`] with a passive deterministic fault decorator.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn faulty(
         self,
         consultation: rtdb_effects::deterministic::Consultation,
@@ -585,6 +587,7 @@ impl OpenedProvider {
     }
 
     /// Decorates every disjoint space's underlying [`BlobStore`] with a passive deterministic fault decorator.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn faulty(
         self,
         consultation: rtdb_effects::deterministic::Consultation,

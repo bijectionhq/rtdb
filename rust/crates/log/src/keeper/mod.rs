@@ -7,6 +7,7 @@
 pub use directory::KeeperDirectory;
 pub use tier::{KeeperBoundary, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub mod faulty;
 mod directory;
 mod tier;

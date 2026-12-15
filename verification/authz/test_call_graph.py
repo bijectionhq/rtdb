@@ -333,6 +333,12 @@ class ReleasePolicyTests(unittest.TestCase):
                     self.assertIn(crate, crates)
                     self.assertLessEqual(set(features), crates[crate])
 
+    def test_no_profile_compiles_a_test_only_feature(self):
+        for profile, expected in self.reviewed["profiles"].items():
+            for crate, features in expected["crate_features"].items():
+                with self.subTest(profile=profile, crate=crate):
+                    self.assertEqual([feature for feature in features if feature.startswith("test-")], [])
+
     def test_ci_exports_and_checks_every_profile(self):
         workflow = (REPOSITORY / ".github/workflows/rtdb.yml").read_text()
         checked = re.findall(r"call_graph\.py verification/authz/policy\.json --mir (\S+) ", workflow)

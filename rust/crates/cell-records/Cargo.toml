@@ -48,6 +48,7 @@ uuid.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [dev-dependencies]
+rtdb-blob = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio = { workspace = true, features = ["test-util"] }

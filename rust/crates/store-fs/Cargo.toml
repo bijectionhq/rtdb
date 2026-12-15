@@ -20,6 +20,7 @@ uuid.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio.workspace = true
 

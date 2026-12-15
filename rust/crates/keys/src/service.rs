@@ -2,6 +2,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
 use crate::names::{ErasureProfile, KeyName as ServiceGeneration};
+#[cfg(any(test, feature = "test-support"))]
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -206,6 +207,7 @@ impl KeyRetirement {
     /// on the undecorated provider (Pass L X13-p'').
     ///
     /// Takes no service and no wrapping closure: the key crate constructs the decorator itself.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn faulty(mut self, consultation: &Consultation, process: ProcessIdentity) -> Self {
         self.service = Arc::new(crate::faulty::FaultyKeyService::new(
             Arc::clone(&self.service),

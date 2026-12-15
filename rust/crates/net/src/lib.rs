@@ -4,6 +4,7 @@
 
 pub mod errors;
 pub mod contract;
+#[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
 pub mod listen;
 pub mod memory;
