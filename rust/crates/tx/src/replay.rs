@@ -1034,7 +1034,7 @@ impl Committed {
     async fn prepare_census(
         &self, lsn: Lsn, entry: &Entry<Record>,
     ) -> Result<Option<PreparedCensus>> {
-        use rtdb_fold_persisted::sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, TxBatch};
+        use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::{CensusRegisterEdit, CensusSnapshot, TxBatch}};
         use rtdb_value::schema::Schema;
 
         let version = self.version_of(lsn)?;
@@ -1279,8 +1279,8 @@ impl Committed {
                 <rtdb_fold_persisted::sections::Punctured as rtdb_value::schema::Schema>::NAME => {
                     let _: rtdb_fold_persisted::sections::Punctured = section.decode()?;
                 }
-                <rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME => {
-                    let mask: rtdb_fold_persisted::sections::LineageMask = section.decode()?;
+                <rtdb_fold_persisted::history::lineage_mask::LineageMask as rtdb_value::schema::Schema>::NAME => {
+                    let mask: rtdb_fold_persisted::history::lineage_mask::LineageMask = section.decode()?;
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some() {
                         return Err(invalid("A lineage mask is a control entry"));
                     }
@@ -1555,7 +1555,7 @@ impl Committed {
                     }
                 }
                 <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
-                    use rtdb_fold_persisted::sections::{LineageMask, TxBatch};
+                    use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::TxBatch};
                     use rtdb_value::schema::Schema;
                     if entry.sections.section(TxBatch::NAME).is_none() && entry.sections.section(LineageMask::NAME).is_none() {
                         return Err(invalid("Text statistics erase evidence requires its transaction or inherited mask"));
@@ -1959,7 +1959,8 @@ mod stream_index_tests {
         use rtdb_fold_persisted::{
             catalog::{roots, write_census_snapshot},
             census::RowSize,
-            sections::{CensusSnapshot, LineageMask},
+            history::lineage_mask::LineageMask,
+            sections::CensusSnapshot,
         };
         use rtdb_value::{coord::Version, id::{Iid, TableRef}, schema::Framed, time::Interval};
 

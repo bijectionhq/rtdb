@@ -485,7 +485,7 @@ impl AppliedLogHead<'_> {
 pub(crate) fn sections_masking(sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<bool> {
     if sections.sections().iter().any(|section| matches!(section.family(),
         <rtdb_fold_persisted::sections::Punctured as Schema>::NAME
-        | <rtdb_fold_persisted::sections::LineageMask as Schema>::NAME
+        | <rtdb_fold_persisted::history::lineage_mask::LineageMask as Schema>::NAME
         | <rtdb_history::lineage::Restored as Schema>::NAME))
     {
         return Ok(true);
@@ -1050,7 +1050,7 @@ mod tests {
             witnessed: Vec::new(),
             fork: None,
             sections: HistoryEntry::new(vec![
-                rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::LineageMask {
+                rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::history::lineage_mask::LineageMask {
                     erases: vec![(rtdb_value::coord::DatabaseId([1; 16]), Version(4))],
                     rows: Vec::new(),
                     subjects: Default::default(),

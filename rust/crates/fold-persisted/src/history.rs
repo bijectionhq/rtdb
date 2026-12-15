@@ -25,6 +25,7 @@ mod global_generations;
 mod owner_counters;
 mod group_counts;
 mod lineage;
+pub mod lineage_mask;
 mod missing_key;
 mod pins;
 mod principal_revocations;
@@ -95,7 +96,7 @@ use rtdb_history::{
 use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
-        CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured, Removed,
+        CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryWindow, Punctured, Removed,
         KeyedRowAddress, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
@@ -107,6 +108,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use crate::meta::BranchTable;
+use lineage_mask::LineageMask;
 use event_listener::Event;
 use parking_lot::RwLock;
 

@@ -122,7 +122,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::HistoryWindow>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryFloorRaised>().expect("unique schema family");
     inventory.add::<crate::sections::Punctured>().expect("unique schema family");
-    inventory.add::<crate::sections::LineageMask>().expect("unique schema family");
+    inventory.add::<crate::history::lineage_mask::LineageMask>().expect("unique schema family");
     inventory.add::<crate::sections::TextEraseCorrections>().expect("unique schema family");
     inventory.add::<crate::sections::TextWriteUpdates>().expect("unique schema family");
     inventory.add::<crate::sections::RowAddresses>().expect("unique schema family");

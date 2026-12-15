@@ -1,0 +1,232 @@
+use prost::Message;
+use rtdb_value::{
+    coord::{DatabaseId, Version},
+    error::{Anomaly, Result},
+    schema::{Schema, SchemaId},
+};
+
+use crate::{
+    proto,
+    schemas::{LINEAGE_MASK_ID, LINEAGE_MASK_NAME},
+    sections::invalid,
+};
+
+use super::{InheritedEraseMarks, MaskedGroup, MaskedRow, MaskedTextSubjects};
+
+/// Inherited ancestor erasures applied to this database's fold. Masking.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LineageMask {
+    pub erases: Vec<(DatabaseId, Version)>,
+    /// The counted rows the erases end, captured payload-free at their owners before the mask applied (SHARD-v2 R44). Additive:
+    /// empty at one shard and in a record written before it.
+    pub rows: Vec<MaskedRow>,
+    /// The erase marks of the rows the erases name, which every owner retires from the text sources it holds when the record
+    /// folds (SHARD-v2 R57 §3.1, R51): no owner can read the ancestor's ledger at a replay. Additive: empty at one shard, where
+    /// the record's `TextEraseCorrections` section carries the evidence, and in a record written before it.
+    pub subjects: MaskedTextSubjects,
+}
+
+impl Schema for LineageMask {
+    const NAME: &'static str = LINEAGE_MASK_NAME;
+    const ID: SchemaId = LINEAGE_MASK_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        if self.erases.is_empty() {
+            return Err(invalid("A lineage mask names at least one ancestor erase"));
+        }
+        for ((issuer_slot, _, _), marks) in &self.subjects {
+            let (_, through) = self.erases.get(*issuer_slot as usize)
+                .ok_or_else(|| invalid("A lineage mask subject names an unknown issuer slot"))?;
+            if !marks.within_prefix(through.0) {
+                return Err(invalid("A lineage mask subject lies beyond its issuer prefix"));
+            }
+        }
+        Ok(proto::LineageMask {
+            erases: self.erases.iter().map(|(database_id, position)| proto::LineageMaskEntry {
+                database_id: Some(database_id.0.to_vec()),
+                position: Some(position.0),
+                reflected_at: None,
+            }).collect(),
+            rows: self.rows.iter().map(masked_row_to_proto).collect(),
+            subjects: self.subjects.iter().map(masked_subject_to_proto).collect(),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::LineageMask::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::LineageMask> for LineageMask {
+    type Error = Anomaly;
+
+    fn try_from(mask: proto::LineageMask) -> Result<Self> {
+        if mask.erases.is_empty() {
+            return Err(invalid("A lineage mask names at least one ancestor erase"));
+        }
+        let erases = mask.erases.into_iter().map(|entry| {
+            if entry.reflected_at.is_some() { return Err(invalid("A lineage mask record takes its version from its frame")); }
+            let database_id = entry.database_id.and_then(|bytes| bytes.try_into().ok())
+                .map(DatabaseId)
+                .ok_or_else(|| invalid("A lineage mask names its ancestor by 16 bytes"))?;
+            let position = entry.position.ok_or_else(|| invalid("A lineage mask entry requires its position"))?;
+            Ok((database_id, Version(position)))
+        }).collect::<Result<Vec<_>>>()?;
+        let rows = mask.rows.into_iter().map(masked_row_of_proto).collect::<Result<Vec<_>>>()?;
+        let mut subjects = MaskedTextSubjects::new();
+        for subject in mask.subjects {
+            let (address, marks) = masked_subject_of_proto(subject)?;
+            let (_, through) = erases.get(address.0 as usize)
+                .ok_or_else(|| invalid("A lineage mask subject names an unknown issuer slot"))?;
+            if !marks.within_prefix(through.0) {
+                return Err(invalid("A lineage mask subject lies beyond its issuer prefix"));
+            }
+            if subjects.insert(address, marks).is_some() {
+                return Err(invalid("A lineage mask names a row's erase marks twice for one issuer"));
+            }
+        }
+        Ok(Self { erases, rows, subjects })
+    }
+}
+
+fn masked_row_to_proto(row: &MaskedRow) -> proto::MaskedRowEntry {
+    proto::MaskedRowEntry {
+        schema: Some(row.table.schema.clone()), table: Some(row.table.table.clone()), generation: Some(row.generation),
+        place: Some(row.place.clone()),
+        cell: match row.cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(cell) },
+        row: Some(row.row.to_vec()), version_time: Some(row.version.0), version_position: Some(row.version.1), version_ordinal: Some(row.version.2), deadline: row.deadline,
+        projections: row.projections.iter().map(|projection| projection.to_vec()).collect(),
+        groups: row.groups.iter().map(|group| proto::MaskedGroupEntry {
+            projection: Some(group.projection.to_vec()), expiry_folded: Some(group.expiry_folded),
+            ordered_group: Some(group.group.key().to_vec()),
+            sums_i128: group.group.sums().iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+        }).collect(),
+    }
+}
+
+fn masked_subject_to_proto(
+    ((issuer_slot, table, iid), marks): (&(u32, rtdb_value::id::TableRef, rtdb_value::id::Iid), &InheritedEraseMarks),
+) -> proto::MaskedSubjectEntry {
+    proto::MaskedSubjectEntry {
+        issuer_slot: Some(*issuer_slot),
+        schema: Some(table.schema.clone()), table: Some(table.table.clone()), row: Some(iid.0.to_vec()),
+        through_time: marks.through.map(|mark| mark.time.0), through_version: marks.through.map(|mark| mark.version), through_ordinal: marks.through.map(|mark| mark.ordinal),
+        exact: marks.exact.iter().map(|mark| proto::MaskedVersionMark { time: Some(mark.time.0), version: Some(mark.version), ordinal: Some(mark.ordinal) }).collect(),
+    }
+}
+
+fn masked_subject_of_proto(
+    subject: proto::MaskedSubjectEntry,
+) -> Result<((u32, rtdb_value::id::TableRef, rtdb_value::id::Iid), InheritedEraseMarks)> {
+    use rtdb_fold_core::erasure::EraseMark;
+    let missing = || invalid("A lineage mask subject requires its issuer slot, table, row and marks");
+    let through = match (subject.through_time, subject.through_version, subject.through_ordinal) {
+        (Some(time), Some(version), Some(ordinal)) => Some(EraseMark { time: rtdb_value::timestamp::Timestamp(time), version, ordinal }),
+        (None, None, None) => None,
+        _ => return Err(missing()),
+    };
+    let exact = subject.exact.into_iter().map(|mark| match (mark.time, mark.version, mark.ordinal) {
+        (Some(time), Some(version), Some(ordinal)) => Ok(EraseMark { time: rtdb_value::timestamp::Timestamp(time), version, ordinal }),
+        _ => Err(missing()),
+    }).collect::<Result<std::collections::BTreeSet<_>>>()?;
+    if through.is_none() && exact.is_empty() { return Err(missing()); }
+    let table = rtdb_value::id::TableRef::new(subject.schema.ok_or_else(missing)?, subject.table.ok_or_else(missing)?);
+    let row: [u8; 16] = subject.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
+    let issuer_slot = subject.issuer_slot.ok_or_else(missing)?;
+    Ok(((issuer_slot, table, rtdb_value::id::Iid(row)), InheritedEraseMarks { through, exact }))
+}
+
+fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<MaskedRow> {
+    let missing = || invalid("A lineage mask row requires every field of its evidence");
+    let place = row.place.ok_or_else(missing)?;
+    let projections = row.projections.into_iter().map(|bytes| bytes.try_into().map_err(|_| missing())).collect::<Result<Vec<[u8; 32]>>>()?;
+    let mut groups: Vec<MaskedGroup> = Vec::with_capacity(row.groups.len());
+    for entry in row.groups {
+        let projection: [u8; 32] = entry.projection.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
+        let sums = entry.sums_i128.into_iter()
+            .map(|sum| <[u8; 16]>::try_from(sum).map(i128::from_be_bytes).map_err(|_| missing()))
+            .collect::<Result<Vec<_>>>()?;
+        let group = rtdb_index::kept_total::KeptGroup::new(entry.ordered_group.ok_or_else(missing)?, sums).ok_or_else(missing)?;
+        // A group is one of the row's own projections, once, at the row's own place.
+        if !projections.contains(&projection) || groups.iter().any(|held| held.projection == projection)
+            || !rtdb_value::index_key::split_ordered_place(group.key()).is_some_and(|(at, _)| at == place.as_slice())
+        {
+            return Err(invalid("A lineage mask row's group must be one of its projections, once, at its place"));
+        }
+        groups.push(MaskedGroup { projection, expiry_folded: entry.expiry_folded.ok_or_else(missing)?, group });
+    }
+    Ok(MaskedRow {
+        table: rtdb_value::id::TableRef::new(row.schema.ok_or_else(missing)?, row.table.ok_or_else(missing)?),
+        generation: row.generation.ok_or_else(missing)?,
+        place,
+        cell: row.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
+        row: row.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?,
+        version: (row.version_time.ok_or_else(missing)?, row.version_position.ok_or_else(missing)?, row.version_ordinal.ok_or_else(missing)?),
+        deadline: row.deadline,
+        projections,
+        groups,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lineage_mask_round_trips_and_refuses_invalid_evidence() {
+        let mask = LineageMask {
+            erases: vec![(DatabaseId([1; 16]), Version(5)), (DatabaseId([2; 16]), Version(9))],
+            rows: vec![MaskedRow {
+                table: rtdb_value::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_value::cell::Cell::At(7),
+                row: [3; 16], version: (90, 8, 1), deadline: Some(500), projections: vec![[7; 32], [8; 32]],
+                groups: vec![MaskedGroup {
+                    projection: [8; 32], expiry_folded: true,
+                    group: rtdb_index::kept_total::KeptGroup::new(rtdb_value::index_key::ordered_place(b"eu"), vec![i128::MIN, 5]).unwrap(),
+                }],
+            }],
+            subjects: MaskedTextSubjects::from([
+                ((0, rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([3; 16])), InheritedEraseMarks {
+                    through: Some(rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(80), version: 0, ordinal: 2 }),
+                    exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(95), version: 0, ordinal: 4 }]),
+                }),
+                ((1, rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([3; 16])), InheritedEraseMarks {
+                    through: None,
+                    exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(96), version: 0, ordinal: 1 }]),
+                }),
+            ]),
+        };
+        assert_eq!(LineageMask::try_decode(&mask.encode().unwrap()).unwrap(), mask);
+        assert!(LineageMask { erases: Vec::new(), rows: Vec::new(), subjects: Default::default() }.encode().is_err());
+        assert!(LineageMask::try_decode(&proto::LineageMask { erases: Vec::new(), rows: Vec::new(), subjects: Vec::new() }.encode_to_vec()).is_err());
+        // A subject that marks nothing, or names one row twice, is no record.
+        let mut empty = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        empty.subjects[0].through_time = None;
+        empty.subjects[0].through_ordinal = None;
+        empty.subjects[0].exact.clear();
+        assert!(LineageMask::try_decode(&empty.encode_to_vec()).is_err());
+        let mut twice = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        twice.subjects.push(twice.subjects[0].clone());
+        assert!(LineageMask::try_decode(&twice.encode_to_vec()).is_err());
+        let mut issuer = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        issuer.subjects[0].issuer_slot = None;
+        assert!(LineageMask::try_decode(&issuer.encode_to_vec()).is_err());
+        issuer.subjects[0].issuer_slot = Some(2);
+        assert!(LineageMask::try_decode(&issuer.encode_to_vec()).is_err());
+        issuer.subjects[0].issuer_slot = Some(0);
+        issuer.subjects[0].through_version = Some(6);
+        assert!(LineageMask::try_decode(&issuer.encode_to_vec()).is_err());
+        // SHARD-v2 R44: a group names one of its row's projections, once, at the row's own place.
+        let regroup = |edit: &dyn Fn(&mut proto::MaskedGroupEntry)| {
+            let mut frame = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+            edit(&mut frame.rows[0].groups[0]);
+            LineageMask::try_decode(&frame.encode_to_vec())
+        };
+        assert!(regroup(&|group| group.projection = Some(vec![9; 32])).is_err(), "a group of no projection of the row");
+        assert!(regroup(&|group| group.ordered_group = Some(rtdb_value::index_key::ordered_place(b"us"))).is_err(), "a group at another place");
+        assert!(regroup(&|group| { group.sums_i128[0].pop(); }).is_err(), "a coefficient of another width");
+        let mut doubled = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        let duplicate = doubled.rows[0].groups[0].clone();
+        doubled.rows[0].groups.push(duplicate);
+        assert!(LineageMask::try_decode(&doubled.encode_to_vec()).is_err(), "one projection grouped twice");
+    }
+}

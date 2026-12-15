@@ -2189,7 +2189,7 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
     sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_value::schema::Schema>::NAME).is_some()
         || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME).is_some()
-        || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
+        || sections.section(<rtdb_fold_persisted::history::lineage_mask::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
         || rtdb_tx::transact::is_trust_only_entry(sections).unwrap_or(false)
 }
 

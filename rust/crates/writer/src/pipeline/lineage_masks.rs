@@ -61,7 +61,7 @@ impl WriterCore {
     }
 
     /// The single mask-advance path: records new ancestor erase masks as an ordered erase effect
-    /// (`rtdb_fold_persisted::sections::LineageMask`), advancing the head so every change to this database's logical census advances its head
+    /// (`rtdb_fold_persisted::history::lineage_mask::LineageMask`), advancing the head so every change to this database's logical census advances its head
     /// version.
     pub async fn apply_lineage_masks(&mut self) -> Result<bool> {
         if !self.pending_lineage_masks().await? {
@@ -70,7 +70,7 @@ impl WriterCore {
         let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
         let erases = self.unapplied_lineage_masks(&ledgers);
         if !erases.is_empty() {
-            use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, TextEraseCorrections};
+            use rtdb_fold_persisted::{history::lineage_mask::LineageMask, sections::{CensusSnapshot, TextEraseCorrections}};
             use rtdb_value::schema::{Framed, Schema};
             use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 

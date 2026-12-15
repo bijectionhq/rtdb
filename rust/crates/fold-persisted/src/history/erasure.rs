@@ -75,7 +75,7 @@ pub type SettledEvents = std::collections::BTreeMap<(SectionKey, Vec<u8>, [u8; 3
 /// What an inherited family mask ends of one counted row, captured at the row's owner **before** the mask makes the row's image
 /// unreachable (SHARD-v2 R44): the identity of the counted event and its expiry evidence, with no content. A folded total's signed
 /// entry keeps no real expiry (it is `i64::MAX` there), so the owner's own pre-mask head is the only place this evidence lives; the
-/// mask's record carries it ([`crate::sections::LineageMask::rows`]) and every shard settles it with the reflected ancestor prefix,
+/// mask's record carries it ([`crate::history::lineage_mask::LineageMask::rows`]) and every shard settles it with the reflected ancestor prefix,
 /// once, under the cell-owner evidence of the record's cut.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MaskedRow {
