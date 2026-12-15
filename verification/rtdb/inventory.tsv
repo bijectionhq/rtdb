@@ -1342,7 +1342,6 @@ verification/rtdb/RTDB/System/Sim/Oracles/Stamp.lean	-	lean	keep	r-w10-trace	RTD
 verification/rtdb/RTDB/System/Sim/Oracles/Storage.lean	-	lean	keep	r-w10-trace	RTDB.System.Sim.Oracles.Storage (root_with_missing_object_rejected, root_with_late_put_rejected) [spec/rtdb.allium; rtdb-host simulation]	design	active
 verification/rtdb/RTDB/System/Sim/Oracles/Time.lean	-	lean	keep	r-w10-trace	RTDB.System.Sim.Oracles.Time (agrees_iff, assignments_decide) [spec/rtdb.allium; rtdb-host simulation]	design	active
 verification/rtdb/RTDB/System/Sim/Registry.lean	-	lean	keep	r-w10-trace	RTDB.System.Sim.Registry [spec/rtdb.allium; rtdb-host simulation]	design	active
-verification/rtdb/RTDB/System/Sim/RegistryMain.lean	-	lean	keep	r-w10-trace	RTDB.System.Sim.RegistryMain [spec/rtdb.allium; rtdb-host simulation]	design	active
 verification/rtdb/RTDB/System/Sim/Wire.lean	-	lean	keep	r-w10-trace	RTDB.System.Sim.Wire [spec/rtdb.allium; rtdb-host simulation]	design	active
 verification/rtdb/RTDB/System/Sim.lean	-	lean	keep	r-w10-system	RTDB.System.Sim import composition [spec/rtdb.allium; system composition]	design	active
 verification/rtdb/RTDB/System/Units.lean	-	lean	keep	r-w10-system	RTDB.System.Units (ofMillis_le_ofMillis, ofMillis_sub) [spec/rtdb.allium; system composition]	design	active
