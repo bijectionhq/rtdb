@@ -18,6 +18,7 @@ use rtdb_cell::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
 };
+use rtdb_cell_records::registers::Registers;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
 use rtdb_cell_membership::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
