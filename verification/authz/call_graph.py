@@ -13,9 +13,12 @@ import sys
 PROTECTED_EFFECTS = frozenset({"read", "stage", "order", "release"})
 EFFECTS = PROTECTED_EFFECTS | {"public-release"}
 ORIGINS = frozenset({"public", "client", "host"})
-PREMISES = {"client": "permit", "host": "internal"}
+# A reviewed relay verifier re-enters the client premise for the client authority it verified on the same path.
+RELAYED = "relayed"
+PREMISES = {"client": "permit", RELAYED: "permit", "host": "internal"}
+RELAY_SOURCES = frozenset({"host"})
 PROFILE_FIELDS = frozenset({"artifact", "features", "crate_features", "entrypoints", "boundaries", "constructors"})
-OPTIONAL_PROFILE_FIELDS = frozenset({"external_leaves", "external_crates", "closed_dispatch", "dispatches", "open"})
+OPTIONAL_PROFILE_FIELDS = frozenset({"external_leaves", "external_crates", "closed_dispatch", "dispatches", "open", "relays"})
 
 # The compiler reports the declaring trait for transport implementations,
 # including callbacks introduced by a feature during assembly.
@@ -112,6 +115,10 @@ def validate_policy(policy):
                 if not set(names(origins, f"{symbol} origins", empty=False)) <= allowed_origins:
                     fail(f"{symbol} has an invalid origin for constructing {authority_type}")
 
+        for symbol, relay in mapping(expected.get("relays", {}), f"{profile} relays").items():
+            if (type(relay) is not dict or relay.keys() != {"from", "review"} or relay["from"] not in RELAY_SOURCES
+                    or type(relay["review"]) is not str or not relay["review"] or symbol in entrypoints):
+                fail(f"{profile} relay {symbol} must be a non-entrypoint verifier entered from a host and carry its review")
         if set(names(expected.get("external_leaves", []), f"{profile} external leaves")) & entrypoints.keys():
             fail(f"{profile} has an entrypoint declared as an external leaf")
         for crate, reason in mapping(expected.get("external_crates", {}), f"{profile} external crates").items():
@@ -174,7 +181,11 @@ def validate(graph, policy):
             if authority_type not in nodes[symbol]["constructs"]:
                 fail(f"{symbol} does not construct its reviewed authority type {authority_type}")
 
-    return nodes, roots, boundaries, constructors, expected.get("open", {})
+    relays = expected.get("relays", {})
+    if not relays.keys() <= nodes.keys():
+        fail(f"{profile} has an absent relay verifier")
+
+    return nodes, roots, boundaries, constructors, relays, expected.get("open", {})
 
 
 def check(graph, policy):
@@ -183,8 +194,12 @@ def check(graph, policy):
     A verifier call is not a gate. Only a callee that consumes the reviewed
     authority can cover effects in its own call subtree. That authority never
     propagates back to its caller or over to a sibling call.
+
+    A reviewed relay verifier entered from its source origin starts the relayed
+    origin with no admitted effects: its subtree may construct and consume the
+    client authority it verified, and nothing the host admitted carries in.
     """
-    nodes, roots, boundaries, constructors, known_open = validate(graph, policy)
+    nodes, roots, boundaries, constructors, relays, known_open = validate(graph, policy)
     reached = {State(symbol, origin, frozenset()): None for symbol, origin in sorted(roots.items())}
     pending = deque(reached)
     problems = {}
@@ -225,7 +240,10 @@ def check(graph, policy):
 
         for targets, authority in ((node["calls"], admitted), (node.get("dispatches", []), frozenset())):
             for target in sorted(targets):
-                next_state = State(target, state.origin, authority)
+                if relays.get(target, {}).get("from") == state.origin:
+                    next_state = State(target, RELAYED, frozenset())
+                else:
+                    next_state = State(target, state.origin, authority)
                 if next_state not in reached:
                     reached[next_state] = state
                     pending.append(next_state)

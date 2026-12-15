@@ -33,6 +33,9 @@ The MIR report records the nominal type of every ADT aggregate built by a functi
 A reachable aggregate for a sealed authority type must come from its reviewed constructor and origin.
 An alternate constructor fails qualification even in a profile that reports other OPEN paths.
 A deferred edge crosses a queue or another ownership handoff and restarts the admission check at its destination.
+A relay entry names a reviewed verifier that a host entrypoint calls to act for a client on that client's own signed request, such as Control publishing a copy that a host relayed.
+Entered from its source origin, the verifier and its call subtree take the `relayed` origin, whose premise is `permit` and which starts with no admitted effects.
+A constructor reviewed for `relayed` can then build the client's authority only inside that subtree, and a host-origin construction anywhere else still fails as unreviewed.
 An external leaf entry is a review assertion that the boundary cannot call back into protected RTDB operations.
 A closed dispatch entry asserts that the compiled profile contains every implementation of that method, and the graph follows each implementation and any default body.
 
@@ -62,10 +65,11 @@ Each profile holds exactly these required fields and any of the optional ones:
 | `crate_features` | Every compiled workspace crate name mapped to its distinct enabled features, including `default` when Cargo enables it. |
 | `entrypoints` | A non-empty map from definition key to origin: `public`, `client` or `host`. |
 | `boundaries` | A map from definition key to either exactly `{"effect"}`, naming `read`, `stage`, `order`, `release` or `public-release`, or exactly `{"authority", "consumes", "allows"}`, with authority `permit` or `internal`, the consumed type and a non-empty list of distinct protected effects. |
-| `constructors` | One entry for each nominal type a consumer consumes, mapping each constructing definition key to a non-empty list of origins whose gate one of that type's consumers requires: `client` for `permit`, `host` for `internal`. |
+| `constructors` | One entry for each nominal type a consumer consumes, mapping each constructing definition key to a non-empty list of origins whose gate one of that type's consumers requires: `client` or `relayed` for `permit`, `host` for `internal`. |
 | `external_leaves` | Optional distinct definition keys without MIR that cannot call back into RTDB, disjoint from `entrypoints`. |
 | `external_crates` | Optional map from a non-workspace crate name to its review: calls into that crate reach workspace code only through the modelled flows, closures, destructors and trait objects. |
 | `closed_dispatch` | Optional distinct trait method keys whose every implementation is compiled in the profile. |
+| `relays` | Optional map from a non-entrypoint verifier's definition key to exactly `{"from", "review"}`: the origin `host` it is entered from, and the review of how it verifies the client's request on that path. |
 | `dispatches` | Optional map from definition key to the non-empty list of its deferred edges. |
 | `open` | Optional map from definition key to the non-empty list of its reviewed OPEN problem kinds. |
 
@@ -81,7 +85,8 @@ Its entrypoints are the listener installations and request callbacks of that bin
 * `public`: the health listener's probe handler;
 * `host`: the control, node and follower peer handlers and their adapter admission, the idle-owner peer extension and its mark callback, the health listener's loopback operator application, the worker job connection and the zone's peer cache connection.
 
-Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, a release deadline, a write admission and a copy-export actor, and its constructor inventory admits only `authorize` and `bind_copy_actor` from client entrypoints.
+Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, a release deadline, a write admission and a copy-export actor, and of `Authorized<CopyExportTarget>` into the recorded export provenance.
+Its constructor inventory admits only `authorize` and `bind_copy_actor`, from client entrypoints and from its one relay: Control's `copy_export`, which opens the client's signed consent to the exact publication before admitting the relayed chain.
 Its terminal effects are the S3 and filesystem blob reads and the answer egress of `DeliveryIo`.
 Its closed dispatch makes every compiled `BlobStore` implementation a callee of each dynamic `read` and `get_tagged`, so a read through a trait object reaches the S3 and filesystem effects.
 
@@ -89,7 +94,6 @@ The policy does not yet qualify the release.
 RTDB projects a consumed permit into a deadline or visibility that its caller then applies, while the checker admits an effect only inside the consumer's own call subtree.
 Only pgwire answers pass `DeliveryIo`; every HTTP/2 answer is written by its connection task through `EgressIo` after a queued handoff, and some HTTP/2 answers admit nothing to that egress.
 The [read architecture record](../../dev/architecture/read.md) ("Answer release authority") records the move-only release authority and the authority-carrying types that close both gaps.
-The control plane's copy export admits a client-signed capability chain carried in a host control request, so a host entrypoint constructs and consumes a permit.
 The node's own lifecycle work, such as sealing a terminal or recovering fences, reaches blob reads from host entrypoints through no `internal` authority consumer, because the policy names none yet.
 The node and protocol drivers still reach transports and handlers through trait objects and function pointers that the export reports as unresolved, and the answer egress is reached only inside generic external code, so the absence of a client-entered unmediated effect proves nothing yet.
 Every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf, and so is every destructor defined outside the workspace.

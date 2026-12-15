@@ -321,6 +321,83 @@ class TypeFlowTests(unittest.TestCase):
         self.assertNotIn(("receive", "unresolved:bb5:dispatch:tokio::io::AsyncWrite::poll_write"), failures)
 
 
+def relay_policy(*, relayed=True):
+    reviewed = policy()
+    profile = reviewed["profiles"]["hosted"]
+    profile["entrypoints"]["control"] = "host"
+    profile["constructors"]["Authorized"]["authorize"] = ["client", "relayed"]
+    profile["boundaries"]["record_copy"] = {"authority": "permit", "consumes": "Authorized<CopyTarget>", "allows": ["order"]}
+    profile["boundaries"]["order_store"] = {"effect": "order"}
+    if relayed:
+        profile["relays"] = {"copy_export": {"from": "host", "review": "verifies the client-signed request on this path"}}
+    return reviewed
+
+
+def relay_graph():
+    compiled = graph()
+    compiled["entrypoints"].append("control")
+    compiled["functions"].update({
+        "control": {"calls": ["copy_export"], "constructs": []},
+        "copy_export": {"calls": ["authorize", "record_copy"], "constructs": []},
+        "record_copy": {"calls": ["order_store"], "consumes": "Authorized<CopyTarget>", "constructs": []},
+        "order_store": {"calls": [], "effect": "order", "constructs": []},
+    })
+    return compiled
+
+
+class RelayTests(unittest.TestCase):
+    def test_reviewed_relay_constructs_and_consumes_the_client_permit_it_verified(self):
+        self.assertEqual(check(relay_graph(), relay_policy()), ({}, {}))
+
+    def test_mutant_host_relays_a_client_permit_without_a_reviewed_verifier(self):
+        failures, _ = check(relay_graph(), relay_policy(relayed=False))
+        self.assertEqual(failures["authorize", "unreviewed-constructor:Authorized"], ("control", "copy_export", "authorize"))
+        self.assertIn(("record_copy", "host-entered-permit"), failures)
+        self.assertIn(("order_store", "unmediated-order"), failures)
+
+    def test_mutant_host_mints_the_client_permit_beside_its_verifier(self):
+        compiled = relay_graph()
+        compiled["functions"]["control"]["calls"].append("authorize")
+        failures, _ = check(compiled, relay_policy())
+        self.assertEqual(failures["authorize", "unreviewed-constructor:Authorized"], ("control", "authorize"))
+
+    def test_mutant_relay_uses_a_constructor_reviewed_only_for_clients(self):
+        reviewed = relay_policy()
+        reviewed["profiles"]["hosted"]["constructors"]["Authorized"]["authorize"] = ["client"]
+        failures, _ = check(relay_graph(), reviewed)
+        self.assertIn(("authorize", "unreviewed-constructor:Authorized"), failures)
+
+    def test_mutant_host_admission_carries_into_the_relay(self):
+        compiled = relay_graph()
+        compiled["functions"]["control"]["calls"] = []
+        compiled["functions"]["read_with_job"]["calls"].append("copy_export")
+        compiled["functions"]["copy_export"]["calls"].append("read_store")
+        failures, _ = check(compiled, relay_policy())
+        self.assertEqual(failures["read_store", "unmediated-read"], ("compact", "read_with_job", "copy_export", "read_store"))
+
+    def test_mutant_relay_enters_host_maintenance(self):
+        compiled = relay_graph()
+        compiled["functions"]["copy_export"]["calls"].append("read_with_job")
+        failures, _ = check(compiled, relay_policy())
+        self.assertIn(("read_with_job", "relayed-entered-internal"), failures)
+
+    def test_client_entry_to_the_verifier_stays_a_client_entry(self):
+        compiled = relay_graph()
+        compiled["functions"]["receive"]["calls"].append("copy_export")
+        reviewed = relay_policy()
+        reviewed["profiles"]["hosted"]["constructors"]["Authorized"]["authorize"] = ["client"]
+        failures, _ = check(compiled, reviewed)
+        self.assertEqual(set(failures), {("authorize", "unreviewed-constructor:Authorized")})
+        self.assertEqual(failures["authorize", "unreviewed-constructor:Authorized"], ("control", "copy_export", "authorize"))
+
+    def test_mutant_relay_verifier_is_absent_from_the_export(self):
+        compiled = relay_graph()
+        del compiled["functions"]["copy_export"]
+        compiled["functions"]["control"]["calls"] = []
+        with self.assertRaisesRegex(ValueError, "absent relay verifier"):
+            check(compiled, relay_policy())
+
+
 class PolicySchemaTests(unittest.TestCase):
     def test_mutant_profile_carries_an_unknown_field(self):
         reviewed = policy()
@@ -357,6 +434,14 @@ class PolicySchemaTests(unittest.TestCase):
             reviewed = policy()
             reviewed["profiles"]["hosted"]["external_crates"] = crates
             with self.subTest(crates=crates), self.assertRaisesRegex(ValueError, "must be outside the workspace"):
+                validate_policy(reviewed)
+
+    def test_mutant_relay_is_unreviewed_an_entrypoint_or_entered_from_a_client(self):
+        for relays in ({"copy_export": {"from": "host", "review": ""}}, {"copy_export": {"from": "client", "review": "r"}},
+                       {"receive": {"from": "host", "review": "r"}}, {"copy_export": {"from": "host"}}):
+            reviewed = relay_policy()
+            reviewed["profiles"]["hosted"]["relays"] = relays
+            with self.subTest(relays=relays), self.assertRaisesRegex(ValueError, "must be a non-entrypoint verifier"):
                 validate_policy(reviewed)
 
     def test_mutant_entrypoint_has_an_unknown_origin(self):
