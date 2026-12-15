@@ -332,6 +332,13 @@ impl ProgramRun<'_> {
                     return plan.apply_value(&value, ctx).map(BatchValue::Scalar);
                 }
                 let ty = output_type(node, ctx);
+                if let BatchValue::Array(vector) = &input
+                    && preserves_decimal(&vector.logical, &plan.target)
+                {
+                    // An identity decimal cast can feed a comparison or a text cast without
+                    // rebuilding an aggregate coefficient that exceeds its declared precision.
+                    return Ok(input);
+                }
                 if let Some(array) = cast_widening(&input, plan, &ty, ctx)? {
                     return Ok(BatchValue::Array(array));
                 }
@@ -984,6 +991,25 @@ fn numeric_binary(
     })?;
     ctx.check_cancelled()?;
     Ok(Some(BatchValue::Array(Vector::from_arrow(result, ctx)?)))
+}
+
+fn preserves_decimal(logical: &LogicalType, target: &CastTarget) -> bool {
+    let source = logical.unencoded();
+    let source = match &source {
+        LogicalType::Maybe(value) => value.as_ref(),
+        source => source,
+    };
+    let LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) = source else {
+        return false;
+    };
+    match target {
+        CastTarget::DecimalDefault(_) => true,
+        CastTarget::Decimal { precision: p, scale: s, bit_width: w, .. } =>
+            (precision, scale, bit_width) == (p, s, w),
+        CastTarget::Logical(LogicalType::Scalar(target)) =>
+            target == &ScalarType::Decimal { precision: *precision, scale: *scale, bit_width: *bit_width },
+        _ => false,
+    }
 }
 
 fn cast_widening(
