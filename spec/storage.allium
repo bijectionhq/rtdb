@@ -322,6 +322,9 @@ entity PublicationReceipt {
 -- A digest-qualified plaintext view read verifies the composed bytes.
 -- A page view has no sealed representation and refuses a sealed digest read.
 -- A register deletion that loses its tag precondition reports a failure.
+-- The birth record names the lineage founder and records whether the database roots that family in this storage domain.
+-- A fork descended from a regional replacement shares its founder and is a family member.
+-- A declared-loss successor of an imported root retains the imported root's lineage and role.
 -- Terminal disposal punctures staged payload custody while the birth record still identifies its lineage.
 -- Segment journals survive until the prepared disposal receipt can establish the final log extent and lease deadline.
 -- Receipt and retirement retries require identical contents at the existing name.

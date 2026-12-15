@@ -1147,7 +1147,7 @@ async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Res
             if rtdb_lineage::lineage_secrets::lineage_of(store, *lost).await? != binding.lineage {
                 return Err(malformed("an imported loss successor names another fork family than its predecessor"));
             }
-            *lost
+            return rtdb_lineage::lineage_secrets::inherit_birth(store, database, binding.lineage).await;
         }
         ColdRoot::Fork(fork) => fork.parent,
         ColdRoot::Root(_) => {

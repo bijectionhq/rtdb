@@ -31,11 +31,44 @@ pub async fn has_birth(store: &UnitStore, database: Uuid) -> Result<bool> {
     }
 }
 
-const FAMILY_FORMAT: u8 = 2;
+const FAMILY_FORMAT: u8 = 3;
+
+#[derive(Clone, Copy)]
+enum FamilyBirth {
+    Root(Uuid),
+    Member(Uuid),
+}
+
+impl FamilyBirth {
+    fn founder(self) -> Uuid {
+        match self { Self::Root(founder) | Self::Member(founder) => founder }
+    }
+
+    fn encode(self) -> [u8; 17] {
+        let mut body = [0; 17];
+        body[0] = match self { Self::Member(_) => 0, Self::Root(_) => 1 };
+        body[1..].copy_from_slice(self.founder().as_bytes());
+        body
+    }
+
+    fn decode(body: &[u8]) -> Option<Self> {
+        let (kind, founder) = body.split_first()?;
+        let founder = Uuid::from_slice(founder).ok()?;
+        match kind {
+            0 => Some(Self::Member(founder)),
+            1 => Some(Self::Root(founder)),
+            _ => None,
+        }
+    }
+}
 
 pub async fn write_birth(store: &UnitStore, database: Uuid, parent: Uuid) -> Result<()> {
-    let founder = if database == parent { database } else { lineage_of(store, parent).await? };
-    write_family(store, database, founder).await
+    let birth = if database == parent {
+        FamilyBirth::Root(database)
+    } else {
+        FamilyBirth::Member(lineage_of(store, parent).await?)
+    };
+    write_family(store, database, birth).await
 }
 
 /// Records `database` as a member of the fork family `founder` founded in another Cell: a regional replacement that
@@ -45,19 +78,20 @@ pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid) -> 
         return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
             format!("{database} can inherit only a fork family founded outside this storage domain")));
     }
-    write_family(store, database, founder).await
+    write_family(store, database, FamilyBirth::Root(founder)).await
 }
 
-/// The founder of the fork family `database` roots in this storage domain, if it roots one: its own family, or the
-/// family an inherited birth ([`inherit_birth`]) names, whose founder has no birth record here.
-/// Disposing that database disposes the family's last member here, so the family key goes with it.
+/// The founder of the fork family `database` roots in this storage domain.
+/// Only a local founder or a replacement with an inherited birth roots the family.
 pub async fn family_root(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>> {
-    let Some(founder) = birth_founder(store, database).await? else { return Ok(None) };
-    if founder == database || !has_birth(store, founder).await? { Ok(Some(founder)) } else { Ok(None) }
+    Ok(match read_birth(store, database).await? {
+        Some(FamilyBirth::Root(founder)) => Some(founder),
+        Some(FamilyBirth::Member(_)) | None => None,
+    })
 }
 
-async fn write_family(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
-    match record(database)?.write(store, framed(FAMILY_FORMAT, founder.as_bytes())).await {
+async fn write_family(store: &UnitStore, database: Uuid, birth: FamilyBirth) -> Result<()> {
+    match record(database)?.write(store, framed(FAMILY_FORMAT, &birth.encode())).await {
         Ok(_) => Ok(()),
         Err(StorageError::ConflictingObject(_)) => Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
             format!("{database} was already born into another fork family"))),
@@ -67,21 +101,19 @@ async fn write_family(store: &UnitStore, database: Uuid, founder: Uuid) -> Resul
 
 /// Removes a disposed database's birth record.
 pub async fn forget_birth(store: &UnitStore, database: Uuid) -> Result<()> {
-    if let Some(founder) = birth_founder(store, database).await? && founder != database {
+    if let Some(birth) = read_birth(store, database).await? && birth.founder() != database {
+        let founder = birth.founder();
         super::lineage::hold_fence::delete_lease(store, founder, database).await?;
     }
     rtdb_unit_store::passthrough::delete_missing_ok(store, &record_key(database)?).await
 }
 
-async fn birth_founder(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>> {
+async fn read_birth(store: &UnitStore, database: Uuid) -> Result<Option<FamilyBirth>> {
     match store.read_object(&record_key(database)?, ObjectRead::Fresh).await {
         Ok(bytes) => {
-            if bytes.len() == 16 {
-                return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD_FORMAT, "A legacy birth record needs the lineage cutover"));
-            }
-            let founder = unframed(&bytes, FAMILY_FORMAT, crate::errors::BIRTH_RECORD_FORMAT, "A family birth record")?;
-            Uuid::from_slice(founder).map(Some)
-                .map_err(|_| Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("The birth record of {database} is malformed")))
+            let body = unframed(&bytes, FAMILY_FORMAT, crate::errors::BIRTH_RECORD_FORMAT, "A family birth record")?;
+            FamilyBirth::decode(body).map(Some)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("The birth record of {database} is malformed")))
         }
         Err(StorageError::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -89,7 +121,7 @@ async fn birth_founder(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>
 }
 
 pub async fn lineage_of(store: &UnitStore, database: Uuid) -> Result<Uuid> {
-    birth_founder(store, database).await?.ok_or_else(|| Anomaly::from_code(crate::errors::LINEAGE_UNRESOLVED,
+    read_birth(store, database).await?.map(FamilyBirth::founder).ok_or_else(|| Anomaly::from_code(crate::errors::LINEAGE_UNRESOLVED,
         format!("{database} has no birth record, so its fork family and lineage secret are unknown")))
 }
 
@@ -261,10 +293,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unframed_birth_record_is_refused() {
+    async fn a_birth_record_without_its_root_role_is_refused() {
         let store = rtdb_unit_store::memory::units();
         record(CHILD).unwrap().write(&store, bytes::Bytes::copy_from_slice(ROOT.as_bytes())).await.unwrap();
         assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT);
+        record(OTHER).unwrap().write(&store, framed(2, ROOT.as_bytes())).await.unwrap();
+        assert_eq!(lineage_of(&store, OTHER).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT);
     }
 
     #[tokio::test]
