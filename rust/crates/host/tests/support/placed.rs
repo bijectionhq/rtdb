@@ -35,7 +35,7 @@ use uuid::Uuid;
 /// A configured local `rtdb` principal with default read-write policy for node integration tests.
 pub async fn principal() -> Arc<rtdb_auth::Principal> {
     use rtdb_auth::{PolicyGrant, Right, RightSet};
-    let policy = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write));
+    let policy = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected));
     fixtures::authz::configured_principal("rtdb", [("*".into(), policy)].into(), &rtdb_budget::memory::MemoryBudget::new(1 << 20)).await
 }
 

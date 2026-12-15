@@ -1051,7 +1051,8 @@ async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_wr
     node.attach_hosted("ro_db".into(), reader, placement, permit).await.unwrap();
     let mut session = node.session("ro_db", placed::principal().await).unwrap();
     let error = match session.state_mut().execute_tx(vec![put(node, 1, 1).into()], AutonomousTxOptions::default()).await { Ok(result) => result.error().cloned().expect("rejected"), Err(error) => error };
-    assert!(error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)), "a reader attachment with no route to a writer refuses the write: {error:?}");
+    assert_eq!(error.code.name, rtdb_value::error::NOT_HELD,
+        "a reader attachment with no route to a writer refuses the write: {error:?}");
     drop(session);
     placed.stop().await;
 }
