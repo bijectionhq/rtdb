@@ -2,6 +2,7 @@
 
 use rtdb_adapter_api::evidence::edep;
 use super::*;
+use crate::cell::heads::route::FloorsSealer;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use crate::protocol::{interests::WatchedWitness, change_feed::{changes_read_refusal, require_feed_visibility}};
 use rtdb_typed::{
@@ -77,27 +78,32 @@ impl FeedPort {
 
     async fn floor_delivery(
         &self, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
-    ) -> Option<(Vec<InterestId>, crate::cell::heads::route::FloorsSealer)> {
+    ) -> Option<(Vec<InterestId>, FloorsSealer, AnswerRelease)> {
         let (heads, database_id) = self.floors.as_ref()?;
         let mut admitted = Vec::new();
-        let mut sealer = None::<crate::cell::heads::route::FloorsSealer>;
+        let mut delivery: Option<(FloorsSealer, AnswerRelease)> = None;
         for (_, call, members) in interests.active_authorities() {
             if registered.is_some_and(|id| !members.contains(&id)) {
                 continue;
             }
-            let Ok(admission) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
+            let Ok((admission, release)) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
                 continue;
             };
             match registered {
                 Some(id) => admitted.push(id),
                 None => admitted.extend(members.iter().copied()),
             }
-            if sealer.as_ref().is_none_or(|sealer| !sealer.signs() && admission.signs()) {
-                sealer = Some(admission);
-            }
+            delivery = Some(match delivery {
+                None => (admission, release),
+                Some((sealer, joint)) => {
+                    let signer = if !sealer.signs() && admission.signs() { admission } else { sealer };
+                    (signer, joint.and(release))
+                }
+            });
         }
+        let (sealer, release) = delivery?;
         admitted.sort_unstable();
-        Some((admitted, sealer?))
+        Some((admitted, sealer, release))
     }
 
     /// The principal an interest's `chain` admits against the stream's client key, with the stream's account as its
@@ -423,12 +429,10 @@ impl ChangeFeedPort for FeedPort {
 
     /// Each interest is admitted to the floors by its own call's principal, as `RestorableFloors` admits a caller; the
     /// floors are sealed by an admitting capability's pool signer.
-    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<ReadCall>) -> Vec<InterestId> {
-        let Some((admitted, sealer)) = self.floor_delivery(interests, None).await else { return Vec::new() };
-        match sealer.seal(floors) {
-            Ok(()) => admitted,
-            Err(_) => Vec::new(),
-        }
+    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<ReadCall>) -> Option<(Vec<InterestId>, AnswerRelease)> {
+        let (admitted, sealer, release) = self.floor_delivery(interests, None).await?;
+        sealer.seal(floors).ok()?;
+        Some((admitted, release))
     }
 
     async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>> {
@@ -450,12 +454,10 @@ impl ChangeFeedPort for FeedPort {
 
     async fn retained_floor_for(
         &self, retained: &mut proto::RetainedFloor, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
-    ) -> Vec<InterestId> {
-        let Some((admitted, sealer)) = self.floor_delivery(interests, registered).await else { return Vec::new() };
-        match sealer.seal_retained(retained) {
-            Ok(()) => admitted,
-            Err(_) => Vec::new(),
-        }
+    ) -> Option<(Vec<InterestId>, AnswerRelease)> {
+        let (admitted, sealer, release) = self.floor_delivery(interests, registered).await?;
+        sealer.seal_retained(retained).ok()?;
+        Some((admitted, release))
     }
 }
 

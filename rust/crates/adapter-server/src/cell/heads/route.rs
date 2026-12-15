@@ -241,20 +241,20 @@ impl BoundHeads {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
     }
 
-    pub async fn retained_footprint(&self, queries: Vec<FootprintQuery>) -> Reply<Vec<proto::RetainedFootprintEntry>> {
-        Ok(self.footprints(queries).await)
+    pub async fn retained_footprint(&self, queries: Vec<FootprintQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::RetainedFootprintEntry>> {
+        self.footprints(queries).await
     }
 
-    pub async fn restorable_floors(&self, database: DatabaseId) -> Reply<proto::RestorableFloors> {
+    pub async fn restorable_floors(&self, database: DatabaseId) -> Reply<(proto::RestorableFloors, rtdb_auth::AnswerRelease)> {
         self.incarnation_floors(database).await
     }
 
-    pub async fn retained_floor(&self, database: DatabaseId) -> Reply<proto::RetainedFloor> {
+    pub async fn retained_floor(&self, database: DatabaseId) -> Reply<(proto::RetainedFloor, rtdb_auth::AnswerRelease)> {
         self.retained_history_floor(database).await
     }
 
-    pub async fn logical_census(&self, queries: Vec<CensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
-        Ok(self.censuses(queries).await)
+    pub async fn logical_census(&self, queries: Vec<CensusQuery>) -> crate::protocol::release::UnaryAnswer<Vec<proto::LogicalCensusEntry>> {
+        self.censuses(queries).await
     }
 
     pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {

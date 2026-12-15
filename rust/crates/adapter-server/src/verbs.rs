@@ -312,7 +312,8 @@ fn cursor_covers(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> 
 /// footprint authority, including a nonzero boundary found when registering an interest.
 ///
 /// A page, the witness invalidations it drains and a restore marker leave as one [`FeedFrame::Released`] batch, under the
-/// joint release the page's interests minted after its snapshot; every other reply is a [`FeedFrame::Control`].
+/// joint release the page's interests minted after its snapshot.
+/// Each floor advance has its own released batch under the admitting interests' footprint permits.
 pub fn change_feed<P: ChangeFeedPort>(
     bound: DatabaseId,
     open: DecodedChangesOpen,
@@ -447,10 +448,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 })));
                                 if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
-                                    if !delivered.is_empty() {
-                                        yield FeedFrame::Control(reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
-                                            at: position, retained: Some(baseline), interests: delivered,
-                                        })));
+                                    if let Some((ids, release)) = delivered {
+                                        yield FeedFrame::Released(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                                            at: position, retained: Some(baseline), interests: ids,
+                                        }))], release);
                                     }
                                 }
                             }
@@ -531,11 +532,11 @@ pub fn change_feed<P: ChangeFeedPort>(
                             directory::restorable_floors_reply(&open.database.0, &next)?;
                             let rose = floors.as_ref().is_some_and(|previous| floors_rose(previous, &next));
                             floors = Some(next.clone());
-                            let delivered = if rose { port.floors_for(&mut next, &interests).await } else { Vec::new() };
-                            if !delivered.is_empty() {
-                                yield FeedFrame::Control(reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
-                                    at: position, floors: Some(next), interests: delivered,
-                                })));
+                            let delivered = if rose { port.floors_for(&mut next, &interests).await } else { None };
+                            if let Some((ids, release)) = delivered {
+                                yield FeedFrame::Released(vec![reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
+                                    at: position, floors: Some(next), interests: ids,
+                                }))], release);
                             }
                         }
                         Ok(None) => floors = None,
@@ -556,10 +557,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                         retained = Some(next.clone());
                         let delivered = port.retained_floor_for(&mut next, &interests, None).await;
-                        if !delivered.is_empty() {
-                            yield FeedFrame::Control(reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
-                                at: position, retained: Some(next), interests: delivered,
-                            })));
+                        if let Some((ids, release)) = delivered {
+                            yield FeedFrame::Released(vec![reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                                at: position, retained: Some(next), interests: ids,
+                            }))], release);
                         }
                     }
                 }
@@ -1018,33 +1019,30 @@ pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result
 
 pub async fn retained_floor(
     backend: &BoundHeads, request: proto::RetainedFloorRequest,
-) -> Result<proto::RetainedFloorReply, Status> {
+) -> Result<UnaryAnswer<proto::RetainedFloorReply>, Status> {
     use proto::retained_floor_reply::Outcome;
     let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
-    let outcome = match backend.retained_floor(database).await {
-        Ok(retained) => {
+    let reply = |outcome| proto::RetainedFloorReply { database_id: database_id.clone(), outcome: Some(outcome) };
+    Ok(match backend.retained_floor(database).await {
+        Ok((retained, release)) => {
             directory::retained_floor_reply(&database_id, &retained)?;
-            Outcome::Retained(retained)
+            UnaryAnswer::released(reply(Outcome::Retained(retained)), release)
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFloor, reason, true)),
-    };
-    Ok(proto::RetainedFloorReply { database_id, outcome: Some(outcome) })
+        Err(reason) => UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFloor, reason, true)))),
+    })
 }
 
 pub async fn retained_footprint(
     backend: &BoundHeads, request: proto::RetainedFootprintRequest,
-) -> Result<proto::RetainedFootprintReply, Status> {
+) -> Result<UnaryAnswer<proto::RetainedFootprintReply>, Status> {
     use proto::retained_footprint_reply::Outcome;
     let DecodedFootprintRequest(queries) = DecodedFootprintRequest::try_from(&request)?;
-    let outcome = match backend.retained_footprint(queries).await {
-        Ok(databases) => {
-            directory::footprint_reply(&request, &databases)?;
-            Outcome::Read(proto::RetainedFootprints { databases })
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFootprint, reason, true)),
-    };
-    Ok(proto::RetainedFootprintReply { outcome: Some(outcome) })
+    let answer = backend.retained_footprint(queries).await;
+    directory::footprint_reply(&request, answer.reply())?;
+    Ok(answer.map(|databases| proto::RetainedFootprintReply {
+        outcome: Some(Outcome::Read(proto::RetainedFootprints { databases })),
+    }))
 }
 
 pub async fn serving_scope(

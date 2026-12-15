@@ -11,7 +11,7 @@ use tokio::sync::{Notify, watch};
 
 use crate::{
     access::{Access, AccessVerb},
-    authorization::{self, Authorized, DatabaseTarget, MemberPageTarget},
+    authorization::{self, Authorized, DatabaseTarget, FootprintTarget, MemberPageTarget},
     capability::{
         AccessTarget, Attestable, Attestation, Chain, Coverage, Leaf, PoolRoots, PoolSigner, PoolSignerSlot,
         RootRef, RootVersions,
@@ -490,6 +490,13 @@ impl AdmittedCapability {
         authorization::authorize(self.observed_roots(now)?, pool, id, birth_key, ceilings, needed)
     }
 
+    /// Admits one whole footprint of the exact birth in its current logical pool.
+    pub fn authorize_footprint(
+        &self, pool: &str, id: [u8; 16], birth_key: &[u8], now: WallTime,
+    ) -> Result<Authorized<FootprintTarget>> {
+        authorization::authorize_footprint(self.observed_roots(now)?, pool, id, birth_key)
+    }
+
     /// Admits one page of family `member`'s answer under this chain, observed current at `now`, once its caller has
     /// admitted the member under it.
     pub fn authorize_member_page(&self, member: [u8; 16], now: WallTime) -> Result<Authorized<MemberPageTarget>> {
@@ -622,6 +629,45 @@ mod tests {
         assert!(!scope.admits_write_label(b"readable"));
         let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
         assert!(write.into_answer_release(&capability, monotonic.now(), now).is_err());
+    }
+
+    #[test]
+    fn only_a_current_whole_birth_footprint_permit_releases_a_footprint() {
+        let det = DeterministicEffects::new(Seed(44), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        let now = WallTime::from_micros(1);
+        let operator = PoolSigner::new(9, &[9; 32]);
+        let sampled = monotonic.now();
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator), sampled);
+        let admit = |rights, labels| {
+            let leaf = Leaf {
+                cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
+                root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
+                coverage: Coverage::Database { id: [4; 16], birth_key: vec![8], labels },
+                rights, expires_at: Timestamp(10_000_000), access: None,
+            };
+            let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
+            roots.admit(&chain, leaf.subject_key, now).unwrap()
+        };
+        let footprint = RightSet::only(Right::ReadFootprint);
+        let capability = admit(footprint, LabelCoverage::All);
+        for (pool, id, key) in [("other", [4; 16], 8), ("pool", [5; 16], 8), ("pool", [4; 16], 9)] {
+            assert!(capability.authorize_footprint(pool, id, &[key], now).is_err());
+        }
+        let read = admit(RightSet::only(Right::Read), LabelCoverage::All);
+        let partial = admit(footprint, LabelCoverage::Only(Default::default()));
+        for denied in [read, partial] {
+            assert!(denied.authorize_footprint("pool", [4; 16], &[8], now).is_err());
+        }
+        let permit = || capability.authorize_footprint("pool", [4; 16], &[8], now).unwrap();
+        let release = permit().into_answer_release(sampled, now).unwrap();
+        let [window] = release.windows() else { panic!("expected one footprint window") };
+        assert_eq!(window.allowance, Duration::from_micros(9_999_999).min(capability.fresh_until().checked_duration_since(sampled).unwrap()));
+        assert!(permit().into_answer_release(capability.fresh_until(), now).is_err());
+        assert!(permit().into_answer_release(sampled, capability.expires_at()).is_err());
+        roots.mark_stale();
+        assert!(capability.authorize_footprint("pool", [4; 16], &[8], now).is_err());
     }
 
     #[test]

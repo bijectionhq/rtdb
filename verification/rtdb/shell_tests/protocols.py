@@ -310,7 +310,7 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "logical census dispatches decoded identities and versions and retains its batch evidence checks",
-            "directory::logical_census_batch_reply(&body, &databases)?;",
+            "directory::logical_census_batch_reply(&body, answer.reply())?;",
             ("let _ = &body;",),
         )
 

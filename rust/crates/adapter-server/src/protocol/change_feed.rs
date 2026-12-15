@@ -100,7 +100,7 @@ pub fn changes_read_refusal(
 }
 
 /// One step of a change feed's stream: a control reply, which carries no row, cut or witness state, or the replies one
-/// page read produced, released together by the joint release its interests' authorities minted for that read.
+/// page or floor observation produced, released together by the joint release its interests' authorities minted for that read.
 pub enum FeedFrame {
     Control(proto::ChangesReply),
     Released(Vec<proto::ChangesReply>, AnswerRelease),
@@ -116,11 +116,12 @@ impl FeedFrame {
     }
 }
 
-/// Whether `reply` carries rows, a cut or witness state read under the interests' authorities, which only a release
+/// Whether `reply` carries rows, a cut, floor evidence or witness state read under the interests' authorities, which only a release
 /// lets into the feed's stream.
 pub fn answers(reply: &proto::ChangesReply) -> bool {
     use proto::changes_reply::Outcome;
-    matches!(reply.outcome, Some(Outcome::Page(_) | Outcome::WitnessInvalidated(_) | Outcome::Restored(_)))
+    matches!(reply.outcome, Some(Outcome::Page(_) | Outcome::WitnessInvalidated(_) | Outcome::Restored(_)
+        | Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_)))
 }
 
 #[derive(Default)]
@@ -191,9 +192,9 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>>;
 
     /// Seals `floors` for the live interests whose own authority admits a `RestorableFloors` read of the database, and
-    /// answers their ids, ascending: an advance is delivered under each interest's own authority, never the opener's.
+    /// answers their ids, ascending, with their joint release: an advance is delivered under each interest's own authority, never the opener's.
     /// No interest admitting, it answers none and leaves `floors` unsealed.
-    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<Self::Authority>) -> Vec<InterestId>;
+    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<Self::Authority>) -> Option<(Vec<InterestId>, AnswerRelease)>;
 
     /// The current unsealed retained floor, if the listener serves directory reads.
     async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>>;
@@ -201,9 +202,9 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// Waits for the durable collected-before position to exceed `observed`.
     async fn retained_floor_advanced(&self, observed: u64) -> Outcome<proto::RetainedFloor>;
 
-    /// Seals and identifies the interests whose own authority admits this retained-floor observation.
+    /// Seals and returns the ids and joint release of the interests admitting this retained-floor observation.
     /// A registration catch-up is delivered only to `registered`.
     async fn retained_floor_for(
         &self, retained: &mut proto::RetainedFloor, interests: &InterestIndex<Self::Authority>, registered: Option<InterestId>,
-    ) -> Vec<InterestId>;
+    ) -> Option<(Vec<InterestId>, AnswerRelease)>;
 }

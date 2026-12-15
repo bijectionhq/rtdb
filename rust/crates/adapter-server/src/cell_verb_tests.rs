@@ -20,6 +20,22 @@ use rtdb_value::coord::DatabaseId;
 use uuid::Uuid;
 
 #[tokio::test]
+async fn each_answered_birth_contributes_a_window_to_the_footprint_batch() {
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let first = fixture.create("first", 1).await;
+    let second = fixture.create("second", 2).await;
+    let issue = route_feed_chains(&fixture, store).await;
+    let principal = issue(rtdb_auth::Coverage::Cell, RightSet::only(Right::ReadFootprint));
+    let route = fixture.heads.bind(principal, None);
+    let request = proto::RetainedFootprintRequest {
+        databases: vec![query(first), query(second)],
+    };
+    let (_, release) = crate::verbs::retained_footprint(&route, request).await.unwrap().into_parts();
+    assert_eq!(release.unwrap().windows().len(), 2);
+}
+
+#[tokio::test]
 async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use proto::retained_footprint_entry::Outcome;
     use rtdb_cell_records::grant_roots::GrantRoots;
@@ -96,7 +112,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let request = proto::RetainedFootprintRequest {
         databases: vec![query(allowed), proto::HeadQuery { database_id: malformed.clone(), incarnation_name: None }, query(denied)],
     };
-    let reply = crate::verbs::retained_footprint(&bound, request).await.unwrap();
+    let (reply, release) = crate::verbs::retained_footprint(&bound, request).await.unwrap().into_parts();
+    assert_eq!(release.unwrap().windows().len(), 1);
     let Some(proto::retained_footprint_reply::Outcome::Read(answer)) = reply.outcome else { panic!("{reply:?}") };
     let answer = answer.databases;
     assert_eq!(answer.len(), 3);
@@ -111,7 +128,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_head_version).unwrap(),
     };
-    let entries = bound.logical_census(vec![lookup(allowed, current), lookup(denied, current)]).await.unwrap();
+    let (entries, release) = bound.logical_census(vec![lookup(allowed, current), lookup(denied, current)]).await.into_parts();
+    assert_eq!(release.unwrap().windows().len(), 1);
     use proto::logical_census_entry::Outcome as CensusOutcome;
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].database_id, query(allowed).database_id);
@@ -133,7 +151,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert_eq!(ungrouped.index_bytes_moment.as_ref(), &[0u8; 16]);
     assert!(matches!(entries[1].outcome.as_ref(), Some(CensusOutcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
 
-    let entries = bound.logical_census(vec![lookup(allowed, current + 1)]).await.unwrap();
+    let (entries, release) = bound.logical_census(vec![lookup(allowed, current + 1)]).await.into_parts();
+    assert_eq!(release.unwrap().windows().len(), 1);
     assert!(matches!(entries[0].outcome.as_ref(), Some(CensusOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()
             && changed.register_version == 1 && changed.register_digest.len() == 32
@@ -152,13 +171,15 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let not_applied = proto::Refusal::new(Reason::Unauthorized(Default::default()), crate::protocol::RefusalEffect::NotApplied);
     for denied_principal in [beside, empty_labels] {
         let denied = route.bind(denied_principal, None);
-        let census = denied.logical_census(vec![lookup(allowed, current)]).await.unwrap();
+        let (census, release) = denied.logical_census(vec![lookup(allowed, current)]).await.into_parts();
+        assert!(release.is_none());
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(not_applied.clone())));
-        let footprint = denied.retained_footprint(vec![footprint_query(allowed)]).await.unwrap();
+        let (footprint, release) = denied.retained_footprint(vec![footprint_query(allowed)]).await.into_parts();
+        assert!(release.is_none());
         assert_eq!(footprint[0].outcome, Some(Outcome::Refusal(not_applied.clone())));
         let id = DatabaseId(allowed.0.into_bytes());
-        assert_eq!(denied.retained_floor(id).await, Err(Reason::Unauthorized(Default::default())));
-        assert_eq!(denied.restorable_floors(id).await, Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(denied.retained_floor(id).await.err(), Some(Reason::Unauthorized(Default::default())));
+        assert_eq!(denied.restorable_floors(id).await.err(), Some(Reason::Unauthorized(Default::default())));
     }
     let backend = route.bind(principal, None);
     assert_eq!(route.grant_roots(&Pool::new("pool")).unwrap().version, 1);
@@ -662,9 +683,11 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
 
     let id = query(db).database_id;
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.retained_floor(DatabaseId::from_slice(&id).unwrap()).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(denied.retained_floor(DatabaseId::from_slice(&id).unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
     let route = fixture.heads.clone().bind(footprint_reader(&["orders"]).await, None);
-    let reply = crate::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone() }).await.unwrap();
+    let (reply, release) = crate::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone() })
+        .await.unwrap().into_parts();
+    assert!(release.unwrap().windows().is_empty());
     assert_eq!(reply.database_id, id);
     let Some(proto::retained_floor_reply::Outcome::Retained(retained)) = reply.outcome else { panic!("expected retained floor") };
     assert_eq!(retained.floor, Some(proto::Cut { database_id: id, position: 1, time_micros: Some(5) }));
@@ -734,7 +757,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let id = query(db).database_id;
     let route = fixture.heads.clone().bind(footprint_reader(&["orders"]).await, None);
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(denied.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
     let request = proto::HeadsRequest {
         databases: vec![proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) }],
         writer_epoch: None,
@@ -784,7 +807,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         .collect::<Vec<_>>();
 
     // The floor 0 lies at or below both caps: every incarnation, live and retired, takes it.
-    let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    let (floors, release) = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    assert!(release.windows().is_empty());
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(keyed(&floors), vec![
         (restored_at(7), None, Some(0)),
@@ -796,7 +820,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     // Raised to 6, above both caps: the live incarnation takes the floor, the incarnation the restore at 7 retired
     // takes that restore's cap, and birth, retired at 4, lies wholly below the floor and is not listed.
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
-    let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    let (floors, release) = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    assert!(release.windows().is_empty());
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));
     assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(6)), (restored_at(4), retired(7, 8, 1), Some(1))]);
@@ -819,7 +844,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     rtdb_lineage::lineage::record_child(
         store.as_ref(), db.0, child, rtdb_lineage::lineage::Birth::Fork { at: 5, as_of: Some(5) }, None,
     ).await.unwrap();
-    let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    let (floors, release) = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
+    assert!(release.windows().is_empty());
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));
     assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(5)), (restored_at(4), retired(7, 8, 1), Some(1))]);

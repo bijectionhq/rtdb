@@ -15,7 +15,9 @@
       ],
       "require": {
         "read release consumes the permit and requires the Read effect on the advanced chain": "pub fn into_answer_release\\(self, capability: &AdmittedCapability, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*if !self\\.target\\.needed\\.contains\\(Right::Read\\) \\|\\| self\\.target\\.chain_digest != capability\\.chain_digest\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}",
-        "read release is bounded by both proof deadlines": "bounded_release\\(self\\.target\\.fresh_until, capability\\.expires_at\\(\\), sampled, wall\\)[\\s\\S]*?bounded_release\\(self\\.target\\.fresh_until, self\\.target\\.expires_at, sampled, wall\\)[\\s\\S]*?fn bounded_release\\(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*let allowance = fresh_until\\.checked_duration_since\\(sampled\\)\\.ok_or_else\\(invalid_grant\\)\\?\\s*\\.min\\(expires_at\\.duration_since\\(wall\\)\\.ok_or_else\\(invalid_grant\\)\\?\\);\\s*if allowance\\.is_zero\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(AnswerRelease::bounded\\(ReleaseWindow \\{ sampled, wall, allowance \\}\\)\\)"
+        "read release is bounded by both proof deadlines": "bounded_release\\(self\\.target\\.fresh_until, capability\\.expires_at\\(\\), sampled, wall\\)[\\s\\S]*?impl Authorized<MemberPageTarget> \\{[\\s\\S]*?bounded_release\\(self\\.target\\.fresh_until, self\\.target\\.expires_at, sampled, wall\\)[\\s\\S]*?fn bounded_release\\(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*let allowance = fresh_until\\.checked_duration_since\\(sampled\\)\\.ok_or_else\\(invalid_grant\\)\\?\\s*\\.min\\(expires_at\\.duration_since\\(wall\\)\\.ok_or_else\\(invalid_grant\\)\\?\\);\\s*if allowance\\.is_zero\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(AnswerRelease::bounded\\(ReleaseWindow \\{ sampled, wall, allowance \\}\\)\\)",
+        "a footprint permit requires whole labels and ReadFootprint on the exact birth": "if capability\\.label_coverage\\(\\) != &crate::capability::LabelCoverage::All \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*let expires_at = capability\\.expires_at\\(\\);\\s*let permit = authorize\\(observation, pool, id, birth_key, &rtdb_domain::tenant::ExplicitCeilings::NONE,\\s*RightSet::only\\(Right::ReadFootprint\\)\\)\\?;\\s*Ok\\(Authorized \\{ target: FootprintTarget \\{ fresh_until: permit\\.fresh_until\\(\\), expires_at \\} \\}\\)",
+        "the footprint release consumes its permit under both proof deadlines": "impl Authorized<FootprintTarget> \\{\\s*(?://[^\\n]*\\s*)*pub fn into_answer_release\\(self, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*let FootprintTarget \\{ fresh_until, expires_at \\} = self\\.target;\\s*bounded_release\\(fresh_until, expires_at, sampled, wall\\)"
       }
     },
     {
@@ -51,7 +53,9 @@
       "require": {
         "the authority cutoff and the custody cutoff both apply": "Ok\\(Some\\(cutoff\\.map_or_else\\(\\|\\| authority\\.clone\\(\\), \\|cutoff\\| cutoff\\.earlier\\(&authority\\)\\)\\)\\)",
         "the first routed header is bounded by the current exact authority": "let cutoff = read_authority_cutoff\\(&admitted, &release, cutoff, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\.await\\?;\\s*\\(cutoff, Some\\(grant\\)\\)[\\s\\S]+?if let Some\\(cutoff\\) = &cutoff && admitted\\.routed_delivery\\(\\) \\{\\s*let wire = cutoff\\.wire_nanos\\(\\)",
-        "every Read page hands off under a release minted for it": "if let Some\\(grant\\) = first_grant \\{\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;[\\s\\S]+?let grant = read_grant\\(&admitted, view\\.as_ref\\(\\)\\)\\.await\\?;\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;"
+        "every Read page hands off under a release minted for it": "if let Some\\(grant\\) = first_grant \\{\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;[\\s\\S]+?let grant = read_grant\\(&admitted, view\\.as_ref\\(\\)\\)\\.await\\?;\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;",
+        "RetainedFloor uses the released directory": "self\\.released_directory\\(Verb::RetainedFloor, request, \\|heads, body\\| async move \\{\\s*verbs::retained_floor\\(&heads, body\\)\\.await",
+        "RetainedFootprint uses the released directory": "self\\.released_directory\\(Verb::RetainedFootprint, request, \\|heads, body\\| async move \\{\\s*verbs::retained_footprint\\(&heads, body\\)\\.await"
       }
     },
     {
@@ -68,7 +72,7 @@
         "rust/crates/adapter-server/src/protocol/change_feed.rs"
       ],
       "require": {
-        "rows, cuts and witness state are change feed answers": "matches!\\(reply\\.outcome, Some\\(Outcome::Page\\(_\\) \\| Outcome::WitnessInvalidated\\(_\\) \\| Outcome::Restored\\(_\\)\\)\\)"
+        "rows, cuts, floors and witness state are change feed answers": "matches!\\(reply\\.outcome, Some\\(Outcome::Page\\(_\\) \\| Outcome::WitnessInvalidated\\(_\\) \\| Outcome::Restored\\(_\\)\\s*\\| Outcome::FloorsAdvanced\\(_\\) \\| Outcome::RetainedFloorAdvanced\\(_\\)\\)\\)"
       }
     },
     {
@@ -126,7 +130,12 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "a sealed answer carries its release out and only a refusal goes without one": "\\(Outcome::Page\\(page\\), Some\\(release\\)\\)[\\s\\S]*?\\(Outcome::IndexedPage\\(page\\), Some\\(release\\)\\)[\\s\\S]*?\\(Outcome::RegistryChanged\\(terminal\\), Some\\(release\\)\\)[\\s\\S]*?cap_time_micros \\}\\), Some\\(release\\)\\)\\s*\\}\\s*Err\\(reason\\) => \\(Outcome::Refusal\\(proto::Refusal::for_verb\\(Verb::SealedChanges, reason, true\\)\\), None\\),[\\s\\S]*?Ok\\(\\(page, release\\)\\) => UnaryAnswer::released\\("
+        "a sealed answer carries its release out and only a refusal goes without one": "\\(Outcome::Page\\(page\\), Some\\(release\\)\\)[\\s\\S]*?\\(Outcome::IndexedPage\\(page\\), Some\\(release\\)\\)[\\s\\S]*?\\(Outcome::RegistryChanged\\(terminal\\), Some\\(release\\)\\)[\\s\\S]*?cap_time_micros \\}\\), Some\\(release\\)\\)\\s*\\}\\s*Err\\(reason\\) => \\(Outcome::Refusal\\(proto::Refusal::for_verb\\(Verb::SealedChanges, reason, true\\)\\), None\\),[\\s\\S]*?Ok\\(\\(page, release\\)\\) => UnaryAnswer::released\\(",
+        "RetainedFootprint keeps its release through reply validation": "let answer = backend\\.retained_footprint\\(queries\\)\\.await;\\s*directory::footprint_reply\\(&request, answer\\.reply\\(\\)\\)\\?;\\s*Ok\\(answer\\.map\\(\\|databases\\| proto::RetainedFootprintReply \\{\\s*outcome: Some\\(Outcome::Read\\(proto::RetainedFootprints \\{ databases \\}\\)\\),",
+        "RetainedFloor keeps its release through reply validation": "Ok\\(match backend\\.retained_floor\\(database\\)\\.await \\{\\s*Ok\\(\\(retained, release\\)\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;\\s*UnaryAnswer::released\\(reply\\(Outcome::Retained\\(retained\\)\\), release\\)",
+        "registration catch-up leaves as a released feed answer": "let delivered = port\\.retained_floor_for\\(&mut baseline, &interests, Some\\(id\\)\\)\\.await;\\s*if let Some\\(\\(ids, release\\)\\) = delivered \\{\\s*yield FeedFrame::Released\\(vec!\\[reply\\(Reply::RetainedFloorAdvanced\\(proto::RetainedFloorAdvanced \\{\\s*at: position, retained: Some\\(baseline\\), interests: ids,\\s*\\}\\)\\)\\], release\\);",
+        "restorable advance leaves as a released feed answer": "let delivered = if rose \\{ port\\.floors_for\\(&mut next, &interests\\)\\.await \\} else \\{ None \\};\\s*if let Some\\(\\(ids, release\\)\\) = delivered \\{\\s*yield FeedFrame::Released\\(vec!\\[reply\\(Reply::FloorsAdvanced\\(proto::RestorableFloorsAdvanced \\{\\s*at: position, floors: Some\\(next\\), interests: ids,\\s*\\}\\)\\)\\], release\\);",
+        "collection advance leaves as a released feed answer": "let delivered = port\\.retained_floor_for\\(&mut next, &interests, None\\)\\.await;\\s*if let Some\\(\\(ids, release\\)\\) = delivered \\{\\s*yield FeedFrame::Released\\(vec!\\[reply\\(Reply::RetainedFloorAdvanced\\(proto::RetainedFloorAdvanced \\{\\s*at: position, retained: Some\\(next\\), interests: ids,\\s*\\}\\)\\)\\], release\\);"
       }
     },
     {
@@ -213,6 +222,72 @@
       ],
       "require": {
         "only a function's own async body carries its captured ADT inputs": "AggregateKind::Coroutine\\(body, args\\) => \\{\\s*node\\.edges\\.add\\(keys, \\*body\\);\\s*if matches!\\(tcx\\.coroutine_kind\\(\\*body\\),\\s*Some\\(CoroutineKind::Desugared\\(CoroutineDesugaring::Async, CoroutineSource::Fn\\)\\)\\)\\s*&& tcx\\.parent\\(\\*body\\) == definition\\s*\\{\\s*let owned = args\\.as_coroutine\\(\\)\\.upvar_tys\\(\\)\\.iter\\(\\)\\s*\\.filter\\(\\|ty\\| matches!\\(ty\\.kind\\(\\), ty::Adt\\(\\.\\.\\)\\)\\)\\s*\\.map\\(\\|ty\\| keys\\.of_type\\(ty\\)\\)\\.collect\\(\\);\\s*node\\.async_body = Some\\(\\(keys\\.of\\(\\*body\\), owned\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/trust_roots.rs"
+      ],
+      "require": {
+        "a footprint permit requires the current root observation": "authorization::authorize_footprint\\(self\\.observed_roots\\(now\\)\\?, pool, id, birth_key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "a configured footprint release consumes a current whole footprint grant": "impl ConfiguredFootprint \\{\\s*pub fn into_answer_release\\(self\\) -> AnswerRelease \\{\\s*AnswerRelease::for_configured_read\\(\\)[\\s\\S]*?pub fn configured_footprint\\(&self, database: &str\\) -> Result<ConfiguredFootprint> \\{\\s*self\\.authorize_whole\\(database, Right::ReadFootprint\\)\\?;\\s*Ok\\(ConfiguredFootprint \\{ _private: \\(\\) \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/footprint.rs"
+      ],
+      "require": {
+        "a footprint is released on its bound pool and birth or the configured name": "Self::Capability \\{ capability, watch \\} => \\{\\s*let key = rtdb_log::feed_key::at_birth\\(&binding\\.feed_key, binding\\.database\\);\\s*let \\(sampled, now\\) = \\(watch\\.monotonic\\.now\\(\\), watch\\.wall\\.now\\(\\)\\);\\s*capability\\.authorize_footprint\\(&binding\\.pool, \\*binding\\.database\\.as_bytes\\(\\), &key, now\\)\\s*\\.and_then\\(\\|permit\\| permit\\.into_answer_release\\(sampled, now\\)\\)\\s*\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\s*\\}\\s*Self::Configured\\(principal\\) => \\{\\s*let name = binding\\.name\\.as_deref\\(\\)\\.ok_or_else\\(\\|\\| Reason::Unauthorized\\(Default::default\\(\\)\\)\\)\\?;\\s*principal\\.configured_footprint\\(name\\)\\.map\\(ConfiguredFootprint::into_answer_release\\)",
+        "retained footprint mints after the observation": "let footprint = node\\.access\\.retained_footprint\\(pool, \\*database, node\\.footprint_inventory\\.as_ref\\(\\)\\)\\.await;\\s*let release = grant\\.release\\(&binding\\)\\?;\\s*let footprint = footprint\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;[\\s\\S]*?bound_reason: reason\\.into\\(\\),\\s*\\}, release\\)\\)",
+        "logical census mints after the observation": "let result = node\\.access\\.logical_census\\(pool, \\*database, query\\.expected_head_version\\.get\\(\\), node\\.footprint_inventory\\.as_ref\\(\\)\\)\\.await;\\s*let release = grant\\.release\\(&binding\\)\\?;[\\s\\S]*?Ok\\(\\(outcome, release\\)\\)",
+        "restorable floors mint after the observation": "let read = self\\.heads\\.floors_at\\(pool, \\*database, &database_id\\)\\.await;\\s*let release = grant\\.release\\(&binding\\)\\?;\\s*let mut floors = read\\?;\\s*FloorsSealer::of\\(grant\\)\\?\\.seal\\(&mut floors\\)\\?;\\s*Ok\\(\\(floors, release\\)\\)",
+        "retained floor mints after the observation": "let retained = self\\.heads\\.retained_floor_at\\(pool, \\*database, &database_id\\)\\.await;\\s*let release = grant\\.release\\(&binding\\)\\?;\\s*let mut retained = retained\\?;\\s*FloorsSealer::of\\(grant\\)\\?\\.seal_retained\\(&mut retained\\)\\?;\\s*Ok\\(\\(retained, release\\)\\)",
+        "feed floor admission mints after the observation": "let binding = self\\.footprint_access\\(database, grant\\)\\.await\\?;\\s*let release = grant\\.release\\(&binding\\)\\?;\\s*Ok\\(\\(FloorsSealer::of\\(grant\\)\\?, release\\)\\)",
+        "retained footprint entries carry releases through batching": "Ok\\(\\(footprint, release\\)\\) => UnaryAnswer::released\\(entry\\(Outcome::Footprint\\(footprint\\)\\), release\\),\\s*Err\\(reason\\) => UnaryAnswer::refused\\(entry\\(Outcome::Refusal\\(proto::Refusal::new\\(\\s*reason, crate::protocol::RefusalEffect::NotApplied,\\s*\\)\\)\\)\\),\\s*\\}\\s*\\}\\)\\.buffered\\(IN_FLIGHT\\)\\.collect\\(\\)\\.await;\\s*UnaryAnswer::batch\\(entries\\)",
+        "logical census entries carry releases through batching": "Ok\\(\\(outcome, release\\)\\) => UnaryAnswer::released\\(entry\\(outcome\\), release\\),\\s*Err\\(reason\\) => UnaryAnswer::refused\\(entry\\(Outcome::Refusal\\(proto::Refusal::new\\(\\s*reason, crate::protocol::RefusalEffect::NotApplied,\\s*\\)\\)\\)\\),\\s*\\}\\s*\\}\\)\\.buffered\\(IN_FLIGHT\\)\\.collect\\(\\)\\.await;\\s*UnaryAnswer::batch\\(entries\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/release.rs"
+      ],
+      "require": {
+        "encoding and batching preserve every successful unary release": "UnaryAnswer \\{ reply: encode\\(self\\.reply\\), release: self\\.release \\}[\\s\\S]*?let mut replies = Vec::with_capacity\\(entries\\.len\\(\\)\\);\\s*let release = entries\\.into_iter\\(\\)\\.filter_map\\(\\|entry\\| \\{\\s*replies\\.push\\(entry\\.reply\\);\\s*entry\\.release\\s*\\}\\)\\.reduce\\(AnswerRelease::and\\);\\s*UnaryAnswer \\{ reply: replies, release \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/unary.rs"
+      ],
+      "require": {
+        "a footprint directory answer spends its release without opening a writer": "self\\.unary_directory\\(verb, request, None, \\|heads, body, _\\| async move \\{\\s*let answer = local\\(heads, body\\)\\.await\\?;\\s*released_reply\\(answer, Arc::clone\\(&self\\.0\\.monotonic\\), Arc::clone\\(&self\\.0\\.wall\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/directory.rs"
+      ],
+      "require": {
+        "RestorableFloors keeps its release through reply validation": "self\\.released_directory\\(Verb::RestorableFloors, request, \\|heads, body\\| async move \\{\\s*use proto::restorable_floors_reply::Outcome;\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(body\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(&database\\.0\\);\\s*let reply = \\|outcome\\| proto::RestorableFloorsReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*Ok\\(match heads\\.restorable_floors\\(database\\)\\.await \\{\\s*Ok\\(\\(floors, release\\)\\) => \\{\\s*directory::restorable_floors_reply\\(&database_id, &floors\\)\\?;\\s*UnaryAnswer::released\\(reply\\(Outcome::Floors\\(floors\\)\\), release\\)",
+        "LogicalCensus keeps its release through reply validation": "self\\.released_directory\\(Verb::LogicalCensus, request, \\|heads, body\\| async move \\{\\s*use proto::logical_census_reply::Outcome;\\s*let DecodedCensusRequest\\(queries\\) = DecodedCensusRequest::try_from\\(&body\\)\\?;\\s*let answer = heads\\.logical_census\\(queries\\)\\.await;\\s*directory::logical_census_batch_reply\\(&body, answer\\.reply\\(\\)\\)\\?;\\s*Ok\\(answer\\.map\\(\\|databases\\| proto::LogicalCensusReply \\{\\s*outcome: Some\\(Outcome::Read\\(proto::LogicalCensuses \\{ databases \\}\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
+      "require": {
+        "only admitting interest authorities contribute ids and every footprint window": "for \\(_, call, members\\) in interests\\.active_authorities\\(\\) \\{\\s*if registered\\.is_some_and\\(\\|id\\| !members\\.contains\\(&id\\)\\) \\{\\s*continue;\\s*\\}\\s*let Ok\\(\\(admission, release\\)\\) = heads\\.bind\\(Arc::clone\\(&call\\.principal\\), None\\)\\.floors_sealer\\(database_id\\)\\.await else \\{\\s*continue;\\s*\\};\\s*match registered \\{\\s*Some\\(id\\) => admitted\\.push\\(id\\),\\s*None => admitted\\.extend\\(members\\.iter\\(\\)\\.copied\\(\\)\\),\\s*\\}\\s*delivery = Some\\(match delivery \\{\\s*None => \\(admission, release\\),\\s*Some\\(\\(sealer, joint\\)\\) => \\{\\s*let signer = if !sealer\\.signs\\(\\) && admission\\.signs\\(\\) \\{ admission \\} else \\{ sealer \\};\\s*\\(signer, joint\\.and\\(release\\)\\)\\s*\\}\\s*\\}\\);\\s*\\}\\s*let \\(sealer, release\\) = delivery\\?;\\s*admitted\\.sort_unstable\\(\\);\\s*Some\\(\\(admitted, sealer, release\\)\\)",
+        "restorable floor delivery requires successful sealing and its joint release": "let \\(admitted, sealer, release\\) = self\\.floor_delivery\\(interests, None\\)\\.await\\?;\\s*sealer\\.seal\\(floors\\)\\.ok\\(\\)\\?;\\s*Some\\(\\(admitted, release\\)\\)",
+        "retained floor delivery requires successful sealing and its joint release": "let \\(admitted, sealer, release\\) = self\\.floor_delivery\\(interests, registered\\)\\.await\\?;\\s*sealer\\.seal_retained\\(retained\\)\\.ok\\(\\)\\?;\\s*Some\\(\\(admitted, release\\)\\)"
       }
     }
   ]

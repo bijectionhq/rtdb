@@ -143,6 +143,13 @@
         "<rtdb_store_fs::blob_store::FsBlobStore as rtdb_blob::store::BlobStore>::read": {
           "effect": "read"
         },
+        "rtdb_auth::ConfiguredFootprint::into_answer_release": {
+          "authority": "permit",
+          "consumes": "rtdb_auth::ConfiguredFootprint",
+          "allows": [
+            "release"
+          ]
+        },
         "rtdb_auth::ConfiguredRead::into_answer_release": {
           "authority": "permit",
           "consumes": "rtdb_auth::ConfiguredRead",
@@ -211,6 +218,13 @@
             "stage"
           ]
         },
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::FootprintTarget>::into_answer_release": {
+          "authority": "permit",
+          "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::FootprintTarget>",
+          "allows": [
+            "release"
+          ]
+        },
         "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::MemberPageTarget>::into_answer_release": {
           "authority": "permit",
           "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::MemberPageTarget>",
@@ -220,6 +234,12 @@
         }
       },
       "constructors": {
+        "rtdb_auth::ConfiguredFootprint": {
+          "rtdb_auth::Principal::configured_footprint": [
+            "client",
+            "relayed"
+          ]
+        },
         "rtdb_auth::ConfiguredRead": {
           "rtdb_auth::Principal::configured_read": [
             "client",
@@ -237,6 +257,10 @@
             "relayed"
           ],
           "rtdb_trust::authorization::authorize": [
+            "client",
+            "relayed"
+          ],
+          "rtdb_trust::authorization::authorize_footprint": [
             "client",
             "relayed"
           ],

@@ -77,7 +77,7 @@ entity Principal {
     -- Qualification checks that each reachable Permit constructor is approved for the active deployment profile and entrypoint origin.
     -- Client paths cannot construct host maintenance authority.
     -- Public health and discovery paths reach only public release and facts from their public source.
-    -- An answer release is minted only by consuming an exact Read Permit, a family member page Permit or a configured account's current read grant, and is spent by handing exactly one answer page to a client transport.
+    -- An answer release is minted only by consuming an exact Read or ReadFootprint Permit, a family member page Permit or a configured account's current grant for the requested read, and is spent by handing exactly one answer page to a client transport.
     -- A release is bounded by the earlier of its Permit's root freshness and its chain's expiry; a configured grant carries no window of its own.
     authority: String
     account: AccountIdentity?
@@ -429,6 +429,9 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
     -- A footprint census client needs no stored key and no root of its own: an assigned leaf with coverage the cell, rights only read_footprint and access Read reads the retained footprint, logical census, retained floor and restorable floors of every database in every pool of the cell.
     -- The shared serving route requires target-bound ReadFootprint with whole-database coverage before opening any of these projections or returning a redirect.
     -- An interval covering the immutable database birth key covers that whole target; partial labels do not cover a whole footprint.
+    -- After each observation a footprint Permit requires ReadFootprint on the exact birth in the admitting pool under the current roots and covers all labels.
+    -- Consuming that Permit releases only the footprint answer within root freshness and chain expiry.
+    -- Where configured grants support ReadFootprint, the configured principal must still hold the whole grant on the bound name at release.
     -- Hosted configured accounts cannot grant ReadFootprint, so ordinary Read receives Unauthorized with NotApplied and no operational evidence.
     -- Failure to read a binding from storage yields Unavailable without evidence about the target.
     -- Access Read keeps only the leaf's own rights, so such a leaf is refused row reads, writes, handoff, feeds and every lifecycle verb.

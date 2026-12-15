@@ -20,6 +20,20 @@ impl<T> UnaryAnswer<T> {
         Self { reply, release: None }
     }
 
+    pub(crate) fn map<U>(self, encode: impl FnOnce(T) -> U) -> UnaryAnswer<U> {
+        UnaryAnswer { reply: encode(self.reply), release: self.release }
+    }
+
+    /// Keep every successful entry's window, even in a batch that also carries refusals.
+    pub(crate) fn batch(entries: Vec<Self>) -> UnaryAnswer<Vec<T>> {
+        let mut replies = Vec::with_capacity(entries.len());
+        let release = entries.into_iter().filter_map(|entry| {
+            replies.push(entry.reply);
+            entry.release
+        }).reduce(AnswerRelease::and);
+        UnaryAnswer { reply: replies, release }
+    }
+
     pub fn reply(&self) -> &T {
         &self.reply
     }

@@ -182,7 +182,10 @@ The hosted cell checks the serving pool's admitted capability for freshness and 
 Fork access includes attaching or discarding a prepared fork.
 Pool retirement and drainage require cell resource coverage and a ceiling that admits the target pool, with explicit `retire-pool` and Recover for an assigned leaf.
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.
-A footprint census client is an assigned leaf with `Coverage::Cell`, rights only `ReadFootprint` and access Read: it reads `RetainedFootprint` and `LogicalCensus` for every database of every pool and nothing else, so it needs no stored key and no root of its own.
+A footprint census client can use an assigned leaf with `Coverage::Cell`, only `ReadFootprint` and access Read.
+It reads `RetainedFootprint`, `LogicalCensus`, `RetainedFloor` and `RestorableFloors` for every database of every pool without a root of its own.
+After the read, `authorize_footprint` checks whole-label coverage and the exact database birth in the admitting pool at the current root observation.
+Consuming its permit releases one footprint answer under both proof deadlines, as described in [Answer release authority](read.md#answer-release-authority).
 
 The [v3 wire vectors](../../rust/crates/trust/testdata/capability-v3.json) give the parent digest, leafless prefix and complete chain for a cell-wide single-signature assignment and a pool-bound two-signature operator delegation.
 Both name cell `cell`, root version 1 and a database whose ID and birth key are 16 bytes of value 4.

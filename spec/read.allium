@@ -887,6 +887,9 @@ entity TypedChangeFeed {
     -- Each observed increase of collected_before emits RetainedFloorAdvanced with the floor, collected_before and seal from the same head observation.
     -- It names only live interests admitted to a RetainedFloor read under their own authority.
     -- A newly registered interest can receive the latest observed nonzero boundary at its registration position.
+    -- Each RestorableFloorsAdvanced or RetainedFloorAdvanced enters its stream as one answer under the joint footprint release of exactly the authorities of the interests it names.
+    -- Each admitting handle contributes once after the observation, and a registration catch-up uses only the registering interest's handle.
+    -- No advance leaves without an admitting interest or after a required seal fails.
     -- Multiple collection advances between observations can coalesce into the newest boundary.
     -- R62. A pinned Changes open additionally requires Write and yields CursorPinned before reading any interest.
     -- An acknowledgement may advance only through delivered coverage, and a partial cursor retains its whole commit.
@@ -1101,6 +1104,10 @@ entity FollowedRead {
     -- A page whose authority no longer holds is refused before any of its bytes leave.
     -- Flight SQL action replies carry no database answer and take no release.
     -- A sealed page is released by the caller's authority re-confirmed after the read, and Place, which reads no row, takes no release.
+    -- RetainedFloor, RestorableFloors, RetainedFootprint and LogicalCensus consume a whole-database ReadFootprint release minted after each observation.
+    -- A capability requires a current Permit on the exact birth in its pool, and a configured principal requires its current whole grant on the bound name.
+    -- A batch joins every answered entry's release, including unknown bounds and changed heads, and preserves refusal entries without giving them a release.
+    -- A refusal-only batch carries no answer and spends no release.
     -- Each call's answers are fenced on its own stream: a lapsed answer ends only the stream that carried it, never the other calls of its connection.
     -- A long-lived answer stream is released per stream: each page's frames enter their stream only until the earliest window of the page's release, and at most one answer window from it, lapses.
     -- A frame that entered its stream before its window lapsed may still reach the socket after it, bounded by the stream's send buffer and one encoded chunk.

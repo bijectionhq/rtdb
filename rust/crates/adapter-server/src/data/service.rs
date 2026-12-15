@@ -1448,14 +1448,14 @@ impl DataService {
     // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.
     async fn retained_footprint(&self, request: Request<proto::RetainedFootprintRequest>) -> Result<Response<proto::RetainedFootprintReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.unary_directory(Verb::RetainedFootprint, request, None, |heads, body, _| async move {
+        self.released_directory(Verb::RetainedFootprint, request, |heads, body| async move {
             verbs::retained_footprint(&heads, body).await
         }).await
     }
 
     async fn retained_floor(&self, request: Request<proto::RetainedFloorRequest>) -> Result<Response<proto::RetainedFloorReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.unary_directory(Verb::RetainedFloor, request, None, |heads, body, _| async move {
+        self.released_directory(Verb::RetainedFloor, request, |heads, body| async move {
             verbs::retained_floor(&heads, body).await
         }).await
     }
@@ -1623,6 +1623,32 @@ impl DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn floor_advances_cannot_enter_the_feed_as_control_frames() {
+        use proto::changes_reply::Outcome;
+
+        let effects = rtdb_effects::system::effects();
+        for outcome in [
+            Outcome::FloorsAdvanced(proto::RestorableFloorsAdvanced {
+                at: 7, floors: Some(proto::RestorableFloors::default()), interests: vec![1],
+            }),
+            Outcome::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                at: 7, retained: Some(proto::RetainedFloor::default()), interests: vec![1],
+            }),
+        ] {
+            let frame = FeedFrame::Control(proto::ChangesReply {
+                database_id: to_wire(DatabaseId([4; 16])), outcome: Some(outcome),
+            });
+            let feed = futures::stream::iter([Ok(frame)]).boxed();
+            let mut replies = released_feed(feed, Arc::clone(effects.monotonic()), Arc::clone(effects.wall()));
+            let error = replies.next().await.unwrap().unwrap_err();
+            assert_eq!(error.code(), tonic::Code::Internal);
+            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+            assert!(replies.next().await.is_none());
+        }
+    }
 
     #[test]
     fn read_only_relays_stamp_not_applied_on_bare_peer_errors() {

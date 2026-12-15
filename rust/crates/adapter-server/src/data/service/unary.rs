@@ -135,6 +135,18 @@ impl DataService {
         }
     }
 
+    pub(super) async fn released_directory<R, T, L>(
+        &self, verb: Verb, request: UnaryRequest<R>, local: impl FnOnce(BoundHeads, R) -> L,
+    ) -> Result<Response<T>, Status>
+    where
+        L: Future<Output = Result<UnaryAnswer<T>, Status>>,
+    {
+        self.unary_directory(verb, request, None, |heads, body, _| async move {
+            let answer = local(heads, body).await?;
+            released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+        }).await
+    }
+
     pub(super) async fn unary_directory<R, T, L>(
         &self, verb: Verb, request: UnaryRequest<R>, epoch: Option<u64>,
         local: impl FnOnce(BoundHeads, R, Admitted) -> L,

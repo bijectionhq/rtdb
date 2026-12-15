@@ -44,6 +44,12 @@ pub struct Authorized<Target> {
     target: Target,
 }
 
+/// One whole database footprint admitted at the chain's current root observation.
+pub struct FootprintTarget {
+    fresh_until: Tick,
+    expires_at: WallTime,
+}
+
 /// One page of a family member's answer, admitted under the chain that reads the family, at one root observation.
 pub struct MemberPageTarget {
     member: [u8; 16],
@@ -149,6 +155,14 @@ impl Authorized<CopyExportTarget> {
     }
 }
 
+impl Authorized<FootprintTarget> {
+    /// Consumes the permit for one footprint observation, including a change feed's floor advance.
+    pub fn into_answer_release(self, sampled: Tick, wall: WallTime) -> Result<AnswerRelease> {
+        let FootprintTarget { fresh_until, expires_at } = self.target;
+        bounded_release(fresh_until, expires_at, sampled, wall)
+    }
+}
+
 impl Authorized<MemberPageTarget> {
     pub fn member(&self) -> [u8; 16] {
         self.target.member
@@ -170,6 +184,19 @@ fn bounded_release(fresh_until: Tick, expires_at: WallTime, sampled: Tick, wall:
         return Err(invalid_grant());
     }
     Ok(AnswerRelease::bounded(ReleaseWindow { sampled, wall, allowance }))
+}
+
+pub(crate) fn authorize_footprint(
+    observation: CapabilityRootObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
+) -> Result<Authorized<FootprintTarget>> {
+    let capability = observation.capability();
+    if capability.label_coverage() != &crate::capability::LabelCoverage::All {
+        return Err(invalid_grant());
+    }
+    let expires_at = capability.expires_at();
+    let permit = authorize(observation, pool, id, birth_key, &rtdb_domain::tenant::ExplicitCeilings::NONE,
+        RightSet::only(Right::ReadFootprint))?;
+    Ok(Authorized { target: FootprintTarget { fresh_until: permit.fresh_until(), expires_at } })
 }
 
 pub(crate) fn authorize_member_page(

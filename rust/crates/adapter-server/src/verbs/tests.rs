@@ -1400,14 +1400,15 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     /// The interests whose chain reads the floors; sealed with the marker `sealed`.
     async fn floors_for(
         &self, floors: &mut proto::RestorableFloors, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
-    ) -> Vec<u64> {
+    ) -> Option<(Vec<u64>, AnswerRelease)> {
         let grants = self.grants.lock().unwrap();
         let mut admitted = interests.active_authorities()
             .filter(|(_, chain, _)| grants.get(*chain).is_some_and(|grant| grant.reads_floors))
             .flat_map(|(_, _, ids)| ids.iter().copied()).collect::<Vec<_>>();
         admitted.sort_unstable();
-        if !admitted.is_empty() { floors.seal = Bytes::from_static(b"sealed"); }
-        admitted
+        if admitted.is_empty() { return None; }
+        floors.seal = Bytes::from_static(b"sealed");
+        Some((admitted, AnswerRelease::for_configured_read()))
     }
 
     async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>> {
@@ -1424,15 +1425,16 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     async fn retained_floor_for(
         &self, retained: &mut proto::RetainedFloor, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
         registered: Option<u64>,
-    ) -> Vec<u64> {
+    ) -> Option<(Vec<u64>, AnswerRelease)> {
         let grants = self.grants.lock().unwrap();
         let mut admitted = interests.active_authorities()
             .filter(|(_, chain, _)| grants.get(*chain).is_some_and(|grant| grant.reads_floors))
             .flat_map(|(_, _, ids)| ids.iter().copied())
             .filter(|id| registered.is_none_or(|registered| registered == *id)).collect::<Vec<_>>();
         admitted.sort_unstable();
-        if !admitted.is_empty() { retained.seal = Bytes::from_static(b"sealed-retained"); }
-        admitted
+        if admitted.is_empty() { return None; }
+        retained.seal = Bytes::from_static(b"sealed-retained");
+        Some((admitted, AnswerRelease::for_configured_read()))
     }
 }
 
@@ -1477,8 +1479,14 @@ fn open_feed(backend: &FeedBackend, open: proto::ChangesOpen, memory: usize) -> 
     register_authority(&commands, 0, b"");
     let replies = verbs::change_feed(BOUND, open, Arc::new(backend.clone()), received, rtdb_budget::memory::MemoryBudget::new(memory))
         .flat_map(|frame| futures::stream::iter(match frame {
-            Ok(change_feed::FeedFrame::Control(reply)) => vec![Ok(reply)],
-            Ok(change_feed::FeedFrame::Released(replies, _)) => replies.into_iter().map(Ok).collect(),
+            Ok(change_feed::FeedFrame::Control(reply)) => {
+                assert!(!change_feed::answers(&reply));
+                vec![Ok(reply)]
+            }
+            Ok(change_feed::FeedFrame::Released(replies, _)) => {
+                assert!(replies.iter().all(change_feed::answers));
+                replies.into_iter().map(Ok).collect()
+            }
             Err(status) => vec![Err(status)],
         }))
         .filter(|reply| std::future::ready(!matches!(reply.as_ref().ok().and_then(|reply| reply.outcome.as_ref()),

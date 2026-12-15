@@ -2061,17 +2061,17 @@ class WriterShellTests(ShellCase):
         dispatch = "let backend = self.heads(&admitted, body.writer_epoch)?;\n        let answer = run(&admitted, verbs::sealed_changes("
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route", dispatch, (scope + dispatch,))
-        dispatch = "self.unary_directory(Verb::RetainedFootprint, request, None,"
-        self.check_rejected_replacements(
-            "suspension", "data directory reads go directly to their evidence route", dispatch,
-            (scope + dispatch, dispatch.replace("None", "body.writer_epoch")))
-        for verb, epoch, law in (
-            ("PendingRowDues", "epoch", "pending row dues opens evidence at the admitted epoch"),
-            ("LogicalCensus", "None", "the logical census opens evidence independently of the serving epoch"),
+        for verb, law in (
+            ("RetainedFootprint", "data directory reads go directly to their evidence route"),
+            ("LogicalCensus", "the logical census opens evidence independently of the serving epoch"),
         ):
-            dispatch = f"self.unary_directory(Verb::{verb}, request, {epoch},"
+            dispatch = f"self.released_directory(Verb::{verb}, request,"
             self.check_rejected_replacements(
-                "suspension", law, dispatch, (scope + dispatch, dispatch.replace(epoch, "Some(1)")))
+                "suspension", law, dispatch, (scope + dispatch, dispatch.replace("request,", "request, body.writer_epoch,")))
+        dispatch = "self.unary_directory(Verb::PendingRowDues, request, epoch,"
+        self.check_rejected_replacements(
+            "suspension", "pending row dues opens evidence at the admitted epoch", dispatch,
+            (scope + dispatch, dispatch.replace("epoch", "Some(1)")))
         self.check_rejected_replacements(
             "suspension", "the directory executor opens the evidence route directly",
             "let heads = self.heads(&admitted, epoch)?;",

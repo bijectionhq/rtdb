@@ -441,7 +441,7 @@ impl ChangeFeedPort for OwnerFeedPort {
 
     async fn floors(&self) -> Reply<Option<proto::RestorableFloors>> { Ok(None) }
 
-    async fn floors_for(&self, _: &mut proto::RestorableFloors, _: &InterestIndex<Self::Authority>) -> Vec<InterestId> { Vec::new() }
+    async fn floors_for(&self, _: &mut proto::RestorableFloors, _: &InterestIndex<Self::Authority>) -> Option<(Vec<InterestId>, AnswerRelease)> { None }
 
     async fn retained_floor(&self) -> Reply<Option<proto::RetainedFloor>> { Ok(None) }
 
@@ -449,7 +449,7 @@ impl ChangeFeedPort for OwnerFeedPort {
 
     async fn retained_floor_for(
         &self, _: &mut proto::RetainedFloor, _: &InterestIndex<Self::Authority>, _: Option<InterestId>,
-    ) -> Vec<InterestId> { Vec::new() }
+    ) -> Option<(Vec<InterestId>, AnswerRelease)> { None }
 }
 
 #[cfg(test)]

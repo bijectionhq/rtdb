@@ -55,6 +55,18 @@ impl ConfiguredRead {
         AnswerRelease::for_configured_read()
     }
 }
+
+/// One whole footprint admitted by a configured account's current grant.
+pub struct ConfiguredFootprint {
+    _private: (),
+}
+
+impl ConfiguredFootprint {
+    pub fn into_answer_release(self) -> AnswerRelease {
+        AnswerRelease::for_configured_read()
+    }
+}
+
 pub const MAX_CAPABILITY_CHAIN_HEADER_BYTES: usize = 7168;
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
@@ -1224,6 +1236,11 @@ impl Principal {
         Ok(ConfiguredRead { scope: self.authorize_scoped(database, Right::Read)? })
     }
 
+    pub fn configured_footprint(&self, database: &str) -> Result<ConfiguredFootprint> {
+        self.authorize_whole(database, Right::ReadFootprint)?;
+        Ok(ConfiguredFootprint { _private: () })
+    }
+
     pub fn authorize_control(&self, database: &str) -> Result<()> {
         if let Authority::Configured { policy, cell, .. } = &self.authority {
             if let Some(cell) = cell {
@@ -1426,6 +1443,30 @@ mod tests {
         assert!(!policy.covers_write(&other, &[]), "an actor of another realm is never covered");
         let drift = RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &[9; 32]).err().unwrap();
         assert_eq!(drift.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift));
+    }
+
+    #[tokio::test]
+    async fn a_configured_footprint_release_requires_current_whole_database_authority() {
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let rights = RightSet::only(Right::ReadFootprint).with(Right::ReadProtected);
+        let grants = [
+            ("allowed".to_owned(), PolicyGrant::rights(rights)),
+            ("partial".to_owned(), PolicyGrant::scoped(rights, LabelScope::default())),
+            ("rows".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected))),
+        ];
+        let config = AuthConfig::UserList {
+            users: BTreeMap::new(), rules: Vec::new(), grants: [("alice".to_owned(), grants.into())].into(),
+        };
+        let recorded = Arc::new(RecordedPolicy(Mutex::new(config.policy_digest(&realm).unwrap())));
+        let auth = Authenticator::open_in_cell(
+            config, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None, realm, recorded.clone(),
+        ).await.unwrap();
+        let alice = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
+        assert!(alice.configured_footprint("allowed").unwrap().into_answer_release().windows().is_empty());
+        assert!(alice.configured_footprint("partial").is_err());
+        assert!(alice.configured_footprint("rows").is_err());
+        *recorded.0.lock().unwrap() = [9; 32];
+        assert!(alice.configured_footprint("allowed").is_err());
     }
 
     #[tokio::test]

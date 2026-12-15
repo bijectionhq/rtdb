@@ -29,9 +29,9 @@ impl AnswerRelease {
         Self { bounds: vec![window] }
     }
 
-    /// Mints the release of a configured account's read, which `rtdb-auth`'s `ConfiguredRead` consumes to call.
+    /// Mints a configured release inside the reviewed `ConfiguredRead` and `ConfiguredFootprint` consumers.
     /// A configured grant carries no window of its own, so the release is live for as long as the handoff's grant.
-    /// The release-path checker treats this mint as a release effect, admitted only inside that reviewed consumer.
+    /// The release-path checker treats this mint as a release effect, admitted only inside those reviewed consumers.
     pub fn for_configured_read() -> Self {
         Self { bounds: Vec::new() }
     }

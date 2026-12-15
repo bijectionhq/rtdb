@@ -1079,11 +1079,11 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
         Reason::Unavailable(Empty {}), crate::protocol::RefusalEffect::NotApplied,
     ));
     let configured = Arc::clone(&fixture.heads).bind(footprint_reader(&["moving"]).await, None);
-    let entries = configured.retained_footprint(vec![footprint_query(database)]).await.unwrap();
+    let entries = configured.retained_footprint(vec![footprint_query(database)]).await.into_parts().0;
     assert_eq!(entries[0].outcome.as_ref(), Some(&expected));
 
     let bound = Arc::clone(&fixture.heads).bind(capable, None);
-    let entries = bound.retained_footprint(vec![footprint_query(database), footprint_query(move_candidate)]).await.unwrap();
+    let entries = bound.retained_footprint(vec![footprint_query(database), footprint_query(move_candidate)]).await.into_parts().0;
     assert_eq!(entries.len(), 2);
     assert!(entries.iter().all(|entry| entry.outcome.as_ref() == Some(&expected)));
 }
@@ -1680,7 +1680,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
 
     use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
     let route = fixture.heads.clone();
-    let answer = route.bind(footprint_reader(&["parked"]).await, None).retained_footprint(vec![footprint_query(db)]).await.unwrap();
+    let answer = route.bind(footprint_reader(&["parked"]).await, None).retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
     assert_eq!(footprint.cut.as_ref().unwrap().position, at.0);
@@ -1713,7 +1713,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
 
     let route = fixture.heads.clone();
     let answer = route.bind(footprint_reader(&["blank", "incident"]).await, None)
-        .retained_footprint(vec![footprint_query(quarantined), footprint_query(denied), footprint_query(blank)]).await.unwrap();
+        .retained_footprint(vec![footprint_query(quarantined), footprint_query(denied), footprint_query(blank)]).await.into_parts().0;
     let [incident, private, blank] = answer.as_slice() else { panic!("{answer:?}") };
     let Some(Outcome::Footprint(incident)) = &incident.outcome else { panic!("{incident:?}") };
     assert_eq!(incident.bound_reason, BoundReason::WriterQuarantined as i32);
@@ -1763,7 +1763,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
 
     let route = fixture.heads.clone();
     let backend = route.bind(footprint_reader(&["parked"]).await, None);
-    let answer = backend.retained_footprint(vec![footprint_query(db)]).await.unwrap();
+    let answer = backend.retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
     assert_eq!(footprint.cut.as_ref().unwrap().position, 1);
@@ -1779,7 +1779,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
 
-    let answer = backend.retained_footprint(vec![footprint_query(db)]).await.unwrap();
+    let answer = backend.retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
     assert_eq!(footprint.bound_reason, BoundReason::HeadChanged as i32);
@@ -2009,26 +2009,26 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_version).unwrap(),
     };
-    let footprint = configured.retained_footprint(vec![footprint_query(moved)]).await.unwrap();
+    let footprint = configured.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
     assert_eq!(footprint[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
-    let census = configured.logical_census(vec![census_query(moved)]).await.unwrap();
+    let census = configured.logical_census(vec![census_query(moved)]).await.into_parts().0;
     assert_eq!(census[0].outcome, Some(proto::logical_census_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
     let moved_id = DatabaseId(moved.0.into_bytes());
-    assert_eq!(configured.retained_floor(moved_id).await, Err(Reason::Unauthorized(Default::default())));
-    assert_eq!(configured.restorable_floors(moved_id).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(configured.retained_floor(moved_id).await.err(), Some(Reason::Unauthorized(Default::default())));
+    assert_eq!(configured.restorable_floors(moved_id).await.err(), Some(Reason::Unauthorized(Default::default())));
 
     for principal in [&covered_by_db, &covered_by_feed, &covered_by_cell] {
         let backend = route.bind(Arc::clone(principal), None);
-        let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.unwrap();
+        let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
         assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_moved_refusal.clone())));
-        let census = backend.logical_census(vec![census_query(moved)]).await.unwrap();
+        let census = backend.logical_census(vec![census_query(moved)]).await.into_parts().0;
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_moved_refusal.clone())));
     }
     for principal in [&uncovered_by_db, &uncovered_by_feed] {
         let backend = route.bind(Arc::clone(principal), None);
-        let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.unwrap();
+        let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
         assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
-        let census = backend.logical_census(vec![census_query(moved)]).await.unwrap();
+        let census = backend.logical_census(vec![census_query(moved)]).await.into_parts().0;
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal.clone())));
     }
     // A credential covering a database born in another pool is sent to the route's pool and generation; one that does
@@ -2038,14 +2038,14 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         crate::protocol::RefusalEffect::NotApplied,
     );
     let cell_backend = route.bind(covered_by_cell, None);
-    let fp = cell_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.unwrap();
+    let fp = cell_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.into_parts().0;
     assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(born_moved_refusal.clone())));
-    let census = cell_backend.logical_census(vec![census_query(born_in_dest)]).await.unwrap();
+    let census = cell_backend.logical_census(vec![census_query(born_in_dest)]).await.into_parts().0;
     assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(born_moved_refusal)));
     let uncovered_backend = route.bind(uncovered_by_db, None);
-    let fp = uncovered_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.unwrap();
+    let fp = uncovered_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.into_parts().0;
     assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
-    let census = uncovered_backend.logical_census(vec![census_query(born_in_dest)]).await.unwrap();
+    let census = uncovered_backend.logical_census(vec![census_query(born_in_dest)]).await.into_parts().0;
     assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal)));
 }
 

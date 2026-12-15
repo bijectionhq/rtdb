@@ -40,34 +40,31 @@ impl DataService {
 
     pub(super) async fn logical_census(&self, request: Request<proto::LogicalCensusRequest>) -> Result<Response<proto::LogicalCensusReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.unary_directory(Verb::LogicalCensus, request, None, |heads, body, _| async move {
+        self.released_directory(Verb::LogicalCensus, request, |heads, body| async move {
             use proto::logical_census_reply::Outcome;
             let DecodedCensusRequest(queries) = DecodedCensusRequest::try_from(&body)?;
-            let outcome = match heads.logical_census(queries).await {
-                Ok(databases) => {
-                    directory::logical_census_batch_reply(&body, &databases)?;
-                    Outcome::Read(proto::LogicalCensuses { databases })
-                }
-                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::LogicalCensus, reason, true)),
-            };
-            Ok(proto::LogicalCensusReply { outcome: Some(outcome) })
+            let answer = heads.logical_census(queries).await;
+            directory::logical_census_batch_reply(&body, answer.reply())?;
+            Ok(answer.map(|databases| proto::LogicalCensusReply {
+                outcome: Some(Outcome::Read(proto::LogicalCensuses { databases })),
+            }))
         }).await
     }
 
     pub(super) async fn restorable_floors(&self, request: Request<proto::RestorableFloorsRequest>) -> Result<Response<proto::RestorableFloorsReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.unary_directory(Verb::RestorableFloors, request, None, |heads, body, _| async move {
+        self.released_directory(Verb::RestorableFloors, request, |heads, body| async move {
             use proto::restorable_floors_reply::Outcome;
             let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(body)?;
             let database_id = Bytes::copy_from_slice(&database.0);
-            let outcome = match heads.restorable_floors(database).await {
-                Ok(floors) => {
+            let reply = |outcome| proto::RestorableFloorsReply { database_id: database_id.clone(), outcome: Some(outcome) };
+            Ok(match heads.restorable_floors(database).await {
+                Ok((floors, release)) => {
                     directory::restorable_floors_reply(&database_id, &floors)?;
-                    Outcome::Floors(floors)
+                    UnaryAnswer::released(reply(Outcome::Floors(floors)), release)
                 }
-                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true)),
-            };
-            Ok(proto::RestorableFloorsReply { database_id, outcome: Some(outcome) })
+                Err(reason) => UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true)))),
+            })
         }).await
     }
 }
