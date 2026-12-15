@@ -815,12 +815,12 @@ class ProtocolsShellTests(ShellCase):
              "opening.matches_seal(genesis, seal, at, path, replication).map_err(|_| Invalid::Malformed)?",
              "opening.matches_seal(genesis, seal, at, path, Replication::LocalSingleKeeper).map_err(|_| Invalid::Malformed)?"),
             ("writer-batch header coordinates are opened only after Exact inclusion",
-             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), Replication::Standard)?;", ""),
+             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), self.1)?;", ""),
             ("writer-batch header coordinates are opened only after Exact inclusion",
-             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), Replication::Standard)?;",
+             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), self.1)?;",
              "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), Replication::LocalSingleKeeper)?;"),
             ("an Exact certificate derives its physical position and authenticates before projecting a version",
-             "authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, logkeeper_contract::Replication::Standard)?;",
+             "authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, replication)?;",
              "authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, logkeeper_contract::Replication::LocalSingleKeeper)?;"),
             ("an Exact certificate derives its physical position and authenticates before projecting a version",
              "let at = self.authenticate()?;", "let at = self.seal.last;"),
@@ -1869,8 +1869,8 @@ class ProtocolsShellTests(ShellCase):
              "view.followers(key, now, None).into_iter().take(width)",
              ("view.followers(key, now, None).into_iter()",)),
             ("the hosted node has a read-index route and refuses certified replica execution",
-             "fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> { Some(self) }",
-             ("fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> { None }",)),
+             "self.agent().ok()?.mover().has_read_followers().then_some(self)",
+             ("Some(self)",)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
