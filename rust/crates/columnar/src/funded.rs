@@ -14,7 +14,7 @@ use arrow_buffer::{
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, FieldRef, Fields, Schema, SchemaRef, UnionFields};
 use rtdb_budget::{
-    credit::FundedVec,
+    credit::{FundedVec, FrozenVec, freeze_funded_vec},
     memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -31,12 +31,16 @@ pub trait FundedCustody: Send + Sync + RefUnwindSafe + Debug + 'static {}
 
 impl<T: Send + Sync + RefUnwindSafe + Debug + 'static> FundedCustody for T {}
 
-trait FundedBufferBacking: Send + Sync + RefUnwindSafe + 'static {}
+trait FundedBufferBacking: Send + Sync + RefUnwindSafe + 'static {
+    fn reservation(&self) -> &Arc<MemoryReservation>;
+}
 
-impl<T: Send + Sync + RefUnwindSafe + 'static> FundedBufferBacking for FundedVec<T> {}
+impl<T: Send + Sync + RefUnwindSafe + 'static> FundedBufferBacking for FrozenVec<T> {
+    fn reservation(&self) -> &Arc<MemoryReservation> { self.reservation() }
+}
 
 enum AllocationBacking {
-    FundedVec { _storage: Box<dyn FundedBufferBacking> },
+    Frozen(Box<dyn FundedBufferBacking>),
     Adopted {
         _buffers: Vec<Buffer>,
         reservation: Arc<MemoryReservation>,
@@ -93,7 +97,7 @@ impl FundedAllocation {
         let ptr = NonNull::new(vec.as_ptr() as *mut u8)
             .expect("non-empty funded vector has non-null allocation pointer");
         let owner = Arc::new(Self {
-            _backing: AllocationBacking::FundedVec { _storage: Box::new(vec) },
+            _backing: AllocationBacking::Frozen(Box::new(freeze_funded_vec(vec))),
             custody,
             charged_bytes,
         });
@@ -125,7 +129,7 @@ impl FundedAllocation {
         let ptr = NonNull::new(blocks.as_ptr() as *mut u8)
             .expect("non-empty aligned block vector has non-null allocation pointer");
         let owner = Arc::new(Self {
-            _backing: AllocationBacking::FundedVec { _storage: Box::new(blocks) },
+            _backing: AllocationBacking::Frozen(Box::new(freeze_funded_vec(blocks))),
             custody,
             charged_bytes: capacity_bytes,
         });
@@ -233,11 +237,19 @@ impl FundedAllocation {
         self.custody.as_ref()
     }
 
-    /// Underlying explicit [`MemoryReservation`] when this allocation was adopted from a
-    /// transport/external reservation (`None` for `FundedVec`-backed allocations).
+    /// The charge retained by this buffer, shared with any slices of its allocation.
+    pub fn reservation(&self) -> &Arc<MemoryReservation> {
+        match &self._backing {
+            AllocationBacking::Frozen(storage) => storage.reservation(),
+            AllocationBacking::Adopted { reservation, .. }
+            | AllocationBacking::External { reservation } => reservation,
+        }
+    }
+
+    /// The reservation that supplied an adopted transport or external buffer.
     pub fn adopted_reservation(&self) -> Option<&Arc<MemoryReservation>> {
         match &self._backing {
-            AllocationBacking::FundedVec { .. } => None,
+            AllocationBacking::Frozen(_) => None,
             AllocationBacking::Adopted { reservation, .. }
             | AllocationBacking::External { reservation } => Some(reservation),
         }
@@ -653,6 +665,22 @@ impl FundedColumn {
 
     pub fn owners(&self) -> &[Arc<FundedAllocation>] {
         &self.owners
+    }
+
+    /// Links this column's buffer charges to independently funded column metadata.
+    pub(crate) fn retain_backing(
+        &self,
+        memory: &Arc<MemoryBudget>,
+        metadata: usize,
+    ) -> Result<Arc<MemoryReservation>> {
+        match &*self.owners {
+            [] => memory.reserve(metadata),
+            [owner] if metadata == 0 => Ok(Arc::clone(owner.reservation())),
+            owners => memory.reserve_with_backing(
+                metadata,
+                owners.iter().map(|owner| Arc::clone(owner.reservation())),
+            ),
+        }
     }
 
     pub fn len(&self) -> usize {

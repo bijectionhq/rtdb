@@ -863,10 +863,8 @@ impl ColumnBatch {
         });
         distinct_charges(self.page_charges().chain(sources), memory)
     }
-    /// Converts a [`crate::FundedBatch`] into a [`ColumnBatch`]; backing Arrow buffers keep their
-    /// `FundedAllocation` owners directly, while adopted buffer reservations and any schema
-    /// reservation are linked so downstream working-set and detachment checks see shared page
-    /// backing without double-charging `memory`.
+    /// Converts a [`crate::FundedBatch`] into a [`ColumnBatch`], linking all buffer and schema
+    /// reservations so downstream working-set and detachment checks count shared backing once.
     pub fn from_funded(batch: crate::FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let schema = batch.schema();
         let mut columns = Vec::with_capacity(batch.num_columns());
@@ -892,20 +890,12 @@ impl ColumnBatch {
         };
         let mut appended = Vec::with_capacity(batch.num_columns());
         for column in batch.columns() {
-            let mut leases: Vec<Arc<MemoryReservation>> = Vec::new();
-            for owner in column.owners() {
-                if let Some(lease) = owner.adopted_reservation()
-                    && !leases.iter().any(|existing| Arc::ptr_eq(existing, lease))
-                {
-                    leases.push(Arc::clone(lease));
-                }
-            }
-            let column_charge = match leases.len() {
-                0 => Arc::clone(&reservation),
-                1 => leases.pop().expect("single adopted reservation"),
-                _ => memory.reserve_with_backing(0, leases.into_iter())?,
+            let charge = if column.owners().is_empty() {
+                Arc::clone(&reservation)
+            } else {
+                column.retain_backing(memory, 0)?
             };
-            appended.push(column_charge);
+            appended.push(charge);
         }
         Ok(Self { columns, len: batch.num_rows(), reservation, appended })
     }
@@ -2086,7 +2076,7 @@ fn pack_scalar_cells<T: Borrow<Value>>(
         pack_utf8_values(values, memory)?
     } else {
         let funded = crate::values_funded::copy_funded_column_slice(&ty, values, memory)?;
-        (Arc::clone(funded.array()), memory.reserve(0)?)
+        (Arc::clone(funded.array()), funded.retain_backing(memory, 0)?)
     };
     let field = Arc::new(crate::to_field("value", &ty)?);
     Ok((Column::Arrow { array, field, logical: Some(ty) }, scratch))
@@ -2115,7 +2105,7 @@ pub fn pack_utf8_cells<'a>(
         builder.append_option(text)?;
     }
     let funded = builder.finish()?;
-    Ok((Arc::clone(funded.array()), memory.reserve(0)?))
+    Ok((Arc::clone(funded.array()), funded.retain_backing(memory, 0)?))
 }
 
 pub fn pack_evaluated_column(values: &[Value], memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
@@ -2167,8 +2157,8 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
             end += 1;
         }
         let run = &values[start..end];
-        let array = if ty == LogicalType::Null {
-            Arc::new(NullArray::new(run.len())) as ArrayRef
+        let (array, custody) = if ty == LogicalType::Null {
+            (Arc::new(NullArray::new(run.len())) as ArrayRef, memory.reserve(field.size())?)
         } else {
             let funded = if run.iter().map(Borrow::borrow).any(Value::has_calendar_object) {
                 let bytes = run.iter().map(Borrow::borrow).try_fold(0usize, |bytes, value| {
@@ -2185,9 +2175,8 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
             } else {
                 crate::values_funded::copy_funded_column_slice(&ty, run, memory)?
             };
-            Arc::clone(funded.array())
+            (Arc::clone(funded.array()), funded.retain_backing(memory, field.size())?)
         };
-        let custody = memory.reserve(field.size())?;
         if start == 0 && end == values.len() {
             return Ok((Column::Arrow { array, field, logical: Some(ty) }, custody));
         }

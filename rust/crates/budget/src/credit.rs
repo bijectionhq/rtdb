@@ -13,6 +13,31 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::memory::{MemoryBudget, MemoryReservation};
 
+/// An immutable buffer whose original allocation has an independent byte reservation.
+pub struct FrozenVec<T> {
+    _values: allocator_api2::vec::Vec<T, Global>,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl<T> FrozenVec<T> {
+    pub fn reservation(&self) -> &Arc<MemoryReservation> {
+        &self.reservation
+    }
+}
+
+/// Transfers the vector's existing allocation and exact charge to a frozen owner without copying.
+pub fn freeze_funded_vec<T>(values: FundedVec<T>) -> FrozenVec<T> {
+    let bytes = values.capacity() * std::mem::size_of::<T>();
+    let reservation = values.allocator().credit().clone().into_or_split_reservation(bytes)
+        .expect("A funded vector's allocation is charged to its allocator");
+    let (ptr, len, capacity, allocator) = values.into_raw_parts_with_alloc();
+    // SAFETY: BudgetAlloc delegates to Global with the same layout. The vector
+    // transfers its allocation and initialized elements, and the reservation now owns its charge.
+    let values = unsafe { allocator_api2::vec::Vec::from_raw_parts_in(ptr, len, capacity, Global) };
+    drop(allocator);
+    FrozenVec { _values: values, reservation }
+}
+
 /// Default chunk refill size for a [`Credit`] slice (64 KiB).
 pub const DEFAULT_CREDIT_CHUNK_BYTES: usize = 64 * 1024;
 
