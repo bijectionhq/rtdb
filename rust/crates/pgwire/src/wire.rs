@@ -339,7 +339,8 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20); let bytes = b"Q\0\0\0\x06x\0";
         let mut reader = Reader::new(bytes.as_slice(), Arc::clone(&memory));
         let frame = reader.read(100).await.unwrap().unwrap(); assert_eq!(frame.body, b"x\0");
-        let owner = Arc::clone(&frame.charge); drop(frame); assert!(memory.used_bytes() > 0);
+        assert_eq!((frame.charge.bytes(), memory.used_bytes()), (frame.body.len(), frame.body.len()), "a frame charges its body, not a multiple of it");
+        let owner = Arc::clone(&frame.charge); drop(frame); assert_eq!(memory.used_bytes(), 2);
         drop(owner); assert_eq!(memory.used_bytes(), 0);
     }
 

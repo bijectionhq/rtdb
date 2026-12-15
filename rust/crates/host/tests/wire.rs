@@ -2983,6 +2983,46 @@ async fn connections_closed(running: &Running) {
 /// Room for the error frame a refusal under memory pressure still has to write.
 const ERROR_ROOM: usize = 64 << 10;
 
+/// Holds every byte of `memory` but `room`.
+fn hold_all_but(memory: &Arc<MemoryBudget>, room: usize) -> Arc<rtdb_budget::memory::MemoryReservation> {
+    memory.reserve(memory.limit_bytes() - memory.used_bytes() - room).unwrap()
+}
+
+/// Runs `exchange` with every byte but `room` held and returns its reply with the exact bytes it needed: the
+/// budget's peak above the held floor, which no earlier peak passed.
+async fn measured<T>(memory: &Arc<MemoryBudget>, room: usize, exchange: impl std::future::Future<Output = T>) -> (T, usize) {
+    let held = hold_all_but(memory, room);
+    let floor = memory.used_bytes();
+    assert!(memory.peak_bytes() <= floor,"an earlier peak ({}) would hide the exchange's own above {floor}", memory.peak_bytes());
+    let reply = exchange.await;
+    assert_eq!(memory.used_bytes(), floor, "the exchange releases everything it held");
+    let need = memory.peak_bytes() - floor;
+    drop(held);
+    (reply, need)
+}
+
+/// Runs `exchange` with exactly `need` bytes free and checks it used every one of them.
+async fn at_exact_budget<T>(memory: &Arc<MemoryBudget>, need: usize, exchange: impl std::future::Future<Output = T>) -> T {
+    let held = hold_all_but(memory, need);
+    let floor = memory.used_bytes();
+    let reply = exchange.await;
+    assert_eq!(memory.peak_bytes(), memory.limit_bytes(), "the exchange needed every one of its {need} bytes");
+    assert_eq!(memory.used_bytes(), floor, "the exchange releases everything it held");
+    drop(held);
+    reply
+}
+
+/// The refused reservation's own size, without the budget's state at the time.
+fn refused_request(message: &str) -> &str {
+    message.split_once(" from budget ").expect("a memory budget refusal").0
+}
+
+async fn synced(client: &mut Client, frames: &[(u8, &[u8])]) -> Vec<(u8, Vec<u8>)> {
+    for (tag, body) in frames { client.send(*tag, body).await; }
+    client.send(b'S', &[]).await;
+    client.through(b'Z').await
+}
+
 fn bind_body(portal: &str, statement: &str, formats: &[u16], arguments: &[Option<&[u8]>]) -> Vec<u8> {
     let mut body = cstring(portal);
     body.extend_from_slice(&cstring(statement));
@@ -3191,26 +3231,31 @@ async fn a_bind_refused_for_its_argument_slots_publishes_no_portal_and_keeps_its
     let nulls = vec![None; 8192];
     let bind = bind_body("candidate", "zone", &[], &nulls);
     let before = memory.used_bytes();
-    let blocked = memory.reserve(memory.limit_bytes() - before - bind.len() - ERROR_ROOM).unwrap();
-    client.send(b'B', &bind).await;
-    client.send(b'S', &[]).await;
-    let refused = client.through(b'Z').await;
+    let (refused, need) = measured(&memory, bind.len() + ERROR_ROOM, synced(&mut client, &[(b'B', &bind)])).await;
     assert_eq!(tags(&refused), b"EZ");
-    let (state, _, detail) = error_fields(&refused[0].1);
+    let (state, message, detail) = error_fields(&refused[0].1);
     assert_eq!((state.as_str(), detail["code"].as_str()), ("53000", Some("rtdb/memory-budget-exceeded")));
-    assert_eq!(memory.used_bytes(), before + blocked.bytes());
-    drop(blocked);
+    assert_eq!(memory.used_bytes(), before);
+
+    let exact = at_exact_budget(&memory, need, synced(&mut client, &[(b'B', &bind)])).await;
+    assert_eq!(tags(&exact), b"EZ");
+    let (exact_state, exact_message, _) = error_fields(&exact[0].1);
+    assert_eq!((exact_state, refused_request(&exact_message)), (state, refused_request(&message)),
+        "the frame and its refusal fit exactly the {need} bytes they were measured to need");
+    assert_eq!(memory.used_bytes(), before);
 
     client.execute("candidate", 0).await;
     client.send(b'S', &[]).await;
     assert_eq!(tags(&client.through(b'Z').await), b"EZ", "the refused Bind published no portal");
 
     client.send(b'B', &bind).await;
+    client.send(b'H', &[]).await;
+    assert_eq!(client.receive().await.0, b'2', "the statement survived the refusal");
+    let slots = nulls.len() * std::mem::size_of::<rtdb_value::value::Value>();
+    assert!(memory.used_bytes() - before >= slots, "the portal holds its {} argument slots: {}", nulls.len(), memory.used_bytes() - before);
     let mut close = vec![b'P'];
     close.extend_from_slice(&cstring("candidate"));
-    client.send(b'C', &close).await;
-    client.send(b'S', &[]).await;
-    assert_eq!(tags(&client.through(b'Z').await), b"23Z", "the statement survived the refusal");
+    assert_eq!(tags(&synced(&mut client, &[(b'C', &close)]).await), b"3Z");
     assert_eq!(memory.used_bytes(), before);
     drop(client);
     running.stop().await;
@@ -3275,6 +3320,7 @@ async fn simple_control_reaches_execution_at_a_budget_for_one_lowered_command() 
     let control = syntax.bind(&Default::default()).unwrap();
     assert!(matches!(control, rtdb_plan::ControlStatement::SetTimeZone(_)));
     assert_eq!(control.parameter_count(), 1);
+    assert_eq!(parse_probe.used_bytes(), syntax_bytes, "binding uses the admitted command allocation");
     drop(control);
     drop(allocation);
     drop(batch);
@@ -3286,14 +3332,17 @@ async fn simple_control_reaches_execution_at_a_budget_for_one_lowered_command() 
     let memory = Arc::clone(running.node.memory());
     let mut client = Client::connect(&running.server, None).await;
     let initial = client.query("SHOW TIME ZONE").await;
+    let unconstrained = client.query(&source).await;
     let baseline = memory.used_bytes();
-    let held = memory.reserve(memory.limit_bytes() - baseline - (source.len() + 1) - execution_peak).unwrap();
-    let refused = client.query(&source).await;
+    let (refused, need) = measured(&memory, (source.len() + 1) + execution_peak, client.query(&source)).await;
+    assert_eq!(refused, unconstrained, "the command reaches execution within one lowered command's budget");
     assert_eq!(tags(&refused), b"EZ");
     assert_eq!(refused[1].1, b"I");
     let (_, _, detail) = error_fields(&refused[0].1);
     assert_eq!(detail["code"], "rtdb.plan/missing-parameter");
-    drop(held);
+    let exact = at_exact_budget(&memory, need, client.query(&source)).await;
+    assert_eq!(exact, refused, "the command reaches execution with exactly the {need} bytes it was measured to need");
+    assert_eq!(memory.used_bytes(), baseline);
     assert_eq!(rows(&client.query("SHOW TIME ZONE").await), rows(&initial));
     drop(client);
     running.stop().await;
@@ -3309,18 +3358,35 @@ async fn an_extended_control_parse_refused_for_memory_keeps_the_registration_it_
     client.send(b'H', &[]).await;
     assert_eq!(tags(&[client.receive().await, client.receive().await]), b"12");
 
+    // The comment makes the parse's own reservations large enough that, once released, they leave the refusal room
+    // for its reply.
     let replacement = format!("SET TIME ZONE /*{}*/ 'UTC'", "x".repeat(1 << 20));
+    let calibration = MemoryBudget::new(64 << 20);
+    let classified = rtdb_sql::parse_extended_statement(&replacement, &calibration).unwrap();
+    assert!(matches!(&classified.statement, rtdb_sql::ExtendedStatement::Ordinary(source) if *source == replacement));
+    let classification_bytes = calibration.used_bytes();
+    drop(classified);
+    assert_eq!(calibration.used_bytes(), 0);
+    let control_budget = MemoryBudget::new(64 << 20);
+    let control = rtdb_sql::parse_admitted_control_in(&replacement, &Default::default(), &control_budget).unwrap().unwrap();
+    let short_bytes = control_budget.peak_bytes() - 1;
+    drop(control);
+    let short = MemoryBudget::new(short_bytes);
+    let expected = rtdb_sql::parse_admitted_control_in(&replacement, &Default::default(), &short).unwrap_err();
+    assert_eq!(expected.code.name, "rtdb/memory-budget-exceeded");
+    assert_eq!(short.used_bytes(), 0);
+
     let mut parse = cstring("zone");
     parse.extend_from_slice(&cstring(&replacement));
     parse.extend_from_slice(&0u16.to_be_bytes());
     let retained = memory.used_bytes();
-    let held = memory.reserve(memory.limit_bytes() - retained - parse.len() - ERROR_ROOM).unwrap();
-    client.send(b'P', &parse).await;
-    client.send(b'S', &[]).await;
-    let refused = client.through(b'Z').await;
+    let held = hold_all_but(&memory, parse.len() + classification_bytes + short_bytes);
+    let refused = synced(&mut client, &[(b'P', &parse)]).await;
     assert_eq!(tags(&refused), b"EZ");
-    let (state, _, detail) = error_fields(&refused[0].1);
+    let (state, message, detail) = error_fields(&refused[0].1);
     assert_eq!((state.as_str(), detail["code"].as_str()), ("53000", Some("rtdb/memory-budget-exceeded")));
+    assert_eq!(refused_request(&message), refused_request(expected.message.as_deref().unwrap()),
+        "with its frame and classification held, the control parse is refused exactly where one short of its peak is");
     assert_eq!(memory.used_bytes(), retained + held.bytes(), "the refused Parse releases its frame and probes");
     drop(held);
 
