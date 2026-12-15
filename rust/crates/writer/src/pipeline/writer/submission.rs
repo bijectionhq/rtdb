@@ -951,11 +951,15 @@ mod tests {
         assert!(matches!(barrier, Some(Submission::Flush(_))));
         assert!(matches!(third_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
         assert!(matches!(receive.try_recv(), Ok(Submission::Write(_))));
-        let first = first_reply.await.unwrap().unwrap().0.basis.position();
-        let second = second_reply.await.unwrap().unwrap().0.basis.position();
-        assert_eq!(second, first + 1);
-        let first_frame = writer.write_view().adapter_cut_evidence(first).await.unwrap().unwrap();
-        let second_frame = writer.write_view().adapter_cut_evidence(second).await.unwrap().unwrap();
+        use crate::pipeline::cut_evidence::HomeFrameLookup;
+        let first = first_reply.await.unwrap().unwrap().0.basis;
+        let second = second_reply.await.unwrap().unwrap().0.basis;
+        assert_eq!(second.position(), first.position() + 1);
+        let view = writer.write_view();
+        let first_frame = view.original_home_frame(first, view.cut_lsn(first.version()).unwrap(), HomeFrameLookup::Acknowledged)
+            .await.unwrap().unwrap();
+        let second_frame = view.original_home_frame(second, view.cut_lsn(second.version()).unwrap(), HomeFrameLookup::Acknowledged)
+            .await.unwrap().unwrap();
         assert_eq!(first_frame.witness, second_frame.witness);
     }
 

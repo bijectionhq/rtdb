@@ -326,7 +326,7 @@ mod tests {
                     capacity.acknowledge(round, 1, None);
                 }
                 assert_eq!(capacity.effective_depth(), (depth + 1).min(4));
-                assert_eq!(capacity.estimate().unwrap().appends_per_second, (depth + 1).min(4) * 50);
+                assert_eq!(capacity.estimate().unwrap().appends_per_second, (depth + 1).min(4) as u64 * 50);
             }
 
             let stalled: Vec<_> = (0..4).map(|_| capacity.claim(&seat).unwrap()).collect();
