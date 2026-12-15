@@ -96,7 +96,8 @@ impl Authority {
         let mut restore_opening = None;
         let mut tail = [0; 32];
         let mut writes = writes;
-        let singleton = writes.len() == 1;
+        let group_size = writes.len();
+        let singleton = group_size == 1;
         for (offset, write) in writes.iter_mut().enumerate() {
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
@@ -127,7 +128,9 @@ impl Authority {
                 restore_opening = Some(opening);
             }
             frame_digests.push(frame.digest);
-            tail = Sha256::digest(&frame.accepted).into();
+            if offset + 1 == group_size {
+                tail = Sha256::digest(&frame.accepted).into();
+            }
             records.push((write.at, frame.record));
         }
         let lower = self.witnessed_lower();
@@ -172,9 +175,9 @@ impl Authority {
                 LogAppend::Control
             }
         };
-        let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
-        self.budget.admit(bytes, append).map_err(AttemptError::Local)?;
-        self.budget.charged(charges.iter().sum());
+        let bytes = charges.iter().sum::<u64>();
+        self.budget.admit(bytes.saturating_add(reserve), append).map_err(AttemptError::Local)?;
+        self.budget.charged(bytes);
         if let Some(seat) = self.db_log.seat() {
             let cell = Cell::new(seat.log.db.cell.as_str());
             let db = Db(self.db_log.database);
