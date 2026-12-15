@@ -330,7 +330,7 @@ pub fn change_feed<P: ChangeFeedPort>(
     }
     enum Delivery {
         Warning,
-        Feed(Option<Result<proto::ChangesReply, Status>>),
+        Feed(Option<Result<FeedFrame, Status>>),
     }
     let database_id = to_wire(open.database);
     let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome) };
