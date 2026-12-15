@@ -10,7 +10,7 @@ use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, Quer
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::values::{SqlArguments, TxOp};
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::LogicalType, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 /// The search path and parameter types a protocol binds for a request.
 #[derive(Clone, Default)]
@@ -76,6 +76,13 @@ enum PreparedResult {
 pub struct PreparedSql {
     data: Arc<PreparedData>,
     shared_plans: Weak<SharedPlans>,
+    decimal_parameter_layout: DecimalParameterLayout,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DecimalParameterLayout {
+    Declared,
+    Bound,
 }
 
 fn deep<T>(source: &str, prepare: impl FnOnce() -> T) -> T {
@@ -328,6 +335,7 @@ impl PreparedSql {
         Ok(Self {
             data: Arc::new(PreparedData { source, options, parameters, notices, ordered_index_command_tag, snapshot_selector, result, shareable, _reservation: reservation, plan: parking_lot::Mutex::new(cached) }),
             shared_plans: plans.map_or_else(Weak::new, Arc::downgrade),
+            decimal_parameter_layout: DecimalParameterLayout::Declared,
         })
     }
 
@@ -335,6 +343,24 @@ impl PreparedSql {
     pub fn with_plan_cache(mut self, plans: Option<&Arc<SharedPlans>>) -> Self {
         self.shared_plans = plans.filter(|_| self.data.shareable).map_or_else(Weak::new, Arc::downgrade);
         self
+    }
+
+    /// Lets a protocol declare the decimal family at preparation and supply its layout at binding.
+    pub fn with_runtime_decimal_layout(mut self) -> Self {
+        self.decimal_parameter_layout = DecimalParameterLayout::Bound;
+        self
+    }
+
+    fn binding_parameter_type<'a>(&self, declared: &'a LogicalType, argument: &'a LogicalType) -> &'a LogicalType {
+        let is_decimal = |ty: &LogicalType| {
+            let ty = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+            matches!(ty, LogicalType::Scalar(ScalarType::Decimal { .. }))
+        };
+        if self.decimal_parameter_layout == DecimalParameterLayout::Bound && is_decimal(declared) && is_decimal(argument) {
+            argument
+        } else {
+            declared
+        }
     }
 
     pub fn search_path(&self) -> &[String] { &self.data.options.search_path }
@@ -516,7 +542,7 @@ impl PreparedSql {
         let mut replacement = None;
         for (&index, declared) in &self.data.options.parameter_types {
             let source = types.get(index).ok_or_else(|| parameter_error("Parameter field count differs from the prepared statement"))?;
-            let target = rtdb_columnar::execution_type(declared);
+            let target = rtdb_columnar::execution_type(self.binding_parameter_type(declared, source));
             if rtdb_columnar::execution_type(source).maybe() == target.clone().maybe() { continue; }
             let array = batch.column(index);
             let field = batch.schema_ref().field(index);
@@ -629,7 +655,11 @@ impl PreparedSql {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         let binding = read.binding();
-        for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_lang::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), binding.timezone)?; }
+        for (index, declared) in &self.data.options.parameter_types {
+            let argument = types.get(*index).unwrap_or(declared);
+            let target = rtdb_columnar::execution_type(self.binding_parameter_type(declared, argument));
+            arguments[*index] = rtdb_lang::cast(&arguments[*index], &target, binding.timezone)?;
+        }
         let query = deep(self.source(), || self.rebind(binding, types, true))?;
         let settings = crate::statement_settings::execution_settings(
             query.settings(), rtdb_eval::Parameters::Values(&arguments), binding.timezone, read.clock(), read.snapshot_token(),
@@ -720,13 +750,15 @@ impl PreparedSql {
         Ok(query)
     }
 
-    /// The options a query binds with: the prepared ones in `timezone`, each argument's type where none is declared,
-    /// and every parameter type in its execution form for an execution.
+    /// The options a query binds with, including each parameter's bound layout and execution type.
     fn bound_options(&self, timezone: &str, argument_types: &[LogicalType], execution: bool) -> PrepareOptions {
         let mut options = self.data.options.clone();
         timezone.clone_into(&mut options.default_timezone);
-        if execution { for ty in options.parameter_types.values_mut() { *ty = rtdb_columnar::execution_type(ty); } }
-        for (index, ty) in argument_types.iter().enumerate() { options.parameter_types.entry(index).or_insert_with(|| if execution { rtdb_columnar::execution_type(ty) } else { ty.clone() }); }
+        for (index, argument) in argument_types.iter().enumerate() {
+            let ty = self.data.options.parameter_types.get(&index)
+                .map_or(argument, |declared| self.binding_parameter_type(declared, argument));
+            options.parameter_types.insert(index, if execution { rtdb_columnar::execution_type(ty) } else { ty.clone() });
+        }
         options
     }
 
@@ -739,10 +771,11 @@ impl PreparedSql {
         *search_path == prepared.search_path && default_timezone == timezone
             && *generate_series_end_exclusive == prepared.generate_series_end_exclusive
             && prepared.parameter_types.len().checked_add(undeclared) == Some(parameter_types.len())
-            && parameter_types.iter().all(|(index, bound)| match prepared.parameter_types.get(index) {
-                Some(declared) => bind(declared) == *bound,
-                None => argument_types.get(*index).is_some_and(|argument| bind(argument) == *bound),
-            })
+            && parameter_types.iter().all(|(index, bound)| argument_types.get(*index).is_some_and(|argument| {
+                let ty = prepared.parameter_types.get(index)
+                    .map_or(argument, |declared| self.binding_parameter_type(declared, argument));
+                bind(ty) == *bound
+            }))
     }
 }
 

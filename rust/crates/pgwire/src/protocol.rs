@@ -565,7 +565,7 @@ impl ProtocolSession {
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
             let (hints, dynamic_pg) = pg_parameter_hints(&oids);
             let prepared = context.binding().prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans())?;
-            sql_shape(prepared, oids.len(), dynamic_pg)?
+            sql_shape(prepared.with_runtime_decimal_layout(), oids.len(), dynamic_pg)?
         };
         self.retain_prepared(source, oids, shape)
         }).await
@@ -627,7 +627,7 @@ impl ProtocolSession {
         binding: StatementBinding<'_>, plans: Option<&Arc<rtdb_session::SharedPlans>>,
     ) -> Result<PreparedShape> {
         let hints: Vec<Option<LogicalType>> = oids.iter().map(|&oid| PgType::from_oid(oid).and_then(PgType::logical_type)).collect();
-        let query = binding.prepare_copy_query(query, options, &hints, plans)?;
+        let query = binding.prepare_copy_query(query, options, &hints, plans)?.with_runtime_decimal_layout();
         let parameter_count = query.parameter_count();
         Ok(PreparedShape { kind: PreparedKind::CopyOut(query), columns: None, parameter_count })
     }

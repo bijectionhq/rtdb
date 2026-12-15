@@ -57,6 +57,7 @@
 -- Longer finite scalar lists, finite row constructors and genuine quantified relational membership yield nullable Boolean.
 -- A parenthesized singleton scalar subquery supplies its nullable column to SQL equality and raises a cardinality error if it returns more than one row.
 -- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
+-- A PostgreSQL prepared numeric parameter describes the numeric family and binds with the precision and scale of its supplied value.
 
 ---- Window functions
 

@@ -908,6 +908,32 @@ async fn numeric_parameters_keep_numeric_result_types_through_integer_arithmetic
         oids.push(i32::from_be_bytes(fields[offset..offset + 4].try_into().unwrap())); offset += 12;
     }
     assert_eq!(oids, [1700, 1700, 20]);
+
+    use rtdb_pg_codec::{Format, PgType, SessionEnvironment, encode_value, read_value};
+    for (portal, format, inputs, expected) in [
+        ("binary", Format::Binary, ["1.5", "2.5"], ["1.5", "3.5"]),
+        ("text", Format::Text, ["123456789012345678901234567890123.001", "-2.005"], ["123456789012345678901234567890123.001", "-1.005"]),
+    ] {
+        let mut bind = cstring(portal);
+        bind.extend_from_slice(&cstring("numeric"));
+        let format_code = match format { Format::Text => 0u16, Format::Binary => 1 };
+        bind.extend_from_slice(&1u16.to_be_bytes());
+        bind.extend_from_slice(&format_code.to_be_bytes());
+        bind.extend_from_slice(&2u16.to_be_bytes());
+        for input in inputs {
+            let value = read_value(PgType::Numeric, Format::Text, input.as_bytes()).unwrap();
+            let payload = encode_value(PgType::Numeric, format, &value, &SessionEnvironment::default()).unwrap();
+            bind.extend_from_slice(&(payload.len() as i32).to_be_bytes());
+            bind.extend_from_slice(&payload);
+        }
+        bind.extend_from_slice(&0u16.to_be_bytes());
+        client.send(b'B', &bind).await;
+        client.execute(portal, 0).await;
+        client.send(b'S', &[]).await;
+        let frames = client.through(b'Z').await;
+        assert_eq!(tags(&frames), b"2DCZ", "{frames:?}");
+        assert_eq!(rows(&frames), [vec![Some(expected[0].as_bytes().to_vec()), Some(expected[1].as_bytes().to_vec()), Some(b"1".to_vec())]]);
+    }
     drop(client); running.stop().await;
 }
 
