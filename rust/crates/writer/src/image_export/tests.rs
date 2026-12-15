@@ -169,3 +169,57 @@ async fn a_census_cut_is_the_committed_cut_an_export_reaches_exactly() {
     assert_eq!(census, ExportCut { position, recorded_time: tail.system_time, writer_epoch: epoch_at(&cell, position).await });
     assert_eq!(export(&cell, census).await.unwrap().through(), (position.0, tail.system_time));
 }
+
+struct ParkExport {
+    cell: DatabaseOpener,
+    log: DatabaseLog,
+    captured: std::sync::Mutex<Vec<(WriterEpoch, logkeeper_contract::SegmentId, Lsn, Timestamp, [u8; 32])>>,
+}
+
+#[async_trait::async_trait]
+impl crate::CertifyPark for ParkExport {
+    async fn certify(&self, image: crate::ParkImage<'_>) -> Result<()> {
+        let head = self.log.head().await.map_err(rtdb_log::log_error)?;
+        assert_eq!(head.value.segment().unwrap().id, image.segment);
+        let tenure = image.evidence.verify(self.log.verifier.as_ref()).unwrap();
+        assert_eq!(tenure.segment_key, image.signer.public_key());
+        assert!(tenure.holds(image.root.through));
+        let exported = self.cell.export_park_image(image.database, image.root).await?;
+        assert!(exported.suffix.is_empty());
+        assert!(!exported.base.units.is_empty());
+        assert_eq!(exported.base.position, image.root.through.0);
+        let root = logkeeper_contract::root_digest(&ColdRoot::Root(image.root.clone()).encode()?);
+        self.captured.lock().unwrap().push((
+            image.epoch, image.segment, image.root.through, exported.base.cut.system_time, root,
+        ));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn park_exports_the_final_cut_under_its_tenure_and_wake_then_write_changes_the_park() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let capture = ParkExport {
+        cell: cell.storage.clone(),
+        log: cell.logs.observer(DATABASE),
+        captured: Default::default(),
+    };
+
+    for node in [1, 2] {
+        let mut writer = cell.writer(DATABASE, node).await;
+        let receipt = writer.apply_transaction(&put(node, i64::from(node), "before park")).await.unwrap();
+        let parked = writer.seat_lifecycle().park_cold_with(Some(&capture)).await.unwrap();
+        let head = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        let checkpoint = head.value.checkpoint().unwrap();
+        let captures = capture.captured.lock().unwrap();
+        let (_, _, through, time, root) = captures.last().copied().unwrap();
+        assert_eq!((through, root), (checkpoint.through, checkpoint.root));
+        assert_eq!(time, receipt.system_time);
+    }
+    let captures = capture.captured.lock().unwrap();
+    let (old, new) = (captures[0], captures[1]);
+    assert!(old.0.0 < new.0.0);
+    assert_ne!(old.1, new.1);
+    assert!(old.2 < new.2);
+}

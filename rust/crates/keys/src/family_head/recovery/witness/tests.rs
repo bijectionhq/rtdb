@@ -76,6 +76,7 @@ fn cut(database: u128, position: u64) -> DatabaseCut {
         covered_position: position,
         covered_version: position,
         covered_time: Timestamp(150),
+        bucket_time: Timestamp(150),
         certificate_locator: format!("recovery/source/cut/{database}/{position}/certificate"),
         certificate_digest: [u8::try_from(position).unwrap(); 32],
     }
@@ -101,19 +102,66 @@ async fn enrolled(table: &Arc<MemoryWitnessTable>, clock: &Clock) -> Arc<Recover
 
 async fn publish(witness: &RecoveryWitness, barrier: u64, position: u64) -> [u8; 32] {
     let barrier = NonZeroU64::new(barrier).unwrap();
-    let shipped = cut(1, position);
+    let shipped = DatabaseCut {
+        certificate_locator: format!("recovery/source/{:020}/one/certificate", barrier.get()),
+        ..cut(1, position)
+    };
     witness.reserve_barrier(&CellBarrier {
         cell: CELL.into(),
         source_region: SERVING.into(),
         partner_region: RECOVERY.into(),
-        prefix: "recovery/source/cut".into(),
+        prefix: "recovery/source".into(),
         barrier,
         databases: vec![BarrierDatabase::from(&shipped)],
+        parked: Default::default(),
     }).await.unwrap();
     let certificate = publish_cell_cut(&activation_for_test(), CELL, barrier, vec![ShippedDatabaseCut(shipped)], witness)
         .await
         .unwrap();
     certificate.manifest.digest().unwrap()
+}
+
+#[tokio::test]
+async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_after_bucket_expiry() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let clock = Clock::at(150);
+    let source = enrolled(&table, &clock).await;
+    let park = ParkBinding { database: Uuid::from_u128(1), segment: 22, root: [4; 32], through: 10 };
+    let cut = DatabaseCut {
+        certificate_locator: "recovery/source/park/one/certificate".into(),
+        covered_time: Timestamp(90),
+        ..cut(1, 10)
+    };
+    source.record_parked(CELL, &park, ShippedDatabaseCut(cut.clone())).await.unwrap();
+    let observed = source.parked_cut(CELL, &park).await.unwrap().unwrap();
+    assert_eq!(observed, cut);
+    assert!(source.parked_cut(CELL, &ParkBinding { segment: 23, ..park }).await.unwrap().is_none());
+
+    let barrier = |id| CellBarrier {
+        cell: CELL.into(),
+        source_region: SERVING.into(),
+        partner_region: RECOVERY.into(),
+        prefix: "recovery/source".into(),
+        barrier: NonZeroU64::new(id).unwrap(),
+        databases: vec![BarrierDatabase::from(&observed)],
+        parked: [(observed.bucket.database, observed.clone())].into(),
+    };
+    for id in [1, 2] {
+        let reservation = barrier(id);
+        source.reserve_barrier(&reservation).await.unwrap();
+        let certificate = publish_cell_cut(
+            &activation_for_test(), CELL, reservation.barrier, vec![ShippedDatabaseCut(cut.clone())], source.as_ref(),
+        ).await.unwrap();
+        assert_eq!(certificate.manifest.databases, [cut.clone()]);
+        let view = source.view(CELL).await.unwrap();
+        assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
+    }
+    clock.set(cut.bucket.expires_at.0);
+    let reservation = barrier(3);
+    source.reserve_barrier(&reservation).await.unwrap();
+    assert!(publish_cell_cut(
+        &activation_for_test(), CELL, reservation.barrier, vec![ShippedDatabaseCut(cut)], source.as_ref(),
+    ).await.is_err());
 }
 
 #[tokio::test]

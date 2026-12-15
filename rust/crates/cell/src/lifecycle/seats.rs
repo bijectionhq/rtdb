@@ -219,6 +219,7 @@ pub struct Seats {
     records: ControlRecords,
     residency: Arc<Residency>,
     fresh: FreshProbes,
+    park_recovery: std::sync::OnceLock<Arc<dyn rtdb_writer::CertifyPark>>,
 }
 
 impl Seats {
@@ -226,7 +227,12 @@ impl Seats {
         let SeatsParts { cell, pool, node, me, own, databases, registers, residency } = parts;
         let fresh = FreshProbes::new(own.clone());
         let records = registers.control_records();
-        Self { cell, pool, node, me, own, databases, registers, records, residency, fresh }
+        Self { cell, pool, node, me, own, databases, registers, records, residency, fresh, park_recovery: Default::default() }
+    }
+
+    /// Installs the commissioned recovery capture before the host starts serving.
+    pub fn install_park_recovery(&self, certify: Arc<dyn rtdb_writer::CertifyPark>) {
+        assert!(self.park_recovery.set(certify).is_ok(), "park recovery is installed once");
     }
 
     pub fn me(&self) -> KeyDigest { self.me }

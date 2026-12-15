@@ -183,6 +183,10 @@ impl Handler for NodeHandler {
                     rtdb_keys::errors::KEY_HOME, "This node ships no recovery images",
                 )),
             },
+            Request::RefreshParkRecovery { db, expected_version } => match &self.images {
+                Some(images) if images.admits(&peer) => done(self.node.residency().refresh_park_recovery(db, expected_version).await),
+                _ => Answer::refused(&peer::unauthenticated()),
+            },
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done
@@ -309,7 +313,7 @@ impl Handler for FollowerHandler {
             }
             Request::SealHandoff { .. }
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
-            | Request::ShipRecoveryImage(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => {
+            | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)

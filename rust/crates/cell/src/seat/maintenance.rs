@@ -40,7 +40,7 @@ impl DatabaseMaintenance<'_> {
     }
 
     pub async fn park_cold(&self) -> Result<Versioned<Head>> {
-        let parked = self.0.park_cold().await?;
+        let parked = self.0.park_cold(None).await?;
         self.0.writes.seal_parked(parked).await
     }
 

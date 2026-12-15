@@ -224,6 +224,7 @@ fn database_cut(wire: &wire::RecoveryDatabaseCut) -> Result<DatabaseCut> {
         covered_position: wire.covered_position,
         covered_version: wire.covered_version,
         covered_time: Timestamp(wire.covered_time_micros),
+        bucket_time: Timestamp(wire.bucket_time_micros),
         certificate_locator: wire.certificate_locator.clone(),
         certificate_digest: digest(&wire.database_certificate_digest)?,
     })
@@ -257,6 +258,7 @@ fn encode_database_cut(cut: &DatabaseCut) -> wire::RecoveryDatabaseCut {
         covered_position: cut.covered_position,
         covered_version: cut.covered_version,
         covered_time_micros: cut.covered_time.0,
+        bucket_time_micros: cut.bucket_time.0,
         certificate_locator: cut.certificate_locator.clone(),
         database_certificate_digest: bytes(&cut.certificate_digest),
     }
@@ -412,6 +414,7 @@ mod tests {
             covered_position: database as u64 + 10,
             covered_version: database as u64 + 10,
             covered_time: Timestamp(18),
+            bucket_time: Timestamp(18),
             certificate_locator: format!("recovery/source/1/{database}/certificate"),
             certificate_digest: [database as u8; 32],
         }

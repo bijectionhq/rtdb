@@ -3,9 +3,9 @@
 //! A database's recovery certificate is signed by the writer tenure holding its cut, so only the node holding that
 //! database's writer seat captures, seals and publishes it ([`HeldImages`], on every serving node of the Cell).
 //! The Cell's designated recovery node coordinates ([`ImageShipper`]): every pass reserves a witness barrier, asks the
-//! node holding each barrier database's writer seat to ship it at exactly its barrier cut ([`ImageHolders`]), confirms
-//! each returned cut from both regions under the tenure the witness recorded for it, and publishes the whole-Cell
-//! manifest only when every database of the barrier shipped, then records each database's newest certificate
+//! node holding each serving database's writer seat to ship it at exactly its barrier cut ([`ImageHolders`]), confirms
+//! every serving and park-time certificate from both regions under its recorded tenure, and publishes the whole-Cell
+//! manifest only when every serving or parked cut is confirmed, then records each database's newest certificate
 //! publication for its family and writer generation.
 //! A database whose seat moved during the pass is refused by every other node (no node signs for a seat it does not
 //! hold), so the pass publishes nothing and the next barrier certifies the database under its new writer.
@@ -15,23 +15,27 @@
 use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_crypto::Signer;
 use rtdb_identity::{Certified, PoolRole};
 use rtdb_keys::{
     StorageDomain,
     family_head::{
-        FamilyAddress, FamilyHead,
+        FamilyAddress,
         recovery::{
             RecoveryActivation, RecoveryAuthority, RecoveryCustody, confirm_shipped_cut,
-            cell::{BarrierDatabase, CellBarrier, CellCertificate, CoverageJournal, DatabaseCut, publish_cell_cut},
+            cell::{BarrierDatabase, CellBarrier, CellCertificate, CoverageJournal, DatabaseCut, ShippedDatabaseCut, publish_cell_cut},
             image::{ImageCapture, prepare_image_shipment},
-            witness::RecoveryWitness,
+            witness::{ParkBinding, RecoveryWitness, tenure::KeeperTenures},
         },
     },
 };
-use rtdb_store::register::Pool;
+use rtdb_store::register::{Db, Pool};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use logkeeper_contract::root_digest;
+use rtdb_fold_persisted::durable_roots::ColdRoot;
+use rtdb_writer::{CertifyPark, ParkImage};
 use serde::{Deserialize, Serialize};
+
+use super::source::{SourceCapture, WriterImageSource};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -53,20 +57,6 @@ impl PublicationJournal for RecoveryWitness {
     async fn record(&self, family: &FamilyAddress, cut: &DatabaseCut) -> Result<NonZeroU64> {
         self.record_publication(family, cut).await
     }
-}
-
-/// The serving writer's plaintext capture of one database.
-#[async_trait]
-pub trait ImageSource: Send + Sync {
-    /// Capture the catalog closure and committed suffix through exactly the barrier's position, under the writer
-    /// tenure that holds it, against the live bucket generation covering the barrier's recorded time.
-    async fn capture(&self, cell: &str, at: &BarrierDatabase) -> Result<SourceCapture>;
-}
-
-pub struct SourceCapture {
-    pub family: Arc<FamilyHead>,
-    pub writer: Arc<dyn Signer>,
-    pub image: ImageCapture,
 }
 
 /// One database cut of a reserved barrier, which the node holding the database's writer seat ships.
@@ -110,58 +100,87 @@ pub trait ImageHolders: Send + Sync {
     /// barrier cut, seals and publishes its certificate under its own writer tenure, and answers the published cut.
     /// No other node ships it: a seat that moved refuses, and the next barrier certifies the new writer's cut.
     async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut>;
+    /// Seat the exact Cold head of a routed database and certify its normal park on the new writer.
+    async fn refresh_park(&self, db: Db, expected_version: u64) -> Result<()>;
 }
 
 /// What every serving node of a source Cell ships its held databases through.
 pub struct HeldImagePorts {
     /// The witness barriers each shipment must name.
-    pub journal: Arc<dyn CoverageJournal>,
-    pub source: Arc<dyn ImageSource>,
+    pub journal: Arc<RecoveryWitness>,
+    pub source: WriterImageSource,
+    pub keeper: Arc<KeeperTenures>,
     pub custody: Arc<dyn RecoveryCustody>,
     pub authority: Arc<dyn RecoveryAuthority>,
 }
 
-/// Passive Object on every serving node of a source Cell: ships the barrier databases whose writer seat this node
-/// holds, at the request of the Cell's designated recovery node alone.
+/// Passive Object on every serving node of a source Cell. Ships its own writers' serving cuts on request and
+/// certifies their exact park roots before the writer fences.
 pub struct HeldImages {
     active: Arc<RecoveryActivation>,
     cell: String,
     /// The designated recovery node's pool, the only pool that asks for a shipment.
     coordinator: Pool,
+    park_prefix: String,
     period: Duration,
     ports: HeldImagePorts,
 }
 
 impl HeldImages {
     pub fn new(
-        active: Arc<RecoveryActivation>, cell: String, coordinator: Pool, period: Duration, ports: HeldImagePorts,
+        active: Arc<RecoveryActivation>, cell: String, coordinator: Pool, park_prefix: String, period: Duration,
+        ports: HeldImagePorts,
     ) -> Result<Self> {
         if cell.is_empty() || coordinator.as_str().is_empty() || period.is_zero() {
             return Err(fault("Held recovery images need a Cell, its designated pool and a positive period"));
         }
-        Ok(Self { active, cell, coordinator, period, ports })
+        Ok(Self { active, cell, coordinator, park_prefix, period, ports })
     }
 
     /// Whether `peer` is the Cell's designated recovery node, the only process that asks for a shipment.
     pub fn admits(&self, peer: &Certified) -> bool {
-        admits_coordinator(&self.coordinator, peer)
+        admits_coordinator(&self.cell, &self.coordinator, peer)
     }
 
     /// Capture, seal and publish one database of a witnessed barrier at exactly its barrier cut. The capture's writer
     /// tenure signer is lent only for a seat this node holds at the barrier's writer epoch; otherwise nothing is
     /// written and the shipment is refused.
     pub async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> {
-        let HeldImagePorts { journal, source, custody, authority } = &self.ports;
-        let barrier = journal.barrier(&self.cell, shipment.barrier).await?;
+        let barrier = self.ports.journal.barrier(&self.cell, shipment.barrier).await?;
         let at = held_cut(&self.cell, shipment, &barrier)?;
-        let SourceCapture { family, writer, image } = source.capture(&self.cell, &at).await?;
-        check_capture(&at, &image)?;
+        let capture = self.ports.source.capture(&self.cell, &at).await?;
+        check_capture(&at, &capture.image)?;
+        Ok(self.publish(capture, &barrier.shipment_prefix()).await?.into_cut())
+    }
+
+    async fn publish(
+        &self, capture: SourceCapture, prefix: &str,
+    ) -> Result<ShippedDatabaseCut> {
+        let HeldImagePorts { custody, authority, .. } = &self.ports;
+        let SourceCapture { family, writer, image } = capture;
         check_cadence(self.period, authority.as_ref(), &image).await?;
         let shipment = prepare_image_shipment(
-            &self.active, &family, image, &barrier.prefix, Uuid::new_v4(), writer.as_ref(), custody.as_ref(),
+            &self.active, &family, image, prefix, Uuid::new_v4(), writer.as_ref(), custody.as_ref(),
             authority.as_ref(),
         ).await?;
-        Ok(shipment.publish(&self.active, custody.as_ref(), authority.as_ref()).await?.into_cut())
+        shipment.publish(&self.active, custody.as_ref(), authority.as_ref()).await
+    }
+}
+
+#[async_trait]
+impl CertifyPark for HeldImages {
+    async fn certify(&self, image: ParkImage<'_>) -> Result<()> {
+        let root = root_digest(&ColdRoot::Root(image.root.clone()).encode()?);
+        let segment = image.segment.0;
+        let capture = self.ports.source.capture_park(image, &self.ports.keeper).await?;
+        let park = ParkBinding {
+            database: capture.image.bucket.database,
+            segment,
+            through: capture.image.through().0,
+            root,
+        };
+        let cut = self.publish(capture, &self.park_prefix).await?;
+        self.ports.journal.record_parked(&self.cell, &park, cut).await
     }
 }
 
@@ -219,11 +238,9 @@ impl ImageShipper {
         if barrier.cell != self.cell || barrier.barrier != barrier_id {
             return Err(fault("The witness returned another Cell barrier"));
         }
-        let prefix = format!("{}/", barrier.prefix);
-        let prefix = prefix.as_str();
+        let barrier = &barrier;
         let shipped = futures::future::try_join_all(barrier.databases.iter().map(|at| async move {
-            let cut = holders.ship(&HeldShipment::new(&self.cell, barrier_id, at)).await?;
-            check_returned(at, prefix, &cut)?;
+            let cut = select_shipment(holders.as_ref(), barrier, at).await?;
             confirm_shipped_cut(&self.active, cut, custody.as_ref(), authority.as_ref()).await
         })).await?;
         let certificate = publish_cell_cut(&self.active, &self.cell, barrier_id, shipped, journal.as_ref()).await?;
@@ -233,22 +250,33 @@ impl ImageShipper {
 }
 
 /// Only a member of the designated recovery node's pool asks a node to ship.
-fn admits_coordinator(coordinator: &Pool, peer: &Certified) -> bool {
-    peer.role == PoolRole::Member && peer.scope.pool() == coordinator.as_str()
+fn admits_coordinator(cell: &str, coordinator: &Pool, peer: &Certified) -> bool {
+    peer.role == PoolRole::Member && peer.scope.cell.as_str() == cell && peer.scope.pool() == coordinator.as_str()
 }
 
 /// The shipment's database cut, exactly as its witnessed barrier of this Cell froze it.
 fn held_cut(cell: &str, shipment: &HeldShipment, barrier: &CellBarrier) -> Result<BarrierDatabase> {
     let at = shipment.at();
-    if shipment.cell != cell || barrier.cell != cell || barrier.barrier != shipment.barrier || !barrier.databases.contains(&at) {
+    if shipment.cell != cell || barrier.cell != cell || barrier.barrier != shipment.barrier
+        || !barrier.databases.contains(&at) || barrier.parked.contains_key(&at.database)
+    {
         return Err(fault("A held shipment names no database cut of its witnessed barrier"));
     }
     Ok(at)
 }
 
+async fn select_shipment(holders: &dyn ImageHolders, barrier: &CellBarrier, at: &BarrierDatabase) -> Result<DatabaseCut> {
+    let cut = match barrier.parked.get(&at.database) {
+        Some(cut) => cut.clone(),
+        None => holders.ship(&HeldShipment::new(&barrier.cell, barrier.barrier, at)).await?,
+    };
+    check_returned(barrier, at, &cut)?;
+    Ok(cut)
+}
+
 /// A holder's answer is its barrier database's exact cut, under the barrier's prefix.
-fn check_returned(at: &BarrierDatabase, prefix: &str, cut: &DatabaseCut) -> Result<()> {
-    if BarrierDatabase::from(cut) != *at || !cut.certificate_locator.starts_with(prefix) {
+fn check_returned(barrier: &CellBarrier, at: &BarrierDatabase, cut: &DatabaseCut) -> Result<()> {
+    if !barrier.admits_database(at, cut) {
         return Err(fault("A holder shipped another cut than its barrier database"));
     }
     Ok(())
@@ -336,7 +364,8 @@ mod tests {
             covered_position: 7,
             covered_version: 7,
             covered_time: Timestamp(5),
-            certificate_locator: format!("recovery/source/1/{database}/certificate"),
+            bucket_time: Timestamp(5),
+            certificate_locator: format!("recovery/source/{:020}/{database}/certificate", 1),
             certificate_digest: [1; 32],
         }
     }
@@ -350,7 +379,7 @@ mod tests {
                 cell: "source".into(),
                 source_region: "a".into(),
                 partner_region: "b".into(),
-                prefix: "recovery/source/1".into(),
+                prefix: "recovery/source".into(),
                 barrier: NonZeroU64::MIN,
                 databases: vec![installation.clone(), catalog_root.clone()],
             },
@@ -369,7 +398,7 @@ mod tests {
     fn barrier(databases: Vec<BarrierDatabase>) -> CellBarrier {
         CellBarrier {
             cell: "source".into(), source_region: "a".into(), partner_region: "b".into(),
-            prefix: "recovery/source/1".into(), barrier: NonZeroU64::MIN, databases,
+            prefix: "recovery/source".into(), barrier: NonZeroU64::MIN, databases, parked: Default::default(),
         }
     }
 
@@ -387,9 +416,10 @@ mod tests {
     #[test]
     fn only_the_designated_pools_member_asks_a_node_to_ship() {
         let coordinator = Pool::new("recovery");
-        assert!(admits_coordinator(&coordinator, &certified("recovery", PoolRole::Member)));
-        assert!(!admits_coordinator(&coordinator, &certified("app", PoolRole::Member)));
-        assert!(!admits_coordinator(&coordinator, &certified("recovery", PoolRole::Follower)));
+        assert!(admits_coordinator("source", &coordinator, &certified("recovery", PoolRole::Member)));
+        assert!(!admits_coordinator("source", &coordinator, &certified("app", PoolRole::Member)));
+        assert!(!admits_coordinator("other", &coordinator, &certified("recovery", PoolRole::Member)));
+        assert!(!admits_coordinator("source", &coordinator, &certified("recovery", PoolRole::Follower)));
     }
 
     #[test]
@@ -415,8 +445,8 @@ mod tests {
     fn the_coordinator_admits_only_its_barrier_databases_exact_cut_under_the_barrier_prefix() {
         let expected = cut(1, 11);
         let at = BarrierDatabase::from(&expected);
-        let prefix = "recovery/source/1/";
-        assert!(check_returned(&at, prefix, &expected).is_ok());
+        let barrier = barrier(vec![at.clone()]);
+        assert!(check_returned(&barrier, &at, &expected).is_ok());
         for answer in [
             DatabaseCut { covered_position: 8, ..expected.clone() },
             DatabaseCut { covered_time: Timestamp(6), ..expected.clone() },
@@ -424,7 +454,27 @@ mod tests {
             DatabaseCut { certificate_locator: "recovery/source/10/certificate".into(), ..expected.clone() },
             cut(2, 11),
         ] {
-            assert!(check_returned(&at, prefix, &answer).is_err());
+            assert!(check_returned(&barrier, &at, &answer).is_err());
         }
     }
+    #[tokio::test]
+    async fn a_parked_database_supplies_its_witnessed_certificate_without_a_holder() {
+        struct NoHolder;
+
+        #[async_trait]
+        impl ImageHolders for NoHolder {
+            async fn ship(&self, _: &HeldShipment) -> Result<DatabaseCut> { panic!("parked database has no holder") }
+            async fn refresh_park(&self, _: Db, _: u64) -> Result<()> { panic!("the census already chose the park") }
+        }
+
+        let mut parked = cut(1, 11);
+        parked.certificate_locator = "recovery/source/park/one/certificate".into();
+        let at = BarrierDatabase::from(&parked);
+        let mut frozen = barrier(vec![at.clone()]);
+        frozen.parked.insert(at.database, parked.clone());
+        assert_eq!(select_shipment(&NoHolder, &frozen, &at).await.unwrap(), parked);
+        assert!(held_cut("source", &HeldShipment::new("source", frozen.barrier, &at), &frozen).is_err());
+        assert!(check_returned(&frozen, &at, &DatabaseCut { certificate_digest: [9; 32], ..parked }).is_err());
+    }
+
 }

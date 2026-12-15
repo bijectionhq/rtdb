@@ -4,7 +4,7 @@ use logkeeper_contract::{Head, HeadVersion, KeyDigest};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::{JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::handed_off;
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentAt};
@@ -530,6 +530,33 @@ impl NodeServing {
         if parked {
             let erase_only = self.residency.holdings.lock().get(&database).is_some_and(|(_, holding)| holding.erase_only.is_some());
             self.park_idle(database, erase_only).await?;
+        }
+        result
+    }
+
+    /// Refreshes the park under the same admission bounds as an ordinary wake.
+    pub(crate) async fn refresh_park_recovery(&self, db: Db, expected_version: u64) -> Result<()> {
+        if self.presence.is_draining() || !self.standing.borrow().may_hold() {
+            return Err(not_held());
+        }
+        let route = self.seats.registers().control_records().read_route(self.seats.cell(), db).await?;
+        if route.is_none_or(|route| &route.value.pool != self.seats.pool()) {
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The parked database moved to another pool"));
+        }
+        let _admitted = self.admit(Activation::Wake, db).await.map_err(|cause| {
+            Anomaly::from_code(Kind::Busy(BusyKind::UncertifiedCoverage).code(),
+                format!("No admission for recovery wake of {db}: {}", cause.dimension()))
+        })?;
+        let result = self.acts.refresh_park_recovery(db, expected_version).await;
+        if result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)))
+            && let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held())
+        {
+            // A failed refresh that left a writer can retry through the usual idle-park tick.
+            let kind = if seated.transient_erase() { WakeKind::Erasure } else { WakeKind::Demand };
+            match self.serve_seated(db, kind).await {
+                Ok(hold) => drop(hold),
+                Err(error) => tracing::warn!(%db, %error, "Recovery refresh could not start the writer's idle retry"),
+            }
         }
         result
     }

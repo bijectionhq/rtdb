@@ -306,7 +306,7 @@ The base also carries the framed catalog publication its root names and the sour
 A replacement inherits them only from the checked image: `ImageBirth::rebased` renames each stable assigned key into the replacement Cell's realm with exactly its rights, while a source local account keeps its realm and admits no one in the new Cell.
 `prepare_image_shipment` seals one capture under a fresh attempt scope and prepares its certificate through `prepare_shipment`.
 A database's certificate is signed by the writer tenure holding its cut, so only the node holding that database's writer seat captures, seals and publishes it: `HeldImages` (`rtdb-cell` `lifecycle/region_recovery/shipping.rs`), on every serving node of a shipping Cell, is the caller.
-It ships one database of a witnessed barrier at exactly its barrier cut, through the `ImageSource` port, only when the Cell's designated recovery node asks (`peer::Request::ShipRecoveryImage`, which a node admits only from a member of the designated pool), and refuses before writing anything when it holds no seat at the barrier's writer epoch.
+It ships one database of a witnessed barrier at exactly its barrier cut, through `WriterImageSource`, only when the Cell's designated recovery node asks (`peer::Request::ShipRecoveryImage`, which a node admits only from a member of the designated pool), and refuses before writing anything when it holds no seat at the barrier's writer epoch.
 The designated node's `ImageShipper` coordinates each pass: it reserves a witness barrier, asks the holder of every barrier database to ship it (`PeerImageHolders`, which finds the holder from the database's route and `Hot` head through `HomeRoute::peer_of`), confirms each returned cut by reading its certificate back from both regions under the tenure the witness recorded for it (`confirm_shipped_cut`), then publishes the Cell manifest.
 A database whose seat moved during the pass is refused by every node, so the pass publishes nothing and the next barrier certifies it under its new writer; no node ever signs for a seat it does not hold.
 Its period must satisfy `2 · period < window − width` for every certified bucket, so the newest coverage stays live between passes.
@@ -319,13 +319,30 @@ A bucket at or past its fixed expiry has its three generations tombstoned in bot
 The lifecycle runs more often than once per width, and its construction refuses a shipper period that breaks the cadence rule.
 `WitnessBarriers` (`region_recovery/barrier.rs`) is the production `BarrierReservation` and the witness's only `reserve_barrier` caller.
 Its census is every database with a birth record in the Cell (`ControlRecords::named_databases`), whatever pool serves it, so the Cell catalog's root database in the Cell pool is certified beside the installation databases; a database whose head has ended leaves the census.
-No database with a birth record is omitted silently: one that no route names, or whose head is parked `Cold` (no seat holds it, so no writer tenure can sign its cut), refuses the reservation before the witness records anything, naming the database (`rtdb/uncertified-coverage`), and the next pass retries.
-Each database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the barrier is the witness time of a fresh Cell observation, so every later barrier advances the current publication.
+A database with a birth record and no route refuses the census by name with `rtdb/uncertified-coverage`, since the birth record alone proves neither an empty committed history nor a keeper-authenticated writer tenure.
+An enrolled routed database parks by stopping admission, settling and flushing its writer, and cutting the exact final root while the writer still holds its tenure.
+The park exports that root's durable catalog closure as a complete base with an empty suffix.
+It records the keeper's tenure evidence and signs, seals and publishes that base in both regions before fencing.
+A certification failure before the fence leaves the writer available to retry the park.
+The witness binds the publication to the database, sealed segment, exact root digest and physical position.
+A candidate from an interrupted park is selectable only when a checked Cold checkpoint matches those coordinates.
+The census pins that exact publication in the barrier while its bucket is eligible, and the coordinator confirms both copies under the original tenure.
+A wake changes the head to Hot, which removes the previous park from future censuses, and the next park binds the new segment and root.
+Park publications live under `<root>/<cell>/park` while serving shipments have their own barrier prefixes.
+The manifest binds the common Cell history root, and the declared-loss session admits only the selected database certificate's parent prefix.
+When the successor bucket becomes current, the designated node asks a member of the routed pool to wake the exact Cold version and run a certified park under the same lifecycle turn.
+The new writer appends a beacon if its segment is empty, giving its own tenure a committed record at the final cut even when the last logical write time predates the new bucket.
+The signed bucket time is the witness time of the park capture and preserves the actual recorded cut time separately.
+A routed Cold head with no matching eligible certificate takes the same refresh path.
+If a refresh fails, the census rereads the routed head and may reuse an eligible certificate only when the head is still Cold at a matching checkpoint.
+Each serving database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the barrier is the witness time of a fresh Cell observation, so every later barrier advances the current publication.
 `RecoveryBuckets` reads each database's head the same way.
 After the Cell manifest commits, the shipper records each database's cut as its family's newest publication for its writer generation (`record_publication` through the `PublicationJournal` port), which the surviving-certificate read selects.
 `ImportedHistory` and `RegionalReplacementInstaller` refuse only a ledger: a Cell-pool data database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.
 `RegionalCustody` (`rtdb-keys` `family_head/recovery/custody.rs`) is the production `RecoveryCustody`: one create-only medium per region, the serving region's in the deployment's `recoveryShipping.servingBucket` and the recovery region's in the history bucket, with each shipment registered in both before any copy.
-`WitnessCaptureBinding` is the production `CaptureBinding`: the founder's family head (founded at genesis if absent), the live bucket of the certified class whose width covers the cut, the committed marks and retirements at that revision, and the tenure signer from `WriterTenures`.
+The witness capture binding opens the founder's family head, the live bucket and the committed marks and retirements at that revision.
+A serving capture uses the cut's recorded time for bucket selection and borrows its signer through `ResidentTenures`.
+A park capture receives the current keeper tenure directly from the writer's park operation.
 Each Cell has one designated recovery node: the one node of the pool that terraform names `recovery_node.pool`, pinned to exactly one task that stops before its successor starts.
 Every process's cloud document names `recoveryShipping`, whose `pool` names that pool, and every node role of the Cell reaches the serving-region recovery bucket, since each holder seals its own databases there.
 `SourceRecovery` (`region_recovery/assembly.rs`) assembles the coordinating shipper and the bucket lifecycle; deploy opens its ports on that node alone (`ShippingRole::Designated`), only behind an open `RecoveryActivation`, and the host spawns it beside the node's databases.

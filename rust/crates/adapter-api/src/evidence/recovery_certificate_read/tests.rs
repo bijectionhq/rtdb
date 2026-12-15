@@ -24,6 +24,7 @@ fn response() -> proto::RecoveryCertificateRead {
             escrow_generation: 7,
             certified_family_head: Some(family(8, 8)),
             covered_log_position: 17,
+            bucket_time_micros: -4,
         }),
         checked_family_head: Some(family(9, 9)),
         witnessed_now_micros: -3,
@@ -53,14 +54,14 @@ fn read_attestation_has_the_relayed_canonical_payload() {
     expected.extend([23; 32]);
     expected.extend([0x82, 9, 0x58, 32]);
     expected.extend([9; 32]);
-    expected.extend([0x22, 0x8d, 0x83, 0x50]);
+    expected.extend([0x22, 0x8e, 0x83, 0x50]);
     expected.extend([1; 16]);
     expected.extend([11, 0x23, 2, 0x61, b'd', 0x50]);
     expected.extend([2; 16]);
     expected.extend([0x61, b'r', 3, 0x24, 4, 9, 0x82, 0x82, 0x61, b'a', 5, 0x82, 0x61, b'b', 6, 7]);
     expected.extend([0x82, 8, 0x58, 32]);
     expected.extend([8; 32]);
-    expected.extend([17, 0x58, 32]);
+    expected.extend([17, 0x23, 0x58, 32]);
     expected.extend(Sha256::digest(b"sealed"));
     assert_eq!(statement.encode_cbor(), expected);
     assert_eq!(Statement::decode_cbor(&expected), Some(statement));
@@ -91,9 +92,10 @@ fn read_attestation_binds_the_route_challenge_and_both_history_coordinates() {
     assert!(verify(&read, request, &PoolSigner::new(2, &[7; 32]).slot()).is_err());
     assert!(verify(&read, request, &PoolSigner::new(1, &[8; 32]).slot()).is_err());
 
-    let changes: [fn(&mut proto::RecoveryCertificateRead); 7] = [
+    let changes: [fn(&mut proto::RecoveryCertificateRead); 8] = [
         |read| read.sealed_certificate = Bytes::from_static(b"different"),
         |read| read.witnessed_now_micros += 1,
+        |read| read.certified_head.as_mut().unwrap().bucket_time_micros += 1,
         |read| read.checked_family_head = Some(family(10, 10)),
         |read| read.certified_head.as_mut().unwrap().covered_log_position += 1,
         |read| read.certified_head.as_mut().unwrap().cut.as_mut().unwrap().position += 1,

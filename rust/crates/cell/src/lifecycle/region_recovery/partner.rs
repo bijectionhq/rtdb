@@ -250,8 +250,7 @@ impl PartnerRecovery {
     ) -> Result<(RegionalOpening, ObjectKey, Timestamp)> {
         fence.admit_reader(witnessed_now)?;
         let expires_at = database.bucket.expires_at.min(fence.reader_expires_at);
-        let prefix = ObjectKey::new(cut.manifest().prefix.as_str())
-            .map_err(|_| out_of_scope("Invalid Cell recovery reader prefix"))?;
+        let prefix = database.object_prefix()?;
         let opening = self.source.open(RegionalSourceCut {
             source_cell: &cut.manifest().cell,
             fence,

@@ -113,10 +113,12 @@ impl SourceRecoveryPorts {
         let binding = WitnessCaptureBinding::new(
             self.witness.clone(), self.heads.clone(), tenures, databases.clone(), self.domain.clone(), self.class.clone(),
         )?;
-        let source = WriterImageSource::new(cell.clone(), logs, databases, records, Arc::new(binding));
-        HeldImages::new(self.active.clone(), cell.as_str().to_owned(), self.designated.clone(), self.shipper_period, HeldImagePorts {
+        let source = WriterImageSource::new(cell.clone(), logs, databases, records, binding);
+        let park_prefix = rtdb_keys::family_head::recovery::cell::park_prefix(&self.placement.cell_prefix(&cell));
+        HeldImages::new(self.active.clone(), cell.as_str().to_owned(), self.designated.clone(), park_prefix, self.shipper_period, HeldImagePorts {
             journal: self.witness.clone(),
-            source: Arc::new(source),
+            source,
+            keeper: self.keeper.clone(),
             custody: self.custody.clone(),
             authority: self.authority.clone(),
         })
@@ -144,7 +146,7 @@ impl SourceRecovery {
             witness.clone(), cell.clone(), schedule, generations, bucket_period, shipper_period, logs.clone(),
             databases.clone(), records.clone(),
         )?;
-        let barriers = WitnessBarriers::new(witness.clone(), cell.clone(), placement, logs, databases, records)?;
+        let barriers = WitnessBarriers::new(witness.clone(), cell.clone(), placement, logs, databases, records, holders.clone())?;
         let shipper = ImageShipper::new(active, cell.as_str().to_owned(), shipper_period, ShipperPorts {
             barriers: Arc::new(barriers),
             journal: witness.clone(),

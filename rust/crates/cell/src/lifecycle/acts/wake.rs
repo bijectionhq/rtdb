@@ -72,6 +72,32 @@ impl LifecycleActs {
         self.wake_locked(db, &tenancy, &basis, kind, None).await
     }
 
+    /// Refresh takes the turn across both seals and never opens an adapter attachment. Demand can
+    /// take its own turn after the certified park. A racing wake or move invalidates the exact request.
+    pub(crate) async fn refresh_park_recovery(&self, db: Db, expected_version: u64) -> Result<()> {
+        let tenancy = self.residency.tenancy(db);
+        let _permit = self.residency.admit_wake(db)?;
+        let _turn = tenancy.lock_turn().await;
+        let (version, _, standing) = self.heads.read_standing(db).await?;
+        if version != expected_version
+            || !matches!(self.heads.locate(db).await?, Some((version, Place::Parked { .. })) if version == expected_version)
+        {
+            return Err(Anomaly::from_code(HEAD_MOVED, "The Cold head selected for recovery refresh changed"));
+        }
+        standing.require_not_resuming()?;
+        let kind = seat_kind(&standing);
+        seat_grant(&standing, kind)?;
+        let op = SealOp::Seat { expected_version, writer_epoch: standing_floor(&standing), next_standing: standing };
+        match self.heads.apply_seal(db, op).await? {
+            SealOutcome::Sealed { version, lsn, .. } => self.report_seat(db, kind, version, lsn).await?,
+            SealOutcome::Equivocated(report) => {
+                self.record_equivocation_quarantine(db, &tenancy, &report).await?;
+                return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while seating")));
+            }
+        }
+        self.park_locked(db, &tenancy).await.map(drop)
+    }
+
     /// Seats this successor over the exact fenced predecessor the old writer handed off.
     pub async fn handoff(&self, db: Db, handed: Handed) -> Result<Outcome> {
         let tenancy = self.residency.tenancy(db);

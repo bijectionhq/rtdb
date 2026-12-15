@@ -78,9 +78,11 @@ impl Seat {
         Ok(cancellation)
     }
 
-    pub(crate) async fn park_cold(&self) -> Result<rtdb_writer::ColdParked> {
+    pub(crate) async fn park_cold(
+        &self, certify: Option<Arc<dyn rtdb_writer::CertifyPark>>,
+    ) -> Result<rtdb_writer::ColdParked> {
         self.handle.stop_tasks();
-        self.writes.park_cold().await
+        self.writes.park_cold_with(certify).await
     }
 
 }
@@ -129,7 +131,7 @@ mod tests {
         let jobs = CancellationToken::new();
         seat.handle().bind_jobs(jobs.clone());
 
-        let mut park = std::pin::pin!(seat.park_cold());
+        let mut park = std::pin::pin!(seat.park_cold(None));
         let first = futures::poll!(park.as_mut());
         assert!(jobs.is_cancelled());
         match first {

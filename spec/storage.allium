@@ -222,7 +222,16 @@ entity PublicationReceipt {
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
 -- Exactly one node per cell, the one node of its designated recovery pool, coordinates recovery image passes and owns the recovery buckets.
 -- That pool runs one task, which stops before its successor starts, so two nodes never coordinate at once.
--- Each barrier database is captured, sealed and certified only by the node holding its writer seat, under the keeper-authenticated tenure of that seat at the certified epoch, and only when the designated node asks.
+-- The node holding a serving database's writer seat captures its barrier cut under the keeper-authenticated tenure of that seat when the designated node asks.
+-- Parking closes admission, settles the writer and cuts a root at the final committed position.
+-- The parking writer exports the exact root's catalog closure, records its keeper tenure in the witness and publishes its signed certificate in both regions before the fence.
+-- The witness indexes a park certificate by the database, segment, root digest and position, and only a matching checked Cold checkpoint can select it.
+-- A Cold database enters a barrier through its exact park certificate while that certificate's bucket and cut remain eligible.
+-- A wake ends park reuse in future censuses, and a later park binds the new segment and root.
+-- When a successor bucket becomes current, the routed pool briefly seats the exact Cold head and re-parks it under the new tenure.
+-- An empty segment appends a beacon before it parks, so the final position lies within the keeper-authenticated tenure of the new writer.
+-- A park certificate signs the witness time that selects its bucket separately from its final cut's recorded time.
+-- A database with a birth record and no route refuses the complete census because its history and writer authority cannot be established.
 -- A node holding no seat of the database at the barrier's writer epoch refuses before writing anything, and the next barrier certifies the database under its current writer.
 -- The designated node admits a returned cut into the cell manifest only after reading its certificate back from both regions under the witness-recorded tenure.
 -- The serving-region recovery bucket is encrypted under the domain KMS key and admits only the cell's node roles, with create-only conditional writes and no deletion.
@@ -243,7 +252,7 @@ entity PublicationReceipt {
 -- The checked image decodes only exact encodings, and its database, base position and suffix extents must equal the certificate's inventory entries.
 -- The image's keeper position and logical cut after the suffix must equal the certified database cut.
 -- Each shipment attempt writes under its own scope of the Cell prefix, so a fresh seal never meets an earlier attempt's immutable bytes.
--- The source Cell's designated node reserves a witness barrier, has every database shipped at exactly its barrier cut by its writer tenure's holder, and publishes the Cell manifest only when every database shipped.
+-- The source Cell's designated node reserves a witness barrier with the exact selected park certificates, obtains the serving cuts from their current writer holders and publishes only after confirming every cut in both regions.
 -- A shipping pass starts every period and is abandoned after one period, and twice the period must be shorter than each certified bucket's window less its width, so published coverage stays live between passes.
 -- One bucket lifecycle owner per source Cell registers, raises and closes buckets in the witness; nothing else does.
 -- A database's buckets of one class tile witnessed time by the class width, and each owns one generation per region and one escrow generation in the domain's key home.
@@ -257,8 +266,8 @@ entity PublicationReceipt {
 -- Verification checks the manifest link and all successors against a fresh independent key-home issuer mark.
 -- The same observation supplies the live bucket generations, restorable floors and time for the whole manifest.
 -- Destroyed generations, cuts below the restorable floor and observations at or past bucket expiry refuse the certificate.
--- A declared regional loss may bind one dedicated, expiring reader to this exact prefix in the partner region.
--- The reader can open only object names under that prefix and holds no list, write, or key-home authority.
+-- A declared regional loss binds a dedicated, expiring reader to the selected database certificate's exact parent prefix in the partner region.
+-- The reader can open only object names under that prefix, list to establish an exact missing object and holds no write or key-home authority.
 -- The partner holds a read-only witness port and a read-only partner material port for opening the certified family chain.
 -- It reopens the exact live generation of its own region before decrypting each object, and opens only that region's seals.
 -- The checked image verifies the certified base and contiguous suffix, applies later closure effects and compares the family revision again at exposure.

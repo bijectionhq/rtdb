@@ -1309,6 +1309,17 @@ async fn a_wake_seats_at_the_standing_floor_and_reports_the_seat_before_hygiene(
     assert_eq!(*trace.derived.lock(), vec![(db, Disposition::Serving)]);
 }
 
+#[tokio::test]
+async fn recovery_rotation_seats_the_selected_cold_version_and_completes_the_park() {
+    let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+    let db = Db(Uuid::from_u128(100));
+    acts.refresh_park_recovery(db, 4).await.unwrap();
+    let expected = vec!["seat:v5:e1", "exact:v5", "cover:v6", "seal:v6", "exact:v6", "hygiene"];
+    assert_eq!(*trace.events.lock(), expected);
+    assert_eq!(acts.refresh_park_recovery(db, 4).await.unwrap_err().code, rtdb_log::errors::HEAD_MOVED);
+    assert_eq!(*trace.events.lock(), expected);
+}
+
 fn absence_of(version: u64, writer: logkeeper_contract::KeyDigest) -> super::WakeBasis {
     let db = logkeeper_contract::DbRef {
         cell: logkeeper_contract::CellId::new("c1").unwrap(),

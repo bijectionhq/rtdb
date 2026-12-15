@@ -27,8 +27,8 @@ use super::{
     Bucket, CertificatePublications, CertificateReadRefusal, ClosureLink, CommittedCertificatePublication,
     IssuerMark, Window, canonical, check_live_bucket, fault, require_bucket_family,
     cell::{
-        AdmittedLoss, CellBarrier, BarrierDatabase, CellCertificate, CellCoverageRead, CellManifest,
-        CellRecoveryRead, CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, RegionLoss, WriterFence,
+        AdmittedLoss, BarrierDatabase, CellBarrier, CellCertificate, CellCoverageRead, CellManifest, CellRecoveryRead,
+        CellRecoveryView, CoverageJournal, DatabaseCut, LiveBucket, RegionLoss, ShippedDatabaseCut, WriterFence,
         WriterGeneration, WriterJournal,
     },
 };
@@ -75,6 +75,13 @@ impl WitnessKey {
 
     fn barrier(cell: &str, barrier: NonZeroU64) -> Self {
         Self::new("barrier", &[cell.as_bytes(), &barrier.get().to_be_bytes()])
+    }
+
+    fn parked(cell: &str, park: &ParkBinding) -> Self {
+        Self::new("parked", &[
+            cell.as_bytes(), park.database.as_bytes(), &park.segment.to_be_bytes(),
+            &park.root, &park.through.to_be_bytes(),
+        ])
     }
 
     fn manifest(cell: &str, digest: [u8; 32]) -> Self {
@@ -361,13 +368,19 @@ impl CellRecord {
     }
 }
 
+/// Identity of a park candidate, selected only by the checked Cold checkpoint of the same tenure.
+pub struct ParkBinding {
+    pub database: Uuid,
+    pub segment: u128,
+    pub root: [u8; 32],
+    pub through: u64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct BarrierEntry {
-    database: Uuid,
-    writer_epoch: NonZeroU64,
-    position: u64,
-    recorded_time: Timestamp,
+enum BarrierEntry {
+    Serving { database: Uuid, writer_epoch: NonZeroU64, position: u64, recorded_time: Timestamp },
+    Parked(Box<DatabaseCut>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -389,11 +402,11 @@ impl From<&CellBarrier> for BarrierRecord {
             partner_region: barrier.partner_region.clone(),
             prefix: barrier.prefix.clone(),
             barrier: barrier.barrier,
-            databases: barrier.databases.iter().map(|database| BarrierEntry {
-                database: database.database,
-                writer_epoch: database.writer_epoch,
-                position: database.position,
-                recorded_time: database.recorded_time,
+            databases: barrier.databases.iter().map(|at| match barrier.parked.get(&at.database) {
+                Some(cut) => BarrierEntry::Parked(Box::new(cut.clone())),
+                None => BarrierEntry::Serving {
+                    database: at.database, writer_epoch: at.writer_epoch, position: at.position, recorded_time: at.recorded_time,
+                },
             }).collect(),
         }
     }
@@ -401,18 +414,24 @@ impl From<&CellBarrier> for BarrierRecord {
 
 impl From<BarrierRecord> for CellBarrier {
     fn from(record: BarrierRecord) -> Self {
+        let mut parked = std::collections::BTreeMap::new();
+        let databases = record.databases.into_iter().map(|entry| match entry {
+            BarrierEntry::Serving { database, writer_epoch, position, recorded_time } =>
+                BarrierDatabase { database, writer_epoch, position, recorded_time },
+            BarrierEntry::Parked(cut) => {
+                let at = BarrierDatabase::from(cut.as_ref());
+                parked.insert(at.database, *cut);
+                at
+            }
+        }).collect();
         Self {
             cell: record.cell,
             source_region: record.source_region,
             partner_region: record.partner_region,
             prefix: record.prefix,
             barrier: record.barrier,
-            databases: record.databases.into_iter().map(|entry| BarrierDatabase {
-                database: entry.database,
-                writer_epoch: entry.writer_epoch,
-                position: entry.position,
-                recorded_time: entry.recorded_time,
-            }).collect(),
+            databases,
+            parked,
         }
     }
 }
@@ -565,9 +584,45 @@ impl RecoveryWitness {
         }).await
     }
 
+    /// Record the confirmed shipment before the writer may fence and publish the Cold head. An
+    /// abandoned candidate is selectable only if a Cold head actually commits this segment and root.
+    pub async fn record_parked(&self, cell: &str, park: &ParkBinding, cut: ShippedDatabaseCut) -> Result<()> {
+        let cut = cut.into_cut();
+        if cut.bucket.database != park.database || cut.covered_position != park.through {
+            return Err(fault("The recovery certificate disagrees with its park"));
+        }
+        let (record, now) = self.enrolled_cell(cell).await?;
+        if !matches!(record.writer, WriterRecord::Serving { .. }) {
+            return Err(writer_fenced());
+        }
+        let live = record.live_bucket(&cut.bucket).ok_or_else(|| fault("The park certificate has no live bucket"))?;
+        cut.check_live(&live.live(), now)?;
+        update(self.registers(), &WitnessKey::parked(cell, park), |held: Option<DatabaseCut>| match held {
+            Some(held) if held.bucket == cut.bucket && held.covered_position == park.through => Ok(Step::Done(())),
+            Some(held) if held.bucket.epoch >= cut.bucket.epoch => Err(fault("A park certificate must advance its bucket")),
+            _ => Ok(Step::Write(cut.clone(), ())),
+        }).await
+    }
+
+    /// The publication bound to this exact Cold checkpoint. Its live eligibility is checked by the census.
+    pub async fn parked_cut(&self, cell: &str, park: &ParkBinding) -> Result<Option<DatabaseCut>> {
+        let stored = self.registers.get(&WitnessKey::parked(cell, park)).await?;
+        let cut = stored.map(|stored| decode::<DatabaseCut>(&stored.value)).transpose()?;
+        if cut.as_ref().is_some_and(|cut| cut.bucket.database != park.database || cut.covered_position != park.through)
+        {
+            return Err(fault("The witnessed park certificate disagrees with the Cold checkpoint"));
+        }
+        Ok(cut)
+    }
+
     /// Reserve a consistent-cut barrier with its complete ordered census. The item is immutable once written.
     pub async fn reserve_barrier(&self, barrier: &CellBarrier) -> Result<()> {
-        if barrier.cell.is_empty() || !barrier.databases.windows(2).all(|pair| pair[0].database < pair[1].database) {
+        if barrier.cell.is_empty() || !barrier.databases.windows(2).all(|pair| pair[0].database < pair[1].database)
+            || barrier.parked.iter().any(|(database, cut)| {
+                barrier.databases.binary_search_by_key(database, |at| at.database).ok()
+                    .is_none_or(|index| !barrier.admits_database(&barrier.databases[index], cut))
+            })
+        {
             return Err(fault("A Cell barrier needs its complete census in database order"));
         }
         self.enrolled_cell(&barrier.cell).await?;
@@ -582,7 +637,9 @@ impl RecoveryWitness {
         let key = WitnessKey::publication(family, cut.bucket.database, cut.writer_epoch);
         update(self.registers(), &key, |record: Option<NewestPublicationRecord>| match record {
             None => Ok(Step::Write(NewestPublicationRecord { revision: NonZeroU64::MIN, cut: cut.clone() }, NonZeroU64::MIN)),
-            Some(newest) if newest.cut == *cut => Ok(Step::Done(newest.revision)),
+            Some(newest) if newest.cut.bucket == cut.bucket
+                && BarrierDatabase::from(&newest.cut) == BarrierDatabase::from(cut)
+                && newest.cut.covered_version == cut.covered_version => Ok(Step::Done(newest.revision)),
             Some(newest) => {
                 let previous = &newest.cut;
                 if previous.bucket.class != cut.bucket.class || cut.bucket.expires_at < previous.bucket.expires_at
@@ -792,7 +849,7 @@ impl CoverageJournal for RecoveryWitness {
         let barrier = self.barrier(&manifest.cell, manifest.barrier).await?;
         if barrier.source_region != manifest.source_region || barrier.partner_region != manifest.partner_region
             || barrier.prefix != manifest.prefix
-            || !manifest.databases.iter().map(BarrierDatabase::from).eq(barrier.databases)
+            || !barrier.admits(&manifest.databases)
         {
             return Err(fault("The Cell manifest disagrees with its witnessed barrier"));
         }
@@ -803,6 +860,10 @@ impl CoverageJournal for RecoveryWitness {
             }
             if !matches!(record.writer, WriterRecord::Serving { .. }) {
                 return Err(writer_fenced());
+            }
+            for cut in &manifest.databases {
+                let live = record.live_bucket(&cut.bucket).ok_or_else(|| fault("The manifest names an unavailable bucket"))?;
+                cut.check_live(&live.live(), now)?;
             }
             let before = record.head;
             let position = before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;

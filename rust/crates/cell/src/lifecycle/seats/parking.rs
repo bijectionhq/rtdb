@@ -2,12 +2,15 @@
 
 use super::*;
 
+use rtdb_value::error::{BusyKind, Kind};
+
 impl Seats {
     /// Park of the `Hot{me}` head this node holds (`Hot{me} → Cold{R′}`): the writer rolls first when it must
     /// (Logkeeper refuses an expired segment's appends before the tick rolls it), then storage stops, flushes,
     /// fences and cuts a root exact at the recovered end and seals it. Once the `Cold` head is confirmed the
     /// parker keeps the exact seal of its cut and drops the segment the `Hot` head named. The writer is released
-    /// whatever the outcome; a failed park leaves the head `Hot{me}` for the next wake to seal onward.
+    /// after the fence. A recovery refusal before the fence leaves the writer available for a retry.
+    /// A failed fence or seal leaves the head `Hot{me}` for the next wake to seal onward.
     pub async fn park(&self, db: Db) -> Result<Versioned<Head>> {
         self.park_for(db, ParkPurpose::Idle).await
     }
@@ -68,9 +71,14 @@ impl Seats {
         {
             return Err(head_moved(db, "the writer changed before the controlled Park"));
         }
+        let certify = match self.park_recovery.get() {
+            Some(certify) if self.records.read_route(&self.cell, db).await?.is_some() => Some(certify.clone()),
+            _ => None,
+        };
         let segment = decide::parked_segment(&before.head.value, self.me);
-        let parked = match serving.park_cold().await {
+        let parked = match serving.park_cold(certify.clone()).await {
             Ok(parked) => parked,
+            Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => return Err(error),
             Err(error) => match decide::park_refused(&error.kind) {
                 decide::ParkRefused::Again if matches!(&purpose, ParkPurpose::Idle) => {
                     // The segment expired under the park: roll onto a fresh segment of this node and park once more.
@@ -81,7 +89,7 @@ impl Seats {
                     // The roll left the writer on a fresh segment, which is the one this park fences.
                     let rolled = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
                     let segment = decide::parked_segment(&rolled.head.value, self.me);
-                    return self.seal_park(db, &serving, serving.park_cold().await?, segment, ParkPurpose::Idle).await;
+                    return self.seal_park(db, &serving, serving.park_cold(certify).await?, segment, ParkPurpose::Idle).await;
                 }
                 decide::ParkRefused::Again | decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
                     self.release(db).await;

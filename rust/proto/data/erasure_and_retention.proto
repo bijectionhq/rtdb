@@ -265,7 +265,7 @@ message RecoveryCertificateRead {
   RecoveryFamilyHead checked_family_head = 3;
   sint64 witnessed_now_micros = 4;
   uint64 route_generation = 5;
-  // COSE_Sign1 by the current pool slot under rtdb.data.v1/recovery-certificate-read/v1.
+  // COSE_Sign1 by the current pool slot under rtdb.data.v1/recovery-certificate-read/v2.
   bytes seal = 6;
 }
 
@@ -286,6 +286,7 @@ message RecoveryCertifiedHead {
   RecoveryFamilyHead certified_family_head = 12;
   // Exact physical keeper position covered by the signed inventory.
   uint64 covered_log_position = 13;
+  sint64 bucket_time_micros = 14;
 }
 
 message RecoveryCertificateRegionalKey {

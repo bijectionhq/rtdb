@@ -651,6 +651,7 @@ impl ImageLayout {
 /// One database's plaintext capture at the exact barrier cut, with the writer tenure and family revision it is signed at.
 pub struct ImageCapture {
     pub bucket: Bucket,
+    pub bucket_time: Timestamp,
     pub writer_epoch: NonZeroU64,
     pub certified: HeadIdentity,
     pub base: ImageBase,
@@ -684,7 +685,7 @@ pub async fn prepare_image_shipment(
 ) -> Result<CertifiedShipment> {
     let (through, through_time) = capture.through();
     let through_version = capture.through_version();
-    let ImageCapture { bucket, writer_epoch, certified, base, suffix } = capture;
+    let ImageCapture { bucket, bucket_time, writer_epoch, certified, base, suffix } = capture;
     let layout = ImageLayout::new(prefix, bucket.database, through, attempt)?;
     let mut objects = BTreeMap::new();
     let mut inventory = |locator: String, first: u64, last: u64, plain: Zeroizing<Vec<u8>>| -> Result<Object> {
@@ -706,6 +707,7 @@ pub async fn prepare_image_shipment(
         through,
         through_version,
         through_time,
+        bucket_time,
         base: base_object,
         base_marks: base.issuer_marks.clone(),
         suffix: suffix_objects,

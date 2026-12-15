@@ -1,13 +1,12 @@
-//! The source Cell's production [`ImageSource`]: one database's plaintext history at exactly its barrier cut.
+//! The source Cell's plaintext history at exactly its serving or parking cut.
 //!
 //! The writer's durable export supplies the catalog closure and the committed suffix (`rtdb_writer::image_export`),
 //! refusing a cut whose record another writer tenure wrote than the barrier names, and
 //! this Cell's Control birth record supplies the database's immutable birth facts, and this Cell's signed founder
 //! entry for the family supplies the stale-work bound a partner Cell re-establishes for the inherited family.
-//! The witness-backed [`CaptureBinding`] supplies the family revision, live bucket, writer tenure signer and the issuer
-//! marks and retirement effects the base closure reflects.
+//! The witness supplies the family revision, live bucket, issuer marks and retirement effects the base closure reflects.
 
-use std::sync::Arc;
+use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::Lsn;
@@ -36,45 +35,40 @@ use rtdb_keys::{
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_tx::founder_authority::StaleWorkBound;
-use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, NotFoundKind, Result}};
-use rtdb_writer::image_export::{ExportCut, ExportedHistory};
+use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
+use rtdb_writer::{ParkImage, image_export::{ExportCut, ExportedHistory}};
 use uuid::Uuid;
 
-use super::shipping::{ImageSource, SourceCapture};
 use crate::{databases::WriterDatabases, residency::Residency};
 
-/// The witness-backed authority one database cut is certified under.
-#[async_trait]
-pub trait CaptureBinding: Send + Sync {
-    /// The family revision, the live bucket generation covering the cut's recorded time, the signer of the writer
-    /// tenure holding the cut, and the issuer marks and retirement effects the root at `base` reflects.
-    async fn bind(&self, cell: &str, at: &BarrierDatabase, base: u64) -> Result<CaptureAuthority>;
-}
-
-pub struct CaptureAuthority {
+pub(super) struct SourceCapture {
     pub family: Arc<FamilyHead>,
     pub writer: Arc<dyn Signer>,
-    pub bucket: Bucket,
-    pub certified: HeadIdentity,
-    /// Strictly ordered by issuer.
-    pub issuer_marks: Vec<IssuerMark>,
-    /// Strictly ordered.
-    pub retired_effects: Vec<[u8; 32]>,
+    pub image: ImageCapture,
 }
 
-/// Passive Object: captures each barrier database from durable state, never from the serving writer's head.
+struct CaptureAuthority {
+    family: Arc<FamilyHead>,
+    bucket: Bucket,
+    bucket_time: Timestamp,
+    certified: HeadIdentity,
+    issuer_marks: Vec<IssuerMark>,
+    retired_effects: Vec<[u8; 32]>,
+}
+
+/// Passive Object over durable serving history and the exact durable root prepared by a park.
 pub struct WriterImageSource {
     cell: Cell,
     logs: PoolLog,
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
-    binding: Arc<dyn CaptureBinding>,
+    binding: WitnessCaptureBinding,
 }
 
 impl WriterImageSource {
     pub fn new(
         cell: Cell, logs: PoolLog, databases: Arc<dyn WriterDatabases>, records: ControlRecords,
-        binding: Arc<dyn CaptureBinding>,
+        binding: WitnessCaptureBinding,
     ) -> Self {
         Self { cell, logs, databases, records, binding }
     }
@@ -112,11 +106,8 @@ impl WriterImageSource {
             Err(error) => Err(error),
         }
     }
-}
 
-#[async_trait]
-impl ImageSource for WriterImageSource {
-    async fn capture(&self, cell: &str, at: &BarrierDatabase) -> Result<SourceCapture> {
+    pub(super) async fn capture(&self, cell: &str, at: &BarrierDatabase) -> Result<SourceCapture> {
         if cell != self.cell.as_str() {
             return Err(fault("The image source captures only its own Cell's databases"));
         }
@@ -125,13 +116,34 @@ impl ImageSource for WriterImageSource {
         let cut = ExportCut {
             position: Lsn(at.position), recorded_time: at.recorded_time, writer_epoch: WriterEpoch(at.writer_epoch.get()),
         };
-        let ExportedHistory { base, suffix } = self.databases.opener().export_image(log, head, cut).await?;
-        let birth = self.birth(at.database).await?;
-        let CaptureAuthority { family, writer, bucket, certified, issuer_marks, retired_effects } =
-            self.binding.bind(cell, at, base.position).await?;
+        let history = self.databases.opener().export_image(log, head, cut).await?;
+        let authority = self.binding.bind(cell, at.database, Some(at.recorded_time)).await?;
+        let writer = self.binding.tenures.signer(&authority.bucket, at.writer_epoch, at.position).await?;
+        self.assemble(at.writer_epoch, history, authority, writer).await
+    }
+
+    pub(super) async fn capture_park(&self, park: ParkImage<'_>, keeper: &KeeperTenures) -> Result<SourceCapture> {
+        let ParkImage { database, epoch, root, signer, evidence, .. } = park;
+        let epoch = NonZeroU64::new(epoch.0).ok_or_else(|| fault("A parking writer has epoch zero"))?;
+        let authority = self.binding.bind(self.cell.as_str(), database, None).await?;
+        keeper.record(&self.binding.domain, database, epoch, root.through.0, &evidence).await?;
+        let writer = Arc::new(WriterTenureSigner::new(signer)?);
+        let history = self.databases.opener().export_park_image(database, root).await?;
+        if history.through().0 != root.through.0 {
+            return Err(fault("A park image disagrees with the final position of its tenure"));
+        }
+        self.assemble(epoch, history, authority, writer).await
+    }
+
+    async fn assemble(
+        &self, writer_epoch: NonZeroU64, history: ExportedHistory, authority: CaptureAuthority, writer: Arc<dyn Signer>,
+    ) -> Result<SourceCapture> {
+        let ExportedHistory { base, suffix } = history;
+        let CaptureAuthority { family, bucket, bucket_time, certified, issuer_marks, retired_effects } = authority;
+        let birth = self.birth(bucket.database).await?;
         let founder = self.founder(bucket.founder).await?;
         let base = ImageBase {
-            database: at.database,
+            database: bucket.database,
             position: base.position,
             cut: base.cut,
             issuer_marks,
@@ -142,16 +154,14 @@ impl ImageSource for WriterImageSource {
             birth,
             founder,
         };
-        let image = ImageCapture { bucket, writer_epoch: at.writer_epoch, certified, base, suffix };
+        let image = ImageCapture { bucket, bucket_time, writer_epoch, certified, base, suffix };
         Ok(SourceCapture { family, writer, image })
     }
 }
 
-/// The production [`CaptureBinding`]: the family head of the database's founder (founded at its genesis state if the
-/// witness has none), the live bucket of this Cell's certified class whose width covers the cut's recorded time, the
-/// committed issuer marks and retirement effects at that revision, and the signer of the writer tenure holding the cut.
-/// The base reflects the committed family state because the family head commits a closure or retirement only after the
-/// source database applied it.
+/// Binds the founder's family head, live bucket, issuer marks and retirement effects to a capture.
+/// A serving capture uses the committed record time. A park uses witness time since its final position can be new
+/// while its last logical write time predates that bucket.
 pub struct WitnessCaptureBinding {
     witness: Arc<RecoveryWitness>,
     heads: Arc<FamilyHeads>,
@@ -171,22 +181,19 @@ impl WitnessCaptureBinding {
         }
         Ok(Self { witness, heads, tenures, databases, domain, class })
     }
-}
 
-#[async_trait]
-impl CaptureBinding for WitnessCaptureBinding {
-    async fn bind(&self, cell: &str, at: &BarrierDatabase, _base: u64) -> Result<CaptureAuthority> {
-        let founder = self.databases.opener().founder(at.database).await?;
+    async fn bind(&self, cell: &str, database: Uuid, recorded_time: Option<Timestamp>) -> Result<CaptureAuthority> {
+        let founder = self.databases.opener().founder(database).await?;
         let family = FamilyAddress { domain: self.domain.clone(), founder };
         let (head, header) = self.heads.founded(&family).await?;
         let state = self.heads.committed_state(&header).await?;
         let view = self.witness.view(cell).await?;
-        let bucket = covering(&view.live_buckets, at, &self.class, founder)?.clone();
-        let writer = self.tenures.signer(&bucket, at.writer_epoch, at.position).await?;
+        let bucket_time = recorded_time.unwrap_or(view.now);
+        let bucket = covering(&view.live_buckets, database, bucket_time, &self.class, founder)?.clone();
         Ok(CaptureAuthority {
             family: head,
-            writer,
             bucket,
+            bucket_time,
             certified: header.identity(),
             issuer_marks: state.issuer_marks,
             retired_effects: state.retired_effects,
@@ -237,13 +244,15 @@ impl WriterTenures for ResidentTenures {
 }
 
 /// The live bucket of `class` for the cut's database and family whose width covers its recorded time.
-fn covering<'a>(live: &'a [LiveBucket], at: &BarrierDatabase, class: &str, founder: Uuid) -> Result<&'a Bucket> {
+fn covering<'a>(
+    live: &'a [LiveBucket], database: Uuid, time: Timestamp, class: &str, founder: Uuid,
+) -> Result<&'a Bucket> {
     live.iter()
         .map(|live| (&live.bucket, live.window.width_micros.get()))
         .find(|(bucket, width)| {
             let end = i64::try_from(*width).ok().and_then(|width| bucket.start.0.checked_add(width));
-            bucket.database == at.database && bucket.founder == founder && bucket.class == class
-                && bucket.start <= at.recorded_time && end.is_some_and(|end| at.recorded_time.0 < end)
+            bucket.database == database && bucket.founder == founder && bucket.class == class
+                && bucket.start <= time && end.is_some_and(|end| time.0 < end)
         })
         .map(|(bucket, _)| bucket)
         .ok_or_else(|| Anomaly::from_code(
@@ -297,14 +306,11 @@ mod tests {
             bucket: schedule.covering(database, founder, Timestamp(at)).unwrap(), window: schedule.window(), restorable_floor: 0,
         };
         let buckets = [live(0), live(10), live(20)];
-        let cut = |time: i64| BarrierDatabase {
-            database, writer_epoch: NonZeroU64::MIN, position: 4, recorded_time: Timestamp(time),
-        };
-        assert_eq!(covering(&buckets, &cut(10), "standard", founder).unwrap().epoch.get(), 2);
-        assert_eq!(covering(&buckets, &cut(19), "standard", founder).unwrap().epoch.get(), 2);
-        assert_eq!(covering(&buckets, &cut(20), "standard", founder).unwrap().epoch.get(), 3);
-        assert!(covering(&buckets, &cut(30), "standard", founder).is_err(), "no live bucket covers the cut yet");
-        assert!(covering(&buckets, &cut(10), "other", founder).is_err());
-        assert!(covering(&buckets, &cut(10), "standard", Uuid::from_u128(3)).is_err());
+        assert_eq!(covering(&buckets, database, Timestamp(10), "standard", founder).unwrap().epoch.get(), 2);
+        assert_eq!(covering(&buckets, database, Timestamp(19), "standard", founder).unwrap().epoch.get(), 2);
+        assert_eq!(covering(&buckets, database, Timestamp(20), "standard", founder).unwrap().epoch.get(), 3);
+        assert!(covering(&buckets, database, Timestamp(30), "standard", founder).is_err(), "no live bucket covers the cut yet");
+        assert!(covering(&buckets, database, Timestamp(10), "other", founder).is_err());
+        assert!(covering(&buckets, database, Timestamp(10), "standard", Uuid::from_u128(3)).is_err());
     }
 }

@@ -882,19 +882,17 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             let images = Arc::new(source.held_images(
                 tenures, cell.clone(), settings.own_log.clone(), Arc::clone(&databases), registers.control_records(),
             )?);
+            agent.seats().install_park_recovery(images.clone());
             let partner = match role {
                 ShippingRole::Holder => None,
                 ShippingRole::Designated { partner } => {
                     let period = source.shipper_period;
-                    let route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
-                        pool.clone(), settings.own_log.clone(), registers.control_records(), Arc::clone(effects.wall()),
-                    ));
                     let dialer = Dialer::new(settings.network.clone(), settings.identity.clone(), period, Arc::clone(effects.wall()))?;
                     let logs = CellDatabaseLogs::new(cell.clone(), registers.control_records(), recovery_pools);
-                    let shipping = SourceRecovery::assemble(
-                        source, Arc::new(PeerImageHolders::new(route, dialer, period)), cell, logs, databases,
-                        registers.control_records(),
-                    )?;
+                    let holders = Arc::new(PeerImageHolders::new(
+                        cell.clone(), pool.clone(), logs.clone(), registers.control_records(), effects.wall().clone(), dialer, period,
+                    ));
+                    let shipping = SourceRecovery::assemble(source, holders, cell, logs, databases, registers.control_records())?;
                     let cancellation = cancellation.clone();
                     driver.spawn(async move { shipping.run(cancellation).await; Ok(()) });
                     let realm = rtdb_domain::names::CellName::try_from(settings.identity.scope().cell.to_string())?;

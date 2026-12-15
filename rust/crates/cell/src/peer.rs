@@ -127,6 +127,8 @@ pub enum Request {
     /// The Cell's designated recovery node asks the node holding a barrier database's writer seat to capture, seal and
     /// publish it at its barrier cut under that seat's writer tenure.
     ShipRecoveryImage(crate::lifecycle::region_recovery::shipping::HeldShipment),
+    /// The designated recovery node asks the routed pool to briefly seat and re-park this exact Cold head.
+    RefreshParkRecovery { db: Db, expected_version: u64 },
     Maintain { db: Db, work: rtdb_cell_due::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
     ReadReceiptBirth(rtdb_cell_records::records::ReceiptBirthOwner),
@@ -243,7 +245,8 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
         Request::FenceRecovery(_) | Request::PartnerRecovery(_) => !own.is_control() && peer.scope.is_control(),
         // Any data pool's node may be the designated one; the holder admits only its Cell's designated pool.
-        Request::ShipRecoveryImage(_) => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } =>
+            !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
     }
 }
 

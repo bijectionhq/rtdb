@@ -1027,10 +1027,24 @@ Written, not run (no cargo, no terraform under the owner rule):
 - Written and unrun: `cargo test --locked -p rtdb-deploy --lib config::tests` (`every_process_of_a_shipping_cell_names_its_designated_pool`, `a_partner_cell_names_its_source_in_its_own_region_beside_its_shipping`).
 - Written and unrun: `terraform -chdir=aws/terraform/rtdb-cell test` (`every_node_of_a_shipping_cell_seals_into_its_encrypted_serving_bucket`, the updated `a_cell_without_a_designated_recovery_node_ships_nothing` and `a_partner_cells_roles_read_only_their_commissioned_source`) and `terraform -chdir=aws/terraform/rtdb-pool test` (`a_pool_runs_no_recovery_coordinator_unless_designated`, `the_designated_recovery_pool_runs_exactly_one_coordinating_node`, `a_partner_cells_designated_pool_alone_carries_the_source_grants`).
 - Owed end to end: a two-pool source Cell whose databases' writers sit on three nodes; one pass ships each database on its holder and publishes one manifest whose certificates verify under each holder's recorded tenure; a seat moved between reservation and capture makes the pass publish nothing and the next barrier certify the new writer's cut; a node of another pool asking for a shipment is refused.
-- The census, the bucket lifecycle and holder resolution now read each database's head in its routed pool (`PoolLogs::of`, `HomeRoute::peer_of`).
-  A database with a birth record that no route names, or whose head is parked (`Cold`), now refuses the barrier reservation by name (`Busy(UncertifiedCoverage)`) before the witness records anything; nothing leaves the census silently. Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::barrier::tests::an_unrouted_or_parked_database_refuses_the_pass_by_name`.
-  Blocker (design, not wiring): certifying a parked database from its parked image needs a signature over its certificate (cut, inventory, regional generations) by the writer tenure that sealed it, but that tenure's segment key lives only in the seat (`WriterHandle::tenure`) and is gone once the head is `Cold`; carrying an earlier certificate forward fails because a manifest admits only locators under its own barrier prefix (`CellManifest::check`) and the declared-loss session reads only that prefix. Either the park path certifies its final cut before it releases the seat, or a parked-image certificate kind verified against the keeper-authenticated `Cold` head is needed. Until then a parked database blocks the Cell's passes until it wakes, as before, and idle databases park routinely.
+- The census, bucket lifecycle and holder resolution read each database in its routed pool.
+  A database with a birth record and no route still refuses the barrier by name with `Busy(UncertifiedCoverage)` because its committed history and keeper tenure cannot be established.
+  A routed Cold database selects the publication of its exact park checkpoint, and a wake invalidates subsequent reuse.
 - Holder shipments run concurrently and the coordinator dials with a timeout of one shipping period; a capture longer than the period abandons the pass, as before.
+
+## RG-833 parked database coverage
+
+- Built: no. Run `cargo check --locked -p rtdb-writer -p rtdb-cell -p rtdb-cell-membership -p rtdb-keys -p rtdb-adapter-api -p rtdb-deploy -p rtdb-host --tests`.
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib image_export` (the park exports the final root while its tenure still owns the cut, and a wake plus write produces a new park).
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery` (the coordinator uses a parked certificate without a holder, refuses a substituted certificate, and requests refresh when a successor bucket starts).
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib recovery_rotation_seats_the_selected_cold_version` (the rotation request seats and parks under one turn and refuses a superseded Cold version).
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery` (barriers reuse the same park certificate until the bucket expires, the old park is absent under another segment, and a certificate signed by a different key is refused).
+- Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib recovery_certificate` (the recovery attestation binds bucket time separately from the logical cut).
+- Owed end to end: run an activated multi-pool fixture through real Park, barrier, GET and loss import, then Wake plus write and a bucket-triggered wake and re-park without client traffic.
+  Exercise suspension, recovery-media outage before the park fence, interrupted rotation after seating, and expiration racing the witness compare.
+  A quarantined or otherwise unseatable Cold database can block coverage when its certificate cannot be reused.
+- The certificate, Cell manifest, peer and protobuf contracts are hard cutovers.
+  Generated protobuf outputs await regeneration through an authorized build.
 
 ## RG-833 recovery wiring (lane rg-833-wire)
 

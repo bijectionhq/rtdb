@@ -80,6 +80,7 @@ fn certified_cut(position: u64, time: i64) -> DatabaseCut {
         covered_position: position,
         covered_version: position + 5,
         covered_time: Timestamp(time),
+        bucket_time: Timestamp(time),
         certificate_locator: "recovery/cell/scope/certificate".into(),
         certificate_digest: [9; 32],
     }

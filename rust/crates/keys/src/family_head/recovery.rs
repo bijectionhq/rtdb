@@ -201,6 +201,8 @@ pub struct CertificateBody {
     /// only on an aligned stream with no offset, so consumers compare versions with versions.
     pub through_version: u64,
     pub through_time: Timestamp,
+    /// Witnessed capture time that selects the encryption bucket.
+    pub bucket_time: Timestamp,
     pub base: Object,
     pub base_marks: Vec<IssuerMark>,
     pub suffix: Vec<Object>,
@@ -209,7 +211,10 @@ pub struct CertificateBody {
 
 impl CertificateBody {
     fn check(&self, window: Window, certificate_locator: &str) -> Result<()> {
-        self.bucket.check(window, self.through_time)?;
+        self.bucket.check(window, self.bucket_time)?;
+        if self.through_time > self.bucket_time {
+            return Err(fault("A recovery cut is later than its bucket admission time"));
+        }
         if self.base.first != self.base.last || self.certified.revision == 0
             || !self.base_marks.windows(2).all(|pair| pair[0].issuer < pair[1].issuer)
         {
@@ -329,6 +334,7 @@ impl CertifiedShipment {
             covered_position: through,
             covered_version: self.body.through_version,
             covered_time: self.body.through_time,
+            bucket_time: self.body.bucket_time,
             certificate_locator: self.locator.clone(),
             certificate_digest: Sha256::digest(&signed).into(),
         }))
@@ -355,6 +361,7 @@ pub async fn confirm_shipped_cut(
         let digest: [u8; 32] = Sha256::digest(&signed).into();
         if digest != cut.certificate_digest || body.writer_epoch != cut.writer_epoch || body.through != through
             || body.through_version != cut.covered_version || body.through_time != cut.covered_time
+            || body.bucket_time != cut.bucket_time
         {
             return Err(fault("A shipped database cut disagrees with the certificate its regions hold"));
         }
@@ -375,6 +382,9 @@ pub async fn prepare_shipment<B: RecoveryImageBuilder>(
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
     body.check(live.window, locator)?;
+    if body.bucket_time > live.witnessed_now {
+        return Err(fault("Recovery bucket admission time is in the future"));
+    }
     drop(live);
     let tenure = authority.tenure(&body.bucket, body.writer_epoch, body.through).await?;
     let chain = RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
@@ -403,6 +413,9 @@ pub async fn prepare_shipment<B: RecoveryImageBuilder>(
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
     body.check(live.window, locator)?;
+    if body.bucket_time > live.witnessed_now {
+        return Err(fault("Recovery bucket admission time is in the future"));
+    }
     drop(live);
     let certificate = Signed::sign(&body, writer)?;
     Ok(CertifiedShipment { body, locator: locator.to_owned(), signed: certificate.as_bytes().to_vec() })
@@ -422,6 +435,9 @@ fn open_certificate(
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
     }
     body.check(live.window, locator)?;
+    if body.bucket_time > live.witnessed_now {
+        return Err(fault("Recovery bucket admission time is in the future"));
+    }
     Ok((body, opened.to_vec()))
 }
 
@@ -760,6 +776,7 @@ impl VerifiedCertificateRead {
             checked_head: self.opening.observed,
             cut: self.cut,
             bucket: self.opening.bucket.clone(),
+            bucket_time: self.opening.bucket_time,
             bucket_end: self.bucket_end,
             writer_epoch: self.opening.writer_epoch,
             covered_log_position: self.opening.covered.0,
@@ -781,6 +798,7 @@ pub struct CertificateReadReport {
     pub cut: TimedCut,
     pub bucket: Bucket,
     pub bucket_end: Timestamp,
+    pub bucket_time: Timestamp,
     pub writer_epoch: NonZeroU64,
     pub covered_log_position: u64,
     pub witnessed_now: Timestamp,
@@ -922,6 +940,7 @@ struct CertificateReadOpening {
     bucket: Bucket,
     writer_epoch: NonZeroU64,
     covered: Lsn,
+    bucket_time: Timestamp,
     certified: HeadIdentity,
     observed: HeadIdentity,
 }
@@ -945,7 +964,7 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
         return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
     }
     if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_version != body.through_version
-        || cut.covered_time != body.through_time
+        || cut.covered_time != body.through_time || cut.bucket_time != body.bucket_time
     {
         return Err(fault("Database cut disagrees with the Cell recovery manifest"));
     }
@@ -964,7 +983,7 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
     Ok((image, CertificateReadOpening {
         certificate, bucket: body.bucket, writer_epoch: body.writer_epoch,
-        covered: Lsn(body.through), certified: body.certified, observed,
+        covered: Lsn(body.through), bucket_time: body.bucket_time, certified: body.certified, observed,
     }))
 }
 

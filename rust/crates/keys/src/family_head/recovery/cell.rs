@@ -13,10 +13,10 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::num::NonZeroU64;
+use std::{collections::BTreeMap, num::NonZeroU64};
 use uuid::Uuid;
 
-const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v1\0";
+const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v2\0";
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -29,9 +29,34 @@ pub struct DatabaseCut {
     /// only on an aligned stream with no offset; consumers compare cuts by version, never by keeper position.
     pub covered_version: u64,
     pub covered_time: Timestamp,
+    pub bucket_time: Timestamp,
     pub certificate_locator: String,
     /// Digest of the exact signed database certificate, which each region's seal read back there opens to.
     pub certificate_digest: [u8; 32],
+}
+
+impl DatabaseCut {
+    /// The narrow grant containing this certificate and its signed inventory.
+    pub fn object_prefix(&self) -> Result<ObjectKey> {
+        let (prefix, _) = self.certificate_locator.rsplit_once('/')
+            .ok_or_else(|| fault("Database recovery certificate has no prefix"))?;
+        if !literal_prefix(prefix) {
+            return Err(fault("A database recovery prefix must be a literal regional grant prefix"));
+        }
+        ObjectKey::new(prefix).map_err(|_| fault("Invalid database recovery prefix"))
+    }
+
+    pub fn check_live(&self, live: &LiveBucket, now: Timestamp) -> Result<()> {
+        check_live_bucket(&self.bucket, &live.bucket, live.window, now)?;
+        self.bucket.check(live.window, self.bucket_time)?;
+        if self.covered_time > self.bucket_time || self.bucket_time > now {
+            return Err(fault("The Cell certificate covers a future cut"));
+        }
+        if self.covered_position < live.restorable_floor {
+            return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "A certified Cell cut is retired"));
+        }
+        Ok(())
+    }
 }
 
 /// A certificate and its dependencies read back from both regions, each opening under its own region's generation.
@@ -50,6 +75,7 @@ pub struct CellManifest {
     pub cell: String,
     pub source_region: String,
     pub partner_region: String,
+    /// The Cell history root. Loss readers are granted the selected database certificate’s object prefix.
     pub prefix: String,
     /// The consistent-cut reservation from the Cell witness.
     pub barrier: NonZeroU64,
@@ -65,12 +91,7 @@ impl CellManifest {
 
     fn check(&self) -> Result<()> {
         let prefix = ObjectKey::new(self.prefix.as_str()).map_err(|_| fault("Invalid Cell recovery prefix"))?;
-        if self.prefix.split('/').count() < 3
-            || !self
-                .prefix
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'_' | b'~' | b'-'))
-        {
+        if self.prefix.split('/').count() < 2 || !literal_prefix(&self.prefix) {
             return Err(fault("A Cell recovery prefix must be a literal regional grant prefix"));
         }
         if self.cell.is_empty()
@@ -83,11 +104,7 @@ impl CellManifest {
         }
         let mut scopes = std::collections::BTreeSet::new();
         for database in &self.databases {
-            let (scope, _) = database
-                .certificate_locator
-                .rsplit_once('/')
-                .ok_or_else(|| fault("Database recovery certificate has no prefix"))?;
-            let scope_key = ObjectKey::new(scope).map_err(|_| fault("Invalid database recovery prefix"))?;
+            let scope_key = database.object_prefix()?;
             let locator = ObjectKey::new(database.certificate_locator.as_str())
                 .map_err(|_| fault("Invalid database recovery certificate locator"))?;
             let regions = database.bucket.regional_keys.each_ref().map(|key| key.region.as_str());
@@ -96,7 +113,7 @@ impl CellManifest {
                 || !locator.is_under(&scope_key)
                 || !regions.contains(&self.source_region.as_str())
                 || !regions.contains(&self.partner_region.as_str())
-                || !scopes.insert(scope)
+                || !scopes.insert(scope_key)
             {
                 return Err(fault("Database recovery certificate leaves its admitted Cell scope"));
             }
@@ -114,6 +131,42 @@ pub struct CellBarrier {
     pub prefix: String,
     pub barrier: NonZeroU64,
     pub databases: Vec<BarrierDatabase>,
+    /// Immutable park publications selected by the census, keyed by database.
+    pub parked: BTreeMap<Uuid, DatabaseCut>,
+}
+
+impl CellBarrier {
+    pub fn shipment_prefix(&self) -> String {
+        format!("{}/{:020}", self.prefix, self.barrier.get())
+    }
+
+    pub fn park_prefix(&self) -> String {
+        park_prefix(&self.prefix)
+    }
+
+    pub fn admits_database(&self, at: &BarrierDatabase, cut: &DatabaseCut) -> bool {
+        BarrierDatabase::from(cut) == *at && match self.parked.get(&at.database) {
+            Some(parked) => cut == parked && under_prefix(cut, &self.park_prefix()),
+            None => cut.bucket_time == cut.covered_time && under_prefix(cut, &self.shipment_prefix()),
+        }
+    }
+
+    pub(super) fn admits(&self, cuts: &[DatabaseCut]) -> bool {
+        self.databases.len() == cuts.len()
+            && self.databases.iter().zip(cuts).all(|(at, cut)| self.admits_database(at, cut))
+    }
+}
+
+pub fn park_prefix(cell_prefix: &str) -> String {
+    format!("{cell_prefix}/park")
+}
+
+fn literal_prefix(prefix: &str) -> bool {
+    prefix.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'_' | b'~' | b'-'))
+}
+
+fn under_prefix(cut: &DatabaseCut, prefix: &str) -> bool {
+    cut.certificate_locator.strip_prefix(prefix).is_some_and(|suffix| suffix.starts_with('/'))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -166,7 +219,7 @@ pub async fn publish_cell_cut(
     databases.sort_unstable_by_key(|cut| cut.bucket.database);
     if barrier.cell != cell
         || barrier.barrier != barrier_id
-        || !databases.iter().map(BarrierDatabase::from).eq(barrier.databases)
+        || !barrier.admits(&databases)
     {
         return Err(fault("Regional shipments disagree with the complete witnessed Cell cut"));
     }
@@ -312,17 +365,7 @@ pub fn verify_cell_cut<'a>(
         if matches.next().is_some() {
             return Err(fault("The Cell witness repeats a recovery bucket"));
         }
-        check_live_bucket(&cut.bucket, &live.bucket, live.window, view.now)?;
-        cut.bucket.check(live.window, cut.covered_time)?;
-        if cut.covered_time > view.now {
-            return Err(fault("The Cell certificate covers a future cut"));
-        }
-        if cut.covered_position < live.restorable_floor {
-            return Err(Anomaly::from_code(
-                Kind::NotFound(NotFoundKind::CutRetired).code(),
-                "A certified Cell cut is retired",
-            ));
-        }
+        cut.check_live(live, view.now)?;
         bucket_ends.push(cut.bucket.end(live.window)?);
     }
     Ok(VerifiedCellCut { manifest, digest, bucket_ends, witnessed_now: view.now })

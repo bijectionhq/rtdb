@@ -610,7 +610,7 @@ impl PoolView {
         placement_order(key, self.clockwise(key).take(K).cloned().collect(), now, schemas)
     }
 
-    fn writer_peers(&self, cell: &Cell, pool: &Pool, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<WriterPeer> {
+    pub fn writer_peers(&self, cell: &Cell, pool: &Pool, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<WriterPeer> {
         self.rank(key, now, schemas).into_iter().filter_map(|candidate| {
             let valid_before = self.refresh_by().min(candidate.record.expires_at_millis);
             WriterPeer::observed(cell, pool, &candidate.record, valid_before)

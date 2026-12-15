@@ -67,6 +67,7 @@ pub fn encode_certified_head(opened: &CertificateReadReport) -> proto::RecoveryC
         escrow_generation: bucket.escrow.number,
         certified_family_head: Some(encode_family_head(opened.certified_head)),
         covered_log_position: opened.covered_log_position,
+        bucket_time_micros: opened.bucket_time.0,
     }
 }
 
@@ -115,7 +116,7 @@ impl Statement {
             || certified.database != context.database.0 || certified.writer_epoch != context.writer_epoch.get()
             || checked.revision < certified.family.revision
             || (checked.revision == certified.family.revision && checked != certified.family)
-            || !(certified.start..certified.expires_at).contains(&read.witnessed_now_micros)
+            || !(certified.bucket_time..certified.expires_at).contains(&read.witnessed_now_micros)
         {
             return None;
         }
@@ -134,7 +135,7 @@ impl Statement {
 }
 
 impl Signable for Statement {
-    const DOMAIN: &'static str = "rtdb.data.v1/recovery-certificate-read/v1";
+    const DOMAIN: &'static str = "rtdb.data.v1/recovery-certificate-read/v2";
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -173,6 +174,7 @@ struct Certified {
     database: [u8; 16],
     version: u64,
     cut_time: i64,
+    bucket_time: i64,
     writer_epoch: u64,
     domain: String,
     founder: [u8; 16],
@@ -204,7 +206,8 @@ impl Certified {
             || head.storage_domain.is_empty() || head.retention_class.is_empty()
             || first.region.is_empty() || first.region >= second.region
             || first.generation == 0 || second.generation == 0 || head.escrow_generation == 0
-            || !(head.bucket_start_micros..head.bucket_end_micros).contains(&cut_time)
+            || cut_time > head.bucket_time_micros
+            || !(head.bucket_start_micros..head.bucket_end_micros).contains(&head.bucket_time_micros)
             || head.bucket_end_micros > head.bucket_expires_at_micros
         {
             return None;
@@ -213,6 +216,7 @@ impl Certified {
             database: database.0,
             version: cut.position,
             cut_time,
+            bucket_time: head.bucket_time_micros,
             writer_epoch: head.writer_epoch,
             domain: head.storage_domain.clone(),
             founder: founder.0,
@@ -229,7 +233,7 @@ impl Certified {
     }
 
     fn encode(&self, wire: &mut Encoder<Vec<u8>>) -> std::result::Result<(), minicbor::encode::Error<Infallible>> {
-        wire.array(13)?.array(3)?.bytes(&self.database)?.u64(self.version)?.i64(self.cut_time)?;
+        wire.array(14)?.array(3)?.bytes(&self.database)?.u64(self.version)?.i64(self.cut_time)?;
         wire.u64(self.writer_epoch)?.str(&self.domain)?.bytes(&self.founder)?.str(&self.class)?.u64(self.format_epoch)?;
         wire.i64(self.start)?.i64(self.end)?.i64(self.expires_at)?.array(2)?;
         for key in &self.regional_keys {
@@ -237,12 +241,12 @@ impl Certified {
         }
         wire.u64(self.escrow)?;
         put_family(wire, self.family)?;
-        wire.u64(self.log_position)?;
+        wire.u64(self.log_position)?.i64(self.bucket_time)?;
         Ok(())
     }
 
     fn decode(wire: &mut Decoder<'_>) -> Option<Self> {
-        if wire.array().ok()? != Some(13) || wire.array().ok()? != Some(3) { return None; }
+        if wire.array().ok()? != Some(14) || wire.array().ok()? != Some(3) { return None; }
         Some(Self {
             database: wire.bytes().ok()?.try_into().ok()?,
             version: wire.u64().ok()?,
@@ -262,6 +266,7 @@ impl Certified {
             escrow: wire.u64().ok()?,
             family: read_family(wire)?,
             log_position: wire.u64().ok()?,
+            bucket_time: wire.i64().ok()?,
         })
     }
 }

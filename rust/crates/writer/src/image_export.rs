@@ -110,14 +110,7 @@ impl DatabaseOpener {
             });
         }
 
-        let catalog = rtdb_fold_persisted::catalog::roots::root(database, publish);
-        let base = ExportedBase {
-            position: publish.through.0,
-            cut: TimedCut { basis: Cut::new(database.into_bytes(), publish.frontier.0), system_time: publish.t_through },
-            catalog_root: publish.root,
-            root_publish: rtdb_fold_persisted::sections::RootPublish(publish.clone()).encode()?,
-            units: self.closure(database, catalog, published, roots).await?,
-        };
+        let base = self.export_base(database, &root, published, roots).await?;
         let history = ExportedHistory { base, suffix: split(database, records) };
         if history.through() != (at.position.0, at.recorded_time) {
             return Err(unreachable_cut(ScanError::Gap));
@@ -129,6 +122,32 @@ impl DatabaseOpener {
             )),
             None => Err(unreachable_cut(ScanError::Gap)),
         }
+    }
+
+    /// The exact Park root is already cut while the writer still owns its tenure and has stopped admitting appends.
+    /// Its durable catalog closes the entire image at that cut, so there is no suffix.
+    pub async fn export_park_image(
+        &self, database: Uuid, root: &rtdb_fold_persisted::durable_roots::RootRef,
+    ) -> Result<ExportedHistory> {
+        let publish = &root.root_publish;
+        let roots = BTreeSet::from([(publish.through, publish.root)]);
+        let base = self.export_base(database, root, BTreeSet::new(), roots).await?;
+        Ok(ExportedHistory { base, suffix: Vec::new() })
+    }
+
+    async fn export_base(
+        &self, database: Uuid, root: &rtdb_fold_persisted::durable_roots::RootRef,
+        published: BTreeSet<ObjectKey>, roots: BTreeSet<(RootLsn, [u8; 32])>,
+    ) -> Result<ExportedBase> {
+        let publish = &root.root_publish;
+        let catalog = rtdb_fold_persisted::catalog::roots::root(database, publish);
+        Ok(ExportedBase {
+            position: publish.through.0,
+            cut: TimedCut { basis: Cut::new(database.into_bytes(), publish.frontier.0), system_time: publish.t_through },
+            catalog_root: publish.root,
+            root_publish: rtdb_fold_persisted::sections::RootPublish(publish.clone()).encode()?,
+            units: self.closure(database, catalog, published, roots).await?,
+        })
     }
 
     /// The committed cut of `log`'s database at the checked `head`, for a recovery barrier's census: the committed keeper

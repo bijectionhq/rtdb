@@ -117,6 +117,7 @@ message RecoveryDatabaseCut {
   bytes database_certificate_digest = 6;
   // The source's logical version at covered_position, in its own version space; compare cuts by this, not the position.
   uint64 covered_version = 7;
+  int64 bucket_time_micros = 8;
 }
 
 message CellRecoveryManifest {

@@ -5,7 +5,7 @@ use crate::due::{Disposition, DueSet};
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Digest32, Head, HeadVersion, KeyDigest, Lsn, Refusal, Versioned, WriteError};
+use logkeeper_contract::{Digest32, Head, HeadVersion, KeyDigest, Lsn, Refusal, TenureEvidence, TenureSigner, Versioned, WriteError};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
@@ -29,6 +29,22 @@ pub struct ColdParked {
     pub due: DueSet,
     pub owes_maintenance: bool,
     pub(super) recorded: RecordedCut,
+}
+
+/// The prepared final root and the segment authority that can certify it before a park fences.
+pub struct ParkImage<'a> {
+    pub database: uuid::Uuid,
+    pub epoch: rtdb_value::coord::WriterEpoch,
+    pub root: &'a RootRef,
+    pub segment: logkeeper_contract::SegmentId,
+    pub signer: TenureSigner,
+    pub evidence: TenureEvidence,
+}
+
+/// Certifies the exact root while the writer has closed admission and still holds its tenure.
+#[async_trait::async_trait]
+pub trait CertifyPark: Send + Sync {
+    async fn certify(&self, image: ParkImage<'_>) -> Result<()>;
 }
 
 /// The checked Hot predecessor and recovered end of a confirmed voluntary fence.
@@ -80,6 +96,10 @@ impl SeatLifecycle<'_> {
     /// An end past the root, which an append that timed out yet reached a keeper causes, refuses
     /// `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
     pub async fn park_cold(&mut self) -> Result<ColdParked> {
+        self.park_cold_with(None).await
+    }
+
+    pub(crate) async fn park_cold_with(&mut self, certify: Option<&dyn CertifyPark>) -> Result<ColdParked> {
         let writer_epoch = match self.database.prepare_park().await {
             Ok(writer_epoch) => writer_epoch,
             Err(error) => return Err(self.tail_moving_or(error).await),
@@ -114,6 +134,20 @@ impl SeatLifecycle<'_> {
             let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
             let time = self.database.fork_history().restore_cap_time(through).await?;
             let recorded = RecordedCut::parked(time.map(|time| time.0), frame);
+            if let Some(certify) = certify {
+                let certified = async {
+                    let (signer, evidence) = seat.writer.tenure().await.map_err(rtdb_log::log_error)?;
+                    certify.certify(ParkImage {
+                        database: seat.log.database(), epoch: writer_epoch.epoch, root: &root,
+                        segment: seat.segment().id, signer, evidence,
+                    }).await
+                }.await;
+                certified.map_err(|error| {
+                    Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::UncertifiedCoverage).code(),
+                        "The final park image could not be certified")
+                        .with_context("recovery_error", error.to_string().into())
+                })?;
+            }
             // Until the park seal records the closed segment, Logkeeper serves its committed frames only before the fence.
             let head = seat.log.head().await.map_err(rtdb_log::log_error)?;
             self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &seat.segment(), end).await?;

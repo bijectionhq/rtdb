@@ -177,7 +177,7 @@ pub(super) enum AfterCutControl {
     },
     AdapterHandoff { from_epoch: Option<u64>, reply: Reply<AdapterHandoff> },
     Withdraw(Reply<Option<Withdrawn>>),
-    ParkCold(Reply<ColdParked>),
+    ParkCold { certify: Option<Arc<dyn crate::CertifyPark>>, reply: Reply<ColdParked> },
     ForkImage {
         child: Uuid,
         from: ForkFrom,
@@ -593,8 +593,8 @@ impl AfterCutControl {
                 let result = Ok(db.seat_lifecycle().withdraw().await);
                 finish(db, status, reply, result);
             }
-            Self::ParkCold(reply) => {
-                let result = db.seat_lifecycle().park_cold().await;
+            Self::ParkCold { certify, reply } => {
+                let result = db.seat_lifecycle().park_cold_with(certify.as_deref()).await;
                 finish(db, status, reply, result);
             }
             Self::ForkImage { child, from, window, window_cap, selection, staging, reply } => {
@@ -917,7 +917,11 @@ impl WriterHandle {
     }
 
     pub async fn park_cold(&self) -> Result<ColdParked> {
-        self.call_after_cut(AfterCutControl::ParkCold).await
+        self.park_cold_with(None).await
+    }
+
+    pub async fn park_cold_with(&self, certify: Option<Arc<dyn crate::CertifyPark>>) -> Result<ColdParked> {
+        self.call_after_cut(|reply| AfterCutControl::ParkCold { certify, reply }).await
     }
 
     pub async fn seal_parked(&self, parked: ColdParked) -> Result<Versioned<Head>> {

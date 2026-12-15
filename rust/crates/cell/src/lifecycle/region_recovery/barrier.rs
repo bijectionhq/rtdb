@@ -1,32 +1,23 @@
 //! The source Cell's production [`BarrierReservation`]: the recovery witness's only `reserve_barrier` caller.
 //!
-//! A barrier's census is every database with a birth record in this Cell, whatever pool serves it: a Cell-pool
-//! database (such as the Cell catalog's root database) and an installation database alike, so a whole-Cell manifest
-//! never omits one. A database whose head has ended has no history left to recover and leaves the census.
-//! Each serving database enters at its committed cut, read from durable state (`DatabaseOpener::committed_cut`) through
-//! its log in the pool its route names ([`CellDatabaseLogs`]), so the holding node's export at that cut reaches it
-//! exactly under the same writer epoch.
-//! No database with a birth record is ever left out silently: one that no route names (a birth, move or replacement
-//! in flight, or a disposal between its route and its birth record) and one parked `Cold` (no seat, so no writer
-//! tenure signs its cut) refuse the reservation before the witness records anything, naming the database
-//! (`rtdb/uncertified-coverage`), and the next pass retries.
-//! Commits after the reservation stay above the cut; effects with causes above a certified position wait for its
-//! coverage, which keeps the per-database cuts dependency-closed.
+//! The census includes every routed live database with a birth record, including the Cell catalog root.
+//! Hot databases enter at their durable committed cut. Cold databases enter with the certified image selected by their
+//! exact parked checkpoint. A database with no route has no writer authority and refuses the pass by name.
 
-use std::{num::NonZeroU64, sync::Arc};
+use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::Head;
+use logkeeper_contract::{CheckpointEvidence, Head};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_keys::family_head::recovery::{
-    cell::{BarrierDatabase, CellBarrier},
-    witness::RecoveryWitness,
+    cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut},
+    witness::{ParkBinding, RecoveryWitness},
 };
-use rtdb_log::database_scope::DatabaseLog;
-use rtdb_store::register::{Cell, Db};
+use rtdb_log::{database_scope::DatabaseLog, scoped_head::HeadObservation};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
-use super::shipping::BarrierReservation;
+use super::shipping::{BarrierReservation, ImageHolders};
 use crate::{PoolLogs, databases::WriterDatabases};
 
 /// The fixed region pair and history root every barrier of this Cell names.
@@ -36,6 +27,12 @@ pub struct BarrierPlacement {
     pub partner_region: String,
     /// The literal history-bucket root under which each barrier's prefix is `<root>/<cell>/<barrier>`.
     pub root: String,
+}
+
+impl BarrierPlacement {
+    pub(super) fn cell_prefix(&self, cell: &Cell) -> String {
+        format!("{}/{}", self.root, cell.as_str())
+    }
 }
 
 /// Each database of this Cell's log, in the pool its route names, so the designated recovery node reads every database
@@ -54,8 +51,14 @@ impl CellDatabaseLogs {
 
     /// The log of `db` in its routed pool; `None` when no route names it.
     pub async fn routed(&self, db: Db) -> Result<Option<DatabaseLog>> {
+        Ok(self.routed_pool(db).await?.map(|(_, log)| log))
+    }
+
+    pub(crate) async fn routed_pool(&self, db: Db) -> Result<Option<(Pool, DatabaseLog)>> {
         let Some(route) = self.records.read_route(&self.cell, db).await? else { return Ok(None) };
-        Ok(Some(self.pools.of(&route.value.pool).await?.database(db.0)))
+        let pool = route.value.pool;
+        let log = self.pools.of(&pool).await?.database(db.0);
+        Ok(Some((pool, log)))
     }
 }
 
@@ -67,43 +70,111 @@ pub struct WitnessBarriers {
     logs: CellDatabaseLogs,
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
+    holders: Arc<dyn ImageHolders>,
 }
 
 impl WitnessBarriers {
     pub fn new(
         witness: Arc<RecoveryWitness>, cell: Cell, placement: BarrierPlacement, logs: CellDatabaseLogs,
-        databases: Arc<dyn WriterDatabases>, records: ControlRecords,
+        databases: Arc<dyn WriterDatabases>, records: ControlRecords, holders: Arc<dyn ImageHolders>,
     ) -> Result<Self> {
         let BarrierPlacement { source_region, partner_region, root } = &placement;
         if source_region.is_empty() || source_region == partner_region || root.is_empty() || root.ends_with('/') {
             return Err(fault("A recovery barrier needs two distinct regions and a literal history root"));
         }
-        Ok(Self { witness, cell, placement, logs, databases, records })
+        Ok(Self { witness, cell, placement, logs, databases, records, holders })
     }
 
-    /// Every serving database of this Cell at its committed cut, in database order; refused while any database with
-    /// a birth record is unrouted or parked.
-    async fn census(&self) -> Result<Vec<BarrierDatabase>> {
+    async fn census(&self, view: &CellRecoveryView) -> Result<(Vec<BarrierDatabase>, BTreeMap<uuid::Uuid, DatabaseCut>)> {
         let mut census = Vec::new();
+        let mut parked = BTreeMap::new();
         for db in self.records.named_databases(&self.cell).await? {
             let Some(log) = self.logs.routed(db).await? else { return Err(uncertifiable(db, Uncertifiable::Unrouted)) };
-            let head = log.head().await.map_err(rtdb_log::log_error)?;
-            match &head.value {
-                Head::End { .. } => continue,
-                Head::Cold(_) => return Err(uncertifiable(db, Uncertifiable::Parked)),
-                Head::Hot { .. } => {}
+            let head = observe(&log).await?;
+            match &head.head.value {
+                Head::End { .. } => {}
+                Head::Cold(_) => {
+                    let cut = self.certified_park(db, &log, head, view).await?;
+                    census.push(BarrierDatabase::from(&cut));
+                    parked.insert(db.0, cut);
+                }
+                Head::Hot { .. } => {
+                    let cut = self.databases.opener().committed_cut(log, head.head).await?;
+                    census.push(BarrierDatabase {
+                        database: db.0,
+                        writer_epoch: NonZeroU64::new(cut.writer_epoch.0)
+                            .ok_or_else(|| fault("A committed record names writer epoch zero"))?,
+                        position: cut.position.0,
+                        recorded_time: cut.recorded_time,
+                    });
+                }
             }
-            let cut = self.databases.opener().committed_cut(log, head).await?;
-            census.push(BarrierDatabase {
-                database: db.0,
-                writer_epoch: NonZeroU64::new(cut.writer_epoch.0)
-                    .ok_or_else(|| fault("A committed record names writer epoch zero"))?,
-                position: cut.position.0,
-                recorded_time: cut.recorded_time,
-            });
         }
-        Ok(census)
+        Ok((census, parked))
     }
+
+    async fn certified_park(
+        &self, db: Db, log: &DatabaseLog, head: HeadObservation, view: &CellRecoveryView,
+    ) -> Result<DatabaseCut> {
+        if let Some(cut) = self.reusable_park(db, &head, view).await?
+            && !rotation_due(&cut, view)
+        {
+            return Ok(cut);
+        }
+        let refresh = self.holders.refresh_park(db, head.head.version.0).await;
+        // The reply can be lost after parking, or a candidate can decline before seating. Only the
+        // Cold head that is actually present may still contribute an eligible certificate.
+        let Some(log_after) = self.logs.routed(db).await? else { return Err(uncertifiable(db, Uncertifiable::Unrouted)) };
+        if log_after.db != log.db {
+            return Err(uncertifiable(db, Uncertifiable::Parked));
+        }
+        let head = observe(&log_after).await?;
+        let view = self.witness.view(self.cell.as_str()).await?;
+        if let Some(cut) = self.reusable_park(db, &head, &view).await? {
+            return Ok(cut);
+        }
+        refresh?;
+        Err(uncertifiable(db, Uncertifiable::Parked))
+    }
+
+    async fn reusable_park(
+        &self, db: Db, head: &HeadObservation, view: &CellRecoveryView,
+    ) -> Result<Option<DatabaseCut>> {
+        let Some(park) = park_binding(db, head) else { return Ok(None) };
+        let Some(cut) = self.witness.parked_cut(self.cell.as_str(), &park).await? else { return Ok(None) };
+        let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&head.head).map_err(rtdb_log::log_error)?;
+        Ok((cut.covered_position >= floor.position && reusable(&cut, view)).then_some(cut))
+    }
+}
+
+async fn observe(log: &DatabaseLog) -> Result<HeadObservation> {
+    let head = log.observe_head().await.map_err(rtdb_log::log_error)?;
+    rtdb_log::checked_head(log, &head.head.value)?;
+    Ok(head)
+}
+
+fn park_binding(db: Db, head: &HeadObservation) -> Option<ParkBinding> {
+    let Head::Cold(_) = &head.head.value else { return None };
+    let checkpoint = head.head.value.checkpoint()?;
+    let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return None };
+    Some(ParkBinding {
+        database: db.0,
+        segment: genesis.id().0,
+        root: checkpoint.root,
+        through: checkpoint.through.0,
+    })
+}
+
+fn reusable(cut: &DatabaseCut, view: &CellRecoveryView) -> bool {
+    let live = view.live_buckets.iter().find(|live| live.bucket == cut.bucket);
+    live.is_some_and(|live| cut.check_live(live, view.now).is_ok())
+}
+
+fn rotation_due(cut: &DatabaseCut, view: &CellRecoveryView) -> bool {
+    view.live_buckets.iter().any(|live| {
+        live.bucket.database == cut.bucket.database && live.bucket.class == cut.bucket.class
+            && live.bucket.epoch > cut.bucket.epoch && live.bucket.start <= view.now && view.now < live.bucket.expires_at
+    })
 }
 
 #[async_trait]
@@ -115,17 +186,19 @@ impl BarrierReservation for WitnessBarriers {
             return Err(fault("The barrier reservation serves only its own Cell"));
         }
         let view = self.witness.view(cell).await?;
+        let (databases, parked) = self.census(&view).await?;
+        let view = self.witness.view(cell).await?;
         let barrier = u64::try_from(view.now.0).ok().and_then(NonZeroU64::new)
             .ok_or_else(|| fault("The recovery witness time is not a barrier"))?;
-        let databases = self.census().await?;
-        let BarrierPlacement { source_region, partner_region, root } = &self.placement;
+        let BarrierPlacement { source_region, partner_region, .. } = &self.placement;
         self.witness.reserve_barrier(&CellBarrier {
             cell: cell.to_owned(),
             source_region: source_region.clone(),
             partner_region: partner_region.clone(),
-            prefix: barrier_prefix(root, cell, barrier),
+            prefix: self.placement.cell_prefix(&self.cell),
             barrier,
             databases,
+            parked,
         }).await?;
         Ok(barrier)
     }
@@ -136,7 +209,7 @@ impl BarrierReservation for WitnessBarriers {
 enum Uncertifiable {
     /// No route names it, so no log or holder of it can be read.
     Unrouted,
-    /// Its head is `Cold`: no node holds its seat, so no writer tenure can sign its cut until it wakes.
+    /// The latest Cold head has no eligible park publication.
     Parked,
 }
 
@@ -144,16 +217,12 @@ enum Uncertifiable {
 fn uncertifiable(db: Db, why: Uncertifiable) -> Anomaly {
     let reason = match why {
         Uncertifiable::Unrouted => "has a birth record but no route",
-        Uncertifiable::Parked => "is parked, and no writer tenure signs its cut until it wakes",
+        Uncertifiable::Parked => "has no current certificate for its parked checkpoint",
     };
     Anomaly::from_code(
         Kind::Busy(BusyKind::UncertifiedCoverage).code(),
         format!("Database {} {reason}; the recovery pass refuses rather than omit it from the Cell manifest", db.0),
     )
-}
-
-fn barrier_prefix(root: &str, cell: &str, barrier: NonZeroU64) -> String {
-    format!("{root}/{cell}/{:020}", barrier.get())
 }
 
 fn fault(message: &'static str) -> Anomaly {
@@ -165,14 +234,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_barrier_names_its_own_literal_prefix_under_the_cell() {
-        let barrier = NonZeroU64::new(1_700_000_000_000_000).unwrap();
-        assert_eq!(barrier_prefix("recovery", "source", barrier), "recovery/source/00001700000000000000");
-        let later = NonZeroU64::new(barrier.get() + 1).unwrap();
-        assert_ne!(barrier_prefix("recovery", "source", barrier), barrier_prefix("recovery", "source", later));
-    }
-
-    #[test]
     fn an_unrouted_or_parked_database_refuses_the_pass_by_name() {
         let db = Db(uuid::Uuid::from_u128(0xc01d));
         for why in [Uncertifiable::Unrouted, Uncertifiable::Parked] {
@@ -181,4 +242,58 @@ mod tests {
             assert!(refused.to_string().contains(&db.0.to_string()), "the refusal names the database");
         }
     }
+
+    #[test]
+    fn rotation_refreshes_a_park_when_the_successor_becomes_current() {
+        use rtdb_keys::{
+            StorageDomain,
+            family_head::recovery::{Window, buckets::BucketSchedule, cell::{LiveBucket, WriterGeneration}},
+        };
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+
+        let window = Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(40).unwrap() };
+        let schedule = BucketSchedule::new(
+            StorageDomain::new("domain").unwrap(), "standard".into(), window, ["a".into(), "b".into()],
+        ).unwrap();
+        let (database, founder) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let old = schedule.covering(database, founder, Timestamp(10)).unwrap();
+        let next = schedule.covering(database, founder, Timestamp(20)).unwrap();
+        let cut = DatabaseCut {
+            bucket: old.clone(),
+            writer_epoch: NonZeroU64::MIN,
+            covered_position: 5,
+            covered_version: 12,
+            covered_time: Timestamp(4),
+            bucket_time: Timestamp(11),
+            certificate_locator: "recovery/source/park/one/certificate".into(),
+            certificate_digest: [9; 32],
+        };
+        let mut view = CellRecoveryView {
+            cell: "source".into(),
+            head: rtdb_keys::family_head::recovery::IssuerMark { issuer: founder, position: 0, chain: [0; 32] },
+            now: Timestamp(19),
+            latest: None,
+            live_buckets: vec![
+                LiveBucket { bucket: old, window, restorable_floor: 5 },
+                LiveBucket { bucket: next.clone(), window, restorable_floor: 5 },
+            ],
+            writer: WriterGeneration::Serving { generation: NonZeroU64::MIN, admitted_loss: None },
+        };
+        assert!(reusable(&cut, &view));
+        assert!(!rotation_due(&cut, &view));
+
+        view.now = Timestamp(20);
+        assert!(rotation_due(&cut, &view));
+        assert!(reusable(&cut, &view));
+        let refreshed = DatabaseCut {
+            bucket: next, bucket_time: view.now, writer_epoch: NonZeroU64::new(2).unwrap(),
+            covered_position: 6, covered_version: 13, ..cut
+        };
+        assert!(reusable(&refreshed, &view));
+        assert!(!rotation_due(&refreshed, &view));
+        view.live_buckets[1].restorable_floor = 7;
+        assert!(!reusable(&refreshed, &view));
+    }
+
 }

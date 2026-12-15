@@ -75,6 +75,7 @@ fn the_unqualified_recovery_gate_cannot_be_opened() {
 fn exact_inventory_covers_one_bucket_and_rejects_a_gap_or_expiry_change() {
     let mut body = CertificateBody {
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(19),
+        bucket_time: Timestamp(19),
         base: object("recovery/family/window/base", 2, 2, b"base"), base_marks: vec![],
         suffix: vec![object("recovery/family/window/first", 3, 5, b"first"), object("recovery/family/window/second", 6, 7, b"second")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
@@ -139,6 +140,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
         through: 7,
         through_version: 45,
         through_time: Timestamp(19),
+        bucket_time: Timestamp(19),
         base: object("recovery/family/window/base", 7, 7, b"base"),
         base_marks: vec![],
         suffix: vec![],
@@ -168,6 +170,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
 fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
     let mut body = CertificateBody {
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: Timestamp(19),
+        bucket_time: Timestamp(19),
         base: object("recovery/family/window/base", 2, 2, b"base"), base_marks: vec![],
         suffix: vec![object("recovery/family/window/chunks/first", 3, 3, b"first")],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
@@ -273,6 +276,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     let sealed_base = seal_object(&active, &bucket, PUBLISHED_BASE, &regional_key("east"), b"base").unwrap();
     let body = CertificateBody {
         bucket, writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(18),
+        bucket_time: Timestamp(18),
         base: object(PUBLISHED_BASE, 7, 7, b"base"), base_marks: vec![], suffix: vec![], certified: header.identity(),
     };
     let candidate = |body: CertificateBody| {
@@ -281,6 +285,12 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     };
 
     let first = candidate(body.clone());
+    let other = test_writer(5);
+    let wrongly_signed = Signed::sign(&body, &other).unwrap();
+    let live = authority.open_regional_bucket(&body.bucket, &body.bucket.regional_keys[0]).await.unwrap();
+    let sealed = seal_object(&active, &body.bucket, PUBLISHED_CERTIFICATE, &live.key, wrongly_signed.as_bytes()).unwrap();
+    let tenure = authority.tenure(&body.bucket, body.writer_epoch, body.through).await.unwrap();
+    assert!(open_certificate(&active, &body.bucket, &live, &tenure, PUBLISHED_CERTIFICATE, &sealed).is_err());
     assert!(first.publish(&active, &custody, &authority).await.is_err());
     let east = custody.stored.lock().get("east").cloned().unwrap();
     assert_eq!(custody.stored.lock().len(), 1);
@@ -289,7 +299,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(open_in("west", &east).is_err(), "the first region seals under its own generation only");
 
     custody.partner_available.store(true, Ordering::SeqCst);
-    let different = candidate(CertificateBody { through_time: Timestamp(19), ..body.clone() });
+    let different = candidate(CertificateBody { through_time: Timestamp(19), bucket_time: Timestamp(19), ..body.clone() });
     assert!(different.publish(&active, &custody, &authority).await.is_err());
     assert!(!custody.stored.lock().contains_key("west"));
 
@@ -334,7 +344,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
         ((body.through_time, body.through + 1), NotFoundKind::CutRetired),
     ] {
-        let opening = Arc::new(Mutex::new((Timestamp(15), 2)));
+        let opening = Arc::new(Mutex::new((body.bucket_time, 2)));
         let authority = Authority { signer: writer_key.clone(), opening: opening.clone() };
         let custody = Custody {
             partner_available: AtomicBool::new(true),
@@ -491,6 +501,7 @@ fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
     let bucket = bucket();
     let mut body = CertificateBody {
         writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(19),
+        bucket_time: Timestamp(19),
         base: object("base", 7, 7, b"base"), base_marks: vec![], suffix: vec![],
         certified: HeadIdentity { revision: 3, digest: [3; 32] }, bucket,
     };
@@ -526,6 +537,7 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     };
     let mut body = CertificateBody {
         bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: bucket.start,
+        bucket_time: bucket.start,
         base: object("recovery/family/window/base", 2, 2, b"base"),
         base_marks: vec![IssuerMark { issuer: Uuid::from_u128(42), position: 2, chain: [7; 32] }],
         suffix: vec![object("recovery/family/window/frames", 3, 3, b"frames")],
@@ -578,6 +590,7 @@ fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
     };
     let body = CertificateBody {
         bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: bucket.start,
+        bucket_time: bucket.start,
         base: object("recovery/family/window/base", 2, 2, b"base"),
         base_marks: vec![],
         suffix: vec![object("recovery/family/window/frames", 3, 3, b"frames")],
@@ -686,6 +699,7 @@ fn the_checked_base_must_reproduce_every_certified_issuer_mark() {
     let second = IssuerMark { issuer: Uuid::from_u128(43), position: 200, chain: [8; 32] };
     let body = CertificateBody {
         bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_version: 45, through_time: Timestamp(19),
+        bucket_time: Timestamp(19),
         base: object("recovery/family/window/base", 7, 7, b"base"), base_marks: vec![first, second], suffix: vec![],
         certified: HeadIdentity { revision: 3, digest: [3; 32] },
     };
@@ -743,7 +757,7 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
         async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier> {
             Ok(CellBarrier {
                 cell: cell.into(), source_region: "east".into(), partner_region: "west".into(),
-                prefix: "recovery/east/7".into(), barrier, databases: self.members.clone(),
+                prefix: "recovery/east".into(), barrier, databases: self.members.clone(), parked: Default::default(),
             })
         }
 
@@ -762,7 +776,8 @@ async fn only_the_entire_witnessed_cell_vector_can_be_certified() {
         bucket.escrow.database = database;
         DatabaseCut {
             bucket, writer_epoch: NonZeroU64::MIN, covered_position: 7, covered_version: 45, covered_time: Timestamp(19),
-            certificate_locator: format!("recovery/east/7/{id}/certificate"), certificate_digest: [7; 32],
+            bucket_time: Timestamp(19),
+            certificate_locator: format!("recovery/east/{:020}/{id}/certificate", 7), certificate_digest: [7; 32],
         }
     };
     let (a, b) = (cut(1), cut(2));
@@ -797,6 +812,7 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
         barrier: NonZeroU64::new(7).unwrap(),
         databases: vec![DatabaseCut {
             bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, covered_position: 7, covered_version: 45, covered_time: Timestamp(19),
+            bucket_time: Timestamp(19),
             certificate_locator: "recovery/east/7/1/certificate".into(), certificate_digest: [7; 32],
         }],
     };

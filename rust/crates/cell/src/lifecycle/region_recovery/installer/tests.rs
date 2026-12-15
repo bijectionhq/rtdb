@@ -46,6 +46,7 @@ fn certificate() -> CellCertificate {
             covered_position: 6,
             covered_version: 11,
             covered_time: Timestamp(14),
+            bucket_time: Timestamp(14),
             certificate_locator: "recovery/east/7/1/certificate".into(),
             certificate_digest: [7; 32],
         }],
