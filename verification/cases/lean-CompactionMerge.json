@@ -13,7 +13,7 @@
       "order": 282,
       "name": "lean-compaction-merge-baseline",
       "expect": {
-        "axiom_reports": 12
+        "axiom_reports": 13
       }
     },
     {
@@ -21,7 +21,8 @@
       "name": "lean-compaction-merge-admit-larger-head",
       "expect": {
         "failed_theorems": [
-          "any_eligible_head_lower_bounds_the_input"
+          "any_eligible_head_lower_bounds_the_input",
+          "eligible_from_heads"
         ]
       },
       "mutations": [

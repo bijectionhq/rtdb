@@ -155,7 +155,7 @@
         "verification/rtdb/RTDB/Repr/Merge.lean"
       ],
       "expect": {
-        "axiom_reports": 8
+        "axiom_reports": 9
       }
     }
   ]
