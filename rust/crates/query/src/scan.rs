@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp, access::IdentityParameters};
+use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_query_operators::{Predicates, expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{
     IidProbe, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan,
@@ -19,7 +19,6 @@ use rtdb_value::{
 
 use crate::{QueryContext, context::Execution, invalid};
 
-pub(crate) mod admission;
 pub(crate) mod open;
 
 #[cfg(test)]
@@ -85,14 +84,6 @@ impl ScanFilter {
             _ => false,
         }
     }
-}
-
-/// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
-pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_eval::Parameters<'a>);
-
-impl IdentityParameters for ScanParameters<'_> {
-    fn known(&self, index: usize) -> Option<&Value> { self.0.known(index) }
-    fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { self.0.arrow_cell(index) }
 }
 
 /// The bytes of persisted tries the snapshot's database holds across its tables.

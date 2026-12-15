@@ -172,7 +172,7 @@ impl PreparedQuery {
             }
             pending.extend(relation.children());
         }
-        let keys = rtdb_plan::access::ScanKeys::of(self.relation(), &crate::scan::ScanParameters(arguments), |name| {
+        let keys = rtdb_plan::access::ScanKeys::of(self.relation(), &crate::scan_admission::ScanParameters(arguments), |name| {
             Ok(Arc::new(context.catalog.database(&name.database)?.row_iids(&name.table)?))
         });
         keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(&context.catalog.default_database))

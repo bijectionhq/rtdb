@@ -1,12 +1,18 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{Scan, access::TableKeys};
-use rtdb_value::{error::{Anomaly, Result}, id::Iid};
+use rtdb_plan::{Scan, access::{IdentityParameters, TableKeys}};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid, value::Value};
 
 use crate::CatalogSnapshot;
 
-use super::ScanParameters;
+/// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
+pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_eval::Parameters<'a>);
+
+impl IdentityParameters for ScanParameters<'_> {
+    fn known(&self, index: usize) -> Option<&Value> { self.0.known(index) }
+    fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> { self.0.arrow_cell(index) }
+}
 
 pub(crate) struct ScanAdmission;
 

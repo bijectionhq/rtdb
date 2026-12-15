@@ -5,7 +5,7 @@ use rtdb_query_scan::CandidateIids;
 use rtdb_value::{id::Iid, time::TemporalBounds};
 
 use crate::{CatalogSnapshot, DatabaseSnapshot};
-use crate::scan::admission::ScanAdmission;
+use crate::scan_admission::ScanAdmission;
 
 use super::gather::PointGatherer;
 

@@ -17,9 +17,9 @@ use crate::{
         PointOutcome, PointRead,
         access_path::{AccessPathSelection, PrimaryAccess},
         gather::PointGatherer,
-    }, context::Execution, invalid};
+    }, context::Execution, invalid, scan_admission::ScanAdmission};
 
-use super::{PushdownFilters, ScanCursor, admission::ScanAdmission, bind_partition, persisted_bytes};
+use super::{PushdownFilters, ScanCursor, bind_partition, persisted_bytes};
 
 const ORDERED_HEAD_WINDOW: usize = 64;
 

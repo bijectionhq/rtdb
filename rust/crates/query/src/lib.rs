@@ -22,6 +22,7 @@ mod materialized_tests;
 mod join;
 mod sort;
 mod scan;
+mod scan_admission;
 pub mod catalog_relation;
 pub use catalog_relation::SystemProviders;
 mod trace;
