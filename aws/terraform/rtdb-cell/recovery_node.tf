@@ -121,7 +121,7 @@ locals {
   ]
   # The designated node alone: the source's restore exposures, its recovery-region key objects, their Decrypt, and the
   # declared-loss reader.
-  recovery_source_node_grants = var.recovery_source == null ? [] : concat(local.recovery_source_witness_read, [
+  recovery_source_node_grants = flatten([for src in var.recovery_source == null ? [] : [var.recovery_source] : concat(local.recovery_source_witness_read, [
     {
       Sid       = "RegisterSourceRestoreExposures"
       Effect    = "Allow"
@@ -139,14 +139,14 @@ locals {
       Sid       = "DecryptSourceKeyEnvelopes"
       Effect    = "Allow"
       Action    = ["kms:Decrypt"]
-      Resource  = var.recovery_source.replica_kms_key_arn
-      Condition = { StringEquals = { "kms:EncryptionContext:domain" = var.recovery_source.domain } }
+      Resource  = src.replica_kms_key_arn
+      Condition = { StringEquals = { "kms:EncryptionContext:domain" = src.domain } }
     },
     {
       Sid      = "DecryptSourceKeyBucket"
       Effect   = "Allow"
       Action   = ["kms:Decrypt"]
-      Resource = var.recovery_source.replica_kms_key_arn
+      Resource = src.replica_kms_key_arn
       Condition = { StringEquals = {
         "kms:ViaService"                   = "s3.${local.region}.${local.aws_suffix}"
         "kms:EncryptionContext:aws:s3:arn" = local.source_key_bucket
@@ -156,9 +156,9 @@ locals {
       Sid      = "AssumeSourceDeclaredLossReader"
       Effect   = "Allow"
       Action   = ["sts:AssumeRole"]
-      Resource = var.recovery_source.reader_role_arn
+      Resource = src.reader_role_arn
     },
-  ])
+  ])])
 
   # Statements of a partner Cell's designated pool's node role (rtdb-pool `cell.grants.recovery_node`).
   recovery_node_statements = local.recovery_source_node_grants

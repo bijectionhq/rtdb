@@ -61,7 +61,7 @@ locals {
   ]
 
   # The recovery-region key bucket: lineage keys and bucket generations, read only.
-  recovery_partner_key_read = length(var.recovery_partners) == 0 ? [] : [
+  recovery_partner_key_read = [for statement in [
     {
       Sid       = "RecoveryPartnersReadSourceKeys"
       Effect    = "Allow"
@@ -86,10 +86,10 @@ locals {
       Resource  = [aws_s3_bucket.replica_keys.arn, "${aws_s3_bucket.replica_keys.arn}/*"]
       Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
     },
-  ]
+  ] : statement if length(var.recovery_partners) > 0]
 
   # The domain key's recovery-region replica: Decrypt only, of this domain's envelopes and of the key bucket's objects.
-  recovery_partner_key_use = length(var.recovery_partners) == 0 ? [] : [
+  recovery_partner_key_use = [for statement in [
     {
       Sid       = "RecoveryPartnersDecryptSourceEnvelopes"
       Effect    = "Allow"
@@ -123,10 +123,10 @@ locals {
       Resource  = "*"
       Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
     },
-  ]
+  ] : statement if length(var.recovery_partners) > 0]
 
   # The recovery witness's recovery-region replica: a partner Control's conditional puts of this Cell's record alone.
-  recovery_partner_fence_write = length(var.recovery_partners) == 0 ? [] : [
+  recovery_partner_fence_write = [for statement in [
     {
       Sid       = "WitnessLossFenceForRecoveryPartnerControls"
       Effect    = "Allow"
@@ -149,11 +149,11 @@ locals {
         "ForAnyValue:StringNotEquals" = { "dynamodb:LeadingKeys" = [local.witness_cell_key] }
       }
     },
-  ]
+  ] : statement if length(var.recovery_partners) > 0]
 
   # The recovery witness's recovery-region replica: a partner designated node's conditional puts of this Cell's restore
   # exposures alone. Every key it names must lie under this Cell's exposure prefix.
-  recovery_partner_exposure_write = length(var.recovery_partners) == 0 ? [] : [
+  recovery_partner_exposure_write = [for statement in [
     {
       Sid       = "WitnessExposuresForRecoveryPartnerNodes"
       Effect    = "Allow"
@@ -176,10 +176,10 @@ locals {
         "ForAnyValue:StringNotLike" = { "dynamodb:LeadingKeys" = [local.witness_exposure_keys] }
       }
     },
-  ]
+  ] : statement if length(var.recovery_partners) > 0]
 
   # The recovery witness's recovery-region replica: strongly consistent reads only.
-  recovery_partner_witness_read = length(var.recovery_partners) == 0 ? [] : [
+  recovery_partner_witness_read = [for statement in [
     {
       Sid       = "WitnessReadsForRecoveryPartners"
       Effect    = "Allow"
@@ -188,5 +188,5 @@ locals {
       Resource  = local.witness_tables[1]
       Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
     },
-  ]
+  ] : statement if length(var.recovery_partners) > 0]
 }
