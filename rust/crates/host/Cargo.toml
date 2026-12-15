@@ -10,9 +10,11 @@ publish.workspace = true
 [features]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
-test-support = ["rtdb-auth/test-support"]
+test-support = ["rtdb-auth/test-support", "dep:rcgen", "dep:tempfile"]
 
 [dependencies]
+rcgen = { version = "=0.14.10", optional = true }
+tempfile = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 libc = "0.2"
 rtdb-reclaim-ledger.workspace = true

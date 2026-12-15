@@ -272,6 +272,9 @@ rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn follower_provider
 rtdb-host	rust/crates/host/src/memory.rs	struct MemoryMedia	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn embedded_control_spec	Supplies the embedded cell's control-process configuration.
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn routed_ingress_providers	Supplies an embedded ingress process with the client's pool trust.
+rtdb-host	rust/crates/host/src/memory.rs	mod family_ingress	Exposes the shared two-pool cell fixture only for tests and test-support builds.
+rtdb-host	rust/crates/host/src/memory/family_ingress.rs	fn with_family_ingress	Assembles and drains the disposable cell around a hosted conformance test.
+rtdb-host	rust/crates/host/src/memory/family_ingress.rs	struct FamilyIngress	Carries the ingress channel, family identities and TLS-bound test grants.
 rtdb-host	rust/crates/host/src/metric_export/cloudwatch.rs	impl CloudWatch > fn open	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	impl MetricExportHandle > fn close	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	impl MetricsExporter > fn run	Connects a concrete metrics sink to the host exporter.

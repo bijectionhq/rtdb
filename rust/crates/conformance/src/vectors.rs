@@ -82,8 +82,8 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors
 }
 
-struct Fixture {
-    epoch: Timestamp,
+pub(crate) struct Fixture {
+    pub(crate) epoch: Timestamp,
 }
 
 impl Fixture {
@@ -413,7 +413,7 @@ impl Fixture {
         Timestamp(self.epoch.0 + seconds * 1_000_000)
     }
 
-    fn def(&self, name: &str) -> TableDef {
+    pub(crate) fn def(&self, name: &str) -> TableDef {
         TableDef {
             table: TableName::new("app", name).expect("a conformance table name"),
             columns: vec![column("body", ColumnType::Utf8, false, None)],
@@ -424,7 +424,7 @@ impl Fixture {
         }
     }
 
-    fn batch(&self, retry: u8, ops: Vec<Mutation>) -> Batch {
+    pub(crate) fn batch(&self, retry: u8, ops: Vec<Mutation>) -> Batch {
         Batch {
             at: self.time(i64::from(retry)),
             retry,
@@ -2460,7 +2460,7 @@ fn define(def: &TableDef) -> Mutation {
     Mutation::Define(def.clone())
 }
 
-fn row(place: &[u8], id: u8, body: &str) -> PutRow {
+pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     PutRow {
         bound_debits: Default::default(),
         id: vec![id],

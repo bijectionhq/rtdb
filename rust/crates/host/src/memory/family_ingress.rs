@@ -1,0 +1,210 @@
+//! Disposable two-pool cell with a client-authenticated HTTP/2 ingress.
+use std::{sync::Arc, time::Duration};
+
+use rtdb_store::register::{Cell, Db};
+use rtdb_trust::capability::Chain;
+
+use super::{MEMORY_CELL, MemoryMedia};
+use crate::assemble::assemble;
+use crate::spec::{ControlSections, IngressSections, NodeSections, ProcessSpec, Role};
+
+pub(super) fn minimal_configuration() -> crate::config::NodeConfiguration {
+    let mut configuration = crate::config::NodeConfiguration::from_yaml_with_environment(
+        "healthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
+        &|_| None, false, std::time::UNIX_EPOCH,
+    ).unwrap();
+    configuration.grpc = None;
+    configuration
+}
+
+pub(super) fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
+    let configuration = minimal_configuration();
+    let allocation_limit_bytes = 512 << 20;
+    let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
+    ProcessSpec { role: Role::Node(NodeSections {
+        configuration, allocation_limit_bytes, memory,
+        limits: media.limits(),
+        scale: rtdb_log::keeper::Scale::default(),
+        peer: "127.0.0.1:0".parse().unwrap(),
+        client: "127.0.0.1:0".parse().unwrap(),
+        local: None,
+        advertise_host: None,
+        cache_dir: cache.to_owned(),
+        local_compaction: true,
+        drain_within: crate::process::DRAIN_WITHIN,
+        agent: rtdb_cell::agent::AgentOptions::default(),
+        history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
+        pool_class: None,
+        max_nodes: None,
+        follower_read_target: None,
+    }) }
+}
+
+pub(super) fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, class: &str) -> ProcessSpec {
+    let mut spec = node_spec(media, cache);
+    let Role::Node(node) = &mut spec.role else { unreachable!() };
+    node.configuration.grpc = Some(crate::config::GrpcSettings::default());
+    node.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser {
+        password: rtdb_auth::Secret::new("secret"),
+    };
+    node.pool_class = Some(rtdb_cell_records::pool_class::PoolClass::parse(class).unwrap());
+    spec
+}
+
+pub(super) fn assignment_chain(
+    signer: &rtdb_trust::capability::PoolSigner, subject_key: rtdb_crypto::KeyDigest,
+    coverage: rtdb_trust::capability::Coverage, rights: rtdb_trust::rights::RightSet,
+    access: rtdb_trust::access::Access, now: rtdb_effects::WallTime,
+) -> rtdb_trust::capability::Chain {
+    use rtdb_trust::{
+        access::ASSIGNMENT_ROOT,
+        capability::{Chain, Leaf, RootRef},
+    };
+    let leaf = Leaf {
+        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+        cell: rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
+        root: RootRef::Operator(rtdb_domain::names::RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
+        root_version: 1, parent_digest: [0; 32], subject_key, coverage, rights,
+        expires_at: rtdb_value::timestamp::Timestamp(now.as_micros() + 120_000_000),
+        access: Some(access),
+    };
+    Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), leaf.root_version, rtdb_crypto::signed::Signed::sign(&leaf, signer).unwrap()).unwrap()
+}
+
+pub(super) fn with_chain<T>(body: T, chain: &rtdb_trust::capability::Chain) -> tonic::Request<T> {
+    let mut request = tonic::Request::new(body);
+    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.encode_base64url().parse().unwrap());
+    request
+}
+
+pub struct FamilyIngress {
+    pub channel: tonic::transport::Channel,
+    pub root_id: Db,
+    pub child_id: Db,
+    pub reader: Chain,
+    pub root_only: Chain,
+}
+
+/// Run the caller while the family members and the ingress are live, then drain the hosts.
+pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) -> T) -> T {
+    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
+    use rtdb_adapter_api::cell::v1::{PoolEnvelopeRequest, pool_envelope_reply::Outcome};
+    use rtdb_adapter_api::data::v1::refusal::Reason;
+    use rtdb_identity::ingress::ClientPoolTrust;
+    use rtdb_net::Network;
+    use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
+    use rtdb_domain::names::{CellName, PoolName};
+    use rustls::pki_types::PrivatePkcs8KeyDer;
+
+    let media = MemoryMedia::new(rtdb_effects::system::effects()).unwrap();
+    let signer = PoolSigner::new(1, &[19; 32]);
+    let control = ProcessSpec { role: Role::Control(ControlSections {
+        listen: "127.0.0.1:0".parse().unwrap(), advertise_host: None, home_account: None,
+        assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())), genesis_databases: Vec::new(),
+        legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+    }) };
+    let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
+    let control_run = tokio::spawn(control_driver.run());
+    let mut nodes = Vec::new();
+    for pool in ["pool-a", "pool-b"] {
+        let directory = tempfile::tempdir().unwrap();
+        let spec = hosted_node_spec(&media, directory.path(), "installation");
+        let (node, driver) = assemble(spec, media.providers(pool).await.unwrap()).await.unwrap();
+        nodes.push((directory, node, tokio::spawn(driver.run())));
+    }
+    let within = Duration::from_secs(45);
+    tokio::time::timeout(within, control.lifecycle().serving()).await.unwrap().unwrap();
+    for (_, node, _) in &nodes {
+        tokio::time::timeout(within, node.lifecycle().serving()).await.unwrap().unwrap();
+    }
+
+    let ca_key = KeyPair::generate().unwrap();
+    let mut ca_params = CertificateParams::default();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca = ca_params.self_signed(&ca_key).unwrap();
+    let issuer = Issuer::new(ca_params, ca_key);
+    let key = KeyPair::generate().unwrap();
+    let mut params = CertificateParams::default();
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    params.subject_alt_names = ["urn:rtdb:client-cell:memory", "urn:rtdb:client-pool:pool-a", "urn:rtdb:client-pool:pool-b"]
+        .into_iter().map(|uri| SanType::URI(uri.try_into().unwrap())).collect();
+    let cert = params.signed_by(&key, &issuer).unwrap();
+    let clients = ClientPoolTrust::new(CellName::try_from(MEMORY_CELL.to_owned()).unwrap(), std::slice::from_ref(ca.der())).unwrap();
+    let providers = media.routed_ingress_providers(clients).await.unwrap();
+    let ingress = ProcessSpec { role: Role::Ingress(IngressSections {
+        cell: Cell::new(MEMORY_CELL), pgwire: "127.0.0.1:0".parse().unwrap(), http2: Some("127.0.0.1:0".parse().unwrap()),
+        options: rtdb_cell::edge::ingress::IngressOptions::default(),
+    }) };
+    let (ingress, driver) = assemble(ingress, providers).await.unwrap();
+    let ingress_run = tokio::spawn(driver.run());
+    let serving = tokio::time::timeout(within, ingress.lifecycle().serving()).await.unwrap().unwrap();
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(media.client_root().clone()).unwrap();
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions().unwrap().with_root_certificates(roots)
+        .with_client_auth_cert(vec![cert.der().clone()], PrivatePkcs8KeyDer::from(key.serialize_der()).into()).unwrap();
+    tls.alpn_protocols = vec![b"h2".to_vec()];
+    let tcp = media.network().dial(&serving.listen[1], within).await.unwrap();
+    let tls = tcp.secure_client("pool-c.memory.localhost".try_into().unwrap(), Arc::new(tls), within).await.unwrap();
+    let socket = std::sync::Mutex::new(Some(tls));
+    let channel = tonic::transport::Endpoint::from_static("http://pool-c.memory.localhost")
+        .connect_with_connector(tower::service_fn(move |_: http::Uri| {
+            let stream = socket.lock().unwrap().take();
+            async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
+        })).await.unwrap();
+    let mut client = rtdb_adapter_api::CellClient::new(channel.clone());
+    let holder = rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap();
+    let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());
+    let call = |pool: &str| {
+        let mut request = with_chain(PoolEnvelopeRequest {}, &chain);
+        rtdb_wire::grpc::pool::target(&mut request, &PoolName::try_from(pool.to_owned()).unwrap());
+        request
+    };
+
+    for pool in ["pool-a", "pool-b", "pool-a"] {
+        let reply = tokio::time::timeout(within, async {
+            loop {
+                match client.pool_envelope(call(pool)).await.map(|response| response.into_inner().outcome) {
+                    Err(status) if status.code() == tonic::Code::Unavailable => {}
+                    Ok(Some(Outcome::Refusal(refusal))) if matches!(refusal.reason, Some(Reason::Unavailable(_))) => {}
+                    result => break result.unwrap(),
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }).await.unwrap();
+        assert!(matches!(reply, Some(Outcome::Envelope(envelope)) if envelope.pool == pool));
+    }
+    assert_eq!(client.pool_envelope(call("pool-c")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    let root = nodes[0].1.attach("family-root").await.unwrap();
+    let root_id = root.serving_scope().r#ref.database_id;
+    let founder = rtdb_cell_records::records::ControlRecords::new(media.registers.clone())
+        .founder_authority(&Cell::new(MEMORY_CELL), root_id).await.unwrap();
+    assert_eq!(founder.founder(), *root_id.0.as_bytes());
+    assert_eq!(founder.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
+    nodes[0].1.node_agent().seats().held(root_id).unwrap().maintenance().retained_root(None).await.unwrap();
+    let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
+    let child_name = rtdb_cell_records::name::DatabaseName::parse("family-child").unwrap();
+    let fork = nodes[1].1.node_agent().acts().fork(
+        root_id, child_id, &child_name, 0, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None,
+    ).await.unwrap();
+    assert!(matches!(fork, rtdb_cell_records::records::LifecycleOutcome::Forked { child, pool, .. }
+        if child == child_id && pool.as_str() == "pool-b"));
+    let child_entry = rtdb_cell_records::records::ControlRecords::new(media.registers.clone())
+        .founder_authority(&Cell::new(MEMORY_CELL), child_id).await.unwrap_err();
+    assert!(child_entry.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NotAFounder)));
+
+    let root_only = assignment_chain(&signer, holder, Coverage::Database {
+        id: *root_id.0.as_bytes(), birth_key: root_id.0.as_bytes().to_vec(), labels: rtdb_trust::capability::LabelCoverage::All,
+    }, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());
+    let result = exercise(FamilyIngress { channel, root_id, child_id, reader: chain, root_only }).await;
+    drop(root);
+    drop(client);
+    ingress.shutdown();
+    ingress_run.await.unwrap().unwrap();
+    for (_, node, run) in nodes { node.shutdown(); run.await.unwrap().unwrap(); }
+    control.shutdown();
+    control_run.await.unwrap().unwrap();
+    result
+}

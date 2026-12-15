@@ -95,7 +95,7 @@ impl HostHandle {
         self.node.as_ref().map(|node| &node.server)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn node_agent(&self) -> &Arc<Agent> {
         &self.node.as_ref().expect("a node fixture").agent
     }
