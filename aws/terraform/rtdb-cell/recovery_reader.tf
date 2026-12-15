@@ -31,6 +31,28 @@ locals {
         Condition = { DateLessThan = { "aws:CurrentTime" = reader.expires_at } }
       },
       {
+        Sid       = "DeclaredLossListCover"
+        Effect    = "Allow"
+        Principal = { AWS = reader.role_arn }
+        Action    = ["s3:ListBucket"]
+        Resource  = [aws_s3_bucket.recovery_history.arn]
+        Condition = {
+          StringLike   = { "s3:prefix" = "${reader.covered_prefix}*" }
+          DateLessThan = { "aws:CurrentTime" = reader.expires_at }
+        }
+      },
+      {
+        Sid       = "DenyDeclaredLossListOutsideCover"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:ListBucket"]
+        Resource  = [aws_s3_bucket.recovery_history.arn]
+        Condition = {
+          ArnEquals     = { "aws:PrincipalArn" = reader.role_arn }
+          StringNotLike = { "s3:prefix" = "${reader.covered_prefix}*" }
+        }
+      },
+      {
         Sid         = "DenyDeclaredLossReadOutsideCover"
         Effect      = "Deny"
         Principal   = "*"
@@ -42,7 +64,7 @@ locals {
         Sid       = "DenyDeclaredLossOtherAccess"
         Effect    = "Deny"
         Principal = "*"
-        NotAction = ["s3:GetObject"]
+        NotAction = ["s3:GetObject", "s3:ListBucket"]
         Resource  = [aws_s3_bucket.recovery_history.arn, "${aws_s3_bucket.recovery_history.arn}/*"]
         Condition = { ArnEquals = { "aws:PrincipalArn" = reader.role_arn } }
       },
@@ -50,8 +72,8 @@ locals {
         Sid       = "DenyExpiredDeclaredLossRead"
         Effect    = "Deny"
         Principal = "*"
-        Action    = ["s3:GetObject"]
-        Resource  = ["${aws_s3_bucket.recovery_history.arn}/*"]
+        Action    = ["s3:GetObject", "s3:ListBucket"]
+        Resource  = [aws_s3_bucket.recovery_history.arn, "${aws_s3_bucket.recovery_history.arn}/*"]
         Condition = {
           ArnEquals             = { "aws:PrincipalArn" = reader.role_arn }
           DateGreaterThanEquals = { "aws:CurrentTime" = reader.expires_at }

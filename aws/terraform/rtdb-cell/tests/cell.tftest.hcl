@@ -793,15 +793,44 @@ run "declared_loss_reads_only_the_certified_recovery_prefix" {
       Resource  = ["${aws_s3_bucket.recovery_history.arn}/${var.declared_loss_reader.covered_prefix}*"]
       Condition = { DateLessThan = { "aws:CurrentTime" = var.declared_loss_reader.expires_at } }
     }
-    error_message = "The only allow for the recovery role is a time-bound GetObject on the exact prefix."
+    error_message = "The recovery role's object allow is a time-bound GetObject on the exact prefix."
+  }
+
+  assert {
+    condition = one([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement
+      if statement.Sid == "DeclaredLossListCover"
+      ]) == {
+      Sid       = "DeclaredLossListCover"
+      Effect    = "Allow"
+      Principal = { AWS = var.declared_loss_reader.role_arn }
+      Action    = ["s3:ListBucket"]
+      Resource  = [aws_s3_bucket.recovery_history.arn]
+      Condition = {
+        StringLike   = { "s3:prefix" = "${var.declared_loss_reader.covered_prefix}*" }
+        DateLessThan = { "aws:CurrentTime" = var.declared_loss_reader.expires_at }
+      }
+    }
+    error_message = "The recovery role lists only under the exact prefix, before expiry, so a missing object is told from a denial."
+  }
+
+  assert {
+    condition = toset([
+      for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
+      if try(statement.Effect == "Allow" && statement.Principal.AWS == var.declared_loss_reader.role_arn, false)
+    ]) == toset(["DeclaredLossRead", "DeclaredLossListCover"])
+    error_message = "The recovery role has exactly the prefix read and the prefix listing."
   }
 
   assert {
     condition = toset([
       for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
       if try(statement.Effect == "Deny" && statement.Condition.ArnEquals["aws:PrincipalArn"] == var.declared_loss_reader.role_arn, false)
-    ]) == toset(["DenyDeclaredLossReadOutsideCover", "DenyDeclaredLossOtherAccess", "DenyExpiredDeclaredLossRead"])
-    error_message = "Other prefixes, other operations and expired reads are denied even if the role has broader identity grants."
+    ]) == toset([
+      "DenyDeclaredLossListOutsideCover", "DenyDeclaredLossReadOutsideCover", "DenyDeclaredLossOtherAccess",
+      "DenyExpiredDeclaredLossRead",
+    ])
+    error_message = "Other prefixes, other operations, listings outside the prefix and expired reads and listings are denied even if the role has broader identity grants."
   }
 }
 

@@ -101,8 +101,9 @@ A Bijection assignment, receipt or archive key stays in its own region: verifyin
 The cell provisions a dedicated unversioned history bucket in the recovery region, encrypted with the cell domain key's replica.
 The bucket policy admits ordinary data access for the cell's node roles, including member nodes that meet the organization, OU and pool-tag predicates.
 An admitted regional loss can declare one dedicated reader role and a literal covered prefix in the lost cell's history bucket.
-The reader can get objects under that prefix until the grant expires.
-The bucket denies listing, writes, reads outside the prefix and reads after expiry for that reader.
+The reader can get and list objects under that prefix until the grant expires.
+The bucket denies writes, reads and listings outside the prefix, and reads and listings after expiry, for that reader.
+The prefix listing exists only to settle absence: S3 answers a `GetObject` for a missing key with 403 unless the caller may list the whole bucket, so a denied read is settled by one strongly consistent listing of exactly that key, and only S3's `NoSuchKey` or a listing without the key reads as definitively missing (`rtdb.deploy/recovery-object-missing`); any other failure is unavailable.
 The replica domain key permits it to decrypt only through S3 for this bucket.
 The key and history buckets deny enabling versioning and Object Lock.
 Every storage bucket denies S3 replication because a permanent version delete would leave the replica readable.
@@ -220,7 +221,7 @@ Witness time is the process's wall clock read after the strongly consistent read
 This assumes each host clock stays within that bound of true time, as AWS Time Sync provides; expiry checks then never admit a reader or bucket after its fixed expiry.
 Each process uses the replica in its own region, through an AWS scope that admits only that region's DynamoDB origin.
 A node mounts its writer enrollment and coverage read from the witness only once `RecoveryActivation` opens; until then it mounts nothing.
-The declared-loss source assumes the admitted loss's dedicated `rtdb-loss` reader role with a session policy that grants only `s3:GetObject` under the manifest prefix and `kms:Decrypt` through S3 for that bucket, both before the reader expiry.
+The declared-loss source assumes the admitted loss's dedicated `rtdb-loss` reader role with a session policy that grants only `s3:GetObject` and the prefix-conditioned `s3:ListBucket` under the manifest prefix and `kms:Decrypt` through S3 for that bucket, all before the reader expiry.
 
 ## Family-head commit protocol
 

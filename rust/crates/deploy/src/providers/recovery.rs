@@ -71,8 +71,8 @@ pub struct DeclaredLossReader {
 }
 
 /// Opens a declared loss in the partner region: the history reader is an STS session of the dedicated reader role
-/// whose session policy grants only `s3:GetObject` under the manifest prefix and `kms:Decrypt` through that bucket,
-/// both before the reader expiry. The family chain reads the surviving witness replica and partner material.
+/// whose session policy grants only `s3:GetObject` and `s3:ListBucket` under the manifest prefix and `kms:Decrypt`
+/// through that bucket, all before the reader expiry. The family chain reads the surviving witness replica and partner material.
 pub struct DeclaredLossSource {
     reader: DeclaredLossReader,
     sts: aws_sdk_sts::Client,
@@ -145,26 +145,70 @@ impl RegionalSource for DeclaredLossSource {
     }
 }
 
-/// Exact object reads of one assumed reader session. The reader holds no list grant, so S3 answers a missing object
-/// as a denial and the read reports it unavailable rather than definitively missing.
+/// Exact object reads of one assumed reader session.
+/// A denied read is settled by one strongly consistent listing of exactly that key, which the session may make only
+/// under its admitted prefix: S3 answers a `GetObject` for a missing key with 403 unless the caller may list the
+/// whole bucket, so the listing alone tells a definitively missing object from a denial or an outage.
 struct HistoryReader {
     client: aws_sdk_s3::Client,
     bucket: String,
 }
 
-#[async_trait]
-impl RecoveryRead for HistoryReader {
-    async fn get(&self, locator: &str) -> Result<Vec<u8>> {
-        let output = self.client.get_object().bucket(&self.bucket).key(locator).send().await
-            .map_err(|error| reader_unavailable(format!("Declared-loss history read failed: {error}")))?;
-        let body = output.body.collect().await
-            .map_err(|error| reader_unavailable(format!("Declared-loss history body failed: {error}")))?;
-        Ok(body.into_bytes().to_vec())
+/// What a failed history read says before any listing.
+#[derive(Debug, Eq, PartialEq)]
+enum Unread {
+    Missing,
+    /// A denial, which may hide a missing object: the exact listing decides.
+    Denied,
+    Unavailable,
+}
+
+fn unread(status: Option<u16>, no_such_key: bool) -> Unread {
+    match (status, no_such_key) {
+        (_, true) => Unread::Missing,
+        (Some(403), false) => Unread::Denied,
+        _ => Unread::Unavailable,
     }
 }
 
-/// The exact session policy for one admitted prefix and expiry: object reads under the prefix and decryption only
-/// through S3 for this bucket in the partner region, both strictly before the reader expiry.
+/// A listing under `locator` returns keys in order, so the exact key, if present, is the first one listed.
+fn listed_exactly<'a>(mut keys: impl Iterator<Item = &'a str>, locator: &str) -> bool {
+    keys.next() == Some(locator)
+}
+
+impl HistoryReader {
+    async fn listed(&self, locator: &str) -> Result<bool> {
+        let output = self.client.list_objects_v2().bucket(&self.bucket).prefix(locator).max_keys(1).send().await
+            .map_err(|error| reader_unavailable(format!("Declared-loss history listing failed: {error}")))?;
+        Ok(listed_exactly(output.contents().iter().filter_map(|object| object.key()), locator))
+    }
+}
+
+#[async_trait]
+impl RecoveryRead for HistoryReader {
+    async fn get(&self, locator: &str) -> Result<Vec<u8>> {
+        let error = match self.client.get_object().bucket(&self.bucket).key(locator).send().await {
+            Ok(output) => {
+                let body = output.body.collect().await
+                    .map_err(|error| reader_unavailable(format!("Declared-loss history body failed: {error}")))?;
+                return Ok(body.into_bytes().to_vec());
+            }
+            Err(error) => error,
+        };
+        let no_such_key = matches!(error.as_service_error(), Some(aws_sdk_s3::operation::get_object::GetObjectError::NoSuchKey(_)));
+        let status = error.raw_response().map(|response| response.status().as_u16());
+        match unread(status, no_such_key) {
+            Unread::Missing => Err(missing(locator)),
+            Unread::Denied if !self.listed(locator).await? => Err(missing(locator)),
+            Unread::Denied | Unread::Unavailable => {
+                Err(reader_unavailable(format!("Declared-loss history read failed: {error}")))
+            }
+        }
+    }
+}
+
+/// The exact session policy for one admitted prefix and expiry: object reads and listings under the prefix, and
+/// decryption only through S3 for this bucket in the partner region, all strictly before the reader expiry.
 fn session_policy(reader: &DeclaredLossReader, prefix: &str, expires_at: &str) -> Result<String> {
     let partition = reader.role_arn.split(':').nth(1).filter(|partition| !partition.is_empty())
         .ok_or_else(|| out_of_scope("The declared-loss reader role ARN names no partition"))?;
@@ -177,6 +221,15 @@ fn session_policy(reader: &DeclaredLossReader, prefix: &str, expires_at: &str) -
                 "Action": "s3:GetObject",
                 "Resource": format!("{bucket}/{prefix}/*"),
                 "Condition": { "DateLessThan": { "aws:CurrentTime": expires_at } },
+            },
+            {
+                "Effect": "Allow",
+                "Action": "s3:ListBucket",
+                "Resource": bucket,
+                "Condition": {
+                    "StringLike": { "s3:prefix": format!("{prefix}/*") },
+                    "DateLessThan": { "aws:CurrentTime": expires_at },
+                },
             },
             {
                 "Effect": "Allow",
@@ -195,6 +248,12 @@ fn session_policy(reader: &DeclaredLossReader, prefix: &str, expires_at: &str) -
 
 fn out_of_scope(message: &'static str) -> Anomaly {
     Anomaly::from_code(Kind::Forbidden(ForbiddenKind::OutOfScope).code(), message)
+}
+
+fn missing(locator: &str) -> Anomaly {
+    Anomaly::from_code(
+        crate::errors::RECOVERY_OBJECT_MISSING, format!("The declared-loss history holds no object at {locator}"),
+    )
 }
 
 fn reader_unavailable(message: String) -> Anomaly {
