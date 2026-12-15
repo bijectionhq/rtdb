@@ -96,7 +96,7 @@ fn a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix() {
     assert_eq!(live.section_coverage(&section, 0), (0, 0));
     assert_eq!(live.sections_at(&section, 0).count(), 0);
     assert_eq!(live.section_coverage(&section, 1), (0, 1));
-    assert!(matches!(live.sections_at(&section, 1).next(), Some(crate::index::LiveSectionRead::Missing(_))));
+    assert!(matches!(live.sections_at(&section, 1).next(), Some(crate::live::LiveSectionRead::Missing(_))));
     assert_eq!(live.section_coverage(&renewed, 1), (0, 0));
     assert_eq!(live.sections_at(&renewed, 1).count(), 0);
     let live = live.apply(&write(2, Some(1), true)).unwrap().seal();
@@ -108,7 +108,7 @@ fn a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix() {
     assert_eq!(live.section_coverage(&section, 3).1, 1);
     let live = live.absorb(tx(2)).unwrap();
     assert_eq!(live.section_coverage(&section, 3), (1, 0));
-    assert!(matches!(live.sections_at(&section, 3).next(), Some(crate::index::LiveSectionRead::Held(_))));
+    assert!(matches!(live.sections_at(&section, 3).next(), Some(crate::live::LiveSectionRead::Held(_))));
     assert_eq!(live.head_sections(&section).count(), 1);
     let live = live.apply(&write(4, Some(3), false)).unwrap();
     let live = live.apply(&write(5, Some(4), true)).unwrap();

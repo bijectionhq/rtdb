@@ -11,3 +11,9 @@ pub use state::{
 };
 
 pub use transaction::{TransactionBase, TransactionBuffer, row_iid, sql_cell, sql_place, sql_place_key, sql_placed};
+
+/// Evidence for one unflushed segment within the requested cut.
+pub(crate) enum LiveSectionRead<'a> {
+    Held(&'a rtdb_index::section::HeadSection),
+    Missing(&'a LiveTable),
+}

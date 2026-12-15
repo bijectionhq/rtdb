@@ -30,6 +30,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 
 use rtdb_catalog::{Admission, CatalogTrie, PublishedObject};
 use crate::head::HeadState;
+use crate::live::LiveSectionRead;
 use rtdb_catalog::ForkCap;
 use rtdb_format::event::StoredEvent;
 use crate::snapshot::{Snapshot, stored_event_slot, unit_mask_columns};
@@ -373,12 +374,6 @@ fn capped(section: Section, cap: Option<ForkCap>) -> Section {
 pub struct Repair<'a> {
     pub memory: &'a Arc<MemoryBudget>,
     pub derivation: &'a dyn SectionDerivation,
-}
-
-/// Evidence for one unflushed segment within the requested cut.
-pub(crate) enum LiveSectionRead<'a> {
-    Held(&'a HeadSection),
-    Missing(&'a crate::live::LiveTable),
 }
 
 /// A retained occupancy read opens only signed sections and applies the captured lineage mask.

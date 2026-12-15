@@ -202,12 +202,12 @@ impl LiveIndex {
     /// The evidence a segment can serve for a section read at the requested position.
     pub(crate) fn sections_at<'a>(
         &'a self, key: &'a rtdb_index::section::SectionKey, cut: u64,
-    ) -> impl Iterator<Item = crate::index::LiveSectionRead<'a>> + 'a {
+    ) -> impl Iterator<Item = crate::live::LiveSectionRead<'a>> + 'a {
         self.section_sources_at(key, cut).filter_map(move |segment| {
             if let Some(section) = segment.complete_section(key) {
-                return Some(crate::index::LiveSectionRead::Held(section));
+                return Some(crate::live::LiveSectionRead::Held(section));
             }
-            segment.tables.get(&key.table).map(|rows| crate::index::LiveSectionRead::Missing(rows))
+            segment.tables.get(&key.table).map(|rows| crate::live::LiveSectionRead::Missing(rows))
         })
     }
 
