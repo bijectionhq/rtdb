@@ -2385,6 +2385,20 @@ class HistoryShellTests(ShellCase):
                 ("Ok(false)",),
             )
 
+    def test_only_the_family_root_destroys_the_family_key(self):
+        for shell, law in (
+            ("custody-destroy", "the founder can destroy the lineage key only after its last child and edge are gone"),
+            ("disposal-tombstone", "the founder destroys the family before forgetting its tombstone"),
+        ):
+            self.check_rejected_replacements(
+                shell, law, "Some(_) => None,\n        };",
+                ("Some(_) => lineage_secrets::family_root(store, db_id).await?,\n        };",),
+            )
+            self.check_rejected_replacements(
+                shell, law, "self.storage.families().destroy_last_member(db_id, founder).await?;",
+                ("self.storage.families().destroy_last_member(db_id, db_id).await?;",),
+            )
+
     def test_missing_key_remask_reads_fresh_ancestor_erase_marks_and_fails_closed(self):
         shell = "custody-destroy"
         self.check_rejected_replacements(

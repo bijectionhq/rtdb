@@ -6307,3 +6307,15 @@ The Verus jobs for `adapter_submit_judge`, `receipt_step`, `membership_step` and
 The `catalog_publish` Verus job passes, but its Verus-to-Lean link job fails, so a mutant that weakens `erase_covers_input` together with `erase_witness_covers_input` reaches no live gate except the `merge-readmission` law.
 Each of these laws is retired once its area and link job pass again in CI.
 No shell law duplicates a `tools/crate-graph` rule: the only shell that reads a Cargo manifest, `aws-sdk-https`, checks feature flags that the crate graph does not.
+
+## Inherited family roots and per-region recovery seals (qualify, re-points after `9f041afa2e` and `521580c4b0`)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `custody-destroy` · the founder can destroy the lineage key only after its last child and edge are gone | **REBOUND** | A parentless tombstone's family root (`lineage_secrets::family_root`: its own family, or an inherited family whose founder has no birth here) replaces `is_founder`; only that root destroys the family key, named by its founder, after `lineage::remove`. Mutants that compute a root for a child or destroy under the member's own id fail. |
+| `disposal-tombstone` · the founder destroys the family before forgetting its tombstone | **REBOUND** | Same root binding; the key destruction and birth forgetting still precede `forget_left_child` / `forget_tombstones`. Same mutants. |
+| `recovery-certificate` · shipping opens the live bucket with its fixed policy and keeper tenure | **REBOUND** | The eligible bucket is dropped before the tenure read; the order is unchanged. |
+| `recovery-certificate` · certificate publication checks the signed floor before both regional writes | **REBOUND** | Each regional write opens that region's generation and checks the cut first: the first region in `publish`, the partner in `ship_regional`. Mutants weakening either check fail. |
+| `recovery-certificate` · certificate publication checks eligibility again after the exact partner readback | **REBOUND** | The recheck follows `ship_regional`, whose readback must open under the partner generation to the exact signed bytes. Dropping the recheck fails. |
+| `recovery-certificate` · both registered regional readbacks and the keeper tenure precede signing | **REBOUND** | Plaintext objects verify against the inventory, the image check precedes registration, and every region's `ship_regional` readback opens to the exact plaintext before signing. Accepting any openable readback fails. |
+| `recovery-certificate` · the first region's authenticated certificate bytes decide the partner copy and coverage digest | **REBOUND** | The first region's authenticated winner's signed bytes are sealed for the partner and digested into the manifest. Digesting the stored ciphertext fails. |
