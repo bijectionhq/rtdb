@@ -2,6 +2,9 @@
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
 
+-- A persisted batch-time lookup selects the greatest recorded position at or below its cut.
+-- A file is unnecessary if its first position exceeds the cut or its upper bound cannot improve the best position already found.
+-- A missing lower bound leaves the file eligible at every cut up to its last position and beyond.
 -- Positional unit scopes include empty binding premises so a following field retains its position.
 -- A map with no binding premises decodes with empty premises.
 -- Each persisted family reads and writes its current schema identity.

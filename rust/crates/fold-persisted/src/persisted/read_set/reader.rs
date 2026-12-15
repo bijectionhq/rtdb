@@ -1,4 +1,13 @@
 use super::*;
+use rtdb_value::coord::Version;
+
+/// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
+fn batch_upper_bound(target: Iid, first: Option<Version>, through: Version) -> Option<Iid> {
+    if first.is_some_and(|first| batch_iid(first.0) > target) {
+        return None;
+    }
+    Some(target.min(batch_iid(through.0)))
+}
 
 /// Reads raw events of the snapshot's live index and current files at one cut.
 pub(super) struct Reader<'a> {
@@ -600,18 +609,26 @@ impl<'a> Reader<'a> {
         };
         let table = batches_table();
         let mut found: Option<StoredEvent> = None;
-        let mut offer = |event: StoredEvent| {
-            if event.iid <= target && found.as_ref().is_none_or(|found| event.iid > found.iid) { found = Some(event); }
-        };
         for segment in self.snapshot.iter_segments(&table) {
             for row in segment.ordered_events()? {
-                if row.header.iid <= target { offer(row.source.event()?); }
+                if row.header.iid <= target && found.as_ref().is_none_or(|best| row.header.iid > best.iid) {
+                    found = Some(row.source.event()?);
+                }
             }
         }
         if let Some(entry) = self.snapshot.table_entry(&table) {
-            for trie in self.files(&table, None) {
-                if let Some(event) = crate::persisted::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, target).await? {
-                    offer(event);
+            let mut files = self.files(&table, None);
+            let bound = |file: &CatalogTrie| batch_upper_bound(target, file.first, file.key.through());
+            files.sort_by_key(|file| std::cmp::Reverse(bound(file)));
+            for trie in files {
+                let Some(upper) = bound(trie) else { break };
+                if found.as_ref().is_some_and(|best| best.iid >= upper) {
+                    break;
+                }
+                if let Some(event) = crate::persisted::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, target).await?
+                    && found.as_ref().is_none_or(|best| event.iid > best.iid)
+                {
+                    found = Some(event);
                 }
             }
         }
@@ -700,6 +717,40 @@ impl<E: HistoryEvent> SoughtHistory<E> {
                 events
             }
             Self::Visible(history) => history.into_events(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+
+    #[test]
+    fn batch_upper_bounds_keep_overlapping_and_unbounded_predecessors_across_gaps() {
+        let files = [
+            (Some(12), 19, vec![12, 19]),
+            (Some(3), 15, vec![3, 5, 15]),
+            (None, 10, vec![0, 7, 10]),
+            (Some(1), 4, vec![1, 4]),
+        ];
+        for position in 0..=20 {
+            let target = batch_iid(position);
+            let mut candidates: Vec<_> = files.iter().filter_map(|(first, through, rows)| {
+                batch_upper_bound(target, first.map(Version), Version(*through)).map(|upper| (upper, rows))
+            }).collect();
+            candidates.sort_by_key(|(upper, _)| std::cmp::Reverse(*upper));
+            let mut best = None;
+            let mut opened = 0;
+            for (upper, rows) in candidates {
+                if best.is_some_and(|iid| iid >= upper) { break; }
+                opened += 1;
+                best = best.max(rows.iter().copied().map(batch_iid).filter(|iid| *iid <= target).max());
+            }
+            let expected = files.iter().flat_map(|(_, _, rows)| rows.iter().copied())
+                .filter(|row| *row <= position).max().map(batch_iid);
+            assert_eq!(best, expected);
+            if position == 19 { assert_eq!(opened, 1); }
+            if position == 8 { assert_eq!(opened, 2); }
         }
     }
 }
