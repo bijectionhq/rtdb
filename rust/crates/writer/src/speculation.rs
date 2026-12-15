@@ -287,18 +287,18 @@ impl SpeculativeHead {
         })
     }
 
-    /// The exact ordered suffix above this snapshot, while it remains in the same generation and within the
-    /// retained window. An acknowledgement does not change the suffix's decisions.
-    fn written_since(&self, mark: SnapshotMark) -> Option<impl Iterator<Item = &WrittenDecision> + Clone> {
-        let head = self.predecessor().basis.position();
-        if mark.generation != self.generation || mark.position > head {
+    /// The exact ordered suffix above this snapshot, including recently acknowledged decisions.
+    /// Reservations can leave gaps, so check every position in the candidate suffix.
+    fn written_since(&self, mark: SnapshotMark) -> Option<impl Iterator<Item = &WrittenDecision>> {
+        if mark.generation != self.generation {
             return None;
         }
-        let written = self.written.iter().filter(move |write| write.footprint.position() > mark.position);
-        let contiguous = written.clone().zip(mark.position + 1..)
-            .all(|(write, expected)| write.footprint.position() == expected);
-        let through = mark.position + written.clone().count() as u64;
-        (contiguous && through == head).then_some(written)
+        let through = self.predecessor().basis.position();
+        let count = usize::try_from(through.checked_sub(mark.position)?).ok()?;
+        let start = self.written.len().checked_sub(count)?;
+        let history = self.written.range(start..);
+        let positions = history.clone().map(|entry| entry.footprint.position());
+        positions.eq((mark.position..through).map(|previous| previous + 1)).then_some(history)
     }
 
     /// The footprints and events of the same contiguous decisions, including recently acknowledged ones.
@@ -966,23 +966,23 @@ mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
         let mark = head.decision_snapshot().unwrap().mark;
-        assert_eq!(head.written_since(mark).unwrap().count(), 0);
+        assert_eq!(head.staged_since(mark).unwrap().0.len(), 0);
 
         let next = mark.position + 1;
         decide_at(&mut head, &store, Frame::at(Version(next)), &delete(&[1; 16])).await.unwrap();
         decide_at(&mut head, &store, Frame::at(Version(next + 1)), &delete(&[2; 16])).await.unwrap();
-        let written = head.written_since(mark).unwrap();
-        assert_eq!(written.map(|write| write.footprint.position()).collect::<Vec<_>>(), vec![next, next + 1]);
+        let (written, _) = head.staged_since(mark).unwrap();
+        assert_eq!(written.iter().map(|write| write.position()).collect::<Vec<_>>(), vec![next, next + 1]);
         let later = head.decision_snapshot().unwrap().mark;
         assert_eq!(later.position, next + 1);
-        assert_eq!(head.written_since(later).unwrap().count(), 0);
+        assert_eq!(head.staged_since(later).unwrap().0.len(), 0);
 
         head.acknowledge(next).unwrap();
-        assert_eq!(head.written_since(mark).unwrap().count(), 2, "an acknowledgement keeps the footprints");
+        assert_eq!(head.staged_since(mark).unwrap().0.len(), 2, "an acknowledgement keeps the footprints");
 
         head.withdraw();
-        assert!(head.written_since(mark).is_none());
-        assert!(head.written_since(later).is_none());
+        assert!(head.staged_since(mark).is_none());
+        assert!(head.staged_since(later).is_none());
     }
 
     #[tokio::test]
@@ -1084,6 +1084,6 @@ mod tests {
         let mut head = speculative(&store);
         let mark = head.decision_snapshot().unwrap().mark;
         decide_at(&mut head, &store, Frame::at(Version(mark.position + 3)), &delete(&[1; 16])).await.unwrap();
-        assert!(head.written_since(mark).is_none());
+        assert!(head.staged_since(mark).is_none());
     }
 }
