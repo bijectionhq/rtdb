@@ -127,9 +127,9 @@ pub enum Request {
     /// The pool's due owner reports a superseded upstream lease that it released.
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
     AppendRoutes { pool: Pool, request: rtdb_cell_records::records::JournalRequest },
-    CreateInstallation { order: rtdb_cell_records::standing::ReceiptKey, request: crate::control::InstallationCreate },
-    CreatePlaced { order: rtdb_cell_records::standing::ReceiptKey, request: crate::control::PlacedCreate },
-    AttachPlaced(crate::control::PlacedAttach),
+    CreateInstallation { order: rtdb_cell_records::standing::ReceiptKey, request: crate::lifecycle::placement::InstallationCreate },
+    CreatePlaced { order: rtdb_cell_records::standing::ReceiptKey, request: crate::lifecycle::placement::PlacedCreate },
+    AttachPlaced(crate::lifecycle::placement::PlacedAttach),
     FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest),
     /// The control process asks its Cell's designated recovery node to open or bear a declared regional loss.
     PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerRequest),
@@ -896,7 +896,7 @@ mod tests {
     #[test]
     fn birth_placement_peers_require_the_canonical_tenant_audience() {
         use rtdb_cell_records::standing::ReceiptKey;
-        use crate::control::{PlacedAttach, PlacedAttachAudience, PlacedCreate};
+        use crate::lifecycle::placement::{PlacedAttach, PlacedAttachAudience, PlacedCreate};
         use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::DatabaseClass};
         use rtdb_format::census::CensusRegister;
         use rtdb_domain::tenant::{TenantSelector, TenantSelectors};

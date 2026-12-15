@@ -292,7 +292,7 @@ impl ForkDesk {
     }
 
     pub async fn attach(&self, child: Db, name: &str, reservation_receipt: ReceiptKey) -> Result<LifecycleOutcome> {
-        use rtdb_cell::control::{BirthPlacement, PlacedAttach, PlacedAttachAudience};
+        use rtdb_cell::lifecycle::placement::{BirthPlacement, PlacedAttach, PlacedAttachAudience};
 
         let request = PlacedAttach {
             child,

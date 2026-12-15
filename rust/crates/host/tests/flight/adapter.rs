@@ -1306,7 +1306,7 @@ mod pool_desk {
     pub struct AnsweringPool {
         records: ControlRecords,
         pub acts: Mutex<Vec<LifecycleAct>>,
-        pub installations_at_control: Mutex<Vec<rtdb_cell::control::InstallationCreate>>,
+        pub installations_at_control: Mutex<Vec<rtdb_cell::lifecycle::placement::InstallationCreate>>,
     }
 
     #[async_trait::async_trait]
@@ -1334,9 +1334,9 @@ mod pool_desk {
     struct TestPlacement(Arc<LifecycleDesk>, Arc<AnsweringPool>);
 
     #[async_trait::async_trait]
-    impl rtdb_cell::control::BirthPlacement for TestPlacement {
+    impl rtdb_cell::lifecycle::placement::BirthPlacement for TestPlacement {
         async fn create(
-            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
+            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate,
         ) -> Result<LifecycleOutcome> {
             use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleRequest};
             let caller = CallerScope::Control { principal: order.principal.clone() };
@@ -1352,7 +1352,7 @@ mod pool_desk {
         }
 
         async fn create_installation(
-            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::control::InstallationCreate,
+            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::InstallationCreate,
         ) -> Result<LifecycleOutcome> {
             self.1.installations_at_control.lock().unwrap().push(request.clone());
             let pool = Pool::new("p");
@@ -1360,7 +1360,7 @@ mod pool_desk {
             request.admit(&self.0, pool, order, now).await
         }
 
-        async fn attach(&self, _: rtdb_cell::control::PlacedAttach) -> Result<LifecycleOutcome> {
+        async fn attach(&self, _: rtdb_cell::lifecycle::placement::PlacedAttach) -> Result<LifecycleOutcome> {
             panic!("unexpected fork attachment in the create/drop fixture")
         }
     }
@@ -1385,7 +1385,7 @@ mod pool_desk {
 
     #[tokio::test]
     async fn control_installation_refuses_a_receipt_for_another_actor() {
-        use rtdb_cell::control::InstallationCreate;
+        use rtdb_cell::lifecycle::placement::InstallationCreate;
         use rtdb_domain::tenant::TenantSelector;
 
         let (desk, access, pool) = desk();

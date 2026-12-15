@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_cell::control::InstallationCreate;
+use rtdb_cell::lifecycle::placement::InstallationCreate;
 use rtdb_cell::lifecycle::desk::{
     CallerScope, DropScope, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, TerminalReplay,
@@ -42,7 +42,7 @@ pub(super) struct LifecycleApi {
     desk: Arc<LifecycleDesk>,
     pool: Pool,
     wall: Arc<dyn WallClock>,
-    placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
+    placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
 
     pub(super) frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     pub(super) replication: logkeeper_contract::Replication,
@@ -50,14 +50,14 @@ pub(super) struct LifecycleApi {
 
 impl LifecycleApi {
     pub(super) fn new(
-        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
+        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Arc<Self> {
         Self::with_replication(desk, pool, wall, placement, frame_facts, logkeeper_contract::Replication::Standard)
     }
 
     pub(super) fn with_replication(
-        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
+        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
         replication: logkeeper_contract::Replication,
     ) -> Arc<Self> {
@@ -285,7 +285,7 @@ impl LifecycleApi {
             }
             Request::Attach(req) => {
                 use crate::protocol::decode::cell::AttachAudience;
-                use rtdb_cell::control::PlacedAttachAudience;
+                use rtdb_cell::lifecycle::placement::PlacedAttachAudience;
                 use rtdb_cell::lifecycle::copy_export::CopyExportProof;
 
                 let reservation = req.fork_retry_key.receipt_key(caller.principal());
@@ -301,7 +301,7 @@ impl LifecycleApi {
                         } }
                     }
                 };
-                let request = rtdb_cell::control::PlacedAttach {
+                let request = rtdb_cell::lifecycle::placement::PlacedAttach {
                     child: req.child,
                     name: req.name,
                     reservation,

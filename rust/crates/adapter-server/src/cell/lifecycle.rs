@@ -6,7 +6,7 @@ use crate::protocol::decode::cell::{DecodedAttach, DecodedCreate, DecodedDrop, D
 use std::{fmt, sync::Arc};
 
 use prost::Message;
-use rtdb_cell::control::BirthPlacement;
+use rtdb_cell::lifecycle::placement::BirthPlacement;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
 use rtdb_cell_records::records::Pool;
 use rtdb_effects::WallClock;

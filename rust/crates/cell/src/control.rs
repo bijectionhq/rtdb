@@ -22,7 +22,6 @@ use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}};
 use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector, TenantSelectors}};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -30,8 +29,8 @@ use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
 use rtdb_cell_records::extension::unsupported;
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use crate::lifecycle::copy_export::CopyExportProof;
 use crate::lifecycle::dispatch_unavailable;
+use crate::lifecycle::placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, PoolRetirement,
@@ -64,106 +63,6 @@ const EDGE_TTL: Duration = Duration::from_secs(5);
 const MAX_FUTURE_SKEW_MILLIS: i64 = 60_000;
 
 
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custody_edep: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stale_work_bound_micros: Option<u64>,
-    pub ordering: rtdb_typed::reservation::DatabaseOrdering,
-    pub pool_class: PoolClass,
-    pub name: DatabaseName,
-    pub database: Db,
-    pub history_window: Option<Duration>,
-    pub class: DatabaseClass,
-    pub census: CensusRegister,
-    pub audience: A,
-    /// The birth's explicit Erase and Export extensions, each naming a stable assigned key of the final audience.
-    #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
-    pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
-    pub feed_key: Vec<u8>,
-}
-
-impl<A> PlacedCreate<A> {
-    pub fn map_audience<B>(self, admit: impl FnOnce(A) -> Result<B>) -> Result<PlacedCreate<B>> {
-        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census, audience, ceilings, feed_key } = self;
-        Ok(PlacedCreate {
-            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, census,
-            audience: admit(audience)?, ceilings, feed_key,
-        })
-    }
-}
-
-#[async_trait]
-pub trait BirthPlacement: Send + Sync {
-    async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome>;
-    async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome>;
-    async fn attach(&self, request: PlacedAttach) -> Result<LifecycleOutcome>;
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InstallationCreate {
-    pub name: DatabaseName,
-    pub database: Db,
-    pub actor: TenantSelector,
-}
-
-impl InstallationCreate {
-    /// Admits the exact founder request carried by an already authenticated installation placement port.
-    pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
-        if self.database.0.is_nil() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
-        }
-        let principal = rtdb_trust::actor::installation_principal(&self.actor);
-        if matches!(self.actor, TenantSelector::CapabilityKey { .. }) || order.principal != principal {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The installation authority is unavailable"));
-        }
-        let records = desk.records();
-        let cell = desk.cell();
-        records.require_current_actor(cell, &self.actor).await?;
-        let audience = TenantSelectors::provision(self.actor.clone(), None)?;
-        let caller = CallerScope::Pool { principal, pool: pool.clone() };
-        let request = LifecycleRequest::Create {
-            founder: FounderProvision::Declare { stale_work_bound_micros: None },
-            name: self.name,
-            pool,
-            history_window: None,
-            planned: self.database,
-            class: DatabaseClass::Data,
-            census: CensusRegister::ungrouped(),
-            custody_edep: None,
-            audience,
-            // An installation's audience is its proved account, which takes Erase and Export from configured grants.
-            ceilings: rtdb_domain::tenant::ExplicitCeilings::NONE,
-        };
-        let outcome = desk.admit(&caller, order, now, request).await;
-        records.require_current_actor(cell, &self.actor).await.map_err(Anomaly::with_prior_use_unknown)?;
-        outcome
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlacedAttach {
-    pub child: Db,
-    pub name: Option<DatabaseName>,
-    pub reservation: ReceiptKey,
-    pub audience: PlacedAttachAudience,
-    /// The extensions this Attach declares: a fresh audience carries only these, and inherited history keeps its
-    /// source's, which a declaration may restate but never widen.
-    #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
-    pub ceilings: rtdb_domain::tenant::ExplicitCeilings,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlacedAttachAudience {
-    Inherited(TenantSelectors),
-    Fresh { audience: TenantSelectors, proof: CopyExportProof },
-}
 
 /// One framed Admin request admitted by [`rtdb_trust::operator::authorize`] for the operator its channel proved.
 /// The desk caller, generated receipts and the audit all use the permit's stable actor.

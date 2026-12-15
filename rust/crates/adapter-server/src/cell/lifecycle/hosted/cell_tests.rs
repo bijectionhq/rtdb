@@ -111,8 +111,8 @@ fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords
 struct PlaceInPool { desk: Arc<LifecycleDesk> }
 
 #[async_trait::async_trait]
-impl rtdb_cell::control::BirthPlacement for PlaceInPool {
-    async fn create(&self, order: &ReceiptKey, request: rtdb_cell::control::PlacedCreate) -> Result<LifecycleOutcome> {
+impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
+    async fn create(&self, order: &ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate) -> Result<LifecycleOutcome> {
         let caller = CallerScope::Control { principal: order.principal.clone() };
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, order, now, LifecycleRequest::Create {
@@ -126,12 +126,12 @@ impl rtdb_cell::control::BirthPlacement for PlaceInPool {
         }).await
     }
 
-    async fn create_installation(&self, _: &ReceiptKey, _: rtdb_cell::control::InstallationCreate) -> Result<LifecycleOutcome> {
+    async fn create_installation(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::InstallationCreate) -> Result<LifecycleOutcome> {
         panic!("expected a tenant lifecycle operation")
     }
 
-    async fn attach(&self, request: rtdb_cell::control::PlacedAttach) -> Result<LifecycleOutcome> {
-        let rtdb_cell::control::PlacedAttachAudience::Inherited(audience) = request.audience else {
+    async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> Result<LifecycleOutcome> {
+        let rtdb_cell::lifecycle::placement::PlacedAttachAudience::Inherited(audience) = request.audience else {
             panic!("the lifecycle fixture exercises inherited publication")
         };
         let order = ReceiptKey {
