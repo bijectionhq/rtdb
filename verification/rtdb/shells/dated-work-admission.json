@@ -13,7 +13,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/dated_work.rs"],
       "require": {
-        "the transaction derives request and written units from the selected ordered effect": "if self\\.receipt\\.replayed[\\s\\S]*namespace: self\\.receipt_namespace,\\s*key: &self\\.receipt\\.key,\\s*fingerprint: self\\.fingerprint,[\\s\\S]*let decision = TimedCut \\{ basis: self\\.receipt\\.basis, system_time: self\\.receipt\\.system_time \\};\\s*let written: BTreeSet<_> = crate::log_entry::written_units\\(&self\\.effects\\).map\\(UnitDigest\\)\\.collect\\(\\);[\\s\\S]*admit\\(request, founder, decision, &written, evidence\\)\\?\\.into_parts\\(\\);"
+        "the transaction derives request and written units from the selected ordered effect": "if self\\.receipt\\.replayed[\\s\\S]*namespace: self\\.receipt_namespace,\\s*key: &self\\.receipt\\.key,\\s*fingerprint: self\\.fingerprint,[\\s\\S]*let decision = TimedCut \\{ basis: self\\.receipt\\.basis, system_time: self\\.receipt\\.system_time \\};\\s*let written: BTreeSet<_> = crate::record_effect::written_units\\(&self\\.effects\\).map\\(UnitDigest\\)\\.collect\\(\\);[\\s\\S]*admit\\(request, founder, decision, &written, evidence\\)\\?\\.into_parts\\(\\);"
       }
     }
   ]

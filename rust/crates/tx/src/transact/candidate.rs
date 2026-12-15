@@ -1,7 +1,8 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
-use super::db_writer::{Effect, DbHead, PlacedWrite, Reads, Version, visible};
+use super::db_writer::{DbHead, PlacedWrite, Reads, Version, visible};
+use crate::record_effect::{Effect, KeptCount};
 use super::state::{Rows, View, current_generation};
 use super::*;
 use crate::erased_units;
@@ -398,7 +399,7 @@ impl<'a> Candidate<'a> {
     /// Derive the carry from the exact version the erase ends, using the table generation's committed coverage.
     fn kept_counts(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],
-    ) -> Result<BTreeSet<super::db_writer::KeptCount>> {
+    ) -> Result<BTreeSet<KeptCount>> {
         use crate::typed::cells;
         use rtdb_typed::{index_projection, model::TableName};
         use rtdb_index::{derive::ProjectableImage, kept_total::KeptEvent};
@@ -436,7 +437,7 @@ impl<'a> Candidate<'a> {
                 table: table.clone(), generation, projection: section.identity, place: place.to_vec(),
                 version, deadline,
             });
-            Ok(super::db_writer::KeptCount { index: name.to_owned(), projection: section.identity, event, group })
+            Ok(KeptCount { index: name.to_owned(), projection: section.identity, event, group })
         }).collect()
     }
 

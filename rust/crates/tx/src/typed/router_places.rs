@@ -9,7 +9,7 @@ use rtdb_index::generation::RouterGenerationId;
 use rtdb_value::id::{EntityId, TableRef};
 
 use super::routers::{router_generations_table, router_models_table};
-use crate::transact::Effect;
+use crate::record_effect::Effect;
 
 /// The table and logical place bytes of the generation `effect` writes or erases a row of, `None` for any other effect.
 pub fn router_place(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {

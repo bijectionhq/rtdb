@@ -222,7 +222,14 @@
         "rust/crates/tx/src/erased_units.rs"
       ],
       "require": {
-        "an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger": "pub\\s+fn\\s+marker_id\\(unit:\\s*&\\[u8\\]\\)\\s*->\\s*EntityId\\s*\\{\\s*EntityId::Binary\\(UnitDigest::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}",
+        "an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger": "pub\\s+fn\\s+marker_id\\(unit:\\s*&\\[u8\\]\\)\\s*->\\s*EntityId\\s*\\{\\s*EntityId::Binary\\(UnitDigest::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/record_effect.rs"
+      ],
+      "require": {
         "a record closes the units whose marker rows it puts into the marker table": "Effect::Put\\s*\\{\\s*table:\\s*put,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*put\\s*==\\s*table\\s*=>\\s*\\{\\s*effect\\.row_key\\(\\)\\.and_then\\(\\|\\(_,\\s*id\\)\\|\\s*UnitDigest::of_marker_id\\(&id\\)\\)"
       }
     },
@@ -252,7 +259,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)": "let\\s+units\\s*=\\s*crate::erased_units::closed_by\\(effects\\)\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);\\s*let\\s+owed\\s*=\\s*OwedNotice::with_units\\(owed,\\s*at,\\s*t_e,\\s*units\\);"
+        "an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)": "let\\s+units\\s*=\\s*crate::record_effect::closed_by\\(effects\\)\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);\\s*let\\s+owed\\s*=\\s*OwedNotice::with_units\\(owed,\\s*at,\\s*t_e,\\s*units\\);"
       }
     },
     {

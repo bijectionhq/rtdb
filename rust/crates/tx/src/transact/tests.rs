@@ -1257,7 +1257,8 @@ fn owner_evidence_is_request_local_and_an_unopened_answer_is_not_collected() {
 /// whose owner is home (shard 0).
 #[test]
 fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before_it_settles() {
-    use super::db_writer::{ErasedRow, KeptCount, authenticate_kept_event};
+    use super::db_writer::{ErasedRow, authenticate_kept_event};
+    use crate::record_effect::KeptCount;
     use rtdb_index::{kept_total::KeptEvent, projection::VersionId};
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);

@@ -4907,7 +4907,7 @@ class TransactionShellTests(ShellCase):
             ("only first mints get a new expiry at the ordered stamp and class window",
              "fixed_expiry(decision.system_time, window)", "fixed_expiry(lower, window)"),
             ("the transaction derives request and written units from the selected ordered effect",
-             "crate::log_entry::written_units(&self.effects).map(UnitDigest).collect();\n        let (admissions, admit_before)",
-             "crate::log_entry::written_units(&[]).map(UnitDigest).collect();\n        let (admissions, admit_before)"),
+             "crate::record_effect::written_units(&self.effects).map(UnitDigest).collect();\n        let (admissions, admit_before)",
+             "crate::record_effect::written_units(&[]).map(UnitDigest).collect();\n        let (admissions, admit_before)"),
         ):
             self.check_rejected_replacements("dated-work-admission", law, original, (mutant,))

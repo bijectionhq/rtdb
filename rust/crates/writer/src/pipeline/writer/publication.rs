@@ -89,7 +89,7 @@ impl WriterCore {
     ) -> Result<()> {
         let writer = self.seat.phase.writer().ok_or_else(no_writer)?;
         let Some(tx) = writer.pipeline.staged_erasure(write.version.0) else { return Ok(()); };
-        let units: BTreeSet<_> = rtdb_tx::erased_units::closed_by(tx.effects()).into_iter().collect();
+        let units: BTreeSet<_> = rtdb_tx::record_effect::closed_by(tx.effects()).into_iter().collect();
         if units.is_empty() {
             return Ok(());
         }

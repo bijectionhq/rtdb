@@ -14,7 +14,7 @@ use rtdb_typed::{bound::{BOUND_PLACE, block_owner_of_key, bound_blocks_table, bo
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, value::Value as Stored};
 use rtdb_value::cell::{Cell};
 
-use crate::transact::{Effect, ResolvedTransact};
+use crate::{record_effect::Effect, transact::ResolvedTransact};
 
 pub(crate) fn legacy_unplaced_bounds() -> Anomaly {
     Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "The database contains legacy unplaced sys.bounds rows")

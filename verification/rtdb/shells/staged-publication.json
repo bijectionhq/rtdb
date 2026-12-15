@@ -484,7 +484,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "an erase settlement must close a unit and advance the release ledger while decreasing stock": "(?s)fn has_erasure_staging_release\\(&self\\) -> bool \\{.*?edit\\.next\\.charged_bytes\\(\\) < edit\\.predecessor\\.charged_bytes\\(\\).*?edit\\.next\\.release_ledger\\(\\) != edit\\.predecessor\\.release_ledger\\(\\).*?!crate::erased_units::closed_by\\(&self\\.effects\\)\\.is_empty\\(\\)"
+        "an erase settlement must close a unit and advance the release ledger while decreasing stock": "(?s)fn has_erasure_staging_release\\(&self\\) -> bool \\{.*?edit\\.next\\.charged_bytes\\(\\) < edit\\.predecessor\\.charged_bytes\\(\\).*?edit\\.next\\.release_ledger\\(\\) != edit\\.predecessor\\.release_ledger\\(\\).*?!crate::record_effect::closed_by\\(&self\\.effects\\)\\.is_empty\\(\\)"
       }
     },
     {

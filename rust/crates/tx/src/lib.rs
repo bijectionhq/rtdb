@@ -11,6 +11,7 @@ pub mod transact;
 mod text_erase;
 pub mod request;
 pub mod log_entry;
+pub mod record_effect;
 pub mod follower;
 pub mod replay;
 pub mod restore_proof;

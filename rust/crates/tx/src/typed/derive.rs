@@ -518,8 +518,8 @@ fn publish_text_edit(
 }
 
 /// The typed storage key an erase addresses, when its effect names a logical place.
-pub(crate) fn erased_epoch_place(effect: &crate::transact::Effect) -> Option<(&TableRef, Vec<u8>)> {
-    use crate::transact::Effect;
+pub(crate) fn erased_epoch_place(effect: &crate::record_effect::Effect) -> Option<(&TableRef, Vec<u8>)> {
+    use crate::record_effect::Effect;
     use rtdb_value::{id::EntityId, place::split_key};
 
     let (table, id) = match effect {
@@ -535,11 +535,11 @@ pub(crate) fn erased_epoch_place(effect: &crate::transact::Effect) -> Option<(&T
 /// A masked payload is absent from both the replacement corpus and its retained epoch history.
 /// Rebuild at the erase cut from the same before-image and staged writes on writer and replay.
 pub(crate) fn republish_erased_corpora(
-    write: &StagedWrite, effects: &[crate::transact::Effect], histories: &dyn RowHistories,
+    write: &StagedWrite, effects: &[crate::record_effect::Effect], histories: &dyn RowHistories,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
     corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
 ) -> Result<()> {
-    use crate::transact::Effect;
+    use crate::record_effect::Effect;
     use rtdb_fold_core::erasure::EraseMark;
     use std::collections::BTreeSet;
 

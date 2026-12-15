@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{head::HeadState, history::{KeyedRetirement, ReactionRe
 use rtdb_format::event::{ChangeEventOrder, change_event_key};
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::{Db, Pool};
-use rtdb_tx::transact::{Effect, FiringRefusal, GuardedWrite, ResolvedTransact};
+use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
     changes::{ChangeLimits, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}},
     submit::{SWEEP_PRINCIPAL, Submit, reaction::{SourceConsume, gated_consumes}},

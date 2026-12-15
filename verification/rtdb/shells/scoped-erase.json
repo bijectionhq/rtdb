@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/log_entry.rs"
+        "rust/crates/tx/src/record_effect.rs"
       ],
       "require": {
         "The units a decision lands are listed by its puts": "Effect::Put \\{ cells, \\.\\. \\} => crate::erased_units::row_units\\(cells.get\\(rtdb_typed::model::UNITS\\)\\).into_iter\\(\\)\\s*\\.map\\(\\|unit\\| UnitDigest::of\\(&unit\\)\\.0\\).collect::<Vec<_>>\\(\\),\\s*_ => Vec::new\\(\\),"

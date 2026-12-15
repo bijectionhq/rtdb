@@ -20,7 +20,7 @@ use {
 mod reaction_layout;
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 
-use crate::{errors::invalid_record, ledger::TxKey, valid_time::ValidTime};
+use crate::{errors::invalid_record, ledger::TxKey, record_effect::Effect, valid_time::ValidTime};
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -48,7 +48,7 @@ use rtdb_typed::erase::dated_work::DatedUnitAdmission;
 pub(crate) use entry::has_trust_batch;
 pub use entry::{EntryBatch, Metadata, MetadataSections, is_trust_only_entry, trust_only_entry};
 pub mod db_writer;
-pub use db_writer::{Effect, HeadState};
+pub use db_writer::HeadState;
 
 /// Whether `receipt` is a recorded refusal of a total bound (SHARD-v2 R65): terminal and typed, it has a receipt share and no effects.
 pub fn recorded_total_bound_refusal(receipt: &Receipt) -> bool {

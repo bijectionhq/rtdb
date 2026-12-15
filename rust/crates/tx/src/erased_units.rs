@@ -24,23 +24,6 @@ pub fn marker_table() -> TableRef { TableRef::new("xt", "erased_units") }
 /// The marker row id of `unit`: its [`UnitDigest`].
 pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(UnitDigest::of(unit).0.to_vec()) }
 
-/// The unit digests closed by marker puts or named by a member's `Effect::FamilyErase`.
-/// The single-log fold uses these digests when recording an erase ledger entry.
-/// A scoped Xact carries its closure independently in `Effect::Closure` (R56 K6).
-pub fn closed_by(effects: &[crate::transact::db_writer::Effect]) -> Vec<UnitDigest> {
-    use crate::transact::db_writer::Effect;
-    let table = marker_table();
-    effects.iter().flat_map(|effect| -> Vec<UnitDigest> {
-        match effect {
-            Effect::Put { table: put, .. } if *put == table => {
-                effect.row_key().and_then(|(_, id)| UnitDigest::of_marker_id(&id)).into_iter().collect()
-            }
-            Effect::FamilyErase { units, .. } => units.iter().map(|unit| UnitDigest(*unit)).collect(),
-            _ => Vec::new(),
-        }
-    }).collect()
-}
-
 /// The units a stored row's `_units` cell names: each binary entry of its list. A row with no such cell carries none.
 pub fn row_units(units: Option<&Value>) -> Vec<Vec<u8>> {
     match units {
@@ -95,14 +78,6 @@ mod tests {
             }
         }
         assert_eq!(check_units(&Unread, [&b"u"[..]]).unwrap_err().erased_unit(), None);
-    }
-
-    #[test]
-    fn a_family_resolution_closes_every_digest_it_names() {
-        use crate::transact::db_writer::Effect;
-        let resolution = [Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![UnitDigest::of(b"a").0, UnitDigest::of(b"b").0] }];
-        assert_eq!(closed_by(&resolution), vec![UnitDigest::of(b"a"), UnitDigest::of(b"b")]);
-        assert!(closed_by(&[]).is_empty());
     }
 
     #[test]

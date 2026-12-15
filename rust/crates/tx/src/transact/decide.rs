@@ -3,7 +3,7 @@
 use super::candidate::{Candidate, Decided};
 
 use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, labels::DecisionVisibility};
-use super::db_writer::Effect;
+use crate::record_effect::Effect;
 use super::state::{Input, Rows, View};
 use super::*;
 

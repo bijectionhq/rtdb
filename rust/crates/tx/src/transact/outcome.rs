@@ -718,7 +718,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
                     let source = event.as_ref().ok_or_else(|| super::db_writer::kept_event_forged("A kept group needs its exact event"))?;
                     family::typed::kept_group_of(group, &source.place)
                 }).transpose()?;
-                Ok(super::db_writer::KeptCount { index: required(count.index, "a kept count's index name")?, projection, event, group })
+                Ok(crate::record_effect::KeptCount { index: required(count.index, "a kept count's index name")?, projection, event, group })
             }).collect::<Result<_>>()?;
             Effect::EraseVersions {
                 table, id, iid,
@@ -1202,7 +1202,7 @@ mod tests {
 
     #[test]
     fn an_erase_by_unit_names_its_units_by_digest() {
-        use {rtdb_value::unit_digest::UnitDigest, crate::erased_units::{closed_by, marker_id, marker_table}};
+        use {rtdb_value::unit_digest::UnitDigest, crate::{erased_units::{marker_id, marker_table}, record_effect::closed_by}};
         let marker = |unit: &[u8]| Effect::Put {
             table: marker_table(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), marker_id(unit).as_value())]),
         };
@@ -1232,7 +1232,7 @@ mod tests {
         let erase = Effect::EraseVersions {
             table: table.clone(), id: EntityId::Binary(key), iid: Iid([6; 16]),
             versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), version: 0, ordinal: 1 }], ends_visible: true,
-            kept_counts: std::collections::BTreeSet::from([super::super::db_writer::KeptCount {
+            kept_counts: std::collections::BTreeSet::from([crate::record_effect::KeptCount {
                 index: "total".into(), projection: [4; 32], event: Some(event.clone()), group: Some(group),
             }]),
         };

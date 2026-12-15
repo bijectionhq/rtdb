@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
-use crate::transact::{Effect, EntryBatch, TransactionRecord};
+use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -57,17 +57,6 @@ pub fn hold_writes(effects: &[Effect]) -> HoldWrites {
         written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));
     }
     written
-}
-
-/// The units put into rows and registered at a place or an anchor.
-pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ {
-    use rtdb_value::unit_digest::UnitDigest;
-
-    effects.iter().flat_map(|effect| match effect {
-        Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
-            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
-        _ => Vec::new(),
-    })
 }
 
 /// The sections a writer will append in its singleton genesis.

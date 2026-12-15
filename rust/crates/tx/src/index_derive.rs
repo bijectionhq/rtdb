@@ -16,7 +16,7 @@ use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_labe
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, key_terms, labelled_corpus_deltas, statistics_label};
-use crate::transact::Effect;
+use crate::record_effect::Effect;
 
 const HOME: &[u8] = b"";
 type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;

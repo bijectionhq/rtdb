@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_row_deadlines::{RowDeadlineIndex, enrollments::ReactionEnrollment};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_tx::transact::{Effect, ResolvedTransact};
+use rtdb_tx::{record_effect::Effect, transact::ResolvedTransact};
 use rtdb_typed::submit::reaction::{AdmittedInterest, InterestIndex, ReactionAddress, ReactionDecision, ReactionInterest};
 use rtdb_value::{coord::Version, error::Result, hash::Digest, id::{EntityId, TableRef}, place::split_key, value::Value};
 

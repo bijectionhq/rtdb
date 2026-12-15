@@ -24,7 +24,8 @@ use rtdb_format::log_record::{RecordFacts};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
-use super::{BranchTable, Effect, ResolvedTransact, TransactionRecord};
+use super::{BranchTable, ResolvedTransact, TransactionRecord};
+use crate::record_effect::Effect;
 use crate::errors::invalid_record;
 use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, required, table_of, table_ref, timestamp_of};
 
@@ -467,7 +468,7 @@ impl ResolvedTransact {
                 && edit.next.charged_bytes() < edit.predecessor.charged_bytes()
                 && edit.next.release_ledger().is_some()
                 && edit.next.release_ledger() != edit.predecessor.release_ledger()
-                && !crate::erased_units::closed_by(&self.effects).is_empty()
+                && !crate::record_effect::closed_by(&self.effects).is_empty()
         })
     }
 

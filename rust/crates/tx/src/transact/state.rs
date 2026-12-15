@@ -735,7 +735,7 @@ fn taints(
     let (mut taints, owed) = Taint::erased(at, t_e, erased);
     let (exact, owed) = OwedNotice::with_versions(owed, at, t_e, versions);
     taints.extend(exact);
-    let units = crate::erased_units::closed_by(effects).into_iter().map(|digest| digest.0).collect();
+    let units = crate::record_effect::closed_by(effects).into_iter().map(|digest| digest.0).collect();
     let owed = OwedNotice::with_units(owed, at, t_e, units);
     // A fork family member's resolution owes its own entry, naming the family erase it resolves and its units.
     let resolved = effects.iter().filter_map(|effect| match effect {
