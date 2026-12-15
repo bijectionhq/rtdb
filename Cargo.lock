@@ -4525,6 +4525,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-columnar",
  "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-index",
  "rtdb-reclaim",

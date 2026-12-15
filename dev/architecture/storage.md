@@ -195,6 +195,8 @@ The production activation remains closed until the owner completes the E2 qualif
 
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
 The image format has one owner, `rtdb-keys` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut, issuer marks and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
+The base also carries the framed catalog publication its root names and the source's birth facts (`ImageBirth`: class and tenant access with its `ExplicitCeilings`), authenticated by the base digest in the signed inventory.
+A replacement inherits them only from the checked image: `ImageBirth::rebased` renames each stable assigned key into the replacement Cell's realm with exactly its rights, while a source local account keeps its realm and admits no one in the new Cell.
 `prepare_image_shipment` seals one capture under a fresh attempt scope and prepares its certificate through `prepare_shipment`.
 The source Cell's `ImageShipper` (`rtdb-cell` `lifecycle/region_recovery/shipping.rs`) is its caller: each pass reserves a witness barrier, captures every database at its barrier cut through the `ImageSource` port, ships and publishes each certificate, then publishes the Cell manifest.
 Its period must satisfy `2 · period < window − width` for every certified bucket, so the newest coverage stays live between passes.

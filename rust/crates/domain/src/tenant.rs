@@ -58,6 +58,18 @@ impl TenantSelector {
         }
     }
 
+    /// The same stable identity named by the Cell `to` that rebuilt Cell `from`'s history.
+    /// A capability key is one stable assigned key whichever Cell names it, so it moves with the history.
+    /// A local account belongs to its Cell's own accounts, which a rebuilt Cell never inherits, so it keeps its realm
+    /// and admits no one there; an OIDC subject names no Cell.
+    pub fn rebased(&self, from: &CellName, to: &CellName) -> Self {
+        match self {
+            Self::CapabilityKey { cell, key_digest } if cell == from =>
+                Self::CapabilityKey { cell: to.clone(), key_digest: *key_digest },
+            other => other.clone(),
+        }
+    }
+
     pub(crate) fn valid(&self) -> bool {
         let subject = match self {
             Self::Local { subject, .. } => subject,
@@ -120,6 +132,15 @@ impl TenantSelectors {
 
     pub fn contains_audience(&self, audience: &Self) -> bool {
         audience.0.is_subset(&self.0)
+    }
+
+    /// The audience as the Cell `to` that rebuilt Cell `from`'s history names it ([`TenantSelector::rebased`]).
+    pub fn rebased(&self, from: &CellName, to: &CellName) -> Self {
+        Self(self.0.iter().map(|selector| selector.rebased(from, to)).collect())
+    }
+
+    pub fn selectors(&self) -> impl ExactSizeIterator<Item = &TenantSelector> {
+        self.0.iter()
     }
 }
 
@@ -229,6 +250,14 @@ impl ExplicitCeilings {
 
     pub fn entries(&self) -> &[ExplicitCeiling] { &self.0 }
 
+    /// The same extensions as the Cell `to` that rebuilt Cell `from`'s history names them: each stable assigned key
+    /// keeps exactly its rights ([`TenantSelector::rebased`]).
+    pub fn rebased(&self, from: &CellName, to: &CellName) -> Result<Self> {
+        Self::try_from(self.0.iter().map(|entry| ExplicitCeiling {
+            identity: entry.identity.rebased(from, to), rights: entry.rights,
+        }).collect::<Vec<_>>())
+    }
+
     /// The rights this birth extends to the stable assigned key `key_digest` of `realm`.
     pub fn rights_of(&self, realm: &CellName, key_digest: [u8; 32]) -> ExtendedRights {
         let identity = TenantSelector::CapabilityKey { cell: realm.clone(), key_digest };
@@ -261,5 +290,37 @@ mod key_hex {
             *byte = u8::from_str_radix(&encoded[index * 2..index * 2 + 2], 16).map_err(|_| invalid())?;
         }
         Ok(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell(name: &str) -> CellName {
+        CellName::try_from(name.to_owned()).unwrap()
+    }
+
+    #[test]
+    fn a_rebuilt_cell_keeps_every_stable_key_ceiling_and_its_erase_grant() {
+        let (source, replacement) = (cell("source"), cell("replacement"));
+        let conductor = TenantSelector::CapabilityKey { cell: source.clone(), key_digest: [7; 32] };
+        let local = TenantSelector::Local { realm: source.clone(), subject: "operator".to_owned() };
+        let audience = TenantSelectors::try_from(BTreeSet::from([conductor.clone(), local.clone()])).unwrap();
+        let ceilings = ExplicitCeilings::declared(
+            vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &audience,
+        ).unwrap();
+
+        let moved_audience = audience.rebased(&source, &replacement);
+        let moved = ceilings.rebased(&source, &replacement).unwrap();
+
+        moved.require_within(&moved_audience).unwrap();
+        assert_eq!(moved.entries().len(), ceilings.entries().len());
+        assert_eq!(moved.rights_of(&replacement, [7; 32]), ceilings.rights_of(&source, [7; 32]));
+        assert!(moved.rights_of(&replacement, [7; 32]).erase);
+        assert!(!moved.rights_of(&replacement, [7; 32]).export);
+        assert!(moved_audience.admits(&replacement, TenantMember::CapabilityKey { cell: &replacement, key_digest: [7; 32] }));
+        assert!(!moved_audience.admits(&replacement, TenantMember::Local("operator")));
+        assert!(moved_audience.selectors().any(|selector| selector == &local));
     }
 }

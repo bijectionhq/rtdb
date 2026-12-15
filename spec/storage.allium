@@ -201,6 +201,8 @@ entity PublicationReceipt {
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.
 -- The certified recovery image has one format: a base object and a contiguous suffix of log objects, each canonical CBOR tagged with its format domain and sealed under the bucket's outer AEAD.
 -- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut, its issuer marks and the retirement effects it already reflects.
+-- The base also holds the catalog publication its root names and the source database's immutable birth facts: its class and tenant access with the explicit Erase and Export ceilings.
+-- A replacement takes its birth facts only from the certified base, with each stable assigned key renamed into the replacement Cell's realm and keeping exactly its rights.
 -- Each suffix object holds the committed batches of a contiguous keeper position range above the base, each with its logical version and system time.
 -- The checked image decodes only exact encodings, and its database, base position and suffix extents must equal the certificate's inventory entries.
 -- The image's keeper position and logical cut after the suffix must equal the certified database cut.

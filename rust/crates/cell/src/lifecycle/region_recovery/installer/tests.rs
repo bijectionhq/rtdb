@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{
     Bucket, ClosureLink, Generation, IssuerMark, RecoveryImageBuilder, RegionalKey, Window,
     cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, verify_cell_cut},
-    image::{CertifiedImageBuilder, ImageBase, ImageRecord, ImageSuffix},
+    image::{CertifiedImageBuilder, ImageAccess, ImageBase, ImageBirth, ImageClass, ImageRecord, ImageSuffix},
 };
 use rtdb_keys::family_head::recovery::Object;
 use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
@@ -94,7 +94,13 @@ async fn image(last_time: i64) -> CertifiedImage {
         issuer_marks: Vec::new(),
         retired_effects: Vec::new(),
         catalog_root: [3; 32],
+        root_publish: b"publish".to_vec(),
         units: Vec::new(),
+        birth: ImageBirth {
+            realm: rtdb_domain::names::CellName::try_from("source".to_owned()).unwrap(),
+            class: ImageClass::Data,
+            access: ImageAccess::Open,
+        },
     }.encode().unwrap();
     let record = |position: u64, version: u64, time: i64| ImageRecord {
         position, version, system_time: Timestamp(time), batch: vec![1, 2, 3].into(),

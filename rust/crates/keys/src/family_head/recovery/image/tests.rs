@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors};
 use crate::family_head::recovery::{Generation, RegionalKey};
 
 const DATABASE: Uuid = Uuid::from_u128(1);
@@ -32,7 +33,25 @@ fn base() -> ImageBase {
             ImageUnit { name: "catalog/root".into(), bytes: Zeroizing::new(b"root".to_vec()) },
             ImageUnit { name: "data/0001".into(), bytes: Zeroizing::new(b"rows".to_vec()) },
         ],
+        root_publish: b"publish".to_vec(),
+        birth: birth(),
     }
+}
+
+fn realm(name: &str) -> CellName {
+    CellName::try_from(name.to_owned()).unwrap()
+}
+
+fn birth() -> ImageBirth {
+    let conductor = TenantSelector::CapabilityKey { cell: realm("source"), key_digest: [7; 32] };
+    let identities = TenantSelectors::try_from(std::collections::BTreeSet::from([
+        conductor.clone(),
+        TenantSelector::Local { realm: realm("source"), subject: "operator".into() },
+    ])).unwrap();
+    let ceilings = ExplicitCeilings::declared(
+        vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &identities,
+    ).unwrap();
+    ImageBirth { realm: realm("source"), class: ImageClass::Data, access: ImageAccess::Restricted { identities, ceilings } }
 }
 
 fn record(position: u64, version: u64, time: i64) -> ImageRecord {
@@ -82,9 +101,47 @@ fn the_image_objects_round_trip_exactly_and_refuse_trailing_or_foreign_bytes() {
     let mut unordered = base.clone();
     unordered.units.reverse();
     assert!(unordered.encode().is_err());
-    let mut foreign = base;
+    let mut foreign = base.clone();
     foreign.cut.basis = Cut::new([8; 16], 9);
     assert!(foreign.encode().is_err());
+    let mut unpublished = base;
+    unpublished.root_publish.clear();
+    assert!(unpublished.encode().is_err());
+}
+
+#[test]
+fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside_its_audience() {
+    for access in [ImageAccess::Closed, ImageAccess::Hidden, ImageAccess::Open] {
+        let mut plain = base();
+        plain.birth.access = access;
+        plain.birth.class = ImageClass::Ledger;
+        assert_eq!(ImageBase::decode(&plain.encode().unwrap()).unwrap().birth, plain.birth);
+    }
+    let decoded = ImageBase::decode(&base().encode().unwrap()).unwrap();
+    assert_eq!(decoded.birth, birth());
+
+    let ImageAccess::Restricted { ceilings, .. } = birth().access else { unreachable!() };
+    let narrower = TenantSelectors::try_from(std::collections::BTreeSet::from([
+        TenantSelector::Local { realm: realm("source"), subject: "operator".into() },
+    ])).unwrap();
+    let mut outside = base();
+    outside.birth.access = ImageAccess::Restricted { identities: narrower, ceilings };
+    assert!(outside.encode().is_err());
+}
+
+#[tokio::test]
+async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() {
+    let base_bytes = base().encode().unwrap();
+    let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
+    let image = CertifiedImageBuilder.build(&bucket(), &base_entry, &[], vec![base_bytes]).await.unwrap();
+    let moved = image.birth().rebased(&realm("replacement")).unwrap();
+    let (ImageAccess::Restricted { ceilings: source, .. }, ImageAccess::Restricted { identities, ceilings }) =
+        (&image.birth().access, &moved.access) else { panic!("the replacement keeps a restricted audience") };
+    assert_eq!(moved.class, ImageClass::Data);
+    assert_eq!(ceilings.entries().len(), source.entries().len());
+    assert_eq!(ceilings.rights_of(&realm("replacement"), [7; 32]), source.rights_of(&realm("source"), [7; 32]));
+    assert!(ceilings.rights_of(&realm("replacement"), [7; 32]).erase);
+    ceilings.require_within(identities).unwrap();
 }
 
 #[tokio::test]

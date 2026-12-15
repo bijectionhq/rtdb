@@ -7,11 +7,17 @@
 //! Each suffix object holds the committed batches of a contiguous keeper position range above the base.
 //! Every object is canonical CBOR, tagged with its format domain, and decodes only when it is consumed exactly.
 //! The checked image carries no source key: the replacement Cell seals its history under its own keys.
+//! The base also carries the source database's immutable birth facts, its class and tenant access with the explicit
+//! Erase and Export ceilings, so a replacement inherits them from certified history and never from its caller.
 
 use std::{collections::BTreeMap, convert::Infallible, num::NonZeroU64};
 
 use minicbor::{Decoder, Encoder, encode::Error};
 use rtdb_crypto::Signer;
+use rtdb_domain::{
+    names::CellName,
+    tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors},
+};
 use rtdb_value::{
     coord::{Cut, Lsn, TimedCut},
     error::Result,
@@ -41,6 +47,56 @@ pub struct ImageUnit {
     pub bytes: Zeroizing<Vec<u8>>,
 }
 
+/// The class the source database was born with. A ledger is never succeeded from surviving history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImageClass {
+    Data,
+    Ledger,
+}
+
+/// The source database's tenant access as its birth decided it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ImageAccess {
+    /// The source had no recorded access and served no tenant.
+    Closed,
+    Hidden,
+    Open,
+    Restricted { identities: TenantSelectors, ceilings: ExplicitCeilings },
+}
+
+/// The immutable birth facts of the source database, named in the realm of the Cell that served it.
+/// Birth-gated rights (Erase and Export beyond an assignment root's ceiling) apply only where these facts extend them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ImageBirth {
+    pub realm: CellName,
+    pub class: ImageClass,
+    pub access: ImageAccess,
+}
+
+impl ImageBirth {
+    /// The same facts as the replacement Cell `to` names them: every stable assigned key keeps its audience membership
+    /// and its exact ceiling ([`TenantSelector::rebased`]).
+    pub fn rebased(&self, to: &CellName) -> Result<Self> {
+        let access = match &self.access {
+            ImageAccess::Restricted { identities, ceilings } => {
+                let identities = identities.rebased(&self.realm, to);
+                let ceilings = ceilings.rebased(&self.realm, to)?;
+                ceilings.require_within(&identities)?;
+                ImageAccess::Restricted { identities, ceilings }
+            }
+            other => other.clone(),
+        };
+        Ok(Self { realm: to.clone(), class: self.class, access })
+    }
+
+    fn check(&self) -> bool {
+        match &self.access {
+            ImageAccess::Restricted { identities, ceilings } => ceilings.require_within(identities).is_ok(),
+            ImageAccess::Closed | ImageAccess::Hidden | ImageAccess::Open => true,
+        }
+    }
+}
+
 /// The database's catalog closure at one applied keeper position.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageBase {
@@ -54,8 +110,12 @@ pub struct ImageBase {
     /// Strictly ordered retirement effects the closure already reflects.
     pub retired_effects: Vec<[u8; 32]>,
     pub catalog_root: [u8; 32],
+    /// The source's framed catalog publication at `position`, whose root `catalog_root` names: the frontier, chain
+    /// and fold digests and floors a catalog opens with.
+    pub root_publish: Vec<u8>,
     /// Strictly ordered by name.
     pub units: Vec<ImageUnit>,
+    pub birth: ImageBirth,
 }
 
 /// One committed batch at its keeper position and logical coordinate.
@@ -101,6 +161,8 @@ impl ImageBase {
             || !self.retired_effects.windows(2).all(|pair| pair[0] < pair[1])
             || !self.units.windows(2).all(|pair| pair[0].name < pair[1].name)
             || self.units.iter().any(|unit| unit.name.is_empty())
+            || self.root_publish.is_empty()
+            || !self.birth.check()
         {
             return Err(fault("Recovery image base has invalid coordinates or ordering"));
         }
@@ -108,7 +170,7 @@ impl ImageBase {
     }
 
     fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(8)?
+        out.array(10)?
             .str(BASE_DOMAIN)?
             .bytes(self.database.as_bytes())?
             .u64(self.position)?;
@@ -121,15 +183,15 @@ impl ImageBase {
         for effect in &self.retired_effects {
             out.bytes(effect)?;
         }
-        out.bytes(&self.catalog_root)?.array(self.units.len() as u64)?;
+        out.bytes(&self.catalog_root)?.bytes(&self.root_publish)?.array(self.units.len() as u64)?;
         for unit in &self.units {
             out.array(2)?.str(&unit.name)?.bytes(&unit.bytes)?;
         }
-        Ok(())
+        write_birth(out, &self.birth)
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 8)?;
+        array(input, 10)?;
         (input.str().ok()? == BASE_DOMAIN).then_some(())?;
         Some(Self {
             database: uuid(input)?,
@@ -138,6 +200,7 @@ impl ImageBase {
             issuer_marks: list(input, decode_mark)?,
             retired_effects: list(input, fixed::<32>)?,
             catalog_root: fixed(input)?,
+            root_publish: input.bytes().ok()?.to_vec(),
             units: list(input, |input| {
                 array(input, 2)?;
                 Some(ImageUnit {
@@ -145,8 +208,103 @@ impl ImageBase {
                     bytes: Zeroizing::new(input.bytes().ok()?.to_vec()),
                 })
             })?,
+            birth: read_birth(input)?,
         })
     }
+}
+
+const CLASS_DATA: u8 = 0;
+const CLASS_LEDGER: u8 = 1;
+const ACCESS_CLOSED: u8 = 0;
+const ACCESS_HIDDEN: u8 = 1;
+const ACCESS_OPEN: u8 = 2;
+const ACCESS_RESTRICTED: u8 = 3;
+const SELECTOR_LOCAL: u8 = 0;
+const SELECTOR_OIDC: u8 = 1;
+const SELECTOR_KEY: u8 = 2;
+
+fn write_birth(out: &mut Cbor, birth: &ImageBirth) -> std::result::Result<(), Error<Infallible>> {
+    let class = match birth.class {
+        ImageClass::Data => CLASS_DATA,
+        ImageClass::Ledger => CLASS_LEDGER,
+    };
+    out.array(3)?.str(birth.realm.as_str())?.u8(class)?;
+    match &birth.access {
+        ImageAccess::Closed => { out.array(1)?.u8(ACCESS_CLOSED)?; }
+        ImageAccess::Hidden => { out.array(1)?.u8(ACCESS_HIDDEN)?; }
+        ImageAccess::Open => { out.array(1)?.u8(ACCESS_OPEN)?; }
+        ImageAccess::Restricted { identities, ceilings } => {
+            out.array(3)?.u8(ACCESS_RESTRICTED)?.array(identities.selectors().len() as u64)?;
+            for selector in identities.selectors() {
+                write_selector(out, selector)?;
+            }
+            out.array(ceilings.entries().len() as u64)?;
+            for ceiling in ceilings.entries() {
+                out.array(3)?;
+                write_selector(out, &ceiling.identity)?;
+                out.bool(ceiling.rights.erase)?.bool(ceiling.rights.export)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_selector(out: &mut Cbor, selector: &TenantSelector) -> std::result::Result<(), Error<Infallible>> {
+    match selector {
+        TenantSelector::Local { realm, subject } => out.array(3)?.u8(SELECTOR_LOCAL)?.str(realm.as_str())?.str(subject)?,
+        TenantSelector::Oidc { issuer, subject } => out.array(3)?.u8(SELECTOR_OIDC)?.str(issuer)?.str(subject)?,
+        TenantSelector::CapabilityKey { cell, key_digest } =>
+            out.array(3)?.u8(SELECTOR_KEY)?.str(cell.as_str())?.bytes(key_digest)?,
+    };
+    Ok(())
+}
+
+fn read_birth(input: &mut Decoder<'_>) -> Option<ImageBirth> {
+    array(input, 3)?;
+    let realm = CellName::try_from(input.str().ok()?.to_owned()).ok()?;
+    let class = match input.u8().ok()? {
+        CLASS_DATA => ImageClass::Data,
+        CLASS_LEDGER => ImageClass::Ledger,
+        _ => return None,
+    };
+    let fields = input.array().ok()??;
+    let access = match (input.u8().ok()?, fields) {
+        (ACCESS_CLOSED, 1) => ImageAccess::Closed,
+        (ACCESS_HIDDEN, 1) => ImageAccess::Hidden,
+        (ACCESS_OPEN, 1) => ImageAccess::Open,
+        (ACCESS_RESTRICTED, 3) => {
+            let selectors = list(input, read_selector)?;
+            let ceilings = list(input, |input| {
+                array(input, 3)?;
+                let identity = read_selector(input)?;
+                Some(ExplicitCeiling { identity, rights: ExtendedRights { erase: input.bool().ok()?, export: input.bool().ok()? } })
+            })?;
+            // Canonical: both lists strictly in the order their sets keep.
+            if !selectors.windows(2).all(|pair| pair[0] < pair[1]) || !ceilings.windows(2).all(|pair| pair[0] < pair[1]) {
+                return None;
+            }
+            ImageAccess::Restricted {
+                identities: TenantSelectors::try_from(selectors.into_iter().collect::<std::collections::BTreeSet<_>>()).ok()?,
+                ceilings: ExplicitCeilings::try_from(ceilings).ok()?,
+            }
+        }
+        _ => return None,
+    };
+    Some(ImageBirth { realm, class, access })
+}
+
+fn read_selector(input: &mut Decoder<'_>) -> Option<TenantSelector> {
+    array(input, 3)?;
+    Some(match input.u8().ok()? {
+        SELECTOR_LOCAL => TenantSelector::Local {
+            realm: CellName::try_from(input.str().ok()?.to_owned()).ok()?, subject: input.str().ok()?.to_owned(),
+        },
+        SELECTOR_OIDC => TenantSelector::Oidc { issuer: input.str().ok()?.to_owned(), subject: input.str().ok()?.to_owned() },
+        SELECTOR_KEY => TenantSelector::CapabilityKey {
+            cell: CellName::try_from(input.str().ok()?.to_owned()).ok()?, key_digest: fixed(input)?,
+        },
+        _ => return None,
+    })
 }
 
 impl ImageSuffix {
@@ -257,6 +415,11 @@ impl CertifiedImage {
     /// Closure effects the replacement must apply before serving, in the order they were applied.
     pub fn closures(&self) -> &[AppliedClosure] {
         &self.closures
+    }
+
+    /// The source database's birth facts, authenticated by the base object's digest in the signed inventory.
+    pub fn birth(&self) -> &ImageBirth {
+        &self.base.birth
     }
 
     /// Refuse an image whose database, keeper position or cut time disagrees with the certified database cut.
