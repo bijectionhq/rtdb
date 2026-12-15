@@ -21,30 +21,30 @@ theorem link_projects_known (after through certifiedPrefix : Nat) (frames : Nat 
       RTDB.Reclaim.Kernel.project ⟨certifiedPrefix, frames⟩ after through = .known := by
   unfold projects_known RTDB.Reclaim.Kernel.project
   by_cases hb : after < certifiedPrefix ∨ through < after
-  · rw [if_pos hb]
+  · rw [ite_eq_left hb]
     constructor
     · intro h
       exfalso
       omega
     · intro h
       cases h
-  · rw [if_neg hb]
+  · rw [ite_eq_right hb]
     by_cases he : after = through
-    · rw [if_pos he]
+    · rw [ite_eq_left he]
       constructor
       · intro _
         rfl
       · intro _
         omega
-    · rw [if_neg he]
+    · rw [ite_eq_right he]
       by_cases hk : RTDB.Reclaim.Kernel.countIn frames after through = through - after
-      · rw [if_pos hk]
+      · rw [ite_eq_left hk]
         constructor
         · intro _
           rfl
         · intro _
           omega
-      · rw [if_neg hk]
+      · rw [ite_eq_right hk]
         constructor
         · intro h
           exfalso

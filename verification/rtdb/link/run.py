@@ -132,7 +132,8 @@ def check_control(lake, package, specs, proof, baseline, control):
                 not all(Path(error["fileName"]).name == proof.name and
                         start <= error["pos"]["line"] < stop and
                         error["data"].startswith(("unsolved goals", "Tactic ", "Type mismatch",
-                                                   "Application type mismatch", "'change' tactic failed"))
+                                                   "Application type mismatch", "'change' tactic failed",
+                                                   "omega could not prove"))
                         for error in errors)):
             raise ValueError(f"{control['name']}: expected proof failure in {control['theorem']}\n"
                              f"{result.stdout}{result.stderr}")
