@@ -6,7 +6,9 @@ use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_database::read_capture::CapturedHead;
-use rtdb_effects::{Monotonic, WallClock, WallTime};
+use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
+use rtdb_auth::AnswerRelease;
+use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::AdmittedCapability};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
@@ -19,7 +21,7 @@ use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use crate::protocol::principal::principal_pin_name;
 use crate::protocol::{
-    ChangeFeedPort, FeedPage, FeedRead, SealedChangeResponse, database::to_wire,
+    ChangeFeedPort, FeedPage, FeedRead, RowChangeResponse, SealedChangeResponse, database::to_wire,
     decode::data::{DecodedOwnerScope, DecodedSealedChanges},
     interests::{Admission, InterestId, InterestIndex, WatchedWitness},
     pages::{TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced},
@@ -76,24 +78,37 @@ impl OwnerAuthority {
     }
 
     fn admit_reader(&self, principal: &Principal, owner_pool: &str, now: WallTime) -> Reply<rtdb_value::labels::ReaderScope> {
-        let Some(capability) = principal.capability() else {
-            let scope = principal.authorize_scoped(self.name(), Right::Read).map_err(|error| refusal(&error))?;
-            crate::protocol::change_feed::require_feed_visibility(&scope)?;
-            return Ok(scope);
+        let scope = match principal.capability() {
+            None => principal.authorize_scoped(self.name(), Right::Read).map_err(|error| refusal(&error))?,
+            // A Read is never birth-gated, so the binding's extensions do not enter this owner feed's admission.
+            Some(capability) => self.reader_permit(capability, owner_pool, now)?.into_reader_scope(),
         };
+        crate::protocol::change_feed::require_feed_visibility(&scope)?;
+        Ok(scope)
+    }
+
+    /// Mints the release of one owner feed page under the reader's current authority, as [`Self::admit_reader`] admits it.
+    fn release_reader(&self, principal: &Principal, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<AnswerRelease> {
+        let Some(capability) = principal.capability() else {
+            let read = principal.configured_read(self.name()).map_err(|error| refusal(&error))?;
+            crate::protocol::change_feed::require_feed_visibility(read.reader_scope())?;
+            return Ok(read.into_answer_release());
+        };
+        let permit = self.reader_permit(capability, owner_pool, now)?;
+        crate::protocol::change_feed::require_feed_visibility(permit.reader_scope())?;
+        permit.into_answer_release(capability, sampled, now).map_err(|error| refusal(&error))
+    }
+
+    fn reader_permit(&self, capability: &AdmittedCapability, owner_pool: &str, now: WallTime) -> Reply<Authorized<DatabaseTarget>> {
         let home = rtdb_domain::names::PoolName::try_from(self.binding.pool.clone())
             .map_err(|_| Reason::Forbidden(Empty {}))?;
         if !capability.leaf().pool_ceiling.admits(&home) {
             return Err(Reason::Forbidden(Empty {}));
         }
         let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database);
-        // A Read is never birth-gated, so the binding's extensions do not enter this owner feed's admission.
-        let scope = capability.authorize_database(owner_pool, self.database().0, &birth_key,
+        capability.authorize_database(owner_pool, self.database().0, &birth_key,
             &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now)
-            .map(|permit| permit.into_reader_scope())
-            .map_err(|error| refusal(&error))?;
-        crate::protocol::change_feed::require_feed_visibility(&scope)?;
-        Ok(scope)
+            .map_err(|error| refusal(&error))
     }
 }
 
@@ -272,18 +287,29 @@ impl OwnerFeedPort {
     }
 
     async fn check_interest(&self, principal: &Principal) -> Reply<rtdb_value::labels::ReaderScope> {
+        let binding = self.current_binding(principal).await?;
+        binding.admit_reader(principal, &self.local_pool, self.wall.now())
+    }
+
+    /// Checks the interest's authority after the snapshot a page answers from, and mints the release of that page.
+    async fn release_interest(&self, principal: &Principal) -> Reply<AnswerRelease> {
+        let binding = self.current_binding(principal).await?;
+        binding.release_reader(principal, &self.local_pool, self.monotonic.now(), self.wall.now())
+    }
+
+    async fn current_binding(&self, principal: &Principal) -> Reply<OwnerAuthority> {
         let now = self.wall.now();
         principal.revalidate(Timestamp(now.as_micros())).await.map_err(|error| refusal(&error))?;
         let binding = self.heads.owner_authority(principal, self.authority.database(), Some(self.authority.name())).await?;
         if binding != self.authority {
             return Err(Reason::Forbidden(Empty {}));
         }
-        binding.admit_reader(principal, &self.local_pool, self.wall.now())
+        Ok(binding)
     }
 
     async fn read_page(
         &self, read: FeedRead<'_, Arc<Principal>>, snapshot: &OwnerSnapshot,
-    ) -> Reply<FeedPage> {
+    ) -> Reply<OwnerPage> {
         let target = Version(read.open.through.unwrap_or(u64::MAX));
         let certificate = snapshot.archive.certify(
             Version(read.after), target, &snapshot.selection(&self.scope)?, Some(snapshot.seat.ordinal),
@@ -292,7 +318,7 @@ impl OwnerFeedPort {
         let certificate = match certificate {
             Ok(certificate) => certificate,
             Err(error) if rtdb_database::errors::needs_cut_certificate(&error) => {
-                return Ok(FeedPage::Waiting);
+                return Ok(OwnerPage::Waiting);
             }
             Err(error) => return Err(archive_refusal(error)),
         };
@@ -300,8 +326,14 @@ impl OwnerFeedPort {
             interests: read.interests, after: read.after, through: read.open.through, limit_groups: read.open.limit_groups,
             after_event: read.after_event, event_pages: read.open.event_limits,
         }, Some((&snapshot.seat, &snapshot.head))).await
-            .map(|page| FeedPage::Read(page, WitnessAdvances::default()))
+            .map(OwnerPage::Read)
     }
+}
+
+/// An owner feed page read before its interests' authorities release it.
+enum OwnerPage {
+    Read(RowChangeResponse),
+    Waiting,
 }
 
 async fn owner_interest_principal(
@@ -382,11 +414,17 @@ impl ChangeFeedPort for OwnerFeedPort {
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         let page = self.read_page(read, &snapshot).await;
-        let lapsed = read.interests.authorities_lapsed(|principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
+        let release = match read.interests.authorities_released(|principal| self.release_interest(principal)).await {
+            Ok(Some(release)) => release,
+            Ok(None) => return Err(Reason::Unauthorized(Default::default())),
+            Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
+        };
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         self.check_snapshot(read.after, &snapshot.seat).await?;
-        page
+        Ok(match page? {
+            OwnerPage::Read(page) => FeedPage::Read(page, WitnessAdvances::default(), release),
+            OwnerPage::Waiting => FeedPage::Waiting,
+        })
     }
 
     async fn advanced(&self, _: FeedRead<'_, Self::Authority>, _: Option<u64>) -> Reply<()> {

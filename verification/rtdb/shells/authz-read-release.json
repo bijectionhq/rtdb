@@ -53,6 +53,40 @@
         "the first routed header is bounded by the current exact authority": "let cutoff = read_authority_cutoff\\(&admitted, &release, cutoff, &self\\.0\\.monotonic, &self\\.0\\.wall\\)\\.await\\?;\\s*\\(cutoff, Some\\(grant\\)\\)[\\s\\S]+?if let Some\\(cutoff\\) = &cutoff && admitted\\.routed_delivery\\(\\) \\{\\s*let wire = cutoff\\.wire_nanos\\(\\)",
         "every Read page hands off under a release minted for it": "if let Some\\(grant\\) = first_grant \\{\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;[\\s\\S]+?let grant = read_grant\\(&admitted, view\\.as_ref\\(\\)\\)\\.await\\?;\\s*let authority = read_release\\(&admitted, &release\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), authority, cutoff\\.clone\\(\\)\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/delivery/egress/stream.rs"
+      ],
+      "require": {
+        "a long-lived stream's batch is bounded by its release and one answer window": "let window = DeliveryCutoff::answer_window\\(Arc::clone\\(&monotonic\\), Arc::clone\\(&wall\\)\\);\\s*let cutoff = release\\.into_bounds\\(\\)\\.into_iter\\(\\)\\.try_fold\\(window, \\|earliest, bound\\| \\{[\\s\\S]*?\\.ok_or_else\\(unbounded\\)\\?;\\s*Ok::<_, Anomaly>\\(earliest\\.earlier\\(&cutoff\\)\\)",
+        "no frame of a batch enters its stream after the release lapses": "let frame = self\\.frames\\.pop_front\\(\\)\\?;\\s*if !self\\.cutoff\\.is_live\\(\\) \\{\\s*self\\.frames\\.clear\\(\\);\\s*return Some\\(Err\\(lapsed\\(\\)\\)\\);\\s*\\}\\s*Some\\(Ok\\(frame\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/change_feed.rs"
+      ],
+      "require": {
+        "rows, cuts and witness state are change feed answers": "matches!\\(reply\\.outcome, Some\\(Outcome::Page\\(_\\) \\| Outcome::WitnessInvalidated\\(_\\) \\| Outcome::Restored\\(_\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "a change feed's answers enter its stream only under their release": "FeedFrame::Control\\(reply\\) => \\{\\s*if crate::protocol::change_feed::answers\\(&reply\\) \\{\\s*Err\\(internal_status\\([^;]*\\)\\)\\?;\\s*\\}\\s*yield reply;\\s*\\}\\s*FeedFrame::Released\\(replies, release\\) => \\{\\s*let mut frames = ReleasedFrames::release\\(replies, release, Arc::clone\\(&monotonic\\), Arc::clone\\(&wall\\)\\)[\\s\\S]*?while let Some\\(reply\\) = frames\\.next_frame\\(\\) \\{\\s*yield reply\\.map_err",
+        "both change feed paths are served through the per-stream release": "let mut replies = released_feed\\(verbs::change_feed\\(open\\.database, open, Arc::new\\(port\\), commands, memory\\),[\\s\\S]*?let mut replies = released_feed\\(verbs::change_feed\\(bound, open, Arc::new\\(port\\), commands, memory\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "an owner feed page is released by every interest's reader permit after its snapshot": "let permit = self\\.reader_permit\\(capability, owner_pool, now\\)\\?;\\s*crate::protocol::change_feed::require_feed_visibility\\(permit\\.reader_scope\\(\\)\\)\\?;\\s*permit\\.into_answer_release\\(capability, sampled, now\\)[\\s\\S]*?let page = self\\.read_page\\(read, &snapshot\\)\\.await;\\s*let release = match read\\.interests\\.authorities_released\\(\\|principal\\| self\\.release_interest\\(principal\\)\\)\\.await \\{\\s*Ok\\(Some\\(release\\)\\) => release,\\s*Ok\\(None\\) => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*Err\\(lapsed\\) => return Ok\\(FeedPage::AuthorityLapsed\\(lapsed\\)\\),\\s*\\};"
+      }
     }
   ]
 }

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_adapter_api::typed as typed_wire;
+use rtdb_auth::AnswerRelease;
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_typed::read::ReadReport;
@@ -66,11 +67,11 @@ impl<A> Clone for FeedRead<'_, A> {
 
 impl<A> Copy for FeedRead<'_, A> {}
 
-/// A live feed's page read: the page or restore marker its interests read, or the live interests whose own authority
-/// no longer held before the read or after its snapshot, each with the refusal its check met, in which case nothing of
-/// the read is delivered.
+/// A live feed's page read: the page or restore marker its interests read, with the joint release every live interest's
+/// own authority minted for it after its snapshot; or the live interests whose own authority no longer held before the
+/// read or after its snapshot, each with the refusal its check met, in which case nothing of the read is delivered.
 pub enum FeedPage {
-    Read(RowChangeResponse, WitnessAdvances),
+    Read(RowChangeResponse, WitnessAdvances, AnswerRelease),
     /// No new owner cut is yet certified. Keep the cursor and poll again on an advance.
     Waiting,
     Lapsed(Vec<(InterestId, proto::Refusal)>),
@@ -96,6 +97,30 @@ pub fn changes_read_refusal(
         }
     }
     refusal
+}
+
+/// One step of a change feed's stream: a control reply, which carries no row, cut or witness state, or the replies one
+/// page read produced, released together by the joint release its interests' authorities minted for that read.
+pub enum FeedFrame {
+    Control(proto::ChangesReply),
+    Released(Vec<proto::ChangesReply>, AnswerRelease),
+}
+
+impl FeedFrame {
+    /// The reply as the stream would carry it, when it needs no release.
+    pub fn control(&self) -> Option<&proto::ChangesReply> {
+        match self {
+            Self::Control(reply) => Some(reply),
+            Self::Released(..) => None,
+        }
+    }
+}
+
+/// Whether `reply` carries rows, a cut or witness state read under the interests' authorities, which only a release
+/// lets into the feed's stream.
+pub fn answers(reply: &proto::ChangesReply) -> bool {
+    use proto::changes_reply::Outcome;
+    matches!(reply.outcome, Some(Outcome::Page(_) | Outcome::WitnessInvalidated(_) | Outcome::Restored(_)))
 }
 
 #[derive(Default)]

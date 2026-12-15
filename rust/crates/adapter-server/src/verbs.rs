@@ -37,7 +37,7 @@ use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseStatus, Outcome, PoolFeedSubscription,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
     SuspensionRead, Verb, WriterBinding,
-    change_feed::{ChangeFeedPort, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
+    change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
     fields,
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, owner_row_interest},
     proto::{self, watch_session_reply::Outcome as WatchReply},
@@ -308,13 +308,16 @@ fn cursor_covers(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> 
 /// pushed. Raises between two reads coalesce into one advance carrying the newest floors.
 /// Collection can also advance without an applied record. A held feed sends the durable retained floor under the same
 /// footprint authority, including a nonzero boundary found when registering an interest.
+///
+/// A page, the witness invalidations it drains and a restore marker leave as one [`FeedFrame::Released`] batch, under the
+/// joint release the page's interests minted after its snapshot; every other reply is a [`FeedFrame::Control`].
 pub fn change_feed<P: ChangeFeedPort>(
     bound: DatabaseId,
     open: DecodedChangesOpen,
     port: Arc<P>,
     commands: impl Stream<Item = Result<proto::ChangesCommand, Status>> + Send + 'static,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-) -> BoxStream<'static, Result<proto::ChangesReply, Status>> {
+) -> BoxStream<'static, Result<FeedFrame, Status>> {
     use proto::{changes_command::Command, changes_reply::Outcome as Reply};
 
     enum Step {
@@ -343,7 +346,7 @@ pub fn change_feed<P: ChangeFeedPort>(
     });
     async_stream::try_stream! {
         if let Err(rebound) = admit(bound, &open.database.0) {
-            yield reply(refused(rebound));
+            yield FeedFrame::Control(reply(refused(rebound)));
             return;
         }
         let starting = open.starting.clone();
@@ -360,11 +363,11 @@ pub fn change_feed<P: ChangeFeedPort>(
                         cursor: Some(starting.clone()), expires_at_micros: grant.window.expires.0,
                     };
                     warning = Some((deadline, pinned.clone()));
-                    yield reply(Reply::CursorPinned(pinned));
+                    yield FeedFrame::Control(reply(Reply::CursorPinned(pinned)));
                     Some(grant)
                 }
                 Err(reason) => {
-                    yield reply(refused(reason));
+                    yield FeedFrame::Control(reply(refused(reason)));
                     return;
                 }
             }
@@ -372,7 +375,7 @@ pub fn change_feed<P: ChangeFeedPort>(
             None
         };
         let feed_reply = reply.clone();
-        let mut feed: BoxStream<'_, Result<proto::ChangesReply, Status>> = async_stream::try_stream! {
+        let mut feed: BoxStream<'_, Result<FeedFrame, Status>> = async_stream::try_stream! {
         let reply = feed_reply;
         let mut commands = Box::pin(commands);
         let mut interests = InterestIndex::<P::Authority>::default();
@@ -383,14 +386,14 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut floors = match port.floors().await {
             Ok(floors) => floors,
             Err(reason) => {
-                yield reply(refused(reason));
+                yield FeedFrame::Control(reply(refused(reason)));
                 return;
             }
         };
         let mut retained = match port.retained_floor().await {
             Ok(retained) => retained,
             Err(reason) => {
-                yield reply(refused(reason));
+                yield FeedFrame::Control(reply(refused(reason)));
                 return;
             }
         };
@@ -436,47 +439,47 @@ pub fn change_feed<P: ChangeFeedPort>(
                         match register(port.as_ref(), &mut interests, &memory, &registration, interest, &after, &open, &report).await {
                             Ok((lapses_at, lane_cursor)) => {
                                 owed = true;
-                                yield reply(Reply::Registered(proto::InterestRegistered {
+                                yield FeedFrame::Control(reply(Reply::Registered(proto::InterestRegistered {
                                     id, after: position, lapses_at_micros: lapses_at.map(WallTime::as_micros),
                                     after_event: after_event.clone(), lane_cursor,
-                                }));
+                                })));
                                 if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
                                     if !delivered.is_empty() {
-                                        yield reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                                        yield FeedFrame::Control(reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
                                             at: position, retained: Some(baseline), interests: delivered,
-                                        }));
+                                        })));
                                     }
                                 }
                             }
-                            Err(reason) => yield reply(interest_refused(id, reason, &report)),
+                            Err(reason) => yield FeedFrame::Control(reply(interest_refused(id, reason, &report))),
                         }
                     }
                     Some(Command::RegisterAuthority(registration)) => {
                         let handle = registration.handle;
                         match set_authority(port.as_ref(), &mut interests, &memory, handle, registration.credential.as_ref(), false).await {
-                            Ok(lapses_at_micros) => yield reply(Reply::AuthorityRegistered(proto::AuthorityRegistered { handle, lapses_at_micros })),
-                            Err(reason) => yield reply(authority_refused(handle, reason)),
+                            Ok(lapses_at_micros) => yield FeedFrame::Control(reply(Reply::AuthorityRegistered(proto::AuthorityRegistered { handle, lapses_at_micros }))),
+                            Err(reason) => yield FeedFrame::Control(reply(authority_refused(handle, reason))),
                         }
                     }
                     Some(Command::RenewAuthority(renewal)) => {
                         let handle = renewal.handle;
                         match set_authority(port.as_ref(), &mut interests, &memory, handle, renewal.credential.as_ref(), true).await {
-                            Ok(lapses_at_micros) => yield reply(Reply::AuthorityRenewed(proto::AuthorityRenewed { handle, lapses_at_micros })),
-                            Err(reason) => yield reply(authority_refused(handle, reason)),
+                            Ok(lapses_at_micros) => yield FeedFrame::Control(reply(Reply::AuthorityRenewed(proto::AuthorityRenewed { handle, lapses_at_micros }))),
+                            Err(reason) => yield FeedFrame::Control(reply(authority_refused(handle, reason))),
                         }
                     }
                     Some(Command::UnregisterAuthority(handle)) => {
                         if interests.unregister_authority(handle) {
-                            yield reply(Reply::AuthorityUnregistered(handle));
+                            yield FeedFrame::Control(reply(Reply::AuthorityUnregistered(handle)));
                         } else {
-                            yield reply(authority_refused(handle, proto::refusal::Reason::InvalidRequest(proto::Empty {})));
+                            yield FeedFrame::Control(reply(authority_refused(handle, proto::refusal::Reason::InvalidRequest(proto::Empty {}))));
                         }
                     }
                     Some(Command::Unregister(id)) => {
                         interests.unregister(id);
                         pending_invalidations.remove(&id);
-                        yield reply(Reply::Unregistered(id));
+                        yield FeedFrame::Control(reply(Reply::Unregistered(id)));
                     }
                     Some(Command::AcknowledgeCursor(cursor)) => {
                         let (id, grant) = open.cursor_pin_id.zip(grant)
@@ -497,10 +500,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                                     Err(internal_status("The writer moved the cursor pin to another enrollment", RefusalEffect::NotApplied))?;
                                 }
                                 acknowledged = cursor.clone();
-                                yield reply(Reply::CursorAcknowledged(cursor));
+                                yield FeedFrame::Control(reply(Reply::CursorAcknowledged(cursor)));
                             }
                             Err(reason) => {
-                                yield reply(refused(reason));
+                                yield FeedFrame::Control(reply(refused(reason)));
                                 break;
                             }
                         }
@@ -513,9 +516,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
                         for id in interests.end_authority(handle) {
                             pending_invalidations.remove(&id);
-                            yield reply(ended(id, refusal.clone()));
+                            yield FeedFrame::Control(reply(ended(id, refusal.clone())));
                         }
-                        yield reply(Reply::AuthorityEnded(proto::AuthorityEnded { handle, refusal: Some(refusal) }));
+                        yield FeedFrame::Control(reply(Reply::AuthorityEnded(proto::AuthorityEnded { handle, refusal: Some(refusal) })));
                     }
                 }
                 Step::Advanced(Ok(())) => owed = true,
@@ -528,14 +531,14 @@ pub fn change_feed<P: ChangeFeedPort>(
                             floors = Some(next.clone());
                             let delivered = if rose { port.floors_for(&mut next, &interests).await } else { Vec::new() };
                             if !delivered.is_empty() {
-                                yield reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
+                                yield FeedFrame::Control(reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
                                     at: position, floors: Some(next), interests: delivered,
-                                }));
+                                })));
                             }
                         }
                         Ok(None) => floors = None,
                         Err(reason) => {
-                            yield reply(refused(reason));
+                            yield FeedFrame::Control(reply(refused(reason)));
                             break;
                         }
                     }
@@ -552,14 +555,14 @@ pub fn change_feed<P: ChangeFeedPort>(
                         retained = Some(next.clone());
                         let delivered = port.retained_floor_for(&mut next, &interests, None).await;
                         if !delivered.is_empty() {
-                            yield reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                            yield FeedFrame::Control(reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
                                 at: position, retained: Some(next), interests: delivered,
-                            }));
+                            })));
                         }
                     }
                 }
                 Step::FloorRaised(Err(reason)) | Step::RetainedFloorAdvanced(Err(reason)) | Step::Advanced(Err(reason)) => {
-                    yield reply(refused(reason));
+                    yield FeedFrame::Control(reply(refused(reason)));
                     break;
                 }
                 Step::Read => match port.page(read).await {
@@ -569,9 +572,9 @@ pub fn change_feed<P: ChangeFeedPort>(
                             let refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
                             for id in interests.end_authority(handle) {
                                 pending_invalidations.remove(&id);
-                                yield reply(ended(id, refusal.clone()));
+                                yield FeedFrame::Control(reply(ended(id, refusal.clone())));
                             }
-                            yield reply(Reply::AuthorityEnded(proto::AuthorityEnded { handle, refusal: Some(refusal) }));
+                            yield FeedFrame::Control(reply(Reply::AuthorityEnded(proto::AuthorityEnded { handle, refusal: Some(refusal) })));
                         }
                     }
                     // The page is not delivered: the lapsed interests end, and the page is read again without them.
@@ -582,7 +585,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             if interests.unregister(id) {
                                 pending_invalidations.remove(&id);
                                 live += 1;
-                                yield reply(ended(id, refusal));
+                                yield FeedFrame::Control(reply(ended(id, refusal)));
                             }
                         }
                         if live == 0 {
@@ -592,15 +595,17 @@ pub fn change_feed<P: ChangeFeedPort>(
                     Ok(FeedPage::Waiting) => {
                         owed = false;
                     }
-                    Ok(FeedPage::Read(RowChangeResponse::Page(page), advances)) => {
+                    Ok(FeedPage::Read(RowChangeResponse::Page(page), advances, release)) => {
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
                         let progressed = through > position || page.through_event != after_event;
                         owed = progressed && page.through_event.is_some();
+                        // The page and the invalidations it drains enter the stream together, under its release.
+                        let mut released = Vec::new();
                         if progressed {
                             position = through;
                             after_event = page.through_event.clone();
-                            yield reply(Reply::Page(page));
+                            released.push(reply(Reply::Page(page)));
                         }
                         for (id, expiry) in advances.stable {
                             interests.witness_observed(id, expiry);
@@ -622,24 +627,28 @@ pub fn change_feed<P: ChangeFeedPort>(
                         owed |= progressed && !pending_invalidations.is_empty();
                         for (id, invalidated) in delivered {
                             if interests.unregister(id) {
-                                yield reply(Reply::WitnessInvalidated(invalidated));
+                                released.push(reply(Reply::WitnessInvalidated(invalidated)));
                             }
+                        }
+                        if !released.is_empty() {
+                            yield FeedFrame::Released(released, release);
                         }
                         // A bounded feed ends at its complete page at the limit, after the invalidations drained there.
                         if progressed && open.through == Some(through) && after_event.is_none() {
                             break;
                         }
                     }
-                    Ok(FeedPage::Read(RowChangeResponse::Restored { cap, at, cap_time_micros }, _)) => {
+                    Ok(FeedPage::Read(RowChangeResponse::Restored { cap, at, cap_time_micros }, _, release)) => {
                         // A cursor in [cap, at) receives the marker.
                         if cap > position || position >= at {
                             Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied))?;
                         }
-                        yield reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
+                        let restored = reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
+                        yield FeedFrame::Released(vec![restored], release);
                         break;
                     }
                     Err(reason) => {
-                        yield reply(refused(reason));
+                        yield FeedFrame::Control(reply(refused(reason)));
                         break;
                     }
                 },
@@ -659,12 +668,12 @@ pub fn change_feed<P: ChangeFeedPort>(
             match delivery {
                 Delivery::Warning => {
                     let (_, notice) = warning.take().expect("only a pinned feed has a warning deadline");
-                    yield reply(Reply::CursorPinLapsing(notice));
+                    yield FeedFrame::Control(reply(Reply::CursorPinLapsing(notice)));
                 }
                 Delivery::Feed(Some(answer)) => {
                     let answer = answer?;
                     if let Some((_, notice)) = &mut warning
-                        && let Some(Reply::CursorAcknowledged(cursor)) = &answer.outcome
+                        && let Some(Reply::CursorAcknowledged(cursor)) = answer.control().and_then(|reply| reply.outcome.as_ref())
                     {
                         notice.cursor = Some(cursor.clone());
                     }

@@ -121,7 +121,7 @@ impl FeedPort {
     /// One authorized snapshot of the feed: every interest's own scope is checked before the read and again after the
     /// snapshot it answers from; the interests whose scope failed either check lapse in place of the page.
     pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
-        let lapsed = interests_lapsed(request.interests, None).await;
+        let lapsed = interests_lapsed(request.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let lapsed = self.keyed_lapsed(request.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
@@ -139,12 +139,15 @@ impl FeedPort {
         let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
         let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;
         let snapshot = self.opened.monotonic.now();
-        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
+        let release = match request.interests.authorities_released(|call| call.interest_release_after_snapshot(snapshot)).await {
+            Ok(Some(release)) => release,
+            Ok(None) => return Err(Reason::Unauthorized(Default::default())),
+            Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),
+        };
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
         self.require_feed_family().await?;
         self.require_history_pin(request.after).await?;
-        page.map(|page| FeedPage::Read(page, advances))
+        page.map(|page| FeedPage::Read(page, advances, release))
     }
 
     async fn keyed_lapsed(&self, interests: &InterestIndex<ReadCall>) -> Vec<(InterestId, Reason)> {
@@ -207,12 +210,9 @@ impl FeedPort {
 
 /// Check each live handle at the pre-read or post-snapshot authorization boundary.
 async fn interests_lapsed(
-    interests: &InterestIndex<ReadCall>, snapshot: Option<rtdb_effects::Tick>,
+    interests: &InterestIndex<ReadCall>,
 ) -> Vec<(crate::protocol::interests::AuthorityHandle, Reason)> {
-    interests.authorities_lapsed(|call| async move { match snapshot {
-        Some(snapshot) => call.interest_scope_after_snapshot(snapshot).await,
-        None => call.interest_scope().await,
-    } }).await
+    interests.authorities_lapsed(|call| call.interest_scope()).await
 }
 
 impl ReadCall {
@@ -240,6 +240,13 @@ impl ReadCall {
     async fn interest_scope(&self) -> Outcome<()> {
         self.attachment().authorize_provisioned(self.principal.tenant_member()).map_err(|error| refusal_of(&error))?;
         self.bound_scope().await
+    }
+
+    /// Checks the interest's scope after the snapshot a page answers from, and mints the release of that page under
+    /// the interest's own authority.
+    async fn interest_release_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<AnswerRelease> {
+        self.interest_scope_after_snapshot(snapshot).await?;
+        self.answer_release().await
     }
 
     async fn interest_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {

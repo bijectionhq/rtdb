@@ -1345,6 +1345,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         if let Some((cap, at)) = self.restored {
             return Ok(change_feed::FeedPage::Read(
                 RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) }, Default::default(),
+                rtdb_auth::AnswerRelease::for_configured_read(),
             ));
         }
         let head = *self.head.borrow();
@@ -1375,7 +1376,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
-        }), self.witness_advances(read.interests, head)))
+        }), self.witness_advances(read.interests, head), rtdb_auth::AnswerRelease::for_configured_read()))
     }
 
     async fn advanced(&self, read: change_feed::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
@@ -1475,6 +1476,11 @@ fn open_feed(backend: &FeedBackend, open: proto::ChangesOpen, memory: usize) -> 
     // Most wire tests follow selections under the same configured credential.
     register_authority(&commands, 0, b"");
     let replies = verbs::change_feed(BOUND, open, Arc::new(backend.clone()), received, rtdb_budget::memory::MemoryBudget::new(memory))
+        .flat_map(|frame| futures::stream::iter(match frame {
+            Ok(change_feed::FeedFrame::Control(reply)) => vec![Ok(reply)],
+            Ok(change_feed::FeedFrame::Released(replies, _)) => replies.into_iter().map(Ok).collect(),
+            Err(status) => vec![Err(status)],
+        }))
         .filter(|reply| std::future::ready(!matches!(reply.as_ref().ok().and_then(|reply| reply.outcome.as_ref()),
             Some(proto::changes_reply::Outcome::AuthorityRegistered(registered)) if registered.handle == 0)))
         .boxed();
@@ -1624,6 +1630,26 @@ async fn an_interest_registers_at_the_feed_position_and_its_page_names_it() {
     assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [11]);
     assert!(poll!(replies.next()).is_pending());
     assert_eq!(backend.reads(), [(2, 1)]);
+}
+
+#[tokio::test]
+async fn a_feed_page_leaves_under_its_release_and_every_other_reply_as_control() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend::at(4);
+    let (commands, received) = futures::channel::mpsc::unbounded();
+    let open = DecodedChangesOpen::try_from(&feed_open(2)).unwrap();
+    register_authority(&commands, 0, b"");
+    let mut frames = verbs::change_feed(BOUND, open, Arc::new(backend.clone()), received, rtdb_budget::memory::MemoryBudget::new(1 << 20));
+    let Some(Ok(change_feed::FeedFrame::Control(authority))) = frames.next().await else { panic!("the authority registers as control") };
+    assert!(matches!(authority.outcome, Some(Outcome::AuthorityRegistered(_))));
+    register(&commands, 11, at_home());
+    let Some(Ok(change_feed::FeedFrame::Control(registered))) = frames.next().await else { panic!("the interest registers as control") };
+    assert!(matches!(registered.outcome, Some(Outcome::Registered(_))));
+    let Some(Ok(change_feed::FeedFrame::Released(page, _))) = frames.next().await else { panic!("the page leaves under its release") };
+    assert!(matches!(page.as_slice(), [proto::ChangesReply { outcome: Some(Outcome::Page(_)), .. }]));
+    assert!(page.iter().all(change_feed::answers));
+    assert!(!change_feed::answers(&registered));
 }
 
 #[tokio::test]

@@ -1314,13 +1314,22 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
-            "        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }\n"
-            "        if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }\n"
-            "        self.require_feed_family().await?;\n"
-            "        self.require_history_pin(request.after).await?;\n"
-            "        page.map(|page| FeedPage::Read(page, advances))",
-            ("self.require_feed_family().await?;\n        self.require_history_pin(request.after).await?;\n        page.map(|page| FeedPage::Read(page, advances))",),
+            "let release = match request.interests.authorities_released(|call| call.interest_release_after_snapshot(snapshot)).await {\n"
+            "            Ok(Some(release)) => release,\n"
+            "            Ok(None) => return Err(Reason::Unauthorized(Default::default())),\n"
+            "            Err(lapsed) => return Ok(FeedPage::AuthorityLapsed(lapsed)),\n"
+            "        };",
+            ("let release = AnswerRelease::for_configured_read();",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "Ok(None) => return Err(Reason::Unauthorized(Default::default())),",
+            ("Ok(None) => AnswerRelease::for_configured_read(),",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "self.interest_scope_after_snapshot(snapshot).await?;\n        self.answer_release().await",
+            ("self.answer_release().await", "self.interest_scope_after_snapshot(snapshot).await?;\n        Ok(AnswerRelease::for_configured_read())"),
         )
         self.check_rejected_replacements(
             "change-feed", "failed authority checks are collected by handle",

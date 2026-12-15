@@ -625,13 +625,15 @@ This section records how release is gated, the endgame in which every release sp
      It calls `AnswerRelease::for_configured_read`, the one public mint, which the release-path checker admits only inside that consumer.
 - The complete list of consumers, the only functions that accept an answer page for a client transport:
   - pgwire: `DeliveryGrant::deliver(release, handoff, work)`, which bounds the entered handoff by the earlier of the grant's own deadline and every window of the release.
-  - HTTP/2: `ConnectionEgress::admit(grant, release, relay)`, which admits the grant under the earliest of the relayed cutoff and every window of the release.
+  - HTTP/2, a bounded answer: `ConnectionEgress::admit(grant, release, relay)`, which admits the grant under the earliest of the relayed cutoff and every window of the release.
+  - HTTP/2, a long-lived stream: `ReleasedFrames::release(frames, release, monotonic, wall)`, which lets one batch of the stream's frames into it until the earliest window of the release, or one answer window, lapses (see Per-stream release).
 - Every page consumes a release minted for it after its authority advanced:
   - adapter `Data.Read` and `PlaceCensus` pages, from the call's advanced exact permit or configured grant (`ReadCall::answer_release`);
   - Native SQL and Native Changes pages, from the session admission `Admitted::check_query_delivery` consumes, and exact replica pages from `ReplicaAdmission::into_answer_release`;
   - Flight SQL query pages, from the joint release of every database the retained statement reads (`Node::admit_retained_statement`);
   - pgwire result, `RETURNING` and `COPY TO` pages, from the session's current Read admission of its own placement (`Session::answer_release`);
-  - family member pages and descendant binding probes read here, from the member page permit.
+  - family member pages and descendant binding probes read here, from the member page permit;
+  - adapter `Data.Changes` pages, local and owner-scoped, from the joint release every active interest authority mints after the page's snapshot (`ReadCall::interest_release_after_snapshot`, and the owner binding's reader permit in `OwnerAuthority::release_reader`); an interest whose release fails ends the page as a lapsed authority, as its check did before.
 - Flight SQL action replies carry no database answer: their grant held no protected read and bounded nothing, so they take no release and pass no answer egress.
 - The C interface's retained-delivery claim admits the statement's release and drops it: in-process delivery is not a client transport.
 - A configured account's read decision stays in `rtdb-auth`, which owns configured accounts; moving `AccessPolicy` into `rtdb-trust` would place node configuration below database serving.
@@ -639,8 +641,11 @@ This section records how release is gated, the endgame in which every release sp
 
 ### Remaining release gates
 
-- adapter-server `Data.Changes`, `SealedRead`, `SealedChanges` and `Place` admit no grant to the connection egress, so their frames pass `EgressIo` unfenced.
+- adapter-server `SealedRead`, `SealedChanges` and `Place` admit no grant to the connection egress, so their frames pass `EgressIo` unfenced.
   A sealed answer's payload is ciphertext but its framing names rows and cuts, so it is a release and takes an `AnswerRelease` like any other page.
+  A capability reader's sealed read is authorised by the pool watch's interval check (`BoundHeads::sealed_read_scope`), not by a Trust permit, so these wait on a Trust permit for that check to mint from.
+- A change feed's `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` are delivered under each admitting interest's footprint check, sealed by the pool signer, but take no release: the footprint right has no release mint yet.
+- A relayed `Data.Changes` stream passes its upstream peer's frames without a local release.
 - Relays, the cell ingress and relayed family member pages `restrict` the egress with the upstream peer's `x-rtdb-answer-deadline`, which no local authority backs.
 - `EgressIo` passes every write when nothing is admitted, and `DeliveryIo` passes a write with no entered handoff.
 - `ReleaseHold` is a consistency hold (the attachment's writer work gate), not authority: it can only bring a delivery's deadline earlier and keep its guard alive, so its public constructor grants nothing.
@@ -648,27 +653,34 @@ This section records how release is gated, the endgame in which every release sp
 
 ### Endgame
 
-- `ConnectionEgress::admit` returns the `AdmittedAnswer` that alone builds the `ReleasedBody` an answer-bearing response must use, because HTTP/2 multiplexes control and answer frames on one byte stream; an answer write with no entered handoff or admitted answer is refused rather than passed.
+- Every answer-bearing HTTP/2 response is built only from released frames, per stream, because HTTP/2 multiplexes control and answer frames on one byte stream; an answer write with no entered handoff or release is refused rather than passed.
+- Bounded answers move to the per-stream release too, so the connection cutoff, and with it the coupling of every stream on a connection to the earliest answer it carried, goes away.
 - `AnswerRelease::relayed` mints from the relayed deadline and an authenticated peer whose certificate proves a member of the request's pool, bounded by the same 30 s window, and the unauthenticated `restrict` goes away.
 - `rtdb-delivery` stays free of Trust and enforces the deadlines it is given.
 
-### Open decision: per-stream release on a multiplexed connection
+### Per-stream release
 
 `ConnectionEgress` keeps one cutoff for the whole connection, and that cutoff only moves earlier.
-A bounded answer (a Read page stream, a Native or Flight SQL query) can admit its release windows there, because it ends within one answer window.
+A bounded answer (a Read page stream, a Native or Flight SQL query) admits its release windows there, because it ends within one answer window.
 A long-lived stream cannot: a `Data.Changes` feed served under a capability would admit a window of at most the root freshness on its first page, and the whole connection, with every other stream on it, would stop at that window although later pages carry fresh ones.
-So `Data.Changes`, and with it the `ReleasedBody` stage, waits on how a release is enforced per stream:
 
-- A per-stream body that consumes each page's release and refuses to hand a frame to HTTP/2 after that page's window keeps every stream independent, but bytes already framed and queued in the connection's send buffers are no longer fenced per stream.
-- Bounding each stream's queued bytes with the HTTP/2 send window keeps that residue to a fixed size, which together with the per-stream body bounds what a stream can emit after its window.
-- Serving each long-lived feed on its own connection keeps the socket fence exact, at the cost of a connection per feed.
+So a long-lived stream is released per stream instead:
 
-The recommendation is the per-stream body with a bounded send window, keeping the connection cutoff for bounded answers only; it is not yet decided.
+- `verbs::change_feed` yields `FeedFrame`s: a control reply, or a page, the witness invalidations it drains and a restore marker as one `FeedFrame::Released` batch with the page's joint release.
+- The data service's `released_feed` turns each batch into `ReleasedFrames`, bounded by the release's earliest window and one answer window from the release, so a configured reader's batch is bounded too.
+- A frame enters its HTTP/2 stream when the response body pulls it, and `ReleasedFrames::next_frame` refuses it, and every frame left in its batch, once that bound has lapsed; the refusal ends the stream with a status.
+- A control frame whose reply carries rows, a cut or witness state (`change_feed::answers`) is refused: only a release lets an answer into the stream.
+
+What a stream can still emit after its window is bounded, not zero.
+hyper pulls the next body chunk only once h2 has accepted the previous one, so frames that entered before the window lapsed may still be written after it, up to h2's per-stream send buffer (hyper's default 400 KiB; tonic does not expose it) and one encoded chunk.
+The connection cutoff fenced queued bytes exactly but cannot serve a long-lived stream; serving each feed on its own connection would keep the exact fence at the cost of a connection per feed.
+
+A bounded answer's connection cutoff still ends every stream on its connection, a feed included, within one answer window of that answer; a client keeps a feed on a connection of its own, or resumes it from its cursor, until bounded answers move to the per-stream release (Endgame).
 
 ### Authorization checker
 
 The release-path checker (`verification/authz`) knows `AnswerRelease` as an authority type that carries the `release` effect.
-`DeliveryGrant::deliver` and `ConnectionEgress::admit` are release effects that spend it: each is mediated on its own when its compiled signature takes the type by value.
+`DeliveryGrant::deliver`, `ConnectionEgress::admit` and `ReleasedFrames::release` are release effects that spend it: each is mediated on its own when its compiled signature takes the type by value.
 The type is constructed only by its reviewed constructors, and only where `release` is already admitted, which is inside the reviewed consumers above.
 `DeliveryIo` and `EgressIo` socket writes are not modelled as release effects, because no handler reaches them: the connection task writes after a queued handoff.
 
@@ -677,8 +689,10 @@ The type is constructed only by its reviewed constructors, and only where `relea
 | Stage | Change | Status |
 | --- | --- | --- |
 | 1 | `AnswerRelease` with its permit, member page and configured mints; every page that `DeliveryGrant::deliver` or `ConnectionEgress::admit` hands off consumes one; the checker's authority types | landed |
-| 2 | `ReleasedBody`; `Data.Changes`, `SealedRead`, `SealedChanges` and `Place` ported; unadmitted answer writes refused | planned; waits on the per-stream decision |
-| 3 | Relays mint from the authenticated peer; `restrict` removed | planned |
+| 2a | Per-stream release (`ReleasedFrames`, `FeedFrame`); local and owner-scoped `Data.Changes` pages released by their interests' joint release | landed |
+| 2b | A Trust permit for the pool watch's sealed-read check; `SealedRead`, `SealedChanges` and `Place` released; a footprint release for feed floor advances | planned |
+| 2c | Bounded answers released per stream; the connection cutoff removed; answer writes with no release refused | planned |
+| 3 | Relays, relayed `Data.Changes` included, mint from the authenticated peer; `restrict` removed | planned |
 
 ## Protected rows
 

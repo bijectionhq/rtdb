@@ -454,6 +454,26 @@ impl<A> InterestIndex<A> {
         lapsed
     }
 
+    /// The joint release every active authority mints for one page read under it, or the authorities whose release
+    /// failed, each with its reason, in place of it. `Ok(None)` when no authority is active, since nothing then
+    /// releases a page.
+    pub async fn authorities_released<'a, R, F>(
+        &'a self, mut release: impl FnMut(&'a A) -> F,
+    ) -> Result<Option<rtdb_auth::AnswerRelease>, Vec<(AuthorityHandle, R)>>
+    where
+        F: std::future::Future<Output = Result<rtdb_auth::AnswerRelease, R>>,
+    {
+        let mut joint: Option<rtdb_auth::AnswerRelease> = None;
+        let mut lapsed = Vec::new();
+        for (handle, authority, _) in self.active_authorities() {
+            match release(authority).await {
+                Ok(next) => joint = Some(match joint { Some(joint) => joint.and(next), None => next }),
+                Err(reason) => lapsed.push((handle, reason)),
+            }
+        }
+        if lapsed.is_empty() { Ok(joint) } else { Err(lapsed) }
+    }
+
     pub fn next_lapse(&self) -> Option<WallTime> { self.lapses.first().map(|(at, _)| *at) }
 
     pub fn lapsed(&self, at: WallTime) -> Vec<AuthorityHandle> {

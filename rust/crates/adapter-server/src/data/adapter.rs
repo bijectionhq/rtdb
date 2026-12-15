@@ -1935,7 +1935,7 @@ mod tests {
                 FeedRead { interests: &interests, after: before, after_event: None, open: &open, witness_after: None, drain_through: None },
                 Some(before),
             ).await.unwrap();
-            let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(
+            let FeedPage::Read(RowChangeResponse::Page(progress), advances, _) = port.change_page(
                 FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected witnessed progress"); };
             assert!(progress.groups.is_empty());
@@ -1961,7 +1961,7 @@ mod tests {
             };
             let (rows, _) = send(4, vec![put(1, b"direct\0compound"), put(2, b"team\0empty")], Vec::new()).await.unwrap();
             let after = grant.basis.position();
-            let FeedPage::Read(RowChangeResponse::Page(first), _) = port.change_page(
+            let FeedPage::Read(RowChangeResponse::Page(first), _, _) = port.change_page(
                 FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the first witnessed event"); };
             assert_eq!(first.through.as_ref().unwrap().position, rows.basis.position());
@@ -1969,7 +1969,7 @@ mod tests {
             assert_eq!(first.groups[0].events[0].interest, 10);
             assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
             assert!(first.through_event.is_some());
-            let FeedPage::Read(RowChangeResponse::Page(second), _) = port.change_page(
+            let FeedPage::Read(RowChangeResponse::Page(second), _, _) = port.change_page(
                 FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the resumed witnessed event"); };
             assert_eq!(second.groups[0].events.len(), 1);
@@ -2088,14 +2088,14 @@ mod tests {
             };
             let guard = || Some(typed::Guard::Witnessed { sealed: sealed.to_vec() });
             decide(2, Some(put("other")), None).await;
-            let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
+            let FeedPage::Read(RowChangeResponse::Page(progress), advances, _) = port.change_page(read_feed).await.unwrap()
                 else { panic!("expected witness-only progress"); };
             assert!(progress.groups.is_empty());
             assert!(advances.invalidated.is_empty());
             let stable = decide(3, None, guard()).await;
             assert!(matches!(stable.adapter, Some(typed::Evidence::Validated { .. })));
             decide(4, Some(put("chosen")), None).await;
-            let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
+            let FeedPage::Read(RowChangeResponse::Page(progress), advances, _) = port.change_page(read_feed).await.unwrap()
                 else { panic!("expected a live witness invalidation"); };
             assert!(progress.groups.is_empty());
             assert_eq!(advances.invalidated, [proto::WitnessInvalidated { edep_evidence: None, id: 10, observed: progress.through }]);
@@ -2194,7 +2194,7 @@ mod tests {
                     database_id: to_wire(TENANT), through, ..Default::default()
                 }).unwrap();
                 let read_feed = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
-                let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
+                let FeedPage::Read(RowChangeResponse::Page(progress), advances, _) = port.change_page(read_feed).await.unwrap()
                     else { panic!("expected a live witness invalidation"); };
                 assert_eq!(progress.through.as_ref().unwrap().position, through.unwrap_or(head));
                 assert_eq!(advances.invalidated.iter().map(|invalidated| (invalidated.id, invalidated.observed.as_ref().unwrap().position))
@@ -2440,7 +2440,7 @@ mod tests {
             interests.register(1, selection, 1, None).unwrap();
             let open = typed_changes();
             let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
-            assert!(matches!(port.page(read).await.unwrap(), FeedPage::Read(RowChangeResponse::Page(_), _)));
+            assert!(matches!(port.page(read).await.unwrap(), FeedPage::Read(RowChangeResponse::Page(_), _, _)));
 
             let put = |table, place: &[u8]| typed::Mutation::Put {
                 table,
@@ -2456,7 +2456,7 @@ mod tests {
             assert!(tokio::time::timeout(Duration::from_millis(100), port.advanced(read, None)).await.is_err());
             let through = order(4, vec![put(watched, b"home")]).await;
             assert!(tokio::time::timeout(Duration::from_secs(5), port.advanced(read, None)).await.unwrap().is_ok());
-            let FeedPage::Read(RowChangeResponse::Page(page), _) = port.page(read).await.unwrap() else { panic!("a watched page") };
+            let FeedPage::Read(RowChangeResponse::Page(page), _, _) = port.page(read).await.unwrap() else { panic!("a watched page") };
             assert_eq!(page.through.unwrap().position, through);
             assert_eq!(page.groups.iter().flat_map(|group| &group.events).count(), 1);
         }
@@ -2639,7 +2639,7 @@ mod tests {
             let page = port.change_page(FeedRead {
                 interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
             }).await.unwrap();
-            let FeedPage::Read(RowChangeResponse::Page(page), _) = page else { panic!("expected Changes page") };
+            let FeedPage::Read(RowChangeResponse::Page(page), _, _) = page else { panic!("expected Changes page") };
             assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest).collect::<Vec<_>>(), [2]);
         }
 
@@ -2778,7 +2778,7 @@ mod tests {
             let pending = paused_poll(&writer, epoch, &pause).await;
             pause.release.notify_one();
             let polled = pending.await.unwrap();
-            assert!(matches!(polled, Ok(FeedPage::Read(RowChangeResponse::Page(_), _))), "{:?}", polled.err());
+            assert!(matches!(polled, Ok(FeedPage::Read(RowChangeResponse::Page(_), _, _))), "{:?}", polled.err());
         }
     }
 }

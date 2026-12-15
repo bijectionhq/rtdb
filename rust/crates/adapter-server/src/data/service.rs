@@ -41,11 +41,12 @@ use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::ReadConsistency;
-use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
+use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff, stream::ReleasedFrames}};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
 use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
+    change_feed::FeedFrame,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
@@ -210,6 +211,33 @@ async fn next<T>(
     run(admitted, replies.next(), effect).await?
         .transpose()
         .map_err(|error| status_from_external(error, effect))
+}
+
+/// A change feed's frames as its own HTTP/2 stream carries them: a control reply as it comes, and each frame of a released
+/// batch only while the batch's release lasts, checked as the response body pulls it into the stream. A control frame
+/// that carries an answer is refused, since only a release lets one in.
+fn released_feed(
+    mut feed: BoxStream<'static, Result<FeedFrame, Status>>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+) -> BoxStream<'static, Result<proto::ChangesReply, Status>> {
+    Box::pin(async_stream::try_stream! {
+        while let Some(frame) = feed.next().await {
+            match frame? {
+                FeedFrame::Control(reply) => {
+                    if crate::protocol::change_feed::answers(&reply) {
+                        Err(internal_status("A change feed answer reached its stream without a release", RefusalEffect::NotApplied))?;
+                    }
+                    yield reply;
+                }
+                FeedFrame::Released(replies, release) => {
+                    let mut frames = ReleasedFrames::release(replies, release, Arc::clone(&monotonic), Arc::clone(&wall))
+                        .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+                    while let Some(reply) = frames.next_frame() {
+                        yield reply.map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
+                    }
+                }
+            }
+        }
+    })
 }
 
 /// The custody delivery grant of the page a read is about to hand off; a read with no delivery fence is refused.
@@ -987,7 +1015,8 @@ impl DataService {
                 .map_err(|reason| owner_feed_refusal(reason, "Changes owner scope refused"))?;
             let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
             let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
-            let mut replies = verbs::change_feed(open.database, open, Arc::new(port), commands, memory);
+            let mut replies = released_feed(verbs::change_feed(open.database, open, Arc::new(port), commands, memory),
+                Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall));
             let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
                 while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
                     let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
@@ -1016,7 +1045,8 @@ impl DataService {
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
-        let mut replies = verbs::change_feed(bound, open, Arc::new(port), commands, memory);
+        let mut replies = released_feed(verbs::change_feed(bound, open, Arc::new(port), commands, memory),
+            Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall));
         let service = self.clone();
         let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
             let _held = held;

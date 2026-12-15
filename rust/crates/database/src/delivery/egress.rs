@@ -5,6 +5,7 @@
 //! [`EgressIo`] wrapping the socket refuses each later read, write or flush once the earliest admitted cutoff,
 //! or any admitted grant, has lapsed.
 //! A multiplexed connection keeps its earliest cutoff until it closes.
+//! A long-lived answer stream is released per stream instead, by [`stream::ReleasedFrames`].
 
 use std::{
     future::Future,
@@ -23,6 +24,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use super::{DeliveryCutoff, DeliveryGrant};
 
 mod gate;
+pub mod stream;
 
 /// The cutoff a routed answer carries: a streaming answer is capped at one answer window, because later batches may
 /// load encrypted objects whose delivery grants last only one answer window.
