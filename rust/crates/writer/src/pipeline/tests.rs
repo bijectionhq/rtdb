@@ -1650,8 +1650,10 @@ async fn a_parked_fork_census_recounts_an_inherited_erase_with_row_reads_disable
     parent.apply_transaction(&put(2, 2, "erased after the fork")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    let birth_time = cell.logs.keeper_time(DATABASE).witness().await.unwrap().upper();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
+    assert_eq!(child.head().meta.census_fold().moment_time(), birth_time);
     let sealed = child.db_log.seat().unwrap().segment();
     let parked = child.seat_lifecycle().park_cold().await.unwrap();
     let cold = child.seat_lifecycle().seal_parked(parked).await.unwrap();
