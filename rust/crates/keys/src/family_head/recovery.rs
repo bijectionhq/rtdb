@@ -194,6 +194,9 @@ pub struct CertificateBody {
     pub bucket: Bucket,
     pub writer_epoch: NonZeroU64,
     pub through: u64,
+    /// The logical version of the source database at `through`, in its own version space: equal to the keeper position
+    /// only on an aligned stream with no offset, so consumers compare versions with versions.
+    pub through_version: u64,
     pub through_time: Timestamp,
     pub base: Object,
     pub base_marks: Vec<IssuerMark>,
@@ -247,6 +250,7 @@ impl CertificateBody {
 
     fn check_image_cut(&self, physical: Lsn, logical: TimedCut) -> Result<()> {
         if physical != Lsn(self.through) || logical.basis.database_id() != *self.bucket.database.as_bytes()
+            || logical.basis.version().0 != self.through_version
             || logical.system_time != self.through_time
         {
             return Err(fault("The checked recovery image disagrees with the certified database, log cut or time"));
@@ -316,6 +320,7 @@ impl CertifiedShipment {
             bucket: self.body.bucket.clone(),
             writer_epoch: self.body.writer_epoch,
             covered_position: through,
+            covered_version: self.body.through_version,
             covered_time: self.body.through_time,
             certificate_locator: self.locator.clone(),
             certificate_digest: Sha256::digest(&signed).into(),
@@ -894,7 +899,9 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     if <[u8; 32]>::from(Sha256::digest(&certificate)) != cut.certificate_digest {
         return Err(fault("Database certificate disagrees with the Cell recovery manifest"));
     }
-    if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_time != body.through_time {
+    if body.writer_epoch != cut.writer_epoch || through != body.through || cut.covered_version != body.through_version
+        || cut.covered_time != body.through_time
+    {
         return Err(fault("Database cut disagrees with the Cell recovery manifest"));
     }
     let chain = family.recovery_chain(body.certified).await?;

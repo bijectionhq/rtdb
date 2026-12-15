@@ -15,7 +15,7 @@ use super::{
 type Cbor = Encoder<Vec<u8>>;
 
 impl Signable for CertificateBody {
-    const DOMAIN: &'static str = "rtdb/recovery/database-certificate/v3";
+    const DOMAIN: &'static str = "rtdb/recovery/database-certificate/v4";
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -26,11 +26,12 @@ impl Signable for CertificateBody {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Decoder::new(bytes);
-        array(&mut input, 8)?;
+        array(&mut input, 9)?;
         let decoded = Self {
             bucket: decode_bucket(&mut input)?,
             writer_epoch: nonzero(&mut input)?,
             through: input.u64().ok()?,
+            through_version: input.u64().ok()?,
             through_time: Timestamp(input.i64().ok()?),
             base: decode_object(&mut input)?,
             base_marks: list(&mut input, decode_mark)?,
@@ -49,10 +50,11 @@ impl Signable for CertificateBody {
 
 impl CertificateBody {
     fn encode(&self, out: &mut Cbor) -> Result<(), Error<Infallible>> {
-        out.array(8)?;
+        out.array(9)?;
         encode_bucket(out, &self.bucket)?;
         out.u64(self.writer_epoch.get())?
             .u64(self.through)?
+            .u64(self.through_version)?
             .i64(self.through_time.0)?;
         encode_object(out, &self.base)?;
         out.array(self.base_marks.len() as u64)?;
@@ -162,13 +164,13 @@ pub(super) fn decode_mark(input: &mut Decoder<'_>) -> Option<IssuerMark> {
 }
 
 impl Signable for BirthBinding {
-    const DOMAIN: &'static str = "rtdb/recovery/declared-loss-birth/v2";
+    const DOMAIN: &'static str = "rtdb/recovery/declared-loss-birth/v3";
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut out = Encoder::new(Vec::new());
         let loss = &self.fence.loss;
-        out.array(6)
+        out.array(7)
             .and_then(|out| {
                 out.array(3)?
                     .array(6)?
@@ -182,6 +184,7 @@ impl Signable for BirthBinding {
                     .i64(self.fence.reader_expires_at.0)?
                     .bytes(self.source_database.as_bytes())?
                     .u64(self.covered_position)?
+                    .u64(self.covered_version)?
                     .bytes(&self.database_certificate_digest)?
                     .bytes(self.replacement_database.as_bytes())?
                     .bytes(&self.replacement_birth_digest)
@@ -192,7 +195,7 @@ impl Signable for BirthBinding {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Decoder::new(bytes);
-        array(&mut input, 6)?;
+        array(&mut input, 7)?;
         array(&mut input, 3)?;
         array(&mut input, 6)?;
         let loss = RegionLoss {
@@ -211,6 +214,7 @@ impl Signable for BirthBinding {
             },
             source_database: uuid(&mut input)?,
             covered_position: input.u64().ok()?,
+            covered_version: input.u64().ok()?,
             database_certificate_digest: fixed(&mut input)?,
             replacement_database: uuid(&mut input)?,
             replacement_birth_digest: fixed(&mut input)?,

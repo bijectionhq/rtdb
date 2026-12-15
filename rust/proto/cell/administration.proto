@@ -115,6 +115,8 @@ message RecoveryDatabaseCut {
   int64 covered_time_micros = 4;
   string certificate_locator = 5;
   bytes database_certificate_digest = 6;
+  // The source's logical version at covered_position, in its own version space; compare cuts by this, not the position.
+  uint64 covered_version = 7;
 }
 
 message CellRecoveryManifest {
@@ -137,6 +139,7 @@ message CoveredCut {
   uint64 covered_position = 1;
   bytes manifest_digest = 2;
   bytes database_certificate_digest = 3;
+  uint64 covered_version = 4;
 }
 
 // A loss is admitted by surviving Control and is bound to the exact source cut and replacement Cell.
@@ -228,6 +231,8 @@ message DeclaredLossBirth {
   bytes replacement_database_id = 5;
   bytes replacement_birth_digest = 6;
   bytes signature = 7;
+  // The source's logical version at the certified cut: the version the replacement's SucceedsLoss start cut names.
+  uint64 covered_version = 8;
 }
 
 // SetCellAccount. Control records the AWS account after provisioning it, or

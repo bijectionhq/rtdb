@@ -176,7 +176,9 @@ The family chain opener holds read ports for the independent witness and the par
 Before decrypting an object, the import checks the exact surviving bucket generation again.
 Exposure registers the replacement's custody against the fresh family head, live bucket and settled loss.
 The installation port seals the checked image under the replacement's own keys and durably binds its receipt to the replacement birth.
-`DeclaredLossBirth` signs the selected loss and the exact database certificate, covered position and committed replacement birth digest.
+`DeclaredLossBirth` signs the selected loss and the exact database certificate, covered position, covered version and committed replacement birth digest.
+The database certificate (`through_version`), the Cell manifest's `DatabaseCut`, the advertised `CoveredCut` and the birth binding each carry the source's logical version at the cut as `covered_version` beside the keeper position `covered_position`.
+The two coincide only on an aligned stream with no offset, so after an in-place restore or an Empty-based replacement consumers compare a version cut with `covered_version` and never with the keeper position.
 The verifier needs an independently authenticated replacement signer and birth digest.
 `OperatorRecovery::commissioned` assembles that lifecycle with `CertifiedImageBuilder` and `RegionalReplacementInstaller` (`rtdb-cell` `lifecycle/region_recovery/installer.rs`).
 The installer refuses an image whose cut disagrees with the certified database cut, then claims the replacement and the source database's import in the `region-import` Control registers.

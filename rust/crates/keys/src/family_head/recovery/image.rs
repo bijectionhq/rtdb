@@ -436,6 +436,7 @@ impl CertifiedImage {
         if self.base.database != cut.bucket.database
             || self.physical != Lsn(cut.covered_position)
             || self.logical.basis.database_id() != *cut.bucket.database.as_bytes()
+            || self.logical.basis.version().0 != cut.covered_version
             || self.logical.system_time != cut.covered_time
         {
             return Err(fault("The recovery image disagrees with its certified database cut"));
@@ -611,6 +612,12 @@ impl ImageCapture {
             .last()
             .map_or((self.base.position, self.base.cut.system_time), |record| (record.position, record.system_time))
     }
+
+    /// The source's logical version at the cut the capture reaches.
+    pub fn through_version(&self) -> u64 {
+        self.suffix.iter().flat_map(|extent| extent.records.last()).last()
+            .map_or(self.base.cut.basis.version().0, |record| record.version)
+    }
 }
 
 /// Encode one capture and inventory its plaintext objects, then prepare its signed certificate through
@@ -622,6 +629,7 @@ pub async fn prepare_image_shipment(
     writer: &dyn Signer, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
 ) -> Result<CertifiedShipment> {
     let (through, through_time) = capture.through();
+    let through_version = capture.through_version();
     let ImageCapture { bucket, writer_epoch, certified, base, suffix } = capture;
     let layout = ImageLayout::new(prefix, bucket.database, through, attempt)?;
     let mut objects = BTreeMap::new();
@@ -642,6 +650,7 @@ pub async fn prepare_image_shipment(
         bucket,
         writer_epoch,
         through,
+        through_version,
         through_time,
         base: base_object,
         base_marks: base.issuer_marks.clone(),

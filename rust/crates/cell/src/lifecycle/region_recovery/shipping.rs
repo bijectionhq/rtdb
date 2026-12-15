@@ -210,6 +210,7 @@ mod tests {
             },
             writer_epoch: NonZeroU64::MIN,
             covered_position: 7,
+            covered_version: 7,
             covered_time: Timestamp(5),
             certificate_locator: format!("recovery/source/1/{database}/certificate"),
             certificate_digest: [1; 32],

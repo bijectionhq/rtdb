@@ -74,6 +74,7 @@ fn cut(database: u128, position: u64) -> DatabaseCut {
         bucket: bucket(database),
         writer_epoch: NonZeroU64::new(4).unwrap(),
         covered_position: position,
+        covered_version: position,
         covered_time: Timestamp(150),
         certificate_locator: format!("recovery/source/cut/{database}/{position}/certificate"),
         certificate_digest: [u8::try_from(position).unwrap(); 32],

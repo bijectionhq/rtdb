@@ -48,6 +48,7 @@ fn certificate() -> CellCertificate {
             bucket: bucket(),
             writer_epoch: NonZeroU64::MIN,
             covered_position: 6,
+            covered_version: 11,
             covered_time: Timestamp(14),
             certificate_locator: "recovery/east/7/1/certificate".into(),
             certificate_digest: [7; 32],
@@ -88,7 +89,7 @@ fn fence(certificate: &CellCertificate, operation: u128) -> WriterFence {
 }
 
 fn import_intent(fence: WriterFence, replacement: Uuid) -> ImportIntent {
-    ImportIntent { fence, source: SOURCE, replacement, covered_position: 6, database_certificate_digest: [7; 32] }
+    ImportIntent { fence, source: SOURCE, replacement, covered_position: 6, covered_version: 11, database_certificate_digest: [7; 32] }
 }
 
 async fn image(last_time: i64) -> CertifiedImage {
@@ -206,6 +207,8 @@ async fn an_image_or_intent_that_disagrees_with_the_certificate_is_refused_befor
 
     assert!(installer.install(&intent, &cut, image(13).await, lineage()).await.is_err(), "the image ends at another cut time");
     let shifted = ImportIntent { covered_position: 5, ..import_intent(fence(&certificate, 12), REPLACEMENT) };
+    let reversioned = ImportIntent { covered_version: 6, ..import_intent(fence(&certificate, 12), REPLACEMENT) };
+    assert!(installer.install(&reversioned, &cut, image(14).await, lineage()).await.is_err(), "the intent names another version");
     assert!(installer.install(&shifted, &cut, image(14).await, lineage()).await.is_err(), "the intent names another covered position");
     let resealed = ImportIntent { database_certificate_digest: [8; 32], ..import_intent(fence(&certificate, 12), REPLACEMENT) };
     assert!(installer.install(&resealed, &cut, image(14).await, lineage()).await.is_err(), "the intent names another certificate");

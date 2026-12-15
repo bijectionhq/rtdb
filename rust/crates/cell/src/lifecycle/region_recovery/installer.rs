@@ -57,6 +57,7 @@ pub struct ImportRecord {
     pub source: Uuid,
     pub replacement: Uuid,
     pub covered_position: u64,
+    pub covered_version: u64,
     pub database_certificate_digest: [u8; 32],
     pub installed: Option<InstalledReceipt>,
 }
@@ -83,6 +84,7 @@ impl ImportRecord {
             source: intent.source,
             replacement: intent.replacement,
             covered_position: intent.covered_position,
+            covered_version: intent.covered_version,
             database_certificate_digest: intent.database_certificate_digest,
             installed: None,
         }
@@ -93,6 +95,7 @@ impl ImportRecord {
             && self.source == intent.source
             && self.replacement == intent.replacement
             && self.covered_position == intent.covered_position
+            && self.covered_version == intent.covered_version
             && self.database_certificate_digest == intent.database_certificate_digest
     }
 }
@@ -196,6 +199,7 @@ impl ReplacementInstaller<CertifiedImage> for RegionalReplacementInstaller {
     ) -> Result<InstalledBirth> {
         let certified = cut.database(intent.source)?;
         if certified.covered_position != intent.covered_position
+            || certified.covered_version != intent.covered_version
             || certified.certificate_digest != intent.database_certificate_digest
         {
             return Err(another_import());

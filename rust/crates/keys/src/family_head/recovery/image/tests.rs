@@ -77,6 +77,7 @@ fn certified_cut(position: u64, time: i64) -> DatabaseCut {
         bucket: bucket(),
         writer_epoch: NonZeroU64::MIN,
         covered_position: position,
+        covered_version: position + 5,
         covered_time: Timestamp(time),
         certificate_locator: "recovery/cell/scope/certificate".into(),
         certificate_digest: [9; 32],
@@ -197,6 +198,8 @@ async fn an_image_that_disagrees_with_its_certificate_is_refused() {
     let image = build(base_entry, suffix_entry, objects(), bucket()).await.unwrap();
     assert!(image.check_certified(&certified_cut(5, 14)).is_err(), "a different covered position");
     assert!(image.check_certified(&certified_cut(6, 13)).is_err(), "a different covered time");
+    let restored = DatabaseCut { covered_version: 6, ..certified_cut(6, 14) };
+    assert!(image.check_certified(&restored).is_err(), "a different logical version at the same keeper position");
     let mut foreign = certified_cut(6, 14);
     foreign.bucket.database = Uuid::from_u128(99);
     assert!(image.check_certified(&foreign).is_err(), "a different database");

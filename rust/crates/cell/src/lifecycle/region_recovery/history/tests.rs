@@ -149,6 +149,7 @@ fn proof(digest: [u8; 32]) -> DeclaredLossBirth {
             },
             source_database: SOURCE,
             covered_position: 5,
+            covered_version: 10,
             database_certificate_digest: [9; 32],
             replacement_database: REPLACEMENT,
             replacement_birth_digest: digest,

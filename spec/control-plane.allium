@@ -164,7 +164,7 @@
 -- A lost or ambiguous authority check after sending leaves the outcome indeterminate.
 -- A revoked generation refuses sends and cannot obtain a new seat by reviving its local directory or keepers.
 -- Cut publication and replication have no role in ordinary append admission.
--- ServingScope and ConfirmScopes advertise the independently witnessed latest covered position and its manifest and database certificate digests when the source Cell is live and coverage verifies.
+-- ServingScope and ConfirmScopes advertise the independently witnessed latest covered position and logical version and its manifest and database certificate digests when the source Cell is live and coverage verifies.
 -- An absent coverage advertisement authorizes no outbound effect, and a cause above the advertised covered position must wait for later coverage.
 -- A partner imports only the certified database cut selected by the settled loss into a distinct replacement database identity.
 -- Surviving Control can check the same image selected by the settled loss without contacting the source writer.

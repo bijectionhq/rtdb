@@ -162,6 +162,7 @@ pub struct ImportIntent {
     pub source: Uuid,
     pub replacement: Uuid,
     pub covered_position: u64,
+    pub covered_version: u64,
     pub database_certificate_digest: [u8; 32],
 }
 
@@ -171,6 +172,7 @@ impl ImportIntent {
             fence: self.fence.clone(),
             source_database: self.source,
             covered_position: self.covered_position,
+            covered_version: self.covered_version,
             database_certificate_digest: self.database_certificate_digest,
             replacement_database: self.replacement,
             replacement_birth_digest: committed_birth_digest,
@@ -375,6 +377,7 @@ impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
             source,
             replacement,
             covered_position: database.covered_position,
+            covered_version: database.covered_version,
             database_certificate_digest: database.certificate_digest,
         };
         if let Some(receipt) = self.installer.installed(&intent).await? {

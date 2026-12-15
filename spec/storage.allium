@@ -238,6 +238,7 @@ entity PublicationReceipt {
 -- No source bucket key generation or credential reaches the replacement, and a lineage key for any founder but the certified one is refused before anything is written.
 -- A born replacement has no Control birth record and serves nothing until its signed receipt admits it with the birth facts its birth fixed.
 -- A replacement birth is bound to the exact database certificate, the inventoried base object digest and the certified cut, never to a source keeper checkpoint, which the replacement Cell does not hold.
+-- Every certified database cut carries the source's logical version beside its keeper position, and the signed birth binds both; a version cut is compared with the version, never with the position.
 -- A birth whose binding disagrees with its checked image is refused before the storage plane writes anything, and a retry from another base or certificate is fenced.
 -- Replication is disabled on every storage bucket; versioning and Object Lock are disabled on recovery history and key buckets.
 

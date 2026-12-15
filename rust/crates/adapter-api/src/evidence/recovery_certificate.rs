@@ -84,6 +84,7 @@ pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'
     let expected = cut.database(database)?;
     if wire.manifest_digest.as_ref() != cut.digest()
         || wire.covered_position != expected.covered_position
+        || wire.covered_version != expected.covered_version
         || wire.database_certificate_digest.as_ref() != expected.certificate_digest
     {
         return Err(invalid());
@@ -96,6 +97,7 @@ pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wi
     let entry = cut.database(database)?;
     Ok(wire::CoveredCut {
         covered_position: entry.covered_position,
+        covered_version: entry.covered_version,
         manifest_digest: bytes(&cut.digest()),
         database_certificate_digest: bytes(&entry.certificate_digest),
     })
@@ -160,6 +162,7 @@ pub fn decode_birth(wire: &wire::DeclaredLossBirth) -> Result<DeclaredLossBirth>
             fence: decode_fence(required(&wire.fence)?)?,
             source_database: uuid(&wire.source_database_id)?,
             covered_position: wire.covered_position,
+            covered_version: wire.covered_version,
             database_certificate_digest: digest(&wire.database_certificate_digest)?,
             replacement_database: uuid(&wire.replacement_database_id)?,
             replacement_birth_digest: digest(&wire.replacement_birth_digest)?,
@@ -174,6 +177,7 @@ pub fn encode_birth(birth: &DeclaredLossBirth) -> wire::DeclaredLossBirth {
         fence: Some(encode_fence(&binding.fence)),
         source_database_id: bytes(binding.source_database.as_bytes()),
         covered_position: binding.covered_position,
+        covered_version: binding.covered_version,
         database_certificate_digest: bytes(&binding.database_certificate_digest),
         replacement_database_id: bytes(binding.replacement_database.as_bytes()),
         replacement_birth_digest: bytes(&binding.replacement_birth_digest),
@@ -218,6 +222,7 @@ fn database_cut(wire: &wire::RecoveryDatabaseCut) -> Result<DatabaseCut> {
         bucket: decode_bucket(required(&wire.bucket)?)?,
         writer_epoch: nonzero(wire.writer_epoch)?,
         covered_position: wire.covered_position,
+        covered_version: wire.covered_version,
         covered_time: Timestamp(wire.covered_time_micros),
         certificate_locator: wire.certificate_locator.clone(),
         certificate_digest: digest(&wire.database_certificate_digest)?,
@@ -250,6 +255,7 @@ fn encode_database_cut(cut: &DatabaseCut) -> wire::RecoveryDatabaseCut {
         bucket: Some(encode_bucket(&cut.bucket)),
         writer_epoch: cut.writer_epoch.get(),
         covered_position: cut.covered_position,
+        covered_version: cut.covered_version,
         covered_time_micros: cut.covered_time.0,
         certificate_locator: cut.certificate_locator.clone(),
         database_certificate_digest: bytes(&cut.certificate_digest),
@@ -376,6 +382,7 @@ mod tests {
             },
             writer_epoch: NonZeroU64::MIN,
             covered_position: database as u64 + 10,
+            covered_version: database as u64 + 10,
             covered_time: Timestamp(18),
             certificate_locator: format!("recovery/source/1/{database}/certificate"),
             certificate_digest: [database as u8; 32],
@@ -513,6 +520,7 @@ mod tests {
             fence,
             source_database: Uuid::from_u128(2),
             covered_position: 12,
+            covered_version: 12,
             database_certificate_digest: [2; 32],
             replacement_database: replacement,
             replacement_birth_digest: committed_digest,
@@ -535,6 +543,9 @@ mod tests {
         };
         assert_eq!(verify(&wire, committed_digest).unwrap(), birth);
         assert!(verify(&wire, [8; 32]).is_err());
+        let mut reversioned = wire.clone();
+        reversioned.covered_version += 1;
+        assert!(verify(&reversioned, committed_digest).is_err(), "the signed logical version is bound");
         let mut forged = wire;
         forged.covered_position += 1;
         assert!(verify(&forged, committed_digest).is_err());

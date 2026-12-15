@@ -23,7 +23,11 @@ const MANIFEST: &[u8] = b"rtdb.cell-recovery-manifest/v1\0";
 pub struct DatabaseCut {
     pub bucket: Bucket,
     pub writer_epoch: NonZeroU64,
+    /// The certified keeper position of the source database.
     pub covered_position: u64,
+    /// The source database's logical version at `covered_position`, in its own version space. It equals the position
+    /// only on an aligned stream with no offset; consumers compare cuts by version, never by keeper position.
+    pub covered_version: u64,
     pub covered_time: Timestamp,
     pub certificate_locator: String,
     /// Digest of the exact signed database certificate, which each region's seal read back there opens to.
@@ -530,6 +534,8 @@ pub struct BirthBinding {
     pub fence: WriterFence,
     pub source_database: Uuid,
     pub covered_position: u64,
+    /// The source's logical version at the certified cut, which the replacement's `SucceedsLoss` start cut names.
+    pub covered_version: u64,
     pub database_certificate_digest: [u8; 32],
     pub replacement_database: Uuid,
     pub replacement_birth_digest: [u8; 32],
@@ -548,6 +554,7 @@ impl BirthBinding {
         self.fence.loss.check(cut)?;
         let database = cut.database(self.source_database)?;
         if self.covered_position != database.covered_position
+            || self.covered_version != database.covered_version
             || self.database_certificate_digest != database.certificate_digest
             || self.replacement_database.is_nil()
             || cut.manifest().databases.iter().any(|entry| entry.bucket.database == self.replacement_database)
