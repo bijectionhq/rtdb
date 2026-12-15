@@ -147,10 +147,17 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/release.rs"
+      ],
+      "require": {
+        "a unary answer leaves only by spending its release": "let \\(reply, release\\) = answer\\.into_parts\\(\\);\\s*let Some\\(release\\) = release else \\{ return Ok\\(reply\\) \\};[\\s\\S]*?ReleasedFrames::release\\(vec!\\[reply\\], release, monotonic, wall\\)\\.map_err\\(refused\\)\\?\\s*\\.next_frame\\(\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "a unary answer leaves only by spending its release": "let \\(reply, release\\) = answer\\.into_parts\\(\\);\\s*let Some\\(release\\) = release else \\{ return Ok\\(reply\\) \\};[\\s\\S]*?ReleasedFrames::release\\(vec!\\[reply\\], release, monotonic, wall\\)\\.map_err\\(refused\\)\\?\\s*\\.next_frame\\(\\)",
         "sealed reads and changes reply through their release": "let answer = verbs::sealed_changes_reply\\(range, response\\)\\?;\\s*return Ok\\(Response::new\\(released_reply\\(answer,[\\s\\S]*?let answer = run\\(&admitted, verbs::sealed_changes\\(&backend, body\\), RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(released_reply\\(answer,[\\s\\S]*?let answer = run\\(&admitted, verbs::sealed_read\\(&backend, body, report\\), RefusalEffect::NotApplied\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(released_reply\\(answer,"
       }
     },

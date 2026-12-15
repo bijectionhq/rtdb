@@ -47,7 +47,7 @@ use crate::verbs;
 use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
     change_feed::FeedFrame,
-    release::UnaryAnswer,
+    release::{UnaryAnswer, released_reply},
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
@@ -266,18 +266,6 @@ pub(crate) fn relayed_feed(
         }
     };
     released_feed(Box::pin(feed), monotonic, wall, routed)
-}
-
-/// A unary reply as its response carries it: an answer only by spending the release its read minted, which lets it in
-/// while its window lasts; a reply that carries no answer as it is.
-fn released_reply<T>(answer: UnaryAnswer<T>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Result<T, Status> {
-    let (reply, release) = answer.into_parts();
-    let Some(release) = release else { return Ok(reply) };
-    let refused = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-    ReleasedFrames::release(vec![reply], release, monotonic, wall).map_err(refused)?
-        .next_frame()
-        .ok_or_else(|| internal_status("A released reply was lost before it entered its stream", RefusalEffect::NotApplied))?
-        .map_err(refused)
 }
 
 /// The custody delivery grant of the page a read is about to hand off; a read with no delivery fence is refused.

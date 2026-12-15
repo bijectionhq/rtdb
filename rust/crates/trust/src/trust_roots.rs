@@ -300,6 +300,19 @@ pub struct CapabilityRootObservation<'a> {
 }
 
 impl CapabilityRootObservation<'_> {
+    pub(crate) fn rights_on(&self, target: AccessTarget<'_>) -> RightSet {
+        if !self.capability.leaf.coverage.admits(target) {
+            return RightSet::NONE;
+        }
+        // A birth-gated right applies only at an exact birth's authorization, never to a target named here.
+        let rights: RightSet = self.capability.leaf.rights.iter().filter(|right| !self.capability.birth_gated.contains(*right)).collect();
+        match (self.capability.leaf.access, target) {
+            (None, _) => rights,
+            (Some(access), AccessTarget::Feed(_) | AccessTarget::FeedOf { .. }) => access.feed_rights(rights),
+            (Some(access), _) => access.database_rights(rights),
+        }
+    }
+
     pub fn capability(&self) -> &AdmittedCapability { self.capability }
 
     pub fn versions(&self) -> RootVersions { self.versions }
@@ -452,17 +465,7 @@ impl AdmittedCapability {
     }
 
     pub fn rights_on(&self, target: AccessTarget<'_>, now: WallTime) -> Result<RightSet> {
-        self.check(now)?;
-        if !self.leaf.coverage.admits(target) {
-            return Ok(RightSet::NONE);
-        }
-        // A birth-gated right applies only at an exact birth's authorization, never to a target named here.
-        let rights: RightSet = self.leaf.rights.iter().filter(|right| !self.birth_gated.contains(*right)).collect();
-        Ok(match (self.leaf.access, target) {
-            (None, _) => rights,
-            (Some(access), AccessTarget::Feed(_) | AccessTarget::FeedOf { .. }) => access.feed_rights(rights),
-            (Some(access), _) => access.database_rights(rights),
-        })
+        Ok(self.observed_roots(now)?.rights_on(target))
     }
 
     /// Admits export of a complete source birth under the same signed assignment as the inherited-history effects.

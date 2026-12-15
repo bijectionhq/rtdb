@@ -1,6 +1,13 @@
 //! Unary answers that leave only under the release their read minted.
 
+use std::sync::Arc;
+
 use rtdb_auth::AnswerRelease;
+use rtdb_database::delivery::egress::stream::ReleasedFrames;
+use rtdb_effects::{Monotonic, WallClock};
+use tonic::Status;
+
+use super::{RefusalEffect, status::{internal_status, status_from_anomaly}};
 
 /// A unary reply as its handler answers it: an answer with the release its read minted after re-checking the caller's
 /// authority, or a reply that carries no answer.
@@ -47,4 +54,16 @@ impl<T: std::fmt::Debug> std::fmt::Debug for UnaryAnswer<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("UnaryAnswer").field("reply", &self.reply).field("released", &self.release.is_some()).finish()
     }
+}
+
+/// A unary reply as its response carries it: an answer only by spending the release its read minted, which lets it in
+/// while its window lasts; a reply that carries no answer as it is.
+pub(crate) fn released_reply<T>(answer: UnaryAnswer<T>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Result<T, Status> {
+    let (reply, release) = answer.into_parts();
+    let Some(release) = release else { return Ok(reply) };
+    let refused = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
+    ReleasedFrames::release(vec![reply], release, monotonic, wall).map_err(refused)?
+        .next_frame()
+        .ok_or_else(|| internal_status("A released reply was lost before it entered its stream", RefusalEffect::NotApplied))?
+        .map_err(refused)
 }
