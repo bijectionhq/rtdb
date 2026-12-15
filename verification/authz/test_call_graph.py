@@ -398,6 +398,87 @@ class RelayTests(unittest.TestCase):
             check(compiled, relay_policy())
 
 
+def spend_policy():
+    reviewed = policy()
+    profile = reviewed["profiles"]["hosted"]
+    profile["authority_types"] = {"PageRelease": {"allows": ["release"], "review": "minted only by its permit's consumer"}}
+    profile["constructors"]["PageRelease"] = {"bounded": ["client"]}
+    profile["boundaries"]["into_page_release"] = {
+        "authority": "permit", "consumes": "Authorized<PageTarget>", "allows": ["release"],
+    }
+    profile["boundaries"]["admit"] = {"effect": "release", "spends": "PageRelease"}
+    return reviewed
+
+
+def spend_graph():
+    compiled = graph()
+    compiled["entrypoints"].append("stream")
+    compiled["functions"].update({
+        "stream": {"calls": ["authorize", "into_page_release", "admit"], "constructs": []},
+        "into_page_release": {"calls": ["bounded"], "consumes": "Authorized<PageTarget>", "constructs": []},
+        "bounded": {"calls": [], "constructs": ["PageRelease"]},
+        "admit": {"calls": [], "effect": "release", "spends": "PageRelease", "constructs": []},
+    })
+    return compiled
+
+
+def spend_profile():
+    reviewed = spend_policy()
+    reviewed["profiles"]["hosted"]["entrypoints"]["stream"] = "client"
+    return reviewed
+
+
+class AuthorityTypeTests(unittest.TestCase):
+    def test_an_effect_spending_a_release_minted_by_its_permit_consumer_is_mediated(self):
+        self.assertEqual(check(spend_graph(), spend_profile()), ({}, {}))
+
+    def test_mutant_the_release_is_minted_beside_its_permit_consumer(self):
+        compiled = spend_graph()
+        compiled["functions"]["stream"]["calls"].append("bounded")
+        failures, _ = check(compiled, spend_profile())
+        self.assertEqual(failures["bounded", "unadmitted-mint:PageRelease"], ("stream", "bounded"))
+
+    def test_mutant_an_unreviewed_function_mints_the_release(self):
+        compiled = spend_graph()
+        compiled["functions"]["into_page_release"]["constructs"] = ["PageRelease"]
+        failures, _ = check(compiled, spend_profile())
+        self.assertEqual(failures["into_page_release", "unreviewed-constructor:PageRelease"], ("stream", "into_page_release"))
+
+    def test_mutant_the_release_effect_borrows_its_authority(self):
+        compiled = spend_graph()
+        del compiled["functions"]["admit"]["spends"]
+        with self.assertRaisesRegex(ValueError, "admit does not take its reviewed authority type by value"):
+            check(compiled, spend_profile())
+
+    def test_mutant_a_release_effect_without_its_authority_stays_unmediated(self):
+        compiled = spend_graph()
+        compiled["functions"]["stream"]["calls"].append("send")
+        failures, _ = check(compiled, spend_profile())
+        self.assertEqual(failures["send", "unmediated-release"], ("stream", "send"))
+
+    def test_mutant_a_public_entry_cannot_mint_the_release(self):
+        compiled = spend_graph()
+        compiled["functions"]["health"]["calls"].append("into_page_release")
+        failures, _ = check(compiled, spend_profile())
+        self.assertIn(("into_page_release", "public-entered-permit"), failures)
+        self.assertIn(("bounded", "unadmitted-mint:PageRelease"), failures)
+
+    def test_compiled_graph_takes_the_spent_type_only_from_owned_arguments(self):
+        reviewed = spend_profile()
+        nodes = exported(deepcopy(spend_graph()["functions"]))
+        nodes["admit"]["owned_args"] = ["PageRelease"]
+        for symbol in reviewed["profiles"]["hosted"]["entrypoints"]:
+            nodes[symbol]["exported"] = True
+        with TemporaryDirectory() as directory:
+            write_export(Path(directory), nodes)
+            compiled = compiled_graph(Path(directory), "hosted", reviewed)
+            self.assertEqual(compiled["functions"]["admit"]["spends"], "PageRelease")
+            nodes["admit"]["owned_args"] = []
+            write_export(Path(directory), nodes)
+            compiled = compiled_graph(Path(directory), "hosted", reviewed)
+            self.assertNotIn("spends", compiled["functions"]["admit"])
+
+
 class PolicySchemaTests(unittest.TestCase):
     def test_mutant_profile_carries_an_unknown_field(self):
         reviewed = policy()
@@ -408,7 +489,7 @@ class PolicySchemaTests(unittest.TestCase):
     def test_mutant_boundary_is_both_an_effect_and_a_consumer(self):
         reviewed = policy()
         reviewed["profiles"]["hosted"]["boundaries"]["read_store"]["authority"] = "permit"
-        with self.assertRaisesRegex(ValueError, "exactly a terminal effect or an authority consumer"):
+        with self.assertRaisesRegex(ValueError, "exactly a terminal effect, an effect spending an authority type, or an authority consumer"):
             validate_policy(reviewed)
 
     def test_mutant_consumer_allows_nothing(self):
@@ -443,6 +524,28 @@ class PolicySchemaTests(unittest.TestCase):
             reviewed["profiles"]["hosted"]["relays"] = relays
             with self.subTest(relays=relays), self.assertRaisesRegex(ValueError, "must be a non-entrypoint verifier"):
                 validate_policy(reviewed)
+
+    def test_mutant_an_effect_spends_an_unreviewed_or_unfitting_authority_type(self):
+        for spends, effect in (("Unreviewed", "release"), ("PageRelease", "read")):
+            reviewed = spend_policy()
+            reviewed["profiles"]["hosted"]["boundaries"]["admit"] = {"effect": effect, "spends": spends}
+            with self.subTest(spends=spends, effect=effect), \
+                    self.assertRaisesRegex(ValueError, "must spend a reviewed authority type that carries its effect"):
+                validate_policy(reviewed)
+
+    def test_mutant_an_authority_type_is_unreviewed_generic_or_carries_nothing(self):
+        for name, carried in (("PageRelease", {"allows": ["release"]}), ("PageRelease", {"allows": [], "review": "x"}),
+                              ("Page<Release>", {"allows": ["release"], "review": "x"})):
+            reviewed = spend_policy()
+            reviewed["profiles"]["hosted"]["authority_types"] = {name: carried}
+            with self.subTest(name=name, carried=carried), self.assertRaises(ValueError):
+                validate_policy(reviewed)
+
+    def test_mutant_an_authority_type_has_no_reviewed_constructors(self):
+        reviewed = spend_policy()
+        del reviewed["profiles"]["hosted"]["constructors"]["PageRelease"]
+        with self.assertRaisesRegex(ValueError, "must review constructors for every consumed authority type"):
+            validate_policy(reviewed)
 
     def test_mutant_entrypoint_has_an_unknown_origin(self):
         reviewed = policy()

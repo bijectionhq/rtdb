@@ -18,7 +18,9 @@ RELAYED = "relayed"
 PREMISES = {"client": "permit", RELAYED: "permit", "host": "internal"}
 RELAY_SOURCES = frozenset({"host"})
 PROFILE_FIELDS = frozenset({"artifact", "features", "crate_features", "entrypoints", "boundaries", "constructors"})
-OPTIONAL_PROFILE_FIELDS = frozenset({"external_leaves", "external_crates", "closed_dispatch", "dispatches", "open", "relays"})
+OPTIONAL_PROFILE_FIELDS = frozenset({
+    "external_leaves", "external_crates", "closed_dispatch", "dispatches", "open", "relays", "authority_types",
+})
 
 # The compiler reports the declaring trait for transport implementations,
 # including callbacks introduced by a feature during assembly.
@@ -91,10 +93,20 @@ def validate_policy(policy):
         if not set(entrypoints.values()) <= ORIGINS:
             fail(f"{profile} has an invalid entrypoint origin")
         required_types = defaultdict(set)
+        authority_types = mapping(expected.get("authority_types", {}), f"{profile} authority types")
+        for authority_type, carried in authority_types.items():
+            if type(carried) is not dict or carried.keys() != {"allows", "review"} or type(carried["review"]) is not str \
+                    or not carried["review"] or "<" in authority_type:
+                fail(f"{profile} authority type {authority_type} must name the effects it carries and its review")
+            effects(names(carried["allows"], f"{authority_type} carried effects", empty=False), authority_type)
+            required_types[authority_type].add("permit")
         for symbol, boundary in mapping(expected["boundaries"], f"{profile} boundaries").items():
             if type(boundary) is dict and boundary.keys() == {"effect"}:
                 if boundary["effect"] not in EFFECTS:
                     fail(f"{symbol} has an invalid effect kind")
+            elif type(boundary) is dict and boundary.keys() == {"effect", "spends"}:
+                if boundary["spends"] not in authority_types or boundary["effect"] not in authority_types[boundary["spends"]]["allows"]:
+                    fail(f"{symbol} must spend a reviewed authority type that carries its effect")
             elif type(boundary) is dict and boundary.keys() == {"authority", "consumes", "allows"}:
                 if boundary["authority"] not in PREMISES.values():
                     fail(f"{symbol} has an unknown authority")
@@ -103,7 +115,7 @@ def validate_policy(policy):
                 effects(names(boundary["allows"], f"{symbol} allowed effects", empty=False), symbol)
                 required_types[boundary["consumes"].split("<", 1)[0]].add(boundary["authority"])
             else:
-                fail(f"{symbol} must be exactly a terminal effect or an authority consumer")
+                fail(f"{symbol} must be exactly a terminal effect, an effect spending an authority type, or an authority consumer")
 
         constructors = mapping(expected["constructors"], f"{profile} constructors")
         if constructors.keys() != required_types.keys():
@@ -170,6 +182,8 @@ def validate(graph, policy):
     for symbol, boundary in boundaries.items():
         if "effect" in boundary and nodes[symbol].get("effect") != boundary["effect"]:
             fail(f"{symbol} is missing the reviewed terminal effect")
+        if "spends" in boundary and nodes[symbol].get("spends") != boundary["spends"]:
+            fail(f"{symbol} does not take its reviewed authority type by value")
         if "authority" in boundary and nodes[symbol].get("consumes") != boundary["consumes"]:
             fail(f"{symbol} does not consume the reviewed authority type")
 
@@ -185,7 +199,7 @@ def validate(graph, policy):
     if not relays.keys() <= nodes.keys():
         fail(f"{profile} has an absent relay verifier")
 
-    return nodes, roots, boundaries, constructors, relays, expected.get("open", {})
+    return nodes, roots, boundaries, constructors, relays, expected.get("authority_types", {}), expected.get("open", {})
 
 
 def check(graph, policy):
@@ -198,8 +212,12 @@ def check(graph, policy):
     A reviewed relay verifier entered from its source origin starts the relayed
     origin with no admitted effects: its subtree may construct and consume the
     client authority it verified, and nothing the host admitted carries in.
+
+    A reviewed authority type carries its effects from where it is minted to
+    where it is spent: an effect that takes one by value is mediated on its own,
+    and one may be constructed only where every effect it carries is admitted.
     """
-    nodes, roots, boundaries, constructors, relays, known_open = validate(graph, policy)
+    nodes, roots, boundaries, constructors, relays, authority_types, known_open = validate(graph, policy)
     reached = {State(symbol, origin, frozenset()): None for symbol, origin in sorted(roots.items())}
     pending = deque(reached)
     problems = {}
@@ -222,8 +240,10 @@ def check(graph, policy):
         for authority_type in node["constructs"]:
             if authority_type in constructors and state.origin not in constructors[authority_type].get(symbol, ()):
                 problem(f"unreviewed-constructor:{authority_type}", problems)
+            if authority_type in authority_types and not set(authority_types[authority_type]["allows"]) <= admitted:
+                problem(f"unadmitted-mint:{authority_type}", problems)
         effect = node.get("effect")
-        if effect in PROTECTED_EFFECTS and effect not in admitted:
+        if effect in PROTECTED_EFFECTS and effect not in admitted and "spends" not in boundary:
             if state.origin == "public":
                 problem(f"public-entered-{effect}", problems)
             else:
@@ -325,8 +345,12 @@ def compiled_graph(directory, profile, policy):
         boundary = boundaries.get(symbol, {})
         if boundary.get("effect"):
             node["effect"] = boundary["effect"]
+        node.pop("consumes", None)
+        node.pop("spends", None)
         if boundary.get("consumes") in node["owned_args"]:
             node["consumes"] = boundary["consumes"]
+        if boundary.get("spends") in node["owned_args"]:
+            node["spends"] = boundary["spends"]
         unknown = {target for target in node["calls"] if target not in nodes}
         node["unresolved"].extend(f"external:{target}" for target in sorted(unknown)
                                   if node["crates"].get(target) not in external_crates)

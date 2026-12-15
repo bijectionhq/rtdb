@@ -36,6 +36,9 @@ A deferred edge crosses a queue or another ownership handoff and restarts the ad
 A relay entry names a reviewed verifier that a host entrypoint calls to act for a client on that client's own signed request, such as Control publishing a copy that a host relayed.
 Entered from its source origin, the verifier and its call subtree take the `relayed` origin, whose premise is `permit` and which starts with no admitted effects.
 A constructor reviewed for `relayed` can then build the client's authority only inside that subtree, and a host-origin construction anywhere else still fails as unreviewed.
+An authority type is a reviewed nominal type that carries effects from where it is minted to where it is spent, such as the one release of an answer page.
+An effect boundary that spends one is mediated on its own when its compiled signature takes that type by value, whatever its callers admitted.
+The type is constructed only by its reviewed constructors, and only where every effect it carries is already admitted, which is inside the reviewed consumer of the permit or configured read that mints it.
 An external leaf entry is a review assertion that the boundary cannot call back into protected RTDB operations.
 A closed dispatch entry asserts that the compiled profile contains every implementation of that method, and the graph follows each implementation and any default body.
 
@@ -64,8 +67,9 @@ Each profile holds exactly these required fields and any of the optional ones:
 | `features` | The artifact crate's enabled features, equal to its `crate_features` entry. |
 | `crate_features` | Every compiled workspace crate name mapped to its distinct enabled features, including `default` when Cargo enables it. |
 | `entrypoints` | A non-empty map from definition key to origin: `public`, `client` or `host`. |
-| `boundaries` | A map from definition key to either exactly `{"effect"}`, naming `read`, `stage`, `order`, `release` or `public-release`, or exactly `{"authority", "consumes", "allows"}`, with authority `permit` or `internal`, the consumed type and a non-empty list of distinct protected effects. |
-| `constructors` | One entry for each nominal type a consumer consumes, mapping each constructing definition key to a non-empty list of origins whose gate one of that type's consumers requires: `client` or `relayed` for `permit`, `host` for `internal`. |
+| `boundaries` | A map from definition key to exactly `{"effect"}`, naming `read`, `stage`, `order`, `release` or `public-release`; exactly `{"effect", "spends"}`, naming a protected effect and an `authority_types` entry that carries it; or exactly `{"authority", "consumes", "allows"}`, with authority `permit` or `internal`, the consumed type and a non-empty list of distinct protected effects. |
+| `constructors` | One entry for each nominal type a consumer consumes and each authority type, mapping each constructing definition key to a non-empty list of origins whose gate one of that type's consumers requires: `client` or `relayed` for `permit` and for an authority type, `host` for `internal`. |
+| `authority_types` | Optional map from a non-generic nominal type to exactly `{"allows", "review"}`: the non-empty protected effects it carries and the review of how it is minted and spent. |
 | `external_leaves` | Optional distinct definition keys without MIR that cannot call back into RTDB, disjoint from `entrypoints`. |
 | `external_crates` | Optional map from a non-workspace crate name to its review: calls into that crate reach workspace code only through the modelled flows, closures, destructors and trait objects. |
 | `closed_dispatch` | Optional distinct trait method keys whose every implementation is compiled in the profile. |
