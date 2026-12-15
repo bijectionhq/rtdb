@@ -8,7 +8,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 
-use crate::point_read::{LocatedHistoryEvent, PointRowLocation, ResolvedPointRow, ScanRequest, primary_point_events};
+use super::{LocatedHistoryEvent, PointRowLocation, ResolvedPointRow, ScanRequest, primary_point_events};
 
 pub(crate) struct HistoryObject<'a> {
     storage: &'a BufferPool,

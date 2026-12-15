@@ -985,7 +985,7 @@ async fn run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering() {
         |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
     let prefix = 0..u64::from(index.prefix_length);
     assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone()]).await);
-    let rows = crate::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
+    let rows = crate::point_read::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
     let columns = verifier.gather_point_rows(&scan, &rows, None).await.unwrap();
     assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
     assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), prefix]).await);
@@ -994,7 +994,7 @@ async fn run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering() {
     closed.close_units([rtdb_value::unit_digest::UnitDigest::of(b"closed").0], Timestamp(100));
     let masked = snapshot.clone().with_lineage_erasures(Arc::new(closed));
     let masked = crate::point_read::ScanRequest { snapshot: &masked, ..request };
-    assert!(crate::entity_history::table_point_rows(&masked, &keys).await.unwrap().is_none());
+    assert!(crate::point_read::entity_history::table_point_rows(&masked, &keys).await.unwrap().is_none());
 
     let original = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
     let mut damaged = original.to_vec();
@@ -1254,7 +1254,7 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
             Ok(true)
         }).await.unwrap(), Some(3));
         assert_eq!(recorded, [(0, 0, Some(origins[0]), vec![1]), (0, 1, Some(origins[1]), vec![2])]);
-        assert!(crate::entity_history::table_point_rows(&request, &keys).await.unwrap().is_none());
+        assert!(crate::point_read::entity_history::table_point_rows(&request, &keys).await.unwrap().is_none());
     }
 }
 
@@ -1320,7 +1320,7 @@ async fn point_and_gap_reads_surface_a_missing_data_file_instead_of_declining() 
         cancellation: &execution.context.cancellation,
         basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
     let keys = [events[0].iid].into();
-    assert!(crate::entity_history::table_point_rows(&request, &keys).await.is_err(), "a missing data file must not read as an inapplicable fast path");
+    assert!(crate::point_read::entity_history::table_point_rows(&request, &keys).await.is_err(), "a missing data file must not read as an inapplicable fast path");
 }
 
 #[tokio::test]

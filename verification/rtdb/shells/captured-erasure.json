@@ -313,7 +313,7 @@
     },
     {
       "paths": [
-        "rust/crates/query/src/entity_history.rs"
+        "rust/crates/query/src/point_read/entity_history.rs"
       ],
       "require": {
         "header-only point acceleration declines when closure matching requires attachments": "if !rtdb_fold_persisted::snapshot::unit_mask_columns\\(request\\.snapshot\\.lineage_erasures\\(\\), table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let read_ahead"

@@ -1,4 +1,5 @@
 pub(crate) mod access_path;
+pub(crate) mod entity_history;
 pub(crate) mod gather;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -120,7 +121,7 @@ impl PointRead<'_> {
             read: self.database,
         };
         let pages = (iids.len() == 1).then(|| PointPages::new(scan));
-        let resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
+        let resolved = entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
         let Some(mut rows) = resolved else {
             if let Some(pages) = &pages { pages.clear(); }
             return Ok(PointOutcome::Declined);
