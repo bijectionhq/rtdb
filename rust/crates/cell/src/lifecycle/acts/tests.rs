@@ -604,7 +604,7 @@ fn name(text: &str) -> rtdb_cell_records::name::DatabaseName { rtdb_cell_records
 
 async fn founder_control() -> rtdb_identity::NodeIdentity {
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
-    let wall = rtdb_effects::system::wall();
+    let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
     let ca = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
     let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
     NodeIdentity::obtain(&ca.caller(subject), ca.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
