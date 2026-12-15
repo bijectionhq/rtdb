@@ -22,7 +22,7 @@ use crate::{
         FamilyAddress, FamilyHeader, FamilyWitnessRead,
         recovery::{
             Bucket, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
-            RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, canonical, check_live_bucket, fault,
+            LineageKey, RecoveryAuthority, RecoveryExposure, RegionalKey, Tenure, canonical, check_live_bucket, fault,
             invalid_bucket,
         },
     },
@@ -165,6 +165,10 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
 
     async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>> {
         self.evidence.closure_interval(base, target).await
+    }
+
+    async fn inherited_lineage(&self, bucket: &Bucket) -> Result<LineageKey> {
+        Ok(LineageKey::new(bucket.founder, self.source_lineage(bucket).await?))
     }
 
     /// Compare the settled fence and live reader, the live bucket and floor and the observed family head, register

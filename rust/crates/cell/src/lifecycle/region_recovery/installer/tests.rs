@@ -6,7 +6,12 @@ use rtdb_keys::family_head::recovery::{
     cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, verify_cell_cut},
     image::{CertifiedImageBuilder, ImageAccess, ImageBase, ImageBirth, ImageClass, ImageRecord, ImageSuffix},
 };
-use rtdb_keys::family_head::recovery::Object;
+use rtdb_keys::family_head::recovery::{LineageKey, Object};
+
+/// The source family's lineage key, as the recovery authority opens it for the certified bucket's founder.
+fn lineage() -> LineageKey {
+    LineageKey::new(Uuid::from_u128(2), rtdb_keys::keyrings::Key32::new([6; 32]))
+}
 use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
@@ -127,6 +132,7 @@ impl ReplacementHistory for History {
         assert_eq!(birth.image.suffix().len(), 2);
         assert_eq!((birth.binding.source, birth.binding.certificate_digest, birth.binding.position), (SOURCE, [7; 32], 6));
         assert_eq!(birth.binding, birth.image.binding([7; 32]));
+        assert_eq!(birth.lineage.founder(), birth.binding.lineage);
         self.births.fetch_add(1, Ordering::SeqCst);
         Ok(Sha256::digest(birth.replacement.as_bytes()).into())
     }
@@ -152,11 +158,11 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
 
     assert!(installer.installed(&intent).await.unwrap().is_none());
-    let first = installer.install(&intent, &cut, image(14).await).await.unwrap();
+    let first = installer.install(&intent, &cut, image(14).await, lineage()).await.unwrap();
     assert_eq!(first.proof.binding.fence.generation.get(), 5, "bound to the lost writer generation plus one");
     first.proof.verify_installation("partner", REPLACEMENT, first.committed_birth_digest, installer.signing_key()).unwrap();
 
-    let replayed = installer.install(&intent, &cut, image(14).await).await.unwrap();
+    let replayed = installer.install(&intent, &cut, image(14).await, lineage()).await.unwrap();
     let observed = installer.installed(&intent).await.unwrap().unwrap();
     assert_eq!(history.births.load(Ordering::SeqCst), 1);
     for receipt in [&replayed, &observed] {
@@ -173,19 +179,19 @@ async fn a_second_birth_against_a_different_fence_or_mapping_is_refused() {
     let cut = verify_cell_cut(&certificate, "source", &view).unwrap();
     let history = Arc::new(History::default());
     let installer = installer(history.clone());
-    installer.install(&import_intent(fence(&certificate, 12), REPLACEMENT), &cut, image(14).await).await.unwrap();
+    installer.install(&import_intent(fence(&certificate, 12), REPLACEMENT), &cut, image(14).await, lineage()).await.unwrap();
 
     let fenced = Kind::Conflict(ConflictKind::Fenced);
     let other_fence = import_intent(fence(&certificate, 13), REPLACEMENT);
     assert!(installer.installed(&other_fence).await.err().unwrap().is(&fenced));
-    assert!(installer.install(&other_fence, &cut, image(14).await).await.err().unwrap().is(&fenced));
+    assert!(installer.install(&other_fence, &cut, image(14).await, lineage()).await.err().unwrap().is(&fenced));
 
     let mut later_generation = fence(&certificate, 12);
     later_generation.generation = NonZeroU64::new(6).unwrap();
-    assert!(installer.install(&import_intent(later_generation, REPLACEMENT), &cut, image(14).await).await.err().unwrap().is(&fenced));
+    assert!(installer.install(&import_intent(later_generation, REPLACEMENT), &cut, image(14).await, lineage()).await.err().unwrap().is(&fenced));
 
     let other_replacement = import_intent(fence(&certificate, 12), Uuid::from_u128(21));
-    assert!(installer.install(&other_replacement, &cut, image(14).await).await.err().unwrap().is(&fenced));
+    assert!(installer.install(&other_replacement, &cut, image(14).await, lineage()).await.err().unwrap().is(&fenced));
     assert_eq!(history.births.load(Ordering::SeqCst), 1);
 }
 
@@ -198,13 +204,13 @@ async fn an_image_or_intent_that_disagrees_with_the_certificate_is_refused_befor
     let installer = installer(history.clone());
     let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
 
-    assert!(installer.install(&intent, &cut, image(13).await).await.is_err(), "the image ends at another cut time");
+    assert!(installer.install(&intent, &cut, image(13).await, lineage()).await.is_err(), "the image ends at another cut time");
     let shifted = ImportIntent { covered_position: 5, ..import_intent(fence(&certificate, 12), REPLACEMENT) };
-    assert!(installer.install(&shifted, &cut, image(14).await).await.is_err(), "the intent names another covered position");
+    assert!(installer.install(&shifted, &cut, image(14).await, lineage()).await.is_err(), "the intent names another covered position");
     let resealed = ImportIntent { database_certificate_digest: [8; 32], ..import_intent(fence(&certificate, 12), REPLACEMENT) };
-    assert!(installer.install(&resealed, &cut, image(14).await).await.is_err(), "the intent names another certificate");
+    assert!(installer.install(&resealed, &cut, image(14).await, lineage()).await.is_err(), "the intent names another certificate");
 
     assert!(installer.installed(&intent).await.unwrap().is_none());
     assert_eq!(history.births.load(Ordering::SeqCst), 0);
-    installer.install(&intent, &cut, image(14).await).await.unwrap();
+    installer.install(&intent, &cut, image(14).await, lineage()).await.unwrap();
 }

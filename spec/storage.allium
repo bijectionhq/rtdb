@@ -231,7 +231,9 @@ entity PublicationReceipt {
 -- Exposure checks the reader and settled loss fence and records the replacement's exact custody before the image can be installed.
 -- The replacement accepts the checked history under its fresh authority and seals it under its own keys.
 -- A replacement is born once per source in the replacement Cell's import registers; an exact retry returns the first committed birth digest and any other cut or birth facts are fenced.
--- A ledger is never succeeded from regional history, and the replacement must found its own lineage in the replacement Cell, never the source's.
+-- A ledger is never succeeded from regional history.
+-- A replacement inherits its source's fork family: the family's lineage key reaches the replacement Cell only behind a settled writer fence, is wrapped under that Cell's own key home, and is destroyed there with the family's last member.
+-- No source bucket key generation or credential reaches the replacement, and a lineage key for any founder but the certified one is refused before anything is written.
 -- A born replacement has no Control birth record and serves nothing until its signed receipt admits it with the birth facts its birth fixed.
 -- A replacement birth is bound to the exact database certificate, the inventoried base object digest and the certified cut, never to a source keeper checkpoint, which the replacement Cell does not hold.
 -- A birth whose binding disagrees with its checked image is refused before the storage plane writes anything, and a retry from another base or certificate is fenced.

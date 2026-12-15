@@ -75,6 +75,39 @@ impl LineageSecrets {
         self.create_key(&path, &wrapped).await
     }
 
+    /// Holds `key`, a fork family's lineage key recovered from a lost Cell, as `lineage`'s key wrapped under this home's
+    /// KMS, so this Cell's erasure and disposal reach it like any family key here.
+    /// A retry finds the same key; another key already held refuses [`Error::Conflict`] and a retired family
+    /// [`Error::Punctured`], so an adoption never replaces or revives a family key.
+    pub(crate) async fn adopt(&self, lineage: LineageId, key: &Key32) -> Result<()> {
+        let path = path(lineage);
+        match self.home().commit(&path, Change::Keep).await?.held {
+            Held::Live(_) => return self.require_held(lineage, key).await,
+            Held::Retired => return Err(Error::Punctured),
+            Held::Absent => {}
+        }
+        let wrapped = self.kms.wrap(&context(lineage), key).await?;
+        self.create_key(&path, &wrapped).await?;
+        // A concurrent creator or adopter may have stored its key first.
+        self.require_held(lineage, key).await
+    }
+
+    /// [`Self::adopt`] for the key a recovery authority opened for its certified founder.
+    pub async fn adopt_recovered(&self, key: &crate::family_head::recovery::LineageKey) -> Result<()> {
+        self.adopt(LineageId(key.founder().into_bytes()), &key.key).await
+    }
+
+    /// Whether the family key of `lineage` is live in both buckets.
+    pub async fn held(&self, lineage: LineageId) -> Result<bool> {
+        Ok(matches!(self.home().commit(&path(lineage), Change::Keep).await?.held, Held::Live(_)))
+    }
+
+    async fn require_held(&self, lineage: LineageId, key: &Key32) -> Result<()> {
+        use subtle::ConstantTimeEq as _;
+        let held = self.key(lineage).await?;
+        if bool::from(held.as_bytes().ct_eq(key.as_bytes())) { Ok(()) } else { Err(Error::Conflict) }
+    }
+
     async fn create_key(&self, path: &str, payload: &[u8]) -> Result<()> {
         match self.home().commit(path, Change::Create(payload)).await?.held {
             Held::Live(_) => Ok(()),
@@ -233,6 +266,33 @@ mod tests {
         fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
             self.bucket.delete(path)
         }
+    }
+
+    #[tokio::test]
+    async fn an_adopted_family_key_derives_the_source_secret_and_is_destroyed_like_any_family_key() {
+        let source = LineageSecrets::new(
+            Arc::new(PublicationKeyHome::open("source", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b"))).await.unwrap()),
+            Arc::new(MemoryKms::new(Key32::new([1; 32]))),
+        );
+        let partner = LineageSecrets::new(
+            Arc::new(PublicationKeyHome::open("partner", Arc::new(MemoryKeyBucket::new("c")), Arc::new(MemoryKeyBucket::new("d"))).await.unwrap()),
+            Arc::new(MemoryKms::new(Key32::new([2; 32]))),
+        );
+        let lineage = LineageId([3; 16]);
+        source.create(lineage).await.unwrap();
+        let recovered = source.key(lineage).await.unwrap();
+
+        partner.adopt(lineage, &recovered).await.unwrap();
+        partner.adopt(lineage, &recovered).await.unwrap();
+        assert_eq!(partner.lineage_secret(lineage).await.unwrap().as_bytes(), source.lineage_secret(lineage).await.unwrap().as_bytes());
+        let stored = partner.home().read(&path(lineage)).await.unwrap().unwrap();
+        assert_ne!(stored.payload(), source.home().read(&path(lineage)).await.unwrap().unwrap().payload(),
+            "the partner wraps the family key under its own KMS");
+
+        assert!(matches!(partner.adopt(lineage, &Key32::new([9; 32])).await, Err(Error::Conflict)));
+        partner.delete(lineage).await.unwrap();
+        assert!(partner.retired(lineage).await.unwrap());
+        assert!(matches!(partner.adopt(lineage, &recovered).await, Err(Error::Punctured)));
     }
 
     #[tokio::test]

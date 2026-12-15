@@ -8,7 +8,7 @@ use rtdb_blob::ObjectKey;
 use rtdb_crypto::PublicKey;
 use rtdb_effects::WallClock;
 use rtdb_keys::family_head::recovery::{
-    CertificateReadRefusal, RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead,
+    CertificateReadRefusal, LineageKey, RecoveryActivation, RecoveryAuthority, RecoveryImageBuilder, RecoveryRead,
     RegionalFamilyRead, RestoreRequest, VerifiedCertificateRead, admit_restore,
     cell::{
         AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView, DatabaseCut,
@@ -149,9 +149,12 @@ pub struct NodeRecoveryPorts {
 pub trait ReplacementInstaller<Image>: Send + Sync {
     fn signing_key(&self) -> &PublicKey;
     async fn installed(&self, intent: &ImportIntent) -> Result<Option<InstalledBirth>>;
-    /// Seal the checked history under fresh replacement keys, consume the registered source custody,
-    /// and install the new identity and signed receipt before serving it. Retries recover the same birth.
-    async fn install(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, image: Image) -> Result<InstalledBirth>;
+    /// Seal the checked history under the source's inherited lineage, whose key `lineage` this Cell wraps under its own
+    /// key home, consume the registered source custody, and install the new identity and signed receipt before serving
+    /// it. Retries recover the same birth.
+    async fn install(
+        &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, image: Image, lineage: LineageKey,
+    ) -> Result<InstalledBirth>;
 }
 
 pub struct ImportIntent {
@@ -384,7 +387,8 @@ impl<B: RecoveryImageBuilder> RegionalRecovery for RecoveryLifecycle<B> {
         let image =
             admit_restore(&self.active, &opening.family, request, &reader, opening.authority.as_ref(), &self.builder)
                 .await?;
-        let receipt = self.installer.install(&intent, &cut, image).await?;
+        let lineage = opening.authority.inherited_lineage(&database.bucket).await?;
+        let receipt = self.installer.install(&intent, &cut, image, lineage).await?;
         self.check_installation(receipt, &cut, &intent).map_err(Anomaly::with_prior_use_unknown)
     }
 }

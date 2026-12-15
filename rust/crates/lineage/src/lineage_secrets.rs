@@ -35,6 +35,28 @@ const FAMILY_FORMAT: u8 = 2;
 
 pub async fn write_birth(store: &UnitStore, database: Uuid, parent: Uuid) -> Result<()> {
     let founder = if database == parent { database } else { lineage_of(store, parent).await? };
+    write_family(store, database, founder).await
+}
+
+/// Records `database` as a member of the fork family `founder` founded in another Cell: a regional replacement that
+/// inherits its lost source's lineage, whose founder was never born in this storage domain. A retry finds the same record.
+pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
+    if database == founder || has_birth(store, founder).await? {
+        return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
+            format!("{database} can inherit only a fork family founded outside this storage domain")));
+    }
+    write_family(store, database, founder).await
+}
+
+/// The founder of the fork family `database` roots in this storage domain, if it roots one: its own family, or the
+/// family an inherited birth ([`inherit_birth`]) names, whose founder has no birth record here.
+/// Disposing that database disposes the family's last member here, so the family key goes with it.
+pub async fn family_root(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>> {
+    let Some(founder) = birth_founder(store, database).await? else { return Ok(None) };
+    if founder == database || !has_birth(store, founder).await? { Ok(Some(founder)) } else { Ok(None) }
+}
+
+async fn write_family(store: &UnitStore, database: Uuid, founder: Uuid) -> Result<()> {
     match record(database)?.write(store, framed(FAMILY_FORMAT, founder.as_bytes())).await {
         Ok(_) => Ok(()),
         Err(StorageError::ConflictingObject(_)) => Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
@@ -49,11 +71,6 @@ pub async fn forget_birth(store: &UnitStore, database: Uuid) -> Result<()> {
         super::lineage::hold_fence::delete_lease(store, founder, database).await?;
     }
     rtdb_unit_store::passthrough::delete_missing_ok(store, &record_key(database)?).await
-}
-
-/// Whether `database`'s birth record identifies it as its family's founder.
-pub async fn is_founder(store: &UnitStore, database: Uuid) -> Result<bool> {
-    Ok(birth_founder(store, database).await? == Some(database))
 }
 
 async fn birth_founder(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>> {
@@ -105,9 +122,26 @@ impl KeyHomeLineageSecrets {
         self.0.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
-    /// Destroys the family secret and retires the idle hold fence after the last member is removed.
-    pub async fn destroy_last_member(&self, founder: Uuid) -> Result<()> {
+    /// Destroys the family secret and retires the idle hold fence after `database`, the family's last member here
+    /// ([`family_root`]), is removed. An inherited root releases its own member lease first, since no founder record
+    /// here will.
+    pub async fn destroy_last_member(&self, database: Uuid, founder: Uuid) -> Result<()> {
+        if database != founder {
+            super::lineage::hold_fence::delete_lease(self.0.store.as_ref(), founder, database).await?;
+        }
         super::lineage::hold_fence::retire_slot(self.0.store.as_ref(), founder, self.destroy(founder)).await
+    }
+
+    /// Holds a recovered fork family's lineage key in this domain's key home, wrapped under its own KMS, so that a
+    /// regional replacement can inherit the family and this Cell's disposal destroys the key with its last member.
+    pub async fn adopt(&self, key: &rtdb_keys::family_head::recovery::LineageKey) -> Result<()> {
+        let founder = key.founder();
+        self.0.keys.adopt_recovered(key).await.map_err(|error| key_home_error(founder, error))
+    }
+
+    /// Whether this domain's key home holds a live lineage key for `founder`'s family.
+    pub async fn holds(&self, founder: Uuid) -> Result<bool> {
+        self.0.keys.held(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
     /// Checks for a key-home destruction of the entire lineage of `database`.
@@ -277,6 +311,24 @@ mod tests {
         assert_ne!(secret(&secrets, OTHER).await.unwrap(), secret(&secrets, ROOT).await.unwrap());
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         assert_eq!(secrets.found(CHILD).await.unwrap_err().code.name, "rtdb/birth-record");
+    }
+
+    #[tokio::test]
+    async fn a_replacement_inherits_a_family_founded_elsewhere_and_roots_it_here() {
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        inherit_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
+        inherit_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
+        write_birth(store.as_ref(), GRANDCHILD, CHILD).await.unwrap();
+        assert_eq!(lineage_of(store.as_ref(), GRANDCHILD).await.unwrap(), ROOT);
+        assert_eq!(family_root(store.as_ref(), CHILD).await.unwrap(), Some(ROOT));
+        assert_eq!(family_root(store.as_ref(), GRANDCHILD).await.unwrap(), None);
+        assert_eq!(inherit_birth(store.as_ref(), CHILD, OTHER).await.unwrap_err().code.name, "rtdb/birth-record");
+        assert_eq!(inherit_birth(store.as_ref(), ROOT, ROOT).await.unwrap_err().code.name, "rtdb/birth-record");
+
+        write_birth(store.as_ref(), OTHER, OTHER).await.unwrap();
+        assert_eq!(family_root(store.as_ref(), OTHER).await.unwrap(), Some(OTHER));
+        assert_eq!(inherit_birth(store.as_ref(), Uuid::from_u128(5), OTHER).await.unwrap_err().code.name, "rtdb/birth-record",
+            "a family born here is joined by a fork, never inherited");
     }
 
     #[tokio::test]

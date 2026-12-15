@@ -1589,7 +1589,12 @@ impl Reclamation<'_> {
         refuse_owner_references(store, db_id).await?;
         let reference = lineage::incoming_birth_catalog(store, db_id).await?;
         let parent = tombstone.parent();
-        let last_member = parent.is_none() && lineage_secrets::is_founder(store, db_id).await?;
+        // The family's last member here: its founder, or a regional replacement that inherited a family founded elsewhere.
+        let rooted = match parent {
+            None => lineage_secrets::family_root(store, db_id).await?,
+            Some(_) => None,
+        };
+        let last_member = rooted.is_some();
         if let Some(parent) = parent {
             lineage::hold_disposing_child(store, parent, db_id).await?;
             lineage::forget_child(store, parent, db_id).await?;
@@ -1635,9 +1640,9 @@ impl Reclamation<'_> {
             }
         }
         lineage::remove(store, db_id).await?;
-        if last_member {
-            // The founder birth record lets a retry find this step until the secret and slot are both gone.
-            self.storage.families().destroy_last_member(db_id).await?;
+        if let Some(founder) = rooted {
+            // The root's birth record lets a retry find this step until the secret and slot are both gone.
+            self.storage.families().destroy_last_member(db_id, founder).await?;
             lineage_secrets::forget_birth(store, db_id).await?;
         }
         if let Some(parent) = parent {

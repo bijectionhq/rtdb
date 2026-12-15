@@ -216,6 +216,7 @@ async fn the_certified_image_binds_its_certificate_inventoried_base_and_cut() {
     let binding = image.check_certified(&certified_cut(6, 14)).unwrap();
     assert_eq!(binding, ImageBinding {
         source: DATABASE,
+        lineage: bucket().founder,
         certificate_digest: [9; 32],
         base_digest: base_entry.sha256,
         position: 6,
@@ -226,6 +227,7 @@ async fn the_certified_image_binds_its_certificate_inventoried_base_and_cut() {
     let digest = binding.digest().unwrap();
     let changed = [
         ImageBinding { source: Uuid::from_u128(99), ..binding },
+        ImageBinding { lineage: Uuid::from_u128(99), ..binding },
         ImageBinding { certificate_digest: [8; 32], ..binding },
         ImageBinding { base_digest: [0; 32], ..binding },
         ImageBinding { position: 7, ..binding },

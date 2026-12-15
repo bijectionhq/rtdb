@@ -86,22 +86,19 @@ fn point(image: &CertifiedImage) -> ForkPoint {
     ForkPoint { cut: image.cut().1, filter: None }
 }
 
-/// A replacement root that founds the replacement's lineage under `founder` and counts its births.
+/// The founder of the source's fork family, as the certified bucket names it.
+const FOUNDER: Uuid = Uuid::from_u128(2);
+
+/// A replacement root that counts its births and, like the storage plane, finds the inherited lineage already held.
 struct CountingRoot {
     units: Arc<UnitStore>,
-    founder: Uuid,
     births: AtomicUsize,
 }
 
 #[async_trait]
 impl ReplacementRoot for CountingRoot {
     async fn bear(&self, birth: &ReplacementBirth<'_>) -> Result<[u8; 32]> {
-        if self.founder != birth.replacement {
-            rtdb_lineage::lineage_secrets::write_birth(&self.units, self.founder, self.founder).await?;
-        }
-        rtdb_lineage::lineage_secrets::write_birth(&self.units, birth.replacement, self.founder).await.or_else(|error| {
-            if self.births.load(Ordering::SeqCst) > 0 { Ok(()) } else { Err(error) }
-        })?;
+        assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&self.units, birth.replacement).await?, birth.binding.lineage);
         self.births.fetch_add(1, Ordering::SeqCst);
         Ok(Sha256::digest(birth.replacement.as_bytes()).into())
     }
@@ -110,20 +107,29 @@ impl ReplacementRoot for CountingRoot {
 struct Fixture {
     history: ImportedHistory,
     records: ControlRecords,
+    units: Arc<UnitStore>,
+    families: KeyHomeLineageSecrets,
     root: Arc<CountingRoot>,
 }
 
-fn fixture(founder: Uuid) -> Fixture {
+fn fixture() -> Fixture {
     let (opened, _) = MemoryBlobStore::new("partner").open_with_retirement(&StorageRoot::root()).unwrap();
     let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default()))).unwrap();
     let records = ControlRecords::new(opened.registers.clone());
     let (units, _) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).unwrap();
     let units = Arc::new(units);
-    let root = Arc::new(CountingRoot { units: Arc::clone(&units), founder, births: AtomicUsize::new(0) });
+    let families = KeyHomeLineageSecrets::new(Arc::clone(&units), Arc::clone(units.keys().lineages()));
+    let root = Arc::new(CountingRoot { units: Arc::clone(&units), births: AtomicUsize::new(0) });
     let history = ImportedHistory::new(
-        RegisterStore::in_memory(), Cell::new("partner"), records.clone(), units, Arc::clone(&root) as Arc<dyn ReplacementRoot>,
+        RegisterStore::in_memory(), Cell::new("partner"), records.clone(), Arc::clone(&units), families.clone(),
+        Arc::clone(&root) as Arc<dyn ReplacementRoot>,
     );
-    Fixture { history, records, root }
+    Fixture { history, records, units, families, root }
+}
+
+/// The source family's lineage key, as the recovery authority opens it behind the settled fence.
+fn lineage(founder: Uuid) -> LineageKey {
+    LineageKey::new(founder, rtdb_keys::keyrings::Key32::new([6; 32]))
 }
 
 fn proof(digest: [u8; 32]) -> DeclaredLossBirth {
@@ -151,13 +157,17 @@ fn proof(digest: [u8; 32]) -> DeclaredLossBirth {
     }
 }
 
+static INHERITED: std::sync::LazyLock<LineageKey> = std::sync::LazyLock::new(|| lineage(FOUNDER));
+
 fn birth<'a>(image: &'a CertifiedImage, replacement: Uuid) -> ReplacementBirth<'a> {
-    ReplacementBirth { source: SOURCE, replacement, point: point(image), binding: image.binding([9; 32]), image }
+    ReplacementBirth {
+        source: SOURCE, replacement, point: point(image), binding: image.binding([9; 32]), image, lineage: &INHERITED,
+    }
 }
 
 #[tokio::test]
 async fn an_exact_retry_of_a_birth_returns_the_first_digest_and_bears_once() {
-    let fixture = fixture(REPLACEMENT);
+    let fixture = fixture();
     let image = image(ImageClass::Data, ImageAccess::Open).await;
     let first = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
     let again = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
@@ -172,7 +182,7 @@ async fn an_exact_retry_of_a_birth_returns_the_first_digest_and_bears_once() {
 
 #[tokio::test]
 async fn a_replacement_serves_nothing_before_it_is_admitted() {
-    let fixture = fixture(REPLACEMENT);
+    let fixture = fixture();
     let image = image(ImageClass::Data, restricted()).await;
     let digest = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
     let cell = Cell::new("partner");
@@ -184,12 +194,13 @@ async fn a_replacement_serves_nothing_before_it_is_admitted() {
     fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
     fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&cell, Db(REPLACEMENT)).await.unwrap().expect("an admitted replacement is bound");
-    assert!(!binding.birth.inherits_founder());
+    assert!(binding.birth.inherits_founder(), "the replacement succeeds its source within the inherited family");
+    assert_eq!(binding.birth.succeeds, Some(Db(SOURCE)));
 }
 
 #[tokio::test]
 async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() {
-    let fixture = fixture(REPLACEMENT);
+    let fixture = fixture();
     let image = image(ImageClass::Data, restricted()).await;
     let digest = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
     fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
@@ -205,17 +216,43 @@ async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() 
 }
 
 #[tokio::test]
-async fn a_replacement_founds_fresh_keys_and_never_the_source_lineage() {
-    let fixture = fixture(SOURCE);
+async fn a_replacement_inherits_the_certified_source_lineage_under_this_cell_key_home() {
+    let fixture = fixture();
     let image = image(ImageClass::Data, ImageAccess::Open).await;
-    let refused = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_keys::errors::KEY_HOME_FAULT);
-    assert!(fixture.history.births.read(&fixture.history.birth_key(REPLACEMENT).unwrap()).await.unwrap().is_none());
+    assert!(!fixture.families.holds(FOUNDER).await.unwrap());
+    fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
+    assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&fixture.units, REPLACEMENT).await.unwrap(), FOUNDER);
+    assert_eq!(rtdb_lineage::lineage_secrets::family_root(&fixture.units, REPLACEMENT).await.unwrap(), Some(FOUNDER),
+        "the replacement roots the inherited family here, so its disposal destroys the family key");
+    assert!(fixture.families.holds(FOUNDER).await.unwrap());
+    assert!(!rtdb_lineage::lineage_secrets::has_birth(&fixture.units, FOUNDER).await.unwrap(), "the founder is never born here");
+    assert!(!rtdb_lineage::lineage_secrets::has_birth(&fixture.units, SOURCE).await.unwrap(), "the source is never born here");
+}
+
+#[tokio::test]
+async fn a_lineage_key_for_another_family_is_refused_before_anything_is_written() {
+    let fixture = fixture();
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let foreign = lineage(Uuid::from_u128(77));
+    let birth = ReplacementBirth { lineage: &foreign, ..birth(&image, REPLACEMENT) };
+    assert_eq!(fixture.history.bear(birth).await.unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
+    assert_eq!(fixture.root.births.load(Ordering::SeqCst), 0);
+    assert!(!fixture.families.holds(Uuid::from_u128(77)).await.unwrap());
+    assert!(!rtdb_lineage::lineage_secrets::has_birth(&fixture.units, REPLACEMENT).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_replacement_refuses_a_family_key_other_than_the_one_this_cell_holds() {
+    let fixture = fixture();
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    fixture.families.adopt(&LineageKey::new(FOUNDER, rtdb_keys::keyrings::Key32::new([1; 32]))).await.unwrap();
+    assert!(fixture.history.bear(birth(&image, REPLACEMENT)).await.is_err());
+    assert_eq!(fixture.root.births.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
 async fn a_ledger_is_never_succeeded_from_regional_history() {
-    let fixture = fixture(REPLACEMENT);
+    let fixture = fixture();
     let image = image(ImageClass::Ledger, ImageAccess::Open).await;
     let refused = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
@@ -224,7 +261,7 @@ async fn a_ledger_is_never_succeeded_from_regional_history() {
 
 #[tokio::test]
 async fn a_birth_whose_binding_disagrees_with_its_image_is_refused_before_the_storage_plane() {
-    let fixture = fixture(REPLACEMENT);
+    let fixture = fixture();
     let image = image(ImageClass::Data, ImageAccess::Open).await;
     let mut foreign_base = birth(&image, REPLACEMENT);
     foreign_base.binding.base_digest = [0; 32];
@@ -238,7 +275,7 @@ async fn a_birth_whose_binding_disagrees_with_its_image_is_refused_before_the_st
 
 #[tokio::test]
 async fn a_retry_from_another_base_or_certificate_is_fenced() {
-    let fixture = fixture(REPLACEMENT);
+    let fixture = fixture();
     let image = image(ImageClass::Data, ImageAccess::Open).await;
     fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
 
@@ -256,7 +293,7 @@ async fn a_retry_from_another_base_or_certificate_is_fenced() {
 
 #[tokio::test]
 async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_data_database() {
-    let fixture = fixture(REPLACEMENT);
+    let fixture = fixture();
     let image = image(ImageClass::Data, ImageAccess::Closed).await;
     let digest = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
     fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
@@ -264,5 +301,5 @@ async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_da
     assert_eq!(binding.birth.class, DatabaseClass::Data);
     assert_eq!(binding.birth.birth_access, None, "a Cell-pool database serves no tenant before or after recovery");
     assert!(matches!(binding.access, rtdb_database::serving::AttachmentAccess::Closed));
-    assert!(!binding.birth.inherits_founder());
+    assert!(binding.birth.inherits_founder(), "the replacement inherits the source's family founder");
 }

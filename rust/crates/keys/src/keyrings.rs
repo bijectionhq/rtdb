@@ -14,7 +14,7 @@ use std::{
 };
 
 use keyhome::BootClock;
-pub use keyhome::{L_KEY, LeaseClock};
+pub use keyhome::{Key32, L_KEY, LeaseClock};
 
 mod custody;
 mod ggm;

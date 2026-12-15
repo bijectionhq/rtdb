@@ -6,7 +6,8 @@
 //! issuer marks and the retirement effects that closure already reflects.
 //! Each suffix object holds the committed batches of a contiguous keeper position range above the base.
 //! Every object is canonical CBOR, tagged with its format domain, and decodes only when it is consumed exactly.
-//! The checked image carries no source key: the replacement Cell seals its history under its own keys.
+//! The checked image carries no key. A replacement inherits the source's lineage, whose key reaches the replacement
+//! Cell only through [`super::RecoveryAuthority::inherited_lineage`] and is wrapped there under that Cell's own key home.
 //! The base also carries the source database's immutable birth facts, its class and tenant access with the explicit
 //! Erase and Export ceilings, so a replacement inherits them from certified history and never from its caller.
 
@@ -395,6 +396,8 @@ pub struct CertifiedImage {
     base: ImageBase,
     /// The digest the signed inventory records for the base object.
     base_digest: [u8; 32],
+    /// The founder of the source's fork family, as the certified bucket names it.
+    lineage: Uuid,
     suffix: Vec<ImageRecord>,
     physical: Lsn,
     logical: TimedCut,
@@ -442,6 +445,7 @@ impl CertifiedImage {
     pub fn binding(&self, certificate_digest: [u8; 32]) -> ImageBinding {
         ImageBinding {
             source: self.base.database,
+            lineage: self.lineage,
             certificate_digest,
             base_digest: self.base_digest,
             position: self.physical.0,
@@ -456,6 +460,8 @@ impl CertifiedImage {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ImageBinding {
     pub source: Uuid,
+    /// The founder of the source's fork family, whose lineage the replacement inherits.
+    pub lineage: Uuid,
     pub certificate_digest: [u8; 32],
     pub base_digest: [u8; 32],
     /// The certified keeper position of the source the image reaches.
@@ -473,9 +479,10 @@ impl ImageBinding {
     }
 
     fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(6)?
+        out.array(7)?
             .str(BINDING_DOMAIN)?
             .bytes(self.source.as_bytes())?
+            .bytes(self.lineage.as_bytes())?
             .bytes(&self.certificate_digest)?
             .bytes(&self.base_digest)?
             .u64(self.position)?;
@@ -550,7 +557,7 @@ impl RecoveryImageBuilder for CertifiedImageBuilder {
             }
         }
         Ok(CertifiedImage {
-            base: opened, base_digest: base.sha256, suffix: records, physical: Lsn(physical), logical, closures: Vec::new(),
+            base: opened, base_digest: base.sha256, lineage: bucket.founder, suffix: records, physical: Lsn(physical), logical, closures: Vec::new(),
         })
     }
 }

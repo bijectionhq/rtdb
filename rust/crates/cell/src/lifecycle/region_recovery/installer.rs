@@ -13,6 +13,7 @@ use rtdb_cell_records::records::ControlFamily;
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
+    LineageKey,
     cell::{DeclaredLossBirth, VerifiedCellCut, WriterFence},
     image::{CertifiedImage, ImageBinding},
 };
@@ -44,6 +45,8 @@ pub struct ReplacementBirth<'a> {
     /// The database certificate, inventoried base and certified cut the checked image was opened against.
     pub binding: ImageBinding,
     pub image: &'a CertifiedImage,
+    /// The source fork family's lineage key, which the replacement inherits under this Cell's key home.
+    pub lineage: &'a LineageKey,
 }
 
 /// The durable record of one import, keyed by the source Cell and database.
@@ -188,7 +191,9 @@ impl ReplacementInstaller<CertifiedImage> for RegionalReplacementInstaller {
         }
     }
 
-    async fn install(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, image: CertifiedImage) -> Result<InstalledBirth> {
+    async fn install(
+        &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, image: CertifiedImage, lineage: LineageKey,
+    ) -> Result<InstalledBirth> {
         let certified = cut.database(intent.source)?;
         if certified.covered_position != intent.covered_position
             || certified.certificate_digest != intent.database_certificate_digest
@@ -208,6 +213,7 @@ impl ReplacementInstaller<CertifiedImage> for RegionalReplacementInstaller {
             point,
             binding,
             image: &image,
+            lineage: &lineage,
         }).await?;
         let proof = intent.bind_birth(committed_birth_digest).sign(cut, self.signer.as_ref())?;
         let receipt = self.imports

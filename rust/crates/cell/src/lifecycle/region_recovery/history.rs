@@ -1,7 +1,9 @@
 //! The replacement Cell's production [`ReplacementHistory`].
 //!
-//! A replacement is born once per source, under this Cell's fresh lineage and keys, as the
-//! `SucceedsLoss { lost: source, start: At(point) }` successor at the certified cut.
+//! A replacement is born once per source as the `SucceedsLoss { lost: source, start: At(point) }` successor at the
+//! certified cut. Like an in-Cell loss successor or fork, it inherits its source's fork family: the family's lineage key
+//! reaches this Cell only through the recovery authority and is wrapped under this Cell's own key home, so this
+//! Cell's erasure and disposal destroy it. No source bucket key generation or credential reaches the replacement.
 //! Its birth facts come only from the checked image, renamed into this Cell's realm ([`ImageBirth::rebased`]).
 //! The born replacement has no Control birth record, so no route, attachment or capability reaches it, until
 //! [`ReplacementHistory::admit`] records one from the facts its birth fixed.
@@ -13,9 +15,11 @@ use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, N
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{
+    LineageKey,
     cell::DeclaredLossBirth,
     image::{ImageAccess, ImageClass},
 };
+use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, family_root, inherit_birth, lineage_of};
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
@@ -31,7 +35,7 @@ use super::installer::{ReplacementBirth, ReplacementHistory};
 #[async_trait]
 pub trait ReplacementRoot: Send + Sync {
     /// Seal the base closure, the committed suffix and the applied closure effects as a catalog owned by
-    /// `birth.replacement` under this Cell's fresh lineage and keys, and write its parked
+    /// `birth.replacement` under the inherited source lineage, held under this Cell's key home, and write its parked
     /// `SucceedsLoss { lost: birth.source, start: At(birth.point) }` birth root and head.
     /// The birth root names `birth.binding` in place of a source keeper checkpoint, which this Cell never holds.
     /// Returns the committed birth digest; an exact retry returns the digest of the first.
@@ -59,18 +63,23 @@ impl BornReplacement {
     }
 }
 
-/// Passive Object over this Cell's `region-import` registers, its Control birth records and its storage plane.
+/// Passive Object over this Cell's `region-import` registers, its Control birth records, its fork families' key home
+/// and its storage plane.
 pub struct ImportedHistory {
     cell: Cell,
     births: Register<BornReplacement>,
     records: ControlRecords,
     units: Arc<UnitStore>,
+    families: KeyHomeLineageSecrets,
     root: Arc<dyn ReplacementRoot>,
 }
 
 impl ImportedHistory {
-    pub fn new(store: RegisterStore, cell: Cell, records: ControlRecords, units: Arc<UnitStore>, root: Arc<dyn ReplacementRoot>) -> Self {
-        Self { births: Register::new(store, ControlFamily::RegionImport.declaration()), cell, records, units, root }
+    pub fn new(
+        store: RegisterStore, cell: Cell, records: ControlRecords, units: Arc<UnitStore>, families: KeyHomeLineageSecrets,
+        root: Arc<dyn ReplacementRoot>,
+    ) -> Self {
+        Self { births: Register::new(store, ControlFamily::RegionImport.declaration()), cell, records, units, families, root }
     }
 
     fn birth_key(&self, replacement: Uuid) -> Result<RegisterKey> {
@@ -78,11 +87,21 @@ impl ImportedHistory {
         self.births.key(self.cell.as_str(), &["birth", replacement.as_str()])
     }
 
-    /// The replacement founds its own lineage here: its keys are this Cell's, never inherited from the source.
-    async fn require_fresh_lineage(&self, replacement: Uuid, source: Uuid) -> Result<()> {
-        let founder = rtdb_lineage::lineage_secrets::lineage_of(&self.units, replacement).await?;
-        if founder != replacement || founder == source {
-            return Err(fault("A regional replacement must found its own lineage under this Cell's keys"));
+    /// Wrap the recovered family key under this Cell's key home, then record the replacement as the family's root here.
+    /// Both steps are idempotent, so a retry after a crash completes the same inheritance.
+    async fn inherit(&self, replacement: Uuid, lineage: &LineageKey) -> Result<()> {
+        self.families.adopt(lineage).await?;
+        inherit_birth(&self.units, replacement, lineage.founder()).await
+    }
+
+    /// The replacement's lineage is the certified source lineage, its key is held in this Cell's key home, and the
+    /// replacement roots the family here, so disposing it destroys the key.
+    async fn require_inherited_lineage(&self, replacement: Uuid, founder: Uuid) -> Result<()> {
+        if lineage_of(&self.units, replacement).await? != founder
+            || family_root(&self.units, replacement).await? != Some(founder)
+            || !self.families.holds(founder).await?
+        {
+            return Err(fault("A regional replacement must inherit the certified source lineage under this Cell's key home"));
         }
         Ok(())
     }
@@ -91,10 +110,11 @@ impl ImportedHistory {
 #[async_trait]
 impl ReplacementHistory for ImportedHistory {
     async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<[u8; 32]> {
-        let ReplacementBirth { source, replacement, point, binding, image } = &birth;
+        let ReplacementBirth { source, replacement, point, binding, image, lineage } = &birth;
         if image.database() != *source || replacement.is_nil() || replacement == source
             || point.filter.is_some() || point.cut.basis.database_id() != *source.as_bytes()
             || *binding != image.binding(binding.certificate_digest) || point.cut != binding.cut
+            || lineage.founder() != binding.lineage
         {
             return Err(fault("A replacement birth disagrees with its checked image"));
         }
@@ -119,8 +139,9 @@ impl ReplacementHistory for ImportedHistory {
         if let Some(born) = self.births.read(&key).await? {
             return settled(&born.value, &expected(born.value.committed_birth_digest));
         }
+        self.inherit(*replacement, lineage).await?;
         let committed_birth_digest = self.root.bear(&birth).await?;
-        self.require_fresh_lineage(*replacement, *source).await?;
+        self.require_inherited_lineage(*replacement, binding.lineage).await?;
         let record = expected(committed_birth_digest);
         if let CasOutcome::Conflict = self.births.create(&key, &record).await? {
             let born = self.births.read(&key).await?.ok_or_else(unsettled)?;
@@ -140,10 +161,13 @@ impl ReplacementHistory for ImportedHistory {
         {
             return Err(another_birth());
         }
-        let named = NamedRecord { class: DatabaseClass::Data, birth_access: born.access, ..NamedRecord::at_birth(None) };
+        // The replacement succeeds its source and inherits the source's family founder, as an in-Cell loss successor does.
+        let named = NamedRecord {
+            class: DatabaseClass::Data, birth_access: born.access, succeeds: Some(Db(born.source)), ..NamedRecord::at_birth(None)
+        };
         if let CasOutcome::Conflict = self.records.create_named(&self.cell, Db(replacement), &named).await? {
             let held = self.records.named(&self.cell, Db(replacement)).await?.ok_or_else(unsettled)?;
-            if held.value.birth_access != named.birth_access || held.value.class != named.class || held.value.inherits_founder() {
+            if held.value.birth_access != named.birth_access || held.value.class != named.class || held.value.succeeds != named.succeeds {
                 return Err(another_birth());
             }
         }

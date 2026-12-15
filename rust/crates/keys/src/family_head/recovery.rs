@@ -618,6 +618,34 @@ pub trait RecoveryAuthority: Send + Sync {
     /// for later erasures before returning. A changed family revision retries the closure check.
     /// Recover an ambiguous outcome by the exact registration before returning.
     async fn register_exposure(&self, exposure: RecoveryExposure<'_>) -> Result<Exposure>;
+    /// Open the source fork family's lineage key for a replacement that inherits the source's lineage, after the same
+    /// live-bucket admission as a bucket key. It is never a bucket key generation and never a source credential: the
+    /// replacement Cell wraps it under its own key home ([`crate::keyrings::LineageSecrets::adopt`]).
+    async fn inherited_lineage(&self, bucket: &Bucket) -> Result<LineageKey>;
+}
+
+/// The plaintext lineage key of one source fork family, from the recovery-region replica of the source key home.
+/// Only this crate reads its bytes, to wrap it under the replacement Cell's key home.
+pub struct LineageKey {
+    founder: Uuid,
+    pub(crate) key: crate::keyrings::Key32,
+}
+
+impl LineageKey {
+    pub fn new(founder: Uuid, key: crate::keyrings::Key32) -> Self {
+        Self { founder, key }
+    }
+
+    /// The founder whose fork family the key belongs to: the certified bucket's founder.
+    pub fn founder(&self) -> Uuid {
+        self.founder
+    }
+}
+
+impl std::fmt::Debug for LineageKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("LineageKey").field("founder", &self.founder).finish_non_exhaustive()
+    }
 }
 
 pub struct RecoveryExposure<'a> {
