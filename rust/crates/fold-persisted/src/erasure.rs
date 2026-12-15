@@ -1,7 +1,8 @@
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
+use rtdb_index::projection::VersionId;
 use rtdb_typed::erase::unit_columns;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, labels::RowAccess, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::RowAccess, timestamp::Timestamp, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
 
 /// A redaction has no label that could authorize disclosure of the assertion.
 pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
@@ -136,6 +137,20 @@ pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: Sto
         EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),
         EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),
     }
+}
+
+/// Router sections masked by the lineage erase ledger, including entries of surviving versions.
+pub fn masked_router_sections(erasures: &LineageErasures) -> std::collections::BTreeSet<[u8; 32]> {
+    use rtdb_index::generation::{router_models_table, router_section_identity};
+
+    erasures.table(&router_models_table()).into_iter().flat_map(|models| {
+        models.exact().map(|(iid, _, _)| iid).chain(models.marks().map(|(iid, _)| iid))
+    }).map(router_section_identity).collect()
+}
+
+/// Whether the lineage's erase ledgers hide `version` of `table`: erased with its entity, or erased exactly.
+pub fn hidden(erased: &LineageErasures, table: &TableRef, version: &VersionId) -> bool {
+    erased.slot(table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some()
 }
 
 #[cfg(test)]

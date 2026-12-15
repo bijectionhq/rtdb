@@ -785,7 +785,7 @@ impl HeadState {
         let masks = self.snapshot().lineage_erasures();
         erasure.check(
             |unit| masks.closes(&unit.0),
-            |table, version| crate::index::hidden(masks, table, version),
+            |table, version| crate::erasure::hidden(masks, table, version),
         )
     }
 

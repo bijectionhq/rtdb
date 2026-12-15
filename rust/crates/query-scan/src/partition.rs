@@ -12,7 +12,7 @@ use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold_persisted::snapshot::{Snapshot, masked_event_op, unit_mask_columns};
+use rtdb_fold_persisted::{erasure::{masked_event_op, unit_mask_columns}, snapshot::Snapshot};
 use rtdb_catalog::ForkCap;
 use rtdb_domain::cell::{CellMask};
 use rtdb_value::cell::{Cell};

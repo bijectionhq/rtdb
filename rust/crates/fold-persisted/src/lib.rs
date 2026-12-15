@@ -6,6 +6,7 @@
 pub mod derived_kinds;
 pub mod catalog;
 pub mod census;
+pub mod erasure;
 pub mod errors;
 pub mod head;
 mod head_extension;

@@ -169,7 +169,7 @@ impl CapturedHead {
     }
 
     pub fn hides_stored_event(&self, table: &TableRef, event: &rtdb_format::event::StoredEvent) -> bool {
-        rtdb_fold_persisted::snapshot::hides_stored_event(self.0.snapshot().lineage_erasures(), table, event)
+        rtdb_fold_persisted::erasure::hides_stored_event(self.0.snapshot().lineage_erasures(), table, event)
     }
 
     pub fn restore_coverage(&self, through: u64) -> rtdb_fold_persisted::history::RestoreCoverage {

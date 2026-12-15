@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "a decoded redaction preserves its original event without the payload": "(?s)pub fn masked_batch_write\\([^\\n]*\\{\\s*match stored_event_mask\\(masks, table, &event\\) \\{\\s*EventMask::Retain => Some\\(event\\),\\s*EventMask::Redact => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::Redacted, \\.\\.event \\}\\),\\s*EventMask::Erase \\| EventMask::Delete => None,\\s*\\}\\s*\\}.*?pub fn masked_stored_event\\([^\\n]*\\{\\s*match stored_event_mask\\(masks, table, &event\\) \\{\\s*EventMask::Retain => Some\\(event\\),\\s*EventMask::Erase => None,\\s*EventMask::Delete => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::Delete, \\.\\.event \\}\\),\\s*EventMask::Redact => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::Redacted, \\.\\.event \\}\\),"
@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "the shared encoded mask emits redacted for attachment matches": "captured_mask\\(masks, table, header, read_event_units\\)\\? \\{\\s*EventMask::Retain => Some\\(header\\.op\\),\\s*EventMask::Erase => None,\\s*EventMask::Delete => Some\\(EventOp::Delete\\),\\s*EventMask::Redact => Some\\(EventOp::Redacted\\)"
@@ -89,7 +89,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "published epochs cannot substitute for sections when they lack the unit or historical mask": "if erasures\\.has_inherited_unit_masks\\(\\) && !crate::snapshot::unit_mask_columns\\(erasures, &key\\.table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > \\(system_time, at\\.0\\)\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| \\(mark\\.time, mark\\.version\\) > \\(system_time, at\\.0\\)\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
+        "published epochs cannot substitute for sections when they lack the unit or historical mask": "if erasures\\.has_inherited_unit_masks\\(\\) && !crate::erasure::unit_mask_columns\\(erasures, &key\\.table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > \\(system_time, at\\.0\\)\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| \\(mark\\.time, mark\\.version\\) > \\(system_time, at\\.0\\)\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
       }
     },
     {
@@ -116,7 +116,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "decoded and encoded row masks match any attached unit by digest": "fn closes_any\\(masks: &LineageErasures, units: &\\[UnitDigest\\]\\) -> bool \\{\\s*units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)\\s*\\}[\\s\\S]*?event_mask::<Anomaly>\\(masks, table, header, \\|_\\| Ok\\(closes_any\\(masks, &read_event_units\\(\\)\\?\\)\\)\\)[\\s\\S]*?attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, &units\\)\\)",
@@ -132,7 +132,7 @@
       "require": {
         "a flush examines stored attachments even when its table has no coordinate mask": "if erased\\.table\\(table\\)\\.is_none\\(\\)\\s*&& unit_mask_columns\\(erased, table\\)\\.iter\\(\\)\\.all\\(\\|&column\\| !live\\.column_types\\.contains_key\\(column\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*if let Some\\(\\(rebuilt, versions\\)\\) = live\\.masking_erased\\(erased, memory\\)\\?",
         "a frozen row uses the shared mask to redact an attachment match and remove its entries": "match stored_event_mask\\(erased, &self\\.table, &event\\) \\{[\\s\\S]*?mask @ \\(EventMask::Delete \\| EventMask::Redact\\)[^\\n]*\\{\\s*tombstones\\.insert\\(VersionId \\{[\\s\\S]*?event\\.operation = if matches!\\(mask, EventMask::Redact\\) \\{\\s*StoredOperation::Redacted\\s*\\} else \\{\\s*StoredOperation::Delete\\s*\\};",
-        "a frozen row's index entries are removed where the shared mask hides the version": "let masked = head\\.masking\\(\\|version\\| \\{\\s*crate::index::hidden\\(erased, &key\\.table, version\\) \\|\\| local\\.is_some_and\\(\\|versions\\| versions\\.contains\\(version\\)\\)"
+        "a frozen row's index entries are removed where the shared mask hides the version": "let masked = head\\.masking\\(\\|version\\| \\{\\s*crate::erasure::hidden\\(erased, &key\\.table, version\\) \\|\\| local\\.is_some_and\\(\\|versions\\| versions\\.contains\\(version\\)\\)"
       }
     },
     {
@@ -154,7 +154,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "a redacted row can be disclosed only with table-wide row authority": "fn project_read_op\\(op: EventOp, access: RowAccess<'_>\\) -> EventOp \\{\\s*if op == EventOp::Redacted && access != RowAccess::All \\{\\s*EventOp::Delete\\s*\\} else \\{\\s*op\\s*\\}"
@@ -236,7 +236,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "point projection preserves all events and changes their disclosure in place": "fn project_point_redactions[\\s\\S]*?for \\(\\(table, _\\), events\\) in &mut self\\.points \\{\\s*let access = access\\(table\\);\\s*for event in events \\{\\s*crate::snapshot::project_read_event\\(event, access\\);"
+        "point projection preserves all events and changes their disclosure in place": "fn project_point_redactions[\\s\\S]*?for \\(\\(table, _\\), events\\) in &mut self\\.points \\{\\s*let access = access\\(table\\);\\s*for event in events \\{\\s*crate::erasure::project_read_event\\(event, access\\);"
       }
     },
     {
@@ -244,7 +244,7 @@
         "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
-        "ordered history projects after applying the mask and before returning the slice": "let mut event = rtdb_fold_persisted::snapshot::masked_stored_event\\(&self\\.erasures, table, event\\.clone\\(\\)\\)\\?;\\s*rtdb_fold_persisted::snapshot::project_read_event\\(&mut event, access\\);\\s*Some\\(event\\)"
+        "ordered history projects after applying the mask and before returning the slice": "let mut event = rtdb_fold_persisted::erasure::masked_stored_event\\(&self\\.erasures, table, event\\.clone\\(\\)\\)\\?;\\s*rtdb_fold_persisted::erasure::project_read_event\\(&mut event, access\\);\\s*Some\\(event\\)"
       }
     },
     {
@@ -316,7 +316,7 @@
         "rust/crates/query/src/point_read/entity_history.rs"
       ],
       "require": {
-        "header-only point acceleration declines when closure matching requires attachments": "if !rtdb_fold_persisted::snapshot::unit_mask_columns\\(request\\.snapshot\\.lineage_erasures\\(\\), table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let read_ahead"
+        "header-only point acceleration declines when closure matching requires attachments": "if !rtdb_fold_persisted::erasure::unit_mask_columns\\(request\\.snapshot\\.lineage_erasures\\(\\), table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let read_ahead"
       }
     }
   ]

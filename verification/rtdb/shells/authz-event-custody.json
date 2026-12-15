@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "the event returned for an erased assertion contains no admission bytes": "EventMask::Redact => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::Redacted, \\.\\.event \\}\\),\\s*EventMask::Erase \\| EventMask::Delete => None,\\s*\\}\\s*\\}\\s*(?s:.*?)pub fn masked_stored_event\\([^{}]*\\) -> Option<StoredEvent> \\{[^{}]*\\{[^{}]*EventMask::Delete => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::Delete, \\.\\.event \\}\\),\\s*EventMask::Redact => Some\\(StoredEvent \\{ admission: None, operation: StoredOperation::Redacted, \\.\\.event \\}\\),"

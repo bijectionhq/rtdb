@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "a matching hold unit or exact generation masks the held copy without a member's exact report": "if masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)[\\s\\S]*?rtdb_catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, &units\\)\\)"
@@ -71,7 +71,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "K11 persists the shared operation using the held attachment selection": "if !rtdb_fold_persisted::snapshot::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}"
+        "K11 persists the shared operation using the held attachment selection": "if !rtdb_fold_persisted::erasure::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}"
       }
     },
     {
@@ -108,7 +108,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "the shared mask redacts the original page coordinate with the captured attachment selection": "match captured_mask\\(masks, table, event\\.header\\(\\), \\|\\| read_event_units\\(event\\)\\)\\? \\{\\s*EventMask::Retain => \\(\\),\\s*EventMask::Erase => return Ok\\(false\\),\\s*EventMask::Delete => event\\.mask_as\\(EventOp::Delete\\),\\s*EventMask::Redact => event\\.redact\\(data_digest, page\\),"

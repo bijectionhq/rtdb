@@ -3,7 +3,7 @@
 //! Row visibility resolves inside `rtdb-query-scan` in one per-partition-scan transient ([`RowVisibility`])
 //! over each partition's captured [`Snapshot`] and the statement's explicit [`ReadVisibility`].
 
-use rtdb_fold_persisted::{live::IndexBatch, snapshot::{Snapshot, project_read_op}};
+use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::Snapshot};
 use rtdb_value::{error::Result, id::TableRef, labels::ReadVisibility, time::EventOp};
 
 /// Per-partition-scan visibility transient joining the declared label column with the reader's authority.

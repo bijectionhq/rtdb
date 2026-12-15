@@ -5564,7 +5564,7 @@ No shared descriptor source changed in S3E.
 | `hold-no-rest` · front hold writes and recovery hooks stay removed | MOVED CONTROL | The forbidden recovery hook is injected next to `prepare_family_hold` after `shard_ordinary` disappeared. |
 | `hold-private-rewind` · a fenced-empty recovery is gated again | MOVED CONTROL | The control selects the original `hold_gate` rewind branch in `writer/src/pipeline/restore.rs` and replaces the explicit unsent cancellation. Another recovered branch now uses the same ticket expression. |
 | `expiry-folded-total` · logged folded counts match the submit and family resolution applies the carry at the assigned cut | MOVED CONTROL | Replay compares the folded lists directly and Home executes the exact resolution operations through its simplified port. Mutants drop the list comparison or execute no carry. |
-| `captured-erasure` · a decoded redaction preserves its original event without the payload | MOVED CONTROL | `fold-persisted/src/snapshot/event_masks.rs` now has two redaction branches. The binding requires both and the mutant targets the ordinary decoded-event branch. |
+| `captured-erasure` · a decoded redaction preserves its original event without the payload | MOVED CONTROL | `fold-persisted/src/erasure.rs` now has two redaction branches. The binding requires both and the mutant targets the ordinary decoded-event branch. |
 
 ## Gate debt · embedded admission and bound accounting
 

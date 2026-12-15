@@ -4,7 +4,8 @@ use rtdb_catalog::CatalogTrie;
 use crate::live::LiveTable;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
-use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event, unit_mask_columns};
+use crate::erasure::{hides_stored_event, masked_stored_event, unit_mask_columns};
+use crate::snapshot::ReadBasis;
 use super::visible::{self, HistoryEvent};
 use rtdb_format::{batch::EventBatch, event::EventRef};
 use rtdb_value::time::{EventHeader, EventOp};
@@ -276,7 +277,7 @@ impl ReadSet {
         for ((table, _), events) in &mut self.points {
             let access = access(table);
             for event in events {
-                crate::snapshot::project_read_event(event, access);
+                crate::erasure::project_read_event(event, access);
             }
         }
     }

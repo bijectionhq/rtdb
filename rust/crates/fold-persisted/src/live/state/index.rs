@@ -136,12 +136,12 @@ impl FrozenLive {
                 tombstones.insert(table.clone(), versions);
             }
         }
-        let routers = crate::index::masked_router_sections(erased);
+        let routers = crate::erasure::masked_router_sections(erased);
         let sections = self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
             .map(|(key, head)| {
                 let local = tombstones.get(&key.table);
                 let masked = head.masking(|version| {
-                    crate::index::hidden(erased, &key.table, version) || local.is_some_and(|versions| versions.contains(version))
+                    crate::erasure::hidden(erased, &key.table, version) || local.is_some_and(|versions| versions.contains(version))
                 });
                 (key.clone(), masked)
             }).collect();

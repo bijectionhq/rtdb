@@ -895,7 +895,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
 
 fn redaction_disclosed(access: RowAccess<'_>) -> bool {
     use rtdb_value::time::EventOp;
-    rtdb_fold_persisted::snapshot::project_read_op(EventOp::Redacted, access) == EventOp::Redacted
+    rtdb_fold_persisted::erasure::project_read_op(EventOp::Redacted, access) == EventOp::Redacted
 }
 
 

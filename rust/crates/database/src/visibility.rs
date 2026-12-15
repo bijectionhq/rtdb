@@ -90,7 +90,7 @@ pub(crate) fn visibility_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, ba
 
 pub fn project_event_at_cut(head: &CapturedHead, table: &TableRef, at: Basis, event: &mut StoredEvent, scope: &ReaderScope) {
     let access = scope.for_table(visibility_at_cut(head, table, at).is_some());
-    rtdb_fold_persisted::snapshot::project_read_event(event, access);
+    rtdb_fold_persisted::erasure::project_read_event(event, access);
 }
 
 /// Authorizes a winning row image using the declaration at the admitted cut.

@@ -147,7 +147,7 @@ const UNITS_COLUMN: &str = "_units";
 async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<()> {
     use rtdb_fold_core::{erasure::LineageErasures, temporal::{HistoryResolver, ResolvedImage}};
     use rtdb_catalog::unit_fingerprint;
-    use rtdb_fold_persisted::snapshot::masked_stored_event;
+    use rtdb_fold_persisted::erasure::masked_stored_event;
     use rtdb_value::{coord::Version, position::TxId, time::{EventPosition, TemporalBounds}, unit_digest::UnitDigest};
 
     let memory = MemoryBudget::new(8 << 20);

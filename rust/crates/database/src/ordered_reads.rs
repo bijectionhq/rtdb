@@ -83,7 +83,7 @@ impl<'a> OrderedRanges<'a> {
 
     pub fn visible<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Option<&'e StoredEvent> {
         visible(events, self.cut.system_time, |_| true, |event| {
-            rtdb_fold_persisted::snapshot::stored_event_slot(&self.erasures, table, event)
+            rtdb_fold_persisted::erasure::stored_event_slot(&self.erasures, table, event)
         })
     }
 
@@ -96,8 +96,8 @@ impl<'a> OrderedRanges<'a> {
         events.iter()
             .filter(|event| event.system_from <= self.cut.system_time && !erased_from.covers(event))
             .filter_map(|event| {
-                let mut event = rtdb_fold_persisted::snapshot::masked_stored_event(&self.erasures, table, event.clone())?;
-                rtdb_fold_persisted::snapshot::project_read_event(&mut event, access);
+                let mut event = rtdb_fold_persisted::erasure::masked_stored_event(&self.erasures, table, event.clone())?;
+                rtdb_fold_persisted::erasure::project_read_event(&mut event, access);
                 Some(event)
             })
             .collect()
@@ -195,14 +195,14 @@ impl<'a> RangeErasures<'a> {
     }
 
     pub fn hides(&self, event: &StoredEvent) -> bool {
-        rtdb_fold_persisted::snapshot::hides_stored_event(&self.masks, self.table, event)
+        rtdb_fold_persisted::erasure::hides_stored_event(&self.masks, self.table, event)
     }
 
     /// The point image at an erase's cut under the current masks, including tombstones at masked versions.
     pub(crate) fn visible_at<'e>(
         &self, events: &'e [StoredEvent], time: Timestamp, in_cut: impl Fn(&StoredEvent) -> bool,
     ) -> Option<&'e StoredEvent> {
-        visible(events, time, in_cut, |event| rtdb_fold_persisted::snapshot::stored_event_slot(&self.masks, self.table, event))
+        visible(events, time, in_cut, |event| rtdb_fold_persisted::erasure::stored_event_slot(&self.masks, self.table, event))
     }
 }
 

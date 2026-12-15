@@ -33,25 +33,12 @@ use crate::head::HeadState;
 use crate::live::LiveSectionRead;
 use rtdb_catalog::ForkCap;
 use rtdb_format::event::StoredEvent;
-use crate::snapshot::{Snapshot, stored_event_slot, unit_mask_columns};
+use crate::erasure::{hidden, stored_event_slot, unit_mask_columns};
+use crate::snapshot::Snapshot;
 use futures::{StreamExt, TryStreamExt};
 use tokio_util::sync::CancellationToken;
 
-/// Router sections masked by the lineage erase ledger, including entries of surviving versions.
-pub fn masked_router_sections(erasures: &LineageErasures) -> std::collections::BTreeSet<[u8; 32]> {
-    use rtdb_index::generation::{router_models_table, router_section_identity};
-
-    erasures.table(&router_models_table()).into_iter().flat_map(|models| {
-        models.exact().map(|(iid, _, _)| iid).chain(models.marks().map(|(iid, _)| iid))
-    }).map(router_section_identity).collect()
-}
-
 pub use rtdb_index::section::HeadSection;
-
-/// Whether the lineage's erase ledgers hide `version` of `table`: erased with its entity, or erased exactly.
-pub fn hidden(erased: &LineageErasures, table: &TableRef, version: &VersionId) -> bool {
-    erased.slot(table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some()
-}
 
 /// Materialize a Total clearance section when opening a root or activating a covered index.
 /// The signed sections are recovery inputs at this boundary. Ordinary decisions use the owner summary.
@@ -451,7 +438,7 @@ pub async fn repaired_sections_at(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Repair<'_>,
 ) -> Result<IndexSections> {
     let erased = snapshot.lineage_erasures();
-    if crate::index::masked_router_sections(erased).contains(&key.identity) {
+    if crate::erasure::masked_router_sections(erased).contains(&key.identity) {
         return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, "The requested vector router has an erased model"));
     }
     let mut memory = Admission::read(repair.memory)?;

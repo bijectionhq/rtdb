@@ -440,7 +440,7 @@ impl<'a> Reader<'a> {
         move |page, row, mut header| {
             let event = page.borrow_event(row)?;
             let erased = self.snapshot.lineage_erasures();
-            let Some(op) = crate::snapshot::masked_event_op(erased, table, header, || {
+            let Some(op) = crate::erasure::masked_event_op(erased, table, header, || {
                 rtdb_catalog::erasure_units_of(table, &event, &self.memory)
             })? else { return Ok(None); };
             header.op = op;

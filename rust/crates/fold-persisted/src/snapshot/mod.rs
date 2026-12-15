@@ -1,13 +1,10 @@
 mod basis;
-mod event_masks;
 mod hold;
 mod snapshot;
 
 pub use hold::{ReadHolds, SnapshotMemos};
 pub use snapshot::Snapshot;
 pub use basis::ReadBasis;
-pub use event_masks::{hides_stored_event, mask_page_for_compaction, masked_batch_write, masked_event_op, masked_stored_event, project_read_event, project_read_op, stored_event_slot, unit_mask_columns};
-pub(crate) use event_masks::{EventMask, stored_event_mask};
 
 use rtdb_value::{error::Anomaly, position::{ReplicaPosition, StorageEpoch, StorageVersion}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};

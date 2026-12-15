@@ -124,7 +124,7 @@ impl SegmentCompactor {
         snapshot: &Snapshot, rebuilt: &BTreeSet<SectionKey>, cancellation: &CancellationToken,
     ) -> Result<()> {
         let (written, fallback) = routing;
-        let routers = job.mask.as_deref().map(rtdb_fold_persisted::index::masked_router_sections).unwrap_or_default();
+        let routers = job.mask.as_deref().map(rtdb_fold_persisted::erasure::masked_router_sections).unwrap_or_default();
         let maintained: BTreeSet<_> = self.projections.iter().flat_map(|(projections, _)| projections.keys.iter())
             .filter(|key| key.table == job.table).cloned().collect();
         let keys: BTreeSet<SectionKey> = job.inputs.iter()

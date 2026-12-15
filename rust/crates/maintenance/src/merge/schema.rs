@@ -23,7 +23,7 @@ pub(super) struct OutputSchema {
 impl OutputSchema {
     pub(super) fn with_unit_redaction(mut self, job: &CompactionJob) -> Self {
         let masks_closed_units = job.mask.as_ref().is_some_and(|mask| {
-            rtdb_fold_persisted::snapshot::unit_mask_columns(mask, &job.table).iter().any(|&column| {
+            rtdb_fold_persisted::erasure::unit_mask_columns(mask, &job.table).iter().any(|&column| {
                 self.put.as_ref().is_some_and(|fields| fields.contains_key(column))
             })
         });

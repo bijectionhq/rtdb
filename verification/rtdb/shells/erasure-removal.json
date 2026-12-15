@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "a closed attachment loses its payload even without an exact report (X20)": "if header\\.op == EventOp::Put && !columns\\.is_empty\\(\\) && attached_unit_closed\\(columns\\)\\? \\{\\s*EventMask::Redact[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)[\\s\\S]*?EventMask::Redact => Some\\(EventOp::Redacted\\)",
@@ -78,7 +78,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*if !rtdb_fold_persisted::snapshot::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
+        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*if !rtdb_fold_persisted::erasure::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
       }
     },
     {
@@ -391,7 +391,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+        "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
         "the shared mask redacts the original page coordinate with the captured attachment selection": "match captured_mask\\(masks, table, event\\.header\\(\\), \\|\\| read_event_units\\(event\\)\\)\\? \\{\\s*EventMask::Retain => \\(\\),\\s*EventMask::Erase => return Ok\\(false\\),\\s*EventMask::Delete => event\\.mask_as\\(EventOp::Delete\\),\\s*EventMask::Redact => event\\.redact\\(data_digest, page\\),"

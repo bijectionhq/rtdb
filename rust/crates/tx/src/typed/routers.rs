@@ -9,7 +9,7 @@ use rtdb_catalog::Admission;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_unit_store::cache::BufferPool;
 
-use rtdb_fold_persisted::index::masked_router_sections;
+use rtdb_fold_persisted::erasure::masked_router_sections;
 use rtdb_index::router::CommittedRouter;
 
 use rtdb_index::generation::{RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};

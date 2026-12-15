@@ -274,7 +274,7 @@ impl SegmentCompactor {
             let mut retained = 0;
             for row in 0..events.len() {
                 let event = &mut events[row];
-                if !rtdb_fold_persisted::snapshot::mask_page_for_compaction(mask, &job.table, event, input.data_digest, page, |event| {
+                if !rtdb_fold_persisted::erasure::mask_page_for_compaction(mask, &job.table, event, input.data_digest, page, |event| {
                     rtdb_catalog::erasure_units_of(&job.table, event, &self.memory)
                 })? {
                     continue;
