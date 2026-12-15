@@ -2809,6 +2809,8 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, "a lane tests a receipt against its own exclusive hash window (R74)",
             "range.contains(hash) && receipt > after",
             ("receipt > self.retained_after()", "range.contains(hash)", "range.contains(hash) && receipt >= after"))
+        self.check_rejected_replacements(shell, "a lane tests a receipt against its own exclusive hash window (R74)",
+            "receipt > after) && !self.is_retired(receipt)", ("receipt > after)",))
         self.check_rejected_replacements(shell, "the hosted owner projects only routed receipts from point histories (R74)",
             "let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });",
             ("let selected_receipt = |_, _| true;",))
