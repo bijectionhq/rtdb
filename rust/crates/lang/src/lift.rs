@@ -4,7 +4,6 @@
 //! Handles dictionary, run-end-encoded, union, and nested Arrow layouts uniformly through
 //! `rtdb-columnar`'s execution reader and builder without per-function special cases.
 
-use std::sync::Arc;
 
 use rtdb_columnar::ChargedColumn;
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
@@ -42,7 +41,7 @@ pub fn lift_elementwise_column(
         result_type.clone()
     };
     let column = rtdb_columnar::build_funded_column(&output_type, &values, ctx.budget)?;
-    Ok(ChargedColumn::shared(Arc::clone(column.array())))
+    ChargedColumn::from_funded(column, ctx.budget)
 }
 
 /// Evaluates a structural [`ColumnFn`] on one row by presenting constant 1-row [`Operand`]s.

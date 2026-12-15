@@ -127,7 +127,7 @@ pub(super) fn merge_vectors(
     let result = kernel::run_bounded_array(&[], bound, ctx.budget, || {
         rtdb_columnar::copy_selected_cells(&arrays, &picks)
     })?;
-    Vector::new(ChargedColumn::shared(Arc::clone(result.array())), logical).map(BatchValue::Array)
+    Vector::new(ChargedColumn::from_funded(result, ctx.budget)?, logical).map(BatchValue::Array)
 }
 
 impl ProgramRun<'_> {

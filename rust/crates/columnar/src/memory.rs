@@ -21,6 +21,12 @@ impl ChargedColumn {
         Self { array, charge: None }
     }
 
+    /// Carries an already funded column's buffer reservations into the consumer's working set.
+    pub fn from_funded(column: crate::FundedColumn, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let charge = column.retain_backing(memory, 0)?;
+        Ok(Self { array: Arc::clone(column.array()), charge: Some(charge) })
+    }
+
     /// Charges a newly built Arrow column to `memory` and attaches the reservation to its buffers
     /// so clones and slices keep the allocation charged.
     pub fn built(array: ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Self> {

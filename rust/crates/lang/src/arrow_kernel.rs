@@ -63,7 +63,7 @@ pub(crate) fn filled_column(
     let output = fill(&credit)?;
     credit.flush_unused();
     debug_assert_eq!(output.array().len(), len);
-    Ok(ChargedColumn::shared(Arc::clone(output.array())))
+    ChargedColumn::from_funded(output, ctx.budget)
 }
 
 pub(crate) fn primitive_column<T: ArrowPrimitiveType>(

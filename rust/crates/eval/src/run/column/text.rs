@@ -86,7 +86,7 @@ impl ProgramRun<'_> {
         } else {
             ty
         };
-        Vector::new(ChargedColumn::shared(Arc::clone(output.array())), ty).map(BatchValue::Array)
+        Vector::new(ChargedColumn::from_funded(output, ctx.budget)?, ty).map(BatchValue::Array)
     }
 }
 

@@ -95,7 +95,7 @@ impl Vector {
                     &UInt32Array::from(indices),
                     ctx.budget,
                 )?;
-                ChargedColumn::shared(Arc::clone(funded.array()))
+                ChargedColumn::from_funded(funded, ctx.budget)?
             }
         };
         Ok(Self {
@@ -176,7 +176,7 @@ impl BatchValue {
                 let single =
                     rtdb_columnar::build_funded_column(&scalar_type, &[value], ctx.budget)?;
                 let single = Vector::new(
-                    ChargedColumn::shared(Arc::clone(single.array())),
+                    ChargedColumn::from_funded(single, ctx.budget)?,
                     scalar_type,
                 )?;
                 if len == 1 {
@@ -191,7 +191,7 @@ impl BatchValue {
                     ctx.budget,
                 )?;
                 Vector::new(
-                    ChargedColumn::shared(Arc::clone(array.array())),
+                    ChargedColumn::from_funded(array, ctx.budget)?,
                     single.logical,
                 )?
                 .conform(&ty, ctx)
@@ -443,7 +443,7 @@ impl ProgramRun<'_> {
                     None,
                 )?;
                 let vector = Vector {
-                    column: ChargedColumn::shared(Arc::clone(funded.array())),
+                    column: ChargedColumn::from_funded(funded, ctx.budget)?,
                     field: Arc::clone(field),
                     logical,
                 };
@@ -475,7 +475,7 @@ impl ProgramRun<'_> {
             rtdb_columnar::relayout_output(column, &target, &field, ctx.budget)?
         {
             let column = FundedColumn::admit_transport(array, scratch, None)?;
-            return Vector::new(ChargedColumn::shared(Arc::clone(column.array())), target);
+            return Vector::new(ChargedColumn::from_funded(column, ctx.budget)?, target);
         }
         let mut rows = 0;
         let answer = evaluate_rows(&target, mask.len(), ctx, |_| {
@@ -695,7 +695,7 @@ fn output_type(node: &ProgramNode, ctx: &EvalContext<'_>) -> LogicalType {
 fn build_values(ty: &LogicalType, values: &[Value], ctx: &EvalContext<'_>) -> Result<Vector> {
     let ty = normalize_output_type(ty, values);
     let funded = rtdb_columnar::build_funded_column(&ty, values, ctx.budget)?;
-    Vector::new(ChargedColumn::shared(Arc::clone(funded.array())), ty)
+    Vector::new(ChargedColumn::from_funded(funded, ctx.budget)?, ty)
 }
 
 fn evaluate_boolean_rows(
@@ -720,7 +720,7 @@ fn evaluate_boolean_rows(
     } else {
         ty
     };
-    Vector::new(ChargedColumn::shared(Arc::clone(output.array())), ty).map(BatchValue::Array)
+    Vector::new(ChargedColumn::from_funded(output, ctx.budget)?, ty).map(BatchValue::Array)
 }
 
 /// Temporary cells are needed only where the scalar ABI returns nested or varying types.
@@ -775,7 +775,7 @@ fn evaluate_chunked(
         .map(|vector| vector.column.array().as_ref())
         .collect::<Vec<_>>();
     let funded = kernel::concat_from_arrays(&arrays, ctx.budget)?;
-    Vector::new(ChargedColumn::shared(Arc::clone(funded.array())), logical).map(BatchValue::Array)
+    Vector::new(ChargedColumn::from_funded(funded, ctx.budget)?, logical).map(BatchValue::Array)
 }
 
 impl BatchValue {

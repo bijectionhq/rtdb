@@ -91,19 +91,19 @@ fn evaluate_typed_rows<B: FundedColumnBuilder>(
             let prefix = if row == 0 {
                 Vec::new()
             } else {
-                vec![typed_vector(builder.finish()?, ty)?]
+                vec![typed_vector(builder.finish()?, ty, ctx)?]
             };
             return evaluate_chunked(ty, row, len, ctx, evaluate, prefix, Some(value));
         }
     }
-    typed_vector(builder.finish()?, ty).map(BatchValue::Array)
+    typed_vector(builder.finish()?, ty, ctx).map(BatchValue::Array)
 }
 
-fn typed_vector(column: FundedColumn, ty: &LogicalType) -> Result<Vector> {
+fn typed_vector(column: FundedColumn, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<Vector> {
     let logical = if column.array().logical_null_count() == 0 {
         ty.clone()
     } else {
         ty.clone().maybe()
     };
-    Vector::new(ChargedColumn::shared(Arc::clone(column.array())), logical)
+    Vector::new(ChargedColumn::from_funded(column, ctx.budget)?, logical)
 }
