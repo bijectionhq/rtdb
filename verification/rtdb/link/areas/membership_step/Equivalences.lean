@@ -36,6 +36,6 @@ theorem link_renew_code (kind time : Int) (tagged : Bool) (tag now ttl outcome w
   rcases kinds with hk | hk | hk | ⟨k1, k2, k3⟩ <;>
     rcases outcomes with ho | ho | ho | ho | ⟨o0, o1, o2, o3⟩ <;>
     by_cases expired : expiry ≤ now <;> by_cases lapsed : time ≤ now <;> cases tagged <;>
-    simp_all [renew_code, renew, answered, afterFailure, rejoinSince, ownSince, presence, outcomeOf, coded]
+    simp_all [-Int.not_le, renew_code, renew, answered, afterFailure, rejoinSince, ownSince, presence, outcomeOf, coded]
 
 end RTDB.Link.membership_step
