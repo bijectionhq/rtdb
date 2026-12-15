@@ -20,7 +20,7 @@ use {
 mod reaction_layout;
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 
-use crate::valid_time::ValidTime;
+use crate::{errors::invalid_record, valid_time::ValidTime};
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1546,10 +1546,6 @@ impl ResolvedTransact {
 pub fn firing_sources_retired() -> Anomaly {
     Anomaly::from_code(rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code(),
         "A source of the reaction firing is no longer authorized; re-evaluate the remaining sources")
-}
-
-pub(crate) fn invalid_record() -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")
 }
 
 fn feature_required(feature: &str) -> Anomaly {

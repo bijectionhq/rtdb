@@ -288,7 +288,7 @@ pub fn prepare_continuing_payload(
 pub(crate) fn sections_time(sections: &HistoryEntry, facts: &dyn RecordFacts, frame_basis: Basis) -> Result<ContinuingTime> {
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
         if !tx.dated_units().is_empty() && tx.receipt().basis != frame_basis {
-            return Err(crate::transact::invalid_record());
+            return Err(crate::errors::invalid_record());
         }
         return Ok(ContinuingTime::Committed(tx.receipt().system_time));
     }

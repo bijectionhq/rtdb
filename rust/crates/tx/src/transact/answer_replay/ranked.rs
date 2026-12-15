@@ -146,7 +146,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
                         if !row.live_at(self.clock.0) { continue; }
                         let StoredOperation::Put(stored) = &event.operation else { unreachable!("visible versions hold puts"); };
                         let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
-                            .ok_or_else(crate::transact::invalid_record)?;
+                            .ok_or_else(crate::errors::invalid_record)?;
                         budget.0.charge(row.charged_bytes() as u64)?;
                         found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
                     }
@@ -170,7 +170,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
                 Repair { memory: self.memory, derivation }).await?;
             held.push(if self.merged() { sections.retaining_places(|place| part.owns(place))? } else { sections });
         }
-        Ok(LocalRankedSections(IndexSections::union(held).ok_or_else(crate::transact::invalid_record)?))
+        Ok(LocalRankedSections(IndexSections::union(held).ok_or_else(crate::errors::invalid_record)?))
     }
 
     /// Each owner's router of a place is its own (SHARD-v2 R57 §3): the replay routes through every owner's at the pin.

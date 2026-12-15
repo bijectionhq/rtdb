@@ -10,7 +10,8 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
-use super::{Outcome, Receipt, ResolvedTransact, invalid_record};
+use super::{Outcome, Receipt, ResolvedTransact};
+use crate::errors::invalid_record;
 use crate::family::{array, proto, timestamp_of};
 
 pub(super) fn unit_message(admission: &DatedUnitAdmission) -> proto::DatedUnitAdmission {

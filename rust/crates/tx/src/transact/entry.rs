@@ -24,7 +24,8 @@ use rtdb_format::log_record::{RecordFacts};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
-use super::{BranchTable, Effect, ResolvedTransact, TransactionRecord, invalid_record};
+use super::{BranchTable, Effect, ResolvedTransact, TransactionRecord};
+use crate::errors::invalid_record;
 use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, required, table_of, table_ref, timestamp_of};
 
 /// What one transaction changes beyond its rows (Pass B §3.4): the definitions it sets, in its own order, then the

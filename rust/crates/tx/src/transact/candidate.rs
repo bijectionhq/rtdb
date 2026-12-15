@@ -386,7 +386,7 @@ impl<'a> Candidate<'a> {
         }
         let mut recorded = BTreeSet::new();
         for (verdict, decision, adopted_from) in verdicts {
-            let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(super::invalid_record)?;
+            let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(crate::errors::invalid_record)?;
             let point = verdict.point;
             if recorded.insert((carrier, point, adopted_from)) {
                 self.effects.push(Effect::BindingPremise { carrier, point, decision, adopted_from });

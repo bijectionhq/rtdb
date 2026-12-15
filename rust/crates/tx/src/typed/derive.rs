@@ -285,7 +285,7 @@ pub(crate) fn derive_write(
         _ => None,
     };
     if typed.is_empty() {
-        if replay.is_some_and(|updates| !updates.is_empty()) { return Err(crate::transact::invalid_record()); }
+        if replay.is_some_and(|updates| !updates.is_empty()) { return Err(crate::errors::invalid_record()); }
         return Ok(delta);
     }
     let retiring_places: BTreeSet<_> = match &text_publication {
@@ -370,7 +370,7 @@ pub(crate) fn derive_write(
                         consumed.insert(target.key.clone());
                         for (place, edit) in places {
                             if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) {
-                                return Err(crate::transact::invalid_record());
+                                return Err(crate::errors::invalid_record());
                             }
                             publish_text_edit(meta, &target.key, place, visibility_column, edit.clone())?;
                         }
@@ -420,7 +420,7 @@ pub(crate) fn derive_write(
         }
     }
     if replay.is_some_and(|recorded| recorded.len() != consumed.len()) {
-        return Err(crate::transact::invalid_record());
+        return Err(crate::errors::invalid_record());
     }
     Ok(delta)
 }
@@ -499,12 +499,12 @@ fn publish_text_edit(
     match edit {
         TextWriteEdit::Advance(changes) => {
             let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
-            let previous = current.ok_or_else(crate::transact::invalid_record)?;
+            let previous = current.ok_or_else(crate::errors::invalid_record)?;
             let next = previous.apply_sources(meta.head(), changes, floor)?;
             meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);
         }
         TextWriteEdit::Seed { baseline, sources, changes } => {
-            if current.is_some() { return Err(crate::transact::invalid_record()); }
+            if current.is_some() { return Err(crate::errors::invalid_record()); }
             let baseline = PlaceEpochs::from_sources(baseline, visibility, sources)?;
             let baseline = match meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) {
                 Some(previous) => previous.with_restored_successor(baseline),

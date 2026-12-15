@@ -736,7 +736,7 @@ fn stage_over(
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let RecordBody { metadata, effects, write_admission, typed_puts, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
-    let erase_by = || erase_by.ok_or_else(super::invalid_record);
+    let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -787,7 +787,7 @@ fn stage_over(
                     labels.push(label.to_vec());
                 }
                 if let Some(row) = typed_put {
-                    let Some(Value::Binary(key)) = cells.get("_id") else { return Err(super::invalid_record()); };
+                    let Some(Value::Binary(key)) = cells.get("_id") else { return Err(crate::errors::invalid_record()); };
                     let iid = buffer.row_iid(table, &EntityId::Binary(key.clone()), Some(cells))?;
                     let document = crate::typed::cells::document(row, key, cut.basis, memory)?;
                     let header = rtdb_value::time::EventHeader {
@@ -817,9 +817,9 @@ fn stage_over(
             Effect::EraseVersions { table, id, iid, versions, ends_visible, kept_counts } => {
                 meta = meta.record_erase(erase_by()?)?;
                 if !kept_counts.is_empty() {
-                    let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
-                    let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;
-                    if !ends_visible { return Err(super::invalid_record()); }
+                    let EntityId::Binary(key) = id else { return Err(crate::errors::invalid_record()); };
+                    let (place, _) = rtdb_value::place::split_key(key).ok_or_else(crate::errors::invalid_record)?;
+                    if !ends_visible { return Err(crate::errors::invalid_record()); }
                     // Legacy count-only records have no event evidence.
                     if kept_counts.iter().all(|count| count.event.is_none() && count.group.is_none()) {
                         for projection in kept_counts.iter().map(|count| count.projection).collect::<BTreeSet<_>>() {
@@ -845,11 +845,11 @@ fn stage_over(
             // A unit's registration, freeze or closure at its anchor, and its marker at the writing owner (SHARD-v2 §5.1): fold
             // state of the owner that keeps the effect, which no event carries.
             Effect::BindingPremise { adopted_from, .. } if adopted_from.is_none() =>
-                return Err(super::invalid_record()),
+                return Err(crate::errors::invalid_record()),
             Effect::BindingPremise { .. } => {}
             Effect::FoldExpired { table, place, projection, events } => {
                 let table = table.table_ref();
-                let generation = meta.table(&table).ok_or_else(super::invalid_record)?.generation;
+                let generation = meta.table(&table).ok_or_else(crate::errors::invalid_record)?.generation;
                 let class = base.snapshot().placement(&table);
                 for event in events {
                     if rtdb_index::projection::Projection::is_expiry_folded_count(projection) == event.group.is_some() {
@@ -1047,7 +1047,7 @@ fn stage_over(
             if evidence.source_transitions().len() != planned.len() || evidence.source_transitions().iter().any(|(place, edit)| {
                 planned.get(place).is_none_or(|expected| expected.retired != edit.retired)
             }) {
-                return Err(super::invalid_record());
+                return Err(crate::errors::invalid_record());
             }
         }
         meta = meta.with_text_erase_corrections(evidence.clone())?;
@@ -1084,7 +1084,7 @@ fn addressed_event<'a, S: TransactionBase>(
     if matches!(table.schema.as_str(), "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog") {
         return Ok(None);
     }
-    let header = buffer.last_buffered_event(table).ok_or_else(super::invalid_record)?;
+    let header = buffer.last_buffered_event(table).ok_or_else(crate::errors::invalid_record)?;
     Ok(Some((table, header)))
 }
 

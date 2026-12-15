@@ -8,7 +8,7 @@ use rtdb_index::projection::VersionId;
 use rtdb_text_epochs::epochs::SourceErase;
 use rtdb_value::{coord::TimedCut, error::Result, id::Iid, timestamp::Timestamp};
 
-use crate::{transact::{Effect, invalid_record}, typed::derive::erased_epoch_place};
+use crate::{errors::invalid_record, transact::Effect, typed::derive::erased_epoch_place};
 
 #[derive(Default)]
 struct EraseSelection {

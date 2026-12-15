@@ -106,7 +106,7 @@ pub(crate) fn derive_write<'a>(
                 consumed.insert(target.key.clone());
                 for (place, edit) in places {
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) {
-                        return Err(crate::transact::invalid_record());
+                        return Err(crate::errors::invalid_record());
                     }
                     publish_sql_edit(meta, &target.key, place, visibility_column, edit.clone())?;
                 }
@@ -193,7 +193,7 @@ pub(crate) fn derive_write<'a>(
         delta.extend(table_delta);
     }
     if recorded.is_some_and(|updates| updates.len() != consumed.len()) {
-        return Err(crate::transact::invalid_record());
+        return Err(crate::errors::invalid_record());
     }
     Ok(delta)
 }
@@ -218,14 +218,14 @@ fn publish_sql_edit(
     let current = meta.current_text_checkpoint(key, place, visibility);
     match edit {
         SqlTextWriteEdit::Advance(changes) => {
-            let previous = current.filter(|epochs| epochs.has_live_source_history()).ok_or_else(crate::transact::invalid_record)?;
+            let previous = current.filter(|epochs| epochs.has_live_source_history()).ok_or_else(crate::errors::invalid_record)?;
             let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
             let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
             let next = previous.apply_sources(cut, changes, floor)?;
             meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);
         }
         SqlTextWriteEdit::Initialize(observed) => {
-            if current.is_some() { return Err(crate::transact::invalid_record()); }
+            if current.is_some() { return Err(crate::errors::invalid_record()); }
             let next = PlaceEpochs::from_sources(cut, visibility, observed)?;
             let next = match meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) {
                 Some(previous) => previous.with_restored_successor(next),

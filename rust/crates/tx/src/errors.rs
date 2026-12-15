@@ -43,6 +43,11 @@ pub const INVALID_INDEX: Code = Code::new("rtdb/invalid-index", Kind::Incorrect(
 pub const INVALID_REQUIREMENT: Code = Code::new("rtdb/invalid-requirement", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_RESOLVED_TRANSACTION: Code =
     Code::new("rtdb/invalid-resolved-transaction", Kind::Fault(FaultKind::Internal));
+
+pub(crate) fn invalid_record() -> Anomaly {
+    Anomaly::from_code(INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")
+}
+
 pub const INVALID_SQL_ARGUMENTS: Code =
     Code::new("rtdb.tx/invalid-sql-arguments", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_SUBMIT_FRAME: Code = Code::new("rtdb.adapter/invalid-submit-frame", Kind::Fault(FaultKind::Internal));

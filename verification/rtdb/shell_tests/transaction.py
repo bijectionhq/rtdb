@@ -1285,7 +1285,7 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements("kept-total-erasure", law, original, (replacement,))
         self.check_rejected_replacements(
             "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
-            "let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;",
+            "let (place, _) = rtdb_value::place::split_key(key).ok_or_else(crate::errors::invalid_record)?;",
             ("let place = key.as_slice();",),
         )
         self.check_rejected_replacements(

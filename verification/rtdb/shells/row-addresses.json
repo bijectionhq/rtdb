@@ -45,7 +45,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "an address receipt is derived from the header actually assigned by the writer": "(?s)if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(&buffer, effect\\)\\?.*?let receipt = rtdb_format::event::writer_change_key\\(table, header\\);.*?let header = buffer\\.last_buffered_event\\(table\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*Ok\\(Some\\(\\(table, header\\)\\)\\)"
+        "an address receipt is derived from the header actually assigned by the writer": "(?s)if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(&buffer, effect\\)\\?.*?let receipt = rtdb_format::event::writer_change_key\\(table, header\\);.*?let header = buffer\\.last_buffered_event\\(table\\)\\.ok_or_else\\(crate::errors::invalid_record\\)\\?;\\s*Ok\\(Some\\(\\(table, header\\)\\)\\)"
       },
       "forbid": {
         "an address never carries a cell value": "cells:\\s*cells\\.clone\\(\\)",
