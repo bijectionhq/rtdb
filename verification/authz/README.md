@@ -35,6 +35,17 @@ An alternate constructor fails qualification even in a profile that reports othe
 A deferred edge crosses a queue or another ownership handoff and restarts the admission check at its destination.
 An external leaf entry is a review assertion that the boundary cannot call back into protected RTDB operations.
 A closed dispatch entry asserts that the compiled profile contains every implementation of that method, and the graph follows each implementation and any default body.
+
+The export records, for each call, every ADT its generic arguments name, and for each trait method implementation, every ADT its implementation's self type names.
+External code reaches workspace code only through the trait methods of the types it is instantiated with, the closures and coroutines it is handed, the destructors of its type arguments, and trait objects.
+So a call's flowing ADTs add edges to their implementations of non-workspace traits, in the context of that call, and the external call itself becomes a leaf once its crate is a reviewed `external_crates` entry.
+A trait method called on a type parameter is reported as `generic:`, and on a trait object or an associated type projection as `dispatch:`.
+A `generic:` call of a non-workspace trait method is covered by the flows at the call that instantiates the parameter.
+A `generic:` or `dispatch:` call of a workspace trait method stays unresolved unless that method is closed dispatch.
+A trait object in a generic argument reports a `dispatch:` site for each method of its principal trait, because the generic callee can call it.
+An unsizing coercion of a concrete type to a trait object is reported as `unsize:` with the trait's crate.
+For a workspace trait the vtable's calls are the `dispatch:` sites that use it, so the checker drops the coercion.
+For a non-workspace trait, external code can call the vtable later, outside the coercing call's context, so the coercion stays unresolved until reviewed, and a `dispatch:` call of a non-workspace trait method is left to that review.
 Missing arguments, effects, feature profiles and dynamic dispatch evidence fail the gate.
 `--allow-open` reports reviewed exceptions for implementation work and cannot qualify a release.
 
@@ -53,6 +64,7 @@ Each profile holds exactly these required fields and any of the optional ones:
 | `boundaries` | A map from definition key to either exactly `{"effect"}`, naming `read`, `stage`, `order`, `release` or `public-release`, or exactly `{"authority", "consumes", "allows"}`, with authority `permit` or `internal`, the consumed type and a non-empty list of distinct protected effects. |
 | `constructors` | One entry for each nominal type a consumer consumes, mapping each constructing definition key to a non-empty list of origins whose gate one of that type's consumers requires: `client` for `permit`, `host` for `internal`. |
 | `external_leaves` | Optional distinct definition keys without MIR that cannot call back into RTDB, disjoint from `entrypoints`. |
+| `external_crates` | Optional map from a non-workspace crate name to its review: calls into that crate reach workspace code only through the modelled flows, closures, destructors and trait objects. |
 | `closed_dispatch` | Optional distinct trait method keys whose every implementation is compiled in the profile. |
 | `dispatches` | Optional map from definition key to the non-empty list of its deferred edges. |
 | `open` | Optional map from definition key to the non-empty list of its reviewed OPEN problem kinds. |

@@ -88,6 +88,8 @@ A protected consumer must take the exact reviewed authority type by value, and t
 A queued handoff clears the caller phase so the receiving continuation must establish authority for its own effects.
 This check assumes the policy covers all configured listener installations and all terminal effects of the audited ports for that profile.
 Unresolved dynamic calls, escapes to external code and unknown destructor effects require a resolved edge or a named OPEN path and block qualification by default.
+External code reaches workspace code only through the trait methods of the types it is instantiated with, the closures and coroutines it is handed, the destructors of its type arguments, and trait objects.
+The export models the first three as edges in the calling context, so a reviewed external crate is a leaf, and a workspace value coerced to a non-workspace trait object stays unresolved until reviewed.
 
 ## Noninterference qualification
 

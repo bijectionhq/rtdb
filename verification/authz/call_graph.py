@@ -5,6 +5,7 @@ import argparse
 from collections import defaultdict, deque
 from dataclasses import dataclass
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -14,7 +15,7 @@ EFFECTS = PROTECTED_EFFECTS | {"public-release"}
 ORIGINS = frozenset({"public", "client", "host"})
 PREMISES = {"client": "permit", "host": "internal"}
 PROFILE_FIELDS = frozenset({"artifact", "features", "crate_features", "entrypoints", "boundaries", "constructors"})
-OPTIONAL_PROFILE_FIELDS = frozenset({"external_leaves", "closed_dispatch", "dispatches", "open"})
+OPTIONAL_PROFILE_FIELDS = frozenset({"external_leaves", "external_crates", "closed_dispatch", "dispatches", "open"})
 
 # The compiler reports the declaring trait for transport implementations,
 # including callbacks introduced by a feature during assembly.
@@ -63,6 +64,11 @@ def mapping(value, path, *, empty=True):
     return value
 
 
+def crate_of(path):
+    """The crate of a trait or trait method key, which the exporter prints from its crate root."""
+    return path.split("::", 1)[0]
+
+
 def validate_policy(policy):
     """Refuse a policy whose profiles do not have the reviewed structure, before any compiler output is read."""
     if set(mapping(policy, "policy")) != {"profiles"}:
@@ -108,6 +114,9 @@ def validate_policy(policy):
 
         if set(names(expected.get("external_leaves", []), f"{profile} external leaves")) & entrypoints.keys():
             fail(f"{profile} has an entrypoint declared as an external leaf")
+        for crate, reason in mapping(expected.get("external_crates", {}), f"{profile} external crates").items():
+            if crate in crates or type(reason) is not str or not reason:
+                fail(f"{profile} external crate {crate} must be outside the workspace and carry its review")
         names(expected.get("closed_dispatch", []), f"{profile} closed dispatch")
         for symbol, targets in mapping(expected.get("dispatches", {}), f"{profile} dispatches").items():
             names(targets, f"{symbol} deferred edges", empty=False)
@@ -257,7 +266,9 @@ def compiled_graph(directory, profile, policy):
 
     for symbol in external & nodes.keys():
         fail(f"{symbol} has MIR and cannot be treated as an external leaf")
+    external_crates = expected.get("external_crates", {})
     implementations = defaultdict(set)
+    foreign_trait_methods = defaultdict(set)
     for symbol, node in nodes.items():
         if "constructs" not in node:
             fail(f"{symbol} is missing compiler constructor evidence")
@@ -265,18 +276,26 @@ def compiled_graph(directory, profile, policy):
             fail(f"{symbol} is missing compiler trait evidence")
         if type(node.get("c_abi")) is not bool:
             fail(f"{symbol} is missing compiler C ABI evidence")
+        if type(node.get("self_types")) is not list or type(node.get("flows")) is not list:
+            fail(f"{symbol} is missing compiler type-flow evidence")
+        if type(node.get("crates")) is not dict:
+            fail(f"{symbol} is missing compiler crate evidence")
         if node["exported"] or node["c_abi"]:
             roots.add(symbol)
         implemented = node["implements"]
         if implemented:
             implementations[implemented].add(symbol)
+            if crate_of(implemented) not in crates:
+                for adt in node["self_types"]:
+                    foreign_trait_methods[adt].add(symbol)
             trait, _, method = implemented.rpartition("::")
             if trait in REQUEST_TRAITS and (REQUEST_TRAITS[trait] is None or method in REQUEST_TRAITS[trait]):
                 roots.add(symbol)
     if extra_roots := roots - expected["entrypoints"].keys():
         fail(f"{profile} has unclassified compiled entrypoints: " + ", ".join(sorted(extra_roots)))
     for symbol in external:
-        nodes[symbol] = {"calls": [], "owned_args": [], "constructs": [], "unresolved": []}
+        nodes[symbol] = {"implements": None, "self_types": [], "owned_args": [], "constructs": [], "calls": [],
+                         "crates": {}, "flows": [], "unresolved": []}
     closed_dispatch = expected.get("closed_dispatch", [])
     for method in closed_dispatch:
         if method in nodes:
@@ -291,15 +310,24 @@ def compiled_graph(directory, profile, policy):
         if boundary.get("consumes") in node["owned_args"]:
             node["consumes"] = boundary["consumes"]
         unknown = {target for target in node["calls"] if target not in nodes}
-        node["unresolved"].extend(f"external:{target}" for target in sorted(unknown))
-        node["calls"] = [target for target in node["calls"] if target in nodes]
+        node["unresolved"].extend(f"external:{target}" for target in sorted(unknown)
+                                  if node["crates"].get(target) not in external_crates)
+        called = {target for target in node["calls"] if target in nodes}
+        for adt in node["flows"]:
+            called |= foreign_trait_methods[adt]
+        node["calls"] = sorted(called)
         unresolved = []
         for site in node["unresolved"]:
-            _, marker, method = site.partition(":dispatch:")
-            if marker and method in closed_dispatch:
-                node["calls"].extend(implementations[method])
-            else:
-                unresolved.append(site)
+            dispatched = re.search(r":(?:dispatch|generic):(.*)$", site)
+            if dispatched and crate_of(dispatched[1]) not in crates:
+                continue
+            if dispatched and dispatched[1] in closed_dispatch:
+                node["calls"].extend(implementations[dispatched[1]])
+                continue
+            unsized = re.search(r":unsize:([^:]+):", site)
+            if unsized and unsized[1] in crates:
+                continue
+            unresolved.append(site)
         node["unresolved"] = unresolved
         deferred = expected.get("dispatches", {}).get(symbol, [])
         if not set(deferred) <= set(node["calls"]):

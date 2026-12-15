@@ -60,6 +60,20 @@ def graph():
     return compiled
 
 
+def exported(nodes):
+    """Gives each fixture node every field of the compiler export the checker requires."""
+    for node in nodes.values():
+        for field, empty in (("exported", False), ("c_abi", False), ("implements", None), ("self_types", []),
+                             ("owned_args", [node["consumes"]] if "consumes" in node else []), ("constructs", []),
+                             ("calls", []), ("crates", {}), ("flows", []), ("unresolved", [])):
+            node.setdefault(field, deepcopy(empty))
+    return nodes
+
+
+def write_export(directory, nodes):
+    (directory / "hosted.json").write_text(json.dumps({"crate": "rtdb", "features": ["hosted"], "functions": nodes}))
+
+
 class CallGraphTests(unittest.TestCase):
     def test_exact_consumers_mediate_their_effect_subtrees(self):
         self.assertEqual(check(graph(), policy()), ({}, {}))
@@ -155,10 +169,7 @@ class CallGraphTests(unittest.TestCase):
 
     def test_mutant_protocol_callbacks_escape_the_profile_inventory(self):
         reviewed = policy()
-        nodes = graph()["functions"]
-        for node in nodes.values():
-            node.update(exported=False, c_abi=False, owned_args=[node["consumes"]] if "consumes" in node else [],
-                        implements=None, unresolved=[])
+        nodes = exported(graph()["functions"])
         for implemented in (
             "rtdb_cell::peer::Handler::handle",
             "rtdb_cell::peer::ExtensionProtocol::serve",
@@ -168,14 +179,10 @@ class CallGraphTests(unittest.TestCase):
             "tonic::server::service::StreamingService::call",
         ):
             with self.subTest(implemented=implemented), TemporaryDirectory() as work:
-                nodes["extra_listener"] = {
-                    "exported": False, "c_abi": False, "implements": implemented, "owned_args": [],
-                    "constructs": [], "calls": ["read_store"], "unresolved": [],
-                }
+                nodes["extra_listener"] = {"implements": implemented, "calls": ["read_store"]}
+                exported(nodes)
                 reports = Path(work)
-                (reports / "hosted.json").write_text(json.dumps({
-                    "crate": "rtdb", "features": ["hosted"], "functions": nodes,
-                }))
+                write_export(reports, nodes)
                 with self.assertRaisesRegex(ValueError, "unclassified compiled entrypoints: extra_listener"):
                     compiled_graph(reports, "hosted", reviewed)
 
@@ -193,12 +200,10 @@ class CallGraphTests(unittest.TestCase):
         profile = reviewed["profiles"]["hosted"]
         profile["external_leaves"] = ["write_c_output"]
         profile["boundaries"]["write_c_output"] = {"effect": "release"}
-        nodes = graph()["functions"]
-        for node in nodes.values():
-            node.update(exported=False, c_abi=False, implements=None, unresolved=[],
-                        owned_args=[node["consumes"]] if "consumes" in node else [])
-        nodes["cursor_schema"] = {"exported": False, "implements": None, "owned_args": [],
-                                  "constructs": [], "calls": ["write_c_output"], "unresolved": []}
+        nodes = exported(graph()["functions"])
+        nodes["cursor_schema"] = {"exported": False, "implements": None, "self_types": [], "owned_args": [],
+                                  "constructs": [], "calls": ["write_c_output"], "crates": {"write_c_output": "libc"},
+                                  "flows": [], "unresolved": []}
         with TemporaryDirectory() as work:
             reports = Path(work)
             report = reports / "hosted.json"
@@ -259,6 +264,63 @@ class CallGraphTests(unittest.TestCase):
                 compiled_graph(reports, "hosted", reviewed)
 
 
+class TypeFlowTests(unittest.TestCase):
+    def compiled(self, nodes, reviewed):
+        with TemporaryDirectory() as work:
+            write_export(Path(work), exported(nodes))
+            return compiled_graph(Path(work), "hosted", reviewed)
+
+    def test_export_without_type_flow_evidence_cannot_qualify(self):
+        nodes = exported(graph()["functions"])
+        del nodes["receive"]["flows"]
+        with TemporaryDirectory() as work, self.assertRaisesRegex(ValueError, "receive is missing compiler type-flow evidence"):
+            write_export(Path(work), nodes)
+            compiled_graph(Path(work), "hosted", policy())
+
+    def test_mutant_external_code_reads_through_a_flowing_workspace_type(self):
+        reviewed = policy()
+        nodes = graph()["functions"]
+        nodes["<rtdb::Store as core::fmt::Display>::fmt"] = {
+            "implements": "core::fmt::Display::fmt", "self_types": ["rtdb::Store"], "calls": ["read_store"],
+        }
+        nodes["receive"].update(flows=["rtdb::Store"], crates={"alloc::fmt::format": "alloc"})
+        nodes["receive"]["calls"].append("alloc::fmt::format")
+        failures, _ = check(self.compiled(deepcopy(nodes), reviewed), reviewed)
+        self.assertIn(("receive", "unresolved:external:alloc::fmt::format"), failures)
+
+        reviewed["profiles"]["hosted"]["external_crates"] = {"alloc": "reaches workspace code only through flows"}
+        failures, _ = check(self.compiled(nodes, reviewed), reviewed)
+        self.assertNotIn(("receive", "unresolved:external:alloc::fmt::format"), failures)
+        self.assertEqual(failures["read_store", "unmediated-read"],
+                         ("receive", "<rtdb::Store as core::fmt::Display>::fmt", "read_store"))
+
+    def test_generic_dispatch_on_a_workspace_trait_needs_closed_dispatch(self):
+        reviewed = policy()
+        nodes = graph()["functions"]
+        nodes["<rtdb::Disk as rtdb::Store>::load"] = {"implements": "rtdb::Store::load", "calls": ["read_store"]}
+        nodes["receive"]["unresolved"] = ["bb1:generic:core::clone::Clone::clone", "bb2:generic:rtdb::Store::load"]
+        failures, _ = check(self.compiled(deepcopy(nodes), reviewed), reviewed)
+        self.assertIn(("receive", "unresolved:bb2:generic:rtdb::Store::load"), failures)
+        self.assertNotIn(("receive", "unresolved:bb1:generic:core::clone::Clone::clone"), failures)
+
+        reviewed["profiles"]["hosted"]["closed_dispatch"] = ["rtdb::Store::load"]
+        failures, _ = check(self.compiled(nodes, reviewed), reviewed)
+        self.assertEqual(failures["read_store", "unmediated-read"],
+                         ("receive", "<rtdb::Disk as rtdb::Store>::load", "read_store"))
+
+    def test_mutant_a_workspace_type_escapes_as_an_external_trait_object(self):
+        reviewed = policy()
+        nodes = graph()["functions"]
+        nodes["receive"]["unresolved"] = [
+            "bb3:unsize:tokio:tokio::io::AsyncWrite", "bb4:unsize:rtdb:rtdb::Store",
+            "bb5:dispatch:tokio::io::AsyncWrite::poll_write",
+        ]
+        failures, _ = check(self.compiled(nodes, reviewed), reviewed)
+        self.assertIn(("receive", "unresolved:bb3:unsize:tokio:tokio::io::AsyncWrite"), failures)
+        self.assertNotIn(("receive", "unresolved:bb4:unsize:rtdb:rtdb::Store"), failures)
+        self.assertNotIn(("receive", "unresolved:bb5:dispatch:tokio::io::AsyncWrite::poll_write"), failures)
+
+
 class PolicySchemaTests(unittest.TestCase):
     def test_mutant_profile_carries_an_unknown_field(self):
         reviewed = policy()
@@ -289,6 +351,13 @@ class PolicySchemaTests(unittest.TestCase):
         reviewed["profiles"]["hosted"]["crate_features"]["rtdb"] = []
         with self.assertRaisesRegex(ValueError, "artifact features differ"):
             validate_policy(reviewed)
+
+    def test_mutant_external_crate_is_a_workspace_crate_or_unreviewed(self):
+        for crates in ({"rtdb": "the artifact crate"}, {"tokio": ""}):
+            reviewed = policy()
+            reviewed["profiles"]["hosted"]["external_crates"] = crates
+            with self.subTest(crates=crates), self.assertRaisesRegex(ValueError, "must be outside the workspace"):
+                validate_policy(reviewed)
 
     def test_mutant_entrypoint_has_an_unknown_origin(self):
         reviewed = policy()

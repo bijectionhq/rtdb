@@ -4,6 +4,8 @@
 //! Calls whose targets cannot be fixed by the compiler remain explicit OPEN candidates.
 //! A drop becomes edges to the destructors its type's drop glue can run, and stays open only where that set is not
 //! fixed by the compiled types.
+//! Every ADT named in a call's generic arguments flows into the callee, and each foreign callee names its crate, so
+//! the checker can follow the trait methods external code calls on workspace types.
 //! Every definition is keyed by its canonical crate-qualified path, so a caller in one crate and the callee's own
 //! export name the same definition.
 
@@ -31,7 +33,7 @@ use rustc_interface::interface::Compiler;
 use rustc_middle::{
     mir::{AggregateKind, Body, Operand, Rvalue, StatementKind, TerminatorKind},
     ty::{
-        self, Instance, InstanceKind, Ty, TyCtxt, TypingEnv,
+        self, Instance, InstanceKind, Ty, TyCtxt, TypeVisitableExt, TypingEnv,
         print::{with_no_trimmed_paths, with_no_visible_paths, with_resolve_crate_name},
     },
 };
@@ -67,8 +69,9 @@ impl Callbacks for Export {
         for (index, (symbol, node)) in functions.into_iter().enumerate() {
             if index != 0 { out.push_str(",\n"); }
             let implements = node.implements.as_ref().map_or_else(|| "null".to_owned(), |value| quoted(value));
-            write!(out, "{}:{{\"exported\":{},\"c_abi\":{},\"implements\":{implements},\"owned_args\":{},\"constructs\":{},\"calls\":{},\"unresolved\":{}}}",
-                quoted(&symbol), node.exported, node.c_abi, array(&node.owned_args), array(&node.constructs), array(&node.calls), array(&node.unresolved)).unwrap();
+            write!(out, "{}:{{\"exported\":{},\"c_abi\":{},\"implements\":{implements},\"self_types\":{},\"owned_args\":{},\"constructs\":{},\"calls\":{},\"crates\":{},\"flows\":{},\"unresolved\":{}}}",
+                quoted(&symbol), node.exported, node.c_abi, array(&node.self_types), array(&node.owned_args), array(&node.constructs),
+                array(&node.edges.calls), object(&node.edges.crates), array(&node.flows), array(&node.unresolved)).unwrap();
         }
         out.push_str("}}\n");
         let stem = format!("{name}-{}", std::process::id());
@@ -143,10 +146,31 @@ struct Node {
     exported: bool,
     c_abi: bool,
     implements: Option<String>,
+    /// The ADTs named by the self type of the trait implementation this method belongs to.
+    self_types: BTreeSet<String>,
     owned_args: BTreeSet<String>,
     constructs: BTreeSet<String>,
-    calls: BTreeSet<String>,
+    edges: Edges,
+    /// The ADTs named by the generic arguments of this function's calls.
+    flows: BTreeSet<String>,
     unresolved: BTreeSet<String>,
+}
+
+/// Callees, and the defining crate of each callee outside this crate.
+#[derive(Default)]
+struct Edges {
+    calls: BTreeSet<String>,
+    crates: BTreeMap<String, String>,
+}
+
+impl Edges {
+    fn add(&mut self, keys: &Keys<'_>, definition: DefId) {
+        let key = keys.of(definition);
+        if !definition.is_local() {
+            self.crates.insert(key.clone(), keys.tcx.crate_name(definition.krate).to_string());
+        }
+        self.calls.insert(key);
+    }
 }
 
 fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
@@ -162,6 +186,9 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
             .map(|item| keys.of(item)),
         ..Node::default()
     };
+    if node.implements.is_some() && let Some(implementation) = tcx.impl_of_assoc(definition) {
+        adts(keys, tcx.type_of(implementation).instantiate_identity(), &mut node.self_types);
+    }
     for arg in body.args_iter() {
         let ty = body.local_decls[arg].ty;
         if matches!(ty.kind(), ty::Adt(..)) {
@@ -173,14 +200,36 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
         if let Some(terminator) = &block.terminator {
             match &terminator.kind {
                 TerminatorKind::Call { func, .. } | TerminatorKind::TailCall { func, .. } => {
+                    let args = match *func.ty(&body.local_decls, tcx).kind() {
+                        ty::FnDef(_, args) => Some(args),
+                        _ => None,
+                    };
+                    if let Some(args) = args {
+                        for ty in args.types() {
+                            adts(keys, ty, &mut node.flows);
+                            for method in dynamic_methods(keys, ty) {
+                                node.unresolved.insert(format!("bb{index}:dispatch:{method}"));
+                            }
+                        }
+                    }
                     match callee(keys, env, body, func) {
-                        Ok(definition) => { node.calls.insert(keys.of(definition)); }
+                        Ok(definition) => {
+                            node.edges.add(keys, definition);
+                            // External code can drop values of the types it is instantiated with.
+                            if let Some(args) = args && !definition.is_local() {
+                                for ty in args.types() {
+                                    destructors(keys, env, ty, &mut dropped, &mut node.edges, &mut |open| {
+                                        node.unresolved.insert(format!("bb{index}:drop:{open}"));
+                                    });
+                                }
+                            }
+                        }
                         Err(kind) => { node.unresolved.insert(format!("bb{index}:{kind}")); }
                     }
                 }
                 TerminatorKind::Drop { place, .. } => {
                     let ty = place.ty(&body.local_decls, tcx).ty;
-                    destructors(keys, env, ty, &mut dropped, &mut node.calls, &mut |open| {
+                    destructors(keys, env, ty, &mut dropped, &mut node.edges, &mut |open| {
                         node.unresolved.insert(format!("bb{index}:drop:{open}"));
                     });
                 }
@@ -198,13 +247,20 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
                     AggregateKind::Closure(definition, _)
                     | AggregateKind::Coroutine(definition, _)
                     | AggregateKind::CoroutineClosure(definition, _) => {
-                        node.calls.insert(keys.of(*definition));
+                        node.edges.add(keys, *definition);
                     }
                     _ => {}
                 },
-                Rvalue::Cast(_, value, _) => {
-                    if let ty::FnDef(definition, _) = *value.ty(&body.local_decls, tcx).kind() {
-                        node.calls.insert(keys.of(definition));
+                Rvalue::Cast(_, value, target) => {
+                    let source = value.ty(&body.local_decls, tcx);
+                    if let ty::FnDef(definition, _) = *source.kind() {
+                        node.edges.add(keys, definition);
+                    }
+                    // An unsizing coercion builds a vtable that code outside this function can call later.
+                    if !is_dynamic(source) {
+                        for principal in principals(*target) {
+                            node.unresolved.insert(format!("bb{index}:unsize:{}:{}", tcx.crate_name(principal.krate), keys.of(principal)));
+                        }
                     }
                 }
                 _ => {}
@@ -222,7 +278,7 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
 /// A trait object, type parameter or other type whose drop glue the compiled types do not fix is reported as open.
 /// `seen` spans one function body, whose drops all land in the same node.
 fn destructors<'tcx>(
-    keys: &Keys<'tcx>, env: TypingEnv<'tcx>, ty: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>, calls: &mut BTreeSet<String>,
+    keys: &Keys<'tcx>, env: TypingEnv<'tcx>, ty: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>, edges: &mut Edges,
     open: &mut dyn FnMut(String),
 ) {
     let tcx = keys.tcx;
@@ -234,7 +290,7 @@ fn destructors<'tcx>(
     match *ty.kind() {
         ty::Adt(adt, args) => {
             if let Some(destructor) = tcx.adt_destructor(adt.did()) {
-                calls.insert(keys.of(destructor.did));
+                edges.add(keys, destructor.did);
                 if !adt.did().is_local() {
                     next.extend(args.types());
                 }
@@ -246,14 +302,47 @@ fn destructors<'tcx>(
         ty::Closure(_, args) => next.extend(args.as_closure().upvar_tys().iter()),
         ty::CoroutineClosure(_, args) => next.push(args.as_coroutine_closure().tupled_upvars_ty()),
         ty::Coroutine(definition, args) if definition.is_local() => {
-            calls.insert(keys.of(definition));
+            edges.add(keys, definition);
             next.extend(args.as_coroutine().upvar_tys().iter());
         }
         _ => open(printed(|| ty.to_string())),
     }
     for ty in next {
-        destructors(keys, env, ty, seen, calls, open);
+        destructors(keys, env, ty, seen, edges, open);
     }
+}
+
+/// Adds every ADT that `ty` names, at any depth.
+fn adts<'tcx>(keys: &Keys<'tcx>, ty: Ty<'tcx>, into: &mut BTreeSet<String>) {
+    for arg in ty.walk() {
+        if let ty::GenericArgKind::Type(ty) = arg.kind() && let ty::Adt(adt, _) = *ty.kind() {
+            into.insert(keys.of(adt.did()));
+        }
+    }
+}
+
+/// The principal traits of the trait objects `ty` names, at any depth.
+fn principals<'tcx>(ty: Ty<'tcx>) -> Vec<DefId> {
+    ty.walk().filter_map(|arg| match arg.kind() {
+        ty::GenericArgKind::Type(ty) => match *ty.kind() {
+            ty::Dynamic(predicates, ..) => predicates.principal_def_id(),
+            _ => None,
+        },
+        _ => None,
+    }).collect()
+}
+
+fn is_dynamic(ty: Ty<'_>) -> bool {
+    ty.walk().any(|arg| matches!(arg.kind(), ty::GenericArgKind::Type(ty) if matches!(ty.kind(), ty::Dynamic(..))))
+}
+
+/// The methods a generic callee can call through the trait objects in one of its type arguments.
+fn dynamic_methods<'tcx>(keys: &Keys<'tcx>, ty: Ty<'tcx>) -> Vec<String> {
+    let tcx = keys.tcx;
+    principals(ty).into_iter().flat_map(|principal| tcx.associated_item_def_ids(principal).iter().copied())
+        .filter(|item| matches!(tcx.def_kind(*item), DefKind::AssocFn))
+        .map(|item| keys.of(item))
+        .collect()
 }
 
 fn callee<'tcx>(
@@ -269,7 +358,18 @@ fn callee<'tcx>(
     }
     match Instance::try_resolve(tcx, env, definition, args) {
         Ok(Some(instance)) if matches!(instance.def, InstanceKind::Item(_)) => Ok(instance.def_id()),
-        _ => Err(format!("dispatch:{}", keys.of(definition))),
+        _ => {
+            // A trait method's first generic argument is its `Self` type.
+            let receiver = args.type_at(0);
+            match *receiver.kind() {
+                ty::Closure(closure, _) | ty::Coroutine(closure, _) | ty::CoroutineClosure(closure, _) => Ok(closure),
+                // A type parameter is instantiated at a call that names the concrete type, whose generic arguments
+                // flow into that callee.
+                _ if receiver.has_param() && !receiver.has_aliases() && !is_dynamic(receiver) =>
+                    Err(format!("generic:{}", keys.of(definition))),
+                _ => Err(format!("dispatch:{}", keys.of(definition))),
+            }
+        }
     }
 }
 
@@ -285,6 +385,10 @@ fn quoted(value: &str) -> String {
     }
     out.push('"');
     out
+}
+
+fn object(values: &BTreeMap<String, String>) -> String {
+    format!("{{{}}}", values.iter().map(|(key, value)| format!("{}:{}", quoted(key), quoted(value))).collect::<Vec<_>>().join(","))
 }
 
 fn array(values: &BTreeSet<String>) -> String {
