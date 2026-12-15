@@ -35,6 +35,7 @@ fn base() -> ImageBase {
         ],
         root_publish: b"publish".to_vec(),
         birth: birth(),
+        founder: FounderBound::Declared(30),
     }
 }
 
@@ -128,6 +129,20 @@ fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside
     let mut outside = base();
     outside.birth.access = ImageAccess::Restricted { identities: narrower, ceilings };
     assert!(outside.encode().is_err());
+}
+
+#[test]
+fn the_base_carries_the_founder_bound_exactly_and_refuses_a_bound_on_an_unregistered_founder() {
+    for founder in [FounderBound::Unregistered, FounderBound::Undeclared, FounderBound::Declared(0), FounderBound::Declared(30)] {
+        let carried = ImageBase { founder, ..base() };
+        assert_eq!(ImageBase::decode(&carried.encode().unwrap()).unwrap().founder, founder);
+    }
+    let mut out = Encoder::new(Vec::new());
+    write_founder(&mut out, FounderBound::Declared(7)).unwrap();
+    let declared = out.into_writer();
+    let unregistered_with_bound = [&declared[..1], &[FOUNDER_UNREGISTERED], &declared[2..]].concat();
+    assert_eq!(read_founder(&mut Decoder::new(&declared)), Some(FounderBound::Declared(7)));
+    assert_eq!(read_founder(&mut Decoder::new(&unregistered_with_bound)), None);
 }
 
 #[tokio::test]

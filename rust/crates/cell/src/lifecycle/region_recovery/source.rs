@@ -2,7 +2,8 @@
 //!
 //! The writer's durable export supplies the catalog closure and the committed suffix (`rtdb_writer::image_export`),
 //! refusing a cut whose record another writer tenure wrote than the barrier names, and
-//! this Cell's Control birth record supplies the database's immutable birth facts.
+//! this Cell's Control birth record supplies the database's immutable birth facts, and this Cell's signed founder
+//! entry for the family supplies the stale-work bound a partner Cell re-establishes for the inherited family.
 //! The witness-backed [`CaptureBinding`] supplies the family revision, live bucket, writer tenure signer and the issuer
 //! marks and retirement effects the base closure reflects.
 
@@ -19,12 +20,13 @@ use rtdb_keys::family_head::{
     recovery::{
         Bucket, IssuerMark,
         cell::BarrierDatabase,
-        image::{ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageClass},
+        image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageClass},
     },
 };
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
-use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Result}};
+use rtdb_tx::founder_authority::StaleWorkBound;
+use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, NotFoundKind, Result}};
 use rtdb_writer::image_export::{ExportCut, ExportedHistory};
 use uuid::Uuid;
 
@@ -88,6 +90,18 @@ impl WriterImageSource {
         };
         Ok(ImageBirth { realm, class, access })
     }
+
+    /// The family founder's stale-work bound under this Cell's verified founder entry, by the witness-certified founder.
+    async fn founder(&self, founder: Uuid) -> Result<FounderBound> {
+        match self.records.founder_authority(&self.cell, Db(founder)).await {
+            Ok(authority) => Ok(match authority.stale_work_bound() {
+                StaleWorkBound::Undeclared => FounderBound::Undeclared,
+                StaleWorkBound::Declared(micros) => FounderBound::Declared(micros),
+            }),
+            Err(error) if error.is(&Kind::NotFound(NotFoundKind::FounderUndeclared)) => Ok(FounderBound::Unregistered),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 #[async_trait]
@@ -105,6 +119,7 @@ impl ImageSource for WriterImageSource {
         let birth = self.birth(at.database).await?;
         let CaptureAuthority { family, writer, bucket, certified, issuer_marks, retired_effects } =
             self.binding.bind(cell, at, base.position).await?;
+        let founder = self.founder(bucket.founder).await?;
         let base = ImageBase {
             database: at.database,
             position: base.position,
@@ -115,6 +130,7 @@ impl ImageSource for WriterImageSource {
             root_publish: base.root_publish,
             units: base.units,
             birth,
+            founder,
         };
         let image = ImageCapture { bucket, writer_epoch: at.writer_epoch, certified, base, suffix };
         Ok(SourceCapture { family, writer, image })

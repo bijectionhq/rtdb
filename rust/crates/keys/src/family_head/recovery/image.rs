@@ -12,6 +12,8 @@
 //! Cell only through [`super::RecoveryAuthority::inherited_lineage`] and is wrapped there under that Cell's own key home.
 //! The base also carries the source database's immutable birth facts, its class and tenant access with the explicit
 //! Erase and Export ceilings, so a replacement inherits them from certified history and never from its caller.
+//! It carries the family founder's stale-work bound as the source Cell's Control held it at capture, from which the
+//! replacement Cell re-establishes the inherited family's founder authority.
 
 use std::{collections::BTreeMap, convert::Infallible, num::NonZeroU64};
 
@@ -38,7 +40,7 @@ use super::{
 };
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v1";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v2";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -120,6 +122,43 @@ pub struct ImageBase {
     /// Strictly ordered by name.
     pub units: Vec<ImageUnit>,
     pub birth: ImageBirth,
+    /// The family founder's stale-work bound in the source Cell at capture.
+    pub founder: FounderBound,
+}
+
+/// The family founder's stale-work authority as the source Cell's Control held it when the image was captured.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FounderBound {
+    /// The source Cell held no founder entry for the family.
+    Unregistered,
+    /// A signed founder entry with no declared bound.
+    Undeclared,
+    /// A signed founder entry with this declared bound, in microseconds.
+    Declared(u64),
+}
+
+const FOUNDER_UNREGISTERED: u8 = 0;
+const FOUNDER_UNDECLARED: u8 = 1;
+const FOUNDER_DECLARED: u8 = 2;
+
+fn write_founder(out: &mut Cbor, founder: FounderBound) -> std::result::Result<(), Error<Infallible>> {
+    let (tag, micros) = match founder {
+        FounderBound::Unregistered => (FOUNDER_UNREGISTERED, 0),
+        FounderBound::Undeclared => (FOUNDER_UNDECLARED, 0),
+        FounderBound::Declared(micros) => (FOUNDER_DECLARED, micros),
+    };
+    out.array(2)?.u8(tag)?.u64(micros)?;
+    Ok(())
+}
+
+fn read_founder(input: &mut Decoder<'_>) -> Option<FounderBound> {
+    array(input, 2)?;
+    match (input.u8().ok()?, input.u64().ok()?) {
+        (FOUNDER_UNREGISTERED, 0) => Some(FounderBound::Unregistered),
+        (FOUNDER_UNDECLARED, 0) => Some(FounderBound::Undeclared),
+        (FOUNDER_DECLARED, micros) => Some(FounderBound::Declared(micros)),
+        _ => None,
+    }
 }
 
 /// One committed batch at its keeper position and logical coordinate.
@@ -174,7 +213,7 @@ impl ImageBase {
     }
 
     fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(10)?
+        out.array(11)?
             .str(BASE_DOMAIN)?
             .bytes(self.database.as_bytes())?
             .u64(self.position)?;
@@ -191,11 +230,12 @@ impl ImageBase {
         for unit in &self.units {
             out.array(2)?.str(&unit.name)?.bytes(&unit.bytes)?;
         }
-        write_birth(out, &self.birth)
+        write_birth(out, &self.birth)?;
+        write_founder(out, self.founder)
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 10)?;
+        array(input, 11)?;
         (input.str().ok()? == BASE_DOMAIN).then_some(())?;
         Some(Self {
             database: uuid(input)?,
@@ -213,6 +253,7 @@ impl ImageBase {
                 })
             })?,
             birth: read_birth(input)?,
+            founder: read_founder(input)?,
         })
     }
 }

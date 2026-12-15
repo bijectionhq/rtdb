@@ -4,6 +4,8 @@
 //! certified cut. Like an in-Cell loss successor or fork, it inherits its source's fork family: the family's lineage key
 //! reaches this Cell only through the recovery authority and is wrapped under this Cell's own key home, so this
 //! Cell's erasure and disposal destroy it. No source bucket key generation or credential reaches the replacement.
+//! The family founder's stale-work authority lived in the lost Cell's Control registers; this Cell's Control
+//! re-establishes it under its own founder trust at the bound the checked image certified, never at a caller's.
 //! Its birth facts come only from the checked image, renamed into this Cell's realm ([`ImageBirth::rebased`]).
 //! The born replacement has no Control birth record, so no route, attachment or capability reaches it, until
 //! [`ReplacementHistory::admit`] records one from the facts its birth fixed.
@@ -11,16 +13,18 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, NamedRecord};
+use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, NamedRecord, Pool};
+use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{
     LineageKey,
     cell::DeclaredLossBirth,
-    image::{ImageAccess, ImageClass},
+    image::{CertifiedImage, FounderBound, ImageAccess, ImageClass},
 };
 use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, family_root, inherit_birth, lineage_of};
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
+use rtdb_tx::founder_authority::StaleWorkBound;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, Result},
@@ -71,15 +75,25 @@ pub struct ImportedHistory {
     records: ControlRecords,
     units: Arc<UnitStore>,
     families: KeyHomeLineageSecrets,
+    founders: FounderCommission,
     root: Arc<dyn ReplacementRoot>,
+}
+
+/// This Cell's Control signing identity and the pool whose receipt watermark governs raises of an inherited founder.
+pub struct FounderCommission {
+    pub control: NodeIdentity,
+    pub pool: Pool,
 }
 
 impl ImportedHistory {
     pub fn new(
         store: RegisterStore, cell: Cell, records: ControlRecords, units: Arc<UnitStore>, families: KeyHomeLineageSecrets,
-        root: Arc<dyn ReplacementRoot>,
+        founders: FounderCommission, root: Arc<dyn ReplacementRoot>,
     ) -> Self {
-        Self { births: Register::new(store, ControlFamily::RegionImport.declaration()), cell, records, units, families, root }
+        Self {
+            births: Register::new(store, ControlFamily::RegionImport.declaration()),
+            cell, records, units, families, founders, root,
+        }
     }
 
     fn birth_key(&self, replacement: Uuid) -> Result<RegisterKey> {
@@ -89,9 +103,17 @@ impl ImportedHistory {
 
     /// Wrap the recovered family key under this Cell's key home, then record the replacement as the family's root here.
     /// Both steps are idempotent, so a retry after a crash completes the same inheritance.
-    async fn inherit(&self, replacement: Uuid, lineage: &LineageKey) -> Result<()> {
+    async fn inherit(&self, replacement: Uuid, lineage: &LineageKey, image: &CertifiedImage) -> Result<()> {
         self.families.adopt(lineage).await?;
-        inherit_birth(&self.units, replacement, lineage.founder()).await
+        inherit_birth(&self.units, replacement, lineage.founder()).await?;
+        let certified = match image.base().founder {
+            FounderBound::Unregistered => return Ok(()),
+            FounderBound::Undeclared => StaleWorkBound::Undeclared,
+            FounderBound::Declared(micros) => StaleWorkBound::Declared(micros),
+        };
+        let FounderCommission { control, pool } = &self.founders;
+        self.records.inherit_founder_authority(&self.cell, Db(lineage.founder()), pool, certified, control).await?;
+        Ok(())
     }
 
     /// The replacement's lineage is the certified source lineage, its key is held in this Cell's key home, and the
@@ -139,7 +161,7 @@ impl ReplacementHistory for ImportedHistory {
         if let Some(born) = self.births.read(&key).await? {
             return settled(&born.value, &expected(born.value.committed_birth_digest));
         }
-        self.inherit(*replacement, lineage).await?;
+        self.inherit(*replacement, lineage, image).await?;
         let committed_birth_digest = self.root.bear(&birth).await?;
         self.require_inherited_lineage(*replacement, binding.lineage).await?;
         let record = expected(committed_birth_digest);

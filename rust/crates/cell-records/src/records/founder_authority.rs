@@ -306,6 +306,48 @@ impl ControlRecords {
         Ok(())
     }
 
+    /// Re-establishes an inherited family's founder entry in this Cell at the bound its certified source history
+    /// carried, after a regional loss moved a member of the family here.
+    /// The founder entry is signed by this Cell's Control under this Cell's founder trust, so the family's members
+    /// read and raise it here as they did in the lost Cell.
+    /// An entry already held here (an earlier import of the same family, or a retry) is raised to the certified bound
+    /// when it is lower and otherwise kept, so the bound never falls and a later operator raise survives a retry.
+    pub async fn inherit_founder_authority(
+        &self, cell: &Cell, founder: Db, pool: &Pool, certified: StaleWorkBound, control: &NodeIdentity,
+    ) -> Result<FounderAuthority> {
+        self.require_founder_target(cell, founder).await?;
+        let register = self.founders();
+        let key = register.key(cell.as_str(), &[&founder.to_string()])?;
+        for _ in 0..DEFAULT_CAS_BUDGET {
+            let Some(record) = register.read(&key).await.map_err(register_error)? else {
+                let trust = self.commission_founder_trust(cell, control).await?;
+                let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *founder.0.as_bytes(), certified)?;
+                let fresh = FounderRegister {
+                    authority: SignedFounder::sign(&value, trust.current()?, control)?,
+                    receipt_pool: pool.clone(),
+                    decisions: Vec::new(),
+                };
+                if let CasOutcome::Applied(_) = register.create(&key, &fresh).await? {
+                    return Ok(value);
+                }
+                continue;
+            };
+            let trust = self.require_founder_trust(cell).await?;
+            let held = record.value.authority.verify(cell, founder, &trust)?;
+            let StaleWorkBound::Declared(bound) = certified else { return Ok(held) };
+            let FounderEditOutcome::Raised(raised) = FounderEdit::RaiseStaleWorkBound(bound).apply(&held)? else {
+                return Ok(held);
+            };
+            trust.current()?.require_signer(cell, control)?;
+            let mut next = record.value;
+            next.authority = SignedFounder::sign(&raised, trust.current()?, control)?;
+            if let CasOutcome::Applied(_) = register.cas(&key, Some(&record.tag), &next).await? {
+                return Ok(raised);
+            }
+        }
+        Err(unavailable("Unable to settle the inherited founder entry"))
+    }
+
     async fn require_founder_target(&self, cell: &Cell, db: Db) -> Result<()> {
         if self.named(cell, db).await?.is_some_and(|birth| birth.value.inherits_founder()) {
             return Err(Anomaly::from_code(
@@ -628,6 +670,51 @@ mod tests {
             records.create_founder_authority(&cell, founder, &pool, initial, &identity).await.unwrap();
             assert_eq!(read(successor).await.unwrap(), raised);
             assert_eq!(raised.stale_work_bound(), StaleWorkBound::Declared(10));
+        });
+    }
+
+    #[test]
+    fn an_inherited_family_reads_and_raises_its_founder_bound_in_the_partner_cell() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let (opened, _) = MemoryBlobStore::new("founder-inherited")
+            .open_with_retirement(&StorageRoot::root()).unwrap();
+        let records = ControlRecords::new(opened.registers);
+        effects.block_on(async {
+            let identity = control_identity(&effects).await;
+            // The founder lived in the lost Cell; only its replacement member is named here.
+            let [founder, replacement] = [2, 20].map(|id| Db(Uuid::from_u128(id)));
+            let cell = Cell::new("c1");
+            let pool = Pool::new("partner");
+            let domain = rtdb_unit_store::memory::units();
+            lineage_secrets::inherit_birth(&domain, replacement.0, founder.0).await.unwrap();
+            let mut birth = crate::records::NamedRecord::at_birth(None);
+            birth.succeeds = Some(Db(Uuid::from_u128(1)));
+            records.create_named(&cell, replacement, &birth).await.unwrap();
+            assert!(records.member_founder_authority(&cell, &domain, replacement).await.unwrap_err()
+                .is(&Kind::NotFound(NotFoundKind::FounderUndeclared)));
+
+            let certified = StaleWorkBound::Declared(5);
+            let inherited = records.inherit_founder_authority(&cell, founder, &pool, certified, &identity).await.unwrap();
+            assert_eq!(inherited.stale_work_bound(), certified);
+            assert_eq!(inherited.entry_revision(), NonZeroU64::MIN);
+            assert_eq!(records.inherit_founder_authority(&cell, founder, &pool, certified, &identity).await.unwrap(), inherited);
+            assert_eq!(records.member_founder_authority(&cell, &domain, replacement).await.unwrap(), inherited);
+            assert_eq!(records.founder_authority(&cell, founder).await.unwrap(), inherited);
+
+            let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
+            let request = FounderRaise { expected_revision: NonZeroU64::MIN, bound_micros: 10 };
+            let raised = records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1_000, &identity).await.unwrap();
+            assert_eq!(raised.stale_work_bound(), StaleWorkBound::Declared(10));
+            // A sibling import certified at a lower bound never lowers the held entry, and a higher one raises it.
+            assert_eq!(records.inherit_founder_authority(&cell, founder, &pool, certified, &identity).await.unwrap(), raised);
+            let higher = records.inherit_founder_authority(&cell, founder, &Pool::new("other"), StaleWorkBound::Declared(20), &identity)
+                .await.unwrap();
+            assert_eq!(higher.stale_work_bound(), StaleWorkBound::Declared(20));
+            assert_eq!(records.member_founder_authority(&cell, &domain, replacement).await.unwrap(), higher);
+
+            let not_a_founder = Kind::Incorrect(IncorrectKind::NotAFounder);
+            assert!(records.inherit_founder_authority(&cell, replacement, &pool, certified, &identity).await
+                .unwrap_err().is(&not_a_founder));
         });
     }
 

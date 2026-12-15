@@ -944,7 +944,17 @@ Written, not run (no cargo, no terraform under the owner rule):
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib keyrings::lineage_secrets` (`an_adopted_family_key_derives_the_source_secret_and_is_destroyed_like_any_family_key`) and `-p rtdb-keys --lib family_head::recovery::image` (the binding names the certified founder).
 - Written and unrun: `cargo test --locked -p rtdb-lineage --lib lineage_secrets` (`a_replacement_inherits_a_family_founded_elsewhere_and_roots_it_here`).
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::history` (`a_replacement_inherits_the_certified_source_lineage_under_this_cell_key_home`, `a_lineage_key_for_another_family_is_refused_before_anything_is_written`, `a_replacement_refuses_a_family_key_other_than_the_one_this_cell_holds`, the flipped founder-inheritance assertions) and `-p rtdb-cell --lib region_recovery::installer`.
-- Owed: an erasure-suite case disposing an inherited family root in a partner domain and observing the adopted lineage key retired (`cargo test --locked -p rtdb-writer --test erasure_suite`), and the partner Cell's founder stale-work authority for an inherited family, which is not re-established.
+- Written and unrun: `cargo test --locked -p rtdb-writer --test erasure_suite disposing_an_inherited_family_root_retires_the_adopted_lineage_key` (it re-records an empty-born database into the inherited family until the production imported birth root lands).
+
+## RG-833 signed logical version and inherited founder authority
+
+- Built: no. Run `cargo check --locked -p rtdb-keys -p rtdb-adapter-api -p rtdb-cell-records -p rtdb-cell -p rtdb-writer --tests` (`CertificateBody::through_version`, `DatabaseCut`/`BirthBinding::covered_version`, the proto fields `RecoveryDatabaseCut.covered_version=7`, `CoveredCut.covered_version=4`, `DeclaredLossBirth.covered_version=8`, `ImportIntent`/`ImportRecord::covered_version`, `ImageBase::founder` and `FounderBound`, `ControlRecords::inherit_founder_authority`, `FounderCommission` and `ImportedHistory::new` taking it, `WriterImageSource` reading the founder entry).
+- The proto change needs the generated `rtdb.cell.v1` bindings and `tools/crate-graph/persisted.py --write` for the three new persisted names; neither ran.
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery` (a cut with another logical version at the same keeper position refused by the image, the founder bound round trip and a bound on an unregistered founder refused).
+- Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib evidence::recovery_certificate` (a changed `covered_version` fails birth verification).
+- Written and unrun: `cargo test --locked -p rtdb-cell-records --lib founder_authority` (`an_inherited_family_reads_and_raises_its_founder_bound_in_the_partner_cell`).
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery` (`a_replacement_re_establishes_its_family_founder_bound_from_the_certified_image`, the installer refusing an intent naming another version).
+- `WriterImageSource::founder` has no unit test, like the rest of the source capture.
 ## fence-rebuild · operator lineage rebuild, frozen census and disposal receipts
 
 - Built: no. Run `cargo check --locked -p rtdb-value -p rtdb-wire -p rtdb-typed -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-pgwire -p rtdb-host` (new kinds `Busy(FenceCensusUnsettled)`, `NotFound(FenceRebuildUnknown)`, `Conflict(FenceRebuildConflict)`; new cell.v1 messages and RPCs; `AdmittedOperatorStream` replaces the raw operator `NetStream` queue; the framed `Request::RebuildFenceRegisters` and `Reply::FenceRegistersRebuilt` are gone).

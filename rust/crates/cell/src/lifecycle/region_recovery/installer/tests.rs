@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{
     Bucket, ClosureLink, Generation, IssuerMark, RecoveryImageBuilder, RegionalKey, Window,
     cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, verify_cell_cut},
-    image::{CertifiedImageBuilder, ImageAccess, ImageBase, ImageBirth, ImageClass, ImageRecord, ImageSuffix},
+    image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass, ImageRecord, ImageSuffix},
 };
 use rtdb_keys::family_head::recovery::{LineageKey, Object};
 
@@ -107,6 +107,7 @@ async fn image(last_time: i64) -> CertifiedImage {
             class: ImageClass::Data,
             access: ImageAccess::Open,
         },
+        founder: FounderBound::Undeclared,
     }.encode().unwrap();
     let record = |position: u64, version: u64, time: i64| ImageRecord {
         position, version, system_time: Timestamp(time), batch: vec![1, 2, 3].into(),

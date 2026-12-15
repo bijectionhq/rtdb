@@ -245,6 +245,7 @@ entity PublicationReceipt {
 -- A ledger is never succeeded from regional history.
 -- A replacement inherits its source's fork family: the family's lineage key reaches the replacement Cell only behind a settled writer fence, is wrapped under that Cell's own key home, and is destroyed there with the family's last member.
 -- No source bucket key generation or credential reaches the replacement, and a lineage key for any founder but the certified one is refused before anything is written.
+-- The certified base image carries the family founder's stale-work bound as the source Cell's Control held it, and the replacement Cell re-establishes the founder entry at that bound under its own Control, never at a caller's.
 -- A born replacement has no Control birth record and serves nothing until its signed receipt admits it with the birth facts its birth fixed.
 -- A replacement birth is bound to the exact database certificate, the inventoried base object digest and the certified cut, never to a source keeper checkpoint, which the replacement Cell does not hold.
 -- Every certified database cut carries the source's logical version beside its keeper position, and the signed birth binds both; a version cut is compared with the version, never with the position.

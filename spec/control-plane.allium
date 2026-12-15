@@ -41,6 +41,7 @@
 -- A family member names its founder in its immutable UnitStore birth record.
 -- The family authority read uses that founder's current signed entry for ordinary forks and declared-loss successors, including after an intermediate parent is disposed.
 -- A missing birth refuses lineage discovery.
+-- A regional replacement's Cell re-establishes the inherited family's founder entry from the certified image's bound, raising a lower held entry and never lowering one.
 -- A missing founder entry returns FounderUndeclared, distinct from a signed revision with an undeclared bound.
 -- A known fork or loss successor returns NotAFounder from a founder-only operation.
 -- Unauthenticated founder material and inconsistent register framing return FounderAuthorityIntegrity.
