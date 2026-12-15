@@ -78,15 +78,14 @@ It also holds the checked-in policy to this schema, to the workspace's crates an
 Its entrypoints are the listener installations and request callbacks of that binary:
 
 * `client`: the pgwire connection driver, the shared gRPC path router that serves the Native, Data, Cell and Admin services, every Flight SQL method, the tonic method callbacks of the Native session service and of the adapter services' shared dispatch handler, the cell's pgwire and HTTP/2 ingress, and the pool relay and cell ingress callbacks into a node's gRPC listener;
-* `public`: the health listener's request handler;
-* `host`: the control, node and follower peer handlers and their adapter admission, the idle-owner peer extension and its mark callback, the worker job connection and the zone's peer cache connection.
+* `public`: the health listener's probe handler;
+* `host`: the control, node and follower peer handlers and their adapter admission, the idle-owner peer extension and its mark callback, the health listener's loopback operator application, the worker job connection and the zone's peer cache connection.
 
 Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, a release deadline, a write admission and a copy-export actor, and its constructor inventory admits only `authorize` and `bind_copy_actor` from client entrypoints.
 Its terminal effects are the S3 and filesystem blob reads and the answer egress of `DeliveryIo`.
 Its closed dispatch makes every compiled `BlobStore` implementation a callee of each dynamic `read` and `get_tagged`, so a read through a trait object reaches the S3 and filesystem effects.
 
 The policy does not yet qualify the release.
-The health handler also routes loopback operator requests, so a public entrypoint reaches authenticated operator work.
 RTDB projects a consumed permit into a deadline or visibility that its caller then applies, while the checker admits an effect only inside the consumer's own call subtree.
 The control plane's copy export admits a client-signed capability chain carried in a host control request, so a host entrypoint constructs and consumes a permit.
 The node's own lifecycle work, such as sealing a terminal or recovering fences, reaches blob reads from host entrypoints through no `internal` authority consumer, because the policy names none yet.

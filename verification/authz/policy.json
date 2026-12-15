@@ -125,6 +125,7 @@
         "rtdb_adapter_server::ingress::RoutedIngress::serve": "client",
         "rtdb_cell::edge::ingress::serve": "client",
         "rtdb_host::health::HealthApplication::respond": "public",
+        "rtdb_host::health::OperatorApplication::respond": "host",
         "rtdb_host::peer_cache_server::serve_peer_connection": "host",
         "rtdb_maintenance::jobs::serve_connection": "host",
         "rtdb_pgwire::connection::ConnectionDriver::run": "client"
