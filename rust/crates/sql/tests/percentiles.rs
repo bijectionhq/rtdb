@@ -1,3 +1,6 @@
+#[path = "../../query/tests/support/mod.rs"]
+mod support;
+
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
@@ -26,8 +29,8 @@ async fn query(sql: &str, parameters: Vec<Value>) -> Result<(Schema, Vec<Vec<Val
         }
     }
     drop(cursor);
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
-    assert_eq!(context.spill_bytes(), 0);
     Ok((schema, rows))
 }
 
@@ -76,8 +79,8 @@ async fn fraction_parameters_keep_lexical_positions_and_rebind_for_each_executio
         assert_eq!(values, expected);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
-    assert_eq!(context.spill_bytes(), 0);
 }
 
 #[tokio::test]

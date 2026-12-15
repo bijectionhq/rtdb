@@ -1230,8 +1230,10 @@ impl SpillWriter {
 
 impl Drop for SpillWriter {
     fn drop(&mut self) {
-        if let Some(writer) = self.0.take() {
-            rtdb_scratch::drop_blocking(writer);
+        if let Some(BlockingWriter { file, .. }) = self.0.take() {
+            // Release the manifest and discard unwritten bytes before retiring the scratch file.
+            let (scratch, _) = file.into_parts();
+            rtdb_scratch::drop_blocking(scratch);
         }
     }
 }

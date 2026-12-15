@@ -1,3 +1,6 @@
+#[path = "../../query/tests/support/mod.rs"]
+mod support;
+
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
@@ -32,8 +35,8 @@ async fn query_at(context: Arc<QueryContext>, sql: &str, arguments: Vec<V>) -> R
         }
         Ok(rows)
     }.await;
+    support::assert_spill_released(|| context.spill_bytes()).await;
     assert_eq!(context.memory.used_bytes(), 0);
-    assert_eq!(context.spill_bytes(), 0);
     result
 }
 async fn query(sql: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> { query_at(context(&CancellationToken::new(), 1 << 27), sql, arguments).await }

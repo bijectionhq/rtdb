@@ -1,3 +1,6 @@
+#[path = "../../query/tests/support/mod.rs"]
+mod support;
+
 use std::{collections::BTreeMap,sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
@@ -20,7 +23,9 @@ async fn query(sql: &str) -> Vec<Vec<Value>> {
             rows.push(page.as_record_batch().schema().fields().iter().zip(page.as_record_batch().columns()).map(|(field,array)|read_value(field,array.as_ref(),row)).collect::<Result<Vec<_>>>().unwrap());
         }
     }
-    drop(cursor);assert_eq!(context.memory.used_bytes(),0);assert_eq!(context.spill_bytes(),0);
+    drop(cursor);
+    support::assert_spill_released(|| context.spill_bytes()).await;
+    assert_eq!(context.memory.used_bytes(), 0);
     rows
 }
 

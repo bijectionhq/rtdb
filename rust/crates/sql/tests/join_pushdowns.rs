@@ -1,4 +1,7 @@
 
+#[path = "../../query/tests/support/mod.rs"]
+mod support;
+
 use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
@@ -109,7 +112,8 @@ async fn cancellation_drops_probe_filters_and_build_spool() {
         context.cancellation.cancel();
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
         drop(cursor); drop(prepared);
-        assert_eq!(context.memory.used_bytes(), 0); assert_eq!(context.spill_bytes(), 0);
+        support::assert_spill_released(|| context.spill_bytes()).await;
+        assert_eq!(context.memory.used_bytes(), 0);
     }
 }
 
