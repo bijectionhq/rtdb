@@ -1,10 +1,10 @@
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 use std::marker::PhantomData;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record};
 use sha2::{Digest, Sha256};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 use zeroize::Zeroizing;
 
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
@@ -12,14 +12,14 @@ use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 const LOCATOR_BYTES: usize = 16 + 8 + 32;
 /// Fixed derived-mode `Record` overhead: 5-byte magic + format + mode + 16-byte SIV tag.
 const RECORD_DERIVED_OVERHEAD: usize = 23;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 const _: () = assert!(RECORD_DERIVED_OVERHEAD == Record::sealed_size(false, 0).unwrap());
 const TOKEN_OVERHEAD: usize = LOCATOR_BYTES + RECORD_DERIVED_OVERHEAD;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 struct ReadTokenKey;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 impl KeySource for ReadTokenKey {
     const DOMAIN: &'static str = "rtdb.read/token-key/v1";
 }
@@ -110,25 +110,25 @@ impl TokenPayload for SectionCursorToken {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 pub struct Sealed<P: TokenPayload> {
     bytes: Vec<u8>,
     payload: PhantomData<P>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 impl<P: TokenPayload> Sealed<P> {
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 pub struct TokenSealer {
     database: [u8; 16],
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(test, feature = "token-sealing"))]
 impl TokenSealer {
     pub fn new(database: [u8; 16]) -> Self {
         Self { database }
@@ -182,7 +182,7 @@ impl TokenSealer {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -106,6 +106,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - run: rustup toolchain install 1.94.1 --profile minimal --target wasm32-wasip1
       - run: cargo +1.94.1 build --locked -p rtdb-typed --target wasm32-wasip1
+      - name: Build the embedded backend on WASI
+        run: |
+          sdk_archive="$RUNNER_TEMP/wasi-sdk.tar.gz"
+          sdk_path="$RUNNER_TEMP/wasi-sdk"
+          curl --fail --silent --show-error --location \
+            https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+            --output "$sdk_archive"
+          printf '%s  %s\n' b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4 "$sdk_archive" | sha256sum --check
+          mkdir -p "$sdk_path"
+          tar -xf "$sdk_archive" -C "$sdk_path" --strip-components=1
+          CC_wasm32_wasip1="$sdk_path/bin/clang" AR_wasm32_wasip1="$sdk_path/bin/llvm-ar" \
+            cargo +1.94.1 build --locked -p rtdb-typed-memory --target wasm32-wasip1
 
   simulation:
     name: Deterministic simulation

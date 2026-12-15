@@ -31,7 +31,10 @@ Each index is a place-partitioned derived ordered structure whose entries are a 
 The four kinds differ only in key, payload, group bound and residual check.
 The index crate binds the database, generation and purpose of derived witnesses, recorded answers and section cursors to a deterministic `rtdb-seal::Record`.
 An outer locator carries the database, generation and purpose digest for validation before key acquisition.
+The backends that seal or open tokens enable `token-sealing`.
+The typed query model can carry token purposes and size bounds without the sealing dependency.
 Hosted callers supply key material from storage key custody.
+The embedded memory backend supplies its own key and uses the same authenticated envelope on native and WASI targets.
 
 - A `Projection` carries an index's full identity: its `Kind` (columns and analyzer), its filter fields, its partition fields and its summed columns.
   `Projection::identity` digests it; a vector read's recall is a default outside the identity.

@@ -4579,7 +4579,6 @@ version = "0.1.0"
 dependencies = [
  "arrow-buffer",
  "imbl",
- "rtdb-crypto",
  "rtdb-geometry",
  "rtdb-seal",
  "rtdb-text",
