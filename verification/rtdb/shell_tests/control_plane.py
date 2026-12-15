@@ -683,8 +683,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_public_health_uses_listener_lifecycle_mutants(self):
         for law, original, mutant in (
             ("the bound listener passes only its shutdown signal to public probes",
-             "let checks = HealthChecks::new(cancellation.clone());",
-             "let checks = HealthChecks::new(node.clone());"),
+             "let health = Arc::new(HealthApplication { checks: HealthChecks::new(cancellation.clone()) });",
+             "let health = Arc::new(HealthApplication { checks: HealthChecks::new(node.clone()) });"),
             ("the three public routes delegate to the process probe source",
              '"/healthz/alive" => self.checks.alive(),',
              '"/healthz/alive" => self.admin.as_ref().unwrap().default_attachment_liveness(),'),
