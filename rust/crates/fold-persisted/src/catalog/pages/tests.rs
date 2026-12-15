@@ -251,7 +251,7 @@ fn cached_pages_are_charged_to_the_budget_and_a_full_budget_evicts_instead_of_re
         let page = output(seq);
         read::CacheKey::new(PageRef { name: page.name, digest: page.digest }, [0; 32], &crate::BaseHead)
     };
-    let body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
+    let body = || Arc::new(TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
     cache.insert_table(page(1), &body(), 4);
     assert_eq!((cache.retained_bytes(), budget.used_bytes()), (4, 4), "the cache's bytes are the budget's");
 
@@ -274,7 +274,7 @@ fn page_cache_entries_are_scoped_to_the_lineage_and_page_reference() {
     let original = read::CacheKey::new(page, [1; 32], &crate::BaseHead);
     let other_lineage = read::CacheKey::new(page, [2; 32], &crate::BaseHead);
     let other_digest = read::CacheKey::new(PageRef { digest: [9; 32], ..page }, [1; 32], &crate::BaseHead);
-    let make_body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
+    let make_body = || Arc::new(TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() });
     let body = make_body();
     cache.insert_table(original, &body, 1);
 
@@ -680,6 +680,22 @@ async fn one_top_page_is_named_apart_under_two_lineages_and_reached_only_under_i
     BoundedCatalog::install(root, store.clone(), one, PageCache::new(MemoryBudget::new(0)), &crate::BaseHead).await.unwrap();
     assert!(BoundedCatalog::install(root, store.clone(), two, PageCache::new(MemoryBudget::new(0)), &crate::BaseHead).await.is_err(),
         "another lineage's key names no stored top page");
+}
+
+#[tokio::test]
+async fn catalog_delta_counts_shared_descriptor_objects_across_an_installed_base() {
+    let store = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));
+    let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+    let root = written(&first, &empty, &store).await;
+    let first = installed(root, &store).await.prepare_tables(&[table()]).await.unwrap();
+    let publication = Publication { table_oid: oid(&table()), base: Lsn(3), inputs: vec![], tail: Some((Version(1), Version(3))),
+        outputs: vec![output(101)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+    let shared = publication::File { metadata: l0(100).metadata, ..l0(101) };
+    let next = first.step(Version(4), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::new(&publication, vec![shared]).unwrap())).unwrap();
+    let changes = first.changes_to(&next).await.unwrap();
+    assert_eq!(changes.added_objects, [output(101).name].into());
+    assert!(changes.retired_objects.is_empty());
 }
 
 #[tokio::test]

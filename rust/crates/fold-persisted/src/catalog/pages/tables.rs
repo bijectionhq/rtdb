@@ -32,8 +32,46 @@ pub(super) struct Scalars {
 #[derive(Debug)]
 pub(super) struct TableBody {
     pub(super) cat: TableCat,
+    /// Occurrences across live descriptors. Only the first and last change reachability.
+    pub(super) objects: OrdMap<ObjectName, usize>,
     pub(super) leaves: OrdMap<Vec<u8>, PageRef>,
     pub(super) masks: OrdMap<Vec<u8>, PageRef>,
+}
+
+impl TableBody {
+    /// Share the previous index and visit only changed live entries, including backfills.
+    pub(super) fn indexed(
+        cat: TableCat, leaves: OrdMap<Vec<u8>, PageRef>, masks: OrdMap<Vec<u8>, PageRef>, previous: Option<&Self>,
+    ) -> Self {
+        use imbl::ordmap::DiffItem;
+        let mut objects = previous.map(|body| body.objects.clone()).unwrap_or_default();
+        let empty = TableCat::default();
+        let old = previous.map_or(&empty, |body| &body.cat).leaves.by_prefix();
+        let new = cat.leaves.by_prefix();
+        let absent = OrdMap::new();
+        for prefix in old.keys().chain(new.keys().filter(|prefix| !old.contains_key(*prefix))) {
+            let from = old.get(prefix).map_or(&absent, |leaf| &leaf.live);
+            let to = new.get(prefix).map_or(&absent, |leaf| &leaf.live);
+            for change in from.diff(to) {
+                let (removed, added) = match change {
+                    DiffItem::Add(_, file) => (None, Some(file)),
+                    DiffItem::Remove(_, file) => (Some(file), None),
+                    DiffItem::Update { old: (_, before), new: (_, after) } => (Some(before), Some(after)),
+                };
+                if let Some(file) = removed {
+                    for name in file.descriptor().object_names() {
+                        let count = objects.get_mut(&name).expect("a live descriptor was indexed");
+                        *count -= 1;
+                        if *count == 0 { objects.remove(&name); }
+                    }
+                }
+                if let Some(file) = added {
+                    for name in file.descriptor().object_names() { *objects.entry(name).or_default() += 1; }
+                }
+            }
+        }
+        Self { cat, objects, leaves, masks }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -186,7 +224,7 @@ impl TopTables {
 
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) {
         if self.slots.contains_key(table) { return; }
-        let body = TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() };
+        let body = TableBody { objects: OrdMap::new(), cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() };
         let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves)));
         self.slots.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, masks: Arc::default(), body: Some(Arc::new(body)) });
     }
@@ -231,7 +269,7 @@ impl TopTables {
         };
         slot.page = page;
         slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
-        slot.body = Some(Arc::new(TableBody { cat, leaves, masks }));
+        slot.body = Some(Arc::new(TableBody::indexed(cat, leaves, masks, previous.as_deref())));
     }
 }
 

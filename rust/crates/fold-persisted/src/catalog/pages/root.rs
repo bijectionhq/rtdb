@@ -479,7 +479,7 @@ impl BoundedCatalog {
             let masks = localized(&body.masks);
             slot.page = root.name_bytes(&encode_table(&TablePage::of(&leaves)));
             slot.masks = Arc::new(masks.iter().map(|(prefix, page)| (prefix.clone(), page.edge())).collect());
-            slot.body = Some(Arc::new(TableBody { cat: body.cat.clone(), leaves, masks }));
+            slot.body = Some(Arc::new(TableBody { objects: body.objects.clone(), cat: body.cat.clone(), leaves, masks }));
         }
         if let Some(page) = root.schema_page.page.filter(|page| page.name.space != own) {
             root.schema_page.page = Some(root.rename(page.digest));

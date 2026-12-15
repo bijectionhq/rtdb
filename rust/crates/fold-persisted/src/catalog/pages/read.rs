@@ -73,7 +73,8 @@ impl PageStore {
         if cat.masked_files() as u64 != slot.scalars.masked {
             return Err(corrupt("A table's mask pages disagree with its masked file count"));
         }
-        let body = Arc::new(TableBody { cat, leaves, masks });
+        let body = Arc::new(TableBody::indexed(cat, leaves, masks, None));
+        weight = weight.saturating_add(body.objects.len().saturating_mul(size_of::<(rtdb_value::object::ObjectName, usize)>()));
         cache.insert_table(self.cache_key(slot.page), &body, weight);
         Ok(body)
     }

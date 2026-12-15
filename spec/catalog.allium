@@ -16,6 +16,8 @@
 -- Staging reach follows the staging directory of each authenticated root it visits.
 -- The staging walk decodes its own register while other checkpoint sections remain opaque.
 -- Retirement compares the current top page and its reachable pages, files and staging objects with the previous image.
+-- Unchanged staging roots contribute no difference and require no traversal of their directory.
+-- Within a table an object enters the retirement delta when its last live descriptor reference leaves and enters the addition delta on its first reference.
 -- Maintenance receives the current catalog digest, version frontier and physical log position.
 -- A flush supplies the original empty partition for a Home table.
 -- Local history pruning uses the retained catalog's safe floor.

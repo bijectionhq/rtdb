@@ -24,11 +24,6 @@ fn published(names: BTreeSet<ObjectName>) -> Result<BTreeSet<ObjectKey>> {
     names.into_iter().map(|name| Ok(ObjectKey::new(published_object_key(name)?)?)).collect()
 }
 
-/// The staging objects `catalog`'s head image reaches: its directory pages, part bodies and receipts.
-async fn staging(catalog: &BoundedCatalog, store: &UnitStore) -> Result<BTreeSet<ObjectKey>> {
-    catalog.staging_image()?.reachable_objects(&StagingPageReader::new(store)).await
-}
-
 /// What `next` retires and adds of one image, without its own top page: its pages, its published objects and the staging
 /// objects its head names.
 async fn image_changes(since: &BoundedCatalog, next: &BoundedCatalog, store: &UnitStore, into: &mut RootChanges) -> Result<()> {
@@ -37,7 +32,10 @@ async fn image_changes(since: &BoundedCatalog, next: &BoundedCatalog, store: &Un
     into.retired.extend(published(changes.retired_objects)?);
     into.added.extend(changes.added_pages);
     into.added.extend(published(changes.added_objects)?);
-    let (old, new) = (staging(since, store).await?, staging(next, store).await?);
+    let (old, new) = (since.staging_image()?, next.staging_image()?);
+    if old == new { return Ok(()); }
+    let pages = StagingPageReader::new(store);
+    let (old, new) = (old.reachable_objects(&pages).await?, new.reachable_objects(&pages).await?);
     into.retired.extend(old.difference(&new).cloned());
     into.added.extend(new.difference(&old).cloned());
     Ok(())

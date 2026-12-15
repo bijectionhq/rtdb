@@ -143,15 +143,6 @@ fn table_pages(slot: Option<&TableSlot>, body: Option<&TableBody>) -> HashSet<Pa
         .collect()
 }
 
-/// Every object a live file of the table's leaves names: its data, its metadata and each derived file.
-fn table_objects(body: Option<&TableBody>) -> BTreeSet<ObjectName> {
-    body.into_iter()
-        .flat_map(|body| body.cat.leaves.by_prefix().values())
-        .flat_map(|leaf| leaf.live.values())
-        .flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
-        .collect()
-}
-
 /// The pages written since an earlier catalog image, ending with the new top page, and `σ_cat`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogDelta {
@@ -166,7 +157,14 @@ impl CatalogDelta {
 
     /// Each page with the object key it is stored under.
     pub fn objects(&self) -> Result<Vec<(ObjectKey, Bytes)>> {
-        self.pages.iter().map(|(name, bytes)| Ok((stored_key(PageRef { name: *name, digest: sha256(bytes) }, &self.names)?, bytes.clone()))).collect()
+        self.pages.iter().map(|(name, bytes)| {
+            let key = if is_top(name) {
+                root_key(&ObjectRef { name: *name, digest: sha256(bytes) }, &self.names)?
+            } else {
+                page_key(name)?
+            };
+            Ok((key, bytes.clone()))
+        }).collect()
     }
 
     /// Direct edges of the pages written by this delta, authenticated by their recorded parent references.
@@ -488,9 +486,17 @@ impl BoundedCatalog {
             for page in is_pages.difference(&was_pages) {
                 changes.added_pages.insert(next.store.key(*page)?);
             }
-            let (was_objects, is_objects) = (table_objects(was_body.as_deref()), table_objects(is_body.as_deref()));
-            changes.retired_objects.extend(was_objects.difference(&is_objects).copied());
-            changes.added_objects.extend(is_objects.difference(&was_objects).copied());
+            let empty = OrdMap::new();
+            let before = was_body.as_ref().map_or(&empty, |body| &body.objects);
+            let after = is_body.as_ref().map_or(&empty, |body| &body.objects);
+            for change in before.diff(after) {
+                use imbl::ordmap::DiffItem;
+                match change {
+                    DiffItem::Add(name, _) => { changes.added_objects.insert(*name); }
+                    DiffItem::Remove(name, _) => { changes.retired_objects.insert(*name); }
+                    DiffItem::Update { .. } => {}
+                }
+            }
         }
         Ok(changes)
     }
