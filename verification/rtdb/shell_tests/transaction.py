@@ -19,6 +19,10 @@ class TransactionShellTests(ShellCase):
              "            admit_trust()?;", ""),
             ("active trim keeps a published basis at the successor floor predecessor",
              ".filter(|end| protected_bases.contains(end))", ""),
+            ("active trim keeps a published basis at the successor floor predecessor",
+             "resume_segment_drops(&self.log, None,", "resume_segment_drops(&self.log, coverage,"),
+            ("active trim keeps a published basis at the successor floor predecessor",
+             "if seat.segment().id != segment ||", "if"),
         ):
             self.check_rejected_replacements("retained-trust-predecessor", law, original, (mutant,))
 

@@ -70,7 +70,7 @@ use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
-use super::flush::{PreparedPublication, PublicationBasis, DROP_ATTEMPTS, PreparedRoot, RootCut, UploadedCut};
+use super::flush::{CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PublicationBasis, SegmentEvidence, UploadedCut};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
@@ -1375,12 +1375,14 @@ impl Writer {
 /// withdrawal cancels preparation without granting a worker append authority.
 enum CutTask {
     Files { epoch: AppendAuthority, task: AbortOnDropHandle<Result<UploadedCut>> },
-    Checkpoint { epoch: AppendAuthority, task: AbortOnDropHandle<Result<PreparedRoot>>, attempt: usize, dropped: bool },
+    Checkpoint { epoch: AppendAuthority, task: AbortOnDropHandle<Result<CutReady>> },
 }
 
 enum CutReady {
     Files(UploadedCut),
-    Checkpoint(Box<PreparedRoot>, usize, bool),
+    Image(Box<PreparedRoot>, usize, bool),
+    Checkpoint(Box<PreparedCut>, usize, bool),
+    Segments(Box<SegmentEvidence>),
 }
 
 impl CutTask {
@@ -1388,20 +1390,34 @@ impl CutTask {
         let stopped = |_| Anomaly::from_code(crate::errors::FLUSH, "Flush preparation stopped");
         match self {
             Self::Files { epoch, task } => Ok((*epoch, CutReady::Files(task.await.map_err(stopped)??))),
-            Self::Checkpoint { epoch, task, attempt, dropped } => {
-                let prepared = task.await.map_err(stopped)??;
-                Ok((*epoch, CutReady::Checkpoint(Box::new(prepared), *attempt, *dropped)))
-            }
+            Self::Checkpoint { epoch, task } => Ok((*epoch, task.await.map_err(stopped)??)),
         }
     }
 
-    async fn checkpoint(database: &mut WriterCore, epoch: AppendAuthority, cut: RootCut, attempt: usize) -> Result<Self> {
-        if attempt >= DROP_ATTEMPTS {
+    async fn checkpoint(
+        database: &mut WriterCore, epoch: AppendAuthority, work: CutWork, attempt: usize, dropped: bool,
+    ) -> Result<Option<Self>> {
+        if attempt >= DROP_ATTEMPTS && !matches!(&work, CutWork::Segments(_)) {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The checkpoint was repeatedly overtaken"));
         }
-        let (checkpoint, dropped) = database.flush_writer().prepare_cut(epoch, &cut).await?;
-        let task = AbortOnDropHandle::new(tokio::spawn(checkpoint.prepare()));
-        Ok(Self::Checkpoint { epoch, task, attempt, dropped })
+        let task = match work {
+            CutWork::Image(cut) => {
+                let (checkpoint, removed) = database.flush_writer().prepare_cut(epoch, &cut).await?;
+                tokio::spawn(async move {
+                    Ok(CutReady::Image(Box::new(checkpoint.prepare().await?), attempt, dropped || removed))
+                })
+            }
+            CutWork::Retention(image) => {
+                let Some(plan) = database.flush_writer().prepare_retention(epoch, *image).await? else { return Ok(None) };
+                tokio::spawn(async move {
+                    Ok(CutReady::Checkpoint(Box::new(plan.prepare().await?), attempt, dropped))
+                })
+            }
+            CutWork::Segments(scan) => tokio::spawn(async move {
+                Ok(CutReady::Segments(Box::new(scan.prepare().await?)))
+            }),
+        };
+        Ok(Some(Self::Checkpoint { epoch, task: AbortOnDropHandle::new(task) }))
     }
 }
 
@@ -1432,20 +1448,25 @@ async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mu
 async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>) -> Result<Option<CutTask>> {
     let (epoch, phase) = ready?;
     if database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
-    let (cut, attempt) = match phase {
-        CutReady::Files(uploaded) => (database.flush_writer().append_tables(epoch, uploaded).await?, 0),
+    let (work, attempt, dropped) = match phase {
+        CutReady::Files(uploaded) => {
+            let Some(cut) = database.flush_writer().append_tables(epoch, uploaded).await? else { return Ok(None) };
+            (CutWork::Image(cut), 0, false)
+        }
+        CutReady::Image(image, attempt, dropped) => (CutWork::Retention(image), attempt, dropped),
         CutReady::Checkpoint(prepared, attempt, dropped) => {
-            let retry = database.flush_writer().commit_cut(epoch, *prepared, dropped).await?;
-            (retry, attempt + 1)
+            let Some(retry) = database.flush_writer().commit_cut(epoch, *prepared, dropped).await? else { return Ok(None) };
+            (retry, attempt + 1, dropped)
+        }
+        CutReady::Segments(evidence) => {
+            database.flush_writer().drop_prepared_segments(epoch, *evidence).await?;
+            return Ok(None);
         }
     };
-    match cut {
-        Some(cut) => CutTask::checkpoint(database, epoch, cut, attempt).await.map(Some),
-        None => Ok(None),
-    }
+    CutTask::checkpoint(database, epoch, work, attempt, dropped).await
 }
 
-/// Keep derived publications queued through both phases and any erase retry.
+/// Keep derived publications queued through file, image and retention work and any retries.
 /// Then admit erasure rewrites, a catalog-only root and the other derived publications.
 async fn finish_cut(
     database: &mut WriterCore,

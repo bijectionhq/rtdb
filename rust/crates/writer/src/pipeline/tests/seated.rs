@@ -3343,7 +3343,9 @@ async fn checkpoint_preparation_superseded_by_a_forced_roll_cannot_publish_in_th
     let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
     let cut = writer.flush_writer().append_tables(epoch, upload.upload().await.unwrap()).await.unwrap().unwrap();
     let (checkpoint, dropped) = writer.flush_writer().prepare_cut(epoch, &cut).await.unwrap();
-    let prepared = checkpoint.prepare().await.unwrap();
+    let image = checkpoint.prepare().await.unwrap();
+    let plan = writer.flush_writer().prepare_retention(epoch, image).await.unwrap().unwrap();
+    let prepared = plan.prepare().await.unwrap();
     log.lose_member(segment(&handle).await.id);
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
     assert_eq!(writer.authority().unwrap().epoch, epoch.epoch);

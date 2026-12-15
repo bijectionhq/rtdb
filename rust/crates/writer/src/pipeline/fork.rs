@@ -522,6 +522,25 @@ pub(super) struct RetentionSnapshot {
 }
 
 impl RetentionSnapshot {
+    pub(super) fn head(&self) -> &rtdb_fold_persisted::head::HeadState { &self.head }
+
+    /// Later batches extend the same time index. Holds and restore links can
+    /// change the selected version even when the frozen catalog is unchanged.
+    pub(super) fn still_applies(&self, database: &WriterCore) -> bool {
+        let state = database.state();
+        let current = &state.transactions.head().meta;
+        let prior = &self.head.meta;
+        state.stream == self.stream && state.head >= self.end
+            && current.placed() == prior.placed()
+            && current.inherited_birth_version() == prior.inherited_birth_version()
+            && current.restore_links().eq(prior.restore_links())
+            && current.readable_window() == prior.readable_window()
+            && current.raised_floor() == prior.raised_floor()
+            && current.live_pins(None).eq(prior.live_pins(None))
+            && current.live_scoped_hold_floor(None) == prior.live_scoped_hold_floor(None)
+            && current.fork_pins().eq(prior.fork_pins())
+    }
+
     async fn recorded_time(&self, version: Version) -> Result<Option<Timestamp>> {
         rtdb_fold_persisted::persisted::surviving_data_time(&self.head, &self.buffers, version).await
     }

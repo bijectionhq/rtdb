@@ -561,6 +561,22 @@ class LogShellTests(ShellCase):
             "restorable-floor", "parked collection waits for the raise and passes its returned head", parked, (parked_early,),
         )
 
+    def test_prepared_retention_needs_the_checked_hot_head_and_lease(self):
+        atomic = "a prepared trim and physical floor share one hot head comparison"
+        projected = "the policy checkpoint certifies the projected lane and reader lease"
+        policy = "the policy floor checks the current writer and holds before the physical CAS"
+        for law, original, replacement in (
+            (atomic, "pending.at() <= at", "pending.at() <= Lsn(floor.position)"),
+            (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
+            (atomic, " || annex.row_deadlines.slots != trim.from", ""),
+            (projected, ".chain(self.pin)", ""),
+            (policy, "!prepared.snapshot.still_applies(self.database)", "false"),
+            (policy, "self.database.pinned_floor_time() != prepared.pin", "false"),
+            (policy, "!= prepared.slots", "== prepared.slots"),
+            (policy, "observed, prepared.floor, at, prepared.trim.as_ref()", "observed, prepared.floor, Lsn(prepared.floor.position), None"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
     def test_a_floor_raise_is_judged_at_the_floor_frame_log_position(self):
         """Engine audit A9, rt-scales: the annex floor is a version; the cold cut and deadline appends it is judged against are log
         positions, so the raise carries the floor frame's own position."""

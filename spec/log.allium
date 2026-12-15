@@ -381,6 +381,9 @@ rule KeepPreparedMoveHeadFrozen {
 
 rule RaiseRestorableFloor {
     -- Restorable floor advances monotonically via head-annex CAS before retention may retire history below it.
+    -- A policy checkpoint compares the validated hot head once for its floor, physical archive boundary and prepared reaction directory trim.
+    -- The trim requires matching source slots and no pending deadline append, and preserves the current firing root.
+    -- A displaced proposal cannot carry those prepared changes across a newer head without revalidation.
     when: FloorRaiseAdmitted(log, new_floor)
     requires: new_floor.value >= log.restorable_floor.value and not log.quarantined
 

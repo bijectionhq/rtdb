@@ -545,8 +545,18 @@ rule FlushOnBytesOrAge {
     -- Each new L0 run seals the exact physical IIDs measured from the same pages it publishes, including deletes and erases.
     -- Prepared leaf statistics retain the same funded membership through serialization.
     -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.
-    -- The actor checks its epoch, the pending cut, the catalog and the previous root before taking current floors and recording retirement.
-    -- It registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
+    -- For policy cuts the actor pairs an applied prefix with a keeper observation between groups.
+    -- While writes continue, the next worker resolves reaction holds, recorded times and surviving versions on that prefix, prepares the deadline directory trim and certifies the root.
+    -- The actor checks its epoch, segment, pending cut and tip, stream, catalog, previous publication and refreshed erase ledgers before advancing retention.
+    -- A later batch may extend the same prefix without invalidating the searches.
+    -- A changed restore chain, window, raised floor, pin, reader lease, reaction root or floor in force requires new searches.
+    -- The actor may reuse immutable pages for those searches only while their publication basis still matches.
+    -- A lost annex comparison requires fresh validation before any retirement is recorded.
+    -- The actor registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
+    -- After registration of the published root a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
+    -- The actor checks the current segment and publication before forgetting settled segments.
+    -- Each new drop also requires a protected predecessor and respects the current suspension limit.
+    -- Explicit flush, park and recovery complete their ordered barriers before returning.
     -- Withdrawal cancels preparation and leaves the logged cut recoverable by a successor.
     -- Every root a writer publishes (a flush, a park or an in-place restore) records the restorable floor in force on the head it is published under as its writer history floor, at most its own through, so each retained root names the oldest history it still answers for.
     when: FlushTriggered(writer)

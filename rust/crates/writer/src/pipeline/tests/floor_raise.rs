@@ -46,6 +46,128 @@ async fn indexed_floor_finds_the_same_first_batch_after_restart_and_window_chang
 }
 
 #[tokio::test]
+async fn policy_retention_reprojects_a_pin_admitted_after_the_search_while_writes_continue() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "held")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let prior = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
+    let pipeline = crate::WriterHandle::new(writer);
+    cell.at(2_000_000);
+    pipeline.transact(put(2, 2, "frozen")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        gate.wait().await;
+        let frontier = pipeline.inspect(|db| db.state().cut.as_ref().unwrap().through()).await;
+        cell.at(3_000_000);
+        pipeline.transact(put(3, 3, "later")).await.unwrap();
+        pipeline.pin_time("held", first.system_time, longest(first.system_time)).await.unwrap();
+        assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), prior);
+        gate.wait().await;
+        while pipeline.inspect(|db| db.state().cut.is_some()).await { tokio::task::yield_now().await; }
+        assert_eq!(pipeline.job_root().await.unwrap().unwrap().through, frontier);
+        assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), prior);
+    }).await.unwrap();
+    let reader = cell.reader(DATABASE).await;
+    assert!(reader.history_floor() <= first.system_time);
+    assert_eq!(reader.head().meta.pin("held").unwrap().time, first.system_time);
+}
+
+#[tokio::test]
+async fn policy_retention_rechecks_the_read_lease_before_publishing_its_certificate() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "read")).await.unwrap();
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
+    let pipeline = crate::WriterHandle::new(writer);
+    cell.at(2_000_000);
+    pipeline.transact(put(2, 2, "frozen")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        gate.wait().await;
+        let pin = pipeline.inspect(move |db| db.pin_read(first.basis.version()).unwrap().0).await;
+        gate.wait().await;
+        while pipeline.inspect(|db| db.state().cut.is_some()).await { tokio::task::yield_now().await; }
+        let lease = pipeline.inspect(|db| db.state().newest_root().unwrap().root_publish.reader_lease_floor).await;
+        assert_eq!(lease, pin.time());
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_successor() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let prior = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
+    let pipeline = crate::WriterHandle::new(writer);
+    cell.at(1_000_000);
+    pipeline.transact(put(1, 1, "interrupted")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        gate.wait().await;
+        pipeline.shutdown().await.unwrap();
+    }).await.unwrap();
+    assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), prior);
+    let mut successor = cell.writer(DATABASE, 2).await;
+    successor.flush_writer().flush().await.unwrap();
+    assert!(successor.state().cut.is_none());
+    cell.reader(DATABASE).await.writes().tx_status(&[1; 16]).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_displaced_policy_floor_cannot_overwrite_a_newer_reaction_directory() {
+    use rtdb_log::{deadline::RowDeadlineRoots, restorable_floor::DeadlineTrim};
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::{Db, Pool};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.name.as_str());
+    let objects = writer.options.row_deadline_store.as_ref().unwrap();
+    let index = RowDeadlineIndex::new(objects, &writer.options.memory, &pool, Db(DATABASE));
+    let [older, anchor, floor, newer] = std::array::from_fn(|i| receipts[i].basis.version());
+    let mut roots = RowDeadlineRoots::default();
+    for at in [older, anchor] {
+        roots = index.record_reaction_cut(roots, at).await.unwrap();
+    }
+    log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
+    let stale = log.observe_head().await.unwrap();
+    let prior = RestorableFloor::from_head(&stale.head).unwrap();
+    let candidate = RestorableFloor { position: floor.0, time_micros: Some(receipts[2].system_time.0) };
+    let at = writer.state().floor_lsn(floor).unwrap();
+    let trim = DeadlineTrim { from: roots.slots, to: index.trim_reaction_cuts_below(roots, floor).await.unwrap().slots };
+    let latest = index.record_reaction_cut(roots, newer).await.unwrap();
+    log.compare_row_deadline_roots(stale.head.clone(), latest).await.unwrap();
+    assert!(matches!(log.compare_hot_retention(stale, candidate, at, Some(&trim)).await,
+        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
+    let current = log.observe_head().await.unwrap();
+    assert_eq!(RestorableFloor::from_head(&current.head).unwrap(), prior);
+    assert_eq!(log.read_annex(&current.head).await.unwrap().row_deadlines, latest);
+    let trimmed = index.trim_reaction_cuts_below(latest, floor).await.unwrap();
+    let trim = DeadlineTrim { from: latest.slots, to: trimmed.slots };
+    let committed = log.compare_hot_retention(current, candidate, at, Some(&trim)).await.unwrap();
+    assert_eq!(RestorableFloor::from_head(&committed).unwrap(), candidate);
+    assert_eq!(RestorableFloor::recorded_lsn(&committed).unwrap(), Some(at));
+    assert_eq!(log.read_annex(&committed).await.unwrap().row_deadlines, trimmed);
+    assert!(index.reaction_cut(trimmed, older).await.unwrap().is_none());
+    assert_eq!(index.reaction_cut(trimmed, newer).await.unwrap().unwrap().0, newer);
+}
+
+#[tokio::test]
 async fn floor_raise_prunes_reaction_checkpoints_from_the_published_root() {
     use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
     use rtdb_row_deadlines::RowDeadlineIndex;

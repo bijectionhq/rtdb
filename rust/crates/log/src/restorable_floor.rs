@@ -39,7 +39,45 @@ impl RetainedHistory {
     }
 }
 
+/// A prepared change to the reaction checkpoint directory. Firing state
+/// belongs to the head that wins the comparison and is never replaced here.
+pub struct DeadlineTrim {
+    pub from: Option<logkeeper_contract::Digest32>,
+    pub to: Option<logkeeper_contract::Digest32>,
+}
+
 impl DatabaseLog {
+    /// A policy checkpoint may use only the hot observation whose holds the
+    /// writer checked. A competing annex edit sends it back for validation.
+    pub async fn compare_hot_retention(
+        &self, observed: HeadObservation, floor: RestorableFloor, at: Lsn, trim: Option<&DeadlineTrim>,
+    ) -> WriteResult<Versioned<Head>> {
+        let head = observed.head;
+        self.check_head(&head.value)?;
+        self.require_not_moving(&head).await?;
+        if !matches!(&head.value, Head::Hot { .. }) { return Err(Refusal::NotWriter.into()); }
+        let mut annex = self.read_annex(&head).await?;
+        if annex.floor.position >= floor.position && trim.is_none() { return Ok(head); }
+        if annex.floor.position < floor.position {
+            if annex.row_deadline_append.is_some_and(|pending| pending.at() <= at) {
+                return Err(Refusal::Busy.into());
+            }
+            annex.floor = floor;
+            annex.floor_lsn = Some(at);
+        }
+        if let Some(trim) = trim {
+            if annex.has_pending_row_deadline_append() || annex.row_deadlines.slots != trim.from {
+                return Err(Refusal::HeadMoved { current: Box::new(head) }.into());
+            }
+            annex.row_deadlines.slots = trim.to;
+        }
+        let committed = self.update_annex(&head, annex).await?;
+        if RestorableFloor::from_head(&committed)?.position < floor.position {
+            return Err(Refusal::Corrupted.into());
+        }
+        Ok(committed)
+    }
+
     /// Records a clean collection pass against the same observed head.
     /// A later pass can certify its prefix once the stored lease deadline is definitely past.
     pub async fn record_collection(&self, head: &Versioned<Head>, candidate: u64) -> WriteResult<RetainedHistory> {

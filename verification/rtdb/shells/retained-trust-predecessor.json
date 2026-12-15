@@ -23,7 +23,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "active trim keeps a published basis at the successor floor predecessor": "let resumed = records\\.resume_segment_drops\\(&seat\\.log, None,[\\s\\S]*?let protected_bases: BTreeSet<_> = records\\.read_root_register[\\s\\S]*?register\\.root_published\\(\\)[\\s\\S]*?\\.map\\(\\|segment\\| segment\\.genesis\\.predecessor_end\\(\\)\\)\\s*\\.filter\\(\\|end\\| protected_bases\\.contains\\(end\\)\\)\\s*\\.last\\(\\);[\\s\\S]*?drop_covered\\(&coverage, through\\.min\\(database\\.drop_limit\\(\\)\\),"
+        "active trim keeps a published basis at the successor floor predecessor": "let resumed = records\\.resume_segment_drops\\(&self\\.log, None, \\|dropped\\| settled\\.extend_from_slice\\(dropped\\)\\)\\.await;[\\s\\S]*?if seat\\.segment\\(\\)\\.id != segment \\|\\| self\\.database\\.state\\(\\)\\.newest_root\\(\\)\\.map\\(\\|root\\| \\(root\\.at, root\\.root\\)\\) != published \\{\\s*return resumed;\\s*\\}\\s*seat\\.writer\\.forget\\(&settled\\);[\\s\\S]*?let protected_bases: BTreeSet<_> = records\\.read_root_register[\\s\\S]*?register\\.root_published\\(\\)[\\s\\S]*?\\.map\\(\\|segment\\| segment\\.genesis\\.predecessor_end\\(\\)\\)\\s*\\.filter\\(\\|end\\| protected_bases\\.contains\\(end\\)\\)\\s*\\.last\\(\\);[\\s\\S]*?drop_covered\\(&coverage, through\\.min\\(database\\.drop_limit\\(\\)\\),"
       }
     }
   ]
