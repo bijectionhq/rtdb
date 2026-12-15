@@ -12,6 +12,32 @@ struct InFlight {
     waiters: Vec<Work>,
     writer_epoch: AppendAuthority,
     sent: Sent,
+    sent_at: Tick,
+    through: Lsn,
+}
+
+/// A full seat can accept another claim after one landing. A refusal may reflect
+/// a failed predecessor, so drain the entire suffix before trying that claim again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SendGate {
+    Open,
+    Busy,
+    Drain,
+}
+
+impl SendGate {
+    fn after_landing(self, remaining: usize) -> Self {
+        match self {
+            Self::Drain if remaining > 0 => Self::Drain,
+            Self::Open | Self::Busy | Self::Drain => Self::Open,
+        }
+    }
+}
+
+/// Leave space to decide the next group while the first is at the keepers.
+/// The seat still decides how many claims it can accept right now.
+fn first_group_limit(capacity: usize, pipeline_depth: usize) -> usize {
+    if pipeline_depth > 1 { capacity.div_ceil(2) } else { capacity }
 }
 
 /// Decides the batchable writes queued with `first` and every one that arrives while the burst runs, in arrival order on
@@ -41,28 +67,26 @@ pub(super) async fn burst(
     let pipeline_depth = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
         .map_or(0, |capacity| capacity.pipeline_depth().get());
     let clock = database.monotonic();
-    let mut queued = vec![first];
-    fill(input, barrier, &mut queued, capacity);
+    let limit = first_group_limit(capacity, pipeline_depth);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
-    stage_batch(database, &mut staged, &mut joined, queued).await;
+    stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit).await;
     publish_decided(database, status, &mut staged);
     let mut authority: Option<Authority> = None;
     // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
     let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
     let mut flight: VecDeque<InFlight> = VecDeque::new();
-    // A send refused with batches in flight: nothing is sent until they return.
-    let mut stalled = false;
+    let mut gate = SendGate::Open;
     // A failure before any claim: nothing more is sent, and once the batches in flight return the writer recovers.
     let mut stopped: Option<(Vec<Work>, AttemptError)> = None;
     let mut resent = false;
     let mut input_open = true;
     let mut controls_open = true;
     loop {
-        if flight.is_empty() {
-            stalled = false;
-        }
-        while stopped.is_none() && !stalled && !flight.back().is_some_and(|batch| batch.sent.holds) {
+        while stopped.is_none() && gate == SendGate::Open
+            && (pipeline_depth == 0 || flight.len() < pipeline_depth)
+            && !flight.back().is_some_and(|batch| batch.sent.holds)
+        {
             if authority.is_none() {
                 let Some(front) = staged.front() else { break };
                 match database.write_view().append_authority(front.write.entry.epoch) {
@@ -78,8 +102,8 @@ pub(super) async fn burst(
                 Some(unclaimed) => unclaimed,
                 None => {
                     let Some(front) = staged.front() else { break };
-                    let mut writes: Vec<Append> = Vec::new();
-                    let mut waiters: Vec<Work> = Vec::new();
+                    let mut writes = Vec::with_capacity(staged.len());
+                    let mut waiters = Vec::with_capacity(staged.len());
                     let mut position = front.write.at;
                     while writes.len() < capacity
                         && staged.front().is_some_and(|next| next.write.at == position)
@@ -92,7 +116,13 @@ pub(super) async fn burst(
                         writes.push(write);
                         waiters.push(work);
                     }
-                    match authority.prepare(writes, 0).await {
+                    let through = writes.last().expect("nonempty group").at;
+                    let preparing = clock.now();
+                    let prepared = authority.prepare(writes, 0).await;
+                    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+                        through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
+                        prepare_us = clock.now().duration_since(preparing).as_secs_f64() * 1_000_000.0);
+                    match prepared {
                         Ok(batch) => (waiters, batch),
                         Err(error) => {
                             stopped = Some((waiters, error));
@@ -105,12 +135,19 @@ pub(super) async fn burst(
                 unclaimed.push_front((waiters, batch));
                 break;
             }
+            let through = Lsn(batch.cut.through);
+            let sent_at = clock.now();
             match authority.send(batch, AppendKind::Submits).await {
                 Sending::Sent(sent) => {
-                    flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent });
-                    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, batches_in_flight = flight.len(), pipeline_depth);
+                    let group_size = waiters.len();
+                    flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent, sent_at, through });
+                    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+                        through = through.0, group_size, batches_in_flight = flight.len(), pipeline_depth);
                 }
                 Sending::Busy(batch) => {
+                    if !flight.is_empty() {
+                        gate = SendGate::Busy;
+                    }
                     unclaimed.push_front((waiters, batch));
                     break;
                 }
@@ -119,7 +156,7 @@ pub(super) async fn burst(
                         stopped = Some((waiters, error));
                     } else {
                         unclaimed.push_front((waiters, batch));
-                        stalled = true;
+                        gate = SendGate::Drain;
                     }
                     break;
                 }
@@ -163,9 +200,7 @@ pub(super) async fn burst(
                 && occupied < capacity && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
                 match submission {
                     Some(Submission::Write(work)) if work.batchable() => {
-                        let mut group = vec![work];
-                        fill(input, barrier, &mut group, capacity - occupied);
-                        stage_batch(database, &mut staged, &mut joined, group).await;
+                        stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, capacity - occupied).await;
                         publish_decided(database, status, &mut staged);
                     }
                     Some(submission) => *barrier = Some(submission),
@@ -174,9 +209,13 @@ pub(super) async fn burst(
                 continue;
             }
         };
-        let InFlight { waiters, writer_epoch, .. } = flight.pop_front().expect("the batch that landed");
-        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, batches_in_flight = flight.len(), pipeline_depth,
-            log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
+        let landed_at = clock.now();
+        let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_front().expect("the batch that landed");
+        gate = gate.after_landing(flight.len());
+        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+            through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth, landed_ok = landed.is_ok(),
+            send_to_land_us = landed_at.duration_since(sent_at).as_secs_f64() * 1_000_000.0,
+            log_wait_us = landed_at.duration_since(waiting).as_secs_f64() * 1_000_000.0);
         let Appended { accepted, frame_digests, .. } = match landed {
             Ok(appended) => appended,
             Err(failed) => {
@@ -191,6 +230,7 @@ pub(super) async fn burst(
                 }
                 if !resent && stopped.is_none() && failures.iter().all(|(_, failed)| matches!(failed, AppendFailed::Definite { .. })) {
                     // No member holds any of them: send them again, as prepared, from the first one's position.
+                    gate = SendGate::Open;
                     resent = true;
                     // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
                     // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
@@ -229,6 +269,7 @@ pub(super) async fn burst(
                 return;
             }
         };
+        let publishing = clock.now();
         let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
         let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, frame_digests).await {
             Ok(receipts) => receipts.into_iter(),
@@ -240,6 +281,9 @@ pub(super) async fn burst(
             }
         };
         status.publish(database);
+        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+            through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
+            publish_us = clock.now().duration_since(publishing).as_secs_f64() * 1_000_000.0);
         if flight.is_empty() && unclaimed.is_empty() {
             // Nothing of this authority's is in flight: the next batch is prepared against the published head.
             authority = None;
@@ -307,6 +351,33 @@ async fn abandon(
         joined.fail(work, withdrawn());
     }
     withdraw_unclaimed(joined, unclaimed);
+}
+
+/// Pick up arrivals during the first decision round once, without sleeping or
+/// letting a stream of replays postpone the append indefinitely.
+async fn stage_ready(
+    database: &mut WriterCore,
+    staged: &mut VecDeque<Staged>,
+    joined: &mut JoinedRetries,
+    input: &mut mpsc::Receiver<Submission>,
+    barrier: &mut Option<Submission>,
+    controls: &mpsc::Receiver<Control>,
+    first: Work,
+    limit: usize,
+) {
+    let mut queued = vec![first];
+    fill(input, barrier, &mut queued, limit);
+    let remaining = limit - queued.len();
+    stage_batch(database, staged, joined, queued).await;
+    if remaining > 0 && barrier.is_none() && !input.is_empty() && controls.is_empty()
+        && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero())
+    {
+        let mut arrivals = Vec::new();
+        fill(input, barrier, &mut arrivals, remaining);
+        if !arrivals.is_empty() {
+            stage_batch(database, staged, joined, arrivals).await;
+        }
+    }
 }
 
 fn fill(
@@ -494,6 +565,79 @@ mod tests {
             reply,
         };
         (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, offered: None }, result)
+    }
+
+    #[test]
+    fn burst_leaves_room_for_a_successor_only_with_multiple_slots() {
+        assert_eq!(first_group_limit(64, 0), 64);
+        assert_eq!(first_group_limit(64, 1), 64);
+        assert_eq!(first_group_limit(64, 8), 32);
+        assert_eq!(first_group_limit(5, 2), 3);
+        assert_eq!(first_group_limit(1, 2), 1);
+    }
+
+    #[test]
+    fn burst_retries_busy_after_one_landing_but_drains_after_a_refusal() {
+        assert!(SendGate::Busy.after_landing(2) == SendGate::Open);
+        assert!(SendGate::Drain.after_landing(1) == SendGate::Drain);
+        assert!(SendGate::Drain.after_landing(0) == SendGate::Open);
+    }
+
+    #[tokio::test]
+    async fn burst_groups_arrivals_during_decision_up_to_the_first_barrier() {
+        use std::sync::Mutex;
+
+        struct Arrivals {
+            input: mpsc::Sender<Submission>,
+            queued: Mutex<Vec<Submission>>,
+        }
+
+        #[async_trait::async_trait]
+        impl crate::CensusFenceReader for Arrivals {
+            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
+                for submission in self.queued.lock().unwrap().drain(..) {
+                    self.input.try_send(submission).unwrap();
+                }
+                Ok(None)
+            }
+        }
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let (first, first_reply) = work(put(1, 1, "first"), epoch, basis);
+        let (second, second_reply) = work(put(2, 2, "second"), epoch, basis);
+        let (third, mut third_reply) = work(put(3, 3, "third"), epoch, basis);
+        let (input, mut receive) = mpsc::channel(3);
+        let (_control, mut controls) = mpsc::channel(1);
+        writer.options.census_fence_reader = Some(Arc::new(Arrivals {
+            input,
+            queued: Mutex::new(vec![
+                Submission::Write(second),
+                Submission::Flush(oneshot::channel().0),
+                Submission::Write(third),
+            ]),
+        }));
+        let status = Observations {
+            status: watch::channel(WriterStatus::of(&writer)).0,
+            fresh: Arc::new(Mutex::new(None)),
+            snapshot: watch::channel(None).0,
+        };
+        let mut revocations = RevocationPoll::new(writer.monotonic().now());
+        let mut barrier = None;
+        burst(&mut writer, &status, &mut receive, &mut barrier, &mut controls, &mut None, &mut revocations, first).await;
+
+        assert!(matches!(barrier, Some(Submission::Flush(_))));
+        assert!(matches!(third_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+        assert!(matches!(receive.try_recv(), Ok(Submission::Write(_))));
+        let first = first_reply.await.unwrap().unwrap().0.basis.position();
+        let second = second_reply.await.unwrap().unwrap().0.basis.position();
+        assert_eq!(second, first + 1);
+        let first_frame = writer.write_view().adapter_cut_evidence(first).await.unwrap().unwrap();
+        let second_frame = writer.write_view().adapter_cut_evidence(second).await.unwrap().unwrap();
+        assert_eq!(first_frame.witness, second_frame.witness);
     }
 
     #[tokio::test]

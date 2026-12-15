@@ -425,6 +425,9 @@ rule GroupCommitQueuedWrites {
     -- Embedded receipts expose that same coordinate as the version of the recorded cut.
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- A burst holds at most burst_capacity writes (64 by default) across its queued decisions, joined retries and pending batches.
+    -- With a configured pipeline depth above one, the first group takes at most half the burst capacity rounded up, leaving room to decide another group while the first is in flight.
+    -- Each intake may collect ready arrivals once more after its first decision round, within its original limit and without waiting for more writes.
+    -- Neither pass crosses an ordered barrier, and a pending control or due row expiry prevents the extra pass.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
     -- A send the seat refuses Busy claims nothing and is sent again, first, once a batch in flight returned or the seat is ready.
     -- Deadline arms and cancellations join other decided writes in arrival order, with their own receipts at their own positions.
