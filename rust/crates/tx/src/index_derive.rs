@@ -64,12 +64,8 @@ pub(crate) fn derive_write<'a>(
     for (table, written) in write.tables() {
         let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
         let Some(definition) = meta.table(table).filter(|definition| !definition.dropped) else { continue; };
-        let mut targets = BTreeMap::new();
-        for declaration in definition.maintained_sql_indexes(write.tx_key().system_time.0) {
-            for target in sql::targets(declaration, definition.generation)? {
-                targets.insert(target.key.clone(), target);
-            }
-        }
+        let targets: BTreeMap<_, _> = sql::maintained_targets(table, definition, write.tx_key().system_time.0)?
+            .into_iter().map(|target| (target.key.clone(), target)).collect();
         let Some(batch) = written.batch().filter(|_| !targets.is_empty()) else { continue; };
         let mut routed = Vec::new();
         for router in routers {

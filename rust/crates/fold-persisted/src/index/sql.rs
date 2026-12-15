@@ -68,6 +68,21 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
     }).collect()
 }
 
+/// Sections maintained for this SQL table, including hidden stages with a live lease.
+pub fn maintained_targets(
+    table: &TableRef, definition: &crate::meta::BranchTable, time: i64,
+) -> Result<Vec<IndexTarget<'static>>> {
+    let generation = definition.generation;
+    let mut result = Vec::new();
+    for index in definition.indexes.values() {
+        result.extend(targets(&index.declaration(table, generation), generation)?);
+    }
+    for declaration in definition.maintained_sql_indexes(time) {
+        result.extend(targets(declaration, generation)?);
+    }
+    Ok(result)
+}
+
 struct SqlImage<'a> {
     event: &'a StoredEvent,
     cells: &'a rtdb_value::ordered::StructFields<Value>,
@@ -163,10 +178,8 @@ impl SqlDerivation {
         for (table, definition) in meta.tables_at_version(version) {
             if only.is_some_and(|wanted| wanted != table) { continue; }
             let class = snapshot.placement(table);
-            for declaration in definition.maintained_sql_indexes(stage_time.0) {
-                for target in self::targets(declaration, definition.generation)? {
-                    targets.insert(target.key.clone(), (target, class.clone()));
-                }
+            for target in maintained_targets(table, definition, stage_time.0)? {
+                targets.insert(target.key.clone(), (target, class.clone()));
             }
         }
         Ok(Self { targets })

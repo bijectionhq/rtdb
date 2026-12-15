@@ -295,7 +295,10 @@ impl TransactState {
             let typed = db_writer::typed_data_table(table);
             let sql = self.index_definition(tx, table);
             let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
-            if !typed && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind)) {
+            let sql_ordered = sql.is_some_and(|definition| !definition.indexes.is_empty());
+            if !typed && !sql_ordered
+                && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind))
+            {
                 continue;
             }
             let class = placements.get(table).copied().unwrap_or_else(|| snapshot.placement(table));
