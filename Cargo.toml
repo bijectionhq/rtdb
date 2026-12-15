@@ -89,13 +89,13 @@ rtdb-grpc = { path = "rust/crates/grpc" }
 rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }
 rtdb-trust = { path = "rust/crates/trust" }
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4f567f3cef9cb4265582534809967c320c858ad3" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4f567f3cef9cb4265582534809967c320c858ad3" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4f567f3cef9cb4265582534809967c320c858ad3", default-features = false }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4f567f3cef9cb4265582534809967c320c858ad3" }
-logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4f567f3cef9cb4265582534809967c320c858ad3" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4f567f3cef9cb4265582534809967c320c858ad3" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4f567f3cef9cb4265582534809967c320c858ad3" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9e92184d25142352a123d957a9f8ce8cfa9949ad" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9e92184d25142352a123d957a9f8ce8cfa9949ad" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9e92184d25142352a123d957a9f8ce8cfa9949ad", default-features = false }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9e92184d25142352a123d957a9f8ce8cfa9949ad" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9e92184d25142352a123d957a9f8ce8cfa9949ad" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9e92184d25142352a123d957a9f8ce8cfa9949ad" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "9e92184d25142352a123d957a9f8ce8cfa9949ad" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }
