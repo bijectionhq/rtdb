@@ -295,10 +295,10 @@ def verus_coverage_selftest():
 def lean_error_theorems(source, relative, output):
     source_lines = source.read_text().splitlines()
     errors = re.findall(rf"^{re.escape(str(relative))}:(\d+):\d+: error", output, re.M)
-    return sorted(
+    return sorted({
         re.findall(r"^theorem (\w+)", "\n".join(source_lines[:int(line)]), re.M)[-1]
         for line in errors
-    )
+    })
 
 
 def registered_cases():
@@ -359,7 +359,7 @@ def verify_lean_case(args, scratch, case):
     if "failed_theorems" in expect:
         path = Path(case["files"][0])
         observed = lean_error_theorems(directory / path, path, result.stdout)
-        if not result.returncode or observed != expect["failed_theorems"]:
+        if not result.returncode or observed != sorted(set(expect["failed_theorems"])):
             raise ValueError(f"{name}: expected {expect['failed_theorems']}, observed {observed}")
         print(f"{name}: negative control rejected")
         return
