@@ -847,18 +847,30 @@ impl fmt::Display for Code {
 }
 
 /// Structured, typed diagnostics carried by an `Anomaly`.
-/// Diagnostics never choose an action; `retry_after` is only the floor of a `Retry::Later` wait.
+/// `retry_after` sets the floor of a `Retry::Later` wait.
+/// Unknown prior use of a key requires resolution before retry.
 /// Limit and default outcome effect are facts of the kind.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Diagnostics {
     pub retry_after: Option<Duration>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default)]
     prior_use_unknown: bool,
     #[serde(skip)]
     busy_code: Option<String>,
 }
 
-fn is_false(flag: &bool) -> bool { !*flag }
+impl Serialize for Diagnostics {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let carry_prior = !serializer.is_human_readable() || self.prior_use_unknown;
+        let mut fields = serializer.serialize_struct("Diagnostics", 1 + usize::from(carry_prior))?;
+        fields.serialize_field("retry_after", &self.retry_after)?;
+        if carry_prior {
+            fields.serialize_field("prior_use_unknown", &self.prior_use_unknown)?;
+        }
+        fields.end()
+    }
+}
 
 impl Diagnostics {
     /// Heap bytes held by the diagnostic payload.
@@ -1247,6 +1259,23 @@ mod tests {
             assert_eq!(error.clone(), error);
         }
         assert_ne!(Anomaly { message: None, ..Anomaly::from_code(TEST_FAULT, "") }, Anomaly::from_code(TEST_FAULT, ""));
+    }
+
+    #[test]
+    fn positional_diagnostics_preserve_prior_use_and_the_following_field() {
+        for unknown in [false, true] {
+            let error = Anomaly::from_code(TEST_FAULT, "detail");
+            let error = if unknown { error.with_prior_use_unknown() } else { error };
+            let json = serde_json::to_value(&error).unwrap();
+            assert_eq!(json["diagnostics"].get("prior_use_unknown"), unknown.then_some(&Value::Bool(true)));
+            assert_eq!(serde_json::from_value::<Anomaly>(json).unwrap().prior_use_unknown(), unknown);
+            let bytes = bincode::serialize(&(&error, 0x7f_u8)).unwrap();
+            let (decoded, tail): (Anomaly, u8) = bincode::deserialize(&bytes).unwrap();
+            assert_eq!(tail, 0x7f);
+            assert_eq!(decoded.prior_use_unknown(), unknown);
+            assert_eq!(decoded.retry(), error.retry());
+            assert_eq!(decoded.effect(), error.effect());
+        }
     }
 
     #[test]

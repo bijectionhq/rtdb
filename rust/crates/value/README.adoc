@@ -88,6 +88,8 @@ The typed `Kind` says what went wrong for the anomalies callers act on by what h
 `OptimisticConflict`, `MissingObject`, `CorruptObject`, `InputOutOfOrder`, `GrammarRejected`, `BasisAhead`, `UnknownBasis`, `NoWriter` and `ReadExpired` similarly classify conflict, storage, basis, parser and lease outcomes without matching error-code strings.
 The creation site sets the kind; the category still says whose fault it was, so setting a kind never changes whether a transaction aborts.
 Native serde carries a present kind and omits an absent one only in human-readable formats, always writing every field in positional binary formats.
+Positional diagnostics include the prior-use-unknown flag even when false.
+Human-readable diagnostics omit a false flag and read an absent flag as false.
 Anomalies carry a closed hierarchical `Kind`, derived `Retry` action, `OutcomeEffect`, and typed `Diagnostics` (including `retry_after: Option<Duration>` and closed `LimitKind`).
 
 == Checked Clojure collection construction

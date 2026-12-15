@@ -173,6 +173,8 @@ guarantee DefiniteOutcome {
     -- Every internal decision on a refusal reads its Kind leaf as well: a writer resolves again a batch the census read fence overtook, plans again a job an erase ledger overtook, reads more before a decision that needs reads, and flushes under log pressure; a park, a disposal, an erasure pass and a due item each choose their next step from the leaf they were refused with.
     -- A node that cannot read a persisted schema yet refuses BehindSchema, a leaf of Unsupported: its placement redirects the database to a node that reads the schema, and a root install passes the refusal through rather than quarantining the database.
     -- Every anomaly is raised from a code its owner declared bound to one kind; no anomaly is built from a free category or narrowed to another kind after it is raised, and one code text names one kind.
+    -- A positional anomaly encoding always carries the prior-use-unknown flag, including false, to preserve the following fields.
+    -- Human-readable diagnostics omit a false flag and read an absent flag as false.
     -- An anomaly's code and message are diagnostic, and its context only fills the typed answer's payload: neither chooses a decision.
     -- Only an anomaly's kind crosses a process or is persisted: rtdb.error.v1 carries no code (field 2 is reserved), and an anomaly decoded from it, from the cell peer protocol, from a stored receipt or recorded refusal, or from any serde carriage holds its kind's own code, rtdb.error/<family>-<leaf> (a route's or an overload dimension's own code for those kinds).
     -- Any code text RTDB writes to a carriage or to pgwire's anomaly code field is that kind's own name; an older record's code text is never read back.
