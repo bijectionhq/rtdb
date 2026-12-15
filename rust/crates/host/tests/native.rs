@@ -1651,7 +1651,7 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
 }
 
 #[tokio::test]
-async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() {
+async fn ordered_float_ranges_keep_pages_with_nan_extrema() {
     let placed = placed_ordered().await;
     let node = &placed.node;
     let mut session = node.session("rtdb", placed::principal().await).unwrap();
@@ -1674,7 +1674,9 @@ async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() 
     assert_eq!(rows(session.query_sql(all, vec![]).await.unwrap()).await, ids(&[6, 2, 1, 5, 7, 3, 4]));
 
     let above = "SELECT _id FROM orders WHERE amount > ? ORDER BY amount DESC, _id DESC LIMIT 1";
-    assert_eq!(rows(session.query_sql(above, vec![Value::F64(0.25)]).await.unwrap()).await, ids(&[7]));
+    assert_eq!(rows(session.query_sql(above, vec![Value::F64(0.25)]).await.unwrap()).await, ids(&[4]));
+    let below_nan = "SELECT _id FROM orders WHERE amount > ? AND amount < ? ORDER BY amount DESC, _id DESC LIMIT 1";
+    assert_eq!(rows(session.query_sql(below_nan, vec![Value::F64(0.25), Value::F64(f64::NAN)]).await.unwrap()).await, ids(&[7]));
 
     let zeros = "SELECT _id FROM orders WHERE amount = ? ORDER BY amount, _id LIMIT 2";
     assert_eq!(rows(session.query_sql(zeros, vec![Value::F64(0.0)]).await.unwrap()).await, ids(&[2, 1]));

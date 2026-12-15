@@ -94,6 +94,9 @@ impl PageTest {
             Self::Bound { column: name, flavour, extremum, op, value, may_have_legacy_date64 } => {
                 let key = match extremum { Extremum::Min => "min", Extremum::Max => "max" };
                 match columns.root_column(name).and_then(|column| column.bound(flavour, key)) {
+                    // The stored extrema are NaN if any value was NaN. Such
+                    // a bound proves nothing about the page's other values.
+                    Some(bound) if bound.is_nan() || value.is_nan() => true,
                     Some(bound) => {
                         // Legacy Date64 extrema rounded partial pre-epoch days toward zero.
                         let bound = if *may_have_legacy_date64 && *flavour == "date-times"
