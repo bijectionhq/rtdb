@@ -499,10 +499,10 @@ mod tests {
         drop(batch);
         assert_eq!(args.types(), std::slice::from_ref(&expected));
         assert_eq!(args.row_count(), 0);
-        assert!(batch_memory.used_bytes() > 0);
+        assert_eq!(batch_memory.used_bytes(), 0);
+        assert!(memory.used_bytes() > 0);
         assert_eq!(memory.peak_bytes(), bound + memory.used_bytes());
         drop(args);
-        assert_eq!(batch_memory.used_bytes(), 0);
         assert_eq!(memory.used_bytes(), 0);
     }
 

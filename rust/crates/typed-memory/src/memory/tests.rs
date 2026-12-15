@@ -904,7 +904,7 @@ fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![put(1, "fox", b"subject")]);
+    apply(&mut db, 2, vec![put(1, "fox", b"unit/subject")]);
     let mut query = text();
     let component = FuseComponent {
         predicate: query.predicate.clone(),
