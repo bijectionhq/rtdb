@@ -420,7 +420,7 @@ impl PreparedQuery {
         } else { None };
         let mut execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
         let mut context = context;
-        if let Some(bindings) = crate::text_scores::TextBindings::open(runtime_schema.relation(), &execution).await? {
+        if let Some(bindings) = crate::text_score_admission::open(runtime_schema.relation(), &execution).await? {
             Arc::make_mut(&mut context).text_bindings = Some(Arc::new(bindings));
             execution.context = Arc::clone(&context);
         }

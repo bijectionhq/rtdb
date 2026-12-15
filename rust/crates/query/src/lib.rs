@@ -1,5 +1,6 @@
 mod point_read;
 mod side_indexes;
+mod text_score_admission;
 mod text_scores;
 pub use text_scores::TextStatisticsFootprint;
 pub mod capture;

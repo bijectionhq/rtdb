@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/query/src/text_scores.rs"
+        "rust/crates/query/src/text_score_admission.rs"
       ],
       "require": {
         "a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)": "let place_count = sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.places\\(\\)\\.len\\(\\)\\)\\.sum\\(\\);\\s*let mut budget = epochs::PartitionBudget::new\\(RowAccess::All, place_count\\)\\?;[\\s\\S]*?for source in sources \\{[\\s\\S]*?for place in source\\.places\\(\\) \\{[\\s\\S]*?budget\\.spend\\(&published\\.epochs\\);",
