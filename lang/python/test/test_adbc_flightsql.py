@@ -7,7 +7,7 @@ import adbc_driver_flightsql.dbapi as flightsql
 import pyarrow as pa
 
 
-def connect(db_name, **db_kwargs):
+def connect(db_name, *, autocommit=False, **db_kwargs):
     if local := os.getenv('RTDB_LOCAL_GRPC'):
         host, _ = local.rsplit(':', 1)
         if not ipaddress.ip_address(host.strip('[]')).is_loopback:
@@ -26,14 +26,18 @@ def connect(db_name, **db_kwargs):
             db_kwargs[f'adbc.flight.sql.client_option.{option}'] = Path(os.environ[f'RTDB_CLIENT_{name}']).read_text()
     return flightsql.connect(
         uri,
-        db_kwargs={'adbc.flight.sql.rpc.call_header.x-rtdb-database': db_name, **db_kwargs},
+        autocommit=autocommit,
+        db_kwargs={
+            'adbc.flight.sql.rpc.call_header.x-rtdb-database': db_name,
+            'adbc.flight.sql.rpc.with_cookie_middleware': 'true',
+            **db_kwargs,
+        },
     )
 
 
 def test_ingest_creates_a_table_on_a_fresh_database():
-    with connect(fresh_database()) as conn, conn.cursor() as cur:
+    with connect(fresh_database(), autocommit=True) as conn, conn.cursor() as cur:
         cur.adbc_ingest('foo', pa.table({'_id': [1, 2], 'v': ['a', 'b']}), mode='create_append')
-        conn.commit()
 
         cur.execute('SELECT _id, v FROM foo ORDER BY _id')
         assert cur.fetch_arrow_table().to_pylist() == [{'_id': 1, 'v': 'a'}, {'_id': 2, 'v': 'b'}]
@@ -67,8 +71,7 @@ def test_execute_of_a_parameterised_insert_lands():
 
 
 def test_execute_of_set_time_zone_takes_effect():
-    with connect(fresh_database(), **{'adbc.flight.sql.rpc.with_cookie_middleware': 'true'}) as conn, \
-            conn.cursor() as cur:
+    with connect(fresh_database()) as conn, conn.cursor() as cur:
         cur.execute("SET TIME ZONE 'Europe/London'")
         cur.execute('SHOW TIME ZONE')
         assert cur.fetchall() == [('Europe/London',)]
