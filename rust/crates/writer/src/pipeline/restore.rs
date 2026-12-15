@@ -204,24 +204,15 @@ impl Forks<'_> {
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
         let retry_digest = Sha256::new().chain_update(b"rtdb.restore-cold/time")
             .chain_update(expected.0.to_be_bytes()).chain_update(time.0.to_be_bytes()).finalize().into();
-        let base = match log.scoped_heads.as_ref() {
-            Some(registers) => registers.restore_state(&log.db, retry_digest, expected.0).await.map_err(log_anomaly)?,
-            None => None,
-        };
-        let head = match base {
-            Some((base, _)) => base,
-            None => log.head().await.map_err(log_anomaly)?,
-        };
-        if head.version != expected { return Err(head_moved()); }
-        let parked = self.open_restore_base(log, &head).await?.ok_or_else(unrooted_restore)?;
         let observed = match &log.scoped_heads {
             Some(registers) => registers.observe_restore_basis(&log.db).await,
             None => log.observe_head().await,
         }.map_err(log_anomaly)?;
-        if observed.head != head { return Err(head_moved()); }
+        if observed.head.version != expected { return Err(head_moved()); }
+        let parked = self.open_restore_base(log, &observed.head).await?.ok_or_else(unrooted_restore)?;
         let to = self.database.fork_history().resolve_restore_time(log, &observed, time).await?;
         let scope = RestoreScopeChange {
-            database: log.database().into_bytes(), retry_digest, predecessor_epoch: expected.0,
+            database: log.database().into_bytes(), retry_digest, predecessor_epoch: observed.writer_epoch,
             successor_epoch: successor_epoch(expected)?, pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
             cut_time_micros: None, proof: None, kept_database: None,
         };

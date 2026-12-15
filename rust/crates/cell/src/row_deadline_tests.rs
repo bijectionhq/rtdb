@@ -963,9 +963,10 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     // Cold in-place restore back to Batch 1 at 60 ms, then reconcile external due registers (d).
     now.store(60_000, Ordering::SeqCst);
     monotonic.sleep(Duration::from_millis(10)).await;
-    let parked_before_restore = log.head().await.unwrap();
+    let parked_before_restore = log.observe_head().await.unwrap();
+    assert_ne!(parked_before_restore.writer_epoch, parked_before_restore.head.version.0);
     let restorer = storage.reader_database(db.0).await.unwrap();
-    let (restored_head, _) = restorer.restore_cold(&log, r1.system_time, parked_before_restore.version).await.unwrap();
+    let (restored_head, _) = restorer.restore_cold(&log, r1.system_time, parked_before_restore.head.version).await.unwrap();
     let restore_at = restored_head.value.recorded().0;
     let RowDeadlineHead::Open(restored_roots) = log.read_row_deadline_head(&restored_head).await.unwrap()
         else { panic!("expected open head after cold restore"); };
