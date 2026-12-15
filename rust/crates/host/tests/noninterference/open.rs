@@ -199,7 +199,9 @@ async fn database_read_permit_checks_full_capability_target() {
             let foreign_tenant = ExactReplicaTarget { access: reader([3; 32]), ..replica.clone() };
             let unpublished = ExactReplicaTarget { access: AttachmentAccess::Closed, ..replica.clone() };
             for target in [foreign_cell, foreign_tenant, unpublished] {
-                let error = admission.admit_exact_replica(&caller.principal, &target, &cancel).unwrap_err();
+                let Err(error) = admission.admit_exact_replica(&caller.principal, &target, &cancel) else {
+                    panic!("a replica outside the caller's grant is refused");
+                };
                 assert_eq!(error.code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
             }
         }
