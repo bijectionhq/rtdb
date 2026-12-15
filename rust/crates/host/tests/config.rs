@@ -625,12 +625,25 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         node: &rtdb_store::register::NodeId::new("node"),
         cell: rtdb_store::register::Cell::new("cell"),
     };
+    struct NoFiringAuthority;
+    #[async_trait::async_trait]
+    impl rtdb_writer::writer::firing_gate::FiringAuthority for NoFiringAuthority {
+        async fn decide(
+            &self, _: rtdb_writer::writer::firing_gate::FiringTarget<'_>, _: &[rtdb_writer::writer::firing_gate::RecordedSource<'_>],
+        ) -> rtdb_value::error::Result<rtdb_writer::writer::firing_gate::Observed> {
+            Ok(rtdb_writer::writer::firing_gate::Observed::Withhold)
+        }
+
+        fn withheld(&self) -> rtdb_value::error::Anomaly { rtdb_trust::trust_roots::unavailable() }
+    }
+
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
     let refused = rtdb_host::process::node_domain(
         &configuration, media, &memory, None, &rtdb_effects::system::effects(), seat, roots,
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         Arc::new(NoErasureTime),
         &rtdb_host::database_runtime::install(),
+        Arc::new(NoFiringAuthority),
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
 }

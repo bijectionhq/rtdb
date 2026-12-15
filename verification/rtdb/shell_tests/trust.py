@@ -501,6 +501,24 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
 
+    def test_cell_firing_authority_mutants(self):
+        for law, original, mutant in (
+            ("every serving node's writers decide through the cell's firing authority",
+             "ports.firing_authority = Some(firing);", "drop(firing);"),
+            ("G4 an observation behind the Submit's own admission withholds",
+             "if !covers(current, self.open(target.submit_admission)?.provenance.position()) {", "if false {"),
+            ("G4 an observation covers only the same authority at or after the admission",
+             "&& current.version() >= admitted.version()", "|| current.version() >= admitted.version()"),
+            ("C1 only the recorded revision's verified preimage decides configured withdrawal, and drift is definite",
+             "Err(drift) if drift.code == rtdb_trust::errors::CONFIGURATION_DRIFT => return Ok(Observed::Drift(drift)),",
+             "Err(drift) if drift.code == rtdb_trust::errors::CONFIGURATION_DRIFT => return Ok(Observed::Withhold),"),
+            ("each authority class keeps its gate class",
+             "ReactionAuthority::Lagging => SourceClass::Withhold,", "ReactionAuthority::Lagging => SourceClass::Retire,"),
+            ("each authority class keeps its gate class",
+             "ReactionAuthority::Revoked => SourceClass::Retire,", "ReactionAuthority::Revoked => SourceClass::Live,"),
+        ):
+            self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
+
     def test_configured_construction_mutants(self):
         self.check_forbidden_replacements(
             "authz-configured-construction", "raw configured proof constructor remains retired",

@@ -88,6 +88,7 @@ pub fn node_domain(
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
     runtime: &Installation,
+    firing: Arc<dyn rtdb_writer::writer::firing_gate::FiringAuthority>,
 ) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings, recovery_history, .. } = media;
     let Keys::Retiring(retirement) = keys else {
@@ -116,7 +117,9 @@ pub fn node_domain(
         objects: rtdb_unit_store::retirement::ObjectRetirement::new(objects_retirement),
     }).with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
-    let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    let mut ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    // Every writer of a serving node re-authorizes a gated reaction arm against the cell's one grant-root observation.
+    ports.firing_authority = Some(firing);
     let opener = DatabaseOpener::new(OpenerParts {
         interpreters: runtime.interpreters(),
         domain: domain.clone(),
@@ -688,6 +691,14 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                 let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
                 let parent_roots = settings.logs.parent_roots.clone()
                     .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
+                let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
+                let grants = rtdb_cell_records::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
+                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
+                let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
+                let firing = Arc::new(crate::firing_authority::CellFiringAuthority::new(
+                    realm.clone(), rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?,
+                    settings.registers.control_records(), roots.freshness(), Arc::new(configuration.auth.clone()),
+                ));
                 let NodeDomain { opener, collection, jobs } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
@@ -698,14 +709,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                     crate::resources::reclaim_incidents(metrics)?,
                     Arc::new(KeeperErasureTime::over(own_log.clone())),
                     &settings.runtime,
+                    firing,
                 )?;
                 // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
                 // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
                 rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
-                let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
                 let demand_registration = register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?;
-                let grants = rtdb_cell_records::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
-                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
                 let seal_history = rtdb_cell_records::seal_history::SealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),
                 );
@@ -727,9 +736,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                     pool_envelope: Some(pool_envelope),
                 });
                 configuration.adapter_heads = Some(Arc::clone(&heads));
-                configuration.cell_trust = Some(crate::config::CellTrust {
-                    realm: rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?, roots: heads.clone(),
-                });
+                configuration.cell_trust = Some(crate::config::CellTrust { realm, roots: heads.clone() });
                 let placed = HostedOptions {
                     pool_data: Some(rtdb_adapter_server::data::service::PoolData {
                         ingress: adapter.clone(), heads: Arc::clone(&heads), successor: Some(successor),
