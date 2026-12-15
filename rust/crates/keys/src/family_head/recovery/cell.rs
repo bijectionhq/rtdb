@@ -184,6 +184,7 @@ pub async fn publish_cell_cut(
 }
 
 /// A keyless projection of the surviving key-home's live generation journal.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LiveBucket {
     pub bucket: Bucket,
     pub window: Window,

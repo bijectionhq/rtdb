@@ -269,8 +269,7 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
     assert_eq!(Config::decode(&issued).unwrap_err().code, crate::errors::INVALID_CONFIG, "a local cell holds a pre-issued identity");
 }
 
-const COMBINED_LOCAL: &str = "\
-  local:
+const COMBINED_LOCAL: &str = "  local:
     controlIdentity: {certificate: /var/lib/rtdb/control.pem, privateKey: /var/lib/rtdb/control.key}
     control: {listen: '[::1]:3005', legalErasureBound: P2D}
     node: {peer: '[::1]:3001', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}

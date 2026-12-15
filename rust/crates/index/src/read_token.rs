@@ -1,16 +1,25 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::marker::PhantomData;
 
+#[cfg(not(target_arch = "wasm32"))]
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record};
 use sha2::{Digest, Sha256};
+#[cfg(not(target_arch = "wasm32"))]
 use zeroize::Zeroizing;
 
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
 const LOCATOR_BYTES: usize = 16 + 8 + 32;
-const TOKEN_OVERHEAD: usize = LOCATOR_BYTES + Record::sealed_size(false, 0).unwrap();
+/// Fixed derived-mode `Record` overhead: 5-byte magic + format + mode + 16-byte SIV tag.
+const RECORD_DERIVED_OVERHEAD: usize = 23;
+#[cfg(not(target_arch = "wasm32"))]
+const _: () = assert!(RECORD_DERIVED_OVERHEAD == Record::sealed_size(false, 0).unwrap());
+const TOKEN_OVERHEAD: usize = LOCATOR_BYTES + RECORD_DERIVED_OVERHEAD;
 
+#[cfg(not(target_arch = "wasm32"))]
 struct ReadTokenKey;
 
+#[cfg(not(target_arch = "wasm32"))]
 impl KeySource for ReadTokenKey {
     const DOMAIN: &'static str = "rtdb.read/token-key/v1";
 }
@@ -101,21 +110,25 @@ impl TokenPayload for SectionCursorToken {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Sealed<P: TokenPayload> {
     bytes: Vec<u8>,
     payload: PhantomData<P>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<P: TokenPayload> Sealed<P> {
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct TokenSealer {
     database: [u8; 16],
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl TokenSealer {
     pub fn new(database: [u8; 16]) -> Self {
         Self { database }
@@ -169,7 +182,7 @@ impl TokenSealer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 
