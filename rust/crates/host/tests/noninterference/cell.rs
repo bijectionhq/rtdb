@@ -198,7 +198,26 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     );
 
     let tenant = after.tenant.as_ref().unwrap();
+    let retained_after = tenant.handle().current_head().await.unwrap().cut().basis.position();
+    let definition = typed_definition(TYPED_PUBLIC, TypedVisibility::Public);
+    after.commit_data(TENANT_B, data::SubmitRequest {
+        database: TENANT.into(),
+        database_id: db.0.as_bytes().to_vec().into(),
+        retry_key: vec![26; 16].into(),
+        mutations: vec![data::Mutation {
+            op: Some(data::mutation::Op::Put(data::Put {
+                table: Some(table(TYPED_PUBLIC)), row: 0, terms: vec![], generation_units: vec![],
+            })),
+            bound_debits: Vec::new(),
+        }],
+        rows: vec![data::TableRows {
+            table: Some(table(TYPED_PUBLIC)),
+            arrow_ipc: typed::rows::encode(&definition, &[typed_text_row(3, b"one", None, "retained report")], None).unwrap(),
+        }],
+        ..Default::default()
+    }).await;
     let row_cut = tenant.handle().current_head().await.unwrap().cut().basis.position();
+    assert!(row_cut > retained_after);
     tenant.maintenance().park_cold().await.unwrap();
     after.running.cell.logs().set_time(500_000_000);
     let terminal = seal_with_hold(
@@ -214,6 +233,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     assert!(terminal > row_cut, "parking orders later log records beyond the row cut");
     let request = data::SealedChangesRequest {
         database_id: db.0.as_bytes().to_vec().into(),
+        after: retained_after,
         through: Some(row_cut),
         interests: vec![data::Interest {
             id: 1,
@@ -243,8 +263,9 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         .unwrap();
     assert!(
         matches!(
-            visible.outcome,
-            Some(data::sealed_changes_reply::Outcome::Page(_))
+            &visible.outcome,
+            Some(data::sealed_changes_reply::Outcome::Page(page))
+                if page.groups.iter().any(|group| group.at == row_cut && !group.events.is_empty())
         ),
         "{visible:?}"
     );
