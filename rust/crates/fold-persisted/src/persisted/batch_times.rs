@@ -24,6 +24,28 @@ pub async fn recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, ver
     resident_recorded_time(&with_batches(head).await?, storage, version.0).await
 }
 
+/// A history probe below the row cut. Only share raw predecessors of the same
+/// durable stream. Overlays and restricted views use their own reader.
+pub(super) async fn indexed_batch(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,
+) -> Result<Option<(Version, Timestamp)>> {
+    if version == Version(0) { return Ok(None); }
+    let snapshot = head.snapshot();
+    if snapshot.has_overlays() || snapshot.staged_batch(version.0).is_some()
+        || snapshot.system_time_cap() != snapshot.tx_basis().map(|basis| basis.system_time)
+        || snapshot.tx_basis().is_some_and(|basis| u64::try_from(basis.tx_id.0).is_ok_and(|at| at > head.cut().basis.position()))
+        || snapshot.lineage_erasures().table(&batches_table()).is_some()
+    {
+        return recorded_batch(head, storage, version).await;
+    }
+    if let Some(row) = head.live().indexed_batch(version.0) {
+        return Ok(row.map(|(at, time)| (Version(at), time)));
+    }
+    let row = recorded_batch(head, storage, version).await?;
+    head.live().remember_batch(version.0, row.map(|(at, time)| (at.0, time)));
+    Ok(row)
+}
+
 /// The actual position and time of the last retained batch at or below `version`.
 /// A version gap does not turn its upper bound into a batch coordinate.
 pub async fn recorded_batch(

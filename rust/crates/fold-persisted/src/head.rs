@@ -744,7 +744,12 @@ impl HeadState {
         } else {
             catalog
         };
-        let live = absorbed.map_or_else(|| Arc::clone(self.snapshot().live_ref()), Arc::new);
+        let mut live = absorbed.map_or_else(|| Arc::clone(self.snapshot().live_ref()), Arc::new);
+        if let (CatalogEvent::Publish(record), Some(table)) = (event, &published)
+            && record.publication().tail.is_none() && *table == rtdb_fold_core::temporal::time_map::batches_table()
+        {
+            live = Arc::new((*live).clone().without_batch_history());
+        }
         let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot().lineage_keys().clone())
             .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
         let next = Self::new(snapshot, Arc::new(catalog), Arc::clone(&self.meta));

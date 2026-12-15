@@ -12,6 +12,47 @@ pub struct LiveIndex {
     pub(super) batches: BTreeMap<u64, LiveBatch>,
     pub(super) batch_times: BTreeMap<u64, Timestamp>,
     pub(super) config: TrieConfig,
+    history: Arc<parking_lot::Mutex<BatchHistory>>,
+}
+
+/// Raw stream-local batch predecessors for a single flushed prefix.
+/// A row proves only [position, through]. Eviction must never join adjacent ranges.
+/// Clones share that prefix until absorption creates a new generation.
+#[derive(Clone, Debug, Default)]
+struct BatchHistory {
+    ranges: imbl::OrdMap<u64, (u64, Option<Timestamp>)>,
+    insertion_order: imbl::Vector<u64>,
+    crossing: Option<Version>,
+}
+
+impl BatchHistory {
+    const LIMIT: usize = 256;
+
+    fn remember(&mut self, through: u64, row: Option<(u64, Timestamp)>) {
+        let start = row.map_or(through, |(at, _)| at);
+        if let Some((end, _)) = self.ranges.get_mut(&start) {
+            *end = (*end).max(through);
+            return;
+        }
+        // Even a flush larger than the index leaves the previous crossing and
+        // its left neighbour resident. At most two disjoint ranges qualify.
+        while self.ranges.len() == Self::LIMIT {
+            let oldest = self.insertion_order.pop_front().expect("each range has one insertion");
+            let (end, _) = self.ranges[&oldest];
+            if self.crossing.is_some_and(|at| oldest <= at.0 && end >= at.0.saturating_sub(1)) {
+                self.insertion_order.push_back(oldest);
+            } else {
+                self.ranges.remove(&oldest);
+            }
+        }
+        self.insertion_order.push_back(start);
+        self.ranges.insert(start, (through, row.map(|(_, time)| time)));
+    }
+
+    fn lookup(&self, at: u64) -> Option<Option<(u64, Timestamp)>> {
+        let (&start, &(end, time)) = self.ranges.range(..=at).next_back()?;
+        (at <= end).then(|| time.map(|time| (start, time)))
+    }
 }
 
 /// One unflushed batch's `rtdb$batches` row: its system time and the labels of the rows it wrote.
@@ -167,7 +208,7 @@ impl LiveIndex {
     /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
     pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
         Self { flushed, latest_completed_tx: flushed, sealed: imbl::Vector::new(), active: LiveSegment::default(),
-            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), config }
+            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), config, history: Arc::default() }
     }
     pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }
@@ -365,6 +406,13 @@ impl LiveIndex {
         next.batches = self.batches.range(boundary.saturating_add(1)..).map(|(position, batch)| (*position, batch.clone())).collect();
         next.batch_times = self.batch_times.range(boundary.saturating_add(1)..).map(|(position, time)| (*position, *time)).collect();
         next.last_writes.retain(|_, written| written.tx_id > hi.tx_id);
+        let mut history = self.history.lock().clone();
+        let mut end = boundary;
+        for (&at, &time) in self.batch_times.range(..=boundary).rev().take(BatchHistory::LIMIT) {
+            history.remember(end, Some((at, time)));
+            end = at.saturating_sub(1);
+        }
+        next.history = Arc::new(parking_lot::Mutex::new(history));
         next.flushed = Some(hi);
         Ok(next)
     }
@@ -384,6 +432,72 @@ impl LiveIndex {
     /// Every live batch above the last absorb: the unflushed part of `rtdb$batches`.
     pub fn batches(&self) -> &BTreeMap<u64, LiveBatch> { &self.batches }
 
+    pub(crate) fn crossing_hint(&self) -> Version {
+        self.history.lock().crossing.unwrap_or(Version(1))
+    }
+
+    pub(crate) fn remember_crossing(&self, at: Version) {
+        self.history.lock().crossing = Some(at);
+    }
+
+    pub(crate) fn indexed_batch(&self, at: u64) -> Option<Option<(u64, Timestamp)>> {
+        use rtdb_fold_core::temporal::time_map::{self, TimeLookup};
+
+        let flushed = self.flushed.map(position).transpose().ok()?.unwrap_or(0);
+        match time_map::lookup(&self.batch_times, flushed, at) {
+            TimeLookup::Live { position, time } => Some(Some((position, time))),
+            TimeLookup::Predecessor { .. } => self.history.lock().lookup(at.min(flushed)),
+        }
+    }
+
+    pub(crate) fn remember_batch(&self, at: u64, row: Option<(u64, Timestamp)>) {
+        if let Ok(flushed) = self.flushed.map(position).transpose() {
+            self.history.lock().remember(at.min(flushed.unwrap_or(0)), row);
+        }
+    }
+
+    pub(crate) fn without_batch_history(mut self) -> Self {
+        self.history = Arc::default();
+        self
+    }
+
     /// The system times of [`LiveIndex::batches`], for `time_map::lookup`.
     pub fn batch_times(&self) -> &BTreeMap<u64, Timestamp> { &self.batch_times }
+}
+
+#[cfg(test)]
+#[test]
+fn indexed_floor_eviction_does_not_extend_a_predecessor_into_a_hole() {
+    let mut history = BatchHistory::default();
+    history.remember(19, Some((15, Timestamp(20))));
+    history.remember(14, Some((10, Timestamp(10))));
+    for at in 20..20 + BatchHistory::LIMIT as u64 - 1 {
+        history.remember(at, Some((at, Timestamp(30))));
+    }
+    assert_eq!(history.ranges.len(), BatchHistory::LIMIT);
+    assert_eq!(history.lookup(14), Some(Some((10, Timestamp(10)))));
+    assert_eq!(history.lookup(15), None);
+    assert_eq!(history.lookup(19), None);
+    history.remember(17, Some((15, Timestamp(20))));
+    assert_eq!(history.lookup(17), Some(Some((15, Timestamp(20)))));
+    assert_eq!(history.lookup(18), None);
+    history.remember(9, None);
+    assert_eq!(history.lookup(9), Some(None));
+    assert_eq!(history.lookup(8), None);
+}
+
+#[cfg(test)]
+#[test]
+fn indexed_floor_keeps_both_crossing_probes_through_large_flushes() {
+    let mut history = BatchHistory::default();
+    history.remember(14, Some((10, Timestamp(10))));
+    history.remember(16, Some((15, Timestamp(20))));
+    history.crossing = Some(Version(15));
+    for at in 17..17 + BatchHistory::LIMIT as u64 * 2 {
+        history.remember(at, Some((at, Timestamp(30))));
+    }
+    assert_eq!(history.ranges.len(), BatchHistory::LIMIT);
+    assert_eq!(history.lookup(14), Some(Some((10, Timestamp(10)))));
+    assert_eq!(history.lookup(15), Some(Some((15, Timestamp(20)))));
+    assert_eq!(history.lookup(17), None);
 }

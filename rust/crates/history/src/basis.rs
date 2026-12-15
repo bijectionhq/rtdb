@@ -169,8 +169,11 @@ impl History {
 
     /// The earliest surviving version whose data time or Restore marker instant reaches the requested time.
     /// A time in an undone interval advances to its surviving marker. Restore links are newest first.
+    /// The last crossing is only a probe. Check both sides in this surviving span,
+    /// including the version immediately before a tie or a long untimed gap.
     pub async fn first_surviving_version_at_or_after<F>(
         head: Version, asked: Timestamp, restores: &[RestoreLink], mut recorded_data_time: impl FnMut(Version) -> F,
+        hint: Version,
     ) -> Result<Option<Version>>
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
@@ -181,6 +184,16 @@ impl History {
         };
         if marker_commit == Some(asked) {
             return Ok(Some(low));
+        }
+        if low <= hint && hint <= high {
+            if recorded_data_time(hint).await?.is_some_and(|time| time >= asked) {
+                if hint == low || recorded_data_time(Version(hint.0 - 1)).await?.is_none_or(|time| time < asked) {
+                    return Ok(Some(hint));
+                }
+                high = Version(hint.0 - 1);
+            } else if hint < high {
+                low = Version(hint.0 + 1);
+            }
         }
         while low < high {
             let middle = Version(low.0 + (high.0 - low.0) / 2);
@@ -215,7 +228,9 @@ impl History {
             return Ok(TimeSelection::Surviving(high));
         }
         while low < high {
-            let middle = Version(low.0 + (high.0 - low.0).div_ceil(2));
+            // Power-of-two steps keep probes for a fixed pin stable as the head advances.
+            let step = 1_u64 << (high.0 - low.0).ilog2();
+            let middle = Version(low.0 + step);
             if recorded_data_time(middle).await?.is_none_or(|time| time <= asked) {
                 low = middle;
             } else {

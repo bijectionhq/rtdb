@@ -640,6 +640,9 @@ rule RecordInPlaceRestore {
 rule RaiseFloor {
     -- A projected restorable floor is bounded by the applied database version, including when Home's LSN differs.
     -- Its time bound selects the earliest version at or after the floor time on the same surviving map used by AsOf.
+    -- An incremental index retains bounded evidence for actual batch positions and the gaps each predecessor covers.
+    -- A previous crossing is a search hint only, checked on both sides within the surviving span of this observation.
+    -- A cold opening or an evicted range recovers missing evidence from retained batch rows.
     -- Within an undone interval the time bound selects the surviving Restore marker, using its authenticated commit instant.
     -- A time-based hold in that interval continues to protect the cap, and an exact version bound inside a removed span advances to a surviving version.
     -- A raise folds at the head as a control entry: the head's cut stays, the raised floor rises in the retention register, and the head catalog's read floor rises to its time in the same fold (FoldImage fold_raise), on the writer and in replay alike.

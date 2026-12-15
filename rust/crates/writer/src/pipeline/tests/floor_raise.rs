@@ -27,6 +27,25 @@ fn refused_below_the_floor(writer: &WriterCore, receipt: &Receipt) -> bool {
 }
 
 #[tokio::test]
+async fn indexed_floor_finds_the_same_first_batch_after_restart_and_window_changes() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    for epoch in 1..=2 {
+        if epoch == 2 {
+            drop(writer);
+            writer = cell.writer(DATABASE, epoch).await;
+        }
+        for index in [0, 0, 2, 1, 3] {
+            let receipt = &receipts[index];
+            let floor = writer.fork_history().project_floor(receipt.system_time, Duration::ZERO, None).await.unwrap();
+            assert_eq!(floor, RestorableFloor { position: receipt.basis.position(), time_micros: Some(receipt.system_time.0) });
+        }
+    }
+}
+
+#[tokio::test]
 async fn floor_raise_prunes_reaction_checkpoints_from_the_published_root() {
     use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
     use rtdb_row_deadlines::RowDeadlineIndex;

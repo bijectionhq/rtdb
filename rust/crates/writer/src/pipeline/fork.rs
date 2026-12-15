@@ -498,11 +498,11 @@ impl<'a> ForkHistory<'a> {
     ) -> Result<RestorableFloor> {
         let state = self.database.state();
         let head = state.transactions.head();
-        let lane = self.database.reaction_history_after().await?;
-        let lane_time = match lane {
-            Some(after) => Some(self.restore_cap_time(after).await?.unwrap_or(Timestamp::MIN)),
+        let lane = match self.database.reaction_history_after().await? {
+            Some(after) => Some((after, self.restore_cap_time(after).await?)),
             None => None,
         };
+        let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));
         let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).chain(lane_time).min();
         let mut history = head.catalog().fold().clone();
         history.fold_publish(through, window, oldest_pin);
@@ -511,7 +511,7 @@ impl<'a> ForkHistory<'a> {
             first_surviving_version_at_or_after(head, &self.database.buffers, time).await?
                 .unwrap_or(head.cut().basis.version()).0
         };
-        if let Some(after) = lane {
+        if let Some((after, _)) = lane {
             position = position.min(after.0);
         }
         for (_, pin) in head.meta.live_pins(witnessed) {
@@ -536,7 +536,11 @@ impl<'a> ForkHistory<'a> {
         if Version(position) > head_version {
             return Ok(RestorableFloor::default());
         }
-        let time_micros = self.restore_cap_time(Version(position)).await?.map(|time| time.0);
+        let recorded = match lane {
+            Some((after, time)) if after == Version(position) => time,
+            _ => self.restore_cap_time(Version(position)).await?,
+        };
+        let time_micros = recorded.map(|time| time.0);
         Ok(RestorableFloor { position, time_micros })
     }
 }

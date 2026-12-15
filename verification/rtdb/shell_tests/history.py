@@ -2272,6 +2272,11 @@ class HistoryShellTests(ShellCase):
     def test_projected_time_floor_uses_the_first_surviving_version(self):
         for shell, law, original, mutants in (
             ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
+             "if low <= hint && hint <= high {", ("if hint <= high {", "if low <= hint {")),
+            ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
+             "recorded_data_time(Version(hint.0 - 1)).await?.is_none_or(|time| time < asked)",
+             ("recorded_data_time(Version(hint.0 - 1)).await?.is_none_or(|time| time <= asked)",)),
+            ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
              "Err(link) => return Ok(Some(link.marker)),", ("Err(link) => return Ok(Some(link.cap)),",)),
             ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
              "recorded_data_time(middle).await?.is_some_and(|time| time >= asked)",

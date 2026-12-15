@@ -68,7 +68,9 @@ pub async fn first_surviving_version_at_or_after(
     let times = BasisTimes::new(head, buffers, observed, None);
     History::first_surviving_version_at_or_after(observed.version(), time, &times.restores, |version| {
         times.recorded_data_time(version)
-    }).await
+    }, head.live().crossing_hint()).await.inspect(|first| {
+        if let Some(at) = first { head.live().remember_crossing(*at); }
+    })
 }
 
 struct BasisTimes<'a> {
@@ -95,15 +97,16 @@ impl<'a> BasisTimes<'a> {
         if let Some((at, time)) = self.inherited && version == at {
             return Ok(time);
         }
-        data_time(self.head, self.buffers, &self.restores, version).await
+        let index = self.restores.partition_point(|link| link.marker > version);
+        data_time(self.head, self.buffers, self.restores.get(index).copied(), version).await
     }
 }
 
 pub async fn surviving_data_time(
     head: &HeadState, buffers: &Arc<BufferPool>, version: Version,
 ) -> Result<Option<Timestamp>> {
-    let restores: Vec<_> = head.meta.lineage().restore_links().collect();
-    data_time(head, buffers, &restores, version).await
+    let restore = head.meta.lineage().restore_links().find(|link| link.marker <= version);
+    data_time(head, buffers, restore, version).await
 }
 
 /// Data time at an applied record at or above the batch cut, after its newest applicable restore.
@@ -118,14 +121,13 @@ pub fn trailing_data_time(current: TimedCut, restore: Option<RestoreLink>) -> Op
 }
 
 async fn data_time(
-    head: &HeadState, buffers: &Arc<BufferPool>, restores: &[RestoreLink], version: Version,
+    head: &HeadState, buffers: &Arc<BufferPool>, restore: Option<RestoreLink>, version: Version,
 ) -> Result<Option<Timestamp>> {
     let current = head.cut();
-    let restore = restores.iter().find(|link| link.marker <= version);
     if version >= current.basis.version() {
-        return Ok(trailing_data_time(current, restore.copied()));
+        return Ok(trailing_data_time(current, restore));
     }
-    let batch = super::recorded_batch(head, buffers, version).await?;
+    let batch = super::batch_times::indexed_batch(head, buffers, version).await?;
     if let Some(restore) = restore
         && batch.is_none_or(|(at, _)| at < restore.marker)
     {
@@ -141,6 +143,35 @@ mod tests {
     use crate::{catalog::PageCache, history::{DbHead, RestoreRecord}, live::TransactionBuffer};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::{coord::{SpaceId, TimedCut}, error::{CUT_RETIRED, CUT_UNDONE, HISTORY_WINDOW}, position::{TransactionKey, TxId}};
+
+    #[tokio::test]
+    async fn indexed_floor_keeps_batch_gaps_and_ties_across_absorption() -> Result<()> {
+        let database = [9; 16];
+        let memory = MemoryBudget::new(1 << 20);
+        let keys = rtdb_keys::memory::lineage_keys();
+        let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let state = crate::PartitionState::empty(Default::default(), keys.clone())?;
+        for (version, time) in [(7, 90), (13, 100), (19, 100), (29, 300)] {
+            let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+            let buffer = TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory))?;
+            state.apply(&buffer.stage()?)?;
+        }
+        let meta = DbHead::genesis(database).advance(TimedCut { basis: Cut::new(database, 29), system_time: Timestamp(300) })?;
+        let live = HeadState::empty(SpaceId([9; 32]), meta, &rtdb_unit_store::memory::writer(), PageCache::new(memory),
+            Default::default(), keys).with_snapshot(state.snapshot());
+        let frozen = state.freeze()?;
+        state.absorb(frozen.hi())?;
+        let absorbed = live.clone().with_snapshot(state.snapshot());
+        for head in [&live, &absorbed] {
+            for (ask, first, held) in [(100, 13, 28), (100, 13, 28), (101, 29, 28), (90, 7, 12), (99, 13, 12)] {
+                assert_eq!(first_surviving_version_at_or_after(head, &pool, Timestamp(ask)).await?, Some(Version(first)));
+                assert_eq!(retention_version_at(head, &pool, Timestamp(ask)).await?, Version(held));
+            }
+            assert_eq!(surviving_data_time(head, &pool, Version(12)).await?, Some(Timestamp(90)));
+            assert_eq!(surviving_data_time(head, &pool, Version(6)).await?, None);
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn hosted_basis_uses_marker_commit_and_independent_retention_coordinates() -> Result<()> {
