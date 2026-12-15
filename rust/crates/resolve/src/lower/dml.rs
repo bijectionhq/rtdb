@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use rtdb_format::SystemColumn;
 use rtdb_plan::*;
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
@@ -100,7 +101,8 @@ pub fn patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFi
     let mut binder = allocator(&input)?;
     let binding = catalog.table(&table)?;
     let mut columns = binding.as_ref().map(|binding| binding.columns.clone()).unwrap_or_default();
-    let content: Vec<_> = columns.keys().filter(|name| !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to"].contains(&name.as_str())).cloned().collect();
+    columns.retain(|name, _| SystemColumn::from_name(name).is_none_or(|column| column == SystemColumn::Id));
+    let content: Vec<_> = columns.keys().cloned().collect();
     columns.insert("_iid".into(), LogicalType::Scalar(ScalarType::FixedSizeBinary(16)));
     columns.insert("_valid_from".into(), instant_type());
     columns.insert("_valid_to".into(), instant_type().maybe());
