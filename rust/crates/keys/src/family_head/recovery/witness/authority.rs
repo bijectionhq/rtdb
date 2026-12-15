@@ -13,8 +13,8 @@ use super::{ExposureRecord, RecoveryWitness};
 use keyhome::Key32;
 
 use crate::{
-    BucketKeyService, DataKey, StorageDomain,
-    keyrings::LineageSecrets,
+    BucketKeyService, DataKey, RegionalGenerations, StorageDomain,
+    keyrings::{LineageSecrets, ReplicaLineageKeys},
     names::LineageId,
     errors::KEY_HOME,
     family_head::{
@@ -45,7 +45,7 @@ pub trait RecoveryKeys: Send + Sync {
 
 const BUCKET_KEY: &[u8] = b"rtdb.recovery-bucket-key/v1";
 
-/// The production [`RecoveryKeys`]: the domain's generation service and lineage keys as opened in one region, whose
+/// The serving Cell's [`RecoveryKeys`]: the domain's generation service and lineage keys as opened in one region, whose
 /// primary medium is that region's key bucket under the domain key's regional replica.
 /// It opens either regional generation of its own domain's buckets from that medium: the source Cell seals the partner
 /// region's copy under the partner's generation, and the partner opens its own.
@@ -62,39 +62,93 @@ impl KeyHomeRecoveryKeys {
         }
         Ok(Self { region, generations, lineages })
     }
-
-    fn require_domain(&self, bucket: &Bucket) -> Result<()> {
-        if bucket.domain != self.generations.domain().as_str() {
-            return Err(fault("Recovery keys open only their own storage domain's buckets"));
-        }
-        Ok(())
-    }
 }
 
 #[async_trait]
 impl RecoveryKeys for KeyHomeRecoveryKeys {
     async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<DataKey> {
-        self.require_domain(bucket)?;
-        if !bucket.regional_keys.iter().any(|key| key.generation == generation) {
-            return Err(invalid_bucket());
-        }
-        let name = super::super::buckets::generation_name(generation);
-        let binding = canonical(BUCKET_KEY, bucket)?;
+        let (name, binding) = bucket_key(self.generations.domain(), bucket, generation)?;
         Ok(self.generations.derived_key(name, BUCKET_KEY, &binding).await?)
     }
 
     async fn source_lineage(&self, bucket: &Bucket) -> Result<Key32> {
-        self.require_domain(bucket)?;
-        self.lineages.key(LineageId(bucket.founder.into_bytes())).await.map_err(|error| Anomaly::from_code(
-            KEY_HOME, format!("The recovery region gives no source lineage key: {error}"),
-        ))
+        require_domain(self.generations.domain(), bucket)?;
+        self.lineages.key(LineageId(bucket.founder.into_bytes())).await.map_err(lineage_unavailable)
     }
+}
+
+/// The partner's [`RecoveryKeys`] for a lost source domain: its generations and lineage keys as the recovery region
+/// alone holds them, read only, so they open after the source's serving region is lost.
+///
+/// - Generations come from [`RegionalGenerations`]: the source domain's key bucket in this region under the domain
+///   key's regional replica. Every generation is mirrored to both key buckets, so this opens the bucket's regional
+///   generation of this region, as the serving Cell sealed this region's copy under it.
+/// - The source lineage comes from [`ReplicaLineageKeys`]: the domain's key-home replica bucket in this region read
+///   through `keyhome::RecoveryReplica`, never the two-bucket key home, which cannot open once the primary's region is
+///   lost.
+/// - Neither reader can write, settle or serve: nothing here creates, adopts or destroys a key.
+pub struct ReplicaRecoveryKeys {
+    region: String,
+    generations: Arc<RegionalGenerations>,
+    lineages: Arc<ReplicaLineageKeys>,
+}
+
+impl ReplicaRecoveryKeys {
+    pub fn new(
+        region: String, generations: Arc<RegionalGenerations>, lineages: Arc<ReplicaLineageKeys>,
+    ) -> Result<Self> {
+        if region.is_empty() {
+            return Err(fault("Recovery keys need their region"));
+        }
+        if lineages.domain() != generations.domain().as_str() {
+            return Err(fault("Recovery keys read one storage domain's generations and lineage keys"));
+        }
+        Ok(Self { region, generations, lineages })
+    }
+
+    /// The region whose media these keys read.
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+}
+
+#[async_trait]
+impl RecoveryKeys for ReplicaRecoveryKeys {
+    async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<DataKey> {
+        let (name, binding) = bucket_key(self.generations.domain(), bucket, generation)?;
+        Ok(self.generations.derived_key(name, BUCKET_KEY, &binding).await?)
+    }
+
+    async fn source_lineage(&self, bucket: &Bucket) -> Result<Key32> {
+        require_domain(self.generations.domain(), bucket)?;
+        self.lineages.key(LineageId(bucket.founder.into_bytes())).await.map_err(lineage_unavailable)
+    }
+}
+
+fn require_domain(domain: &StorageDomain, bucket: &Bucket) -> Result<()> {
+    if bucket.domain != domain.as_str() {
+        return Err(fault("Recovery keys open only their own storage domain's buckets"));
+    }
+    Ok(())
+}
+
+/// The generation and exact binding of `bucket`'s key from one of its two regional generations, never its escrow.
+fn bucket_key(domain: &StorageDomain, bucket: &Bucket, generation: Generation) -> Result<(crate::names::KeyName, Vec<u8>)> {
+    require_domain(domain, bucket)?;
+    if !bucket.regional_keys.iter().any(|key| key.generation == generation) {
+        return Err(invalid_bucket());
+    }
+    Ok((super::super::buckets::generation_name(generation), canonical(BUCKET_KEY, bucket)?))
+}
+
+fn lineage_unavailable(error: keyhome::Error) -> Anomaly {
+    Anomaly::from_code(KEY_HOME, format!("The recovery region gives no source lineage key: {error}"))
 }
 
 /// Committed writer tenure, family state and closure intervals, read from their own authenticated authorities.
 #[async_trait]
 pub trait CommittedEvidence: Send + Sync {
-    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure>;
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure>;
     async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState>;
     async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>>;
 }
@@ -102,12 +156,18 @@ pub trait CommittedEvidence: Send + Sync {
 /// The keeper-authenticated writer tenure contract, which the Logkeeper segment signer supplies.
 /// One port carries both halves: the tenure every reader checks a certificate signature against, and the signer of
 /// this process's own serving tenure that signs the certificates its Cell ships.
+///
+/// One writer epoch spans every segment its writer rolled onto, each under a fresh segment key, so both halves name
+/// the certified cut `through`: the tenure is the one segment of the epoch whose keeper-authenticated interval holds
+/// it. [`super::tenure::KeeperTenures`] reads tenures (and holds no signer); the Cell's resident tenures sign.
 #[async_trait]
 pub trait WriterTenures: Send + Sync {
-    /// The keeper-authenticated half-open position interval and signing key of `bucket`'s database at `epoch`.
-    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure>;
-    /// The signer of `database`'s writer tenure `epoch` held by this process. Refuses a tenure it does not hold.
-    async fn signer(&self, database: Uuid, epoch: NonZeroU64) -> Result<Arc<dyn rtdb_crypto::Signer>>;
+    /// The keeper-authenticated half-open position interval and signing key of the segment of `bucket`'s database at
+    /// writer epoch `epoch` that holds `through`.
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure>;
+    /// The signer of `bucket`'s database's writer tenure `epoch` at `through`, held by this process, once the tenure
+    /// every reader will check is recorded. Refuses a tenure it does not hold or that does not hold `through`.
+    async fn signer(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Arc<dyn rtdb_crypto::Signer>>;
 }
 
 /// The production [`CommittedEvidence`]: writer tenure from [`WriterTenures`], and committed family state and closure
@@ -125,8 +185,8 @@ impl MaterialEvidence {
 
 #[async_trait]
 impl CommittedEvidence for MaterialEvidence {
-    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure> {
-        self.tenures.tenure(bucket, epoch).await
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure> {
+        self.tenures.tenure(bucket, epoch, through).await
     }
 
     async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState> {
@@ -198,8 +258,8 @@ impl RecoveryAuthority for WitnessRecoveryAuthority {
         self.open(bucket, region.generation).await
     }
 
-    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure> {
-        self.evidence.tenure(bucket, epoch).await
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure> {
+        self.evidence.tenure(bucket, epoch, through).await
     }
 
     async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState> {

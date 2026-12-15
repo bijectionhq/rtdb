@@ -139,6 +139,23 @@ impl<T: Signable> Signed<T> {
         Self::decode_payload(payload)
     }
 
+    /// [`Self::verify`] for a key lent for one signing context only, whose signer signs `context ‖ Sig_structure`
+    /// rather than the bare Sig_structure: a Logkeeper segment writer key signing a writer-tenure statement
+    /// (`logkeeper/tenure/v1\0`). A signature over the bare Sig_structure, or under another context, does not verify.
+    pub fn verify_in_context(&self, key: &PublicKey, context: &[u8]) -> Result<T> {
+        let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
+        let structure = signature_structure(header, payload);
+        let message = [context, structure.as_slice()].concat();
+        if context.is_empty()
+            || header != protected(key.algorithm(), T::DOMAIN).as_slice()
+            || self.bytes != envelope(header, payload, signature)
+            || !key.verify_cose_signature(&message, signature)
+        {
+            return Err(invalid());
+        }
+        Self::decode_payload(payload)
+    }
+
     /// Reads the canonical payload with its expected signing domain, before a verification key is available.
     /// Use [`Self::verify`] before relying on any claims from the payload.
     pub fn unverified_payload(&self) -> Result<T> {
@@ -314,6 +331,36 @@ mod tests {
         assert_eq!(external.unverified_payload().unwrap(), value);
         assert!(Signed::<OtherDomain>::from_bytes(external.as_bytes()).unwrap().unverified_payload().is_err());
         assert!(prepared.attach_der(&[0x30, 6, 2, 1, 1, 2, 1, 2]).is_err());
+    }
+
+    /// A signer lent for one context signs `context ‖ Sig_structure`, as a Logkeeper segment writer key's tenure
+    /// statements do.
+    struct ContextSigner(TestSigner, &'static [u8]);
+
+    impl Signer for ContextSigner {
+        fn sign(&self, _: &[u8]) -> Result<Vec<u8>> { panic!("only COSE statements are signed in context") }
+
+        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+            self.0.sign_cose(&[self.1, message].concat())
+        }
+
+        fn public_key(&self) -> &PublicKey { self.0.public_key() }
+    }
+
+    #[test]
+    fn a_signature_in_context_verifies_only_in_that_context() {
+        const CONTEXT: &[u8] = b"logkeeper/tenure/v1\0";
+        let lent = ContextSigner(TestSigner::from_seed([7; 32]), CONTEXT);
+        let value = Statement(7);
+        let signed = Signed::sign(&value, &lent).unwrap();
+        assert_eq!(signed.verify_in_context(lent.public_key(), CONTEXT).unwrap(), value);
+        assert!(signed.verify(lent.public_key()).is_err(), "a context signature is no bare COSE signature");
+        assert!(signed.verify_in_context(lent.public_key(), b"logkeeper/batch/v3\0").is_err());
+        assert!(signed.verify_in_context(lent.public_key(), b"").is_err());
+        assert!(signed.verify_in_context(TestSigner::from_seed([8; 32]).public_key(), CONTEXT).is_err());
+
+        let bare = Signed::sign(&value, &TestSigner::from_seed([7; 32])).unwrap();
+        assert!(bare.verify_in_context(lent.public_key(), CONTEXT).is_err(), "a bare signature is no context signature");
     }
 
     #[test]

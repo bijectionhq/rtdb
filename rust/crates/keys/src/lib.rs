@@ -18,7 +18,7 @@ pub mod service;
 pub mod tokens;
 
 pub use bucket::{
-    BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, StorageDomain,
+    BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, RegionalGenerations, StorageDomain,
 };
 pub use service::{
     ErasureRequirement, FaultyKeyService, GenerationState, KeyFailure, KeyRetirement, KeyService,

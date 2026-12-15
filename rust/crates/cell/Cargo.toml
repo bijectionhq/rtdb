@@ -72,6 +72,7 @@ uuid.workspace = true
 [dev-dependencies]
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
+rtdb-keys = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }

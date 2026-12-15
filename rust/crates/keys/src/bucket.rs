@@ -321,20 +321,11 @@ impl BucketKeyService {
     }
 
     fn object(&self, generation: ServiceGeneration) -> String {
-        format!(
-            "keys/{}/{}/{:020}",
-            self.domain,
-            hex(&generation.space.0),
-            generation.generation
-        )
+        object_name(&self.domain, generation)
     }
 
     fn context(&self, generation: ServiceGeneration) -> EncryptionContext {
-        BTreeMap::from([
-            ("domain", self.domain.to_string()),
-            ("database_id", hex(&generation.space.0)),
-            ("generation", generation.generation.to_string()),
-        ])
+        encryption_context(&self.domain, generation)
     }
 
     async fn read(
@@ -342,63 +333,24 @@ impl BucketKeyService {
         bucket: &dyn KeyBucket,
         name: &str,
     ) -> std::result::Result<Option<Stored>, KeyFailure> {
-        match bucket.get(name).await {
-            Ok(Some(bytes)) => Stored::decode(&bytes).map(Some),
-            Ok(None) => Ok(None),
-            Err(error) => Err(KeyFailure::Unavailable(error)),
-        }
+        read_stored(bucket, name).await
     }
 
     async fn master(
         &self,
         generation: ServiceGeneration,
     ) -> std::result::Result<DataKey, KeyFailure> {
-        let slot = self.masters.slot(generation);
-        let _guard = slot.lock().await;
-        if let Some((master, _)) = slot.live() {
-            return Ok(master);
-        }
-        let until = self.masters.now() + L_KEY;
-        let ciphertext = match self
-            .read(self.primary.bucket.as_ref(), &self.object(generation))
-            .await?
-        {
-            Some(Stored::Live(ciphertext)) => ciphertext,
-            Some(Stored::Destroyed) => return Err(KeyFailure::Destroyed),
-            None => return Err(KeyFailure::Unknown),
-        };
-        let plaintext = self
-            .primary
-            .key
-            .decrypt(&ciphertext, &self.context(generation))
-            .await
-            .map_err(KeyFailure::Unavailable)?;
-        let mut master = DataKey::new([0; 32]);
-        let bytes: &[u8; 32] = plaintext.as_slice().try_into()
-            .map_err(|_| KeyFailure::InvalidEnvelope(Anomaly::from_code(
-                crate::errors::KEY_OBJECT,
-                "A stored generation does not decrypt to a 32-byte key",
-            )))?;
-        master.copy_from_slice(bytes);
-        if !slot.store(master.clone(), until) {
-            return Err(KeyFailure::Unavailable(Anomaly::from_code(
-                Kind::Busy(BusyKind::Busy).code(),
-                "The provider did not unwrap the generation within its serving lease",
-            )));
-        }
-        Ok(master)
+        unwrap_master(&self.masters, &self.primary, &self.domain, generation).await
     }
 
     /// A key derived from `generation`'s master for one `purpose` and exact `binding`, never the master itself.
-    /// It reads this service's primary bucket (the recovery-region bucket in a service opened there), so a destroyed
-    /// generation derives nothing, and the derivation leaves no copy beyond the master's own lease.
+    /// It reads this service's primary bucket, so a destroyed generation derives nothing, and the derivation leaves
+    /// no copy beyond the master's own lease. A recovery region whose serving region is lost opens
+    /// [`RegionalGenerations`] instead.
     pub async fn derived_key(
         &self, generation: ServiceGeneration, purpose: &'static [u8], binding: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure> {
-        let master = self.master(generation).await?;
-        rtdb_crypto::symmetric::hkdf_sha256::<32>(purpose, master.as_slice(), &[binding]).map_err(|_| {
-            KeyFailure::InvalidEnvelope(Anomaly::from_code(crate::errors::KEY_OBJECT, "A generation key does not derive"))
-        })
+        derive(&self.master(generation).await?, purpose, binding)
     }
 
     /// Binds `bytes` in the replica, or confirms it already holds them.
@@ -414,6 +366,100 @@ impl BucketKeyService {
                 "The replica key bucket holds a different generation under this name",
             )),
         }
+    }
+}
+
+fn object_name(domain: &StorageDomain, generation: ServiceGeneration) -> String {
+    format!("keys/{}/{}/{:020}", domain, hex(&generation.space.0), generation.generation)
+}
+
+fn encryption_context(domain: &StorageDomain, generation: ServiceGeneration) -> EncryptionContext {
+    BTreeMap::from([
+        ("domain", domain.to_string()),
+        ("database_id", hex(&generation.space.0)),
+        ("generation", generation.generation.to_string()),
+    ])
+}
+
+async fn read_stored(bucket: &dyn KeyBucket, name: &str) -> std::result::Result<Option<Stored>, KeyFailure> {
+    match bucket.get(name).await {
+        Ok(Some(bytes)) => Stored::decode(&bytes).map(Some),
+        Ok(None) => Ok(None),
+        Err(error) => Err(KeyFailure::Unavailable(error)),
+    }
+}
+
+/// `generation`'s master as `medium` holds it, unwrapped under `medium`'s domain key and leased for at most
+/// [`L_KEY`] from the start of the bucket read.
+async fn unwrap_master(
+    masters: &Leases<ServiceGeneration, DataKey>, medium: &Medium, domain: &StorageDomain, generation: ServiceGeneration,
+) -> std::result::Result<DataKey, KeyFailure> {
+    let slot = masters.slot(generation);
+    let _guard = slot.lock().await;
+    if let Some((master, _)) = slot.live() {
+        return Ok(master);
+    }
+    let until = masters.now() + L_KEY;
+    let ciphertext = match read_stored(medium.bucket.as_ref(), &object_name(domain, generation)).await? {
+        Some(Stored::Live(ciphertext)) => ciphertext,
+        Some(Stored::Destroyed) => return Err(KeyFailure::Destroyed),
+        None => return Err(KeyFailure::Unknown),
+    };
+    let plaintext = medium
+        .key
+        .decrypt(&ciphertext, &encryption_context(domain, generation))
+        .await
+        .map_err(KeyFailure::Unavailable)?;
+    let mut master = DataKey::new([0; 32]);
+    let bytes: &[u8; 32] = plaintext.as_slice().try_into()
+        .map_err(|_| KeyFailure::InvalidEnvelope(Anomaly::from_code(
+            crate::errors::KEY_OBJECT,
+            "A stored generation does not decrypt to a 32-byte key",
+        )))?;
+    master.copy_from_slice(bytes);
+    if !slot.store(master.clone(), until) {
+        return Err(KeyFailure::Unavailable(Anomaly::from_code(
+            Kind::Busy(BusyKind::Busy).code(),
+            "The provider did not unwrap the generation within its serving lease",
+        )));
+    }
+    Ok(master)
+}
+
+fn derive(master: &DataKey, purpose: &'static [u8], binding: &[u8]) -> std::result::Result<DataKey, KeyFailure> {
+    rtdb_crypto::symmetric::hkdf_sha256::<32>(purpose, master.as_slice(), &[binding]).map_err(|_| {
+        KeyFailure::InvalidEnvelope(Anomaly::from_code(crate::errors::KEY_OBJECT, "A generation key does not derive"))
+    })
+}
+
+/// One region's medium of a storage domain's generations, read only: the recovery region's key bucket under the
+/// domain key's regional replica, opened alone once the serving region is lost, when [`BucketKeyService::open`]
+/// cannot reach both media.
+///
+/// - It creates, mirrors and destroys nothing and checks no posture: reading a key cannot weaken erasure.
+/// - A generation its bucket holds as a tombstone derives nothing, so a regional destruction erases this region's
+///   copy for every reader here.
+/// - It hands out only keys derived for one purpose and binding, never a master.
+pub struct RegionalGenerations {
+    domain: StorageDomain,
+    medium: Medium,
+    masters: Leases<ServiceGeneration, DataKey>,
+}
+
+impl RegionalGenerations {
+    pub fn open(domain: StorageDomain, medium: Medium) -> Self {
+        Self { domain, medium, masters: Leases::new(Arc::new(BootClock)) }
+    }
+
+    pub fn domain(&self) -> &StorageDomain {
+        &self.domain
+    }
+
+    /// [`BucketKeyService::derived_key`] from this region's medium alone.
+    pub async fn derived_key(
+        &self, generation: ServiceGeneration, purpose: &'static [u8], binding: &[u8],
+    ) -> std::result::Result<DataKey, KeyFailure> {
+        derive(&unwrap_master(&self.masters, &self.medium, &self.domain, generation).await?, purpose, binding)
     }
 }
 
@@ -548,6 +594,33 @@ mod tests {
             }
             self.inner.replace(name, bytes).await
         }
+    }
+
+    #[tokio::test]
+    async fn a_regional_reader_derives_from_its_region_alone_and_nothing_once_destroyed() {
+        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1").unwrap();
+        let replica = Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica_key) };
+        let domain = StorageDomain::new("d").unwrap();
+        let service = BucketKeyService::open(
+            domain.clone(), Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) },
+            replica.clone(),
+        ).await.unwrap();
+        let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
+        service.create(generation).await.unwrap();
+        let served = service.derived_key(generation, b"purpose", b"binding").await.unwrap();
+
+        // The reader holds the recovery region's medium alone, yet derives the serving region's key.
+        let regional = RegionalGenerations::open(domain.clone(), replica.clone());
+        assert_eq!(regional.domain(), &domain);
+        assert_eq!(*regional.derived_key(generation, b"purpose", b"binding").await.unwrap(), *served);
+        assert_ne!(*regional.derived_key(generation, b"purpose", b"other").await.unwrap(), *served);
+        let absent = ServiceGeneration { space: SpaceId([1; 32]), generation: 2 };
+        assert!(matches!(regional.derived_key(absent, b"purpose", b"binding").await, Err(KeyFailure::Unknown)));
+
+        service.destroy_key(generation).await.unwrap();
+        let fresh = RegionalGenerations::open(domain, replica);
+        assert!(matches!(fresh.derived_key(generation, b"purpose", b"binding").await, Err(KeyFailure::Destroyed)),
+            "a regional destruction erases this region's copy for every reader here");
     }
 
     #[tokio::test]

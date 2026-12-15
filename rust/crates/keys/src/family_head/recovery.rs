@@ -262,7 +262,11 @@ impl CertificateBody {
     }
 }
 
-/// A keeper-authenticated writer signing key at its position interval.
+/// A keeper-authenticated writer signing key at its position interval: the Logkeeper segment writer key of the
+/// writer tenure that wrote the certified cut, lent for writer-tenure statements only
+/// ([`logkeeper_contract::SignKind::Tenure`]), with the positions a quorum of its keepers signed it holds.
+/// One writer epoch spans every segment its writer rolled onto, each under a fresh key, so a tenure is one segment's
+/// interval within the epoch.
 pub struct Tenure {
     pub domain: StorageDomain,
     pub database: Uuid,
@@ -309,7 +313,7 @@ impl CertifiedShipment {
             Ok(stored) => stored,
             Err(error) => { put?; return Err(error); }
         };
-        let tenure = authority.tenure(bucket, self.body.writer_epoch).await?;
+        let tenure = authority.tenure(bucket, self.body.writer_epoch, through).await?;
         let live = authority.open_regional_bucket(bucket, first).await?;
         live.check_cut(bucket, through)?;
         let (winner, signed) = open_certificate(active, bucket, &live, &tenure, &self.locator, &stored)?;
@@ -344,7 +348,7 @@ pub async fn prepare_shipment<B: RecoveryImageBuilder>(
     live.check_cut(&body.bucket, body.through)?;
     body.check(live.window, locator)?;
     drop(live);
-    let tenure = authority.tenure(&body.bucket, body.writer_epoch).await?;
+    let tenure = authority.tenure(&body.bucket, body.writer_epoch, body.through).await?;
     let chain = RegionalFamilyRead::new(family.family.clone(), family.witness.clone(), family.serving.clone())
         .recovery_chain(body.certified).await?;
     if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
@@ -384,7 +388,7 @@ fn open_certificate(
 ) -> Result<(CertificateBody, Vec<u8>)> {
     let opened = open_bucket_record(expected, locator, &live.key, sealed)?;
     let body = Signed::<CertificateBody>::from_bytes(&opened)
-        .and_then(|signed| signed.verify(&tenure.signer))
+        .and_then(|signed| signed.verify_in_context(&tenure.signer, logkeeper_contract::SignKind::Tenure.context()))
         .map_err(|_| fault("Recovery certificate signature does not check"))?;
     if body.bucket != *expected || !tenure.covers(&body) {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
@@ -655,8 +659,9 @@ pub trait RecoveryAuthority: Send + Sync {
     async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket>;
     /// Reopen the exact surviving regional generation against the destruction journal.
     async fn open_regional_bucket(&self, bucket: &Bucket, region: &RegionalKey) -> Result<EligibleBucket>;
-    /// Open the reported key from the keeper's authenticated half-open tenure.
-    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure>;
+    /// Open the reported key from the keeper's authenticated half-open tenure: the segment of writer epoch `epoch`
+    /// whose keeper-authenticated interval holds position `through`.
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, through: u64) -> Result<Tenure>;
     /// Open the complete committed state under the header's state root and derive its recovery marks.
     async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState>;
     async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>>;
@@ -893,7 +898,7 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
     let live = authority.open_regional_bucket(bucket, regional).await?;
     live.check_cut(bucket, through)?;
     drop(live);
-    let tenure = authority.tenure(bucket, cut.writer_epoch).await?;
+    let tenure = authority.tenure(bucket, cut.writer_epoch, through).await?;
     let sealed = reader.get(&cut.certificate_locator).await?;
     let current = authority.open_regional_bucket(bucket, regional).await?;
     current.check_cut(bucket, through)?;

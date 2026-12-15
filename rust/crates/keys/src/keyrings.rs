@@ -26,7 +26,7 @@ mod page;
 
 pub use ggm::{Leaf, PAGE_BITS};
 pub use keyring::{Keyring, Successor};
-pub use lineage_secrets::{LineageSecrets, PublicationKeyHome};
+pub use lineage_secrets::{LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
 pub use page::PageKey;
 use keyring::{KeyringName, Keyrings, Settled};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};

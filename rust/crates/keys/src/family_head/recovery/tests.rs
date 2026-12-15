@@ -4,6 +4,8 @@ use rtdb_value::coord::Cut;
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use rtdb_crypto::SignatureAlgorithm;
 
+/// A segment writer key lent for writer-tenure statements: it signs `logkeeper/tenure/v1\0 || message`, as
+/// `logkeeper_contract::TenureSigner` does.
 struct TestWriter {
     key: Ed25519KeyPair,
     public: PublicKey,
@@ -15,7 +17,8 @@ impl Signer for TestWriter {
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        Ok(self.key.sign(message).as_ref().try_into().unwrap())
+        let statement = [logkeeper_contract::SignKind::Tenure.context(), message].concat();
+        Ok(self.key.sign(&statement).as_ref().try_into().unwrap())
     }
 
     fn public_key(&self) -> &PublicKey { &self.public }
@@ -118,7 +121,7 @@ async fn recovery_image_requires_the_exact_log_cut_and_retirement_coverage_at_th
     impl RecoveryAuthority for Authority {
         async fn eligible_bucket(&self, _: &Bucket) -> Result<EligibleBucket> { unreachable!() }
         async fn open_regional_bucket(&self, _: &Bucket, _: &RegionalKey) -> Result<EligibleBucket> { unreachable!() }
-        async fn tenure(&self, _: &Bucket, _: NonZeroU64) -> Result<Tenure> { unreachable!() }
+        async fn tenure(&self, _: &Bucket, _: NonZeroU64, _: u64) -> Result<Tenure> { unreachable!() }
         async fn committed_state(&self, _: &FamilyHeader) -> Result<CommittedRecoveryState> {
             Ok(CommittedRecoveryState { issuer_marks: BTreeMap::new(), retired_effects: vec![[5; 32]] })
         }
@@ -237,7 +240,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
             Ok(self.opening(bucket, "east"))
         }
 
-        async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure> {
+        async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64, _: u64) -> Result<Tenure> {
             Ok(Tenure {
                 domain: StorageDomain::new(bucket.domain.as_str())?, database: bucket.database, epoch,
                 start: 5, end: 9, signer: self.signer.clone(),
@@ -533,6 +536,48 @@ fn a_sealed_certificate_checks_cose_signer_tenure_and_inventory() {
     body.suffix[0].locator = "recovery/other/window/frames".into();
     let signed = Signed::sign(&body, &writer).unwrap();
     assert!(open(&tenure, &seal(signed.as_bytes())).is_err());
+}
+
+/// The certificate is a writer-tenure statement: the same segment key's bare COSE signature, or its signature under
+/// another Logkeeper context, never opens as one.
+#[test]
+fn a_certificate_opens_only_as_the_segment_keys_tenure_statement() {
+    struct Bare(TestWriter, &'static [u8]);
+    impl Signer for Bare {
+        fn sign(&self, _: &[u8]) -> Result<Vec<u8>> { unreachable!() }
+        fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
+            Ok(self.0.key.sign(&[self.1, message].concat()).as_ref().try_into().unwrap())
+        }
+        fn public_key(&self) -> &PublicKey { &self.0.public }
+    }
+    let active = RecoveryActivation(());
+    let bucket = bucket();
+    let live = EligibleBucket {
+        bucket: bucket.clone(), window: window(), witnessed_now: bucket.start,
+        signed_restorable_floor: 2, key: DataKey::new([7; 32]),
+    };
+    let writer = test_writer(7);
+    let tenure = Tenure {
+        domain: StorageDomain::new(bucket.domain.clone()).unwrap(),
+        database: bucket.database, epoch: NonZeroU64::MIN, start: 2, end: 4,
+        signer: writer.public.clone(),
+    };
+    let body = CertificateBody {
+        bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 3, through_version: 45, through_time: bucket.start,
+        base: object("recovery/family/window/base", 2, 2, b"base"),
+        base_marks: vec![],
+        suffix: vec![object("recovery/family/window/frames", 3, 3, b"frames")],
+        certified: HeadIdentity { revision: 3, digest: [3; 32] },
+    };
+    let open = |signer: &dyn Signer| {
+        let signed = Signed::sign(&body, signer).unwrap();
+        let sealed = seal_object(&active, &bucket, CERTIFICATE_LOCATOR, &live.key, signed.as_bytes()).unwrap();
+        open_certificate(&active, &bucket, &live, &tenure, CERTIFICATE_LOCATOR, &sealed).map(|(body, _)| body)
+    };
+    assert_eq!(open(&writer).unwrap(), body);
+    for context in [&b""[..], logkeeper_contract::SignKind::Batch.context(), logkeeper_contract::SignKind::Checkpoint.context()] {
+        assert!(open(&Bare(test_writer(7), context)).is_err(), "{context:?}");
+    }
 }
 
 #[test]

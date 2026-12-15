@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use keyhome::{BootClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, Result};
+use keyhome::{BootClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
 
 use super::{LineageId, custody, hex, leases::Leases, page};
@@ -33,6 +33,38 @@ fn path(lineage: LineageId) -> String {
 
 fn context(lineage: LineageId) -> Vec<u8> {
     [&b"rtdb/keyhome/lineage/v1/"[..], &lineage.0].concat()
+}
+
+/// A lost source domain's lineage keys as its key replica holds them, opened in the recovery region alone: the
+/// replica bucket read through `keyhome::RecoveryReplica` (the primary bucket's region is gone, so the two-bucket
+/// [`KeyHome`] cannot open) and unwrapped under the domain KMS key's regional replica.
+///
+/// It reads only: it creates, adopts and retires nothing, and a lineage key whose retirement was acknowledged reads
+/// [`Error::Punctured`] here too. It hands a key only to the recovery authority, which adopts it under the
+/// replacement's own key home.
+pub struct ReplicaLineageKeys {
+    replica: RecoveryReplica,
+    kms: Arc<dyn Kms>,
+}
+
+impl ReplicaLineageKeys {
+    /// `replica`, the source domain's replica bucket in this region, and `kms`, the domain key's replica here.
+    pub fn new(replica: RecoveryReplica, kms: Arc<dyn Kms>) -> Self {
+        Self { replica, kms }
+    }
+
+    /// The domain whose replica this reads.
+    pub fn domain(&self) -> &str {
+        self.replica.domain()
+    }
+
+    /// `lineage`'s key, read from the replica and unwrapped now: nothing is cached past the call.
+    pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
+        let Some(stored) = self.replica.read(&path(lineage)).await? else {
+            return Err(Error::NotFound(path(lineage)));
+        };
+        self.kms.unwrap(&context(lineage), stored.payload()).await
+    }
 }
 
 pub struct LineageSecrets {
@@ -293,6 +325,30 @@ mod tests {
         partner.delete(lineage).await.unwrap();
         assert!(partner.retired(lineage).await.unwrap());
         assert!(matches!(partner.adopt(lineage, &recovered).await, Err(Error::Punctured)));
+    }
+
+    #[tokio::test]
+    async fn the_replica_alone_opens_a_lost_sources_lineage_key_and_never_a_retired_one() {
+        let replica = Arc::new(MemoryKeyBucket::new("replica"));
+        let kms: Arc<dyn Kms> = Arc::new(MemoryKms::new(Key32::new([1; 32])));
+        let source = LineageSecrets::new(
+            Arc::new(PublicationKeyHome::open("source", Arc::new(MemoryKeyBucket::new("primary")), replica.clone()).await.unwrap()),
+            Arc::clone(&kms),
+        );
+        let (live, retired) = (LineageId([3; 16]), LineageId([4; 16]));
+        source.create(live).await.unwrap();
+        source.create(retired).await.unwrap();
+        source.delete(retired).await.unwrap();
+
+        // The primary bucket's region is lost: only the replica and the KMS key's replica remain.
+        let recovered = ReplicaLineageKeys::new(RecoveryReplica::open("source", replica.clone()).unwrap(), Arc::clone(&kms));
+        assert_eq!(recovered.domain(), "source");
+        assert_eq!(recovered.key(live).await.unwrap().as_bytes(), source.key(live).await.unwrap().as_bytes());
+        assert!(matches!(recovered.key(retired).await, Err(Error::Punctured)), "an acknowledged retirement stays");
+        assert!(matches!(recovered.key(LineageId([5; 16])).await, Err(Error::NotFound(_))));
+
+        let other_domain = ReplicaLineageKeys::new(RecoveryReplica::open("other", replica).unwrap(), kms);
+        assert!(matches!(other_domain.key(live).await, Err(Error::NotFound(_))), "a replica opens only its own domain");
     }
 
     #[tokio::test]

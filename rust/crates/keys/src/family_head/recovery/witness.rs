@@ -40,6 +40,7 @@ use crate::{
 pub mod authority;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
+pub mod tenure;
 
 /// The largest encoded Cell record the witness writes, below DynamoDB's 400 KB item limit with room for the key
 /// and version attributes.
@@ -92,6 +93,10 @@ impl WitnessKey {
         Self::new("publication", &[
             family.domain.as_str().as_bytes(), family.founder.as_bytes(), database.as_bytes(), &writer.get().to_be_bytes(),
         ])
+    }
+
+    fn tenure(domain: &str, database: Uuid, epoch: NonZeroU64, through: u64) -> Self {
+        Self::new("tenure", &[domain.as_bytes(), database.as_bytes(), &epoch.get().to_be_bytes(), &through.to_be_bytes()])
     }
 
     fn exposure(cell: &str, operation: Uuid, source: Uuid) -> Self {
@@ -593,6 +598,31 @@ impl RecoveryWitness {
         }).await
     }
 
+    /// Record the keeper-authenticated tenure evidence of the segment holding cut `through` of writer epoch `epoch`
+    /// of `database` in storage domain `domain`. Evidence already recorded stands while `keeps` says it still proves
+    /// that tenure: every segment holding one position of one epoch is the same segment, so it names the same key.
+    pub(super) async fn record_tenure(
+        &self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64, evidence: &[u8],
+        keeps: impl Fn(&[u8]) -> bool + Send + Sync,
+    ) -> Result<()> {
+        let key = WitnessKey::tenure(domain, database, epoch, through);
+        update(self.registers(), &key, |record: Option<TenureRecord>| match record {
+            Some(held) if keeps(&held.evidence) => Ok(Step::Done(())),
+            _ => Ok(Step::Write(TenureRecord { evidence: evidence.to_vec() }, ())),
+        }).await
+    }
+
+    /// The tenure evidence recorded for cut `through` of writer epoch `epoch` of `database`, read strongly consistent
+    /// from any surviving region.
+    pub(super) async fn tenure_evidence(
+        &self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64,
+    ) -> Result<Option<Vec<u8>>> {
+        let Some(stored) = self.registers.get(&WitnessKey::tenure(domain, database, epoch, through)).await? else {
+            return Ok(None);
+        };
+        Ok(Some(decode::<TenureRecord>(&stored.value)?.evidence))
+    }
+
     /// The live bucket generation and the witness time of one fresh Cell observation.
     pub async fn live_bucket(&self, cell: &str, bucket: &Bucket) -> Result<(LiveBucket, Timestamp)> {
         let (record, now) = self.enrolled_cell(cell).await?;
@@ -826,6 +856,14 @@ impl CertificatePublications for RecoveryWitness {
         }
         Ok(Some(CommittedCertificatePublication { revision: newest.revision, cut: newest.cut }))
     }
+}
+
+/// One cut's writer tenure: the canonical bytes of Logkeeper's `TenureEvidence` (segment header, writer binding and
+/// members' signed positions), which any reader verifies under the source Cell's trust anchors.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TenureRecord {
+    evidence: Vec<u8>,
 }
 
 /// Exposure registrations, keyed by the exact loss operation and source database.

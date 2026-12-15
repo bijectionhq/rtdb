@@ -24,7 +24,12 @@ use rtdb_keys::{
             cell::{BarrierDatabase, LiveBucket},
             family_state::FamilyHeads,
             image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageClass},
-            witness::{RecoveryWitness, authority::WriterTenures},
+            Tenure,
+            witness::{
+                RecoveryWitness,
+                authority::WriterTenures,
+                tenure::{KeeperTenures, WriterTenureSigner},
+            },
         },
     },
 };
@@ -36,7 +41,7 @@ use rtdb_writer::image_export::{ExportCut, ExportedHistory};
 use uuid::Uuid;
 
 use super::shipping::{ImageSource, SourceCapture};
-use crate::databases::WriterDatabases;
+use crate::{databases::WriterDatabases, residency::Residency};
 
 /// The witness-backed authority one database cut is certified under.
 #[async_trait]
@@ -177,7 +182,7 @@ impl CaptureBinding for WitnessCaptureBinding {
         let state = self.heads.committed_state(&header).await?;
         let view = self.witness.view(cell).await?;
         let bucket = covering(&view.live_buckets, at, &self.class, founder)?.clone();
-        let writer = self.tenures.signer(at.database, at.writer_epoch).await?;
+        let writer = self.tenures.signer(&bucket, at.writer_epoch, at.position).await?;
         Ok(CaptureAuthority {
             family: head,
             writer,
@@ -186,6 +191,48 @@ impl CaptureBinding for WitnessCaptureBinding {
             issuer_marks: state.issuer_marks,
             retired_effects: state.retired_effects,
         })
+    }
+}
+
+/// The serving node's [`WriterTenures`]: tenures read through `keeper` (recorded, keeper-authenticated evidence), and
+/// the signer of a writer tenure this node holds.
+///
+/// - Only the seat of the certified database whose seal won writer epoch `epoch` here signs, never an erase-only seat.
+/// - It lends its current segment's writer key (`Seat::tenure`) only once that segment's keeper-authenticated tenure
+///   holds the certified cut, and only after recording the evidence in the witness, so every reader, the partner
+///   region's included, checks the certificate against the same segment key without this node or its keepers.
+/// - A cut its writer already rolled past lies below the current segment's base: no signer is lent, and the next
+///   barrier certifies a cut of the current segment.
+pub struct ResidentTenures {
+    keeper: Arc<KeeperTenures>,
+    residency: Arc<Residency>,
+}
+
+impl ResidentTenures {
+    pub fn new(keeper: Arc<KeeperTenures>, residency: Arc<Residency>) -> Self {
+        Self { keeper, residency }
+    }
+}
+
+#[async_trait]
+impl WriterTenures for ResidentTenures {
+    async fn tenure(&self, bucket: &Bucket, epoch: std::num::NonZeroU64, through: u64) -> Result<Tenure> {
+        self.keeper.tenure(bucket, epoch, through).await
+    }
+
+    async fn signer(&self, bucket: &Bucket, epoch: std::num::NonZeroU64, through: u64) -> Result<Arc<dyn Signer>> {
+        let not_held = || Anomaly::from_code(
+            Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
+            "This node holds no writer tenure of the certified database at the certified epoch",
+        );
+        let seated = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
+        if seated.seat_version != epoch.get() || seated.transient_erase() {
+            return Err(not_held());
+        }
+        let (signer, evidence) = seated.seat.tenure().await.map_err(rtdb_log::log_error)?;
+        let domain = StorageDomain::new(bucket.domain.as_str())?;
+        self.keeper.record(&domain, bucket.database, epoch, through, &evidence).await?;
+        Ok(Arc::new(WriterTenureSigner::new(signer)?))
     }
 }
 
@@ -217,6 +264,26 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_node_lends_no_tenure_signer_for_a_database_it_does_not_hold() {
+        use rtdb_keys::family_head::recovery::witness::{WitnessTime, memory::MemoryWitnessTable};
+
+        let table = MemoryWitnessTable::new(["eu-west-1", "eu-west-2", "eu-central-1"]);
+        let wall = rtdb_effects::manual::SharedWall::over(Arc::new(std::sync::atomic::AtomicI64::new(150)));
+        let witness = Arc::new(RecoveryWitness::new(table.replica("eu-west-1"), WitnessTime::new(wall, std::time::Duration::ZERO)));
+        let keeper = Arc::new(KeeperTenures::new(witness, Arc::new(logkeeper_testkit::TestIdentities::new())));
+        let tenures = ResidentTenures::new(keeper, Arc::new(Residency::new(1, 1)));
+        let schedule = BucketSchedule::new(
+            StorageDomain::new("domain").unwrap(), "standard".into(),
+            Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(40).unwrap() },
+            ["eu-west-1".into(), "eu-west-2".into()],
+        ).unwrap();
+        let bucket = schedule.covering(Uuid::from_u128(1), Uuid::from_u128(2), Timestamp(0)).unwrap();
+        let refused = tenures.signer(&bucket, NonZeroU64::new(4).unwrap(), 10).await.err().expect("no seat is held");
+        assert!(refused.is(&Kind::Conflict(rtdb_value::error::ConflictKind::Fenced)));
+        assert!(tenures.tenure(&bucket, NonZeroU64::new(4).unwrap(), 10).await.is_err(), "no tenure is recorded");
+    }
 
     #[test]
     fn a_capture_binds_the_one_live_bucket_of_its_class_and_family_whose_width_covers_its_cut() {

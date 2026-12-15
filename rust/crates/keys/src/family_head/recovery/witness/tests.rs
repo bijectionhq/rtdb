@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use rtdb_effects::manual::SharedWall;
 
 use super::{
-    authority::{CommittedEvidence, KeyHomeRecoveryKeys, RecoveryKeys, WitnessRecoveryAuthority},
+    authority::{CommittedEvidence, RecoveryKeys, ReplicaRecoveryKeys, WitnessRecoveryAuthority},
     memory::{MemoryWitnessTable, WriteFault},
     *,
 };
@@ -190,7 +190,7 @@ impl RecoveryKeys for NoKeys {
 
 #[async_trait]
 impl CommittedEvidence for NoKeys {
-    async fn tenure(&self, _: &Bucket, _: NonZeroU64) -> Result<Tenure> {
+    async fn tenure(&self, _: &Bucket, _: NonZeroU64, _: u64) -> Result<Tenure> {
         Err(fault("No tenure in this test"))
     }
 
@@ -311,14 +311,155 @@ async fn the_fence_admits_controls_loss_decision_once_and_refuses_another_reader
     assert!(matches!(source.read_generation(CELL).await.unwrap(), WriterGeneration::Serving { admitted_loss: None, .. }));
 }
 
-async fn recovery_keys(region: &str) -> (KeyHomeRecoveryKeys, Arc<crate::BucketKeyService>, Arc<crate::keyrings::LineageSecrets>) {
-    let generations = Arc::new(crate::BucketKeyService::memory(StorageDomain::new("domain").unwrap()).await.unwrap());
+mod tenures {
+    use logkeeper_contract::{
+        CellId, DbId, DbRef, DomainId, EMPTY_CHAIN, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PositionState, Predecessor, RootBasis,
+        SegmentGenesis, SegmentRef, SignedPosition, Signer as SegmentSigner, Stamps, TenureEvidence, TenureSigner,
+        ZERO_NONCE, Zone,
+    };
+    use logkeeper_testkit::{TestIdentities, bind_writer, pool_in, unbound_writer};
+    use rtdb_crypto::Signer as _;
+
+    use super::*;
+    use crate::family_head::recovery::witness::{authority::WriterTenures, tenure::{KeeperTenures, WriterTenureSigner}};
+
+    const EPOCH: NonZeroU64 = NonZeroU64::new(4).unwrap();
+
+    fn zone(k: u128) -> Zone {
+        Zone::new(["a", "b", "c"][(k - 1) as usize]).unwrap()
+    }
+
+    fn identities() -> Arc<TestIdentities> {
+        let ids = TestIdentities::new();
+        for k in 1..=3 {
+            ids.issue(KeeperId(k), zone(k));
+        }
+        Arc::new(ids)
+    }
+
+    /// A segment of `bucket(database)`'s database from position 11, written under the segment key of seed 5.
+    fn segment(database: u128) -> SegmentRef {
+        SegmentRef::new(bind_writer(SegmentGenesis {
+            format: LOG_FORMAT,
+            db: DbRef {
+                cell: CellId::new(CELL).unwrap(),
+                pool: pool_in(DomainId::new("domain").unwrap(), "pool"),
+                db: DbId(Uuid::from_u128(database).as_u128()),
+            },
+            feed_key: FeedKey::default(),
+            writer: [1; 32],
+            writer_node: NodeId(2),
+            writer_binding: unbound_writer(),
+            segment_key: SegmentSigner::from_seed(&[5; 32]).public_key(),
+            base: Lsn(11),
+            predecessor: Predecessor::Root { digest: [0; 32], through: Lsn(10), chain: EMPTY_CHAIN, basis: RootBasis::Empty },
+            members: (1..=3).map(|k| Member { keeper: KeeperId(k), zone: zone(k) }).collect(),
+            masking_base: Lsn(0),
+            nonce: 42,
+            last_allowed: Lsn(100),
+            time_floor: 0,
+        }))
+    }
+
+    /// Keepers 1 and 2 hold through `held`; keeper 3 holds nothing past the base.
+    fn evidence(ids: &TestIdentities, segment: &SegmentRef, held: u64) -> TenureEvidence {
+        let stamp = |k: u128, accepted: u64| SignedPosition::sign(
+            &ids.issue(KeeperId(k), zone(k)), segment.id, PositionState::Open, Lsn(accepted), [0; 32], 1_000, ZERO_NONCE,
+        ).unwrap();
+        TenureEvidence::of(segment, Stamps {
+            segment: segment.id, nonce: None, stamps: vec![stamp(1, held), stamp(2, held + 3), stamp(3, 10)],
+        })
+    }
+
+    #[tokio::test]
+    async fn a_recorded_keeper_tenure_opens_the_segment_key_in_the_recovery_region() {
+        let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+        let clock = Clock::at(150);
+        let ids = identities();
+        let source = KeeperTenures::new(witness(&table, SERVING, &clock), ids.clone());
+        let segment = segment(1);
+        let domain = StorageDomain::new("domain").unwrap();
+        let database = bucket(1).database;
+
+        assert!(source.record(&domain, database, EPOCH, 21, &evidence(&ids, &segment, 20)).await.is_err(),
+            "a cut past the quorum-held position is outside the tenure");
+        assert!(source.record(&domain, Uuid::from_u128(2), EPOCH, 15, &evidence(&ids, &segment, 20)).await.is_err(),
+            "evidence of another database");
+        source.record(&domain, database, EPOCH, 15, &evidence(&ids, &segment, 20)).await.unwrap();
+        // A retry with fresher stamps keeps the recorded evidence, which still proves the tenure.
+        source.record(&domain, database, EPOCH, 15, &evidence(&ids, &segment, 30)).await.unwrap();
+
+        // The serving region is lost: the recovery region's replica of the witness alone answers.
+        table.lose(SERVING);
+        let partner = KeeperTenures::new(witness(&table, RECOVERY, &clock), ids.clone());
+        let tenure = partner.tenure(&bucket(1), EPOCH, 15).await.unwrap();
+        assert_eq!((tenure.start, tenure.end, tenure.epoch, tenure.database), (11, 21, EPOCH, database));
+        let lent = TenureSigner::new(&segment, Arc::new(SegmentSigner::from_seed(&[5; 32]))).unwrap();
+        let signer = WriterTenureSigner::new(lent).unwrap();
+        assert_eq!(tenure.signer, *signer.public_key());
+        assert!(signer.sign(b"bare").is_err(), "a writer-tenure signer signs COSE tenure statements only");
+
+        assert!(partner.signer(&bucket(1), EPOCH, 15).await.is_err(), "a tenure reader lends no signer");
+        assert!(partner.tenure(&bucket(1), EPOCH, 16).await.is_err(), "no tenure is recorded for another cut");
+        assert!(partner.tenure(&bucket(1), NonZeroU64::new(5).unwrap(), 15).await.is_err(), "nor for another epoch");
+        assert!(KeeperTenures::new(witness(&table, RECOVERY, &clock), Arc::new(TestIdentities::new()))
+            .tenure(&bucket(1), EPOCH, 15).await.is_err(), "evidence verifies only under the source's trust anchors");
+    }
+}
+
+/// The serving and recovery regions' media of one storage domain.
+fn regional_media() -> (crate::Medium, crate::Medium) {
+    let (serving_key, recovery_key) = crate::bucket::MemoryDomainKey::pair("memory/domain", SERVING, RECOVERY).unwrap();
+    (
+        crate::Medium { bucket: Arc::new(crate::bucket::MemoryBucket::new(SERVING)), key: Arc::new(serving_key) },
+        crate::Medium { bucket: Arc::new(crate::bucket::MemoryBucket::new(RECOVERY)), key: Arc::new(recovery_key) },
+    )
+}
+
+/// Recovery keys opened from the recovery region's media alone (its generation bucket and key replica, and the key
+/// home's replica bucket), beside the serving domain's two-region generation service and lineage keys that wrote them.
+async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<crate::BucketKeyService>, Arc<crate::keyrings::LineageSecrets>) {
+    let domain = StorageDomain::new("domain").unwrap();
+    let (serving, recovery) = regional_media();
+    let generations = Arc::new(crate::BucketKeyService::open(domain.clone(), serving, recovery.clone()).await.unwrap());
+    let replica = Arc::new(keyhome::MemoryKeyBucket::new("b"));
+    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32])));
     let home = Arc::new(crate::keyrings::PublicationKeyHome::open(
-        "domain", Arc::new(keyhome::MemoryKeyBucket::new("a")), Arc::new(keyhome::MemoryKeyBucket::new("b")),
+        "domain", Arc::new(keyhome::MemoryKeyBucket::new("a")), replica.clone(),
     ).await.unwrap());
-    let lineages = Arc::new(crate::keyrings::LineageSecrets::new(home, Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32])))));
-    let keys = KeyHomeRecoveryKeys::new(region.into(), Arc::clone(&generations), Arc::clone(&lineages)).unwrap();
+    let lineages = Arc::new(crate::keyrings::LineageSecrets::new(home, Arc::clone(&kms)));
+    let keys = ReplicaRecoveryKeys::new(
+        region.into(),
+        Arc::new(crate::RegionalGenerations::open(domain, recovery)),
+        Arc::new(crate::keyrings::ReplicaLineageKeys::new(keyhome::RecoveryReplica::open("domain", replica).unwrap(), kms)),
+    ).unwrap();
     (keys, generations, lineages)
+}
+
+#[tokio::test]
+async fn recovery_keys_open_from_the_recovery_region_alone_and_refuse_another_domains_reader() {
+    use crate::KeyService;
+    let (keys, generations, _) = recovery_keys(RECOVERY).await;
+    assert_eq!(keys.region(), RECOVERY);
+    let certified = bucket(1);
+    let regional = certified.regional_keys[1].generation;
+    let name = crate::family_head::recovery::buckets::generation_name(regional);
+    generations.create(name).await.unwrap();
+    // The serving region's media take no part: the same key derives from the recovery bucket and key replica alone.
+    let binding = canonical(b"rtdb.recovery-bucket-key/v1", &certified).unwrap();
+    let served = generations.derived_key(name, b"rtdb.recovery-bucket-key/v1", &binding).await.unwrap();
+    assert_eq!(*keys.open(&certified, regional).await.unwrap(), *served);
+
+    let (_, recovery) = regional_media();
+    let mismatched = ReplicaRecoveryKeys::new(
+        RECOVERY.into(),
+        Arc::new(crate::RegionalGenerations::open(StorageDomain::new("domain").unwrap(), recovery)),
+        Arc::new(crate::keyrings::ReplicaLineageKeys::new(
+            keyhome::RecoveryReplica::open("other", Arc::new(keyhome::MemoryKeyBucket::new("b"))).unwrap(),
+            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]))),
+        )),
+    );
+    assert!(mismatched.is_err(), "generations and lineage keys of two domains never pair");
 }
 
 #[tokio::test]
@@ -355,7 +496,9 @@ async fn the_source_lineage_opens_only_behind_a_settled_fence_on_a_live_bucket()
     let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
     let clock = Clock::at(150);
     let serving = enrolled(&table, &clock).await;
-    let authority = WitnessRecoveryAuthority::new(serving.clone(), CELL.into(), RECOVERY.into(), Arc::new(keys), Arc::new(NoKeys));
+    let authority = WitnessRecoveryAuthority::new(
+        serving.clone(), CELL.into(), RECOVERY.into(), Arc::new(keys), Arc::new(NoKeys),
+    );
     assert!(authority.source_lineage(&bucket(1)).await.is_err(), "a serving source never hands out its lineage");
 
     let declared = admitted(loss("replacement"));

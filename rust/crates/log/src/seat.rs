@@ -12,7 +12,7 @@ use std::{
 
 use logkeeper_contract::{
     Appended, BatchSeal, Checkpoint, D_SEG, Digest32, DurablePoint, EndCause, Head, HeadVersion, Lsn, Next, Pending,
-    ReadResult, Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, Unknown, UnknownCause, WriteError, WriteResult, Writer,
+    ReadResult, Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, WriteError, WriteResult, Writer,
 };
 use rtdb_history::writer_evidence::segment_genesis_digest;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
@@ -467,6 +467,18 @@ impl Seat {
         let held = self.held.read().await;
         let checkpoint = held.as_ref().ok_or(Refusal::Fenced)?.checkpoint(through, root, last_masking);
         self.observed(checkpoint.map_err(WriteError::Definite)).map_err(definite)
+    }
+
+    /// The capability's segment writer key lent for writer-tenure statements (`Writer::tenure_signer`), with the
+    /// keeper-authenticated evidence of the same segment's tenure (its header, writer binding and the members' signed
+    /// positions from `Writer::stamps`). Both are read under one hold of the capability, so no roll moves either to
+    /// another segment; evidence that does not yet hold a position proves no tenure for it.
+    pub async fn tenure(&self) -> ReadResult<(TenureSigner, TenureEvidence)> {
+        let held = self.held.read().await;
+        let writer = held.as_ref().ok_or(Refusal::Fenced)?;
+        let signer = self.observed(writer.tenure_signer().map_err(WriteError::Definite)).map_err(definite)?;
+        let stamps = writer.stamps().await?;
+        Ok((signer, TenureEvidence::of(writer.segment(), stamps)))
     }
 
     pub async fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> {
@@ -1187,6 +1199,23 @@ mod tests {
             monotonic.sleep(Duration::from_millis(610)).await;
             assert!(writer.needs_reseal(), "within the 200 ms roll lead of its 800 ms lifetime");
         });
+    }
+
+    #[tokio::test]
+    async fn a_seat_lends_its_segment_key_with_that_segments_tenure_evidence() {
+        let (_world, _log, writer) = hot_writer().await;
+        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let segment = seat.segment();
+        let (signer, evidence) = seat.tenure().await.unwrap();
+        assert_eq!(signer.segment(), segment.id);
+        assert_eq!(signer.public_key(), segment.genesis.segment_key);
+        let statement = b"recovery certificate";
+        assert!(logkeeper_contract::verify_tenure(&signer.public_key(), statement, &signer.sign(statement)));
+        assert_eq!(evidence.header, segment.genesis.header());
+        assert_eq!(TenureEvidence::decode(&evidence.bytes()).as_ref(), Some(&evidence));
+
+        seat.withdraw().await;
+        assert!(seat.tenure().await.is_err(), "a withdrawn seat lends no tenure");
     }
 
     #[tokio::test]
