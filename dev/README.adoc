@@ -76,6 +76,27 @@ Use the Cell's name as the local authentication realm.
 Configure the serving node to authenticate `kernel` and grant its required rights on the `kernel` database name.
 The operator request records membership with that database's birth.
 
+== Comparing SQL and pgwire behavior
+
+Use Python 3.11 or later with `psycopg[binary]>=3.2,<4`.
+Provide connection URIs through environment variables.
+The first argument names the reference server.
+
+[source,shell]
+----
+python3 bench/scripts/sql_compare.py XTDB_SOURCE RTDB_TARGET > comparison.json
+----
+
+This read-only suite issues 400 deterministic probes over pgwire.
+It compares typed values, row order and nulls, including explicit preparation, repeated parameter binding and binary results.
+Every query must succeed on all servers with matching rows for the command to exit successfully.
+The JSON report lists the SQL, parameters and per-server result for each difference.
+`reference_error` and `target_error` identify the failing side in a two-server run.
+`all_error` means every server rejected a probe.
+`result_difference` means successful responses disagreed.
+A lost connection aborts the run.
+Use the separate temporal exercise for writes and system history.
+
 == Comparing temporal SQL and commit scaling
 
 Install Python 3.11 or later with `psycopg[binary]>=3.2,<4`.
