@@ -532,6 +532,7 @@ variables {
   }
   private_subnet_ids  = ["subnet-11111111", "subnet-22222222"]
   recovery_region     = "eu-west-1"
+  witness_region      = "eu-central-1"
   issuer              = { filename = ".terraform/issuer-test.zip" }
   issuer_https_ca_pem = "-----BEGIN CERTIFICATE-----\nfunction-url-fixture\n-----END CERTIFICATE-----"
   aws_https_ca_pem    = "-----BEGIN CERTIFICATE-----\naws-api-fixture\n-----END CERTIFICATE-----"
@@ -813,7 +814,7 @@ run "the_cell_rejects_a_replica_in_the_primary_region" {
   variables {
     recovery_region = "eu-north-1"
   }
-  expect_failures = [aws_kms_replica_key.domain]
+  expect_failures = [aws_kms_replica_key.domain, aws_dynamodb_table.recovery_witness]
 }
 
 run "the_cell_rejects_a_replica_outside_the_recovery_region" {
@@ -1128,4 +1129,35 @@ run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
     )
     error_message = "A pool's followers share the cell's follower security group and execution role, and only nodes reach their peer listener."
   }
+}
+
+run "the_recovery_witness_is_one_strongly_consistent_table_across_three_regions" {
+  command = plan
+  assert {
+    condition = (
+      aws_dynamodb_table.recovery_witness.hash_key == "key" &&
+      aws_dynamodb_table.recovery_witness.billing_mode == "PAY_PER_REQUEST" &&
+      one(aws_dynamodb_table.recovery_witness.replica).region_name == "eu-west-1" &&
+      one(aws_dynamodb_table.recovery_witness.replica).consistency_mode == "STRONG" &&
+      one(aws_dynamodb_table.recovery_witness.global_table_witness).region_name == "eu-central-1" &&
+      length(aws_dynamodb_table.recovery_witness.local_secondary_index) == 0 &&
+      length(aws_dynamodb_table.recovery_witness.global_secondary_index) == 0
+    )
+    error_message = "The witness is a key-only MRSC table with a recovery-region replica and a third-region witness."
+  }
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_iam_role_policy.control_witness.policy).Statement :
+      toset(statement.Action) == toset(["dynamodb:GetItem", "dynamodb:PutItem"])
+    ])
+    error_message = "Control reads and conditionally writes the witness and nothing else."
+  }
+}
+
+run "the_recovery_witness_needs_a_third_distinct_region" {
+  command = plan
+  variables {
+    witness_region = "eu-west-1"
+  }
+  expect_failures = [aws_dynamodb_table.recovery_witness]
 }

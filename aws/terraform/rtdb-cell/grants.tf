@@ -197,6 +197,8 @@ locals {
         Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = "${aws_s3_bucket.recovery_history.arn}/*"
       },
+      # Writer enrollment, coverage and bucket generations in the recovery witness (witness.tf).
+      local.witness_access,
       local.key_posture,
       local.key_list,
       {

@@ -61,6 +61,7 @@ locals {
           kmsKeyArn: ${aws_kms_key.domain.arn}
           replicaKmsKeyArn: ${aws_kms_replica_key.domain.arn}
         recoveryHistoryBucket: ${aws_s3_bucket.recovery_history.bucket}
+        recoveryWitness: {table: ${aws_dynamodb_table.recovery_witness.name}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}
         metrics: {namespace: rtdb.metrics}
   YAML
 
@@ -93,6 +94,7 @@ locals {
     "${aws_s3_bucket.recovery_history.bucket}.${local.s3_replica}",
     "kms.${local.region}.${local.aws_suffix}",
     "kms.${var.recovery_region}.${local.aws_suffix}",
+    "dynamodb.${local.region}.${local.aws_suffix}",
     "monitoring.${local.region}.${local.aws_suffix}",
   ] : "https://${host}"]
 
