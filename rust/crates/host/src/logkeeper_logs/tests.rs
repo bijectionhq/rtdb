@@ -374,7 +374,13 @@ async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
     let checkpoint = parked.value.checkpoint().cloned().expect("a park from Hot carries a checkpoint");
     let basis = RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: checkpoint.through };
     let deadlines = rtdb_log::deadline::RowDeadlineRoots { slots: Some([73; 32]), fired: None };
-    let adopt = || child.adopt_fork_with_deadlines(Bytes::from_static(b"child root"), basis.clone(), deadlines);
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot};
+    let child_root = ColdRoot::Fork(ForkRoot {
+        parent: parent.database(), at: checkpoint.through.0, root: [7; 32], cut: ForkCut::Head,
+        depth: 1, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+        birth_time: rtdb_value::timestamp::Timestamp(42), filtered: None, shared: None, custody_edep: None,
+    }).encode().unwrap();
+    let adopt = || child.adopt_fork_with_deadlines(child_root.clone(), basis.clone(), deadlines);
 
     assert_eq!(adopt().await.unwrap_err(), WriteError::Definite(Refusal::RootUnavailable), "the parent's root is fetched to check the basis");
     assert_eq!(child.head().await.unwrap_err(), Refusal::NotFound);
@@ -402,8 +408,15 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     let feed_key = FeedKey::new(b"orders-by-region".to_vec()).unwrap();
     let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(from.db.db, Bytes::from_static(b"empty")) };
     let born = from.heads.birth(&from.db, birth).await.unwrap();
-    let adopted = to.seal(born.version, Next::Move { to: to.db.pool.clone() }).await.unwrap().into_head();
-    assert_eq!(adopted.version.0, born.version.0 + 1);
+    let id = uuid::Uuid::from_u128(8);
+    let initial = from.observe_head().await.unwrap();
+    assert_eq!(initial.head, born);
+    let fenced = from.fence_parked_for_move(&initial, id, Bytes::from_static(b"move")).await.unwrap();
+    assert_eq!(fenced.version.0, born.version.0 + 1);
+    let source = from.observe_head().await.unwrap();
+    assert_eq!(source.head, fenced);
+    let adopted = to.adopt_move_at(&source, id).await.unwrap().into_head();
+    assert_eq!(adopted.version.0, fenced.version.0 + 1);
     assert_eq!(logkeeper::locator::head_key(&from.db), logkeeper::locator::head_key(&to.db));
     assert_eq!(logkeeper::locator::head_prefix(&to.db.pool.domain), "head/domain/");
     assert_eq!(from.head().await.unwrap(), adopted);
