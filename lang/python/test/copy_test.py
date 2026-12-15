@@ -9,7 +9,8 @@ def conn_params():
     return {
         'dbname': fresh_database(),
         'host': os.getenv('PG_HOST') or 'localhost',
-        'port': os.getenv('PG_PORT') or 5439
+        'port': os.getenv('PG_PORT') or 5439,
+        'user': os.getenv('PG_USER') or 'rtdb',
     }
 
 

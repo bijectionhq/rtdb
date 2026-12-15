@@ -79,5 +79,5 @@ def test_execute_many_3597():
             cur.execute('SELECT * FROM docs ORDER BY _id')
             assert cur.fetchall() == [(1, 'Alice'), (2, 'Bob'), (3, 'Charlie')]
 
-            cur.execute('SELECT * FROM xt.txs ORDER BY _id')
+            cur.execute('SELECT DISTINCT _system_from FROM docs')
             assert len(cur.fetchall()) == 1
