@@ -581,7 +581,7 @@ fn predicate_of(predicate: Option<proto::Predicate>) -> Result<Predicate> {
     })
 }
 
-fn guard(guard: &Guard) -> proto::TypedGuard {
+pub(crate) fn guard(guard: &Guard) -> proto::TypedGuard {
     use proto::typed_guard::{Kind, Unchanged};
     proto::TypedGuard {
         kind: Some(match guard {
@@ -604,7 +604,7 @@ fn guard(guard: &Guard) -> proto::TypedGuard {
     }
 }
 
-fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
+pub(crate) fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
     use proto::typed_guard::Kind;
     Ok(match required(guard.kind, "a guard's kind")? {
         Kind::Unchanged(unchanged) => Guard::Unchanged {
@@ -977,7 +977,7 @@ fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
     Ok(key)
 }
 
-fn mutation(mutation: &Mutation) -> proto::Mutation {
+pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
     use proto::mutation::{Delete, DropTable, Kind, Put, Retract};
     let kind = match mutation {
         Mutation::Define(def) => Kind::Define(table_def(def, None)),
@@ -1052,7 +1052,7 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
     proto::Mutation { kind: Some(kind), bound_debits }
 }
 
-fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
+pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     use proto::mutation::Kind;
     let kind = required(mutation.kind, "a mutation's kind")?;
     if !mutation.bound_debits.is_empty() && !matches!(&kind, Kind::Put(_) | Kind::PutBound(_)) {
@@ -1244,7 +1244,7 @@ fn bound_debits_of(raw: Vec<proto::BoundDebit>) -> Result<rtdb_typed::submit::Bo
     BoundDebits::new(entries).ok_or_else(|| invalid("Bound debits must name distinct groups"))
 }
 
-fn condition(condition: &Condition) -> proto::alternative::Condition {
+pub(crate) fn condition(condition: &Condition) -> proto::alternative::Condition {
     use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
     match condition {
         Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
@@ -1259,7 +1259,7 @@ fn condition(condition: &Condition) -> proto::alternative::Condition {
     }
 }
 
-fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
+pub(crate) fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
     use proto::alternative::Condition as ProtoCondition;
     Ok(match condition {
         ProtoCondition::Guards(group) => Condition::Guards(
@@ -1312,38 +1312,6 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
         alternative: submit.alternative.map(alternative_of).transpose()?,
         within: submit.within.map(history_window_of).transpose()?,
     })
-}
-
-pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::PublicationPart {
-    proto::PublicationPart {
-        guards: part.guards.iter().map(guard).collect(),
-        ops: part.primary.iter().map(mutation).collect(),
-        alternative: (part.condition.is_some() || !part.on_false.is_empty()).then(|| proto::Alternative {
-            condition: part.condition.as_ref().map(condition),
-            on_false: part.on_false.iter().map(mutation).collect(),
-        }),
-        fence_claims: part.fence_claims().iter().map(super::fences::claim).collect(),
-        expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),
-    }
-}
-
-pub(crate) fn publication_part_of(wire: proto::PublicationPart) -> std::result::Result<crate::publication::Part, crate::publication::PartError> {
-    use crate::publication::{Part, PartError};
-    let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
-    let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
-    let (condition, on_false) = match wire.alternative {
-        Some(alternative) => (
-            alternative.condition.map(condition_of).transpose().map_err(|_| PartError::InvalidEncoding)?,
-            alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?,
-        ),
-        None => (None, Vec::new()),
-    };
-    let fence_claims = wire.fence_claims.into_iter().map(super::fences::claim_of)
-        .collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
-    let incarnation = wire.expected_incarnation.map(|bytes| array(bytes, "publication incarnation")
-        .map(rtdb_typed::fence::FenceIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
-    Part::fragment(guards, ops, condition, on_false)?
-        .with_fence_claims(fence_claims).with_expected_incarnation(incarnation)
 }
 
 pub(crate) fn branch(branch: Branch) -> i32 {

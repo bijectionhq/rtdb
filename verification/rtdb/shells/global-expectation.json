@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/family/typed.rs"
+        "rust/crates/tx/src/publication.rs"
       ],
       "require": {
         "the canonical part authenticates its required incarnation (R94)": "(?s)expected_incarnation: part\\.expected_incarnation\\(\\)\\.map\\(\\|incarnation\\| incarnation\\.bytes\\(\\)\\.to_vec\\(\\)\\),.*?wire\\.expected_incarnation\\.map.*?\\.with_expected_incarnation\\(incarnation\\)"

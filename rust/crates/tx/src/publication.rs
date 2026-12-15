@@ -10,6 +10,8 @@ use rtdb_value::cell::{Cell};
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
 
+use crate::family::{array, fences, proto, typed::{condition, condition_of, guard, guard_of, mutation, mutation_of}};
+
 /// Scope of a publication and its receipt key.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PublicationId {
@@ -217,7 +219,7 @@ impl Part {
     /// The canonical typed payload for durable part storage. Its enclosing stage record binds the publication and name.
     pub fn encode(&self) -> Vec<u8> {
         use prost::Message as _;
-        crate::family::typed::publication_part(self).encode_to_vec()
+        publication_part(self).encode_to_vec()
     }
 
     /// Open a durable part's exact canonical bytes.
@@ -225,7 +227,7 @@ impl Part {
         use prost::Message as _;
         if bytes.first() == Some(&0) { return Err(PartError::InvalidEncoding); }
         let encoded = crate::family::proto::PublicationPart::decode(bytes).map_err(|_| PartError::InvalidEncoding)?;
-        let part = crate::family::typed::publication_part_of(encoded)?;
+        let part = publication_part_of(encoded)?;
         if part.encode() != bytes { return Err(PartError::InvalidEncoding); }
         Ok(part)
     }
@@ -483,6 +485,37 @@ pub fn join<'a>(
         fence_lineage: None,
         database_id: database.bytes(), retry_key, guards, ops, alternative: condition.finish(on_false)?, within,
     })
+}
+
+fn publication_part(part: &Part) -> proto::PublicationPart {
+    proto::PublicationPart {
+        guards: part.guards.iter().map(guard).collect(),
+        ops: part.primary.iter().map(mutation).collect(),
+        alternative: (part.condition.is_some() || !part.on_false.is_empty()).then(|| proto::Alternative {
+            condition: part.condition.as_ref().map(condition),
+            on_false: part.on_false.iter().map(mutation).collect(),
+        }),
+        fence_claims: part.fence_claims().iter().map(fences::claim).collect(),
+        expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),
+    }
+}
+
+fn publication_part_of(wire: proto::PublicationPart) -> Result<Part, PartError> {
+    let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
+    let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
+    let (condition, on_false) = match wire.alternative {
+        Some(alternative) => (
+            alternative.condition.map(condition_of).transpose().map_err(|_| PartError::InvalidEncoding)?,
+            alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?,
+        ),
+        None => (None, Vec::new()),
+    };
+    let fence_claims = wire.fence_claims.into_iter().map(fences::claim_of)
+        .collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
+    let incarnation = wire.expected_incarnation.map(|bytes| array(bytes, "publication incarnation")
+        .map(rtdb_typed::fence::FenceIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
+    Part::fragment(guards, ops, condition, on_false)?
+        .with_fence_claims(fence_claims).with_expected_incarnation(incarnation)
 }
 
 #[cfg(test)]
