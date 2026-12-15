@@ -87,6 +87,8 @@ Its closed dispatch makes every compiled `BlobStore` implementation a callee of 
 
 The policy does not yet qualify the release.
 RTDB projects a consumed permit into a deadline or visibility that its caller then applies, while the checker admits an effect only inside the consumer's own call subtree.
+Only pgwire answers pass `DeliveryIo`; every HTTP/2 answer is written by its connection task through `EgressIo` after a queued handoff, and some HTTP/2 answers admit nothing to that egress.
+The [read architecture record](../../dev/architecture/read.md) ("Answer release authority") records the move-only release authority and the authority-carrying types that close both gaps.
 The control plane's copy export admits a client-signed capability chain carried in a host control request, so a host entrypoint constructs and consumes a permit.
 The node's own lifecycle work, such as sealing a terminal or recovering fences, reaches blob reads from host entrypoints through no `internal` authority consumer, because the policy names none yet.
 The node and protocol drivers still reach transports and handlers through trait objects and function pointers that the export reports as unresolved, and the answer egress is reached only inside generic external code, so the absence of a client-entered unmediated effect proves nothing yet.

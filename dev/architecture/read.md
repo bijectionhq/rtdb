@@ -608,6 +608,64 @@ A follower's `FollowerAdapter` refuses writes, change feeds and linearizable rea
 
 
 
+## Answer release authority
+
+Putting an answer's bytes on a client transport is a protected effect (`spec/trust.allium`: a protected effect reached from a client entry requires a phase-current consumer of the exact Permit).
+This section records how release is gated today, the endgame in which release spends a move-only authority, and the cutover that reaches it; each stage lands as a hard cutover that updates this section, `spec/read.allium` and `spec/trust.allium` in the same commit.
+
+### Current release gates
+
+- Two socket guards exist.
+  `rtdb-delivery::DeliveryIo` guards pgwire and checks the connection's `AnswerHandoff` only while `DeliveryGrant::deliver` has entered a handoff; with an empty slot, or a grant without a deadline, a write passes unchecked.
+  `rtdb-database::delivery::egress::EgressIo` guards every HTTP/2 connection and checks the earliest admitted cutoff and the liveness of admitted grants; with nothing admitted, every write passes.
+- An `Authorized<DatabaseTarget>` is consumed at release only for adapter-server `Data.Read` pages, which advance the stored permit and consume the advanced copy through `into_read_release_deadline`.
+- pgwire, Native SQL, Flight SQL queries and Native Changes hold the admission permit by reference, advance it in `check_still_attached` and drop the result; release then rests on `HeldQueryDelivery` and the held view.
+  A configured account has no permit at all: its read is `Principal::authorize_scoped` in `rtdb-auth`, which yields a `ReaderScope`.
+- adapter-server `Data.Changes`, `SealedRead`, `SealedChanges` and `Place`, and Flight SQL action results admit no grant to the connection egress, so their frames pass `EgressIo` unfenced.
+- Relays and the cell ingress `restrict` the egress with the upstream peer's `x-rtdb-answer-deadline`, which no local authority backs.
+- `ReleasePermit` is a consistency hold (the attachment's writer work gate), not authority, and `ReleasePermit::new` is public.
+
+### Endgame
+
+- `rtdb_trust::release::AnswerRelease` is the one authority to release one answer page to a client transport until its deadline.
+  It is move-only, its fields are private, and it has no public constructor.
+  It carries the exact target (cell, pool, database id, birth key), the reader scope, the deadline as one monotonic and wall sample, and its origin.
+- The complete list of mints, each a reviewed constructor:
+  1. `Authorized<DatabaseTarget>::into_answer_release`, which requires Read and replaces `into_read_release_deadline`; the deadline is the permit's freshness.
+  2. `ConfiguredRead::into_answer_release`, the configured-grant read decision; its final step moves from `Principal::authorize_scoped` into a `rtdb-trust` type so that Trust owns every mint.
+  3. `AnswerRelease::relayed`, for the ingress and pool relays, from the relayed deadline and an authenticated peer whose certificate proves a member of the request's pool, bounded by the same 30 s window.
+- The complete list of consumers, the only functions that accept bytes for a client transport:
+  - pgwire: `DeliveryGrant::deliver` takes an `AnswerRelease` by value beside the grant.
+  - HTTP/2: `ConnectionEgress::admit` takes the grant and an `AnswerRelease` by value and returns the `AdmittedAnswer` that alone builds the `ReleasedBody` an answer-bearing response must use; the unauthenticated `restrict` goes away.
+  - A stream's later pages each consume a fresh `AnswerRelease` minted from an advanced permit, as `spec/read.allium` already requires of typed Read pages.
+- The socket guards keep their deadline enforcement, and an answer write with no entered handoff or admitted answer is refused rather than passed.
+  HTTP/2 multiplexes control and answer frames on one byte stream, so for it the type boundary is `ReleasedBody`, not the socket.
+- The consistency hold stays separate: `ReleasePermit` becomes `ReleaseHold`, constructed only inside `rtdb-database`, and `deliver` takes both.
+- `rtdb-database` gains a direct `rtdb-trust` edge, which database serving's band already admits; `rtdb-delivery` stays free of Trust and enforces the deadlines it is given.
+
+### Authorization checker
+
+The release-path checker (`verification/authz`) learns authority-carrying types: a reviewed nominal type whose constructors the policy lists, and whose by-value consumption guards an effect on its own.
+A boundary declared guarded by consumption is guarded when its compiled signature takes such a type by value, whatever its callers; the exporter records each function's by-value parameter types, and the checker refuses a declared boundary whose signature does not take the type.
+The existing constructor inventory refuses any construction of the type outside its reviewed mints.
+The release boundaries become `DeliveryGrant::deliver` and `ConnectionEgress::admit`.
+`DeliveryIo` and `EgressIo` socket writes stop being modelled as release effects, because no handler reaches them: the connection task writes after a queued handoff.
+
+### Cutover
+
+| Stage | Change | Status |
+| --- | --- | --- |
+| 1 | `AnswerRelease` with its capability mint; `Data.Read` consumes it; the checker's authority-carrying types | planned |
+| 2 | The configured mint; pgwire, Native SQL, Flight SQL and Native Changes consume one per page through `DeliveryGrant::deliver` | planned |
+| 3 | `ReleasedBody`; `Data.Changes`, `SealedRead`, `SealedChanges`, `Place` and Flight SQL actions ported; unadmitted answer writes refused | planned |
+| 4 | Relays mint from the authenticated peer; `restrict` removed | planned |
+| 5 | `ReleaseHold` with a crate-private constructor; `ReleasePermit::new` removed | planned |
+
+### Open decisions
+
+- Whether the configured read decision moves into `rtdb-trust` (as above) or `AnswerRelease` moves to `rtdb-auth`, which would need a new `rtdb-database` to `rtdb-auth` edge.
+- Whether a sealed answer (`SealedRead`, `SealedChanges`), whose payload is ciphertext but whose framing names rows and cuts, is a release that needs `AnswerRelease`, or a separate effect with its own authority.
+
 ## Protected rows
 
 After database admission, the principal supplies its effective ReaderScope from the configured grant or capability leaf.
