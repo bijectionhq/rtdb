@@ -1783,3 +1783,19 @@ fn a_reaction_retirement_rides_only_the_frameless_sources_retired_refusal() -> R
     assert!(EntryBatch::read(&unattached, facts).is_err(), "a retirement requires its refused batch");
     Ok(())
 }
+
+#[test]
+fn only_a_frameless_sources_retired_refusal_projects_its_re_evaluate_evidence() {
+    use rtdb_typed::submit::{Evidence, Refusal};
+    use rtdb_value::error::{Anomaly, ConflictKind, Kind};
+
+    let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(), "retired");
+    let refused = |error: Anomaly| Receipt { outcome: Outcome::Refused { error }, erasure: None, ..receipt(b"key") };
+    assert!(matches!(retired_sources_evidence(&refused(retired.clone())),
+        Some(Evidence::Refused(Refusal::Reaction(error))) if *error == retired));
+    let other = Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "other");
+    assert!(retired_sources_evidence(&refused(other)).is_none());
+    assert!(retired_sources_evidence(&receipt(b"key")).is_none());
+    let framed = Receipt { adapter: Some(Evidence::Refused(Refusal::EvidenceUnavailable)), ..refused(retired) };
+    assert!(retired_sources_evidence(&framed).is_none(), "recorded adapter evidence is answered as stored");
+}

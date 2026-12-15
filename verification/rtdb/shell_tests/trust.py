@@ -449,6 +449,13 @@ class TrustShellTests(ShellCase):
             ("drift answers the definite drift refusal and retires nothing",
              "Observed::Drift(refusal) => return Ok(GateVerdict::Drift(refusal)),",
              "Observed::Drift(_) => return Ok(GateVerdict::Withhold(authority.withheld())),"),
+            ("a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal",
+             "let evidence = receipt.adapter.clone().or_else(|| retired_sources_evidence(receipt));",
+             "let evidence = receipt.adapter.clone();"),
+            ("the projection is decided from the receipt alone",
+             "(None, Outcome::Refused { error })", "(_, Outcome::Refused { error })"),
+            ("every TxStatus answer projects a sources-retired refusal",
+             "let adapter = adapter.or(retired);", "let adapter = adapter.or(None);"),
         ):
             self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
 

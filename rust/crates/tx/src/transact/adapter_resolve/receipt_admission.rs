@@ -35,6 +35,21 @@ fn retained(stored: &StoredReceipt, db_log: LogId) -> Result<RetainedReceipt> {
     let position = Version(receipt.basis.position());
     let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
     let head = Head { cut: LogCut { log: db_log, through: position }, time: Some(receipt.system_time) };
-    let recorded = receipt.adapter.as_ref().and_then(|evidence| evidence.recorded(head)).ok_or_else(crate::transact::receipts::conflicting_key)?;
+    let evidence = receipt.adapter.clone().or_else(|| retired_sources_evidence(receipt));
+    let recorded = evidence.and_then(|evidence| evidence.recorded(head)).ok_or_else(crate::transact::receipts::conflicting_key)?;
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
+}
+
+/// The adapter evidence of the firing gate's frameless `ReactionSourcesRetired` refusal, decided from the stored
+/// receipt alone: it records no frame, so its stored receipt carries no adapter evidence, and every answer site (the
+/// fresh answer, an exact retry and each `TxStatus`) projects it here without storing it.
+pub fn retired_sources_evidence(receipt: &Receipt) -> Option<Evidence> {
+    match (&receipt.adapter, &receipt.outcome) {
+        (None, Outcome::Refused { error })
+            if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired)) =>
+        {
+            Some(Evidence::Refused(Refusal::Reaction(Box::new(error.clone()))))
+        }
+        _ => None,
+    }
 }

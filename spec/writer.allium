@@ -629,6 +629,7 @@ invariant SpeculativeReadObservesDecided {
 -- If a source is definitively revoked and the entire prefix is authenticated, the owner commits only the typed retirements of revoked sources and returns the definite re-evaluate refusal after that commit.
 -- ReactionSourcesRetired is definite for the original mutation arm and does not request automatic retransmission.
 -- An exact replay preserves its ReactionSourcesRetired outcome.
+-- The stored receipt of that frameless refusal carries no adapter evidence; the fresh answer, an exact retry and every TxStatus project the recorded re-evaluate refusal from the receipt alone, and never store it.
 -- A source with unverified evidence withholds both the effects and the retirements.
 -- A keyed retirement is carried only by the frameless refused entry of the firing it refused, beside its transaction batch, with the one authority observation that justified it.
 -- That entry has no frame, no metadata and no effect, and its recorded refusal is ReactionSourcesRetired.

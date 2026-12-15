@@ -14,6 +14,34 @@
         "the retirement refusal is the recorded re-evaluate conflict": "Kind::Conflict\\(ConflictKind::ReactionSourcesRetired\\)\\.code\\(\\)"
       },
       "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
+      ],
+      "require": {
+        "a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal": "let evidence = receipt\\.adapter\\.clone\\(\\)\\.or_else\\(\\|\\| retired_sources_evidence\\(receipt\\)\\);",
+        "the projection is decided from the receipt alone": "(?s)\\(None, Outcome::Refused \\{ error \\}\\)\\s*if error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\) =>"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/transaction.rs"
+      ],
+      "require": {
+        "every TxStatus answer projects a sources-retired refusal": "(?s)let retired = rtdb_tx::transact::retired_sources_evidence\\(&receipt\\);.*?let adapter = adapter\\.or\\(retired\\);"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "the fresh answer and an exact retry project a sources-retired refusal": "(?s)let retired = rtdb_tx::transact::retired_sources_evidence\\(&receipt\\);\\s*Ok\\(\\(AdapterReceipt \\{\\s*basis: receipt\\.basis, system_time: receipt\\.system_time, adapter: receipt\\.adapter\\.or\\(retired\\),"
+      },
+      "forbid": {}
     }
   ]
 }

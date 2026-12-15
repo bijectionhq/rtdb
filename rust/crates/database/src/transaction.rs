@@ -33,7 +33,10 @@ pub struct OrderedReceipt {
 
 impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
+        // A frameless sources-retired refusal stores no adapter evidence; every answer projects it from the receipt.
+        let retired = rtdb_tx::transact::retired_sources_evidence(&receipt);
         let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission, .. } = receipt;
+        let adapter = adapter.or(retired);
         Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission }
     }
 }

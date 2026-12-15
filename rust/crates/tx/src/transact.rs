@@ -28,6 +28,7 @@ use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
 pub use adapter_resolve::erasure::retained_hold_versions;
+pub use adapter_resolve::retired_sources_evidence;
 pub mod answer_replay;
 pub use adapter_resolve::{
     ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, indexed_guard_part, judge_unchanged_witness_parts,

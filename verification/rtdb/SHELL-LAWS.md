@@ -6280,3 +6280,12 @@ No law was loosened, nothing went GONE BY DESIGN, and none was a code regression
 | `authz-ordered-admission` · fresh resolution verifies recorded tag custody; only an authenticated entry or owner share opens recorded admission; admission is authenticated by the application entry | **REBOUND** | The record check is now `check_owner_sections` (write admission, then reaction retirements) and the batch strips the retirement beside the admission; existing mutations remain applicable. |
 | `authz-ordered-admission` · every owner-section check includes the write admission check | **ADDED** | Dropping the admission check from the owner-section check fails. |
 | `authz-ordered-admission` · a reaction retirement rides only the frameless sources-retired refusal | **ADDED** | Admitting a retirement beside effects or metadata fails. |
+
+## Firing gate, slice 4: the sources-retired receipt path (authz root item 4)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `authz-firing-gate` · a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal | **ADDED** | Dropping the projection from `retained` (so an exact retry answers a key conflict) fails. |
+| `authz-firing-gate` · the projection is decided from the receipt alone | **ADDED** | Projecting a receipt that carries adapter evidence fails. |
+| `authz-firing-gate` · every TxStatus answer projects a sources-retired refusal | **ADDED** | Dropping the projection from the `OrderedReceipt` conversion fails. |
+| `authz-firing-gate` · the fresh answer and an exact retry project a sources-retired refusal | **ADDED** | Presence at both adapter receipt constructions. |
