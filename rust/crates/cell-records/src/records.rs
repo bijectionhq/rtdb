@@ -120,6 +120,8 @@ pub enum ControlFamily {
     Name,
     /// Cell-scoped create-only name/birth binding.
     NameBinding,
+    /// Cell-scoped evidence published after a declared-loss seal.
+    DeclaredLoss,
     /// Pool-scoped create-only drop evidence (its existence replaces `Sealed -> Dropped`).
     DropEvidence,
     /// Cell-scoped create-only terminal-seal evidence keyed by database and predecessor head version.
@@ -187,7 +189,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -200,6 +202,7 @@ impl ControlFamily {
         Self::GenesisDatabase,
         Self::Name,
         Self::NameBinding,
+        Self::DeclaredLoss,
         Self::DropEvidence,
         Self::TerminalSealEvidence,
         Self::QuarantineEvidence,
@@ -266,6 +269,7 @@ impl ControlFamily {
             Self::RouteJournalBounds => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
             Self::Name => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 10),
+            Self::DeclaredLoss => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "declared-loss", 1),
             Self::DropEvidence => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 2),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
@@ -457,7 +461,7 @@ pub struct CensusFenceRecord {
     pub as_of_micros: i64,
 }
 
-/// Birth name, reservation, and declared-loss lineage (`ControlFamily::NameBinding`).
+/// Birth name and reservation (`ControlFamily::NameBinding`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
@@ -467,9 +471,6 @@ pub struct NamedRecord {
     /// The class the database was created with, fixed at birth.
     #[serde(default, skip_serializing_if = "DatabaseClass::is_data")]
     pub class: DatabaseClass,
-    /// The declared loss of this database, recorded before the seal that decides it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loss: Option<LossRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<Provisioned>,
     /// Tenant access decided with an ordinary named birth.
@@ -480,7 +481,7 @@ pub struct NamedRecord {
     /// The pool that owns the two-phase fork's publication and discard decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_reservation_pool: Option<Pool>,
-    /// For a loss successor, the lost database whose `loss` names it.
+    /// For a loss successor, the database it succeeds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub succeeds: Option<Db>,
 }
@@ -496,7 +497,6 @@ impl NamedRecord {
             name,
             feed_key: Vec::new(),
             class: DatabaseClass::Data,
-            loss: None,
             provisioned: None,
             birth_access: None,
             fork_source: None,
@@ -947,15 +947,6 @@ impl ControlRecords {
     }
 
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
-        self.put_named(cell, db, None, record).await
-    }
-
-    /// Replaces a birth record to record or resolve a declared loss.
-    pub async fn replace_named(&self, cell: &Cell, db: Db, observed: &Tag, record: &NamedRecord) -> Result<CasOutcome> {
-        self.put_named(cell, db, Some(observed), record).await
-    }
-
-    async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<CasOutcome> {
         if let Some(name) = &record.name {
             rtdb_store::register::check_component(name)?;
         }
@@ -967,29 +958,12 @@ impl ControlRecords {
         if record.feed_key.len() > rtdb_log::feed_key::MAX_FEED_KEY {
             return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
         }
-        if let Some(expected) = observed {
-            let Some(current) = self.named(cell, db).await? else { return Ok(CasOutcome::Conflict) };
-            if &current.tag != expected {
-                return Ok(CasOutcome::Conflict);
-            }
-            if current.value.feed_key != record.feed_key {
-                return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The birth feed key is immutable"));
-            }
-            if current.value.birth_access != record.birth_access {
-                return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The birth tenant access is immutable"));
-            }
-            if current.value.provisioned != record.provisioned {
-                return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The founder birth reservation is immutable"));
-            }
-            if current.value.ordering != record.ordering {
-                return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The birth ordering provision is immutable"));
-            }
-        }
-        self.name_bindings().cas(&key, observed, &record).await
+        self.name_bindings().create(&key, &record).await
     }
 
     pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(self.named_key(cell, db)?.as_str()).await
+        self.name_bindings().delete(&self.named_key(cell, db)?).await?;
+        self.declared_losses().delete(&self.declared_loss_key(cell, db)?).await
     }
 
     pub fn route_key(&self, cell: &Cell, database: Db) -> Result<RegisterKey> {

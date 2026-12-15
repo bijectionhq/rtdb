@@ -404,19 +404,38 @@ impl ControlRecords {
         Ok(())
     }
 
+    pub(super) fn declared_losses(&self) -> Register<super::LossRecord> {
+        self.store().family(ControlFamily::DeclaredLoss.declaration())
+    }
+
+    pub(super) fn declared_loss_key(&self, cell: &Cell, lost: Db) -> Result<RegisterKey> {
+        ControlFamily::DeclaredLoss.key(cell.as_str(), &[&lost.to_string()])
+    }
+
+    pub async fn loss_record(&self, cell: &Cell, lost: Db) -> Result<Option<super::LossRecord>> {
+        let key = self.declared_loss_key(cell, lost)?;
+        Ok(self.declared_losses().read(&key).await?.map(|record| record.value))
+    }
+
+    /// Records the successor and surviving cut picked by the loss seal.
     pub async fn record_loss_cut(&self, cell: &Cell, lost: Db, cut: super::LossRecord) -> Result<()> {
-        for _ in 0..8 {
-            let Some(mut previous) = self.named(cell, lost).await? else { break };
-            if previous.value.loss.as_ref() == Some(&cut) { return Ok(()); }
-            if previous.value.loss.is_some() {
-                return Err(Anomaly::from_code(crate::errors::LOSS_DURABLE, "The lost database already names a different surviving cut"));
-            }
-            previous.value.loss = Some(cut.clone());
-            if matches!(self.replace_named(cell, lost, &previous.tag, &previous.value).await?, CasOutcome::Applied(_)) {
-                return Ok(());
-            }
+        let pending = || Anomaly::from_code(
+            rtdb_writer::errors::LOSS_DURABLE_PENDING, "The surviving placed cut has not been published",
+        );
+        if self.named(cell, lost).await?.is_none() {
+            return Err(pending());
         }
-        Err(Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, "The surviving placed cut has not been published"))
+        let key = self.declared_loss_key(cell, lost)?;
+        if let CasOutcome::Applied(_) = self.declared_losses().create(&key, &cut).await? {
+            return Ok(());
+        }
+        match self.loss_record(cell, lost).await? {
+            Some(recorded) if recorded == cut => Ok(()),
+            Some(_) => Err(Anomaly::from_code(
+                crate::errors::LOSS_DURABLE, "The lost database already names a different surviving cut",
+            )),
+            None => Err(pending()),
+        }
     }
 
     /// `Bound{lost} → Bound{successor}`: a declared loss's name passes to its successor once the loss is sealed, and

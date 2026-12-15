@@ -728,20 +728,27 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
 
     records.create_named(&cell, db1, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
     assert_eq!(records.create_named(&cell, db1, &NamedRecord::new("other")).await.unwrap(), CasOutcome::Conflict);
-    let mut observed = records.named(&cell, db1).await.unwrap().unwrap();
+    let observed = records.named(&cell, db1).await.unwrap().unwrap();
     assert_eq!(observed.value.feed_key, db1.0.as_bytes());
-    let mut bad_fk = observed.value.clone();
-    bad_fk.feed_key = vec![3];
-    assert_eq!(records.replace_named(&cell, db1, &observed.tag, &bad_fk).await.unwrap_err().code.name, "rtdb.multi/feed-key");
+    let mut other_feed = observed.value.clone();
+    other_feed.feed_key = vec![3];
+    assert_eq!(records.create_named(&cell, db1, &other_feed).await.unwrap(), CasOutcome::Conflict);
 
     let loss = LossRecord {
         successor: db2,
         surviving: SurvivingCut { position: 7, time_micros: Some(70) },
         stage: LossStage::Decided,
     };
-    observed.value.loss = Some(loss);
-    records.replace_named(&cell, db1, &observed.tag, &observed.value).await.unwrap().applied().unwrap();
-    assert_eq!(records.named(&cell, db1).await.unwrap().unwrap().value, observed.value);
+    records.record_loss_cut(&cell, db1, loss.clone()).await.unwrap();
+    records.record_loss_cut(&cell, db1, loss.clone()).await.unwrap();
+    let conflicting = LossRecord { surviving: SurvivingCut { position: 8, time_micros: None }, ..loss.clone() };
+    assert_eq!(records.record_loss_cut(&cell, db1, conflicting).await.unwrap_err().code, crate::errors::LOSS_DURABLE);
+    assert_eq!(records.loss_record(&cell, db1).await.unwrap(), Some(loss));
+    let after = records.named(&cell, db1).await.unwrap().unwrap();
+    assert_eq!(after.tag, observed.tag);
+    assert_eq!(after.value, observed.value);
+    records.forget_named(&cell, db1).await.unwrap();
+    assert_eq!(records.loss_record(&cell, db1).await.unwrap(), None);
 
     // Prior name-binding and fork-disposition envelopes cannot supply a tenant audience.
     for (ver, id) in [(3, 10u128), (5, 11), (6, 12), (9, 13)] {
@@ -769,7 +776,7 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
 }
 
 #[tokio::test]
-async fn named_records_keep_the_birth_ordering_under_replacement() {
+async fn named_records_keep_the_first_birth_ordering() {
     use std::num::{NonZeroU32, NonZeroU64};
     use rtdb_typed::reservation::{ChargingLimits, DatabaseOrdering, StockLimit};
 
@@ -784,8 +791,7 @@ async fn named_records_keep_the_birth_ordering_under_replacement() {
     records.create_named(&cell, db, &created).await.unwrap().applied().unwrap();
     let observed = records.named(&cell, db).await.unwrap().unwrap();
     let shared = NamedRecord { ordering: DatabaseOrdering::Shared, ..observed.value };
-    let error = records.replace_named(&cell, db, &observed.tag, &shared).await.unwrap_err();
-    assert_eq!(error.code, crate::errors::CONFIGURATION);
+    assert_eq!(records.create_named(&cell, db, &shared).await.unwrap(), CasOutcome::Conflict);
     assert_eq!(records.named(&cell, db).await.unwrap().unwrap().value.ordering, ordering);
 }
 

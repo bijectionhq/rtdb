@@ -5,7 +5,7 @@ use rtdb_log::{DatabaseLog, PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_records::registers::Registers;
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_cell_records::records::{ControlRecords, LossStage, NamedRecord, ParkedSeal};
+use rtdb_cell_records::records::{ControlRecords, LossRecord, LossStage, NamedRecord, ParkedSeal};
 use rtdb_cell_records::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
@@ -96,15 +96,15 @@ pub enum NameGone {
 }
 
 /// Interprets an ended database's name together with its recorded loss.
-pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> NameGone {
+fn name_gone(db: Db, loss: Option<&LossRecord>, state: Option<NameRecord>) -> NameGone {
     let bound = state.as_ref().and_then(NameRecord::serving);
-    match (subject, state) {
-        (Some((db, NamedRecord { loss: Some(loss), .. })), _)
+    match (loss, state) {
+        (Some(loss), _)
             if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => NameGone::Lost {
                 predecessor: *db.0.as_bytes(), successor: *loss.successor.0.as_bytes(),
                 position: loss.surviving.position, time_micros: loss.surviving.time_micros,
             },
-        (Some((db, _)), Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
+        (_, Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
         _ => NameGone::Dropped,
     }
 }
@@ -154,7 +154,8 @@ pub(crate) async fn routed_binding(
             },
             None => None,
         };
-        return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), current_name))));
+        let loss = records.loss_record(cell, db).await?;
+        return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), current_name))));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
     if let Some(name) = named.name.as_deref() {
@@ -163,7 +164,8 @@ pub(crate) async fn routed_binding(
             return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry")));
         }
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
-            return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), state))));
+            let loss = records.loss_record(cell, db).await?;
+            return Ok(Err(BindingRefusal::Gone(name_gone(db, loss.as_ref(), state))));
         }
     }
     Ok(Ok(Binding { db, name: named.name, pool, route_generation, feed_key: named.feed_key }))
@@ -287,30 +289,29 @@ pub async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_cell_records::records::{LossRecord, SurvivingCut};
+    use rtdb_cell_records::records::SurvivingCut;
 
     #[test]
     fn gone_tells_a_drop_a_loss_and_a_rebind_apart() {
         let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
         let surviving = SurvivingCut { position: 7, time_micros: Some(70) };
-        let lost = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Decided }), ..NamedRecord::new("n") };
-        let pending = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..NamedRecord::new("n") };
-        let named = NamedRecord::new("n");
+        let lost = LossRecord { successor, surviving, stage: LossStage::Decided };
+        let pending = LossRecord { successor, surviving, stage: LossStage::Pending };
         let lost_to = NameGone::Lost {
             predecessor: *db.0.as_bytes(), successor: *successor.0.as_bytes(), position: 7, time_micros: Some(70),
         };
-        assert_eq!(name_gone(Some((db, &named)), Some(NameRecord::Dropped { db })), NameGone::Dropped);
-        assert_eq!(name_gone(Some((db, &named)), None), NameGone::Dropped);
-        assert_eq!(name_gone(Some((db, &named)), Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
-        assert_eq!(name_gone(Some((db, &named)), Some(NameRecord::bound(db))), NameGone::Dropped, "an ended head the name still binds");
+        assert_eq!(name_gone(db, None, Some(NameRecord::Dropped { db })), NameGone::Dropped);
+        assert_eq!(name_gone(db, None, None), NameGone::Dropped);
+        assert_eq!(name_gone(db, None, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
+        assert_eq!(name_gone(db, None, Some(NameRecord::bound(db))), NameGone::Dropped, "an ended head the name still binds");
         for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
-            assert_eq!(name_gone(Some((db, &lost)), state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
+            assert_eq!(name_gone(db, Some(&lost), state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
         }
-        assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
-        assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
-        assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
+        assert_eq!(name_gone(db, Some(&pending), Some(NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
+        assert_eq!(name_gone(db, Some(&pending), Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
+        assert_eq!(name_gone(db, Some(&pending), Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
             "a pending loss the name never reached proves nothing");
-        assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::Dropped { db })), NameGone::Dropped);
+        assert_eq!(name_gone(db, Some(&pending), Some(NameRecord::Dropped { db })), NameGone::Dropped);
 
     }
 }
