@@ -9,7 +9,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings};
 use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles, read_selector::ReadSelector};
-use rtdb_value::{error::{Anomaly, Result}, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, labels::ReaderScope, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ReadCpuAllowance, StatementAdmission, connection::SessionPlacement, session::Session};
@@ -281,14 +281,20 @@ impl Node {
         }
         let basis = rtdb_value::coord::Cut::new(database.database_id(), u64::try_from(fragment.basis.tx_id.0)
             .map_err(|_| Anomaly::from_code(crate::errors::FRAGMENT_BASIS_POSITION, "A fragment's basis has no log position"))?);
-        let missed = || Anomaly::from_code(crate::errors::FRAGMENT_BASIS, format!("{} did not reach the fragment's basis in time", database.name()));
-        // A replay reads the basis as an exact cut, so a flush or a newer capture since the fragment was planned does
-        // not refuse it.
-        let query = database.serving().query();
-        let admitted = tokio::time::timeout(catch_up, query.admit(ReadSelector::exact(basis), self.now(), cancellation));
-        let admitted = cancellation.run_until_cancelled(admitted).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
-        // A fragment reads one partition, the catalog part's at its cut, with the files the fragment names.
-        let read = admitted.catalog_capture(&database.storage)?
+        // A replay reads an exact cut. The catch-up duration bounds waiting for apply progress,
+        // including a zero wait when the node can already admit the cut.
+        let placed = database.serving().placed();
+        let at = ReadSelector::exact(basis);
+        let admitted = placed.admit_statement_cut_within(catch_up, cancellation, || {
+            placed.handle().admit_read(&database.storage, at)
+        }).await.map_err(|error| {
+            if error.is(&Kind::Busy(BusyKind::BasisAhead)) {
+                Anomaly::from_code(crate::errors::FRAGMENT_BASIS, format!("{} did not reach the fragment's basis in time", database.name()))
+            } else {
+                error
+            }
+        })?;
+        let read = HeldRead::from(admitted).fragment_capture(fragment.table(), &database.storage).await?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::from_capture(read, rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots)?;

@@ -1176,6 +1176,10 @@ entity FollowedRead {
 
 ---- Rules
 
+-- A delegated scan opens its table and transaction records at the fragment's admitted cut.
+-- The serving node compares the exact batch position and time even after its records flush.
+-- The fragment catch-up duration bounds waiting for applied progress; an available cut is admitted even when it is zero.
+
 rule CaptureReadAtCut {
     -- Capturing a read refuses any cut strictly inside (cap, marker) of an in-place restore with Undone{marker, cap},
     -- requires the cut at or above restorable_floor and covered by the retained log, and attaches QueryClaim when tracked.

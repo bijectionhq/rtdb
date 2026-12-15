@@ -44,12 +44,12 @@ pub(crate) enum ReadCutProgress {
 
 impl ReadCutProgress {
     pub(crate) async fn admit<T, F>(
-        &mut self, clock: &dyn Monotonic, mut try_cut: impl FnMut() -> F,
+        &mut self, clock: &dyn Monotonic, wait: Duration, mut try_cut: impl FnMut() -> F,
     ) -> Result<T>
     where
         F: Future<Output = Result<T>>,
     {
-        let deadline = clock.now().saturating_add(READ_CUT_WAIT);
+        let deadline = clock.now().saturating_add(wait);
         loop {
             // Mark before capture so an advance racing with the cut check can wake it.
             let can_advance = match self {

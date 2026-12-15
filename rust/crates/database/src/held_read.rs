@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use rtdb_fold_core::erasure::{EraseBasis, LineageErasures};
+use rtdb_fold_core::{erasure::{EraseBasis, LineageErasures}, temporal::time_map::batches_table};
 use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead, DatabaseCapture, ReadCut};
-use rtdb_value::error::Result;
+use rtdb_value::{error::Result, id::TableRef};
 
 use super::{
     DatabaseHandle,
@@ -43,6 +43,11 @@ impl HeldRead {
     /// The admitted read, for the query engine that binds a statement against it and opens its tables.
     pub fn into_admitted(self) -> AdmittedRead {
         self.0
+    }
+
+    /// One partition at the admitted cut with the delegated table and its batch records resident.
+    pub async fn fragment_capture(&self, table: &TableRef, storage: &DatabaseFiles) -> Result<DatabaseCapture> {
+        self.0.open(&[table.clone(), batches_table()], Arc::clone(storage.engine_files())).await
     }
 
     /// One partition: the catalog part's read at its own cut, with no table resident, over `storage`'s files.

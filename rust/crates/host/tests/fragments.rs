@@ -261,6 +261,10 @@ async fn a_block_flush_past_a_fragments_basis_does_not_refuse_its_replay() {
     placed.flush(DATABASE).await;
     let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
     assert!(replayed == at_basis, "a flush past the basis leaves the replay reading as of it");
+    let mut wrong_time = fragment;
+    wrong_time.basis.system_time = rtdb_value::timestamp::Timestamp(wrong_time.basis.system_time.0 + 1);
+    let error = node.scan_fragment(&wrong_time, Duration::ZERO, &CancellationToken::new()).await.unwrap_err();
+    assert_eq!(error.code.name, "rtdb.query/fragment-basis", "a persisted batch still proves the exact transaction time");
     drop(session);
     placed.stop().await;
 }
