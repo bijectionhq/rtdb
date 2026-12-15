@@ -113,6 +113,9 @@ An admitted first Arrow frame can stay in memory, with a retention limit of 256 
 When more storage is needed, COPY writes the retained prefix to a temporary file and spools subsequent bytes there.
 Transit inputs spool to a temporary file and Arrow files seek to the footer during preflight.
 CopyFail, disconnect, shutdown, and completion release the COPY input and its temporary file.
+A client CopyFail during input reports one cancellation error (57014) and fails any open transaction.
+Simple COPY then sends ReadyForQuery and extended COPY waits for Sync.
+A queued CopyFail after an earlier input error is discarded without a second error.
 A server-side COPY input failure releases the partial input and discards queued COPY frames.
 Simple COPY reports ReadyForQuery after the failure and extended COPY waits for Sync.
 Transit JSON and MessagePack accept multiple top-level documents, resetting the Transit cache for each value.

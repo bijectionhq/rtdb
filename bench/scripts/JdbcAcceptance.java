@@ -1,3 +1,4 @@
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 
+import org.postgresql.PGConnection;
 import org.postgresql.PGStatement;
 
 class JdbcAcceptance {
@@ -95,6 +97,26 @@ class JdbcAcceptance {
         }
     }
 
+    static void transit(Connection connection) throws SQLException {
+        String table = "transit_" + UUID.randomUUID().toString().replace("-", "");
+        String sql = "COPY " + table + " FROM STDIN WITH (FORMAT 'transit-json')";
+        var manager = connection.unwrap(PGConnection.class).getCopyAPI();
+        var copy = manager.copyIn(sql);
+        byte[] payload = ("[\"^ \",\"~:xt/id\",1,\"~:n\",10]" +
+                          "[\"^ \",\"_id\",2,\"n\",20]").getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < payload.length; i += 7) {
+            copy.writeToCopy(payload, i, Math.min(7, payload.length - i));
+        }
+        require(copy.endCopy() == 2, "committed COPY count");
+        String read = "SELECT n FROM " + table + " ORDER BY _id";
+        expect(connection, read, 10L, 20L);
+        var cancelled = manager.copyIn(sql);
+        byte[] extra = "[\"^ \",\"_id\",3,\"n\",30]".getBytes(StandardCharsets.UTF_8);
+        cancelled.writeToCopy(extra, 0, extra.length);
+        cancelled.cancelCopy();
+        expect(connection, read, 10L, 20L);
+    }
+
     static void history(Connection connection) throws SQLException {
         String table = "jdbc_" + UUID.randomUUID().toString().replace("-", "");
         try (var insert = connection.prepareStatement(
@@ -144,6 +166,7 @@ class JdbcAcceptance {
         probes.put("xtql", JdbcAcceptance::xtql);
         probes.put("sets", JdbcAcceptance::sets);
         probes.put("cursor", JdbcAcceptance::cursor);
+        probes.put("transit", JdbcAcceptance::transit);
         probes.put("history", JdbcAcceptance::history);
         var selected = args.length == 0 ? List.copyOf(probes.keySet()) : List.of(args);
         require(probes.keySet().containsAll(selected), "choose from " + probes.keySet());

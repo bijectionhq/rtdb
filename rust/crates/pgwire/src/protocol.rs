@@ -518,9 +518,12 @@ impl ProtocolSession {
                 else { self.report_ready(writer).await?; }
             }
             b'f' => {
-                self.copy = CopyMode::Idle;
-                if self.extended { return Err(protocol("COPY input was cancelled").into()); }
-                self.report_ready(writer).await?;
+                if !self.copy.is_streaming() {
+                    return Err(protocol("COPY IN not in progress").into());
+                }
+                input.string()?;
+                input.end()?;
+                return Err(cancelled().into());
             }
             b'p' => (),
             _ => return Err(Anomaly::from_code(crate::errors::UNKNOWN_CLIENT_MSG, format!("unknown client message: {}", frame.tag)).into()),

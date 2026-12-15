@@ -2,7 +2,7 @@
 
 link:JdbcAcceptance.java[JdbcAcceptance] uses the PostgreSQL JDBC driver directly against a live pgwire server.
 Run it with a JDK supporting source-file execution (11 or newer) and a disposable database.
-The history probe commits a new table with a random name and leaves its history available for inspection.
+The history and transit probes each commit a table with a random name and leave its history available for inspection.
 The other probes only read.
 
 == Reproduce the driver setup
@@ -36,12 +36,14 @@ Pass probe names after the source path to select a subset.
 |`xtql` |Three parameter bindings on one named statement with a derived XTQL relation.
 |`cursor` |Ordered delivery of seven rows with a fetch size of two inside a transaction.
 |`sets` |INTERSECT and EXCEPT with distinct and ALL semantics, including nulls and repeated values.
+|`transit` |Fragmented COPY IN with keyword IDs, a committed row count, cancellation and reuse of the same connection.
 |`history` |JDBC commit and rollback, valid-time correction at both boundaries, and a pre-correction snapshot using a bound `OffsetDateTime`.
 |===
 
 == Reference behavior
 
 XTDB 2.2.1 passed `prepared`, `xtql`, `cursor` and `history` with pgJDBC 42.7.7.
+Its Transit COPY committed two rows, then pgJDBC reported a missing error response on cancellation.
 Its INTERSECT result omits the shared null, which fails the RTDB `sets` assertion.
 The link:sql-comparison.adoc[SQL comparison] records the related EXCEPT difference.
 The RTDB probe keeps its own expected values on every server.

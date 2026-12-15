@@ -567,9 +567,34 @@ async fn transit_copy_fragments_normalize_keyword_ids_and_copy_fail_discards_the
     assert_eq!(rows(&client.query("SELECT n FROM docs ORDER BY _id").await), vec![vec![Some(b"10".to_vec())], vec![Some(b"20".to_vec())]]);
     client.send(b'Q', &cstring("COPY docs FROM STDIN WITH (FORMAT 'transit-json')")).await; assert_eq!(client.receive().await.0, b'G');
     client.send(b'd', br#"["^ ","_id",3,"n",30]"#).await; client.send(b'f', &cstring("cancelled by client")).await;
-    assert_eq!(tags(&client.through(b'Z').await), b"Z");
+    let cancelled = client.through(b'Z').await;
+    assert_eq!(tags(&cancelled), b"EZ");
+    assert_eq!(error_fields(&cancelled[0].1).0, "57014");
+    assert_eq!(cancelled[1].1, b"I");
     assert_eq!(rows(&client.query("SELECT n FROM docs ORDER BY _id").await).len(), 2);
     drop(client); running.stop().await;
+}
+
+#[tokio::test]
+async fn extended_copy_fail_reports_cancellation_once_and_fails_the_transaction_until_rollback() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(client.query("BEGIN READ WRITE").await.last().unwrap().1, b"T");
+    client.parse("copy_stmt", "COPY docs FROM STDIN WITH (FORMAT 'transit-json')", &[]).await;
+    client.bind("copy_portal", "copy_stmt").await;
+    client.execute("copy_portal", 0).await;
+    client.send(b'H', &[]).await;
+    assert_eq!(tags(&client.through(b'G').await), b"12G");
+    client.send(b'f', &cstring("cancelled by client")).await;
+    let (tag, body) = client.receive().await;
+    assert_eq!(tag, b'E');
+    assert_eq!(error_fields(&body).0, "57014");
+    client.send(b'S', &[]).await;
+    assert_eq!(client.receive().await, (b'Z', b"E".to_vec()));
+    assert_eq!(tags(&client.query("ROLLBACK").await), b"CZ");
+    assert_eq!(tags(&client.query("SELECT 1").await), b"TDCZ");
+    drop(client);
+    running.stop().await;
 }
 
 #[tokio::test]
@@ -3503,7 +3528,10 @@ async fn copy_fail_discards_arrow_input_and_leaves_the_connection_usable() {
     assert_eq!(client.receive().await, (b'G', vec![1, 0, 1, 0, 1]));
     client.send(b'd', &arrow_copy_bytes(false, 0)).await;
     client.send(b'f', &cstring("cancelled by client")).await;
-    assert_eq!(tags(&client.through(b'Z').await), b"Z");
+    let cancelled = client.through(b'Z').await;
+    assert_eq!(tags(&cancelled), b"EZ");
+    assert_eq!(error_fields(&cancelled[0].1).0, "57014");
+    assert_eq!(cancelled[1].1, b"I");
     assert_eq!(rows(&client.query("SELECT _id FROM docs").await), [vec![Some(b"10".to_vec())]]);
     drop(client);
     running.stop().await;
