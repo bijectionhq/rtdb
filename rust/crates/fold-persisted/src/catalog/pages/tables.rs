@@ -51,16 +51,16 @@ enum ResidentTable {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct TopTables(OrdMap<TableRef, TableSlot>);
+pub(super) struct TopTables { slots: OrdMap<TableRef, TableSlot> }
 
 impl TopTables {
-    pub(super) fn keys(&self) -> impl Iterator<Item = &TableRef> { self.0.keys() }
+    pub(super) fn keys(&self) -> impl Iterator<Item = &TableRef> { self.slots.keys() }
 
-    pub(super) fn get(&self, table: &TableRef) -> Option<&TableSlot> { self.0.get(table) }
+    pub(super) fn get(&self, table: &TableRef) -> Option<&TableSlot> { self.slots.get(table) }
 
-    pub(super) fn get_mut(&mut self, table: &TableRef) -> Option<&mut TableSlot> { self.0.get_mut(table) }
+    pub(super) fn get_mut(&mut self, table: &TableRef) -> Option<&mut TableSlot> { self.slots.get_mut(table) }
 
-    pub(super) fn remove(&mut self, table: &TableRef) { self.0.remove(table); }
+    pub(super) fn remove(&mut self, table: &TableRef) { self.slots.remove(table); }
 
     pub(super) fn from_wire(entries: Vec<TopTable>, by_oid: &BTreeMap<u32, TableRef>) -> Result<Self> {
         let tables = entries.into_iter().map(|wire| {
@@ -72,11 +72,11 @@ impl TopTables {
             };
             Ok((table, TableSlot { scalars, page: wire.page.into_ref(), masks: Arc::default(), body: None }))
         }).collect::<Result<_>>()?;
-        Ok(Self(tables))
+        Ok(Self { slots: tables })
     }
 
     pub(super) fn top(&self, schema: &TableCatalog) -> Result<Vec<TopTable>> {
-        self.0.iter().map(|(table, slot)| Ok(TopTable {
+        self.slots.iter().map(|(table, slot)| Ok(TopTable {
             oid: schema.entry(table).map(|entry| entry.oid)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
             flushed: slot.scalars.flushed.0, last_write: slot.scalars.last_write.0,
@@ -88,7 +88,7 @@ impl TopTables {
     }
 
     pub(super) fn pruning_frontiers(&self, schema: &TableCatalog) -> Vec<(u32, Timestamp)> {
-        let mut frontiers: Vec<_> = self.0.iter().filter_map(|(table, slot)| {
+        let mut frontiers: Vec<_> = self.slots.iter().filter_map(|(table, slot)| {
             Some((schema.entry(table)?.oid, slot.scalars.pruned_through?))
         }).collect();
         frontiers.sort_unstable_by_key(|(oid, _)| *oid);
@@ -107,7 +107,7 @@ impl TopTables {
     }
 
     pub(super) fn masks(&self, schema: &TableCatalog) -> Result<BTreeMap<u32, CatalogMasks>> {
-        self.0.iter().filter(|(_, slot)| slot.scalars.masked > 0).map(|(table, slot)| Ok((
+        self.slots.iter().filter(|(_, slot)| slot.scalars.masked > 0).map(|(table, slot)| Ok((
             schema.entry(table).map(|entry| entry.oid)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
             CatalogMasks { count: slot.scalars.masked, pages: slot.masks.as_ref().clone() },
@@ -116,7 +116,7 @@ impl TopTables {
 
 
     pub(super) fn clear_pruning_frontiers(&mut self) {
-        let pruned: Vec<_> = self.0.iter().filter_map(|(table, slot)| {
+        let pruned: Vec<_> = self.slots.iter().filter_map(|(table, slot)| {
             slot.scalars.pruned_through.map(|_| table.clone())
         }).collect();
         for table in pruned {
@@ -125,14 +125,14 @@ impl TopTables {
     }
 
     pub(super) fn release_stored_bodies(&mut self) {
-        let resident: Vec<_> = self.0.iter().filter(|(_, slot)| slot.body.is_some()).map(|(table, _)| table.clone()).collect();
+        let resident: Vec<_> = self.slots.iter().filter(|(_, slot)| slot.body.is_some()).map(|(table, _)| table.clone()).collect();
         for table in resident {
-            self.0.get_mut(&table).expect("a resident table belongs to this image").body = None;
+            self.slots.get_mut(&table).expect("a resident table belongs to this image").body = None;
         }
     }
 
     pub(super) fn write_pages(&self, fresh: impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) -> Result<()> {
-        for slot in self.0.values() {
+        for slot in self.slots.values() {
             if !fresh(&slot.page) { continue; }
             let body = slot.body.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A changed table's leaves are not resident"))?;
             for (prefix, page) in body.leaves.iter().filter(|(_, page)| fresh(page)) {
@@ -150,7 +150,7 @@ impl TopTables {
     }
 
     fn lookup_resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> ResidentTable {
-        let Some(slot) = self.0.get(table) else { return ResidentTable::Absent; };
+        let Some(slot) = self.slots.get(table) else { return ResidentTable::Absent; };
         if let Some(body) = &slot.body { return ResidentTable::Hit(Arc::clone(body)); }
         match cache.table(&store.cache_key(slot.page)).filter(|body| {
             body.cat.masked_files() as u64 == slot.scalars.masked
@@ -171,21 +171,21 @@ impl TopTables {
 
     /// The table's fold state: its resident leaves under its current scalars.
     pub(super) fn table_cat(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> std::result::Result<TableCat, CatalogRefusal> {
-        let Some(slot) = self.0.get(table) else { return Ok(TableCat::default()); };
+        let Some(slot) = self.slots.get(table) else { return Ok(TableCat::default()); };
         let leaves = self.resident(table, store, cache)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
         let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
         Ok(TableCat { leaves, flushed, last_write, last_erase, floor, retired })
     }
 
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) {
-        if self.0.contains_key(table) { return; }
+        if self.slots.contains_key(table) { return; }
         let body = TableBody { cat: TableCat::default(), leaves: OrdMap::new(), masks: OrdMap::new() };
         let page = root.name_bytes(&encode_table(&TablePage::of(&body.leaves)));
-        self.0.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, masks: Arc::default(), body: Some(Arc::new(body)) });
+        self.slots.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, masks: Arc::default(), body: Some(Arc::new(body)) });
     }
 
     pub(super) fn edit_scalars(&mut self, table: &TableRef, edit: impl FnOnce(Scalars) -> Scalars) {
-        if let Some(slot) = self.0.get_mut(table) { slot.scalars = edit(slot.scalars); }
+        if let Some(slot) = self.slots.get_mut(table) { slot.scalars = edit(slot.scalars); }
     }
 
     /// Installs a table's new fold state, naming a fresh page for every leaf that changed and for the table page.
@@ -216,7 +216,7 @@ impl TopTables {
             masks.insert(prefix.clone(), kept.unwrap_or_else(|| root.name_page(&mask)));
         }
         let page = root.name_bytes(&encode_table(&TablePage::of(&leaves)));
-        let slot = self.0.get_mut(table).expect("ensured table");
+        let slot = self.slots.get_mut(table).expect("ensured table");
         slot.scalars = Scalars {
             flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
             l0: cat.l0_count(), retiring: cat.retiring() as u64, pruned_through: slot.scalars.pruned_through,
@@ -261,7 +261,7 @@ impl BoundedCatalog {
     /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `frontier`, the
     /// version the root covers.
     pub fn image_complete(&self, frontier: Version) -> bool {
-        self.tables.0.values().all(|slot| slot.scalars.last_write <= slot.scalars.flushed && slot.scalars.flushed <= frontier)
+        self.tables.slots.values().all(|slot| slot.scalars.last_write <= slot.scalars.flushed && slot.scalars.flushed <= frontier)
     }
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
@@ -272,21 +272,21 @@ impl BoundedCatalog {
 
     /// Whether any live file of any table is read masked: what `ForkMaterialized` waits on beside the fork's caps
     /// (SHARD-v2 R60 P1 §5). Never at N = 1.
-    pub fn holds_masked_files(&self) -> bool { self.tables.0.values().any(|slot| slot.scalars.masked > 0) }
+    pub fn holds_masked_files(&self) -> bool { self.tables.slots.values().any(|slot| slot.scalars.masked > 0) }
 
     pub fn retirement(&self, table: &TableRef) -> Option<TableRetirement> {
         self.tables.get(table)?.scalars.retired
     }
 
     pub fn retired_tables(&self) -> impl Iterator<Item = (&TableRef, Timestamp)> {
-        self.tables.0.iter().filter_map(|(table, slot)| Some((table, slot.scalars.retired?.as_of)))
+        self.tables.slots.iter().filter_map(|(table, slot)| Some((table, slot.scalars.retired?.as_of)))
     }
 
     pub(super) async fn load_resident(&self, table: &TableRef) -> Result<Option<Arc<TableBody>>> {
         match self.tables.lookup_resident(table, &self.store, &self.cache) {
             ResidentTable::Absent => Ok(None),
             ResidentTable::Hit(body) => Ok(Some(body)),
-            ResidentTable::Miss => self.store.load_table(table, &self.tables.0[table], &self.cache).await.map(Some),
+            ResidentTable::Miss => self.store.load_table(table, &self.tables.slots[table], &self.cache).await.map(Some),
         }
     }
 
