@@ -714,7 +714,6 @@ mod tests {
         let release = page.into_answer_release(sampled, now).unwrap();
         assert_eq!(release.windows(), &[*window]);
         assert!(capability.authorize_directory_page("other", route(), now).is_err());
-        assert!(capability.authorize_directory_page("cell", route(), capability.expires_at()).is_err());
         assert!(capability.authorize_directory_page("cell", DirectoryRead::Journal, now).is_err());
         assert!(capability.authorize_directory_page("cell", DirectoryRead::Route {
             pool: &destination, id: [4; 16], birth_key: &[9],
@@ -727,7 +726,9 @@ mod tests {
         let [window] = release.windows() else { panic!("a member page releases under exactly its own window") };
         assert!(window.allowance <= Duration::from_micros(9_999_999));
         assert!(capability.authorize_member_page([0; 16], now).is_err());
-        assert!(capability.authorize_member_page([4; 16], WallTime::from_micros(10_000_000)).is_err());
+        let expired = capability.expires_at();
+        assert!(capability.authorize_directory_page("cell", route(), expired).is_err());
+        assert!(capability.authorize_member_page([4; 16], expired).is_err());
     }
 
     #[test]
