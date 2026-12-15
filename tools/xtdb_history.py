@@ -1,5 +1,6 @@
 """Replay visible bitemporal history from a quiescent XTDB into an empty RTDB."""
 import argparse
+import hashlib
 import os
 import math
 import uuid
@@ -14,7 +15,7 @@ def identifier(table):
     parts = table.split(".")
     if len(parts) > 2 or not all(parts):
         raise ValueError("expected table or schema.table")
-    return sql.Identifier(*parts)
+    return sql.Identifier("public", table) if len(parts) == 1 else sql.Identifier(*parts)
 
 
 def instant(t):
@@ -86,32 +87,60 @@ def replay_plan(rows):
             values.append(instant(end))
         insert = sql.SQL("INSERT INTO {} ({}) VALUES ({})")
         events[recorded][1].append(insert.format(name, sql.SQL(",").join(keys), sql.SQL(",").join(values)))
-    return [(sql.SQL("BEGIN READ WRITE, SYSTEM_TIME {}").format(instant(t)), deletes + inserts)
-            for t, (deletes, inserts) in sorted(events.items())]
+    return [(t, deletes + inserts) for t, (deletes, inserts) in sorted(events.items())]
+
+
+def timeline(tables):
+    names = sorted(t if "." in t else "public." + t for t in tables)
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate table")
+    digest = hashlib.sha256("\0".join(names).encode()).hexdigest()[:32]
+    return "xtdb_import_" + digest
+
+
+def translate(rows, ticks, expected):
+    ticks = sorted(ticks)
+    if [source for target, source in ticks] != expected or len(dict(ticks)) != len(ticks):
+        raise ValueError("timeline is incomplete, duplicated or out of order")
+    mapping = dict(ticks)
+    try:
+        return [(name, doc, start, end, mapping[recorded], mapping[closed] if closed else None)
+                for name, doc, start, end, recorded, closed in rows]
+    except KeyError as error:
+        raise ValueError("target has a version outside the imported timeline") from error
 
 
 def migrate(source, target, tables, verify_only):
+    clock = timeline(tables)
     with source.transaction():
         source.execute("SET TRANSACTION READ ONLY")
         rows = read(source, tables)
+    plan = replay_plan(rows)
+    existing = set(target.execute("SELECT table_schema, table_name FROM information_schema.tables").fetchall())
+    present = [table for table in tables if tuple(("public." + table if "." not in table else table).split(".")) in existing]
     if not verify_only:
-        existing = set(target.execute("SELECT table_schema, table_name FROM information_schema.tables").fetchall())
-        present = [table for table in tables if tuple(("public." + table if "." not in table else table).split(".")) in existing]
-        if read(target, present):
-            raise ValueError("target tables must be empty across both time dimensions")
-        for begin, statements in replay_plan(rows):
-            target.execute(begin)
+        if ("public", clock) in existing or read(target, present):
+            raise ValueError("target tables and import timeline must be empty")
+        marker = sql.SQL("INSERT INTO {} (_id, source_time) VALUES ({}, {})")
+        for index, (timestamp, statements) in enumerate(plan):
+            target.execute("BEGIN READ WRITE")
             try:
+                target.execute(marker.format(identifier(clock), sql.Literal(index), instant(timestamp)))
                 for statement in statements:
                     target.execute(statement)
                 target.execute("COMMIT")
             except Exception:
                 target.execute("ROLLBACK")
                 raise
-    actual = read(target, tables)
+    ticks = target.execute(sql.SQL("SELECT _system_from, source_time FROM {} FOR ALL VALID_TIME FOR ALL SYSTEM_TIME")
+                           .format(identifier(clock))).fetchall() if plan or ("public", clock) in existing else []
+    populated = {r[0] for r in rows}.union(present)
+    actual = translate(read(target, sorted(populated)), ticks, [t for t, _ in plan])
     if Counter(map(fingerprint, rows)) != Counter(map(fingerprint, actual)):
         raise ValueError(f"history differs after replay ({len(rows)} source, {len(actual)} target rows)")
     print(f"Verified {len(rows)} intervals across {len(tables)} tables")
+    if plan:
+        print(f"Source timestamps are mapped to writer-assigned system times in public.{clock}")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timezone, timedelta
 
-from xtdb_history import fingerprint, identifier, literal, replay_plan
+from xtdb_history import fingerprint, identifier, literal, replay_plan, timeline, translate
 
 
 class ReplayTests(unittest.TestCase):
@@ -13,9 +13,9 @@ class ReplayTests(unittest.TestCase):
                             ("a", doc, t, later, t, later),
                             ("a", doc, t, later, later, None)])
         self.assertEqual(len(plan), 2)
-        self.assertIn("2020-01-01", plan[0][0].as_string())
+        self.assertEqual(t, plan[0][0])
         statements = [s.as_string() for s in plan[1][1]]
-        self.assertTrue(statements[0].startswith('DELETE FROM "a"'))
+        self.assertTrue(statements[0].startswith('DELETE FROM "public"."a"'))
         self.assertIn(" TO TIMESTAMP", statements[0])
         self.assertIn("O''Brien", statements[1])
         self.assertEqual(len(statements), 3)
@@ -28,3 +28,13 @@ class ReplayTests(unittest.TestCase):
             literal(float("nan"))
         with self.assertRaises(ValueError):
             identifier("a.b.c")
+
+    def test_timeline_preserves_closures_and_refuses_unaccounted_writes(self):
+        rows = [("a", (), 1, None, 10, 20)]
+        self.assertEqual(translate(rows, [(20, 2), (10, 1)], [1, 2]), [("a", (), 1, None, 1, 2)])
+        for ticks in [[(10, 1)], [(10, 1), (10, 2)], [(10, 2), (20, 1)], [(10, 1), (30, 2)]]:
+            with self.assertRaises(ValueError):
+                translate(rows, ticks, [1, 2])
+        self.assertEqual(timeline(["public.a", "b"]), timeline(["b", "a"]))
+        with self.assertRaises(ValueError):
+            timeline(["a", "public.a"])

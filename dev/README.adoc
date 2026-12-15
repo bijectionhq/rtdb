@@ -109,7 +109,12 @@ python3 tools/xtdb_history.py --verify-only orders public.customers
 
 The tool reads visible SQL history into memory in one source transaction.
 It groups interval endings and beginnings by system time across tables, applies deletions before insertions, and checks every resulting interval and document.
-The target must accept the requested system times exactly.
+The RTDB writer assigns new system times.
+The tool writes a row in a dedicated timeline table in the same transaction as each set of changes.
+It prints the timeline table name and verifies history after mapping each target system timestamp back to its source timestamp.
+To query the imported snapshot for a source instant, select the greatest `_system_from` whose `source_time` is at or before that instant and use that target timestamp in `FOR SYSTEM_TIME AS OF`.
+An instant before the first mapping has no imported rows.
+Retain the timeline table with the imported data and pass the same set of table names to verification.
 A failed run can leave earlier timestamps committed.
 Use a fresh target before retrying.
 Erased records, failed transactions, transaction metadata and distinctions lost by the source pgwire representation cannot be reconstructed.
