@@ -1786,7 +1786,7 @@ async fn ordered_scoped_uniqueness_revalidates_held_holder_incarnations() {
             custody: adapter::ScopedHolder::custody_digest(row.units.iter().map(Vec::as_slice)),
         }
     };
-    let request = |writer: &WriterCore, key, held| {
+    let request = |writer: &WriterCore, key, held: adapter::ScopedHolder| {
         let mut candidate = submission(&cell, writer, key, vec![], vec![holder_put(b"candidate", b"claimed")]);
         candidate.alternative = Some(adapter::Alternative {
             condition: adapter::Condition::ScopedUnique(adapter::ScopedUnique::new(
