@@ -205,7 +205,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
         chain: denied.encode_base64url().into_bytes(), proved_key: holder,
     };
     let (empty, _) = dialer.request(&address, &request).await.unwrap();
-    assert!(matches!(&empty, Answer::Refused(error) if error.code == rtdb_cell_records::errors::ACCESS_DENIED));
+    assert!(matches!(&empty, Answer::Refused(error) if error.is(&rtdb_cell_records::errors::ACCESS_DENIED.kind)), "{empty:?}");
 
     let records = ControlRecords::new(media.registers.clone());
     let node = NodeId::new(member.node().to_string());
@@ -307,8 +307,8 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
 
     let occupied = ask("pool-a", PoolRetirementMode::RetireIfEmpty, 2);
     let reply = client.retire_pool(with_chain(occupied, &chain)).await.unwrap().into_inner();
-    assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::PoolNotEmpty(_))) && refusal.effect == Effect::NotApplied as i32));
+    assert!(matches!(&reply.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::PoolNotEmpty(_))) && refusal.effect == Effect::NotApplied as i32), "{reply:?}");
     let first = client.retire_pool(with_chain(drain.clone(), &chain)).await.unwrap().into_inner().outcome;
     assert!(matches!(&first, Some(Outcome::Draining(state)) if state.pool == "pool-b" && state.position == 1));
     let close = ask("pool-b", PoolRetirementMode::RetireIfEmpty, 3);
@@ -811,7 +811,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
         })).await.unwrap();
     let mut client = rtdb_adapter_api::CellClient::new(channel.clone());
     let holder = rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap();
-    let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read), Access::READ, media.effects.wall().now());
+    let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());
     let call = |pool: &str| {
         let mut request = with_chain(PoolEnvelopeRequest {}, &chain);
         rtdb_wire::grpc::pool::target(&mut request, &PoolName::try_from(pool.to_owned()).unwrap());
@@ -839,6 +839,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
         .founder_authority(&Cell::new(MEMORY_CELL), root_id).await.unwrap();
     assert_eq!(founder.founder(), *root_id.0.as_bytes());
     assert_eq!(founder.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
+    nodes[0].1.node_agent().seats().held(root_id).unwrap().maintenance().retained_root(None).await.unwrap();
     let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
     let child_name = rtdb_cell_records::name::DatabaseName::parse("family-child").unwrap();
     let fork = nodes[1].1.node_agent().acts().fork(
@@ -880,7 +881,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     };
     let root_only = assignment_chain(&signer, holder, Coverage::Database {
         id: *root_id.0.as_bytes(), birth_key: root_id.0.as_bytes().to_vec(), labels: rtdb_trust::capability::LabelCoverage::All,
-    }, RightSet::only(Right::Read), Access::READ, media.effects.wall().now());
+    }, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());
     let refused = match data_client.read(family_read(&root_only)).await {
         Err(status) => status,
         Ok(mut response) => response.get_mut().message().await.unwrap_err(),
@@ -1283,7 +1284,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let records = ControlRecords::new(media.registers.clone());
     let cell = Cell::new(MEMORY_CELL);
     let pool = Pool::new("pool-a");
-    let grant = PolicyGrant::rights(RightSet::only(Right::Read));
+    let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected));
     let auth = AuthConfig::UserList {
         users: [("kernel".to_owned(), PasswordHash::bcrypt("kernel-secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],
