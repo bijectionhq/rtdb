@@ -1,5 +1,6 @@
 //! Runner for a disposable database on a real RTDB adapter server.
 
+mod due_scope;
 mod read_limits;
 mod submit;
 
@@ -736,6 +737,7 @@ impl crate::HostedCase {
             Self::OwnerCounter => adapter.owner_counter_contract(pool).await,
             Self::ReadRequestBytes => adapter.read_request_bytes().await,
             Self::ByteBudgetedSelectors => adapter.byte_budgeted_selectors().await,
+            Self::DueScope => adapter.due_scope().await,
         }
     }
 }

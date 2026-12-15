@@ -117,7 +117,7 @@ async fn adapter_server() -> Result<()> {
                 channel.clone(),
                 target.clone(),
                 metadata.clone(),
-                &[case.feature()],
+                case.features(),
             )?;
             runner.require_revision(revision).await?;
             case.run(&mut runner, &fixture.pool).await

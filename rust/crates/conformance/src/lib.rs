@@ -37,16 +37,19 @@ pub enum HostedCase {
     OwnerCounter,
     ReadRequestBytes,
     ByteBudgetedSelectors,
+    /// Owner, lineage and placement scope of hosted dues; the embedded engine has no placement to address.
+    DueScope,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 3] = [Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors];
+    pub const ALL: [Self; 4] = [Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope];
 
-    pub const fn feature(self) -> &'static str {
+    pub const fn features(self) -> &'static [&'static str] {
         match self {
-            Self::OwnerCounter => rtdb_typed::owner_counter::FEATURE,
-            Self::ReadRequestBytes => "typed.read-request-bytes",
-            Self::ByteBudgetedSelectors => "typed.byte-budgeted-selectors",
+            Self::OwnerCounter => &[rtdb_typed::owner_counter::FEATURE],
+            Self::ReadRequestBytes => &["typed.read-request-bytes"],
+            Self::ByteBudgetedSelectors => &["typed.byte-budgeted-selectors"],
+            Self::DueScope => &["typed.pending-dues-scope", "typed.row-due-owner-lineage"],
         }
     }
 }

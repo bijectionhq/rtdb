@@ -28,7 +28,7 @@ fn every_advertised_typed_feature_has_a_conformance_case() {
     let exercised: BTreeSet<_> = vectors
         .iter()
         .flat_map(|vector| vector.features.iter().copied())
-        .chain(HostedCase::ALL.map(HostedCase::feature))
+        .chain(HostedCase::ALL.into_iter().flat_map(HostedCase::features).copied())
         .collect();
     assert!(!advertised.is_empty());
     assert_eq!(exercised, advertised);
