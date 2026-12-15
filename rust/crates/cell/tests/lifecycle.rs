@@ -18,12 +18,12 @@ use rtdb_cell::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
 };
-use rtdb_cell_records::registers::Registers;
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
 use rtdb_cell_membership::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
 
-async fn created<L>(registers: &Registers, node: &Node<L>, name: &str) -> Db {
+async fn created<L>(registers: &DueStore, node: &Node<L>, name: &str) -> Db {
     node.create(registers, name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")
 }
 
@@ -87,7 +87,7 @@ impl ActDispatcher for MoveDispatch {
 }
 
 async fn run_move<L>(
-    registers: &Registers, source: &Node<L>, destination: &Node<L>, name: DatabaseName, db: Db,
+    registers: &DueStore, source: &Node<L>, destination: &Node<L>, name: DatabaseName, db: Db,
     after_prepare: impl Fn(&Versioned<Head>) + Send + Sync + 'static,
 ) -> Result<(LifecycleOutcome, Versioned<Head>)> {
     let records = registers.control_records();
