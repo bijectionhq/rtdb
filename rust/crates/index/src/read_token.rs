@@ -206,7 +206,11 @@ mod tests {
         let sealer = TokenSealer::new([1; 16]);
         let key = [2; 32];
         let bytes = sealer.seal::<First>(3, &key, b"body").unwrap().into_bytes();
-        assert_eq!(&bytes[LOCATOR_BYTES..], &[0x2f, 0xca, 0xbe, 0xca, 0x5e, 0x88, 0xd9, 0x71, 0x4d, 0xf7, 0x59, 0x02, 0x91, 0xc2, 0x2f, 0x73, 0xfb, 0xf3, 0x2b, 0x7c]);
+        assert_eq!(&bytes[LOCATOR_BYTES..], &[
+            b'R', b'T', b'D', b'B', b'R', 1, 0,
+            0xf3, 0xd2, 0x83, 0xd9, 0x30, 0x0e, 0xbb, 0x44, 0x18, 0x7a,
+            0x2d, 0x18, 0x49, 0xda, 0x2a, 0xfb, 0x97, 0x12, 0xec, 0x85,
+        ]);
         assert_eq!(sealer.open::<First>(3, &key, &bytes).unwrap().as_slice(), b"body");
         assert!(sealer.seal::<First>(3, &key, b"too long").is_err());
         assert!(sealer.open::<First>(4, &key, &bytes).is_err());
