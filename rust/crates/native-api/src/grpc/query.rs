@@ -635,8 +635,7 @@ mod tests {
         let decode_memory = MemoryBudget::new(1 << 20);
         let bytes = wire::retain(bytes, input_memory.reserve(4096).unwrap());
         let arguments = decode_query_arguments(Buffer::from(bytes), &decode_memory).unwrap();
-        let page = arguments.single_page().unwrap();
-        let array = page.as_record_batch().column(0);
+        let array = arguments.batch().as_record_batch().column(0);
         let values = array.as_any().downcast_ref::<Int64Array>().unwrap().values();
         assert!(input.contains(&(values.as_ptr() as usize)));
         assert_eq!(values.as_ref(), &[42]);
