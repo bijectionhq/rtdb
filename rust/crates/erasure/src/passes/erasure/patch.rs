@@ -174,8 +174,18 @@ impl<'a> Patcher<'a> {
         let memory = &self.storage.options().memory;
         let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
         let decoder = footer_decoder(store, site.view, length).await?;
-        let metadata_bytes: Arc<[u8]> = Arc::from(store.read_object(site.metadata, ObjectRead::Whole).await?.as_ref());
-        let blooming = blooming_blocks(Arc::clone(&metadata_bytes), site.trie.run_index.as_ref(), memory)?;
+        let metadata_length = match site.trie.metadata_file_size {
+            Some(length) => length,
+            None => store.head(site.metadata).await?.size,
+        };
+        let allocation = store.whole_object_allocation(site.metadata, usize::try_from(metadata_length).map_err(corrupt)?)?;
+        let _metadata_input = memory.reserve(allocation.retained_bytes)?;
+        let metadata_bytes = {
+            let _scratch = memory.reserve(allocation.scratch_bytes)?;
+            store.read_object(site.metadata, ObjectRead::Whole).await?
+        };
+        if metadata_bytes.len() as u64 != metadata_length { return Err(corrupt("Metadata length differs from the patch view")); }
+        let blooming = blooming_blocks(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)?;
         let starts: BTreeMap<u64, u32> = (0..site.header.page_count())
             .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect();
         let mut blocks = BTreeMap::new();
@@ -257,7 +267,7 @@ impl<'a> Patcher<'a> {
         let rebuilt = patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?;
         let pager: &'static dyn Paging = if rebuilt.run_index.is_some() { &FIXED } else { &ARROW_FILE };
         let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
-        let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, pager, Bytes::from(rebuilt.bytes)).await?;
+        let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, pager, rebuilt.bytes).await?;
         let replacement = publication::File {
             metadata: Some(publication::PhysicalObject {
                 sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),

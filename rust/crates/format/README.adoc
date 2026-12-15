@@ -53,6 +53,11 @@ Production block and compaction writers use those constructors; raw constructors
 Writers check every page's complete native schema, including nested full-width decimal annotations, before encoding it.
 Cross-process writer identity remains an unexecuted acceptance check, including FlatBuffer construction, schema ordering, and metadata encoding.
 The metadata codec retains column statistics and traverses IID and recency branches.
+The sealed `RTDBIDX2` prefix adds a SHA-256 digest after each leaf's page number and physical row count.
+Immediately after the aligned prefix come the blocks in leaf order, each containing one sorted 16-byte IID per physical row, followed by the Arrow statistics file.
+Point reads verify individual blocks under their read leases.
+The catalog retains only the prefix length and existing sealed object information.
+In `RTDBIDX1` the statistics file follows the aligned prefix directly and there are no membership blocks.
 Column type metadata preserves the reference unsigned-integer and half-precision-float rejection codes, `rtdb.format/col-meta-unsigned-int` and `rtdb.format/col-meta-float-precision`.
 Imported metadata retains its nested Arrow schema when written again.
 New leaf statistics include nested child references, counts, numeric bounds, presence flags, and byte-backed Bloom filters.

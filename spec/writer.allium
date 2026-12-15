@@ -542,6 +542,8 @@ rule ReplayRecordedReceipt {
 
 rule FlushOnBytesOrAge {
     -- Flushing cuts staged rows into immutable L0 tries when staged bytes or age reaches threshold.
+    -- Each new L0 run seals the exact physical IIDs measured from the same pages it publishes, including deletes and erases.
+    -- Prepared leaf statistics retain the same funded membership through serialization.
     -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.
     -- The actor checks its epoch, the pending cut, the catalog and the previous root before taking current floors and recording retirement.
     -- It registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.

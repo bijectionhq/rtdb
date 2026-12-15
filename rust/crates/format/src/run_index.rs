@@ -1,7 +1,8 @@
 use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN, frame_digest};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};
 
 use crate::{
     ipc::PageDecoder,
@@ -10,12 +11,16 @@ use crate::{
     page_directory::PageDirectory,
 };
 
-pub(crate) const MAGIC: &[u8; 8] = b"RTDBIDX1";
+const LEGACY: &[u8; 8] = b"RTDBIDX1";
+const MAGIC: &[u8; 8] = b"RTDBIDX2";
+
 const HEADER_LENGTH: usize = 20;
 const ALIGNMENT: usize = 8;
 const ABSENT_CHILD: u32 = u32::MAX;
 
-/// Where a run index's statistics suffix starts: all a catalog records of the meta file beyond its object.
+pub(crate) fn has_magic(bytes: &[u8]) -> bool { bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY) }
+
+/// The topology prefix length is all a catalog records of the meta file beyond its object.
 /// The meta file is a sealed unit, and its object's catalog digest is over its sealed bytes, so the catalog, which
 /// no erase punctures, holds no digest of the plaintext, whose column bounds a guess could otherwise confirm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +38,9 @@ impl RunIndexRef {
     }
 
     pub fn validate_length(&self, length: u64) -> Result<()> {
-        if (self.prefix_length as usize) < HEADER_LENGTH || u64::from(self.prefix_length) >= length {
+        if (self.prefix_length as usize) < HEADER_LENGTH || !(self.prefix_length as usize).is_multiple_of(ALIGNMENT)
+            || u64::from(self.prefix_length) >= length
+        {
             return Err(invalid("Run index prefix is outside its published length"));
         }
         Ok(())
@@ -61,7 +68,74 @@ impl From<RunIndexRef> for proto::RunIndex {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Source<'a> {
+    Pages,
+    Slots(&'a PointDirectory, &'a [u8]),
+}
+
+/// The v2 topology commits to one independently readable sorted block per leaf.
+/// Blocks follow the aligned prefix in leaf order, with exactly sixteen bytes per physical row.
+/// Their lengths and offsets are derived from the checked topology, never from a second row count.
+pub struct IidBlock {
+    range: std::ops::Range<u64>,
+    digest: [u8; FRAME_DIGEST_LEN],
+}
+
+impl IidBlock {
+    pub fn range(&self) -> std::ops::Range<u64> { self.range.clone() }
+
+    pub fn verify<'a>(&self, bytes: &'a [u8]) -> Result<Membership<'a>> {
+        let (keys, tail) = bytes.as_chunks::<16>();
+        if bytes.len() as u64 != self.range.end - self.range.start || !tail.is_empty()
+            || frame_digest([bytes]) != self.digest || !keys.is_sorted()
+        {
+            return Err(invalid("Invalid physical IID block"));
+        }
+        Ok(Membership(keys))
+    }
+
+    fn original_bytes<'a>(&self, bytes: &'a [u8]) -> Result<&'a [u8]> {
+        let start = usize::try_from(self.range.start).map_err(invalid)?;
+        let end = usize::try_from(self.range.end).map_err(invalid)?;
+        let block = bytes.get(start..end).ok_or_else(|| invalid("Missing original physical IID block"))?;
+        self.verify(block)?;
+        Ok(block)
+    }
+}
+
+/// A verified block borrows its funded read lease and exposes no list of identities.
+pub struct Membership<'a>(&'a [[u8; 16]]);
+
+impl Membership<'_> {
+    pub fn contains(&self, iid: Iid) -> bool { self.0.binary_search(&iid.0).is_ok() }
+
+    pub fn meets(&self, lower: Iid, upper: Iid) -> bool {
+        self.0.get(self.0.partition_point(|key| *key < lower.0)).is_some_and(|key| *key <= upper.0)
+    }
+
+    /// The caller's sorted selection can span many leaves. Search only candidates in this block's bounds.
+    pub fn intersects(&self, keys: &[Iid]) -> bool {
+        let Some((first, last)) = self.0.first().zip(self.0.last()) else { return false; };
+        let start = keys.partition_point(|iid| iid.0 < *first);
+        keys[start..].iter().take_while(|iid| iid.0 <= *last).any(|iid| self.contains(*iid))
+    }
+
+    pub fn fingerprints(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.iter().map(|key| route_fingerprint(Iid(*key)))
+    }
+}
+
+/// Only a miss is evidence. Collisions must still consult the sealed directory.
+#[inline]
+pub fn route_fingerprint(iid: Iid) -> u32 {
+    let [a, b, c, d, ..] = iid.0;
+    u32::from_be_bytes([a, b, c, d]).rotate_left(13) ^ u128::from_be_bytes(iid.0) as u32
+}
+
 pub struct PointDirectory {
+    blocks: Option<Vec<IidBlock>>,
+    statistics: u64,
     nodes: Vec<PointNode>,
     pub pages: Arc<PageDirectory>,
     pub decoder: Arc<PageDecoder>,
@@ -76,6 +150,17 @@ pub enum PointNode {
 }
 
 impl PointDirectory {
+    pub fn has_membership(&self) -> bool { self.blocks.is_some() }
+
+    pub fn iid_block(&self, page: usize) -> Result<Option<&IidBlock>> {
+        self.blocks.as_ref().map(|blocks| blocks.get(page).ok_or_else(|| invalid("Page outside physical IID directory"))).transpose()
+    }
+
+    pub fn statistics_offset(&self, length: u64) -> Result<u64> {
+        if self.statistics >= length { return Err(invalid("Run index leaves no statistics suffix")); }
+        Ok(self.statistics)
+    }
+
     pub fn nodes(&self) -> &[PointNode] { &self.nodes }
     pub fn root_index(&self) -> Option<usize> { self.nodes.len().checked_sub(1) }
     pub fn reservation(&self) -> &Arc<MemoryReservation> { self.pages.reservation() }
@@ -98,9 +183,14 @@ impl PointDirectory {
         })
     }
 
-    pub(crate) fn encode(nodes: &[MetadataNode], pages: &PageDirectory) -> Result<Vec<u8>> {
+    pub(crate) fn encode<'a>(
+        nodes: &'a [MetadataNode], pages: &PageDirectory, source: Source<'a>,
+    ) -> Result<(Vec<u8>, Vec<&'a [u8]>)> {
+        let legacy = matches!(source, Source::Slots(point, _) if point.blocks.is_none());
+        let mut blocks = Vec::with_capacity(if legacy { 0 } else { pages.page_count() });
+        let mut seen = vec![false; pages.page_count()];
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(if legacy { LEGACY } else { MAGIC });
         bytes.extend_from_slice(&[0; 4]);
         put_u32(&mut bytes, nodes.len())?;
         put_u32(&mut bytes, pages.encoded_len()?)?;
@@ -130,31 +220,57 @@ impl PointDirectory {
                     put_u32(&mut bytes, *data_page_index)?;
                     let rows = columns.statistics()?.root_column("_iid").and_then(|iid| iid.count())
                         .ok_or_else(|| invalid("Run leaf has no physical IID count"))?;
-                    put_u32(&mut bytes, usize::try_from(rows).map_err(invalid)?)?;
+                    let rows = usize::try_from(rows).map_err(invalid)?;
+                    put_u32(&mut bytes, rows)?;
+                    let page = *data_page_index;
+                    let flag = seen.get_mut(page).ok_or_else(|| invalid("Run leaf outside data directory"))?;
+                    if *flag { return Err(invalid("Repeated data page in run index")); }
+                    *flag = true;
+                    let block = match source {
+                        Source::Pages => Some(columns.physical_iids()?.as_flattened()),
+                        Source::Slots(point, original) => point.iid_block(page)?
+                            .map(|block| block.original_bytes(original)).transpose()?,
+                    };
+                    if let Some(block) = block {
+                        if rows.checked_mul(16) != Some(block.len()) {
+                            return Err(invalid("Physical IID block differs from the leaf row count"));
+                        }
+                        bytes.extend_from_slice(&frame_digest([block]));
+                        blocks.push(block);
+                    }
                 }
             }
         }
-        bytes.resize(bytes.len().next_multiple_of(ALIGNMENT), 0);
+        if seen.contains(&false) { return Err(invalid("Run index omits a data page")); }
+        bytes.resize(bytes.len().checked_next_multiple_of(ALIGNMENT).ok_or_else(|| invalid("Run prefix too large"))?, 0);
         let length = u32::try_from(bytes.len()).map_err(invalid)?;
         bytes[8..12].copy_from_slice(&length.to_le_bytes());
-        Ok(bytes)
+        Ok((bytes, blocks))
     }
 
     pub fn decode(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<Self> {
+        if charge.bytes() < Self::allocation_bound(bytes.len())? {
+            return Err(invalid("Run index reservation does not cover its prefix"));
+        }
         let header = bytes.get(..HEADER_LENGTH).ok_or_else(|| invalid("Run index header is truncated"))?;
-        if !header.starts_with(MAGIC) || prefix_length(header)? != bytes.len() {
+        if !has_magic(header) || prefix_length(header)? != bytes.len() {
             return Err(invalid("Invalid run index prefix header"));
         }
+        let exact = header.starts_with(MAGIC);
         let mut header = &header[12..];
         let node_count = take_u32(&mut header)? as usize;
         let directory_length = take_u32(&mut header)? as usize;
         let (directory, mut topology) = bytes[HEADER_LENGTH..].split_at_checked(directory_length)
             .ok_or_else(|| invalid("Run index directory is truncated"))?;
         let (pages, decoder) = PageDirectory::decode_bytes(directory, charge)?;
-        if node_count > topology.len() {
+        // Every node has a tag and every non-root has a four-byte reference.
+        // Bound the node inventory before allocating even on a malformed run of nil tags.
+        if node_count > topology.len() || node_count.saturating_sub(1) > (topology.len() - node_count) / 4 {
             return Err(invalid("Run index node count exceeds the topology"));
         }
         let mut nodes = Vec::with_capacity(node_count);
+        let mut statistics = bytes.len() as u64;
+        let mut blocks = exact.then(|| Vec::with_capacity(decoder.page_count()));
         let mut seen_pages = vec![false; decoder.page_count()];
         let mut referenced = vec![false; node_count];
         for parent in 0..node_count {
@@ -197,6 +313,12 @@ impl PointDirectory {
                     let seen = seen_pages.get_mut(page).ok_or_else(|| invalid("Run index leaf names an absent page"))?;
                     if *seen { return Err(invalid("Run index contains multiple leaves for a page")); }
                     *seen = true;
+                    if let Some(blocks) = &mut blocks {
+                        let start = statistics;
+                        statistics = start.checked_add((rows as u64) * 16)
+                            .ok_or_else(|| invalid("Physical IID extent overflow"))?;
+                        blocks.push((page, IidBlock { range: start..statistics, digest: take(&mut topology)? }));
+                    }
                     PointNode::Leaf { page, rows }
                 }
                 _ => return Err(invalid("Unknown run index node")),
@@ -208,7 +330,11 @@ impl PointDirectory {
         {
             return Err(invalid("Run index does not cover its topology and pages"));
         }
-        Ok(Self { nodes, pages: Arc::new(pages), decoder: Arc::new(decoder) })
+        let blocks = blocks.map(|mut blocks| {
+            blocks.sort_unstable_by_key(|(page, _)| *page);
+            blocks.into_iter().map(|(_, block)| block).collect()
+        });
+        Ok(Self { blocks, statistics, nodes, pages: Arc::new(pages), decoder: Arc::new(decoder) })
     }
 }
 

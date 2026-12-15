@@ -522,6 +522,7 @@ impl<'a> Reader<'a> {
             }
             for (page, bounds, newest) in pages {
                 if !needs_history_page(iids, &histories, bounds, newest) { continue; }
+                if !keyed.admits_points(page, iids, &self.memory).await? { continue; }
                 if let Some(allowance) = allowance.as_deref_mut() && !decoded.contains_key(&(trie, page)) {
                     allowance.read(keyed.page_rows(page, &self.memory).await?)?;
                 }

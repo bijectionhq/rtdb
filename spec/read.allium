@@ -11,9 +11,15 @@
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- A selection disjoint from the inclusive bounds of a published file’s IID prefixes can skip that file before opening its directory.
 -- A persisted point lookup may omit a trie route when complete physical IID evidence rules the point out.
--- The evidence covers the deepest IID branch followed across all recency branches, including empty children.
--- It is bound to the data and metadata digests and the serving buffer pool, and includes every decoded row before visibility, erase, ownership or fork filtering.
--- A collision, incomplete traversal, unmatched file, missing digest or evicted entry leaves ordinary routing in force.
+-- A new sealed run records one sorted physical IID per row in each leaf, including repeated versions, deletes and erases.
+-- The authenticated prefix binds each block digest, page and row count and determines every block extent in leaf order before the statistics suffix.
+-- The catalog records no exact identities or plaintext block digests.
+-- A cold point lookup verifies the routed blocks before reading data, omitting only pages disjoint from all requested identities.
+-- A malformed extent, failed authentication, wrong digest or unordered block refuses the read.
+-- A legacy run without these blocks traverses the ordinary data pages.
+-- A warm route covers the deepest IID branch followed across all recency branches, including empty children.
+-- It is bound to the data and metadata digests and the serving buffer pool, and covers every physical row before visibility, erase, ownership or fork filtering.
+-- A collision, incomplete traversal, unmatched file, missing digest or evicted entry leaves the sealed lookup in force.
 -- The bounded in-memory evidence neither supplies a row nor suppresses live segments or another published file.
 -- Typed floats and vector components use the value total order.
 -- Negative zero precedes positive zero, and every NaN compares equal after positive infinity.

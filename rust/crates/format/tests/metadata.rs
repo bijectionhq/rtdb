@@ -273,9 +273,76 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
         PointNode::RecencyBranch(edges),
     ] if edges == &[(Timestamp(100), first), (Timestamp::MAX, second)]));
     let length = index.len() as u64;
+    assert_eq!(point.statistics_offset(length).unwrap(), prefix.len() as u64 + 32);
+    assert!(point.statistics_offset(prefix.len() as u64 + 32).is_err());
+    for page in 0..2 {
+        let block = point.iid_block(page).unwrap().unwrap();
+        let start = prefix.len() + page * 16;
+        assert_eq!(block.range(), start as u64..start as u64 + 16);
+        let keys = block.verify(&index[start..start + 16]).unwrap();
+        assert!(keys.contains(Iid::MIN));
+        assert!(!keys.contains(Iid::MAX));
+        assert!(block.verify(&[0; 15]).is_err());
+        assert!(block.verify(&[1; 16]).is_err());
+    }
+    assert!(point.iid_block(2).is_err());
     let opened = MetadataFile::read_reserved(Cursor::new(index), Some((&published, length)), &memory).unwrap();
     let legacy = MetadataFile::read(metadata.write().unwrap().into()).unwrap();
     assert_eq!(opened.file.nodes(), legacy.nodes());
+}
+
+#[test]
+fn prepared_membership_covers_repeated_deletes_erases_and_both_iid_extremes() {
+    use std::io::Cursor;
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::write_file,
+        metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory, run_index::RunIndexRef};
+    use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
+
+    let event = |iid, operation| StoredEvent { admission: None, position: None, origin: None, commit_position: 0,
+        entity_key: None, iid, system_from: Timestamp(100), valid_time: Interval::ALL, operation, recency: None };
+    let batch = build_event_batch(&[
+        event(Iid::MAX, StoredOperation::Delete), event(Iid::MIN, StoredOperation::Erase),
+        event(Iid::MAX, StoredOperation::Delete),
+    ], None, None).unwrap();
+    let memory = MemoryBudget::new(16 << 20);
+    let seed = StatsSeed::from_subkey(&[0x5a; 32]);
+    let data = write_file(&batch.schema(), &[batch.clone()]).unwrap();
+    let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+    let mut builder = MetadataBuilder::new(false, false, seed);
+    let prepared = PreparedLeafMetadata::new(&batch, &memory, seed).unwrap();
+    let (_, _charge) = builder.write_prepared_leaf(&prepared, &memory).unwrap();
+    let metadata = builder.finish(1).unwrap().0;
+    let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
+    let opened = MetadataFile::read_reserved(Cursor::new(index.clone()), None, &memory).unwrap();
+    let point = opened.point.unwrap().directory;
+    let block = point.iid_block(0).unwrap().unwrap();
+    let start = published.prefix_length as usize;
+    let keys = block.verify(&index[start..start + 48]).unwrap();
+    assert!(keys.contains(Iid::MIN) && keys.contains(Iid::MAX));
+    assert!(!keys.meets(Iid([1; 16]), Iid([254; 16])));
+    assert!(keys.intersects(&[Iid([1; 16]), Iid::MAX]));
+    assert!(!keys.intersects(&[Iid([1; 16]), Iid([254; 16])]));
+    assert!(!keys.intersects(&[]));
+    assert_eq!(keys.fingerprints().count(), 3);
+    let mut damaged = index.clone();
+    damaged[start] ^= 1;
+    assert!(metadata.write_slot_overlay(&directory, &point, &damaged, Vec::new()).is_err());
+
+    // A v1 leaf ended immediately after its page and row counts, then padding and IPC statistics.
+    let directory_len = u32::from_le_bytes(index[16..20].try_into().unwrap()) as usize;
+    let mut old = index[..20 + directory_len + 9].to_vec();
+    old.resize(old.len().next_multiple_of(8), 0);
+    let reference = RunIndexRef { prefix_length: old.len() as u32 };
+    old[..8].copy_from_slice(b"RTDBIDX1");
+    old[8..12].copy_from_slice(&reference.prefix_length.to_le_bytes());
+    old.extend_from_slice(&index[start + 48..]);
+    let opened = MetadataFile::read_reserved(Cursor::new(old.clone()), Some((&reference, old.len() as u64)), &memory).unwrap();
+    let legacy = opened.point.unwrap().directory;
+    assert!(legacy.iid_block(0).unwrap().is_none());
+    let (rewrite, preserved) = metadata.write_slot_overlay(&directory, &legacy, &old, Vec::new()).unwrap();
+    assert_eq!(preserved, reference);
+    assert_eq!(rewrite, old);
 }
 
 #[test]

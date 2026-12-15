@@ -39,7 +39,7 @@ pub enum MetadataNode {
 pub struct LeafColumns(Arc<LeafSource>);
 enum LeafSource {
     Decoded(Vec<Value>),
-    Page(StructArray),
+    Page(StructArray, Arc<Vec<[u8; 16]>>),
     Stored { field: Arc<Field>, columns: ArrayRef, offset: usize, statistics: Option<StoredStatistics> },
 }
 
@@ -49,11 +49,18 @@ struct StoredStatistics {
     rows: std::ops::Range<usize>,
 }
 impl LeafColumns {
+    pub(crate) fn physical_iids(&self) -> Result<&[[u8; 16]]> {
+        match self.0.as_ref() {
+            LeafSource::Page(_, physical) => Ok(physical),
+            LeafSource::Decoded(_) | LeafSource::Stored { .. } => Err(invalid("A new run requires the physical page IIDs")),
+        }
+    }
+
     pub fn new(columns: Vec<Value>) -> Self { Self(Arc::new(LeafSource::Decoded(columns))) }
     pub fn values(&self) -> Result<std::borrow::Cow<'_, [Value]>> {
         match self.0.as_ref() {
             LeafSource::Decoded(columns) => Ok(std::borrow::Cow::Borrowed(columns)),
-            LeafSource::Page(page) => {
+            LeafSource::Page(page, _) => {
                 let field = Field::new("$data$", page.data_type().clone(), false);
                 let reader = rtdb_columnar::ColumnReader::new(&field)?;
                 let values = (0..page.len()).map(|row| {
@@ -86,7 +93,7 @@ pub struct ColumnStatistics<'a>(StatisticCell<'a>);
 impl LeafColumns {
     pub fn statistics(&self) -> Result<LeafStatistics<'_>> {
         match self.0.as_ref() {
-            LeafSource::Page(records) => return Ok(LeafStatistics(StatisticsSource::Arrow {
+            LeafSource::Page(records, _) => return Ok(LeafStatistics(StatisticsSource::Arrow {
                 field: None, records, rows: 0..records.len(),
             })),
             LeafSource::Stored { statistics: Some(stats), .. } => {
@@ -298,6 +305,7 @@ fn retain_leaf_metadata(reservation: &mut Arc<MemoryReservation>, columns: &Leaf
 
 fn page_metadata_reservation(page: &RecordBatch, sketched: bool) -> Result<usize> {
     let mut bytes = page.get_array_memory_size().checked_mul(4).and_then(|size| size.checked_add(65_536)).ok_or_else(|| invalid("Page metadata reservation overflow"))?;
+    bytes = page.num_rows().checked_mul(16).and_then(|size| bytes.checked_add(size)).ok_or_else(metadata_size)?;
     if sketched {
         bytes = bytes.checked_add(sketch_scratch(page)?).ok_or_else(|| invalid("Page metadata reservation overflow"))?;
     }
@@ -337,7 +345,9 @@ fn retained_node_bytes(node: &MetadataNode) -> Result<usize> {
         MetadataNode::Leaf { columns, .. } => {
             let columns = match columns.0.as_ref() {
                 LeafSource::Decoded(columns) => columns,
-                LeafSource::Page(page) => return page.get_array_memory_size().checked_add(base).ok_or_else(metadata_size),
+                LeafSource::Page(page, physical) => return physical.capacity().checked_mul(16)
+                    .and_then(|bytes| bytes.checked_add(page.get_array_memory_size()))
+                    .and_then(|bytes| bytes.checked_add(base)).ok_or_else(metadata_size),
                 LeafSource::Stored { .. } => return Ok(base),
             };
             let unused = columns.capacity() - columns.len();
@@ -423,20 +433,20 @@ impl MetadataBuilder {
         if *seed != self.blooms.seed { return Err(invalid("Prepared statistics were hashed under another lineage's seed")); }
         if matches!(self.sketches, SketchFold::Folding(_)) { self.sketches = SketchFold::Incomplete; }
         let base = i32::try_from(self.column_count).map_err(invalid)?;
-        let LeafSource::Page(columns) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
+        let LeafSource::Page(columns, physical) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
         if base == 0 || !crate::statistics::has_child_offsets(columns) {
             return Ok((self.append_leaf(page, page.columns.clone())?, Arc::clone(retained)));
         }
         let mut reservation = memory.reserve(retained.bytes())?;
         let columns = crate::statistics::offset_page_children(columns, base)?;
-        let columns = LeafColumns(Arc::new(LeafSource::Page(columns)));
+        let columns = LeafColumns(Arc::new(LeafSource::Page(columns, Arc::clone(physical))));
         retain_leaf_metadata(&mut reservation, &columns)?;
         let index = self.append_leaf(page, columns)?;
         Ok((index, reservation))
     }
 
     fn append_leaf(&mut self, page: &LeafMetadata, columns: LeafColumns) -> Result<usize> {
-        let LeafSource::Page(records) = columns.0.as_ref() else { unreachable!("Leaf requires page statistics"); };
+        let LeafSource::Page(records, _) = columns.0.as_ref() else { unreachable!("Leaf requires page statistics"); };
         let column_count = self.column_count.checked_add(records.len()).ok_or_else(|| invalid("Metadata column count overflow"))?;
         i32::try_from(column_count).map_err(invalid)?;
         let row_count = self.row_count.checked_add(i64::try_from(page.rows).map_err(invalid)?).ok_or_else(|| invalid("Metadata row count overflow"))?;
@@ -527,12 +537,12 @@ impl LeafMetadata {
         if batch.schema().index_of("_recency").is_ok() != recency { return Err(invalid("Data recency column does not match metadata schema")); }
         let events = crate::batch::EventBatch::new(batch.clone())?;
         let iids = events.iids()?;
-        let mut range: Option<(Iid, Iid)> = None;
-        for row in 0..events.len() {
-            let iid = iids.get(row)?;
-            range = Some(range.map_or((iid, iid), |(lowest, highest)| (lowest.min(iid), highest.max(iid))));
-        }
-        let iids = range.map(|(lowest, highest)| crate::IidPrefixRange::covering(lowest, highest));
+        // A physical row contributes once, including every delete, erase and repeated version.
+        let mut physical = Vec::with_capacity(events.len());
+        for row in 0..events.len() { physical.push(iids.get(row)?.0); }
+        physical.sort_unstable();
+        let iids = physical.first().zip(physical.last())
+            .map(|(&lowest, &highest)| crate::IidPrefixRange::covering(Iid(lowest), Iid(highest)));
         let times = |name: &str| -> Result<&[i64]> {
             let index = batch.schema().index_of(name).map_err(invalid)?;
             batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>()
@@ -550,7 +560,7 @@ impl LeafMetadata {
             temporal.max_system_from = Some(temporal.max_system_from.unwrap_or(i64::MIN).max(system));
         }
         let columns = crate::statistics::page_statistics(batch, blooms, base)?;
-        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns))), rows: batch.num_rows(), temporal, iids })
+        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns, Arc::new(physical)))), rows: batch.num_rows(), temporal, iids })
     }
 }
 
@@ -593,7 +603,7 @@ impl MetadataFile {
         reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
         reader.read_exact(&mut magic).map_err(invalid)?;
         reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
-        Ok(&magic == run_index::MAGIC)
+        Ok(run_index::has_magic(&magic))
     }
 
     pub fn read_reserved(
@@ -620,6 +630,9 @@ impl MetadataFile {
         let mut header = [0; 12];
         reader.read_exact(&mut header).map_err(invalid)?;
         let prefix_length = run_index::prefix_length(&header)?;
+        if publication.is_some_and(|(index, _)| index.prefix_length as usize != prefix_length) {
+            return Err(Anomaly::from_code(crate::errors::RUN_INDEX_PREFIX, "Run index prefix differs from its publication"));
+        }
         if prefix_length as u64 >= length { return Err(invalid("Run index has no statistics suffix")); }
         let bound = PointDirectory::allocation_bound(prefix_length)?;
         let opening = memory.reserve(bound)?;
@@ -631,7 +644,7 @@ impl MetadataFile {
         let point = Arc::new(PointDirectory::decode(&prefix, charge)?);
         drop(prefix);
 
-        let mut suffix = StatisticsReader::new(reader, prefix_length as u64).map_err(invalid)?;
+        let mut suffix = StatisticsReader::new(reader, point.statistics_offset(length)?).map_err(invalid)?;
         let layout = inspect_file_reserved(&mut suffix, |bytes| memory.reserve(bytes))?;
         let reservation = memory.reserve(layout.full_allocation_bound()?.checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?)?;
         let mut stats = ArrowFile::from_inspected_reader(suffix, None, layout)?;
@@ -664,6 +677,13 @@ impl MetadataFile {
                 MetadataNode::Leaf { data_page_index: *page, columns }
             }
         }).collect::<Vec<_>>();
+        for (node, route) in nodes.iter().zip(point.nodes()) {
+            if let (MetadataNode::Leaf { columns, .. }, PointNode::Leaf { rows, .. }) = (node, route)
+                && columns.statistics()?.root_column("_iid").and_then(|iid| iid.count()) != Some(*rows as i64)
+            {
+                return Err(invalid("Run statistics differ from the physical IID row count"));
+            }
+        }
         let sketches = schema.metadata().get(COLUMN_SKETCHES);
         let stored_bytes = stored_column_bytes(columns)?
             .checked_add(point.metadata_inventory_bound()?)
@@ -732,7 +752,7 @@ impl MetadataFile {
             let MetadataNode::Leaf { columns, .. } = node else { return None };
             match columns.0.as_ref() {
                 LeafSource::Stored { columns, .. } => Some(columns),
-                LeafSource::Decoded(_) | LeafSource::Page(_) => None,
+                LeafSource::Decoded(_) | LeafSource::Page(_, _) => None,
             }
         });
         let column_bytes = columns.map_or(Ok(0), stored_column_bytes)?;
@@ -767,11 +787,11 @@ impl MetadataFile {
                 MetadataNode::Leaf { data_page_index, columns } => {
                     i32::try_from(*data_page_index).map_err(invalid)?;
                     match columns.0.as_ref() {
-                        LeafSource::Page(page) if page_layouts.insert(page.data_type()) => {
+                        LeafSource::Page(page, _) if page_layouts.insert(page.data_type()) => {
                             let field = Field::new("$data$", page.data_type().clone(), false);
                             column_types.push(rtdb_columnar::from_field(&field)?);
                         }
-                        LeafSource::Page(_) => {}
+                        LeafSource::Page(_, _) => {}
                         _ => column_types.extend(columns.values()?.iter().map(Value::logical_type)),
                     }
                 }
@@ -834,11 +854,26 @@ impl MetadataFile {
     }
 
     /// Writes a native run index into a caller-funded sink. The sealed unit it is stored as authenticates it.
-    pub fn write_run_index<W: Write>(&self, directory: &PageDirectory, mut sink: W) -> Result<(W, RunIndexRef)> {
-        let prefix = PointDirectory::encode(&self.nodes, directory)?;
+    pub fn write_run_index<W: Write>(&self, directory: &PageDirectory, sink: W) -> Result<(W, RunIndexRef)> {
+        self.write_index(directory, run_index::Source::Pages, sink)
+    }
+
+    /// Slot substitution preserves every physical IID and row address, including tombstones.
+    /// Carry forward only verified membership from the original sealed metadata, retaining v1 for old runs.
+    pub fn write_slot_overlay<W: Write>(
+        &self, directory: &PageDirectory, original: &PointDirectory, bytes: &[u8], sink: W,
+    ) -> Result<(W, RunIndexRef)> {
+        self.write_index(directory, run_index::Source::Slots(original, bytes), sink)
+    }
+
+    fn write_index<W: Write>(
+        &self, directory: &PageDirectory, source: run_index::Source<'_>, mut sink: W,
+    ) -> Result<(W, RunIndexRef)> {
+        let (prefix, blocks) = PointDirectory::encode(&self.nodes, directory, source)?;
         let prefix_length = u32::try_from(prefix.len()).map_err(invalid)?;
         sink.write_all(&prefix).map_err(invalid)?;
         drop(prefix);
+        for block in blocks { sink.write_all(block).map_err(invalid)?; }
 
         let node_field = self.schema.field_with_name("nodes").map_err(invalid)?;
         let DataType::Union(legs, UnionMode::Dense) = node_field.data_type() else { return Err(invalid("Metadata requires a dense node union")); };
@@ -1074,7 +1109,7 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
     }
     if supports_direct_statistics(item.data_type()) {
         let spans: Option<Vec<_>> = leaves.iter().map(|columns| match columns.0.as_ref() {
-            LeafSource::Page(page) => Some(StatisticsSpan::Present(page)),
+            LeafSource::Page(page, _) => Some(StatisticsSpan::Present(page)),
             _ => None,
         }).collect();
         if let Some(spans) = spans {
@@ -1089,7 +1124,7 @@ fn build_leaf_columns(field: &Field, leaves: &[&LeafColumns]) -> Result<ArrayRef
     let mut ends = vec![0];
     let arrays = leaves.iter().map(|columns| {
         let array = match columns.0.as_ref() {
-            LeafSource::Page(page) => align_statistics(item, page),
+            LeafSource::Page(page, _) => align_statistics(item, page),
             _ => build_field_values(item, &columns.values()?),
         }?;
         push_statistics_offset(&mut ends, array.len())?;
@@ -1423,7 +1458,7 @@ mod metadata_wave_tests {
             let value: ArrayRef = Arc::new(Int32Array::from(vec![1]));
             let arrays = vec![value; names.len()];
             let records = StructArray::try_new(fields, arrays, None).unwrap();
-            LeafColumns(Arc::new(LeafSource::Page(records)))
+            LeafColumns(Arc::new(LeafSource::Page(records, Arc::default())))
         };
         let decoded = LeafColumns::new(vec![Value::Struct(StructFields::from([
             ("quantity".into(), Value::F64(1.0)),
@@ -1487,7 +1522,7 @@ mod metadata_wave_tests {
                     let page = crate::batch::build_event_batch_with_recency(&events, Some(fields), None, recency).unwrap();
                     let leaf = file.write_leaf(&page).unwrap();
                     let MetadataNode::Leaf { columns, .. } = &file.nodes[leaf] else { panic!("expected leaf") };
-                    assert!(matches!(columns.0.as_ref(), LeafSource::Page(_)));
+                    assert!(matches!(columns.0.as_ref(), LeafSource::Page(_, _)));
                     assert_eq!(columns.statistics().unwrap().root_column("a").unwrap().count(), Some(1));
                 }
                 let first = file.write_iid_branch([Some(1), Some(2), Some(3), Some(4)]).unwrap();

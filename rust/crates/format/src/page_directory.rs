@@ -145,6 +145,8 @@ impl PageDirectory {
         Ok(patched)
     }
 
+    pub(crate) fn page_count(&self) -> usize { self.digests.len() }
+
     pub fn file_size(&self) -> u64 { self.footer_start + self.footer.len() as u64 + 10 }
 
     pub fn digest(&self, page: usize) -> Result<[u8; DIGEST_LEN]> {

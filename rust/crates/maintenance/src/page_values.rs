@@ -11,6 +11,7 @@ use arrow_array::{
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, SchemaRef, UnionMode};
 use rtdb_budget::memory::MemoryBudget;
+use bytes::Bytes;
 use rtdb_fold_core::erasure::Slot;
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventOp, Interval}, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value},
@@ -167,7 +168,7 @@ pub fn patch_block_slots(
 
 /// The blocks whose leaves in `bytes`, a trie's metadata published with `run_index`, carry blooms beyond `_iid`'s: a
 /// leaf rebuilt in the place of one of them carries them too.
-pub fn blooming_blocks(bytes: Arc<[u8]>, run_index: Option<&RunIndexRef>, memory: &Arc<MemoryBudget>) -> Result<std::collections::BTreeSet<usize>> {
+pub fn blooming_blocks(bytes: Bytes, run_index: Option<&RunIndexRef>, memory: &Arc<MemoryBudget>) -> Result<std::collections::BTreeSet<usize>> {
     let length = u64::try_from(bytes.len()).map_err(invalid)?;
     let opened = MetadataFile::read_reserved(Cursor::new(bytes), run_index.map(|index| (index, length)), memory)?;
     let mut blooming = std::collections::BTreeSet::new();
@@ -183,7 +184,7 @@ pub fn blooming_blocks(bytes: Arc<[u8]>, run_index: Option<&RunIndexRef>, memory
 
 /// A trie's metadata rebuilt over its patched blocks, in the form it was stored in: its run index where it had one.
 pub struct PatchedMetadata {
-    pub bytes: Vec<u8>,
+    pub bytes: Bytes,
     pub run_index: Option<RunIndexRef>,
 }
 
@@ -191,10 +192,11 @@ pub struct PatchedMetadata {
 /// statistics and that block's digest replaced in the page directory, and without the file's column sketches, which a
 /// register that cannot forget a value would carry; every other leaf and digest is carried as it was.
 pub fn patch_metadata(
-    bytes: Arc<[u8]>, run_index: Option<&RunIndexRef>, blocks: &BTreeMap<usize, (Vec<Value>, [u8; 32])>, memory: &Arc<MemoryBudget>,
+    bytes: Bytes, run_index: Option<&RunIndexRef>, blocks: &BTreeMap<usize, (Vec<Value>, [u8; 32])>, memory: &Arc<MemoryBudget>,
 ) -> Result<PatchedMetadata> {
     let length = u64::try_from(bytes.len()).map_err(invalid)?;
-    let opened = MetadataFile::read_reserved(Cursor::new(bytes), run_index.map(|index| (index, length)), memory)?;
+    let opened = MetadataFile::read_reserved(Cursor::new(bytes.clone()), run_index.map(|index| (index, length)), memory)?;
+    let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;
     let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));
     let directory = match &opened.point {
         Some(point) => point.directory.pages.patched(digests)?,
@@ -214,13 +216,12 @@ pub fn patch_metadata(
     }).collect();
     if rebuilt != blocks.len() { return Err(invalid("A patched block has no leaf in its file's metadata")) }
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
-    Ok(match opened.point {
-        Some(_) => {
-            let (bytes, index) = file.write_run_index(&directory, Vec::new())?;
-            PatchedMetadata { bytes, run_index: Some(index) }
-        }
-        None => PatchedMetadata { bytes: file.with_page_directory(&directory)?.write()?, run_index: None },
-    })
+    let written = match opened.point {
+        Some(point) => file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink).map(|(_, index)| Some(index)),
+        None => file.with_page_directory(&directory)?.write_to(&mut sink).map(|_| None),
+    };
+    let (bytes, run_index) = sink.finish(written)?;
+    Ok(PatchedMetadata { bytes, run_index })
 }
 
 fn with_slot_time(column: &dyn Array, slotted: &[bool], slot: Timestamp) -> Result<ArrayRef> {
@@ -408,9 +409,9 @@ mod tests {
         let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap().unwrap();
         let blocks = BTreeMap::from([(1, (patched.leaf.clone(), patched.digest))]);
 
-        let rebuilt = patch_metadata(Arc::from(original.write().unwrap()), None, &blocks, &memory).unwrap();
+        let rebuilt = patch_metadata(original.write().unwrap().into(), None, &blocks, &memory).unwrap();
         assert!(rebuilt.run_index.is_none());
-        let read = MetadataFile::read(Arc::from(rebuilt.bytes)).unwrap();
+        let read = MetadataFile::read_reader(Cursor::new(rebuilt.bytes)).unwrap();
         assert_eq!(read.column_sketches().unwrap(), None, "a register cannot forget a value, so the sketches go");
         assert_eq!(leaf_of(&read, 1), patched.leaf);
         assert_eq!(leaf_of(&read, 0), leaf_of(&original, 0));
@@ -421,11 +422,20 @@ mod tests {
         assert_eq!(patched_directory.digest(2).unwrap(), directory.digest(2).unwrap());
 
         let (indexed, index) = metadata_of(&pages).write_run_index(&directory, Vec::new()).unwrap();
-        let rebuilt = patch_metadata(Arc::from(indexed), Some(&index), &blocks, &memory).unwrap();
+        let rebuilt = patch_metadata(indexed.into(), Some(&index), &blocks, &memory).unwrap();
         let index = rebuilt.run_index.expect("a run index is patched as a run index");
         let length = rebuilt.bytes.len() as u64;
-        let opened = MetadataFile::read_reserved(Cursor::new(Arc::<[u8]>::from(rebuilt.bytes)), Some((&index, length)), &memory).unwrap();
-        assert_eq!(opened.point.expect("a point prefix").directory.pages.digest(1).unwrap(), patched.digest);
+        let bytes = rebuilt.bytes;
+        let opened = MetadataFile::read_reserved(Cursor::new(bytes.clone()), Some((&index, length)), &memory).unwrap();
+        let point = opened.point.expect("a point prefix").directory;
+        assert_eq!(point.pages.digest(1).unwrap(), patched.digest);
+        for (page, iid) in [(0, Iid([1; 16])), (1, ERASED), (2, Iid([9; 16]))] {
+            let block = point.iid_block(page).unwrap().unwrap();
+            let range = block.range();
+            let keys = block.verify(&bytes[range.start as usize..range.end as usize]).unwrap();
+            assert!(keys.contains(iid));
+            assert!(!keys.contains(Iid::MAX));
+        }
         assert_eq!(leaf_of(&opened.file, 1), patched.leaf);
         assert_eq!(opened.file.column_sketches().unwrap(), None);
     }

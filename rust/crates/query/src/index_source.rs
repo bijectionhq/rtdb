@@ -25,8 +25,11 @@ pub fn open_source(storage: &Arc<BufferPool>) -> Arc<dyn ScanSource> {
 impl ScanSource for IndexScanSource {
     async fn point_events(&self, read: PointRead<'_>, visit: &mut PointVisitor<'_>) -> Result<Option<usize>> {
         let PointRead { slug, trie, keys, max_rows, read_ahead, reuse, memory, check_cancelled } = read;
-        let routed = route_pages(&self.storage, memory, check_cancelled, slug, trie,
+        let mut routed = route_pages(&self.storage, memory, check_cancelled, slug, trie,
             |lower, upper| keys.is_none_or(|keys| keys.intersects(lower, upper))).await?;
+        if let Some(keys) = keys {
+            routed.retain_matching(memory, check_cancelled, |block| keys.iter().any(|iid| block.contains(iid))).await?;
+        }
         let RoutedPages { mut file, pages, .. } = routed;
         let mut inspected = 0usize;
         let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns());

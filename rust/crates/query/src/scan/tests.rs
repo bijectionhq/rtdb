@@ -812,8 +812,12 @@ async fn persisted_pages_on(units: &MemoryUnits, misplaced: bool, publish_direct
         addition.run_index = run_index;
     }
     let metadata_paging: &dyn rtdb_layout::Paging = if publish_directory { &rtdb_layout::FIXED } else { &ARROW_FILE };
-    rtdb_unit_store::memory::put(&store, &addition.metadata_key(), metadata_paging, meta.into()).await.unwrap();
-    rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
+    let stored_meta = rtdb_unit_store::memory::put(&store, &addition.metadata_key(), metadata_paging, meta.into()).await.unwrap();
+    let stored_data = rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
+    if publish_directory {
+        addition.metadata_file.expected = Some(rtdb_blob::ExpectedObject { sha256: stored_meta.sha256, length: Some(stored_meta.length) });
+        addition.data.expected = Some(rtdb_blob::ExpectedObject { sha256: stored_data.sha256, length: Some(stored_data.length) });
+    }
     state.replace_live_tries(table.clone(), [addition]).unwrap();
     (state, table, events, store, metadata_charge)
 }
@@ -958,7 +962,43 @@ async fn published_page_directory_opens_cold_point_and_dense_scans_directly() {
 }
 
 #[tokio::test]
-async fn run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering() {
+async fn decision_misses_read_only_sealed_membership_then_reuse_the_complete_route() {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
+
+    let units = MemoryUnits::new();
+    let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
+    let read = rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot());
+    let head = read.head();
+    let trie = head.snapshot().trie_catalog().iter_tries(&table).next().unwrap();
+    let probe = Probe::new();
+    let storage = Arc::new(BufferPool::new(Arc::new(units.reader(|blob| probe.decorate(blob))), 8 << 20, rtdb_effects::system::monotonic()));
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
+    for iid in [Iid([0x41; 16]), Iid([0x42; 16])] {
+        let keys = [ReadKey::Point { table: table.clone(), iid }].into();
+        let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+        assert!(set.point(&table, iid).unwrap().is_empty());
+        assert_eq!(page_reads(&inner, &probe, &trie.metadata_key()).await.len(), 2);
+        assert!(page_reads(&inner, &probe, &trie.data_key()).await.is_empty());
+    }
+    let mut collision = events[1].iid;
+    collision.0[7] ^= 1;
+    let keys = [ReadKey::Point { table: table.clone(), iid: collision }].into();
+    let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+    assert!(set.point(&table, collision).unwrap().is_empty());
+    assert_eq!(page_reads(&inner, &probe, &trie.metadata_key()).await.len(), 4);
+    assert!(page_reads(&inner, &probe, &trie.data_key()).await.is_empty());
+    let keys = (0x41..=0x49).map(|byte| ReadKey::Point { table: table.clone(), iid: Iid([byte; 16]) }).collect();
+    let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+    for byte in 0x41..=0x49 { assert!(set.point(&table, Iid([byte; 16])).unwrap().is_empty()); }
+    assert!(page_reads(&inner, &probe, &trie.data_key()).await.is_empty());
+    let keys = [ReadKey::Point { table: table.clone(), iid: events[1].iid }].into();
+    prefetch(head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+    assert_eq!(page_reads(&inner, &probe, &trie.data_key()).await.len(), 1);
+}
+
+#[tokio::test]
+async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_them_for_gathering() {
     let units = MemoryUnits::new();
     let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
     let snapshot = state.value().snapshot();
@@ -984,11 +1024,12 @@ async fn run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering() {
     assert_eq!(primary_point_events(&request, slug, record, Some(IidScope::Set(&keys)), 0, false, None,
         |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
     let prefix = 0..u64::from(index.prefix_length);
-    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone()]).await);
+    let block = prefix.end + 16..prefix.end + 32;
+    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), block.clone()]).await);
     let rows = crate::point_read::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
     let columns = verifier.gather_point_rows(&scan, &rows, None).await.unwrap();
     assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
-    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), prefix]).await);
+    assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), block.clone(), prefix, block]).await);
 
     let mut closed = rtdb_fold_core::erasure::LineageErasures::default();
     closed.close_units([rtdb_value::unit_digest::UnitDigest::of(b"closed").0], Timestamp(100));

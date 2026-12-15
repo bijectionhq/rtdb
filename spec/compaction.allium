@@ -132,5 +132,7 @@ invariant TaintedInputRequiresErasureRewrite {
 -- A dispatch pass can build publications for independent tables concurrently, with one active job per table.
 -- Cancelling dispatch stops new work and sends cancellation to the active build, including when a remote writer closes its job connection.
 -- Intrinsic entity-history builds read the owner in bounded pages and keep their staging files through publication.
+-- Every compacted run derives exact physical IID membership from each final emitted page after retention, redaction and repartitioning.
+-- Input membership cannot establish the presence or absence of an identity in a replacement.
 -- Historical normalization processes one recency cell's open trie at a time and publishes its boundary in the output metadata.
 -- A carried index entry with no retained writing event follows the newest retained event of its row, or the primary output when none survives.

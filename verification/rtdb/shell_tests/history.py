@@ -2640,8 +2640,12 @@ class HistoryShellTests(ShellCase):
              "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length + 8)"),
             ("the rebuilt page pads the new bytes with zeros", "block.resize(metadata_end + body_end, 0);",
              "block.extend_from_slice(&original_body);"),
-            ("patched run index metadata discards old sketches", "file.write_run_index(&directory, Vec::new())",
-             "file.write_run_index(&directory, previous_sketches)"),
+            ("patched run index metadata discards old sketches", "let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;",
+             "let mut sink = previous_sketches;"),
+            ("patched run index metadata discards old sketches", "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink)",
+             "file.write_slot_overlay(&directory, &point.directory, &bytes, previous_sketches)"),
+            ("patched run index metadata discards old sketches", "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink)",
+             "file.write_run_index(&directory, &mut sink)"),
         ):
             self.check_rejected_replacements("page-values", law, original, (replacement,))
 

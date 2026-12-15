@@ -6,7 +6,7 @@ use arrow_buffer::Buffer;
 use bytes::Bytes;
 use rtdb_columnar::{FundedBatch, FundedColumn, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{batch::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
+use rtdb_format::{batch::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{Membership, PointDirectory, PointNode}};
 use rtdb_format::table_keys::TableSlug;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
@@ -290,6 +290,7 @@ async fn visit_trie_events_as(
 }
 
 pub struct OpenedTrieMetadata {
+    length: u64,
     pub file: Arc<MetadataFile>,
     point: Option<OpenedPointDirectory>,
     _reservation: Arc<MemoryReservation>,
@@ -311,6 +312,7 @@ pub async fn read_point_directory(
     let bytes = storage.scan_known_range(key, length, 0..u64::from(index.prefix_length), memory).await?;
     index.verify_prefix(bytes.as_slice(), length)?;
     let point = Arc::new(PointDirectory::decode(bytes.as_slice(), Arc::clone(&charge))?);
+    point.statistics_offset(length)?;
     Ok(Some((point, charge)))
 }
 
@@ -326,6 +328,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
             Err(error) => return Err(error.into()),
         },
     };
+    let measured = lease.as_slice().len() as u64;
     let mut cursor = Cursor::new(lease);
     let (metadata, point, reservation) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
         let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(length), memory, |_| None)?;
@@ -341,7 +344,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
         (MetadataFile::read_file(file)?, None, reservation)
     };
     let metadata = Arc::new(metadata);
-    Ok(OpenedTrieMetadata { file: metadata, point, _reservation: reservation })
+    Ok(OpenedTrieMetadata { length: measured, file: metadata, point, _reservation: reservation })
 }
 
 enum PointRoute<'a> {
@@ -373,7 +376,33 @@ impl<'a> From<&'a MetadataNode> for PointRoute<'a> {
     }
 }
 
+/// Only the routed leaf's sorted keys are opened. The topology and the block are
+/// authenticated under the same metadata object, including on a successor view.
+struct MembershipReader {
+    key: ObjectKey,
+    length: u64,
+    point: Arc<PointDirectory>,
+}
+
+impl MembershipReader {
+    fn new(key: ObjectKey, length: u64, point: &Arc<PointDirectory>) -> Option<Self> {
+        point.has_membership().then(|| Self { key, length, point: Arc::clone(point) })
+    }
+
+    async fn admits(
+        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize,
+        matches: impl FnOnce(&Membership<'_>) -> bool,
+    ) -> Result<bool> {
+        let block = self.point.iid_block(page)?.expect("v2 has a block for every leaf");
+        let range = block.range();
+        if range.is_empty() { return Ok(matches(&block.verify(&[])?)); }
+        let lease = storage.scan_known_range(&self.key, self.length, range, memory).await?;
+        Ok(matches(&block.verify(lease.as_slice())?))
+    }
+}
+
 pub struct RoutedPages {
+    membership: Option<MembershipReader>,
     pub file: PageReader,
     /// Each data page whose metadata path an admitted IID range meets, with that path's IID bounds and its published row count.
     pub pages: BTreeMap<usize, ((Iid, Iid), Option<usize>)>,
@@ -385,6 +414,22 @@ pub struct RoutedPages {
 }
 
 impl RoutedPages {
+    /// Reduce a point selection using complete physical membership before any data page reads.
+    /// A legacy route without exact blocks keeps all its pages.
+    pub async fn retain_matching(
+        &mut self, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
+        mut matches: impl FnMut(&Membership<'_>) -> bool,
+    ) -> Result<()> {
+        let Some(reader) = &self.membership else { return Ok(()); };
+        for (page, bounds) in std::mem::take(&mut self.pages) {
+            check()?;
+            if reader.admits(self.file.storage(), memory, page, &mut matches).await? {
+                self.pages.insert(page, bounds);
+            }
+        }
+        check()
+    }
+
     /// With no page index, every page may hold a matching IID.
     pub fn is_indexed(&self) -> bool { self.indexed }
 }
@@ -402,7 +447,7 @@ pub async fn route_pages(
             None
         }
         None => {
-            let metadata = read_metadata(storage, metadata_key, Some(trie), memory).await?;
+            let metadata = read_metadata(storage, metadata_key.clone(), Some(trie), memory).await?;
             file = file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
             Some(metadata)
         }
@@ -435,7 +480,11 @@ pub async fn route_pages(
             PointRoute::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
         }
     }
-    Ok(RoutedPages { file, pages, branch_depth, indexed: root.is_some(), _compact: compact, _full: full })
+    let membership = point.and_then(|point| {
+        let length = trie.metadata_file_size.or_else(|| full.as_ref().map(|metadata| metadata.length))?;
+        MembershipReader::new(metadata_key, length, point)
+    });
+    Ok(RoutedPages { membership, file, pages, branch_depth, indexed: root.is_some(), _compact: compact, _full: full })
 }
 
 /// What reading one persisted trie's data pages for an erase's subjects found, page by page (IDEAL §6.2).
@@ -569,14 +618,34 @@ pub(super) async fn visit_routed(
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     mut learning: Option<&mut super::point_routes::Learning>, mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
+    use super::read_set::EventSelection;
+    let mut routed = routed;
+    let points = match selected {
+        EventSelection::Span(lo, hi) => lo == hi,
+        EventSelection::Selected(_) => true,
+    };
+    if points && routed.membership.is_some() {
+        let mut evidence = learning.take();
+        let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
+        routed.retain_matching(memory, check, |block| {
+            if let Some(route) = &mut evidence { route.observe_block(block); }
+            match selected {
+                EventSelection::Span(lo, hi) => block.meets(lo, hi),
+                EventSelection::Selected(keys) => block.intersects(keys),
+            }
+        }).await?;
+    }
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
     file.open(memory).await?;
     let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-    for page in pages.into_keys() {
+    for (page, (_, rows)) in pages {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (batch, _charge) = file.decode_event_page(page, memory, projection, true).await?;
         let events = EventBatch::new(batch)?;
+        if rows.is_some_and(|count| count != events.len()) {
+            return Err(invalid(crate::errors::PAGE_DIRECTORY, "Data page differs from its published row count"));
+        }
         let iids = events.iids()?;
         for row in 0..events.len() {
             let iid = iids.get(row)?;
@@ -616,6 +685,7 @@ pub(crate) async fn trie_events_admitted(
 /// One persisted trie opened for a key-ordered read: each data page with the `_id` byte bounds and the IID bounds its
 /// sealed metadata records, read one page at a time so that the pages of several tries interleave.
 pub(crate) struct KeyedTrie {
+    membership: Option<MembershipReader>,
     file: PageReader,
     pub(crate) pages: Vec<KeyedPage>,
     _metadata: OpenedTrieMetadata,
@@ -660,7 +730,14 @@ impl KeyedTrie {
             pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
         }
         let file = PageReader::for_trie(storage, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
-        Ok(Self { file, pages: pages.into_values().collect(), _metadata: metadata })
+        let membership = metadata.point.as_ref()
+            .and_then(|point| MembershipReader::new(trie.metadata_key(), metadata.length, &point.directory));
+        Ok(Self { membership, file, pages: pages.into_values().collect(), _metadata: metadata })
+    }
+
+    pub(super) async fn admits_points(&self, page: usize, keys: &[Iid], memory: &Arc<MemoryBudget>) -> Result<bool> {
+        let Some(reader) = &self.membership else { return Ok(true); };
+        reader.admits(self.file.storage(), memory, page, |block| block.intersects(keys)).await
     }
 
     pub(crate) async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {

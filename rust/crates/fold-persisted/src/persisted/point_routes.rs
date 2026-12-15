@@ -1,11 +1,12 @@
 //! Negative point evidence for immutable, digest-bound trie routes.
-//! Only a completed traversal can publish evidence. A possible hit always reopens the original pages.
+//! Only a complete set of verified IID blocks or a complete legacy page walk can publish evidence.
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::CatalogTrie;
 use rtdb_value::id::Iid;
+use rtdb_format::run_index::{Membership, route_fingerprint};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Files([u8; 32], [u8; 32]);
@@ -47,17 +48,12 @@ pub(super) struct Learning {
     remaining: Option<usize>,
 }
 
-fn fingerprint(iid: Iid) -> u32 {
-    let [a, b, c, d, ..] = iid.0;
-    u32::from_be_bytes([a, b, c, d]).rotate_left(13) ^ u128::from_be_bytes(iid.0) as u32
-}
-
 impl PointRoutes {
     pub(super) fn excludes(&self, pool: &Arc<MemoryBudget>, files: Files, iid: Iid) -> bool {
         let entries = self.0.lock();
         let Some((_, route)) = entries.routes.range((files, Iid::MIN)..=(files, iid)).next_back() else { return false };
         iid <= route.upper && Arc::ptr_eq(pool, route.charge.budget())
-            && route.fingerprints.binary_search(&fingerprint(iid)).is_err()
+            && route.fingerprints.binary_search(&route_fingerprint(iid)).is_err()
     }
 
     fn limit(pool: &MemoryBudget) -> usize { (pool.limit_bytes() / 64).min(4 << 20) }
@@ -97,9 +93,15 @@ impl PointRoutes {
 }
 
 impl Learning {
-    pub(super) fn observe(&mut self, iid: Iid) {
+    pub(super) fn observe_block(&mut self, block: &Membership<'_>) {
+        for fingerprint in block.fingerprints() { self.record(fingerprint); }
+    }
+
+    pub(super) fn observe(&mut self, iid: Iid) { self.record(route_fingerprint(iid)); }
+
+    fn record(&mut self, fingerprint: u32) {
         self.remaining = self.remaining.and_then(|rows| rows.checked_sub(1));
-        if self.remaining.is_some() { self.route.fingerprints.push(fingerprint(iid)); }
+        if self.remaining.is_some() { self.route.fingerprints.push(fingerprint); }
     }
 }
 

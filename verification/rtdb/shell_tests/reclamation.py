@@ -510,13 +510,15 @@ class ReclamationShellTests(ShellCase):
 
     def test_erasure_metadata_covers_only_the_patched_blocks_and_dropped_objects(self):
         patched = "let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));"
-        sketches = "let (bytes, index) = file.write_run_index(&directory, Vec::new())?;"
+        sketches = "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink)"
         drops = "file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view)"
         for law, original, replacements in (
             ("metadata adopts the patched block digests without reusing sketches",
              patched, ("let digests = std::iter::empty();",)),
             ("metadata adopts the patched block digests without reusing sketches",
-             sketches, (sketches.replace("Vec::new()", "old_sketches"),)),
+             sketches, (sketches.replace("&mut sink", "old_sketches"), sketches.replace("&bytes,", "&[],"))),
+            ("metadata adopts the patched block digests without reusing sketches",
+             "let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;", ("let mut sink = old_sketches;",)),
             ("the patch rebuilds metadata over the same blocks and stores only the replacing file",
              "Replacement { file: replacement }", ("Replacement { file: unfollowed }",)),
             ("a view replaces metadata and run index from each metadata patch without a dropped list",

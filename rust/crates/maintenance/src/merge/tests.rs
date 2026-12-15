@@ -1235,6 +1235,17 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
         let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
         let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
         let reference_metadata = MetadataFile::read(reference_metadata.into()).unwrap();
+        let indexed = output.metadata.read_all().unwrap();
+        let opened = MetadataFile::read_reserved(Cursor::new(indexed.clone()), Some((&output.run_index, indexed.len() as u64)), &memory).unwrap();
+        let point = opened.point.unwrap().directory;
+        for (page, rows) in events.chunks(page_size).enumerate() {
+            let block = point.iid_block(page).unwrap().unwrap();
+            let range = block.range();
+            let membership = block.verify(&indexed[range.start as usize..range.end as usize]).unwrap();
+            for event in &events {
+                assert_eq!(membership.contains(event.iid), rows.iter().any(|row| row.iid == event.iid));
+            }
+        }
         let output_metadata = MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap();
         assert_decoded_metadata_eq(&output_metadata, &reference_metadata);
     }
