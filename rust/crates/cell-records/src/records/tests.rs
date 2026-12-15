@@ -1004,3 +1004,36 @@ async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installati
     assert_eq!(records.named_databases(&cell).await.unwrap(), vec![installation, ledger, catalog_root]);
     assert_eq!(records.named_databases(&Cell::new("empty")).await.unwrap(), Vec::<Db>::new());
 }
+
+#[tokio::test]
+async fn reservation_limits_require_a_routed_dedicated_birth_and_preserve_its_ceilings() {
+    use rtdb_typed::reservation::{ChargingLimits, StockLimit, DatabaseOrdering};
+    use rtdb_writer::ReservationLimitsReader;
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("one");
+    let db = Db(Uuid::from_u128(12));
+    let pool = Pool::new("orders");
+    let mut birth = NamedRecord::at_birth(None);
+    let policy = |count| ChargingLimits {
+        attempt_lease_micros: 10.try_into().unwrap(),
+        stock: StockLimit { count: std::num::NonZeroU32::new(count).unwrap(), lease_micros: 100.try_into().unwrap() },
+    };
+    birth.ordering = DatabaseOrdering::DedicatedFifo(policy(3));
+    records.create_named(&cell, db, &birth).await.unwrap();
+    assert!(records.set_reservation_limits(&cell, db, 0, None).await.is_err());
+    records.publish_unnamed_route(&cell, &pool, db).await.unwrap();
+    assert_eq!(records.read(&cell, db).await.unwrap(), Some(policy(3)));
+    assert!(records.set_reservation_limits(&cell, db, 0, Some(policy(4))).await.is_err());
+    let recorded = records.set_reservation_limits(&cell, db, 0, Some(policy(2))).await.unwrap();
+    assert!(matches!(recorded, ReservationLimitEdit::Recorded(_)));
+    assert_eq!(records.set_reservation_limits(&cell, db, 0, Some(policy(2))).await.unwrap(), recorded);
+    assert_eq!(records.read(&cell, db).await.unwrap(), Some(policy(2)));
+    assert!(matches!(records.set_reservation_limits(&cell, db, 0, None).await.unwrap(), ReservationLimitEdit::Conflict(_)));
+    records.set_reservation_limits(&cell, db, 1, None).await.unwrap();
+    assert_eq!(records.read(&cell, db).await.unwrap(), None);
+    assert_eq!(records.named(&cell, db).await.unwrap().unwrap().value.ordering, birth.ordering);
+    let shared = Db(Uuid::from_u128(13));
+    records.create_named(&cell, shared, &NamedRecord::at_birth(None)).await.unwrap();
+    records.publish_unnamed_route(&cell, &pool, shared).await.unwrap();
+    assert!(records.set_reservation_limits(&cell, shared, 0, Some(policy(1))).await.is_err());
+}

@@ -9,7 +9,11 @@
 -- Heads decodes up to 1024 distinct database identities and answers in request order.
 -- A fork-filter opening is addressed by the child database's identity.
 -- Each birth carries an immutable Shared or DedicatedFifo ordering provision for that exact database.
--- The DedicatedFifo provision supplies positive attempt lease, live count and live lease-time limits.
+-- The DedicatedFifo provision supplies immutable positive ceilings for attempt lease, live count and live lease-time.
+-- A routed dedicated database initially admits new grants up to those ceilings.
+-- Control can lower or restore each limit within those ceilings by revision CAS, or disable new grants without repricing existing turns.
+-- The same edit at its expected or immediately succeeding revision answers the same record.
+-- Other stale revisions return the current record without writing.
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
 -- Control writes the signed founder entry before dispatching any fresh hosted Create, including genesis commissioning, and starts its entry revision at one.
 -- The pool Admin endpoint authorizes the creator and sends installation Create to Control with the original receipt key and exact typed actor.

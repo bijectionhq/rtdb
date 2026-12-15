@@ -46,6 +46,8 @@ mod principal_receipt_births;
 pub use principal_receipt_births::{ReceiptBirth, ReceiptBirthOwner};
 mod quarantine;
 mod restore;
+mod reservation_limits;
+pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 pub use drop::{DropOrigin, DropRecord, MAX_DROP_CALLER_LABEL_BYTES};
 pub use fork::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
@@ -171,6 +173,7 @@ pub enum ControlFamily {
     /// Control-signed authority for a founder family.
     FounderAuthority,
     FounderTrust,
+    ReservationLimits,
     /// A pool's activated signer slot, which only that pool trusts.
     PoolSigner,
     /// Pool-scoped lifecycle request retry receipt.
@@ -189,7 +192,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -229,6 +232,7 @@ impl ControlFamily {
         Self::AuthorityCut,
         Self::FounderAuthority,
         Self::FounderTrust,
+        Self::ReservationLimits,
         Self::PoolSigner,
         Self::LifecycleRetry,
         Self::FenceEnrollment,
@@ -313,6 +317,7 @@ impl ControlFamily {
             Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),
             Self::FenceLineage => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-lineage", 1),
             Self::FenceInstallation => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-installation", 1),
+            Self::ReservationLimits => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits", 2),
             Self::FenceRebuild => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
             Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 1),
         }
@@ -1688,13 +1693,3 @@ impl rtdb_writer::CensusFenceReader for ControlRecords {
 
 #[cfg(test)]
 mod tests;
-
-#[async_trait::async_trait]
-impl rtdb_writer::ReservationLimitsReader for ControlRecords {
-    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
-        let named = self.named(cell, db).await?.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::CONFIGURATION, "The database has no authoritative ordering provision")
-        })?;
-        Ok(named.value.ordering.dedicated())
-    }
-}

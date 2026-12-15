@@ -274,6 +274,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::GrantRoots
             | rtdb_cell_records::records::ControlFamily::FounderAuthority
             | rtdb_cell_records::records::ControlFamily::FounderTrust
+            | rtdb_cell_records::records::ControlFamily::ReservationLimits
             | rtdb_cell_records::records::ControlFamily::TerminalPrincipalRevocation
             | rtdb_cell_records::records::ControlFamily::PrincipalReceiptBirth
             | rtdb_cell_records::records::ControlFamily::AuthorityCut

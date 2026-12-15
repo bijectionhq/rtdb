@@ -873,8 +873,10 @@ The cell CA and issuer, the control identity and the KMS administration authorit
 
 ## Reservation limits
 
-The same-cell operator connection serves `Cell.SetReservationLimits` for a routed database.
-Control records the owner's absolute tier and holder policy by database identity and revision in the cell-admin `reservation-limits` family.
+Control accepts a reservation policy for a routed database born with dedicated FIFO ordering.
+Control records the attempt lease, live count and aggregate lease-time limits by database identity and revision in the cell-admin `reservation-limits` family.
+The birth provision supplies the initial values and permanent ceilings.
+An edit cannot turn shared ordering into dedicated ordering.
 Single-log serving nodes read the policy when admitting a new grant, so an open writer uses a new limit without reseating.
 Clearing the policy disables new grants and leaves already admitted leases and their charges in place until the turns end.
 
