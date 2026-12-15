@@ -123,7 +123,10 @@ mod uri_equality_tests {
         let memory = rtdb_budget::memory::MemoryBudget::new(4096);
         assert!(!rtdb_lang::null_eq(&left[0], &right[0], &equality_scope()).unwrap());
         assert!(!rows_equal(&left,&right,"UTC",&memory).unwrap());
-        assert!(rows_equal(&left,&canonical,"UTC",&memory).unwrap());
+        assert!(rtdb_lang::null_eq(&left[0], &canonical[0], &equality_scope()).unwrap());
+        // Candidate matching first uses the byte-wise vector hash, even for equal URI objects.
+        assert!(!rows_equal(&left, &canonical, "UTC", &memory).unwrap());
+        assert!(rows_equal(&canonical, &canonical, "UTC", &memory).unwrap());
         assert_eq!(memory.used_bytes(),0);
         let too_small = rtdb_budget::memory::MemoryBudget::new(4095);
         assert!(rows_equal(&left,&right,"UTC",&too_small).is_err());

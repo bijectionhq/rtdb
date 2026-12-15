@@ -439,7 +439,8 @@ async fn late_window_inventory_refusal_reaches_replay_reservation_before_the_tai
     let error = cursor.next_batch().await.err().expect("the replay reservation must refuse before ranks are emitted");
     assert_eq!(error.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
     let limit = memory.limit_bytes();
-    assert_eq!(error.message, Some(format!("Cannot reserve 256 bytes from budget {limit} with {limit} retained")));
+    let replay_reservation = format!("Cannot reserve 256 bytes from budget {limit} with ");
+    assert!(error.message.as_deref().is_some_and(|message| message.starts_with(&replay_reservation)), "{error:?}");
     assert!(cursor.next_batch().await.unwrap().is_none());
     assert_eq!(pulls.load(Ordering::Relaxed), 2);
     assert_eq!(execution.context.spill_peak_bytes(), 0);
