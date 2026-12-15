@@ -6,19 +6,23 @@ use crate::protocol::{
 const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
 
 #[test]
-fn refusal_verbs_cover_every_adapter_rpc() {
+fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
     use std::collections::BTreeSet;
 
     let declared: BTreeSet<_> = [
         include_str!("../../../../../proto/rtdb.data.v1.proto"),
         include_str!("../../../../../proto/rtdb.cell.v1.proto"),
         include_str!("../../../../../proto/rtdb.admin.v1.proto"),
+        include_str!("../../../../../proto/rtdb.operator.v1.proto"),
     ].into_iter().flat_map(|source| {
         source.lines().filter_map(|line| line.trim_start().strip_prefix("rpc "))
             .filter_map(|line| line.split_once('(').map(|(name, _)| name))
     }).collect();
     let classified: BTreeSet<_> = Verb::ALL.iter().map(|verb| verb.name()).collect();
-    assert_eq!(declared, classified);
+    let operator_owned = BTreeSet::from(["Admin", "Drain", "FinishBlock", "Move", "SetReservationLimits"]);
+    assert!(classified.is_disjoint(&operator_owned));
+    let covered: BTreeSet<_> = classified.union(&operator_owned).copied().collect();
+    assert_eq!(declared, covered);
 }
 
 #[test]

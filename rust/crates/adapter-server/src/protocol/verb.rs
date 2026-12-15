@@ -1,4 +1,4 @@
-//! Every RPC served by the Data, Cell and Admin bindings.
+//! RPCs whose refusal effects use the shared verb policy.
 
 macro_rules! verbs {
     ($($name:ident),+ $(,)?) => {
