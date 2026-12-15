@@ -5,7 +5,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "a partial withdraw drops the decisions at a position and above and keeps those below": "while\\s+self\\.in_flight\\.back\\(\\)\\.is_some_and\\(\\|entry\\|\\s+entry\\.position\\s+>=\\s+position\\)\\s+\\{\\s+let\\s+entry\\s+=\\s+self\\.in_flight\\.pop_back\\(\\)\\.expect\\(\"checked\\s+back\"\\);\\s+self\\.deciding\\.remove\\(\\&entry\\.key\\);\\s+dropped\\.push\\(entry\\.key\\);\\s+\\}\\s+while\\s+self\\.staged\\.back\\(\\)\\.is_some_and\\(\\|\\(staged,\\s+_\\)\\|\\s+\\*staged\\s+>=\\s+position\\)\\s+\\{\\s+self\\.staged\\.pop_back\\(\\);\\s+\\}"
+        "a partial withdraw drops the decisions at a position and above and keeps those below": "while\\s+self\\.in_flight\\.back\\(\\)\\.is_some_and\\(\\|entry\\|\\s+entry\\.position\\s+>=\\s+position\\)\\s+\\{\\s+let\\s+entry\\s+=\\s+self\\.in_flight\\.pop_back\\(\\)\\.expect\\(\"checked\\s+back\"\\);\\s+self\\.deciding\\.remove\\(\\&entry\\.key\\);\\s+dropped\\.push\\(entry\\.key\\);\\s+\\}\\s+dropped\\.reverse\\(\\);\\s*dropped"
       }
     }
   ]

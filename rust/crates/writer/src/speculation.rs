@@ -199,12 +199,7 @@ impl UnpublishedDecision {
 /// The writer actor's transient speculative head over the durable [`TransactState`].
 pub struct SpeculativeHead {
     durable: TransactState,
-    /// The staged writes of every unacknowledged decision, by the position each publishes at.
-    staged: VecDeque<(u64, Arc<StagedWrite>)>,
-    /// The metadata once every staged write publishes.
-    meta: Arc<DbHead>,
-    /// The cut of the last decision.
-    cut: Cut,
+    /// The ordered suffix owns the writes and the metadata and cut at each position.
     in_flight: VecDeque<InFlight>,
     /// Keys decided but not yet durable.
     deciding: BTreeMap<TxKey, u64>,
@@ -225,10 +220,7 @@ impl SpeculativeHead {
     /// the speculative suffix.
     pub fn new(durable: TransactState, max_in_flight: usize) -> Result<Self> {
         Ok(Self {
-            meta: Arc::clone(&durable.head().meta),
-            cut: durable.cut(),
             durable,
-            staged: VecDeque::new(),
             in_flight: VecDeque::new(),
             deciding: BTreeMap::new(),
             max_in_flight: max_in_flight.max(1),
@@ -352,7 +344,7 @@ impl SpeculativeHead {
     /// The metadata the next decision resolves over: the last staged decision's while writes are in flight,
     /// or the durable head's while nothing is staged.
     pub fn meta(&self) -> &DbHead {
-        if self.staged.is_empty() { &self.durable.head().meta } else { &self.meta }
+        self.in_flight.back().map_or_else(|| self.durable.head().meta.as_ref(), |last| last.meta.as_ref())
     }
 
     /// Folds what a control frame carries ([`rtdb_tx::transact::TransactState::fold_control`]) into the durable head
@@ -364,7 +356,6 @@ impl SpeculativeHead {
     }
 
     fn update_staged_meta(&mut self, update: impl Fn(&Arc<DbHead>) -> Result<Arc<DbHead>>) -> Result<()> {
-        self.meta = update(&self.meta)?;
         for in_flight in &mut self.in_flight {
             in_flight.meta = update(&in_flight.meta)?;
         }
@@ -373,17 +364,12 @@ impl SpeculativeHead {
 
     /// The highest position decided.
     pub(crate) fn decided_through(&self) -> u64 {
-        self.in_flight
-            .iter()
-            .map(|entry| entry.position)
-            .chain([self.durable.cut().basis.position()])
-            .max()
-            .unwrap_or(0)
+        self.in_flight.back().map_or_else(|| self.durable.cut().basis.position(), |last| last.position)
     }
 
     /// The cut the next decision reads its predecessor from.
     pub(crate) fn predecessor(&self) -> Cut {
-        if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }
+        self.in_flight.back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())
     }
 
     pub(crate) fn grant_predecessor_time(&self) -> Option<Timestamp> {
@@ -418,18 +404,12 @@ impl SpeculativeHead {
     }
 
     fn speculative(&self) -> Result<HeadState> {
-        if self.staged.is_empty() { return self.durable_read(); }
+        let Some(last) = self.in_flight.back() else { return self.durable_read() };
         let root = self.root();
-        let staged = self.staged.iter().map(|(_, write)| Arc::clone(write)).collect::<Vec<_>>();
-        let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &self.meta };
+        let staged = self.in_flight.iter().map(|decision| Arc::clone(&decision.write)).collect::<Vec<_>>();
+        let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &last.meta };
         Ok(rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head()
             .with_applied_version(root.applied_version()))
-    }
-
-    fn push_staged(&mut self, position: u64, write: Arc<StagedWrite>, meta: Arc<DbHead>, cut: Cut) {
-        self.staged.push_back((position, write));
-        self.meta = meta;
-        self.cut = cut;
     }
 
     pub(crate) fn is_deciding(&self, key: &[u8], namespace: Option<[u8; 32]>) -> bool {
@@ -469,7 +449,7 @@ impl SpeculativeHead {
         staging_room: u64,
     ) -> Result<SpeculationDecision> {
         if let Some(resident) = resident
-            && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.cut != resident.cut())
+            && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.in_flight.back().map_or_else(|| self.durable.cut(), |last| last.cut) != resident.cut())
         {
             return Err(order_error("A router decision requires its resident speculative head"));
         }
@@ -556,8 +536,7 @@ impl SpeculativeHead {
     /// Installs the candidate after the owning ordering call has checked admission and taken its grant.
     pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> rtdb_history::Entry {
         let UnpublishedDecision { pending, footprint, entry } = candidate;
-        let InFlight { position, key, write, meta, cut, .. } = &pending;
-        self.push_staged(*position, Arc::clone(write), Arc::clone(meta), *cut);
+        let InFlight { position, key, write, .. } = &pending;
         let bytes = write.retained_batch_bytes();
         self.written_bytes = self.written_bytes.saturating_add(bytes);
         self.written.push_back(WrittenDecision { footprint, write: Arc::clone(write), bytes });
@@ -585,8 +564,7 @@ impl SpeculativeHead {
         let delta = rtdb_value::schema::Framed::encode(&delta)?.into_untyped();
         let meta = Arc::new(pending.meta.fold_control(&delta, position)?);
         let entry = pending.tx.settle_erased_staging(entry, edit)?;
-        pending.meta = Arc::clone(&meta);
-        self.meta = meta;
+        pending.meta = meta;
         Ok(entry)
     }
 
@@ -598,14 +576,6 @@ impl SpeculativeHead {
             let InFlight { key, tx, write, meta, cut, .. } = self.in_flight.pop_front().expect("checked front");
             released.push(self.durable.adopt_staged(&tx, write, meta, cut)?);
             self.deciding.remove(&key);
-        }
-        let durable = self.durable.cut().basis.position();
-        while self.staged.front().is_some_and(|(position, _)| *position <= durable) {
-            self.staged.pop_front();
-        }
-        if self.staged.is_empty() {
-            self.meta = Arc::clone(&self.durable.head().meta);
-            self.cut = self.durable.cut();
         }
         Ok(released)
     }
@@ -625,19 +595,6 @@ impl SpeculativeHead {
             let entry = self.in_flight.pop_back().expect("checked back");
             self.deciding.remove(&entry.key);
             dropped.push(entry.key);
-        }
-        while self.staged.back().is_some_and(|(staged, _)| *staged >= position) {
-            self.staged.pop_back();
-        }
-        match self.in_flight.back() {
-            Some(kept) => {
-                self.meta = Arc::clone(&kept.meta);
-                self.cut = kept.cut;
-            }
-            None => {
-                self.meta = Arc::clone(&self.durable.head().meta);
-                self.cut = self.durable.cut();
-            }
         }
         dropped.reverse();
         dropped
@@ -800,6 +757,15 @@ mod tests {
         let second = decide_at(&mut head, &store, Frame::at(Version(9)), &delete(&[2; 16])).await.unwrap();
         assert!(matches!(second, Decision::Append { position: 9, .. }));
         assert_eq!(head.decided_through(), 9);
+        let suffix = head.end_generation_and_withdraw_from(9);
+        assert_eq!(suffix.len(), 1);
+        assert_eq!(head.decided_through(), 5);
+        assert_eq!(head.predecessor().basis.position(), 5);
+        assert_eq!(head.speculative().unwrap().cut(), head.predecessor());
+        assert_eq!(head.acknowledge(5).unwrap().len(), 1);
+        assert_eq!(head.in_flight(), 0);
+        assert_eq!(head.predecessor(), head.durable().cut());
+        assert_eq!(head.decided_through(), 5);
     }
 
     #[tokio::test]

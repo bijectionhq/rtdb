@@ -418,7 +418,7 @@ class WriterShellTests(ShellCase):
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
              "assign(None, predecessor,", "assign(None, None,"),
             ("the predecessor is the newest staged decision while any is staged",
-             "else { self.meta.head() }", "else { self.durable.head().cut() }"),
+             "|last| last.meta.head()", "|_| self.durable.head().cut()"),
             ("a witnessed time steps past the pipeline's predecessor",
              "let predecessor = self.predecessor();", "let predecessor = self.durable.head().cut();"),
             ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
@@ -928,7 +928,7 @@ class WriterShellTests(ShellCase):
              "time: self.pipeline.grant_predecessor_time()",
              "time: Some(witnessed.upper())"),
             ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
-             "if self.staged.is_empty() { self.durable.head().cut() } else { self.meta.head() }",
+             "self.in_flight.back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())",
              "self.durable.head().cut()"),
             ("an appended decision takes its grant at the next log position and moves past its last",
              "self.sequencer.took(grant.last());",
@@ -1448,7 +1448,7 @@ class WriterShellTests(ShellCase):
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
              "entry.position >= position) {\n            let entry = self.in_flight.pop_back()", "entry.position > position) {\n            let entry = self.in_flight.pop_back()"),
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
-             "*staged >= position) {", "*staged > position) {"),
+             "self.deciding.remove(&entry.key);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

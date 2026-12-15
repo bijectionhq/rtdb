@@ -127,6 +127,9 @@ Reentry repeats receipt lookup and fresh authority and reservation checks at the
 A second refresh covers acknowledgement of the ready prefix during the first pass.
 After two passes or a preparation error the writer finishes the reads at a pinned predecessor.
 Serial writes and groups needing publication lease or fence drain checks use pinned decisions throughout.
+One ordered suffix owns the unacknowledged decisions, including each staged write, its metadata and its cut.
+The last entry supplies the speculative predecessor, and an empty suffix reads directly from durable state.
+Acknowledgement consumes the front and withdrawal removes the tail, so neither maintains a second queue or copies of the latest metadata.
 The speculative head keeps each recent decision's footprint and funded staged events across acknowledgement, within 256 decisions and 8 MiB of staged batch bytes.
 The caller's snapshot can be advanced only with an unbroken suffix from the same head generation.
 Witness updates and the replay fold's physical replacement at the acknowledged cut preserve that generation.
