@@ -696,9 +696,17 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     );
     assert!(!node.dispose_due().await.unwrap().contains(&db), "no Dispose timer of D settles");
 
+    let session = session_after_handoff(&node, successor).await;
+    assert_eq!(session.docs(None).await.unwrap().len(), 8, "D′ initially reads D's inherited rows");
+    // Let the successor retire its inherited cuts during this case after it rewrites them.
+    let seat = node.seats().held(successor).expect("the successor is serving");
+    seat.maintenance().set_history_window(Duration::from_millis(1)).await.unwrap();
+    drop(session);
+
     let erasure = node.collection().erasure(node.storage());
     let collector = Reclamation::over(&erasure, rtdb_log::KeeperTime::new(&node.log().database(db.0)));
     let mut collected = false;
+    let mut last_release = String::new();
     for round in 0..60 {
         let session = session_after_handoff(&node, successor).await;
         let value = if round % 2 == 0 { "rewritten" } else { "again" };
@@ -706,10 +714,12 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
         node.put(successor, &rows).await.unwrap();
         drop(session);
         node.checkpoint(successor).await.unwrap();
-        match collector.release_lost(lost).await {
+        let release = collector.release_lost(lost).await;
+        match &release {
             Ok(_) | Err(LossReleaseRefusal::Await(AwaitReason::SuccessorUnrooted { .. } | AwaitReason::UncertifiedCoverage)) => {}
             Err(error) => panic!("the release failed: {error:?}"),
         }
+        last_release = format!("{release:?}");
         collector.collect_db(&node.log().database(successor.0)).await.unwrap();
         collector.collect_db(&node.log().database(db.0)).await.unwrap();
         if uploads(&cell).await.is_disjoint(&files) && cell.objects().list(Some(&roots)).await.unwrap().is_empty() {
@@ -719,7 +729,8 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
         assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap().len(), 8, "D′ reads every id in round {round}");
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    assert!(collected, "once D′ no longer reads them, D's objects are collected");
+    assert!(collected, "once D′ no longer reads them, D's objects are collected. Last release: {last_release}. {}. {}",
+        storage_disposal_state(&cell, &node, db).await, storage_disposal_state(&cell, &node, successor).await);
     assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap().len(), 8, "D′ reads every id it rewrote");
     node.kill().await;
 }
