@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
-        "ready trust observations stop later pipeline decisions": "revocations\\.next\\(database\\), if pending\\.is_none\\(\\) && barrier\\.is_none\\(\\) => \\{\\s*\\*barrier = Some\\(Submission::RevocationPoll"
+        "ready trust observations stop later pipeline decisions": "revocations\\.next\\(database\\), if pending\\.is_none\\(\\) && barrier\\.is_none\\(\\) => \\{\\s*time\\.quorum \\+= clock\\.now\\(\\) - waiting;\\s*\\*barrier = Some\\(Submission::RevocationPoll"
       }
     },
     {
