@@ -1364,7 +1364,7 @@ impl DerivedClass {
         record: &PublishRecord, deadline_of: impl Fn(rtdb_value::coord::Version) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
     ) -> Self {
         let publication = record.publication();
-        if let Some(erase) = publication.absorbs_erase {
+        if let Some(erase) = publication.absorbs_erase.filter(|_| !record.is_derived()) {
             let deadline = deadline_of(erase).unwrap_or_else(|error| {
                 tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, %error,
                     "An erasure rewrite's deadline is unknown; it is admitted as due now");

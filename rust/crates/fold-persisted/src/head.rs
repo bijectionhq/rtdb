@@ -714,7 +714,7 @@ impl HeadState {
             _ => catalog,
         };
         let catalog = match (event, &published) {
-            (CatalogEvent::Publish(record), Some(table)) if record.publication().absorbs_erase.is_some() => {
+            (CatalogEvent::Publish(record), Some(table)) if record.absorbs_erase_rewrite() => {
                 let absorbed = catalog.absorbed_sketches(record).ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_STEP,
                     "An erase-absorbing publication was folded before its outputs' column sketches were read"))?;
                 let registry = catalog.table_catalog().with_sketches_joined(table, absorbed.sketches())?;

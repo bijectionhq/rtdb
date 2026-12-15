@@ -485,6 +485,20 @@ impl PublishRecord {
     /// Whether this is a derived publication: one that only drops or adds derived files of live tries.
     pub fn is_derived(&self) -> bool { !self.derivations.is_empty() || !self.retirements.is_empty() }
 
+    /// Whether this rewrites data files under an erase it absorbs, whose outputs carry the table's column sketches again.
+    pub fn absorbs_erase_rewrite(&self) -> bool { self.publication.absorbs_erase.is_some() && !self.is_derived() }
+
+    /// This derived record witnessing `erase`: its builder read every extended trie under the lineage erasure view
+    /// that masks that erase, which the ordering writer checks before it appends the record.
+    pub fn witnessing_erase(self, erase: Version) -> Result<Self> {
+        if !self.is_derived() {
+            return Err(invalid_publication("Only a derived publication takes an erase witness at its append"));
+        }
+        let mut wire = self.wire;
+        wire.absorbs_erase = Some(erase.0);
+        Self::try_from(wire)
+    }
+
     /// What replay folds: `CatalogEvent::Publish(publication, files)`.
     pub fn into_parts(self) -> (Publication, Vec<FileMeta>) {
         (self.publication, self.files.into_iter().map(LiveFile::into_meta).collect())
@@ -563,7 +577,7 @@ impl TryFrom<proto::Publication> for PublishRecord {
             return Err(invalid_publication("An index backfill must cover exactly one file and projection"));
         }
         if !(derivations.is_empty() && retirements.is_empty()) && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
-            && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none() && publication.horizon.is_none())
+            && publication.drop_markers_below.is_none() && publication.horizon.is_none())
         {
             return Err(invalid_publication("A derived publication has inputs, a tail, outputs or a data rewrite field"));
         }

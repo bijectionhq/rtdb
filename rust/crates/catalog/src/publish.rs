@@ -343,7 +343,8 @@ impl TableCat {
     /// name the catalog knows; it is already applied once no live trie records a file of a definition version it retires
     /// and every derived file it adds is recorded on its trie.
     /// One that adds files is refused, as a data file would be, if it was planned before the table's latest erase or adds
-    /// to a trie admitted before it without a witness to the erasure it masked.
+    /// to a trie admitted before it without a witness to the erasure it masked. A witness the table's erases do not name
+    /// exactly, or one at or after the record's own position, is refused as invalid.
     fn decide_derived(&self, at: Version, own: SpaceId, record: &PublishRecord, fence: MergeFence<'_>) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let mut extended = Vec::with_capacity(record.derivations().len());
@@ -382,9 +383,12 @@ impl TableCat {
         if at <= record.publication().base_version() { return Decision::BaseNotBeforePublication; }
         let tries: Vec<ObjectName> = extended.iter().map(|(derivation, _)| derivation.trie()).collect();
         if let Some(refusal) = self.merge_refusal(own, record.publication().base, &tries, fence) { return refusal; }
-        let witness: Option<Version> = None;
+        let witness = record.publication().absorbs_erase;
+        if let Some(witness) = witness && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase)) {
+            return Decision::InvalidErasureWitness(witness);
+        }
         if !additions.is_empty() && let Some(erase) = self.last_erase {
-            if at <= erase || erase_since_plan(record.publication().base_version(), erase, at, None) {
+            if at <= erase || erase_since_plan(record.publication().base_version(), erase, at, witness) {
                 return Decision::ErasedSincePlan(erase);
             }
             if let Some(name) = additions.iter().map(|(trie, _)| *trie)
@@ -1180,6 +1184,21 @@ mod tests {
             "the erasure rewrite's output takes derived files");
         assert_eq!(catalog.decide(Version(10), PRODUCER, &retire(9, 1, &[]), MergeFence::NONE), Decision::AlreadyApplied,
             "a retirement adds nothing and is not refused for the erase");
+    }
+
+    #[test]
+    fn a_derived_publication_witnessing_the_latest_erase_extends_a_trie_admitted_before_it() {
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
+        catalog.last_erase = Some(Version(8));
+        let witnessed = |base: u64, erase: u64| derive(base, &[(1, derived(1, 50, 1))]).witnessing_erase(Version(erase)).unwrap();
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &witnessed(9, 8), MergeFence::NONE), Decision::Applied);
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &witnessed(9, 7), MergeFence::NONE), Decision::TaintedInput { name: name(1), erase: Version(8) },
+            "a witness to an older erase does not cover the latest");
+        assert_eq!(catalog.decide(Version(10), PRODUCER, &witnessed(9, 9), MergeFence::NONE), Decision::InvalidErasureWitness(Version(9)),
+            "a witness past the table's latest erase is invalid");
+        assert_eq!(catalog.decide(Version(8), PRODUCER, &witnessed(7, 8), MergeFence::NONE), Decision::InvalidErasureWitness(Version(8)),
+            "a witness at the record's own position is invalid");
+        assert!(record(compact(9, &[1], 2)).witnessing_erase(Version(8)).is_err(), "a data publication takes no derived witness");
     }
 
     fn shared(seq: u64, version: i64) -> publication::DerivedFile {

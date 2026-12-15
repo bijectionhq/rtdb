@@ -680,7 +680,7 @@ impl BoundedCatalog {
         }
         match candidate.step(at, event) {
             Ok(next) => match event {
-                CatalogEvent::Publish(record) if record.publication().absorbs_erase.is_some() =>
+                CatalogEvent::Publish(record) if record.absorbs_erase_rewrite() =>
                     Ok(Ok(next.reading_absorbed_sketches(record, table, reader).await?)),
                 _ => Ok(Ok(next)),
             },
@@ -694,7 +694,7 @@ impl BoundedCatalog {
     /// A publication the table already records is not read again, since its outputs may since have been collected.
     pub async fn with_absorbed_sketches(&self, event: &CatalogEvent, reader: &dyn OutputSketches) -> Result<Self> {
         let CatalogEvent::Publish(record) = event else { return Ok(self.clone()); };
-        if record.publication().absorbs_erase.is_none() || self.absorbed_sketches(record).is_some() { return Ok(self.clone()); }
+        if !record.absorbs_erase_rewrite() || self.absorbed_sketches(record).is_some() { return Ok(self.clone()); }
         let Ok(table) = self.published_table(record) else { return Ok(self.clone()); };
         let recorded = self.load_resident(table).await?.is_some_and(|body| {
             record.publication().outputs.iter().any(|output| body.cat.life_of(&output.name).is_some())

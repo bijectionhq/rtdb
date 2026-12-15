@@ -665,6 +665,7 @@ impl FlushWriter<'_> {
         if self.database.state().cut.is_some() {
             return Err(cut_in_progress());
         }
+        let record = self.witnessing_masked_erase(record).await?;
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
         rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, &self.database.buffers, &record).await?;
@@ -709,6 +710,26 @@ impl FlushWriter<'_> {
         Ok(decision)
     }
 
+
+    /// `record` witnessing its table's latest erase when it is a derived publication whose build masked that erase.
+    /// The worker builds against the lineage erasure view at the request's ledger mark, and the append below is refused
+    /// once a ledger holds an entry newer than that mark. Every erase the catalog folded is listed by then unless its
+    /// owed ledger entry is still unwritten, so with it listed the mark names the table's latest erase and the build
+    /// masked it.
+    async fn witnessing_masked_erase(&self, record: PublishRecord) -> Result<PublishRecord> {
+        if !record.is_derived() { return Ok(record); }
+        let owed = self.database.state().transactions.owed_notice().map(|owed| owed.at().0);
+        if let Some(position) = owed && !self.database.erase_ledger().listed().await?.contains(&position) {
+            return Ok(record);
+        }
+        let state = self.database.state();
+        let catalog = state.transactions.head().catalog();
+        let Ok(table) = catalog.published_table(&record) else { return Ok(record) };
+        match catalog.last_erase(table) {
+            Some(erase) => record.witnessing_erase(erase),
+            None => Ok(record),
+        }
+    }
 
     /// Flushes until `image_complete` holds, then publishes a root covering the first publication.
     /// Admission refuses new batches with `rtdb/parking` until this returns.

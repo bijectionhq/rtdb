@@ -122,6 +122,9 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Cycle awaiters receive the result of the cycle that served them before a follow-up starts.
 -- Only enabled cycle drivers accept automatic signals, including follow-up signals.
 -- A worker installs the requested catalog once and builds against the lineage erasure view at the request's ledger mark.
+-- A derived publication witnesses its table's latest erase when no erase ledger entry is owed, so the ledger mark its build masked names that erase.
+-- The writer appends it only while no ledger holds an entry newer than that mark, and the catalog then admits its derived files to tries admitted before the erase.
+-- A derived witness that is not the table's latest erase, or not below the record's position, is refused as an invalid erasure witness.
 -- The writer scans the catalog for units due in its deadline window, and a worker replans only the requested table against all closed units at the mark.
 -- A dispatch pass can build publications for independent tables concurrently, with one active job per table.
 -- Cancelling dispatch stops new work and sends cancellation to the active build, including when a remote writer closes its job connection.
