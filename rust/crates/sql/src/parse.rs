@@ -344,23 +344,25 @@ fn extract_snapshot_selector(settings: &[ast::Setting]) -> Result<QuerySettings>
             _ => Err(crate::bind::error("The snapshot token requires a string, parameter or null")),
         }
     }
-    let Some(token) = settings.iter().rev().find_map(|setting| match setting {
+    let snapshot_token = settings.iter().rev().find_map(|setting| match setting {
         ast::Setting::KeyValue { key, value, .. } if key.normalized() == "snapshot_token" => Some(value),
         _ => None,
-    }) else {
-        return Ok(QuerySettings::default());
-    };
+    }).map(selector).transpose()?;
+    let snapshot_time = settings.iter().rev().find_map(|setting| match setting {
+        ast::Setting::KeyValue { key, value, .. } if key.normalized() == "snapshot_time" => Some(value),
+        _ => None,
+    }).map(|value| match crate::bind::clock_timestamp_literal(value)? {
+        Some(text) => Ok(SettingValue::TimestampLiteral(text)),
+        None => selector(value),
+    }).transpose()?;
     let conflict = || SettingValue::Literal(Value::Null);
     Ok(QuerySettings {
-        snapshot_token: Some(selector(token)?),
+        snapshot_token,
         clock_time: settings
             .iter()
             .any(|s| matches!(s, ast::Setting::KeyValue { key, .. } if key.normalized() == "clock_time"))
             .then(conflict),
-        snapshot_time: settings
-            .iter()
-            .any(|s| matches!(s, ast::Setting::KeyValue { key, .. } if key.normalized() == "snapshot_time"))
-            .then(conflict),
+        snapshot_time,
     })
 }
 

@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Duration};
 
+use base64::Engine as _;
 use rtdb_database::attached::AttachmentGeneration;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
@@ -128,7 +129,7 @@ impl Node {
         } else { None };
         let basis = QueryBasis {
             snapshot: TimeBasis::default(), capture, resume_token: None,
-            has_await_floor: false, snapshot_time: None, current_time,
+            await_floor: None, snapshot_time: None, current_time,
             timezone: self.default_timezone().to_owned(),
         };
         self.query_admission_in_placement(database, &basis, QueryCaller::Wire(principal), Some(&placement), None, None, cancellation).await
@@ -172,13 +173,40 @@ impl Node {
             QueryCaller::Wire(principal) => (principal, None),
         };
         let (held, authority) = self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
-        let build = |snapshot: DatabaseSnapshot, guard| {
+        let unrestricted = *authority.reader_scope() == rtdb_value::labels::ReaderScope::Unrestricted;
+        let principal_binding = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(principal.receipt_namespace().as_bytes());
+        let keyring = self.session_keyring();
+        let invalid = |message| Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, message);
+        let restored = basis.resume_token.as_deref().map(|token| {
+            rtdb_auth::require_unrestricted_read(authority.reader_scope())?;
+            let keyring = keyring.ok_or_else(|| invalid("SQL snapshot tokens are unavailable on this node"))?;
+            crate::snapshot_token::authenticated_snapshot(token, held.database_id(), &principal_binding, keyring)
+        }).transpose()?;
+        let build = |snapshot: DatabaseSnapshot, read: Option<&HeldRead>, guard| {
             basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.snapshot().tx_basis()))?;
+            let history = read.map(crate::snapshot_token::history_identity);
+            if restored.is_some_and(|restored| {
+                Some(restored.history) != history || read.map(|read| read.cut().basis) != Some(restored.cut())
+            }) {
+                return Err(invalid("SQL snapshot token does not match the admitted database cut"));
+            }
+            if let (Some(floor), Some(read)) = (basis.await_floor, read) {
+                read.require_floor(floor)?;
+            }
+            let snapshot_token = match (read.zip(history), keyring) {
+                (Some((read, history)), Some(keyring)) if unrestricted && system_reader.is_some() => {
+                    let capture = read.catalog_capture(held.storage())?.with_system_time_cap(basis.snapshot_time)?;
+                    let capture = rtdb_query::CommittedCapture::single(database, capture);
+                    Some(Arc::from(crate::snapshot_token::issue(&capture, database, &principal_binding, history, keyring, None)?))
+                }
+                _ => None,
+            };
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
                 let settings = basis.read_settings(principal.decision_visibility(database), Some(guard));
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             } else {
                 let settings = basis.read_settings(authority.reader_scope().clone(), Some(guard));
+                let settings = ReadSettings { snapshot_token, ..settings };
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             }
         };
@@ -192,7 +220,16 @@ impl Node {
             &held, held.storage(), basis.capture.as_ref(),
             || async {
                 let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-                let at = selector.unwrap_or_else(|| ReadSelector::as_of(time));
+                let at = match restored {
+                    Some(token) => {
+                        let cap = match (token.cap, basis.snapshot_time) {
+                            (Some(a), Some(b)) => Some(a.min(b)),
+                            (a, b) => a.or(b),
+                        };
+                        token.to_selector(basis.await_floor).with_cap(cap)
+                    }
+                    None => selector.unwrap_or_else(|| ReadSelector::as_of(time)).with_floor(basis.await_floor),
+                };
                 open_log_sql(&held, at, time, cancellation).await
             },
             build, delivery, || lost_placement(database),
@@ -442,6 +479,10 @@ impl SessionPlacement {
     }
 
     /// A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
+    pub(crate) fn placed_floor(&self, floor: &ReadFloor) -> Result<Option<Basis>> {
+        Ok(floor.basis_for(&self.database()?.database_id()))
+    }
+
     pub(crate) fn admit_await_floor(&self, floor: Option<&ReadFloor>) -> Result<()> {
         if floor.is_some() { self.database()?; }
         Ok(())

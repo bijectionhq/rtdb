@@ -90,6 +90,7 @@ pub struct Node {
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     shared_plans: Arc<crate::SharedPlans>,
     anchor_router: Option<Arc<dyn rtdb_database::transaction::AnchorRouter>>,
+    session_keyring: Option<Arc<crate::portable::SessionStateKeyring>>,
 }
 
 pub struct NodeDriver {
@@ -118,6 +119,11 @@ impl Node {
         let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
+        let session_keyring = services.entropy.as_ref().map(|entropy| -> Result<_> {
+            let mut secret = [0; 32];
+            entropy.fill_bytes(&mut secret)?;
+            Ok(Arc::new(crate::portable::SessionStateKeyring::new(crate::portable::SessionStateKey::new(1, secret))))
+        }).transpose()?;
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
@@ -129,9 +135,18 @@ impl Node {
         let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
         let catalog_metrics = services.catalog_metrics;
-        let node = Self { factory, placement: Arc::new(placement), run, catalog_metrics, scan_fragmenter, shared_plans, anchor_router: None };
+        let node = Self { factory, placement: Arc::new(placement), run, catalog_metrics, scan_fragmenter, shared_plans, anchor_router: None, session_keyring };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
+    pub(crate) fn with_session_keyring(mut self, keyring: Arc<crate::portable::SessionStateKeyring>) -> Self {
+        self.session_keyring = Some(keyring);
+        self
+    }
+
+    pub(crate) fn session_keyring(&self) -> Option<&crate::portable::SessionStateKeyring> {
+        self.session_keyring.as_deref()
+    }
+
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
 
     /// The database used for installation-wide Control grants.

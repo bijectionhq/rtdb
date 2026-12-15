@@ -210,6 +210,7 @@ pub fn cast_target(value: &Value, target: &CastTarget, timezone: &str) -> Result
     let path: [String; 0] = [];
     let ctx = EvalContext {
         text_scores: None,
+        snapshot_token: None,
         timezone: zone,
         statement_instant: StatementInstant::pinned(Instant::default()),
         entropy: &UnsupportedEntropy,

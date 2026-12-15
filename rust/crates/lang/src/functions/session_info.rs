@@ -82,8 +82,14 @@ fn eval_xt_version(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Utf8(crate::ServerIdentity::current().engine_version))
 }
 
-fn eval_snapshot_token(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Null)
+fn eval_snapshot_token(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    match ctx.snapshot_token {
+        Some(token) => {
+            ctx.reserve(token.len())?;
+            Ok(Value::Utf8(token.to_owned()))
+        }
+        None => Ok(Value::Null),
+    }
 }
 
 fn eval_format_type(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

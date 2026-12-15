@@ -71,6 +71,7 @@ impl ExpressionExecution {
             self.context.entropy(),
         );
         ctx.text_scores = self.context.text_scores();
+        ctx.snapshot_token = self.context.snapshot_token();
         ctx
     }
 

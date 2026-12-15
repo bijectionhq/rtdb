@@ -12,7 +12,8 @@ use crate::{LogQueryCapture, QueryCapture, capture::admitted_snapshot};
 /// `build` admits the snapshot with the guard its answer's delivery is checked against.
 pub async fn open_captured_context<A, Open>(
     held: &Arc<A>, storage: &DatabaseFiles, capture: Option<&QueryCapture<A>>,
-    open: impl FnOnce() -> Open, build: impl FnOnce(DatabaseSnapshot, Arc<dyn QueryDeliveryGuard>) -> Result<QueryAdmission>,
+    open: impl FnOnce() -> Open,
+    build: impl FnOnce(DatabaseSnapshot, Option<&rtdb_database::held_read::HeldRead>, Arc<dyn QueryDeliveryGuard>) -> Result<QueryAdmission>,
     delivery: impl FnOnce(Weak<A>, InflightBasis) -> Arc<dyn QueryDeliveryGuard>,
     lost_placement: impl FnOnce() -> Anomaly,
 ) -> Result<QueryAdmission>
@@ -34,10 +35,10 @@ where
             };
             // Reads include the transaction's writes above its captured snapshot.
             let guard = delivery(capture.attachment.clone(), capture.inflight.clone());
-            return build(DatabaseSnapshot::from_capture(overlaid.capture().clone(), rtdb_query::open_source), guard);
+            return build(DatabaseSnapshot::from_capture(overlaid.capture().clone(), rtdb_query::open_source), None, guard);
         }
         None => Arc::new(open().await?),
     };
     let guard = delivery(log_capture.attachment.clone(), InflightBasis::of(&log_capture.read));
-    build(admitted_snapshot(log_capture.read.clone(), storage)?, guard)
+    build(admitted_snapshot(log_capture.read.clone(), storage)?, Some(&log_capture.read), guard)
 }

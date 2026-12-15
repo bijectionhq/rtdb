@@ -131,6 +131,7 @@ pub struct EvalContext<'a> {
     pub cancellation: &'a dyn Cancellation,
     pub names: &'a dyn CatalogNamePort,
     pub text_scores: Option<&'a dyn TextScores>,
+    pub snapshot_token: Option<&'a str>,
     pub principal: &'a str,
     pub database: &'a str,
     pub search_path: &'a [String],

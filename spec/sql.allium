@@ -7,6 +7,9 @@
 -- Unevaluated clock and snapshot time expressions validate scalar names, arities and literals without resolving operand overloads.
 -- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
+-- SQL snapshot tokens name committed cuts and bind the database, principal and admitted history.
+-- Redemption admits the exact cut under the current authority and await floor before binding the statement against that cut.
+-- The captured cap and any narrower statement cap remain in force when the resulting token is redeemed again.
 -- A fast parameter projection runs in that same execution context.
 
 ---- Scalar expressions

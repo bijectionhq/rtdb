@@ -345,7 +345,7 @@ impl PreparedSql {
     /// Execution-time rebinding does not append warnings to this immutable preparation.
     pub fn notices(&self) -> &[SqlNotice] { &self.data.notices }
     pub fn ordered_index_command_tag(&self) -> Option<&'static str> { self.data.ordered_index_command_tag }
-    pub fn selects_read_settings(&self) -> bool { self.data.snapshot_selector != Default::default() }
+    pub fn selects_read_settings(&self) -> bool { self.data.snapshot_selector.snapshot_token.is_some() }
     pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml { .. }) }
     pub fn prepared_schema(&self) -> Option<&Schema> {
         match &self.data.result {
@@ -856,18 +856,18 @@ fn admit_source(source: &str, context: QueryBinding<'_>, options: &mut PrepareOp
 }
 
 pub(crate) fn prepare_query_at_snapshot(
-    source: &str, admission: QueryAdmission, options: &PrepareOptions, arguments: &[Value],
+    parsed: ParsedStatement<'_>, admission: QueryAdmission, options: &PrepareOptions, arguments: &[Value],
+    redeemed_token: Option<&str>,
 ) -> Result<(PreparedQuery, Arc<QueryContext>)> {
     let binding = admission.binding();
     binding.check_cancelled()?;
-    let parsed = one_statement(source, binding.memory)?;
     let prepared = parsed.bind(binding.catalog, options)?;
     let settings = crate::statement_settings::execution_settings(
         &prepared.settings,
         rtdb_eval::Parameters::Values(arguments),
         binding.timezone,
         admission.clock(),
-        admission.snapshot_token(),
+        redeemed_token,
     )?;
     let query = optimize_read(prepared, binding, binding.memory)?;
     Ok((query, admission.open(settings)?))
@@ -959,7 +959,7 @@ pub fn prepare_query(source: &str, context: &QueryContext, options: &PrepareOpti
     PreparedQuery::from_prepared_in(prepared, &context.catalog, &context.memory)
 }
 
-fn one_statement<'input>(source: &'input str, memory: &'input Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
+pub(crate) fn one_statement<'input>(source: &'input str, memory: &Arc<MemoryBudget>) -> Result<ParsedStatement<'input>> {
     exactly_one_statement(rtdb_sql::parse_in(source, memory)?)
 }
 

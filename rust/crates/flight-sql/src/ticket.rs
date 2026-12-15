@@ -111,7 +111,7 @@ impl TicketBasis {
             snapshot,
             capture: None,
             resume_token,
-            has_await_floor: false,
+            await_floor: None,
             snapshot_time: self.snapshot_time,
             current_time: self.current_time,
             timezone: self.timezone.clone(),

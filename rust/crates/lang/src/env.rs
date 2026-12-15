@@ -159,6 +159,7 @@ impl SessionEnv {
             cancellation,
             names,
             text_scores: None,
+            snapshot_token: None,
             principal: &self.principal,
             database: &self.database,
             search_path: &self.search_path,

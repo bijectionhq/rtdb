@@ -68,7 +68,7 @@ impl PlacedWrite {
         Ok(QueryBasis {
             snapshot: rtdb_value::position::TimeBasis::default(), current_time: capture.current_time.into(),
             capture: Some(QueryCapture::Transaction(Arc::new(capture))),
-            resume_token: None, has_await_floor: false, snapshot_time: None, timezone,
+            resume_token: None, await_floor: None, snapshot_time: None, timezone,
         })
     }
 }

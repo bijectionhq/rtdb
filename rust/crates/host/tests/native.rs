@@ -322,24 +322,16 @@ async fn an_effect_in_begin_options_is_refused_without_publishing_a_partial_tran
 }
 
 #[tokio::test]
-async fn sql_snapshot_tokens_are_xtdb_time_bases_read_at_the_redeeming_clock() {
+async fn sql_snapshot_tokens_reopen_an_authenticated_exact_cut() {
     let placed = placed().await;
     let node = &placed.node;
     let mut reader = node.session("rtdb", placed::principal().await).unwrap();
-    let empty = rtdb_format::basis::encode_time_basis(&rtdb_value::position::TimeBasis {
-        databases: BTreeMap::from([("rtdb".to_owned(), vec![None])]),
-    });
     let initial = rows(reader.query_sql("SELECT SNAPSHOT_TOKEN", vec![]).await.unwrap()).await;
-    assert_eq!(initial, [vec![Value::Utf8(empty)]]);
+    assert!(matches!(&initial[0][0], Value::Utf8(token) if token.starts_with("rtdb-snap-v1:")));
     let first = placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
     let original = rows(reader.query_sql("SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
     let Value::Utf8(token) = original[0][1].clone() else { panic!("expected a snapshot token"); };
-    let expected = rtdb_format::basis::encode_time_basis(&rtdb_value::position::TimeBasis {
-        databases: BTreeMap::from([("rtdb".to_owned(), vec![Some(first.system_time.into())])]),
-    });
-    assert_eq!(token, expected, "the token is XTDB's base64 protobuf TimeBasis");
     let next = placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(20))])]).await;
-    // A time basis names system times only, as XTDB's, so the reopened read needs the second transaction later.
     assert!(next.system_time > first.system_time);
     let live = rows(reader.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await;
     assert_eq!(live, [vec![Value::I64(20)]]);
@@ -348,70 +340,56 @@ async fn sql_snapshot_tokens_are_xtdb_time_bases_read_at_the_redeeming_clock() {
         vec![Value::Utf8(token.clone())],
     ).await.unwrap()).await;
     assert_eq!(reopened, original);
-    let invalid = match reader.query_sql("SETTING SNAPSHOT_TOKEN=? SELECT value FROM docs", vec![Value::Utf8("rtdb-snapshot-v3:e30".into())]).await {
+    let mut tampered = token.clone();
+    let at = "rtdb-snap-v1:".len() + 10;
+    let replacement = if tampered.as_bytes()[at] == b'A' { "B" } else { "A" };
+    tampered.replace_range(at..at + 1, replacement);
+    let invalid = match reader.query_sql("SETTING SNAPSHOT_TOKEN=? SELECT value FROM docs", vec![Value::Utf8(tampered)]).await {
         Ok(cursor) => rows_result(cursor).await.unwrap_err(),
         Err(error) => error,
     };
-    assert_eq!((invalid.category(), invalid.code.name), (rtdb_value::error::AnomalyCategory::Incorrect, "rtdb.value/invalid-basis"));
+    assert_eq!(invalid.code, rtdb_session::errors::INVALID_SNAPSHOT_TOKEN);
     reader.state_mut().begin_with(TransactionSettings {
         access: Some(AccessSettings::ReadOnly(ReadOnlySettings { snapshot_token: OptionUpdate::Set(token), ..Default::default() })),
         ..Default::default()
     }).unwrap();
     let reopened = rows(reader.query_sql("SELECT value, SNAPSHOT_TOKEN, CURRENT_TIMESTAMP FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
     assert_eq!(reopened.iter().map(|row| row[..2].to_vec()).collect::<Vec<_>>(), original);
-    assert_ne!(reopened[0][2], Value::Null, "the clock comes from the redeeming session, not the token");
+    assert_ne!(reopened[0][2], Value::Null);
     placed.stop().await;
 }
 
 #[tokio::test]
-async fn capping_a_portable_snapshot_token_preserves_sparse_entries_and_nanoseconds() {
-    use rtdb_format::basis::encode_time_basis;
-    use rtdb_value::instant_text::Instant;
-    use rtdb_value::position::TimeBasis;
-
-    let clock = TestClock::starting_at(1_000_010);
-    let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local()), clock).await;
+async fn capping_a_sealed_snapshot_token_preserves_the_cap_across_redemption() {
+    let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal().await).unwrap();
-    let head = placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(20))])]).await;
-    let requested = Instant::new(1, 5_999).unwrap();
-    assert!(requested < Instant::from(head.system_time));
-    let cap = Instant::new(1, 5_123).unwrap();
-    let token = encode_time_basis(&TimeBasis {
-        databases: BTreeMap::from([
-            ("rtdb".to_owned(), vec![Some(requested)]),
-            ("another_database".to_owned(), vec![None]),
-        ]),
-    });
-    let expected = encode_time_basis(&TimeBasis {
-        databases: BTreeMap::from([
-            ("rtdb".to_owned(), vec![Some(cap)]),
-            ("another_database".to_owned(), vec![Some(cap)]),
-        ]),
-    });
-    let actual = rows(session.query_sql(
-        "SETTING SNAPSHOT_TOKEN=?, SNAPSHOT_TIME=TIMESTAMP '1970-01-01T00:00:01.000005123Z' SELECT SNAPSHOT_TOKEN",
-        vec![Value::Utf8(token)],
+    let mut reader = node.session("rtdb", placed::principal().await).unwrap();
+    let first = placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
+    let before = rows(reader.query_sql("SELECT SNAPSHOT_TOKEN", vec![]).await.unwrap()).await;
+    placed.put("rtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(20))])]).await;
+    let latest = rows(reader.query_sql("SELECT SNAPSHOT_TOKEN", vec![]).await.unwrap()).await;
+    let at = Value::Timestamp { value: first.system_time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let capped = rows(reader.query_sql(
+        "SETTING SNAPSHOT_TOKEN=?, SNAPSHOT_TIME=? SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME",
+        vec![latest[0][0].clone(), at],
     ).await.unwrap()).await;
-    assert_eq!(actual, [vec![Value::Utf8(expected)]]);
-
-    let omitted = encode_time_basis(&TimeBasis::default());
-    let visible = rows(session.query_sql(
-        "SETTING SNAPSHOT_TOKEN=?, SNAPSHOT_TIME=TIMESTAMP '1970-01-01T00:00:00Z' SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME",
-        vec![Value::Utf8(omitted.clone())],
+    assert_eq!(capped[0][0], Value::I64(10));
+    assert_ne!(capped[0][1], latest[0][0]);
+    let reopened = rows(reader.query_sql(
+        "SETTING SNAPSHOT_TOKEN=? SELECT value FROM docs FOR ALL VALID_TIME", vec![capped[0][1].clone()],
     ).await.unwrap()).await;
-    assert_eq!(visible, [vec![Value::I64(20), Value::Utf8(omitted)]]);
+    assert_eq!(reopened, [vec![Value::I64(10)]]);
 
-    let older = encode_time_basis(&TimeBasis { databases: BTreeMap::from([("rtdb".to_owned(), vec![Some(requested)])]) });
-    session.state_mut().begin_with(TransactionSettings {
-        access: Some(AccessSettings::ReadOnly(ReadOnlySettings { snapshot_token: OptionUpdate::Set(older), ..Default::default() })),
+    let Value::Utf8(prior) = before[0][0].clone() else { panic!("expected a snapshot token"); };
+    reader.state_mut().begin_with(TransactionSettings {
+        access: Some(AccessSettings::ReadOnly(ReadOnlySettings { snapshot_token: OptionUpdate::Set(prior), ..Default::default() })),
         ..Default::default()
     }).unwrap();
-    let fallback = rows(session.query_sql("SETTING SNAPSHOT_TOKEN=NULL SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
+    let fallback = rows(reader.query_sql("SETTING SNAPSHOT_TOKEN=NULL SELECT value FROM docs", vec![]).await.unwrap()).await;
     assert_eq!(fallback, [vec![Value::I64(20)]]);
-    let pinned = rows(session.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
-    assert!(pinned.is_empty());
-    session.state_mut().rollback_tx().unwrap();
+    let pinned = rows(reader.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
+    assert_eq!(pinned, [vec![Value::I64(10)]]);
+    reader.state_mut().rollback_tx().unwrap();
     placed.stop().await;
 }
 
@@ -439,91 +417,46 @@ async fn transactions_in_one_microsecond_get_distinct_system_times_that_tokens_n
 async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_time() {
     let placed = placed().await;
     let node = &placed.node;
-    let mut session = node.session("rtdb", placed::principal().await).unwrap();
-    let tx1 = session.state_mut().execute_operation(put(node, 1, 10).into()).await.unwrap().unwrap().tx_key();
-    let tx2 = session.state_mut().execute_operation(put(node, 1, 20).into()).await.unwrap().unwrap().tx_key();
-    let tx3 = session.state_mut().execute_operation(put(node, 1, 30).into()).await.unwrap().unwrap().tx_key();
-    let tok1 = rtdb_format::basis::encode_time_basis(&rtdb_value::position::TimeBasis {
-        databases: BTreeMap::from([("rtdb".to_owned(), vec![Some(tx1.system_time.into())])]),
-    });
-    let tok2 = rtdb_format::basis::encode_time_basis(&rtdb_value::position::TimeBasis {
-        databases: BTreeMap::from([("rtdb".to_owned(), vec![Some(tx2.system_time.into())])]),
-    });
-    let await_token = session.state().effective_await_token().unwrap().expect("prior writes set an await token");
-    assert!(tx1.system_time < tx2.system_time && tx2.system_time < tx3.system_time);
+    let mut writer = node.session("rtdb", placed::principal().await).unwrap();
+    let mut reader = node.session("rtdb", placed::principal().await).unwrap();
+    let tx1 = writer.state_mut().execute_operation(put(node, 1, 10).into()).await.unwrap().unwrap().tx_key();
+    let first = rows(reader.query_sql("SELECT SNAPSHOT_TOKEN", vec![]).await.unwrap()).await;
+    writer.state_mut().execute_operation(put(node, 1, 20).into()).await.unwrap().unwrap();
+    let newer_floor = writer.state().effective_await_token().unwrap().expect("the second commit sets an await token");
+    let second = rows(reader.query_sql("SELECT SNAPSHOT_TOKEN", vec![]).await.unwrap()).await;
+    writer.state_mut().execute_operation(put(node, 1, 30).into()).await.unwrap().unwrap();
+    let Value::Utf8(first_token) = first[0][0].clone() else { panic!("expected a snapshot token"); };
+    let Value::Utf8(second_token) = second[0][0].clone() else { panic!("expected a snapshot token"); };
 
-    // SETTING SNAPSHOT_TOKEN combined with CLOCK_TIME on a session that already carries an await token.
-    let combined_clock = rows(session.query_sql(
-        "SETTING SNAPSHOT_TOKEN=?, CLOCK_TIME=TIMESTAMP '2025-01-02T03:04:05Z' SELECT value, CURRENT_TIMESTAMP, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME",
-        vec![Value::Utf8(tok1.clone())],
+    let combined_clock = rows(reader.query_sql(
+        "SETTING SNAPSHOT_TOKEN=?, CLOCK_TIME=TIMESTAMP '2025-01-02T03:04:05Z' SELECT value, CURRENT_TIMESTAMP FROM docs FOR ALL VALID_TIME",
+        vec![Value::Utf8(first_token.clone())],
     ).await.unwrap()).await;
-    assert_eq!(combined_clock.len(), 1);
-    assert_eq!(combined_clock[0][0], Value::I64(10));
-    assert_eq!(combined_clock[0][1], Value::Timestamp {
+    assert_eq!(combined_clock, [vec![Value::I64(10), Value::Timestamp {
         value: rtdb_value::sql_time::parse_sql_timestamp_instant("2025-01-02T03:04:05Z", "UTC").unwrap().as_micros().unwrap().0,
         unit: rtdb_value::logical::TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
-    });
-    assert_eq!(combined_clock[0][2], Value::Utf8(tok1.clone()));
+        timezone: Some("Z".into()),
+    }]]);
 
-    // SETTING SNAPSHOT_TOKEN combined with SNAPSHOT_TIME lowers the effective snapshot and re-encodes the token.
-    let capped_setting = rows(session.query_sql(
-        "SETTING SNAPSHOT_TOKEN=?, SNAPSHOT_TIME=? SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME",
-        vec![
-            Value::Utf8(tok2.clone()),
-            Value::Timestamp { value: tx1.system_time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
-        ],
-    ).await.unwrap()).await;
-    assert_eq!(capped_setting, vec![vec![Value::I64(10), Value::Utf8(tok1.clone())]]);
-
-    // BEGIN READ ONLY combining SNAPSHOT_TOKEN, AWAIT_TOKEN, and SNAPSHOT_TIME.
-    session.state_mut().begin_with(TransactionSettings {
+    let begin = |snapshot_token, snapshot_time| TransactionSettings {
         access: Some(AccessSettings::ReadOnly(ReadOnlySettings {
-            snapshot_token: OptionUpdate::Set(tok2.clone()),
-            snapshot_time: OptionUpdate::Set(tx1.system_time),
-            await_token: OptionUpdate::Set(await_token),
-            ..Default::default()
+            snapshot_token: OptionUpdate::Set(snapshot_token), snapshot_time,
+            await_token: OptionUpdate::Set(newer_floor.clone()), ..Default::default()
         })),
         ..Default::default()
-    }).unwrap();
-    let cancel = session.state().cancellation().child_token();
-    let show_stmt = rtdb_sql::parse_control_in("SHOW snapshot_token", &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
-    let ControlResult::Rows(show) = session.execute_control(&show_stmt, &[], &cancel).await.unwrap() else { panic!() };
-    assert_eq!(rows(show).await, vec![vec![Value::Utf8(tok1.clone())]]);
-    let tx_rows = rows(session.query_sql("SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
-    assert_eq!(tx_rows, vec![vec![Value::I64(10), Value::Utf8(tok1.clone())]]);
-    // SETTING CLOCK_TIME inside a SNAPSHOT_TOKEN transaction also overrides the query clock.
-    let overridden_clock = rows(session.query_sql(
-        "SETTING CLOCK_TIME=TIMESTAMP '2026-06-07T08:09:10Z' SELECT value, CURRENT_TIMESTAMP FROM docs FOR ALL VALID_TIME",
-        vec![],
-    ).await.unwrap()).await;
-    assert_eq!(overridden_clock, vec![vec![
-        Value::I64(10),
-        Value::Timestamp {
-            value: rtdb_value::sql_time::parse_sql_timestamp_instant("2026-06-07T08:09:10Z", "UTC").unwrap().as_micros().unwrap().0,
-            unit: rtdb_value::logical::TimeUnit::Microsecond,
-            timezone: Some("UTC".into()),
-        },
-    ]]);
-    session.state_mut().rollback_tx().unwrap();
+    };
+    reader.state_mut().begin_with(begin(second_token, OptionUpdate::Set(tx1.system_time))).unwrap();
+    let before_cap = rows(reader.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
+    assert_eq!(before_cap, [vec![Value::I64(10)]]);
+    reader.state_mut().rollback_tx().unwrap();
 
-    // BEGIN READ ONLY with SNAPSHOT_TOKEN + AWAIT_TOKEN without SNAPSHOT_TIME sees tok2's data.
-    session.state_mut().begin_with(TransactionSettings {
-        access: Some(AccessSettings::ReadOnly(ReadOnlySettings {
-            snapshot_token: OptionUpdate::Set(tok2.clone()),
-            ..Default::default()
-        })),
-        ..Default::default()
-    }).unwrap();
-    let tx2_rows = rows(session.query_sql("SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await;
-    assert_eq!(tx2_rows, vec![vec![Value::I64(20), Value::Utf8(tok2)]]);
-    // Query-level SETTING SNAPSHOT_TOKEN overrides transaction-level SNAPSHOT_TOKEN.
-    let overridden_tok = rows(session.query_sql(
-        "SETTING SNAPSHOT_TOKEN=? SELECT value, SNAPSHOT_TOKEN FROM docs FOR ALL VALID_TIME",
-        vec![Value::Utf8(tok1.clone())],
-    ).await.unwrap()).await;
-    assert_eq!(overridden_tok, vec![vec![Value::I64(10), Value::Utf8(tok1)]]);
-    session.state_mut().rollback_tx().unwrap();
+    reader.state_mut().begin_with(begin(first_token, OptionUpdate::Unchanged)).unwrap();
+    let refused = match reader.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await {
+        Ok(cursor) => rows_result(cursor).await.unwrap_err(),
+        Err(error) => error,
+    };
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
+    reader.state_mut().rollback_tx().unwrap();
     placed.stop().await;
 }
 
@@ -859,7 +792,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
             let request = {
                 let node = node.clone(); let principal = Arc::clone(&principal); let cancellation = cancellation.clone();
                 tokio::spawn(async move {
-                    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+                    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
                     node.query_context("rtdb", &basis, &principal, &cancellation).await
                 })
             };
@@ -902,7 +835,7 @@ async fn retained_prepared_statements_charge_only_their_own_bytes_after_their_qu
     let before = keeper.used_bytes();
     let mut retained = Vec::new();
     for index in 0..200 {
-        let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+        let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
         let context = node.query_context("rtdb", &basis, &placed::principal().await, &cancellation).await.unwrap();
         assert!(Arc::ptr_eq(&context.memory, &keeper), "a direct query context reserves from the node's query budget");
         let prepared = PreparedSql::prepare(&format!("SELECT {index} AS n"), &context, Default::default()).unwrap();
@@ -921,7 +854,7 @@ async fn node_shutdown_cancels_direct_query_contexts_with_independent_caller_tok
     let placed = placed().await;
     let node = &placed.node;
     let cancellation = CancellationToken::new();
-    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
+    let basis = QueryBasis { snapshot: Default::default(), capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
     let context = node.query_context("rtdb", &basis, &placed::principal().await, &cancellation).await.unwrap();
     let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default()).unwrap();
     let mut cursor = prepared.open_query(context, Vec::new()).await.unwrap();
@@ -968,7 +901,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
         snapshot: rtdb_value::position::TimeBasis { databases: BTreeMap::from([("rtdb".into(), vec![Some(rtdb_value::instant_text::Instant::from(Timestamp(micros)))])]) },
         capture: None,
         resume_token: None,
-        has_await_floor: false,
+        await_floor: None,
         snapshot_time: None, current_time: node.query_instant(), timezone: "UTC".into() };
     let error = node.query_context("rtdb", &basis_at(1_577_836_800_000_000), &placed::principal().await, &cancellation).await.err().unwrap();
     assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.session/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));

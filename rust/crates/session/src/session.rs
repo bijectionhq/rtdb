@@ -67,12 +67,31 @@ impl Session {
     }
 
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let basis = self.state.read_basis().await?;
+        let mut basis = self.state.read_basis().await?;
+        let parsed = crate::statement::one_statement(sql, self.service.memory())?;
+        let selector = parsed.snapshot_selector()?;
+        if selector.snapshot_token.is_some() || selector.snapshot_time.is_some() {
+            let selected = crate::statement_settings::resolve_settings(
+                &selector, rtdb_eval::Parameters::Values(&arguments), &basis.timezone, basis.current_time,
+            )?;
+            if let Some(token) = selected.snapshot_token {
+                if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
+                    return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN,
+                        "A SQL snapshot token cannot replace a read-write transaction's capture"));
+                }
+                basis.capture = None;
+                basis.snapshot = Default::default();
+                basis.resume_token = token;
+            }
+            if let Some(cap) = selected.snapshot_time {
+                basis.snapshot_time = Some(basis.snapshot_time.map_or(cap, |old| old.min(cap)));
+            }
+        }
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
         let admission = self.service.query_admission(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
         let binding = admission.binding();
         let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: binding.timezone.to_owned(), generate_series_end_exclusive: binding.generate_series_end_exclusive, ..Default::default() };
-        let (prepared, context) = crate::statement::prepare_query_at_snapshot(sql, admission, &options, &arguments)?;
+        let (prepared, context) = crate::statement::prepare_query_at_snapshot(parsed, admission, &options, &arguments, basis.resume_token.as_deref())?;
         if let Some(reads) = &claim_reads {
             reads.record(prepared.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
         }

@@ -22,7 +22,7 @@ pub struct SessionHost {
 
 impl SessionHost {
     pub fn new(node: Node, keyring: Arc<SessionStateKeyring>) -> Self {
-        Self { node, keyring }
+        Self { node: node.with_session_keyring(Arc::clone(&keyring)), keyring }
     }
 
     pub fn node(&self) -> &Node {

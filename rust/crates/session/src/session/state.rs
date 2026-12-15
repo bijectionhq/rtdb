@@ -22,7 +22,7 @@ pub struct QueryBasis<C> {
     pub snapshot: TimeBasis,
     pub capture: Option<C>,
     pub resume_token: Option<String>,
-    pub has_await_floor: bool,
+    pub await_floor: Option<rtdb_value::coord::Cut>,
     pub snapshot_time: Option<Timestamp>,
     pub current_time: Instant,
     pub timezone: String,
@@ -556,8 +556,7 @@ impl SessionState {
     async fn pin(&self, options: &ReadOptions) -> Result<QueryBasis<QueryCapture<Database>>> {
         let floor = options.await_floor.as_ref().or(self.read_floor.as_ref()).map(|floor| &floor.value);
         let session_clock = self.clock_time();
-        let has_await_floor = floor.is_some();
-        self.service.admit_await_floor(floor)?;
+        let await_floor = floor.map(|floor| self.service.placed_floor(floor)).transpose()?.flatten();
         let explicit_clock = session_clock.or(options.clock_time);
         let current_time = match explicit_clock {
             Some(time) => time,
@@ -582,7 +581,7 @@ impl SessionState {
                 rtdb_lang::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
             }
         };
-        Ok(QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() })
+        Ok(QueryBasis { snapshot, capture, resume_token, await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() })
     }
     pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
@@ -637,7 +636,7 @@ impl SessionState {
         }
         let current_time = self.clock_time()
             .unwrap_or_else(|| self.service.query_instant());
-        Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned() })
+        Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, await_floor: None, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned() })
     }
     pub fn require_live_clock(&self) -> Result<()> {
         if self.clock().is_fixed() {

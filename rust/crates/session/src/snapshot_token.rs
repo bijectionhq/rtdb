@@ -18,6 +18,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
 use crate::portable::{PortableBinding, Sealed, SessionStateKeyring};
 
@@ -107,6 +108,21 @@ pub fn open_snapshot_token(
     expected_history: [u8; 32],
     keyring: &SessionStateKeyring,
 ) -> Result<SnapshotToken> {
+    let payload = authenticated_snapshot(token, expected_database_id, principal, keyring)?;
+    if payload.history != expected_history {
+        return Err(invalid_token("SQL snapshot token does not match database history"));
+    }
+    Ok(payload)
+}
+
+/// Authenticates the token's database and principal before exact-cut admission.
+/// The serving attachment checks the history of the admitted cut before use.
+pub(crate) fn authenticated_snapshot(
+    token: &str,
+    expected_database_id: [u8; 16],
+    principal: &str,
+    keyring: &SessionStateKeyring,
+) -> Result<SnapshotToken> {
     let encoded = token
         .strip_prefix(SNAPSHOT_TOKEN_PREFIX)
         .ok_or_else(|| invalid_token("Unrecognized SQL snapshot token format"))?;
@@ -117,10 +133,17 @@ pub fn open_snapshot_token(
     let payload: SnapshotToken = Sealed::from_bytes(bytes)
         .open(keyring, &binding)
         .map_err(|_| invalid_token("SQL snapshot token failed authentication"))?;
-    if payload.database_id != expected_database_id || payload.history != expected_history {
-        return Err(invalid_token("SQL snapshot token does not match database history"));
+    if payload.database_id != expected_database_id {
+        return Err(invalid_token("SQL snapshot token belongs to another database"));
     }
     Ok(payload)
+}
+
+pub(crate) fn history_identity(read: &rtdb_database::held_read::HeldRead) -> [u8; 32] {
+    Sha256::new_with_prefix(b"rtdb/snapshot-history/v1\0")
+        .chain_update(read.cut().basis.database_id())
+        .chain_update(read.history_incarnation().to_be_bytes())
+        .finalize().into()
 }
 
 fn snapshot_binding(database_id: [u8; 16], principal: &str) -> PortableBinding {

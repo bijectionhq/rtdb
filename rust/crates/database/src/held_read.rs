@@ -26,6 +26,20 @@ impl HeldRead {
         self.0.cut()
     }
 
+    /// Requires that this capture covers the session's database read floor.
+    pub fn require_floor(&self, floor: rtdb_value::coord::Cut) -> Result<()> {
+        let cut = self.cut().basis;
+        if floor.database_id() != cut.database_id() || floor.position() > cut.position() {
+            return Err(rtdb_fold_persisted::persisted::basis_ahead());
+        }
+        Ok(())
+    }
+
+    /// The restore incarnation of the exact admitted catalog cut.
+    pub fn history_incarnation(&self) -> u64 {
+        self.0.catalog().head().meta.incarnation_at(self.cut().basis.position())
+    }
+
     /// The admitted read, for the query engine that binds a statement against it and opens its tables.
     pub fn into_admitted(self) -> AdmittedRead {
         self.0
