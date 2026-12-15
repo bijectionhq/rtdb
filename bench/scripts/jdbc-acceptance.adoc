@@ -42,6 +42,9 @@ Pass probe names after the source path to select a subset.
 
 == Reference behavior
 
+RTDB passed all six probes with pgJDBC 42.7.7 against the loopback server.
+The Transit probe verified that the same connection accepted another query after COPY cancellation.
+
 XTDB 2.2.1 passed `prepared`, `xtql`, `cursor` and `history` with pgJDBC 42.7.7.
 Its Transit COPY committed two rows, then pgJDBC reported a missing error response on cancellation.
 Its INTERSECT result omits the shared null, which fails the RTDB `sets` assertion.
