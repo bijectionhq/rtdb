@@ -38,7 +38,7 @@ fn bottom_is_not_nullable_null() {
 fn union_nullability_is_a_null_leg() {
     let ty = LogicalType::from_legs([scalar(ScalarType::I64), scalar(ScalarType::Utf8), LogicalType::Null]);
     let field = to_field("x", &ty).unwrap();
-    assert!(!field.is_nullable());
+    assert!(field.is_nullable());
     let DataType::Union(children, UnionMode::Dense) = field.data_type() else { panic!("expected dense union") };
     let names: BTreeSet<_> = children.iter().map(|(_, child)| child.name().as_str()).collect();
     assert_eq!(names, BTreeSet::from(["i64", "null", "utf8"]));

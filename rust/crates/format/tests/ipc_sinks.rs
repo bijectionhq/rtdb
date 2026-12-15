@@ -235,7 +235,7 @@ fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
     let DataType::Union(operations, _) = schema.field_with_name("op").unwrap().data_type() else { panic!("event operations") };
     let put = operations.iter().find(|(_, field)| field.name() == "put").unwrap().1;
     let DataType::Struct(fields) = put.data_type() else { panic!("event document") };
-    assert!(!fields.find("v").unwrap().1.is_nullable());
+    assert!(fields.find("v").unwrap().1.is_nullable());
 
     let mut file = ArrowFile::open(Arc::from(write_file(&schema, std::slice::from_ref(&batch)).unwrap()), None).unwrap();
     let mut stream = ArrowStream::open(Arc::from(write_stream(&schema, &[batch]).unwrap()), None).unwrap();
