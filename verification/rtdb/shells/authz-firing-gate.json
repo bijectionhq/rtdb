@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/firing_gate.rs"
+      ],
+      "require": {
+        "L5 one observation decides every recorded source of a gated decision": "(?s)let \\(observation, classes\\) = match authority\\.decide\\(target, &recorded\\)\\? \\{\\s*Observed::Decided \\{ observation, classes \\} if classes\\.len\\(\\) == recorded\\.len\\(\\) => \\(observation, classes\\),",
+        "L3 a busy custody read withholds before any observation": "(?s)if sources\\.iter\\(\\)\\.any\\(\\|source\\| source\\.evidence == SourceEvidence::CustodyBusy\\) \\{\\s*return Ok\\(GateVerdict::Withhold\\(authority\\.withheld\\(\\)\\)\\);",
+        "L15 masked and absent sources retire and owner orders are live, decided by data": "(?s)SourceEvidence::Masked \\| SourceEvidence::Absent => SourceClass::Retire,\\s*SourceEvidence::Owner\\(_\\) => SourceClass::Live,",
+        "L3 withhold dominates retire and only an all-live prefix judges the arm": "(?s)Ok\\(if withheld \\{\\s*GateVerdict::Withhold\\(authority\\.withheld\\(\\)\\)\\s*\\} else if retired\\.is_empty\\(\\) \\{\\s*GateVerdict::Live\\s*\\} else \\{\\s*GateVerdict::Retire \\{ observation, retired \\}",
+        "L2 the retirement set is exactly the retire-class sources": "(?s)SourceClass::Live => \\{\\}\\s*SourceClass::Withhold => withheld = true,\\s*SourceClass::Retire => retired\\.push\\(source\\),",
+        "drift answers the definite drift refusal and retires nothing": "Observed::Drift\\(refusal\\) => return Ok\\(GateVerdict::Drift\\(refusal\\)\\),",
+        "the retirement refusal is the recorded re-evaluate conflict": "Kind::Conflict\\(ConflictKind::ReactionSourcesRetired\\)\\.code\\(\\)"
+      },
+      "forbid": {}
+    }
+  ]
+}

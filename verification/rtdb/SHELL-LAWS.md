@@ -6265,3 +6265,18 @@ No law was loosened, nothing went GONE BY DESIGN, and none was a code regression
 | `pool-feed` · the watch asks for batch time on every authenticated frame | REBOUND. | Binds `verify_opening(…, log.verifier.replication())`. The mutant pins the local policy. |
 | `terminal-successor` · restore exposure, carried floor evidence, inherited version | REBOUND. | Binds `self.replication` on `decode_birth`, `decode_restores` and `encode_restores`. |
 | `keeper-zone-placement` · in-process placement uses the same keeper members | REBOUND. | Binds `KeeperBoundary::standard(port, Placement::Static(…))`. |
+
+## Firing gate, slice 3 part 1: the pure gate rule and the gated-arm scope (authz root item 4)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `authz-firing-gate` · L5 one observation decides every recorded source of a gated decision | **ADDED** | Accepting an observation with a different number of classes fails. |
+| `authz-firing-gate` · L3 a busy custody read withholds before any observation | **ADDED** | Dropping the early Withhold fails. |
+| `authz-firing-gate` · L15 masked and absent sources retire and owner orders are live, decided by data | **ADDED** | Withholding a masked or absent source, or retiring an owner-order source, fails. |
+| `authz-firing-gate` · L3 withhold dominates retire and only an all-live prefix judges the arm | **ADDED** | Retiring beside a Withhold fails. |
+| `authz-firing-gate` · L2 the retirement set is exactly the retire-class sources | **ADDED** | Retiring a Live source fails. |
+| `authz-firing-gate` · drift answers the definite drift refusal and retires nothing | **ADDED** | Answering drift as a retryable Withhold fails. |
+| `authz-firing-gate` · the retirement refusal is the recorded re-evaluate conflict | **ADDED** | Presence of `Conflict(ReactionSourcesRetired)`. |
+| `authz-ordered-admission` · fresh resolution verifies recorded tag custody; only an authenticated entry or owner share opens recorded admission; admission is authenticated by the application entry | **REBOUND** | The record check is now `check_owner_sections` (write admission, then reaction retirements) and the batch strips the retirement beside the admission; existing mutations remain applicable. |
+| `authz-ordered-admission` · every owner-section check includes the write admission check | **ADDED** | Dropping the admission check from the owner-section check fails. |
+| `authz-ordered-admission` · a reaction retirement rides only the frameless sources-retired refusal | **ADDED** | Admitting a retirement beside effects or metadata fails. |

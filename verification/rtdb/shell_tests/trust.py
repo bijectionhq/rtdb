@@ -430,6 +430,28 @@ class TrustShellTests(ShellCase):
             "provenance: &PermitProvenance,", ("provenance: &PermitProvenance, client_tag: &ClientAdmissionTag,",),
         )
 
+    def test_firing_gate_rule_mutants(self):
+        for law, original, mutant in (
+            ("L5 one observation decides every recorded source of a gated decision",
+             "Observed::Decided { observation, classes } if classes.len() == recorded.len() => (observation, classes),",
+             "Observed::Decided { observation, classes } => (observation, classes),"),
+            ("L3 a busy custody read withholds before any observation",
+             "return Ok(GateVerdict::Withhold(authority.withheld()));", "{}"),
+            ("L15 masked and absent sources retire and owner orders are live, decided by data",
+             "SourceEvidence::Masked | SourceEvidence::Absent => SourceClass::Retire,",
+             "SourceEvidence::Masked | SourceEvidence::Absent => SourceClass::Withhold,"),
+            ("L15 masked and absent sources retire and owner orders are live, decided by data",
+             "SourceEvidence::Owner(_) => SourceClass::Live,", "SourceEvidence::Owner(_) => SourceClass::Retire,"),
+            ("L3 withhold dominates retire and only an all-live prefix judges the arm",
+             "Ok(if withheld {", "Ok(if withheld && retired.is_empty() {"),
+            ("L2 the retirement set is exactly the retire-class sources",
+             "SourceClass::Live => {}", "SourceClass::Live => retired.push(source.clone()),"),
+            ("drift answers the definite drift refusal and retires nothing",
+             "Observed::Drift(refusal) => return Ok(GateVerdict::Drift(refusal)),",
+             "Observed::Drift(_) => return Ok(GateVerdict::Withhold(authority.withheld())),"),
+        ):
+            self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
+
     def test_configured_construction_mutants(self):
         self.check_forbidden_replacements(
             "authz-configured-construction", "raw configured proof constructor remains retired",

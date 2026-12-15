@@ -83,12 +83,13 @@ impl TransactionRecord {
             dated_units,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             write_admission: None,
+            reaction_retirements: None,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
             request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
             adapter_frame: message.adapter_frame,
-            receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None,
+            receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
             appended: None,
         };
         tx.validate_admission()?;

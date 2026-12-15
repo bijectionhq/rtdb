@@ -600,3 +600,64 @@ pub fn require_admission<'a>(ops: impl IntoIterator<Item = &'a super::Mutation>,
     }
     Ok(())
 }
+
+/// One source-consuming reaction edit of an arm: a keyed lane edit, or a non-keyed member advance.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SourceConsume<'a> {
+    Keyed(&'a ReactionLaneMutation),
+    Member { interest: Uuid, place: &'a [u8], event: Uuid, through: Version },
+}
+
+/// The source-consuming edits the firing gate must re-authorize in one arm: present exactly when the arm carries at
+/// least one source-consuming edit and at least one effect-bearing mutation. Guards (`Observe`, `RequireUnique`) bear no
+/// effect; every other mutation does, including a registry edit beside a consume. A bare consume is not gated.
+pub fn gated_consumes(ops: &[super::Mutation]) -> Option<Vec<SourceConsume<'_>>> {
+    use super::Mutation;
+
+    let mut consumes = Vec::new();
+    let mut effects = false;
+    for op in ops {
+        match op {
+            Mutation::Reaction(ReactionMutation::Lane(edit)) => consumes.push(SourceConsume::Keyed(edit)),
+            Mutation::Reaction(ReactionMutation::Advance { interest, place, event, through }) => {
+                consumes.push(SourceConsume::Member { interest: *interest, place, event: *event, through: *through });
+            }
+            Mutation::Observe(_) | Mutation::RequireUnique(_) => {}
+            _ => effects = true,
+        }
+    }
+    (effects && !consumes.is_empty()).then_some(consumes)
+}
+
+#[cfg(test)]
+mod gated_tests {
+    use super::*;
+    use crate::submit::Mutation;
+
+    fn advance() -> Mutation {
+        Mutation::Reaction(ReactionMutation::Advance {
+            interest: Uuid::from_u128(1), place: b"p".to_vec(), event: Uuid::from_u128(2), through: Version(3),
+        })
+    }
+
+    fn lane() -> Mutation {
+        let commit = LaneCommit::CheckFiring {
+            lane: crate::changes::lanes::LaneGuard { start: 0, layout_generation: Version(1), revised_at: Version(1) },
+            firing: Uuid::from_u128(4), through: WriterChangeCursor::commit(Version(2)),
+        };
+        Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation { reaction: Uuid::from_u128(1), place: b"p".to_vec(), commit }))
+    }
+
+    #[test]
+    fn only_an_arm_with_a_consume_and_an_effect_is_gated() {
+        let erase = Mutation::Reaction(ReactionMutation::Withdraw(Uuid::from_u128(9)));
+        assert_eq!(gated_consumes(&[advance()]), None, "a bare consume is not gated");
+        assert_eq!(gated_consumes(&[lane()]), None);
+        assert_eq!(gated_consumes(&[erase.clone()]), None, "an arm without a consume is not gated");
+        assert_eq!(gated_consumes(&[advance(), erase.clone()]).map(|consumes| consumes.len()), Some(1),
+            "a registry edit beside a consume is an effect");
+        let ops = [lane(), advance(), erase];
+        let consumes = gated_consumes(&ops).unwrap();
+        assert!(matches!(consumes[0], SourceConsume::Keyed(_)) && matches!(consumes[1], SourceConsume::Member { .. }));
+    }
+}
