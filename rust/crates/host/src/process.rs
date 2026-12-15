@@ -691,6 +691,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         Box::pin(ServerDriver::open_hosted_application_with(
             settings.configuration, settings.allocation_limit_bytes, memory, session_state,
             effects.clone(), settings.network.clone(),
+            crate::metric_export::Process::placed(crate::metric_export::Role::Node, &settings.identity),
             |configuration, cache, metrics| {
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;

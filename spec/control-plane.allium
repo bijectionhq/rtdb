@@ -1078,6 +1078,15 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Once the role serves, GET /healthz/started, /healthz/alive and /healthz/ready return fixed process status.
 -- Readiness ends with the start of drain.
 -- Metrics are pushed to configured exporters and /metrics returns HTTP 404 on every bind.
+-- Nodes, followers and workers may configure independent OTLP metrics modules alongside deployment CloudWatch export.
+-- Each module specifies an absolute HTTP or HTTPS endpoint ending in /v1/metrics and an interval defaulting to fifteen seconds.
+-- The interval is at least one millisecond and fits signed nanoseconds.
+-- An OTLP snapshot identifies the service instance, registry node, role, cell and pool and preserves point tags.
+-- Counters are cumulative monotonic sums, gauges retain their instantaneous values, timers are cumulative explicit histograms in seconds and distribution summaries preserve their quantiles.
+-- Step rollover cannot reset cumulative values.
+-- Each destination admits one budgeted snapshot at a time, skips missed intervals and cancels outstanding work on process shutdown.
+-- Sampling, encoding and delivery have a shared ten-second deadline per snapshot and at most five attempts per request.
+-- Rejected and unsent points and failed cycles are counted without blocking instrument callers or failing the process.
 -- A local deployment binds its process listeners on IPv6 loopback.
 -- On process shutdown a hosted node has 80 seconds to release its writers, and a local node has 5 seconds.
 -- A local deployment can run Control and a node under separate identities of the same cell in one OS process.

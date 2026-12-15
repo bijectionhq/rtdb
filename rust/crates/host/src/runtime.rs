@@ -73,8 +73,9 @@ impl ServerDriver {
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: HostedOptions,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
     ) -> Result<(ServerHandle, Self)> {
+        let process = crate::metric_export::Process::fixture(crate::metric_export::Role::Node, &config.node_id);
         let ((handle, driver), ()) = Self::open_hosted_application_with(
-            config, allocation_limit_bytes, memory, session_state, effects, network,
+            config, allocation_limit_bytes, memory, session_state, effects, network, process,
             |_, _, _| Ok((placed, ())),
         ).await?;
         Ok((handle, driver))
@@ -84,6 +85,7 @@ impl ServerDriver {
     pub(crate) async fn open_hosted_application_with<T>(
         mut config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
+        process: crate::metric_export::Process,
         place: impl FnOnce(
             &mut NodeConfiguration, Option<&Arc<rtdb_read_tiers::DiskCache>>, &Registry,
         ) -> Result<(HostedOptions, T)>,
@@ -104,14 +106,8 @@ impl ServerDriver {
             &memory,
         ));
         let metric_export = crate::metric_export::MetricsExporter::open(
-            &config.modules,
-            config.cloudwatch.clone(),
-            metrics.clone(),
-            Arc::clone(&memory),
-            Arc::clone(effects.monotonic()),
-            Arc::clone(effects.wall()),
-            Arc::clone(effects.entropy()),
-        ).await?;
+            &config.modules, config.cloudwatch.as_ref(), metrics.clone(), process, &effects, &network,
+        )?;
         let tracing = if let Some(export) = telemetry {
             match export.and_then(|export| crate::tracing::TraceExporter::open(
                 &config.tracing,

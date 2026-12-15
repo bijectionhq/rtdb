@@ -15,12 +15,12 @@ groups:
         annotations:
           summary: The node's execution memory budget refused reservations
       - alert: RtdbQueryLatencyHigh
-        expr: query_timer_seconds{job="rtdb", quantile="0.99"} > 10
+        expr: histogram_quantile(0.99, rate(query_timer_seconds_bucket{job="rtdb"}[5m])) > 10
         for: 15m
         annotations:
           summary: The 99th percentile query time has exceeded 10 seconds for 15 minutes
       - alert: RtdbTransactionLatencyHigh
-        expr: node_tx_execute_seconds{job="rtdb", quantile="0.99"} > 5
+        expr: histogram_quantile(0.99, rate(node_tx_execute_seconds_bucket{job="rtdb"}[5m])) > 5
         for: 15m
         annotations:
           summary: The 99th percentile transaction execution time has exceeded 5 seconds for 15 minutes

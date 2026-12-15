@@ -87,7 +87,7 @@ fn size_error() -> Anomaly { Anomaly::from_code(crate::errors::EXPORT_SIZE, "Met
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn timer(count: i64) -> CatalogMetric { CatalogMetric::Timer { name: "query.timer".into(), tags: BTreeMap::from([("node-id".into(), "n".into())]), count, total_ns: 6_000_000.0, percentiles_ns: [1_000_000.0; 6], mean_ns: Some(3_000_000), max_ns: Some(4_000_000), p75_ns: None, p95_ns: None, p99_ns: None, p999_ns: None } }
+    fn timer(count: i64) -> CatalogMetric { CatalogMetric::Timer { cumulative_buckets: Default::default(), name: "query.timer".into(), tags: BTreeMap::from([("node-id".into(), "n".into())]), count, total_ns: 6_000_000.0, percentiles_ns: [1_000_000.0; 6], mean_ns: Some(3_000_000), max_ns: Some(4_000_000), p75_ns: None, p95_ns: None, p99_ns: None, p999_ns: None } }
     #[test]
     fn cloudwatch_preserves_declared_gauge_and_summary_units() {
         let memory = MemoryBudget::new(1 << 22);

@@ -48,6 +48,7 @@ impl CatalogMetrics for Runtime {
             rows.push(CatalogMetric::Timer {
                 name: "rtdb.replica.family.process".into(),
                 tags: tags.clone(),
+                cumulative_buckets: std::array::from_fn(|i| if i == 0 { observations as u64 } else { 0 }),
                 count: observations,
                 total_ns: 20.0,
                 percentiles_ns: [10.0; 6],

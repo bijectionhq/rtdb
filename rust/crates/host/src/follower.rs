@@ -171,6 +171,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let session_state = staged_session_state_keyring(&session_state).await?;
     let ((server, server_driver), ()) = Box::pin(ServerDriver::open_hosted_application_with(
         configuration, allocation_limit_bytes, Arc::clone(&memory), session_state, effects.clone(), network.clone(),
+        crate::metric_export::Process::placed(crate::metric_export::Role::Follower, &identity),
         |_, _, _| Ok((placed, ())),
     )).await?;
     let opened = async {

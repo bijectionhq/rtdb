@@ -167,6 +167,7 @@ rtdb-host	rust/crates/host/src/config/mod.rs	struct IndexerSettings	Parses or ca
 rtdb-host	rust/crates/host/src/config/mod.rs	struct KeyVaultSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct MemoryCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct NodeConfiguration	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	struct OtlpSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct PeerCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct PgwireSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct SearchSettings	Parses or carries typed host startup configuration.

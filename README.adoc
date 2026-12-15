@@ -27,7 +27,8 @@ OIDC uses an External grant for the issuer host and any explicit `authn.endpoint
 OIDC also requires `authn.audience`, `authn.maxProofAgeSeconds`, and issuer discovery that advertises authenticated token introspection.
 
 Each infrastructure client uses an exact origin grant keyed by scheme, host and port.
-Supply the HTTPS CA bundle in `deployment.cloud.identity.issued.caCertificate` for signed issuance and `tracer.caCertificate` for OTLP.
+Supply the HTTPS CA bundle in `deployment.cloud.identity.issued.caCertificate` for signed issuance, `tracer.caCertificate` for OTLP traces and `caCertificate` on each `!Otlp` metrics module.
+See link:monitoring/README.adoc[local monitoring] for the Prometheus receiver and Grafana dashboard.
 For operator commands that use `--identity-url`, pass the HTTPS bundle as `--identity-ca FILE` alongside the cell's separate `--trust FILE`.
 These HTTPS connections use the supplied pins exclusively.
 An instance-metadata target is available only through a typed Infrastructure grant for the configured metadata service.

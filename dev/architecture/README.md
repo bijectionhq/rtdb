@@ -152,7 +152,7 @@ The fault decorators of `rtdb-blob`, `rtdb-net` and `rtdb-keys` compile only und
 The member transport consumes the passive address contract from `logkeeper-proto` and maps its refusals to RTDB's error kinds.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
 Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins, using that same client; EC2 and ECS credentials use typed metadata exchanges owned by `rtdb-identity-aws`.
-`rtdb-identity::network_caps` issues scoped capabilities for telemetry, cloud credential and object transport, membership gossip, the job and cache endpoints, and admitted Cell peer channels.
+`rtdb-identity::network_caps` issues scoped capabilities for membership gossip, the job and cache endpoints, and admitted Cell peer channels.
 `rtdb-net::tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
@@ -166,7 +166,7 @@ It also owns the process's AWS composition (`network::Aws`): one environment sna
 - `rtdb-outbound -> rtdb-net` for verified rustls certificate path validation and outbound dialing.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
-- `rtdb-identity -> rtdb-net` and `rtdb-identity -> rtdb-outbound` bind OTLP to the injected transport and configured endpoint.
+- `rtdb-outbound -> rtdb-net` binds each OTLP trace and metrics endpoint to the injected network.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
 - The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.

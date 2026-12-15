@@ -9,6 +9,17 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_otlp_binds_each_destination_once_and_reuses_the_port(self):
+        for law, original, mutant in (
+            ("each metric destination binds its configured endpoint on the process network",
+             "binding::bind(endpoint, network, memory)", "binding::bind(endpoint, &other, memory)"),
+            ("server composition binds the configured trace endpoint before opening the exporter",
+             "url: config.tracing.endpoint.clone()", "url: other.clone()"),
+            ("OTLP uses the same bound port for each retry",
+             "export.post(payload.clone()).await", "other.post(payload.clone()).await"),
+        ):
+            self.check_rejected_replacements("telemetry-network", law, original, (mutant,))
+
     def test_authz_release_notes_mutants(self):
         for law, original, mutant in (
             ("the release notes identify the tenant cutover and closed legacy births",

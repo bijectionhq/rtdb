@@ -19,13 +19,21 @@ pub enum CatalogMetricUnit { Bytes, Seconds }
 #[derive(Clone, Debug, PartialEq)]
 pub enum CatalogMetric {
     /// Percentiles are nanoseconds at p75, p85, p95, p98, p99 and p999, in that order.
-    Timer { name: String, tags: BTreeMap<String, String>, count: i64, total_ns: f64, percentiles_ns: [f64; 6], mean_ns: Option<i64>, max_ns: Option<i64>, p75_ns: Option<i64>, p95_ns: Option<i64>, p99_ns: Option<i64>, p999_ns: Option<i64> },
+    /// Lifetime counts in disjoint buckets ending at TIMER_BOUNDS_NS, then overflow, independent of step rollover.
+    Timer { cumulative_buckets: [u64; CatalogMetric::TIMER_BOUNDS_NS.len() + 1], name: String, tags: BTreeMap<String, String>, count: i64, total_ns: f64, percentiles_ns: [f64; 6], mean_ns: Option<i64>, max_ns: Option<i64>, p75_ns: Option<i64>, p95_ns: Option<i64>, p99_ns: Option<i64>, p999_ns: Option<i64> },
     /// Values use the meter's native unit; percentiles are p50, p95 and p99, in that order.
     DistributionSummary { name: String, tags: BTreeMap<String, String>, unit: Option<CatalogMetricUnit>, count: i64, total: f64, maximum: f64, percentiles: [f64; 3] },
     Gauge { name: String, tags: BTreeMap<String, String>, unit: Option<CatalogMetricUnit>, value: f64 },
     Counter { name: String, tags: BTreeMap<String, String>, count: f64 },
 }
 impl CatalogMetric {
+    /// Inclusive upper bounds for timer observations, in nanoseconds.
+    pub const TIMER_BOUNDS_NS: [u64; 18] = [
+        10_000, 50_000, 100_000, 500_000, 1_000_000, 5_000_000, 10_000_000, 25_000_000,
+        50_000_000, 100_000_000, 250_000_000, 500_000_000, 1_000_000_000, 2_500_000_000,
+        5_000_000_000, 10_000_000_000, 30_000_000_000, 60_000_000_000,
+    ];
+
     pub fn name(&self) -> &str { match self { Self::Timer { name, .. } | Self::DistributionSummary { name, .. } | Self::Gauge { name, .. } | Self::Counter { name, .. } => name } }
     pub fn tags(&self) -> &BTreeMap<String, String> { match self { Self::Timer { tags, .. } | Self::DistributionSummary { tags, .. } | Self::Gauge { tags, .. } | Self::Counter { tags, .. } => tags } }
 

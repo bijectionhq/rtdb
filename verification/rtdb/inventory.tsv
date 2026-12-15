@@ -362,7 +362,7 @@ verification/rtdb/shells/scoped-progress.json	-	shell	keep	eg-w8-access	Data ref
 verification/rtdb/shells/scoped-text-corpus.json	-	shell	keep	r-w4-query	Text rank depends only on the admitted corpus [rtdb-host]	design	active
 verification/rtdb/shells/signed-slice-replacement.json	-	shell	keep	r-w4-temporal	Slice replacement preserves the unaffected signed intervals [rtdb-index]	design	active
 verification/rtdb/shells/speculative-submit-settlement.json	-	shell	keep	r-w6-tenure	A queued Submit retry joins the deciding key before checking a fresh basis [rtdb-writer]	design	active
-verification/rtdb/shells/telemetry-network.json	-	shell	keep	eg-w8-access	OTLP uses its exact configured endpoint [rtdb-identity]	design	active
+verification/rtdb/shells/telemetry-network.json	-	shell	keep	eg-w8-access	OTLP traces and metrics use their exact configured endpoints [rtdb-outbound]	design	active
 verification/rtdb/shells/terminal-principal-revocations.json	-	shell	keep	eg-w8-access	Terminal revocations enter through authenticated Cell control peers [rtdb-cell, rtdb-writer]	design	active
 verification/rtdb/shells/typed-register-namespace.json	-	shell	keep	r-w3-storage	Register updates bind the exact typed authority namespace [rtdb-store]	design	active
 verification/rtdb/shells/writer-base-homes.json	-	shell	keep	s3e	Home checkpoint and census work use their local publication and retirement owners [rtdb-writer]	design	active

@@ -30,10 +30,12 @@ The configured issuer supplies the anchors for every exchange.
 `rtdb_auth`'s private `IssuerExchange` binds that egress scope and anchor set once when the provider opens; discovery and every discovered token, introspection, UserInfo, JWKS and device endpoint become admitted `IssuerEndpoint`s, and no request site chooses a destination or TLS settings (pc-d29 slice 3).
 The outbound transport admits the entire resolution before dialing, bounds response bytes and leaves redirects to the caller.
 The pool reuses a connection within its admitted grant, origin and TLS settings once its response body is consumed.
-Server composition passes the configured OTLP endpoint to `rtdb_outbound::binding::bind`.
-The trace exporter receives a POST port with the endpoint, protobuf media type, transport trust, timeout and response limit already bound.
-The trace exporter has its own connection pool, including when a plaintext development endpoint is explicitly configured.
-An invalid OTLP binding disables tracing.
+Process composition passes each configured OTLP endpoint independently to `rtdb_outbound::binding::bind`.
+Each exporter receives a POST port with the endpoint, protobuf media type, transport trust, timeout and response limit already bound.
+Each destination owns its connection pool, including when a plaintext development endpoint is explicitly configured.
+An invalid trace binding disables tracing.
+Malformed metrics modules refuse configuration, including HTTPS without explicit anchors and plaintext with anchors.
+The passive OTLP delivery function retries only through the original bound port and retains the budgeted payload until the last byte reference drops.
 
 `rtdb-crypto` owns canonical SPKI public keys, deterministic signed envelopes, AES-GCM, and HKDF-SHA256 over AWS-LC.
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.

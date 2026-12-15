@@ -24,7 +24,7 @@ use rtdb_value::error::Result;
 use crate::config::NodeConfiguration;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use crate::metric_export::{MetricExportHandle, MetricsExporter};
+use crate::metric_export::{MetricExportHandle, MetricsExporter, Process, Role};
 use crate::metrics::{MetricRegistration, Registry};
 use crate::process::{PeerCache, join, worker_jobs};
 use crate::providers::WorkerProviders;
@@ -42,28 +42,22 @@ struct Telemetry {
 
 /// Opens the worker's telemetry when a metric module is configured.
 /// Without a module nothing would read its registry and none is built.
-async fn telemetry(
-    configuration: &NodeConfiguration, node_id: &str, memory: &Arc<MemoryBudget>, disk: Option<&Arc<DiskCache>>,
-    effects: &rtdb_effects::Effects,
+fn telemetry(
+    configuration: &NodeConfiguration, process: Process, memory: &Arc<MemoryBudget>, disk: Option<&Arc<DiskCache>>,
+    effects: &rtdb_effects::Effects, network: &Arc<dyn Network>,
 ) -> Result<Option<Telemetry>> {
     if configuration.modules.is_empty() {
         return Ok(None);
     }
-    let registry = Registry::new(node_id, Arc::clone(memory), Arc::clone(effects.monotonic()))?;
+    let registry = Registry::new(&process.instance, Arc::clone(memory), Arc::clone(effects.monotonic()))?;
     let registrations: Vec<MetricRegistration> = disk
         .map(|disk| crate::resources::register_disk_cache(&registry, Arc::clone(disk)))
         .transpose()?
         .into_iter()
         .collect();
     let opened = MetricsExporter::open(
-        &configuration.modules,
-        configuration.cloudwatch.clone(),
-        registry,
-        Arc::clone(memory),
-        Arc::clone(effects.monotonic()),
-        Arc::clone(effects.wall()),
-        Arc::clone(effects.entropy()),
-    ).await?;
+        &configuration.modules, configuration.cloudwatch.as_ref(), registry, process, effects, network,
+    )?;
     Ok(opened.map(|(handle, exporter)| Telemetry { handle, exporter, registrations }))
 }
 
@@ -106,7 +100,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
-    let telemetry = match telemetry(&configuration, &node_id, &memory, disk.as_ref(), &effects).await {
+    let telemetry = match telemetry(&configuration, Process::placed(Role::Worker, &identity), &memory, disk.as_ref(), &effects, &network) {
         Ok(telemetry) => telemetry,
         Err(error) => {
             if let Some(disk) = disk {
@@ -212,9 +206,27 @@ mod tests {
         let effects = det.effects();
         det.block_on(async move {
             let memory = MemoryBudget::new(1 << 24);
-            assert!(telemetry(&configuration(), "worker-1", &memory, None, &effects).await.unwrap().is_none());
+            let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone()));
+            assert!(telemetry(&configuration(), Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network).unwrap().is_none());
             assert_eq!(memory.used_bytes(), 0);
         });
+    }
+
+    #[tokio::test]
+    async fn a_worker_can_cancel_an_otlp_request_without_waiting_for_the_receiver() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let effects = rtdb_effects::system::effects();
+        let memory = MemoryBudget::new(1 << 24);
+        let network: Arc<dyn Network> = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
+        let settings = format!("modules: [!Otlp {{endpoint: 'http://{}/v1/metrics'}}]", listener.local_addr().unwrap());
+        let config = NodeConfiguration::from_engine(crate::config::yaml::parse_yaml(&settings).unwrap(), std::time::UNIX_EPOCH).unwrap();
+        let Telemetry { handle, exporter, .. } = telemetry(&config, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network).unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let task = tokio::spawn(exporter.run());
+            let (_stream, _) = listener.accept().await.unwrap();
+            handle.close();
+            task.await.unwrap();
+        }).await.unwrap();
     }
 
     #[cfg(not(feature = "cloudwatch"))]
@@ -224,9 +236,10 @@ mod tests {
         let effects = det.effects();
         det.block_on(async move {
             let memory = MemoryBudget::new(1 << 24);
+            let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone()));
             let mut configuration = configuration();
             configuration.modules = vec![crate::config::ModuleSettings::CloudWatch { namespace: "rtdb.metrics".into() }];
-            let result = telemetry(&configuration, "worker-1", &memory, None, &effects).await;
+            let result = telemetry(&configuration, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network);
             assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
             assert_eq!(memory.used_bytes(), 0);
         });

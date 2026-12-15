@@ -39,7 +39,7 @@
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "peerCache": {"enabled": true, "timeout": true},
   "pgwire": {"maxConnections": true},
-  "modules": [{"$tags": {}}],
+  "modules": [{"$tags": {"!Otlp": {"endpoint": true, "caCertificate": true, "interval": true}}}],
   "nodeId": true,
   "paging": {"pageTokenTtl": true},
   "query": {"spillLimitBytes": true},

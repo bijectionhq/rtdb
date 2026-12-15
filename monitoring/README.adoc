@@ -1,22 +1,51 @@
 = Monitoring RTDB
 
+== Local dashboard
+
+From this directory, run `docker compose up -d` to start Prometheus, Grafana and Tempo.
+The published ports listen on the Docker host's loopback interface.
+For RTDB running on that host, merge the following into the process's existing settings and restart RTDB.
+
+[source,yaml]
+----
+engine:
+  modules:
+    - !Otlp
+      endpoint: http://127.0.0.1:9090/api/v1/otlp/v1/metrics
+      interval: PT15S
+----
+
+Put `engine` under `process.node`, `process.follower`, `process.worker` or the combined process's `process.local.node`.
+For a process on the Compose network, replace `127.0.0.1` with `prometheus`.
+Prometheus receives OTLP/HTTP protobuf directly.
+Open http://127.0.0.1:3300/d/rtdb-host[RTDB Host in Grafana] with the local username and password `admin` and `admin`.
+Check the memory sample count first, then run queries and transactions to populate latency panels.
+Rates need at least two samples.
+The link:rtdb-alerts.yml[alert rules] cover a missing feed, memory pressure, latency, transaction errors, refused connections and stuck key-home repairs.
+Inspect them at http://127.0.0.1:9090/alerts[Prometheus alerts].
+Run `docker compose down` to stop the stack.
+
 == Process probes
 
 Set the optional `probe` field under the process role, for example `probe: '[::1]:8081'` under `process.node`.
 For a combined local process set `process.local.probe` once.
 The unauthenticated GET paths are `/healthz/started`, `/healthz/alive` and `/healthz/ready`.
 Readiness ends at drain.
-Remove `healthz` from the engine configuration.
 The process returns HTTP 404 for `/metrics` even on loopback.
 
 == Metric export
 
-Cloud deployments name their CloudWatch destination in `deployment.cloud.metrics.namespace`.
-The configured exporter pushes metrics from the process registry.
-No scrape credentials or monitoring accounts are needed.
+Each `!Otlp` module takes a full metrics URL ending in `/v1/metrics` and an optional ISO-8601 interval (default `PT15S`, minimum `PT0.001S`).
+For HTTPS, supply a PEM trust bundle in the module's `caCertificate` field.
+The first snapshot is sent at startup.
+Cloud deployments also publish to the CloudWatch namespace in `deployment.cloud.metrics.namespace`.
 Listener accept series distinguish `probe`, `local_pgwire` and `local_grpc` where present.
 
-The optional Prometheus dashboard and alerts expect the following series after conversion by an external metrics pipeline.
+Prometheus translates dotted names with unit and counter suffixes.
+The resource sets `job="rtdb"` and the member ID supplies `instance`.
+The promoted labels are `rtdb_node_id`, `rtdb_role`, `rtdb_cell` and `rtdb_pool`.
+Process series also carry the registry's `node_id` label.
+For an existing Grafana deployment, import link:dashboards/rtdb-host.json[the dashboard] and select a Prometheus source with the same link:prometheus.yml[OTLP translation settings].
 
 [cols="1,2"]
 |===
@@ -30,12 +59,16 @@ The optional Prometheus dashboard and alerts expect the following series after c
 
 |`process_cpu_usage`, `system_cpu_usage`
 |The process's and the host's CPU use, from 0 to 1.
+Host CPU is unavailable on systems without Linux `/proc/stat`.
 
 |`query_error_total`, `tx_error_total`
 |Failed queries and transactions.
 
-|`query_timer_seconds`, `node_tx_execute_seconds`
-|Query and transaction execution time summaries, with `quantile` labels from 0.75 to 0.999.
+|`query_timer_seconds_bucket`, `node_tx_execute_seconds_bucket`
+|Cumulative query and transaction duration histograms, used to estimate p99 over the last five minutes.
+
+|`rtdb_metrics_otlp_exported_total`, `rtdb_metrics_otlp_failed_total`, `rtdb_metrics_otlp_errors_total`
+|Accepted points, rejected or unsent points, and failed publication cycles by zero-based module index.
 
 |`pgwire_connections_refused_total`
 |PostgreSQL wire connections refused because the server's sessions and pending queue were full.
@@ -53,20 +86,7 @@ The optional Prometheus dashboard and alerts expect the following series after c
 == Tracing
 
 Tracing is opt-in and exports OTLP protobuf over HTTP.
-Set the trace endpoint to the collector reachable from the RTDB host.
+For the local stack, set `engine.tracer.enabled` to `true` and `engine.tracer.endpoint` to `http://127.0.0.1:4318/v1/traces`.
+Select Tempo in Grafana Explore to inspect traces by service name.
 The configuration defaults the service name to `rtdb`.
 The exporter sends up to 64 spans per request, gathered for at most 250 ms after the first span of a request.
-
-== Local dashboard
-
-From this directory, start the monitoring services with `docker compose up -d` on a Docker host with host networking enabled.
-Prometheus listens for remote writes on `http://127.0.0.1:9090/api/v1/write`.
-Supply your own bridge from the exported metrics to that receiver, with the series names above, `job="rtdb"` and an `instance` label per process.
-The stack includes no CloudWatch bridge.
-Without one, the dashboard has no RTDB samples and the missing-metrics alert fires.
-Open Grafana at http://localhost:3300 to view the provisioned link:dashboards/rtdb-host.json[RTDB Host dashboard].
-Select Tempo in Grafana Explore to inspect traces by the configured service name.
-
-The dashboard shows recent sample counts, the memory budget's allocation, peak and limit, refused reservations, process and host CPU use, query and transaction error rates and p99 latencies, connection refusals per listener, and key-home repairs awaiting an operator.
-Prometheus loads link:rtdb-alerts.yml[the alert rules] for a missing metrics feed, a memory budget above 90% of its limit or refusing reservations, p99 query or transaction latency above its threshold, sustained transaction errors, refused connections, and stuck key-home repairs.
-For an existing Grafana deployment, import the same dashboard and select the Prometheus source that receives your exported RTDB metrics.

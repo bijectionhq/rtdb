@@ -85,7 +85,38 @@ impl KeyVaultSettings {
     }
 }
 #[derive(Clone, Debug)]
-pub enum ModuleSettings { CloudWatch { namespace: String } }
+pub enum ModuleSettings {
+    CloudWatch { namespace: String },
+    Otlp(OtlpSettings),
+}
+
+/// A validated, signal-specific collector endpoint and a positive publication interval.
+#[derive(Clone, Debug)]
+pub struct OtlpSettings {
+    endpoint: String,
+    anchors: Option<rtdb_outbound::TrustAnchors>,
+    interval: Duration,
+}
+impl OtlpSettings {
+    fn decode(fields: &mut YamlFields) -> Result<Self> {
+        let endpoint = fields.required_string("endpoint")?;
+        let uri = endpoint.parse::<http::Uri>().map_err(|_| invalid("Invalid OTLP metrics URI"))?;
+        if uri.authority().is_none() || endpoint.contains('#') || !uri.path().ends_with("/v1/metrics") {
+            return Err(invalid("OTLP metrics require an absolute HTTP or HTTPS endpoint ending in /v1/metrics"));
+        }
+        let anchors = outbound_anchors(fields)?;
+        rtdb_outbound::InfrastructureEndpoint::new(&endpoint, anchors.clone())?;
+        let interval = duration(fields, "interval", 15)?;
+        if interval < Duration::from_millis(1) || interval.as_nanos() > i64::MAX as u128 {
+            return Err(invalid("OTLP metrics interval must be at least one millisecond and fit signed nanoseconds"));
+        }
+        Ok(Self { endpoint, anchors, interval })
+    }
+    pub(crate) fn interval(&self) -> Duration { self.interval }
+    pub(crate) fn endpoint(&self) -> rtdb_outbound::binding::ExportEndpoint {
+        rtdb_outbound::binding::ExportEndpoint { url: self.endpoint.clone(), anchors: self.anchors.clone() }
+    }
+}
 
 /// A cell node's trust: the cell it serves and its observation of that cell's grant-root stream. Capability chains
 /// admit under it, and the node's configured access holds only while the cell records the node's policy in it.
@@ -417,6 +448,7 @@ fn outbound_anchors(fields: &mut YamlFields) -> Result<Option<rtdb_outbound::Tru
 fn module(value: Yaml) -> Result<ModuleSettings> {
     let (tag, mut fields) = YamlFields::tagged(value, "module")?;
     let result = match tag.as_str() {
+        "!Otlp" => ModuleSettings::Otlp(OtlpSettings::decode(&mut fields)?),
         "!CloudWatch" => ModuleSettings::CloudWatch { namespace: fields.string("namespace")?.unwrap_or_else(|| "rtdb.metrics".into()) },
         _ => return Err(invalid(format!("Unknown module configuration tag '{tag}'"))),
     };
@@ -483,6 +515,24 @@ fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn otlp_engine_modules_validate_the_signal_interval_and_trust() {
+        let decode = |settings: &str| NodeConfiguration::from_engine(
+            parse_yaml(&format!("modules: [!Otlp {{{settings}}}]")).unwrap(), std::time::UNIX_EPOCH,
+        );
+        let config = decode("endpoint: 'http://127.0.0.1:9090/api/v1/otlp/v1/metrics', interval: PT5S").unwrap();
+        let [ModuleSettings::Otlp(settings)] = config.modules.as_slice() else { panic!("expected OTLP") };
+        assert_eq!(settings.interval(), Duration::from_secs(5));
+        assert_eq!(settings.endpoint().url, "http://127.0.0.1:9090/api/v1/otlp/v1/metrics");
+        for bad in [
+            "", "endpoint: /v1/metrics", "endpoint: 'http://host/v1/traces'", "endpoint: 'ftp://host/v1/metrics'",
+            "endpoint: 'http://host/v1/metrics#fragment'", "endpoint: 'https://host/v1/metrics'",
+            "endpoint: 'http://169.254.169.254/v1/metrics'", "endpoint: 'http://user@host/v1/metrics'",
+            "endpoint: 'http://host/v1/metrics', interval: PT0S", "endpoint: 'http://host/v1/metrics', interval: fast",
+            "endpoint: 'http://host/v1/metrics', caCertificate: garbage", "endpoint: 'http://host/v1/metrics', extra: 1",
+        ] { assert!(decode(bad).is_err(), "{bad}"); }
+    }
 
     #[test]
     fn observability_defaults_use_rtdb_names() {

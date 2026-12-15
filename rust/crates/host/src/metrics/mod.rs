@@ -255,7 +255,7 @@ impl CatalogMetrics for Registry {
     }
 }
 fn timer_metric(name: String, tags: BTreeMap<String, String>, snapshot: histogram::Snapshot) -> CatalogMetric {
-    CatalogMetric::Timer { name, tags, count: snapshot.count, total_ns: snapshot.total, percentiles_ns: snapshot.percentiles,
+    CatalogMetric::Timer { name, tags, cumulative_buckets: snapshot.buckets, count: snapshot.count, total_ns: snapshot.total, percentiles_ns: snapshot.percentiles,
         mean_ns: Some(snapshot.mean), max_ns: Some(snapshot.maximum), p75_ns: Some(snapshot.percentiles[0] as i64), p95_ns: Some(snapshot.percentiles[2] as i64),
         p99_ns: Some(snapshot.percentiles[4] as i64), p999_ns: Some(snapshot.percentiles[5] as i64) }
 }

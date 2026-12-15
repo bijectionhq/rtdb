@@ -33,6 +33,11 @@ OTLP uses the process network and an Infrastructure grant for the configured col
 Supply the pinned HTTPS PEM bundle in `tracer.caCertificate`.
 Shutdown closes trace admission after joining database work, drains admitted exports within thirty seconds and joins the exporter before returning.
 Trace exporter failures report diagnostics without failing user queries or transactions.
+Each node, follower or worker can push its cumulative registry through an `!Otlp` entry in `engine.modules`.
+The module takes a full HTTP or HTTPS `endpoint` ending in `/v1/metrics`, an optional `interval` (default `PT15S`) and a required `caCertificate` PEM bundle for HTTPS.
+The owner samples immediately, skips missed intervals and cancels outstanding OTLP metric work at shutdown.
+See link:../../../monitoring/README.adoc[Monitoring RTDB] for the local receiver and series.
+
 Configured CloudWatch modules construct native clients and publish from the shared registry's sixty-second step accumulators.
 The exporter owner polls rollover independently of in-flight requests, skips overlapping publication for a destination and retains each request's metric snapshot through completion.
 Shutdown joins current sends and publishes the final partial step within a thirty-second drain period.

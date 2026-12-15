@@ -33,6 +33,7 @@ For a combined local process, set it only on `process.local`.
 The receipt's `probe` gives the actual bound address, including the port selected for port zero, or null when omitted.
 The public GET paths are `/healthz/started`, `/healthz/alive` and `/healthz/ready`.
 The engine rejects `healthz` and exposes no metrics endpoint.
+For local Prometheus and Grafana, configure an `!Otlp` entry in the node, worker or follower's `engine.modules` as shown in link:../../../monitoring/README.adoc[Monitoring RTDB].
 The node's TLS client front is `client`.
 A local deployment's node serves developer clients in plaintext on the loopback addresses `process.node.local: {pgwire, grpc}` names, announced as `localPgwire` and `localGrpc`, each null when not named.
 The engine's `flightSql: null` unmounts Flight SQL from the gRPC services.

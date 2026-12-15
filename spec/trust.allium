@@ -143,6 +143,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- External grants admit outbound HTTP and HTTPS origins according to the configured egress policy and refuse instance metadata.
 -- An External policy with no allowed hosts admits none.
 -- Infrastructure grants admit only their configured origins.
+-- Each trace or metric exporter posts OTLP protobuf only through the exact endpoint bound on its process network.
+-- All retries retain that endpoint, its explicit trust settings and its response bound.
 -- A configured EC2 or ECS metadata service has a typed Infrastructure target that URL admission cannot produce.
 -- Every HTTPS exchange verifies the server under explicitly configured trust anchors.
 -- The transport admits the entire DNS resolution before dialing any address and dials only addresses from that resolution.

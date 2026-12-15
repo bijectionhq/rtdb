@@ -1,3 +1,4 @@
+mod otlp;
 #[cfg(feature = "cloudwatch")]
 mod cloudwatch;
 #[cfg(any(feature = "cloudwatch", test))]
@@ -6,11 +7,38 @@ mod points;
 use std::{sync::Arc, time::Duration};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_effects::{Entropy, Monotonic, Tick, WallClock};
+use rtdb_effects::{Effects, Monotonic, Tick, WallClock};
+use rtdb_net::Network;
+use crate::metrics::Registry;
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 use crate::config::ModuleSettings;
+
+pub(crate) enum Role { Node, Follower, Worker }
+impl Role {
+    fn name(&self) -> &'static str {
+        match self { Self::Node => "node", Self::Follower => "follower", Self::Worker => "worker" }
+    }
+}
+
+pub(crate) struct Process {
+    pub(crate) instance: String,
+    role: Role,
+    cell: String,
+    pool: String,
+}
+impl Process {
+    pub(crate) fn placed(role: Role, identity: &rtdb_identity::NodeIdentity) -> Self {
+        let scope = identity.scope();
+        Self { instance: identity.node().to_string(), role, cell: scope.cell.to_string(), pool: scope.pool().to_owned() }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn fixture(role: Role, instance: &str) -> Self {
+        Self { instance: instance.into(), role, cell: "test".into(), pool: "test".into() }
+    }
+}
 
 const STEP_DURATION: Duration = Duration::from_secs(60);
 const STEP_MS: i64 = 60_000;
@@ -34,32 +62,50 @@ pub struct MetricsExporter {
     origin: Tick,
     wall: Arc<dyn WallClock>,
     handle: MetricExportHandle, metrics: Arc<dyn CatalogMetrics>, publishers: Vec<Publisher>,
+    cumulative: Vec<otlp::Publisher>,
     _reservation: Arc<MemoryReservation>,
 }
 impl MetricsExporter {
     /// Initializes configured clients without starting a task; the server owns and joins `run`.
-    pub(crate) async fn open(
+    pub(crate) fn open(
         modules: &[ModuleSettings],
-        cloudwatch: Option<rtdb_outbound::AwsScope>,
-        metrics: Arc<dyn CatalogMetrics>,
-        memory: Arc<MemoryBudget>,
-        monotonic: Arc<dyn Monotonic>,
-        wall: Arc<dyn WallClock>,
-        entropy: Arc<dyn Entropy>,
+        cloudwatch: Option<&rtdb_outbound::AwsScope>,
+        metrics: Arc<Registry>,
+        process: Process,
+        effects: &Effects,
+        network: &Arc<dyn Network>,
     ) -> Result<Option<(MetricExportHandle, Self)>> {
+        let memory = metrics.memory();
+        let monotonic = Arc::clone(effects.monotonic());
+        let wall = Arc::clone(effects.wall());
         if modules.is_empty() { return Ok(None); }
         let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
         let origin = monotonic.now();
         let mut publishers = Vec::with_capacity(modules.len());
-        for module in modules {
-            let value = open_publisher(module, &memory, cloudwatch.as_ref())?;
-            let random = entropy.draw_u64()?;
+        let mut cumulative = Vec::new();
+        for (index, module) in modules.iter().enumerate() {
+            let value = match module {
+                ModuleSettings::CloudWatch { namespace } => open_cloudwatch(namespace, memory, cloudwatch)?,
+                ModuleSettings::Otlp(settings) => {
+                    let endpoint = settings.endpoint();
+                    let bytes = endpoint.url.len().checked_add(metrics.node_id().len())
+                        .and_then(|n| n.checked_add(process.instance.len() + process.cell.len() + process.pool.len()))
+                        .and_then(|n| n.checked_mul(8)).and_then(|n| n.checked_add(65_536))
+                        .ok_or_else(crate::metrics::overflow)?;
+                    let lease = memory.reserve(bytes)?;
+                    let export = rtdb_outbound::binding::bind(endpoint, network, memory)?;
+                    cumulative.push(otlp::Publisher::new(export, settings.interval(), &process, &metrics, index,
+                        crate::metrics::trace::nanos(wall.now()), lease)?);
+                    continue;
+                }
+            };
+            let random = effects.entropy().draw_u64()?;
             let offset = (random % 48_000).saturating_sub(2) as i64;
             let delay = STEP_MS + 2 + offset;
             publishers.push(Publisher { value, next: monotonic.now().saturating_add(Duration::from_millis(delay as u64)), busy: false, last_published_step: 0 });
         }
         let handle = MetricExportHandle { stop: CancellationToken::new() };
-        Ok(Some((handle.clone(), Self { handle, metrics, publishers, monotonic, origin, wall, _reservation: reservation })))
+        Ok(Some((handle.clone(), Self { handle, metrics, publishers, cumulative, monotonic, origin, wall, _reservation: reservation })))
     }
 
     fn step_ms(&self) -> i64 {
@@ -68,6 +114,19 @@ impl MetricsExporter {
 
     /// Drives rollover and publication until the handle closes, then joins sends and exports the final partial step.
     pub async fn run(mut self) {
+        let streams = std::mem::take(&mut self.cumulative);
+        let metrics = self.metrics.clone();
+        let clock = self.monotonic.clone();
+        let wall = self.wall.clone();
+        let stop = self.handle.stop.clone();
+        let cumulative = futures::future::join_all(streams.into_iter().map(|stream|
+            stream.run(metrics.clone(), clock.clone(), wall.clone(), stop.clone())
+        ));
+        tokio::join!(self.run_steps(), cumulative);
+    }
+
+    async fn run_steps(&mut self) {
+        if self.publishers.is_empty() { return; }
         let mut next_roll = self.monotonic.now().saturating_add(STEP_DURATION + Duration::from_millis(1));
         let mut pending = Publications::new();
         let mut last_polled_step = None;
@@ -120,12 +179,11 @@ impl MetricsExporter {
 impl Drop for MetricsExporter { fn drop(&mut self) { self.handle.close(); } }
 
 /// A CloudWatch module publishes only through the AWS use its process's providers bound for it.
-fn open_publisher(
-    module: &ModuleSettings,
+fn open_cloudwatch(
+    namespace: &str,
     memory: &Arc<MemoryBudget>,
     scope: Option<&rtdb_outbound::AwsScope>,
 ) -> Result<Arc<dyn MetricPublisher>> {
-    let ModuleSettings::CloudWatch { namespace } = module;
     #[cfg(feature = "cloudwatch")]
     {
         let scope = scope.ok_or_else(|| invalid("A CloudWatch module is missing its bound AWS use"))?;
@@ -184,9 +242,9 @@ mod tests {
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
                 None,
-                registry, memory,
-                Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
-            ).await;
+                registry, Process::fixture(Role::Node, "fixture"), &effects,
+                &(Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone())) as Arc<dyn Network>),
+            );
             assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
         });
     }
@@ -201,9 +259,9 @@ mod tests {
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
                 None,
-                registry, memory,
-                Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
-            ).await;
+                registry, Process::fixture(Role::Node, "fixture"), &effects,
+                &(Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone())) as Arc<dyn Network>),
+            );
             assert!(matches!(result, Err(error) if error.code == crate::errors::METRICS_EXPORT));
         });
     }
@@ -224,6 +282,7 @@ mod tests {
                 wall: Arc::clone(effects.wall()),
                 handle: handle.clone(),
                 metrics: registry.clone(),
+                cumulative: Vec::new(),
                 publishers: vec![Publisher { value: sink.clone(), next: origin.saturating_add(Duration::from_secs(60)), busy: false, last_published_step: i64::MAX }],
                 _reservation: memory.reserve(4096).unwrap(),
             };
@@ -255,6 +314,7 @@ mod tests {
                 wall: Arc::clone(effects.wall()),
                 handle,
                 metrics: Arc::clone(&metrics),
+                cumulative: Vec::new(),
                 publishers: vec![Publisher { value: sink.clone(), next: origin, busy: true, last_published_step: 0 }],
                 _reservation: memory.reserve(4096).unwrap(),
             };

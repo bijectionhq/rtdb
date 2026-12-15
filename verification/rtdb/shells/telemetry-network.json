@@ -14,7 +14,13 @@
       }
     },
     {
-      "paths": ["rust/crates/host/src/tracing.rs", "rust/crates/host/src/otlp.rs"],
+      "paths": ["rust/crates/host/src/metric_export/mod.rs"],
+      "require": {
+        "each metric destination binds its configured endpoint on the process network": "ModuleSettings::Otlp\\(settings\\) => \\{\\s*let endpoint = settings\\.endpoint\\(\\);[\\s\\S]*?let export = rtdb_outbound::binding::bind\\(endpoint, network, memory\\)\\?;\\s*cumulative\\.push\\(otlp::Publisher::new\\(export,"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/tracing.rs", "rust/crates/host/src/otlp.rs", "rust/crates/host/src/metric_export/mod.rs", "rust/crates/host/src/metric_export/otlp/mod.rs"],
       "forbid": {
         "exporters cannot build transports": "\\b(?:HttpClient|InfrastructureEndpoint|Infrastructure)::new\\("
       },

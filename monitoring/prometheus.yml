@@ -1,2 +1,10 @@
+otlp:
+  translation_strategy: UnderscoreEscapingWithSuffixes
+  promote_resource_attributes:
+    - rtdb.role
+    - rtdb.cell
+    - rtdb.pool
+    - rtdb.node.id
+
 rule_files:
   - rtdb-alerts.yml

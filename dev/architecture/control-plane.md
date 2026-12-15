@@ -828,6 +828,33 @@ Engine configuration owns service settings only: `pgwire: {maxConnections}`, `fl
 The engine binds no socket: its pgwire and gRPC services take connections from the client front, the peer relay, the cell ingress and the local listener.
 The retired engine keys include `server`, `grpc`, `healthz` and the listener fields `host`, `port`, `readOnlyPort` and `ssl`.
 
+### Metric export
+
+The node (including the node in a combined local process), read follower and worker each use the registry of their own process.
+Control and ingress have no registry.
+A worker constructs one only when a metric destination is configured.
+Each `!Otlp` module binds a full metrics URI and its own trust settings to the process network.
+The engine accepts a prefix before `/v1/metrics` so Prometheus can receive requests at `/api/v1/otlp/v1/metrics`.
+The service name is `rtdb` and the certified member ID supplies `service.instance.id`.
+The registry node ID, assembled role, certificate cell and pool supply `rtdb.node.id`, `rtdb.role`, `rtdb.cell` and `rtdb.pool`.
+Prometheus promotes those attributes and translates metric names with underscore escaping and unit and counter suffixes.
+
+The metrics owner joins independent OTLP publication futures with the existing CloudWatch step driver.
+Each OTLP destination samples the cumulative view immediately and then on its monotonic interval (default fifteen seconds).
+The interval must fit signed nanoseconds and be at least one millisecond, the receiver's timestamp precision.
+Missed ticks skip ahead and shutdown cancels outstanding OTLP samples and sends.
+CloudWatch alone consumes completed sixty-second steps and the final partial step.
+OTLP keeps one snapshot per destination and encodes up to 256 points per request under the registry budget.
+Sampling and all requests share ten seconds, with at most five attempts per request and no retry of partial success.
+The registry counts accepted points, failed points including the unsent remainder, and publication errors by module index.
+
+Each counter is a cumulative monotonic sum with a fixed start timestamp.
+Gauges preserve their values and native units.
+Each timer records disjoint lifetime buckets alongside its rolling percentile windows.
+OTLP exports cumulative explicit histograms in seconds with bounds at both alert thresholds.
+Rolling percentiles cannot reconstruct a cumulative distribution, so the dashboard and alerts estimate p99 from five-minute bucket rates.
+Distribution summaries carry cumulative count and sum with the observed p50, p95 and p99.
+
 ### Probe listener
 
 Each process may name one IPv6 socket address in `probe` under its process section.

@@ -145,21 +145,25 @@ impl Maximum {
     fn snapshot(&mut self, now_ms: i64) -> i64 { self.rotate(now_ms); self.values[self.current] }
 }
 
-pub(crate) struct Timer { count: i64, total: i64, percentiles: Percentiles<1025, 0>, maximum: Maximum, step: crate::metrics::step::Pair<i64> }
-pub(crate) struct Snapshot { pub(crate) count: i64, pub(crate) total: f64, pub(crate) mean: i64, pub(crate) maximum: i64, pub(crate) percentiles: [f64; 6] }
+const BUCKETS: usize = rtdb_observe::CatalogMetric::TIMER_BOUNDS_NS.len() + 1;
+
+pub(crate) struct Timer { buckets: [u64; BUCKETS], count: i64, total: i64, percentiles: Percentiles<1025, 0>, maximum: Maximum, step: crate::metrics::step::Pair<i64> }
+pub(crate) struct Snapshot { pub(crate) buckets: [u64; BUCKETS], pub(crate) count: i64, pub(crate) total: f64, pub(crate) mean: i64, pub(crate) maximum: i64, pub(crate) percentiles: [f64; 6] }
 impl Timer {
     pub(crate) const RETAINED_BYTES: usize = std::mem::size_of::<Self>() + Percentiles::<1025, 0>::BIN_BYTES;
 
-    pub(crate) fn new(now_ms: i64) -> Self { Self { count: 0, total: 0, percentiles: Percentiles::new(now_ms), maximum: Maximum::new(now_ms), step: crate::metrics::step::Pair::new(now_ms) } }
+    pub(crate) fn new(now_ms: i64) -> Self { Self { buckets: [0; BUCKETS], count: 0, total: 0, percentiles: Percentiles::new(now_ms), maximum: Maximum::new(now_ms), step: crate::metrics::step::Pair::new(now_ms) } }
     pub(crate) fn record(&mut self, elapsed: Duration, now_ms: i64) {
         let nanos = elapsed.as_nanos().min(i64::MAX as u128) as i64;
+        let bucket = rtdb_observe::CatalogMetric::TIMER_BOUNDS_NS.partition_point(|bound| *bound < nanos as u64);
+        self.buckets[bucket] += 1;
         self.percentiles.record(nanos as f64, now_ms);
         self.count = self.count.wrapping_add(1); self.total = self.total.wrapping_add(nanos);
         self.step.add(nanos);
         self.maximum.record((nanos as f64) as i64, now_ms);
     }
     pub(crate) fn snapshot(&mut self, now_ms: i64) -> Snapshot {
-        Snapshot { count: self.count, total: self.total as f64, mean: if self.count == 0 { 0 } else { (self.total as f64 / self.count as f64) as i64 },
+        Snapshot { buckets: self.buckets, count: self.count, total: self.total as f64, mean: if self.count == 0 { 0 } else { (self.total as f64 / self.count as f64) as i64 },
             maximum: self.maximum.snapshot(now_ms), percentiles: self.percentiles.snapshot(now_ms, QUANTILES) }
     }
     pub(crate) fn roll_step(&mut self, now_ms: i64, closing: bool) { self.step.poll(now_ms, closing); }

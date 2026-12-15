@@ -182,12 +182,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "query_timer_seconds{job=\"rtdb\", quantile=\"0.99\"}",
+          "expr": "histogram_quantile(0.99, rate(query_timer_seconds_bucket{job=\"rtdb\"}[5m]))",
           "legendFormat": "{{node_id}} query"
         },
         {
           "refId": "B",
-          "expr": "node_tx_execute_seconds{job=\"rtdb\", quantile=\"0.99\"}",
+          "expr": "histogram_quantile(0.99, rate(node_tx_execute_seconds_bucket{job=\"rtdb\"}[5m]))",
           "legendFormat": "{{node_id}} transaction execute"
         }
       ]
