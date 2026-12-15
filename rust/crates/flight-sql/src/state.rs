@@ -1,13 +1,13 @@
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryReservation;
+use rtdb_session::connection::CallerOwner;
 use rtdb_session::node_runtime::{Database, registry::Leased};
 use rtdb_session::session::Session;
 use rtdb_session::PreparedSql;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use rtdb_grpc::arrow::BoundParameters;
-use crate::sessions::ResourceOwner;
 
 pub(crate) struct ConnectionResource {
     native: tokio::sync::Mutex<Option<Session>>,
@@ -58,6 +58,26 @@ impl Drop for ConnectionResource {
 
 pub(crate) fn placement_changed() -> Status {
     Status::unavailable("This node no longer holds the Flight SQL session's deployment")
+}
+
+pub(crate) struct ResourceOwner<D> {
+    principal: CallerOwner,
+    placement: Option<Weak<D>>,
+}
+
+impl<D> ResourceOwner<D> {
+    pub(crate) fn new(principal: CallerOwner, placement: Option<Weak<D>>) -> Self {
+        Self { principal, placement }
+    }
+
+    pub(crate) fn matches(&self, principal: CallerOwner, placement: Option<&Weak<D>>) -> bool {
+        self.principal == principal
+            && match (&self.placement, placement) {
+                (Some(expected), Some(actual)) => expected.ptr_eq(actual),
+                (None, None) => true,
+                _ => false,
+            }
+    }
 }
 
 pub(crate) struct Transaction {

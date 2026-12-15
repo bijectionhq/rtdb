@@ -10,16 +10,7 @@ use rtdb_value::error::Result;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::{FlightPorts, FlightTransport, service::Service};
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ServerStatus {
-    pub active_calls: usize,
-    pub sessions: usize,
-    pub transactions: usize,
-    pub prepared_statements: usize,
-    pub stopped: bool,
-}
+use crate::{FlightPorts, FlightTransport, service::{ServerStatus, Service}};
 
 /// Stops the Flight SQL service and observes its sessions and calls.
 #[derive(Clone)]

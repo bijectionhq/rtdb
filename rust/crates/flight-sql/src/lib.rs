@@ -8,7 +8,7 @@ mod upload;
 mod metadata;
 mod protocol;
 mod server;
-mod service;
+pub mod service;
 pub mod sessions;
 mod state;
 mod ticket;
@@ -16,7 +16,7 @@ pub mod errors;
 
 pub use config::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport};
 pub use ingest::IngestMode;
-pub use server::{ServerDriver, ServerHandle, ServerStatus};
+pub use server::{ServerDriver, ServerHandle};
 pub use sessions::{FlightSessionKeyring, FlightSessionSweeper, FlightSessions};
 
 

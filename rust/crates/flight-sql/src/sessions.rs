@@ -13,7 +13,7 @@ use hmac::{Hmac, Mac};
 use rtdb_auth::Principal;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Monotonic, Tick};
-use rtdb_session::{connection::{Caller, CallerOwner}, session::Session};
+use rtdb_session::{connection::Caller, session::Session};
 use rtdb_session::node_runtime::{Database, Node, registry::Leased};
 use rtdb_session::portable::SessionStateKeyring;
 use sha2::Sha256;
@@ -22,7 +22,7 @@ use tonic::Status;
 use uuid::Uuid;
 
 use rtdb_wire::grpc::anomaly as status;
-use crate::state::{ConnectionResource, placement_changed};
+use crate::state::{ConnectionResource, ResourceOwner, placement_changed};
 
 /// The node's pool-scoped session-state keyring (its `SessionHost`'s), which seals Flight SQL tickets, and the key
 /// that fingerprints the credentials a session was authenticated with. Sessions are leased on one server and never
@@ -175,22 +175,6 @@ impl<K: Ord + Clone + Send + 'static, V: Send + 'static> FlightSessionSweeper<K,
     }
 }
 
-pub(crate) struct ResourceOwner<D> {
-    principal: CallerOwner,
-    placement: Option<Weak<D>>,
-}
-
-impl<D> ResourceOwner<D> {
-    fn matches(&self, principal: CallerOwner, placement: Option<&Weak<D>>) -> bool {
-        self.principal == principal
-            && match (&self.placement, placement) {
-                (Some(expected), Some(actual)) => expected.ptr_eq(actual),
-                (None, None) => true,
-                _ => false,
-            }
-    }
-}
-
 /// The catalog database a placed session is bound to, by name and the attachment it was placed on.
 pub(crate) struct SessionPlacement<D> {
     name: String,
@@ -280,10 +264,10 @@ impl FlightClientSession {
     }
 
     pub fn owner(&self) -> ResourceOwner<Database> {
-        ResourceOwner {
-            principal: self.caller.owner,
-            placement: self.placement.as_ref().map(SessionPlacement::attachment).cloned(),
-        }
+        ResourceOwner::new(
+            self.caller.owner,
+            self.placement.as_ref().map(SessionPlacement::attachment).cloned(),
+        )
     }
 
     pub fn owns(&self, owner: &ResourceOwner<Database>) -> bool {

@@ -21,11 +21,21 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::connection::{Caller, CallerOwner};
-use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, server::ServerStatus, sessions::{FlightClientSession, FlightSessionKeyring, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
+use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, sessions::{FlightClientSession, FlightSessionKeyring, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
 pub(crate) type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send + 'static>>;
+
+/// A snapshot of the Flight SQL service's calls, leased resources, and shutdown state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerStatus {
+    pub active_calls: usize,
+    pub sessions: usize,
+    pub transactions: usize,
+    pub prepared_statements: usize,
+    pub stopped: bool,
+}
 #[derive(Clone)]
 pub(crate) struct Service(pub Arc<Inner>);
 pub(crate) struct Inner {

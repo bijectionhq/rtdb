@@ -363,7 +363,7 @@ impl FlightServer {
             }
         })).await.unwrap()
     }
-    pub fn status(&self) -> rtdb_flight_sql::ServerStatus { self.flight.status() }
+    pub fn status(&self) -> rtdb_flight_sql::service::ServerStatus { self.flight.status() }
     pub fn shutdown(&self) { self.grpc.shutdown(); self.flight.shutdown(); }
     /// Opens a fixture peer stream with the transport the receiving listener requires.
     #[allow(dead_code)]
