@@ -79,8 +79,7 @@ async fn serve_directory(
         None, FlightTransport::default(), FlightPorts::default(),
         serving_fixture::Grpc { data: Some(data), auth: Some(auth), ..Default::default() }, &[],
     ).await;
-    let channel = tonic::transport::Channel::from_shared(format!("http://{}", running.server.address())).unwrap()
-        .connect().await.unwrap();
+    let channel = running.server.channel().await;
     (running, rtdb_adapter_api::DataClient::new(channel))
 }
 
