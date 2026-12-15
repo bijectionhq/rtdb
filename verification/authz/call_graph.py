@@ -188,23 +188,24 @@ def check(graph, policy):
         boundary = boundaries.get(symbol, {})
         admitted = state.admitted
 
-        def problem(kind):
+        def problem(kind, found=None):
             key = (symbol, kind)
-            found = open_paths if (symbol in known_open and kind in known_open[symbol]) else problems
-            found.setdefault(key, chain(state, reached))
+            if found is None:
+                found = open_paths if kind in known_open.get(symbol, ()) else problems
+            if key not in found:
+                found[key] = chain(state, reached)
 
         for authority_type in node["constructs"]:
             if authority_type in constructors and state.origin not in constructors[authority_type].get(symbol, ()):
-                kind = f"unreviewed-constructor:{authority_type}"
-                problems.setdefault((symbol, kind), chain(state, reached))
+                problem(f"unreviewed-constructor:{authority_type}", problems)
         effect = node.get("effect")
         if effect in PROTECTED_EFFECTS and effect not in admitted:
             if state.origin == "public":
-                problems.setdefault((symbol, f"public-entered-{effect}"), chain(state, reached))
+                problem(f"public-entered-{effect}", problems)
             else:
                 problem(f"unmediated-{effect}")
         if effect == "public-release" and state.origin != "public":
-            problems.setdefault((symbol, f"{state.origin}-entered-public-release"), chain(state, reached))
+            problem(f"{state.origin}-entered-public-release", problems)
         for site in node.get("unresolved", ()):
             problem(f"unresolved:{site}")
         if "authority" in boundary:
@@ -289,7 +290,7 @@ def compiled_graph(directory, profile, policy):
             node["effect"] = boundary["effect"]
         if boundary.get("consumes") in node["owned_args"]:
             node["consumes"] = boundary["consumes"]
-        unknown = set(node["calls"]) - nodes.keys()
+        unknown = {target for target in node["calls"] if target not in nodes}
         node["unresolved"].extend(f"external:{target}" for target in sorted(unknown))
         node["calls"] = [target for target in node["calls"] if target in nodes]
         unresolved = []
