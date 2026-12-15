@@ -178,7 +178,8 @@ impl KeyHomeLineageSecrets {
 
     /// Checks for a key-home destruction of the entire lineage of `database`.
     pub async fn database_destroyed(&self, database: Uuid) -> Result<bool> {
-        let Some(founder) = birth_founder(self.0.store.as_ref(), database).await? else { return Ok(false); };
+        let Some(birth) = read_birth(self.0.store.as_ref(), database).await? else { return Ok(false); };
+        let founder = birth.founder();
         self.0.keys.retired(LineageId(founder.into_bytes())).await
             .map_err(|error| key_home_error(founder, error))
     }
