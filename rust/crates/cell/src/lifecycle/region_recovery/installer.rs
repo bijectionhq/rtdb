@@ -14,7 +14,7 @@ use rtdb_crypto::{PublicKey, Signer};
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
     cell::{DeclaredLossBirth, VerifiedCellCut, WriterFence},
-    image::CertifiedImage,
+    image::{CertifiedImage, ImageBinding},
 };
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, RegisterStore, Tagged};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
@@ -41,6 +41,8 @@ pub struct ReplacementBirth<'a> {
     pub replacement: Uuid,
     /// The certified logical cut of the lost database, which the replacement's history begins from.
     pub point: ForkPoint,
+    /// The database certificate, inventoried base and certified cut the checked image was opened against.
+    pub binding: ImageBinding,
     pub image: &'a CertifiedImage,
 }
 
@@ -193,7 +195,7 @@ impl ReplacementInstaller<CertifiedImage> for RegionalReplacementInstaller {
         {
             return Err(another_import());
         }
-        image.check_certified(certified)?;
+        let binding = image.check_certified(certified)?;
         let claimed = self.imports.claim(intent).await?;
         if let Some(receipt) = claimed.value.installed {
             return self.admitted(intent, receipt).await;
@@ -204,6 +206,7 @@ impl ReplacementInstaller<CertifiedImage> for RegionalReplacementInstaller {
             source: intent.source,
             replacement: intent.replacement,
             point,
+            binding,
             image: &image,
         }).await?;
         let proof = intent.bind_birth(committed_birth_digest).sign(cut, self.signer.as_ref())?;

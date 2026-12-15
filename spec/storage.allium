@@ -233,6 +233,8 @@ entity PublicationReceipt {
 -- A replacement is born once per source in the replacement Cell's import registers; an exact retry returns the first committed birth digest and any other cut or birth facts are fenced.
 -- A ledger is never succeeded from regional history, and the replacement must found its own lineage in the replacement Cell, never the source's.
 -- A born replacement has no Control birth record and serves nothing until its signed receipt admits it with the birth facts its birth fixed.
+-- A replacement birth is bound to the exact database certificate, the inventoried base object digest and the certified cut, never to a source keeper checkpoint, which the replacement Cell does not hold.
+-- A birth whose binding disagrees with its checked image is refused before the storage plane writes anything, and a retry from another base or certificate is fenced.
 -- Replication is disabled on every storage bucket; versioning and Object Lock are disabled on recovery history and key buckets.
 
 -- A registered checkpoint reaches the recovery bucket only after its verified catalog closure has been copied.

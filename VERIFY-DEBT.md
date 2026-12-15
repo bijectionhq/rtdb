@@ -930,6 +930,15 @@ Written, not run (no cargo, no terraform under the owner rule):
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::history` (exact retry of bear idempotent and a later cut fenced, nothing served before admit, the source's explicit ceilings and erase grant kept, fresh lineage required, a ledger refused) and `cargo test --locked -p rtdb-cell --lib region_recovery::installer` (updated image fixture).
 - `WriterImageSource` has no unit test: its `CaptureBinding` port is the witness lane's, and no production binding exists.
 - `ReplacementRoot` has no production implementation, so `ImportedHistory` cannot bear a real replacement yet; deploy stays `OperatorRecovery::Disabled`.
+## RG-833 replacement image binding
+
+- Built: no. Run `cargo check --locked -p rtdb-keys -p rtdb-cell --tests` (`ImageBinding`, `CertifiedImage::check_certified` returning it, `ReplacementBirth::binding`, `BornReplacement::binding`).
+- Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery::image` (`the_certified_image_binds_its_certificate_inventoried_base_and_cut`: the binding names the inventoried base digest, and each field changes its digest).
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib region_recovery::history` (`a_birth_whose_binding_disagrees_with_its_image_is_refused_before_the_storage_plane`, `a_retry_from_another_base_or_certificate_is_fenced`) and `cargo test --locked -p rtdb-cell --lib region_recovery::installer` (the installer passes the checked binding).
+- Production `ReplacementRoot` is still owed, and needs a design decision before code (see `dev/architecture/storage.md`, Regional recovery):
+  - Logkeeper's five-basis ruling admits no checkpoint-free basis above position zero, so the replacement is an `Empty`-based log with an offset stream and an RTDB birth root carrying the binding; a sixth Logkeeper basis would need a Logkeeper ruling.
+  - A fresh lineage invalidates every lineage-keyed derivation in the base and the suffix (iids, row coordinates, change places, placement, statistics, counted groups), so the projection is a logical re-ingest under the replacement's keys, not a re-seal or a filtered-fork copy.
+  - Owed regression cases once it exists: sealed replacement reads equal the image at the cut; no object, page name or key derived from the source lineage appears in the replacement; exact retry idempotent; suffix batches keep their versions and system times.
 ## fence-rebuild · operator lineage rebuild, frozen census and disposal receipts
 
 - Built: no. Run `cargo check --locked -p rtdb-value -p rtdb-wire -p rtdb-typed -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-pgwire -p rtdb-host` (new kinds `Busy(FenceCensusUnsettled)`, `NotFound(FenceRebuildUnknown)`, `Conflict(FenceRebuildConflict)`; new cell.v1 messages and RPCs; `AdmittedOperatorStream` replaces the raw operator `NetStream` queue; the framed `Request::RebuildFenceRegisters` and `Reply::FenceRegistersRebuilt` are gone).

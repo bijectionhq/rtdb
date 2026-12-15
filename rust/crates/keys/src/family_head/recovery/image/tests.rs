@@ -203,6 +203,40 @@ async fn an_image_that_disagrees_with_its_certificate_is_refused() {
 }
 
 #[tokio::test]
+async fn the_certified_image_binds_its_certificate_inventoried_base_and_cut() {
+    let base_bytes = base().encode().unwrap();
+    let suffix_bytes = suffix(vec![record(5, 10, 13), record(6, 11, 14)]).encode().unwrap();
+    let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);
+    let suffix_entry = entry("recovery/cell/scope/suffix-5", 5, 6, &suffix_bytes);
+    let image = CertifiedImageBuilder
+        .build(&bucket(), &base_entry, std::slice::from_ref(&suffix_entry), vec![base_bytes, suffix_bytes])
+        .await
+        .unwrap();
+
+    let binding = image.check_certified(&certified_cut(6, 14)).unwrap();
+    assert_eq!(binding, ImageBinding {
+        source: DATABASE,
+        certificate_digest: [9; 32],
+        base_digest: base_entry.sha256,
+        position: 6,
+        cut: TimedCut { basis: Cut::new(*DATABASE.as_bytes(), 11), system_time: Timestamp(14) },
+    });
+    assert_eq!(binding.digest().unwrap(), image.binding([9; 32]).digest().unwrap());
+
+    let digest = binding.digest().unwrap();
+    let changed = [
+        ImageBinding { source: Uuid::from_u128(99), ..binding },
+        ImageBinding { certificate_digest: [8; 32], ..binding },
+        ImageBinding { base_digest: [0; 32], ..binding },
+        ImageBinding { position: 7, ..binding },
+        ImageBinding { cut: TimedCut { system_time: Timestamp(15), ..binding.cut }, ..binding },
+    ];
+    for other in changed {
+        assert_ne!(other.digest().unwrap(), digest, "{other:?} binds another birth");
+    }
+}
+
+#[tokio::test]
 async fn closures_apply_only_in_advancing_issuer_order_above_the_base_marks() {
     let base_bytes = base().encode().unwrap();
     let base_entry = entry("recovery/cell/scope/base", 4, 4, &base_bytes);

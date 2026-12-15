@@ -37,6 +37,7 @@ use crate::family_head::FamilyHead;
 
 const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v1";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
+const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
 type Cbor = Encoder<Vec<u8>>;
 
@@ -392,6 +393,8 @@ pub struct AppliedClosure {
 #[derive(Debug)]
 pub struct CertifiedImage {
     base: ImageBase,
+    /// The digest the signed inventory records for the base object.
+    base_digest: [u8; 32],
     suffix: Vec<ImageRecord>,
     physical: Lsn,
     logical: TimedCut,
@@ -422,8 +425,9 @@ impl CertifiedImage {
         &self.base.birth
     }
 
-    /// Refuse an image whose database, keeper position or cut time disagrees with the certified database cut.
-    pub fn check_certified(&self, cut: &DatabaseCut) -> Result<()> {
+    /// Refuse an image whose database, keeper position or cut time disagrees with the certified database cut, and
+    /// otherwise name what a replacement born from it is bound to.
+    pub fn check_certified(&self, cut: &DatabaseCut) -> Result<ImageBinding> {
         if self.base.database != cut.bucket.database
             || self.physical != Lsn(cut.covered_position)
             || self.logical.basis.database_id() != *cut.bucket.database.as_bytes()
@@ -431,7 +435,51 @@ impl CertifiedImage {
         {
             return Err(fault("The recovery image disagrees with its certified database cut"));
         }
-        Ok(())
+        Ok(self.binding(cut.certificate_digest))
+    }
+
+    /// What a replacement born from this image under the database certificate `certificate_digest` is bound to.
+    pub fn binding(&self, certificate_digest: [u8; 32]) -> ImageBinding {
+        ImageBinding {
+            source: self.base.database,
+            certificate_digest,
+            base_digest: self.base_digest,
+            position: self.physical.0,
+            cut: self.logical,
+        }
+    }
+}
+
+/// What a replacement's birth root names in place of a source keeper checkpoint: the exact database certificate, the
+/// inventoried base object and the certified cut its history begins from.
+/// The replacement Cell holds no checkpoint of the source, so nothing else can anchor its birth.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ImageBinding {
+    pub source: Uuid,
+    pub certificate_digest: [u8; 32],
+    pub base_digest: [u8; 32],
+    /// The certified keeper position of the source the image reaches.
+    pub position: u64,
+    /// The certified logical cut, in the source's version space.
+    pub cut: TimedCut,
+}
+
+impl ImageBinding {
+    /// The domain-separated digest of the canonical binding, which a birth root and a birth record carry.
+    pub fn digest(&self) -> Result<[u8; 32]> {
+        let mut out = Encoder::new(Vec::new());
+        self.write(&mut out).map_err(|_| fault("Recovery image binding could not be encoded"))?;
+        Ok(Sha256::digest(out.into_writer()).into())
+    }
+
+    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
+        out.array(6)?
+            .str(BINDING_DOMAIN)?
+            .bytes(self.source.as_bytes())?
+            .bytes(&self.certificate_digest)?
+            .bytes(&self.base_digest)?
+            .u64(self.position)?;
+        write_cut(out, self.cut)
     }
 }
 
@@ -501,7 +549,9 @@ impl RecoveryImageBuilder for CertifiedImageBuilder {
                 records.push(record);
             }
         }
-        Ok(CertifiedImage { base: opened, suffix: records, physical: Lsn(physical), logical, closures: Vec::new() })
+        Ok(CertifiedImage {
+            base: opened, base_digest: base.sha256, suffix: records, physical: Lsn(physical), logical, closures: Vec::new(),
+        })
     }
 }
 

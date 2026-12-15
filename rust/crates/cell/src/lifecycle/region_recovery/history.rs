@@ -33,6 +33,7 @@ pub trait ReplacementRoot: Send + Sync {
     /// Seal the base closure, the committed suffix and the applied closure effects as a catalog owned by
     /// `birth.replacement` under this Cell's fresh lineage and keys, and write its parked
     /// `SucceedsLoss { lost: birth.source, start: At(birth.point) }` birth root and head.
+    /// The birth root names `birth.binding` in place of a source keeper checkpoint, which this Cell never holds.
     /// Returns the committed birth digest; an exact retry returns the digest of the first.
     async fn bear(&self, birth: &ReplacementBirth<'_>) -> Result<[u8; 32]>;
 }
@@ -45,13 +46,16 @@ pub struct BornReplacement {
     pub version: u64,
     pub time: Timestamp,
     pub committed_birth_digest: [u8; 32],
+    /// The digest of the [`rtdb_keys::family_head::recovery::image::ImageBinding`]: the certificate, inventoried base and certified cut the birth used.
+    pub binding: [u8; 32],
     /// The source's tenant access as this Cell names it; `None` when the source served no tenant.
     pub access: Option<TenantAccess>,
 }
 
 impl BornReplacement {
     fn same_birth(&self, other: &Self) -> bool {
-        self.source == other.source && self.version == other.version && self.time == other.time && self.access == other.access
+        self.source == other.source && self.version == other.version && self.time == other.time
+            && self.binding == other.binding && self.access == other.access
     }
 }
 
@@ -87,12 +91,14 @@ impl ImportedHistory {
 #[async_trait]
 impl ReplacementHistory for ImportedHistory {
     async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<[u8; 32]> {
-        let ReplacementBirth { source, replacement, point, image } = &birth;
+        let ReplacementBirth { source, replacement, point, binding, image } = &birth;
         if image.database() != *source || replacement.is_nil() || replacement == source
             || point.filter.is_some() || point.cut.basis.database_id() != *source.as_bytes()
+            || *binding != image.binding(binding.certificate_digest) || point.cut != binding.cut
         {
             return Err(fault("A replacement birth disagrees with its checked image"));
         }
+        let bound = binding.digest()?;
         if image.birth().class == ImageClass::Ledger {
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::LEDGER_CLASS, "A ledger database is never succeeded from surviving history",
@@ -107,7 +113,7 @@ impl ReplacementHistory for ImportedHistory {
         };
         let expected = |committed_birth_digest| BornReplacement {
             source: *source, version: point.cut.basis.version().0, time: point.cut.system_time, committed_birth_digest,
-            access: access.clone(),
+            binding: bound, access: access.clone(),
         };
         let key = self.birth_key(*replacement)?;
         if let Some(born) = self.births.read(&key).await? {

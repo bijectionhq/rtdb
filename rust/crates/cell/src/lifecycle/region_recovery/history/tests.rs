@@ -54,13 +54,18 @@ fn restricted() -> ImageAccess {
 }
 
 async fn image(class: ImageClass, access: ImageAccess) -> CertifiedImage {
+    image_of(class, access, [3; 32]).await
+}
+
+/// An image of the same cut whose base object, and so its inventoried digest, differs with `catalog_root`.
+async fn image_of(class: ImageClass, access: ImageAccess, catalog_root: [u8; 32]) -> CertifiedImage {
     let base = ImageBase {
         database: SOURCE,
         position: 4,
         cut: TimedCut { basis: Cut::new(*SOURCE.as_bytes(), 9), system_time: Timestamp(12) },
         issuer_marks: Vec::new(),
         retired_effects: Vec::new(),
-        catalog_root: [3; 32],
+        catalog_root,
         root_publish: b"publish".to_vec(),
         units: Vec::new(),
         birth: ImageBirth { realm: realm("source"), class, access },
@@ -147,7 +152,7 @@ fn proof(digest: [u8; 32]) -> DeclaredLossBirth {
 }
 
 fn birth<'a>(image: &'a CertifiedImage, replacement: Uuid) -> ReplacementBirth<'a> {
-    ReplacementBirth { source: SOURCE, replacement, point: point(image), image }
+    ReplacementBirth { source: SOURCE, replacement, point: point(image), binding: image.binding([9; 32]), image }
 }
 
 #[tokio::test]
@@ -215,4 +220,36 @@ async fn a_ledger_is_never_succeeded_from_regional_history() {
     let refused = fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
     assert_eq!(fixture.plane.births.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_birth_whose_binding_disagrees_with_its_image_is_refused_before_the_storage_plane() {
+    let fixture = fixture(REPLACEMENT);
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let mut foreign_base = birth(&image, REPLACEMENT);
+    foreign_base.binding.base_digest = [0; 32];
+    assert_eq!(fixture.history.bear(foreign_base).await.unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
+    let mut foreign_cut = birth(&image, REPLACEMENT);
+    foreign_cut.binding.cut.system_time = Timestamp(14);
+    assert_eq!(fixture.history.bear(foreign_cut).await.unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
+    assert_eq!(fixture.plane.births.load(Ordering::SeqCst), 0);
+    assert!(fixture.history.births.read(&fixture.history.birth_key(REPLACEMENT).unwrap()).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_retry_from_another_base_or_certificate_is_fenced() {
+    let fixture = fixture(REPLACEMENT);
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    fixture.history.bear(birth(&image, REPLACEMENT)).await.unwrap();
+
+    let rebased = image_of(ImageClass::Data, ImageAccess::Open, [4; 32]).await;
+    assert_eq!(rebased.cut(), image.cut());
+    let refused = fixture.history.bear(birth(&rebased, REPLACEMENT)).await.unwrap_err();
+    assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
+
+    let mut recertified = birth(&image, REPLACEMENT);
+    recertified.binding = image.binding([8; 32]);
+    let refused = fixture.history.bear(recertified).await.unwrap_err();
+    assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
+    assert_eq!(fixture.plane.births.load(Ordering::SeqCst), 1);
 }

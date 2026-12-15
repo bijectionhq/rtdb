@@ -125,6 +125,8 @@ impl ReplacementHistory for History {
     async fn bear(&self, birth: ReplacementBirth<'_>) -> Result<[u8; 32]> {
         assert_eq!(birth.point.cut.basis, Cut::new(*SOURCE.as_bytes(), 11));
         assert_eq!(birth.image.suffix().len(), 2);
+        assert_eq!((birth.binding.source, birth.binding.certificate_digest, birth.binding.position), (SOURCE, [7; 32], 6));
+        assert_eq!(birth.binding, birth.image.binding([7; 32]));
         self.births.fetch_add(1, Ordering::SeqCst);
         Ok(Sha256::digest(birth.replacement.as_bytes()).into())
     }

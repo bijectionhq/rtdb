@@ -183,7 +183,17 @@ A retry returns the recorded receipt; a different fence or mapping for that sour
 It refuses a ledger and an image or point that disagrees with the source, takes the replacement's tenant access only from the checked image renamed into its own realm, and records each birth once in the `region-import` registers, so an exact retry returns the first committed digest and any other cut or birth facts are fenced.
 After its storage plane (`ReplacementRoot`) bears the replacement, the replacement must found its own lineage in this Cell's domain, so its keys are never the source's.
 The born replacement has no Control birth record, so no route, attachment or capability reaches it until `admit` records one from the facts its birth fixed, against the signed receipt's replacement, source and birth digest.
-`ReplacementRoot` has no production implementation yet: projecting a foreign plaintext closure into a replacement-owned catalog under a fresh lineage needs a fold-persisted owner and a birth-root basis that names no source keeper checkpoint.
+`CertifiedImage::check_certified` returns the `ImageBinding` the replacement is born under: the exact database certificate digest, the digest the signed inventory records for the base object, and the certified keeper position and logical cut.
+`ImportedHistory` refuses a birth whose binding disagrees with its checked image before the storage plane writes anything, and records the binding's digest with the birth, so a retry from another base or certificate is fenced.
+The birth root names that binding in place of a source keeper checkpoint, which the replacement Cell never holds.
+
+`ReplacementRoot` has no production implementation yet, for three reasons that the next storage work owns.
+Logkeeper admits exactly five root bases (IDEAL §0.2, Ruling 4), and only `Empty` names no checkpoint, at position zero.
+A replacement therefore begins an `Empty`-based log of its own at position zero, with an offset stream that keeps the source's versions and times, and its RTDB birth root (opaque to Logkeeper) carries the binding and the projected catalog; its log positions are its own, not the source's.
+The base closure's top and census pages are named under the source's object-name key, but every other page and file is named by its space and sequence, and pages reference children by digest, so the projection can serve the plaintext closure by digest without the source secret.
+The decisive obstacle is lineage keying: iids, row coordinates, change places, placement, value statistics, text statistics and counted groups are keyed by the lineage secret, both in the base's files and fold sections and in the suffix's frames.
+A replacement under a fresh lineage cannot reuse any of them, so its projection is a logical re-ingest: every row and fold section of the base at the cut, and every suffix batch, re-derived under the replacement's lineage keys, keeping each event's version and system time.
+The filtered-fork projection (`Forks::filtered_root`) reuses the parent's lineage and copies its fold, so it supplies the catalog writing but not the re-keying.
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 
