@@ -170,7 +170,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         let judged = writer.adapter_submit(epoch, [4; 32], submit(200, vec![guard], Vec::new()), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
             .await.unwrap().0;
         let holds = match judged.adapter {
-            Some(Evidence::Validated { branch: rtdb_tx::transact::Branch::Primary, fences: None, .. }) => true,
+            Some(Evidence::Validated { branch: adapter::Branch::Primary, fences: None, .. }) => true,
             Some(Evidence::Refused(Refusal::AssertFailed { guard: 0 }) | Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })) => false,
             other => panic!("{name}: {other:?}"),
         };
