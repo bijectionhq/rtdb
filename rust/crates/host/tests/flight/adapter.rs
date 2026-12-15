@@ -1705,7 +1705,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     assert!(matches!(control_member.renew_once().await, PresenceState::Active { .. }));
     let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), Arc::clone(wall), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let node_member = write_member(&node, MemberRole::Node {
-        writer_key: node.key_digest(), addr: "[::1]:1".into(), peer_cache: None,
+        writer_key: node.key_digest(), addr: "[::1]:1".into(), client: None, peer_cache: None,
         cache: None, schemas: Default::default(), draining: false,
     });
     let source_pool = Pool::new(own.pool());

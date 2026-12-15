@@ -212,6 +212,7 @@ mod tests {
             role: MemberRole::Node {
                 writer_key: identity.key_digest(),
                 addr: "node.test:7000".to_owned(),
+                client: None,
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),

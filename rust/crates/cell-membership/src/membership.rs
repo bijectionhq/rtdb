@@ -1481,7 +1481,7 @@ mod tests {
             instance: Default::default(),
             zone: "z".into(),
             role: MemberRole::Node {
-                writer_key: [1; 32], addr: "writer:1".into(), peer_cache: None, cache: None, schemas: Default::default(),
+                writer_key: [1; 32], addr: "writer:1".into(), client: None, peer_cache: None, cache: None, schemas: Default::default(),
                 draining: false,
             },
             expires_at_millis: 100,
@@ -1532,6 +1532,7 @@ mod tests {
             role: MemberRole::Node {
                 writer_key: [0xaa; 32],
                 addr: "[::1]:7000".into(),
+                client: None,
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),
@@ -2098,6 +2099,7 @@ mod tests {
             role: MemberRole::Node {
                 writer_key: [n as u8; 32],
                 addr: "mem://writer".into(),
+                client: None,
                 peer_cache: Some("mem://cache".into()),
                 cache: Some(id(1).to_string()),
                 schemas: Default::default(),
@@ -2130,7 +2132,7 @@ mod tests {
                 instance: Default::default(),
                 zone: "a".into(),
                 role: MemberRole::Node {
-                    writer_key: [0xaa; 32], addr: "localhost:1".into(), peer_cache: None, cache: None,
+                    writer_key: [0xaa; 32], addr: "localhost:1".into(), client: None, peer_cache: None, cache: None,
                     schemas: advertised, draining: false,
                 },
                 expires_at_millis: 20,
@@ -2171,7 +2173,7 @@ mod tests {
             instance: Default::default(),
             zone: "a".into(),
             role: MemberRole::Node {
-                writer_key: [0xaa; 32], addr: "localhost:1".into(), peer_cache: None, cache: None,
+                writer_key: [0xaa; 32], addr: "localhost:1".into(), client: None, peer_cache: None, cache: None,
                 schemas: Default::default(), draining: index < K && index % 2 == 0,
             },
             expires_at_millis: if index < K && index % 2 == 1 { 5 } else { 20 },

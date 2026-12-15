@@ -90,11 +90,3 @@ fn a_real_client_hello_names_its_server() {
     connection.write_tls(&mut bytes).unwrap();
     assert_eq!(parse_client_hello(&bytes).unwrap(), Hello::Complete { server_name: Some("primary.cell-a.example.com".into()), pgwire: true });
 }
-
-#[test]
-fn a_node_client_address_keeps_the_peer_host() {
-    assert_eq!(client_address("10.0.0.7:7000", 6432).as_deref(), Some("10.0.0.7:6432"));
-    assert_eq!(client_address("[fd00::7]:7000", 6432).as_deref(), Some("[fd00::7]:6432"));
-    assert_eq!(client_address("mem://node-a", 6432).as_deref(), Some("mem://node-a:6432"));
-    assert_eq!(client_address("no-port", 6432), None);
-}

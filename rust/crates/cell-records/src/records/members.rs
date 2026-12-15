@@ -9,6 +9,10 @@ pub enum MemberRole {
     Node {
         writer_key: [u8; 32],
         addr: String,
+        /// Where the node's client front terminates client TLS, as it bound it; absent for a node that serves no client
+        /// protocol. The edge dials exactly this address.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        client: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         peer_cache: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,14 +51,15 @@ pub enum MemberRole {
 
 impl MemberRole {
     pub fn require_data_advertisement(&self) -> Result<()> {
-        let (addr, peer_cache) = match self {
-            Self::Node { addr, peer_cache, .. } | Self::Worker { addr, peer_cache, .. } => (addr, peer_cache.as_ref()),
-            Self::Follower { addr, .. } => (addr, None),
+        let (addr, client, peer_cache) = match self {
+            Self::Node { addr, client, peer_cache, .. } => (addr, client.as_ref(), peer_cache.as_ref()),
+            Self::Worker { addr, peer_cache, .. } => (addr, None, peer_cache.as_ref()),
+            Self::Follower { addr, .. } => (addr, None, None),
             Self::Control { .. } => return Err(Anomaly::from_code(
                 crate::errors::CONTROL_POOL, "A control advertisement must use the control roster",
             )),
         };
-        for endpoint in std::iter::once(addr).chain(peer_cache) {
+        for endpoint in std::iter::once(addr).chain(client).chain(peer_cache) {
             rtdb_net::check_member_endpoint(endpoint)?;
         }
         Ok(())
@@ -184,6 +189,15 @@ impl MemberRecord {
             | MemberRole::Worker { addr, .. }
             | MemberRole::Follower { addr, .. }
             | MemberRole::Control { addr } => addr,
+        }
+    }
+
+    /// Where a node's client front accepts client TLS; `None` for a node that serves no client protocol and for every
+    /// other role.
+    pub fn client(&self) -> Option<&str> {
+        match &self.role {
+            MemberRole::Node { client, .. } => client.as_deref(),
+            MemberRole::Worker { .. } | MemberRole::Follower { .. } | MemberRole::Control { .. } => None,
         }
     }
 

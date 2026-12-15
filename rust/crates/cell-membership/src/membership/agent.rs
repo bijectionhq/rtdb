@@ -428,6 +428,7 @@ mod tests {
         let role = MemberRole::Node {
             writer_key: [7; 32],
             addr: "[fd00::1]:1".into(),
+            client: None,
             peer_cache: None,
             cache: None,
             schemas: Default::default(),
@@ -493,6 +494,7 @@ mod tests {
             role: MemberRole::Node {
                 writer_key: [3; 32],
                 addr: "[fd00::3]:1".into(),
+                client: None,
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),
@@ -522,6 +524,7 @@ mod tests {
         let role = MemberRole::Node {
             writer_key: [9; 32],
             addr: "[fd00::5]:1".into(),
+            client: None,
             peer_cache: None,
             cache: None,
             schemas: Default::default(),
@@ -660,6 +663,7 @@ mod tests {
         let role = MemberRole::Node {
             writer_key: [11; 32],
             addr: "[fd00::8]:1".into(),
+            client: None,
             peer_cache: None,
             cache: None,
             schemas: Default::default(),

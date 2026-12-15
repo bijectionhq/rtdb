@@ -28,7 +28,6 @@ locals {
       ingress:
         cell: ${var.cell}
         listen: '[::]:${local.pgwire_port}'
-        nodeClientPort: ${local.client_port}
         shutdownGraceSecs: 20
         %{if local.flight}flightListen: '[::]:${local.flight_port}'
         clientCaPem: ${jsonencode(var.ingress.client_ca_pem)}

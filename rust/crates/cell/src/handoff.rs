@@ -111,6 +111,7 @@ mod tests {
             role: MemberRole::Node {
                 writer_key: identity.key().digest(),
                 addr,
+                client: None,
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),

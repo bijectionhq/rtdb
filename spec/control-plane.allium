@@ -908,6 +908,8 @@ entity PoolFeedShardHorizon {
 
 -- The pool front refuses a ClientHello naming another pool before sending TLS handshake bytes.
 -- The front and the ingress bound concurrent connections, and a slow ClientHello does not block later accepts.
+-- A node's member record advertises the address its client front bound, and the edge splices a pgwire connection only to an advertised client address.
+-- A node that advertises no client address serves no client protocol and is never offered a client connection.
 
 rule IngressClientCertificateNamesPools {
     -- The cell ingress validates the client certificate chain against its configured client issuer anchors.

@@ -62,8 +62,8 @@ bind-pool-domain creates the pool's permanent storage-domain binding from the de
 On AWS, run it under the home control role before deploying the pool.\n\
 pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\
 A node terminates client TLS on its client port (default 6432, on the IP of its peer listener) with the cell's client\n\
-certificate. The edge holds no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to\n\
-a node's client port. pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n";
+certificate, and advertises that address in its member record. The edge holds no certificate: it reads the SNI of each\n\
+client's ClientHello and splices the TCP stream to the client address a node of that pool advertises. pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n";
 
 const OPERATOR_FLAGS: &[&str] = &["trust", "identity-url", "identity-ca", "certificate", "private-key"];
 

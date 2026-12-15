@@ -233,7 +233,7 @@ mod tests {
             instance: uuid::Uuid::nil(),
             zone: "a".into(),
             role: MemberRole::Node {
-                writer_key: [0; 32], addr: format!("{name}:1"), peer_cache: None, cache: None,
+                writer_key: [0; 32], addr: format!("{name}:1"), client: None, peer_cache: None, cache: None,
                 schemas: Default::default(), draining,
             },
             expires_at_millis,

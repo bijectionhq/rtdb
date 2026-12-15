@@ -1128,7 +1128,7 @@ mod tests {
             let membership = Membership::default();
             let member = MemberRecord {
                 node: node.clone(), instance: Default::default(), zone: "a".into(),
-                role: MemberRole::Node { writer_key, addr: address.clone(), peer_cache: None, cache: None,
+                role: MemberRole::Node { writer_key, addr: address.clone(), client: None, peer_cache: None, cache: None,
                     schemas: Default::default(), draining: false },
                 expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
             };

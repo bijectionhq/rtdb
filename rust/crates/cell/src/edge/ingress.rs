@@ -17,9 +17,6 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell_membership::routing::{Candidate, CellRouter};
 
 
-/// The port a node accepts client TLS on (`front`), on the host its member record advertises.
-pub const NODE_CLIENT_PORT: u16 = 6432;
-
 /// TLS records carry at most 2^14 plaintext bytes; a ClientHello split over a few records still fits this.
 pub const MAXIMUM_HELLO_BYTES: usize = 4 * (5 + (1 << 14));
 
@@ -44,8 +41,6 @@ pub struct IngressOptions {
     pub maximum_connections_per_pool: usize,
     /// How long the edge reuses a pool’s ranked candidates.
     pub route_ttl: Duration,
-    /// The port of every node's client listener.
-    pub node_client_port: u16,
 }
 
 impl Default for IngressOptions {
@@ -58,7 +53,6 @@ impl Default for IngressOptions {
             maximum_connections: 4096,
             maximum_connections_per_pool: 4096,
             route_ttl: Duration::from_secs(2),
-            node_client_port: NODE_CLIENT_PORT,
         }
     }
 }
@@ -105,8 +99,9 @@ impl Splice {
 
     async fn offer(&self, candidates: impl Iterator<Item = Candidate>, hello: &[u8]) -> Result<Option<(NetStream, Vec<u8>)>> {
         for candidate in candidates.take(self.options.k) {
-            let Some(addr) = client_address(candidate.record.addr(), self.options.node_client_port) else { continue };
-            match self.offer_to(&addr, hello).await {
+            // A node advertises where its client front bound; one that serves no client protocol is never offered.
+            let Some(addr) = candidate.record.client() else { continue };
+            match self.offer_to(addr, hello).await {
                 Ok(Some(answered)) => return Ok(Some(answered)),
                 Err(error) if error.is(&rtdb_net::errors::MEMBER_IPV4.kind) => return Err(error),
                 Ok(None) | Err(_) => {}
@@ -191,15 +186,6 @@ pub async fn serve(listener: Box<dyn BoundListener>, splice: Arc<Splice>, cancel
 pub fn sni_pool(host: &str) -> Option<String> {
     let label = host.split('.').next()?.to_ascii_lowercase();
     rtdb_domain::names::PoolName::try_from(label).ok().map(String::from)
-}
-
-/// `addr`'s host at the nodes' client port.
-pub fn client_address(addr: &str, port: u16) -> Option<String> {
-    if let Some(name) = addr.strip_prefix("mem://").filter(|name| !name.is_empty()) {
-        return Some(format!("mem://{name}:{port}"));
-    }
-    let (host, _) = addr.rsplit_once(':')?;
-    (!host.is_empty()).then(|| format!("{host}:{port}"))
 }
 
 /// What the bytes read so far say about the client's first flight.

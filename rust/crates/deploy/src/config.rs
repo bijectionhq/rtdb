@@ -67,8 +67,8 @@ pub struct NodeProcess {
     /// The address peers use when the peer listener binds on all interfaces.
     #[serde(default)]
     pub advertise_host: Option<String>,
-    /// Where the node terminates client TLS, on the peer listener's IP; `rtdb_cell::edge::ingress::NODE_CLIENT_PORT` when
-    /// absent.
+    /// The port the node's client front terminates client TLS on, on the peer listener's IP; `NODE_CLIENT_PORT` when
+    /// absent. The node advertises the address it bound in its member record, and the edge dials exactly that.
     #[serde(default)]
     pub client_port: Option<u16>,
     /// The node's zone; the agent's default when absent.
@@ -215,8 +215,6 @@ pub struct IngressProcess {
     /// CA anchors for pool grants in HTTP/2 client certificates. Defaults to the cell's CA anchors.
     #[serde(default)]
     pub client_ca_pem: Option<String>,
-    #[serde(default)]
-    pub node_client_port: Option<u16>,
     #[serde(default)]
     pub k: Option<usize>,
     #[serde(default)]
@@ -422,7 +420,7 @@ impl NodeProcess {
             limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, self.quota_bytes, self.max_record_bytes),
             scale: self.scale()?,
             peer,
-            client: SocketAddr::new(peer.ip(), self.client_port.unwrap_or(rtdb_cell::edge::ingress::NODE_CLIENT_PORT)),
+            client: SocketAddr::new(peer.ip(), self.client_port.unwrap_or(NODE_CLIENT_PORT)),
             local: local_listener,
             advertise_host: self.advertise_host.clone(),
             peer_cache: Some(SocketAddr::new(peer.ip(), self.peer_cache_port.unwrap_or(zone_peers::PEER_CACHE_PORT))),
@@ -524,6 +522,9 @@ impl WorkerProcess {
 /// A worker's disk cache when the document gives only its path.
 pub const WORKER_CACHE_BYTES: u64 = 1 << 30;
 
+/// The node client front's port when `clientPort` is absent, so network rules can name it; the edge never assumes it.
+pub const NODE_CLIENT_PORT: u16 = 6432;
+
 impl IngressProcess {
     pub fn options(&self) -> IngressOptions {
         let defaults = IngressOptions::default();
@@ -532,7 +533,6 @@ impl IngressProcess {
             maximum_connections: self.max_connections.unwrap_or(defaults.maximum_connections),
             maximum_connections_per_pool: self.max_connections_per_pool.unwrap_or(defaults.maximum_connections_per_pool),
             shutdown_grace: self.shutdown_grace_secs.map_or(defaults.shutdown_grace, Duration::from_secs),
-            node_client_port: self.node_client_port.unwrap_or(defaults.node_client_port),
             ..defaults
         }
     }

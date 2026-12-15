@@ -84,6 +84,7 @@ mod tests {
             role: MemberRole::Node {
                 writer_key: [0; 32],
                 addr: format!("{node}:1"),
+                client: None,
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),

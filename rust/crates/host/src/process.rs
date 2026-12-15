@@ -766,13 +766,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let peer_address = peer.local_addr();
     let client = if pgwire.is_some() || grpc.is_some() {
         let client_bind = match peer_address.as_memory() {
-            Some(name) => {
-                let port = match settings.client.port() {
-                    0 => rtdb_cell::edge::ingress::NODE_CLIENT_PORT,
-                    port => port,
-                };
-                NetAddress::memory(format!("{name}:{port}"))
-            }
+            Some(name) => NetAddress::memory(format!("{name}-client")),
             None => settings.client.into(),
         };
         Some(settings.network.bind(client_bind).await?)
@@ -801,6 +795,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let recovery_pools = Arc::clone(&settings.logs.pools);
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
+    agent_options.client = client.as_ref()
+        .map(|client| advertised(&client.local_addr(), settings.advertise_host.as_deref())).transpose()?;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
         let lifetime = zone_peers::cache_lifetime(&root)?;
         agent_options.cache = Some(lifetime.as_uuid().hyphenated().to_string());

@@ -1492,6 +1492,8 @@ class ControlPlaneShellTests(ShellCase):
              "            if record.node != *node {"),
             ("data advertisement admission refuses Control and checks each endpoint",
              "Self::Control { .. } => return Err(Anomaly::from_code(", "Self::Control { .. } => Err(Anomaly::from_code("),
+            ("data advertisement admission refuses Control and checks each endpoint",
+             "std::iter::once(addr).chain(client).chain(peer_cache)", "std::iter::once(addr).chain(peer_cache)"),
             ("membership snapshots check addresses on both restore and gossip",
              "if let Err(error) = record.role.require_data_advertisement() {", "if false {"),
         ):

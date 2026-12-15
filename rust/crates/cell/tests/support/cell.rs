@@ -898,6 +898,7 @@ pub async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDig
         role: MemberRole::Node {
             writer_key: me,
             addr: format!("{name}:7000"),
+            client: None,
             peer_cache: None,
             cache: None,
             schemas: Default::default(),

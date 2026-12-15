@@ -5,25 +5,32 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_cell_membership::routing::CellRouter;
-use rtdb_cell::edge::ingress::{Splice, IngressOptions, NODE_CLIENT_PORT, serve};
+use rtdb_cell::edge::ingress::{Splice, IngressOptions, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::records::{MemberRecord, MemberRole};
 use rtdb_cell_records::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
+
+/// Where the fixture node's client front bound: a port unrelated to its peer port, so only the advertisement finds it.
+const NODE_CLIENT: &str = "[::1]:6543";
 use tokio_util::sync::CancellationToken;
 
 struct Cluster { registers: DueStore, cell: Cell, db: Db }
 
 impl Cluster {
     async fn new() -> Self {
+        Self::advertising(Some(NODE_CLIENT)).await
+    }
+
+    async fn advertising(client: Option<&str>) -> Self {
         let cluster = Self { registers: DueStore::in_memory(), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
-        cluster.bind("pool-a").await;
+        cluster.bind("pool-a", client).await;
         cluster
     }
 
-    async fn bind(&self, pool: &str) {
+    async fn bind(&self, pool: &str, client: Option<&str>) {
         let pool = Pool::new(pool);
         self.registers.control_records().put_name(&pool, "orders", None, &NameRecord::Bound { db: self.db, share: None, read_fanout: None }).await.unwrap();
         let node = NodeId::new(format!("{pool}-node"));
@@ -35,6 +42,7 @@ impl Cluster {
             role: MemberRole::Node {
                 writer_key: [0; 32],
                 addr: "[::1]:7000".into(),
+                client: client.map(str::to_owned),
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),
@@ -50,9 +58,9 @@ impl Cluster {
         records.members().create(&key, &record).await.unwrap();
     }
 
-    async fn ingress(&self, network: Arc<dyn Network>, node_client_port: u16) -> Arc<Splice> {
+    async fn ingress(&self, network: Arc<dyn Network>) -> Arc<Splice> {
         let wall = rtdb_effects::system::wall();
-        let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
+        let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), ..Default::default() };
         let routes = CellRouter::new(self.registers.directory().clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
         let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), self.cell.as_str(), authority.trust(), &wall).unwrap();
@@ -89,8 +97,8 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
     let within = Duration::from_secs(5);
     let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
 
-    let mut node = network.bind(format!("[::1]:{NODE_CLIENT_PORT}").parse().unwrap()).await.unwrap();
-    let ingress = cluster.ingress(network.clone(), NODE_CLIENT_PORT).await;
+    let mut node = network.bind(NODE_CLIENT.parse::<std::net::SocketAddr>().unwrap().into()).await.unwrap();
+    let ingress = cluster.ingress(network.clone()).await;
     let node = tokio::spawn(async move {
         let mut connection = node.accept().await.unwrap()
             .secure_server(&Acceptance::Tls(Arc::new(tls)), within).await.unwrap();
@@ -130,10 +138,31 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
 }
 
 #[tokio::test]
+async fn a_node_that_advertises_no_client_address_is_never_offered_a_client() {
+    let cluster = Cluster::advertising(None).await;
+    let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
+    let mut node = network.bind(NODE_CLIENT.parse::<std::net::SocketAddr>().unwrap().into()).await.unwrap();
+    let ingress = cluster.ingress(network.clone()).await;
+    let edge = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
+    let edge_address = edge.local_addr();
+    let cancellation = CancellationToken::new();
+    tokio::spawn(serve(edge, ingress, cancellation.clone()));
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut tls_client = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+        .with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
+    tls_client.alpn_protocols = vec![b"postgresql".to_vec()];
+    let refused = network.dial(&edge_address, Duration::from_secs(5)).await.unwrap()
+        .secure_client(rustls::pki_types::ServerName::try_from("pool-a.cell-a.example.com").unwrap(), Arc::new(tls_client), Duration::from_secs(5)).await;
+    assert!(refused.is_err());
+    assert!(tokio::time::timeout(Duration::from_millis(200), node.accept()).await.is_err(), "the edge dialled no node");
+    cancellation.cancel();
+}
+
+#[tokio::test]
 async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
     let cluster = Cluster::new().await;
     let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
-    let ingress = cluster.ingress(network.clone(), NODE_CLIENT_PORT).await;
+    let ingress = cluster.ingress(network.clone()).await;
     let edge = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
     let edge_address = edge.local_addr();
     let cancellation = CancellationToken::new();
@@ -207,6 +236,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     record.role = MemberRole::Node {
         writer_key: peer.key,
         addr: "[::1]:7000".into(),
+        client: None,
         peer_cache: None,
         cache: None,
         schemas: Default::default(),

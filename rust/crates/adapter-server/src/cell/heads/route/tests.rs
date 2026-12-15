@@ -1193,7 +1193,7 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
         instance: Uuid::nil(),
         zone: "a".into(),
         role: MemberRole::Node {
-            writer_key: [7; 32], addr: "[::1]:1".into(), peer_cache: None, cache: None,
+            writer_key: [7; 32], addr: "[::1]:1".into(), client: None, peer_cache: None, cache: None,
             schemas: Default::default(), draining: false,
         },
         expires_at_millis: now + 60_000,

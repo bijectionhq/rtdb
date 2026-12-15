@@ -138,7 +138,7 @@ Nodes reach its peer listener (3001) to relay lifecycle requests, dispose of reg
 
 This root also runs the edge: an ingress service behind an internal network load balancer, with TCP passthrough (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
 The edge is a stateless layer-4 splice (IDEAL §9).
-It reads the pool in the first SNI label of the client's TLS ClientHello and splices the TCP stream to port 6432 of a member of that pool.
+It reads the pool in the first SNI label of the client's TLS ClientHello and splices the TCP stream to the client address a member of that pool advertises in its member record (port 6432 for the pools this module deploys).
 It holds no TLS identity, never parses a database protocol, and reads only pool membership and the cell's routes in the registers.
 The node terminates client TLS with its own identity: the issuance function names `<pool>.<hostname>` in every data pool certificate, and the node renews it every 8 hours while it runs.
 No client certificate, key or password is stored anywhere.

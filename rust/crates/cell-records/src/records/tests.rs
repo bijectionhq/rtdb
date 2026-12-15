@@ -252,6 +252,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
         role: MemberRole::Node {
             writer_key: [1; 32],
             addr: "[fd00::1]:1".into(),
+            client: None,
             peer_cache: None,
             cache: Some("cache-1".into()),
             schemas: advertised.clone(),
@@ -349,6 +350,7 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
         role: MemberRole::Node {
             writer_key: [9; 32],
             addr: "[fd00::1]:7000".into(),
+            client: None,
             peer_cache: None,
             cache: Some("cache-1".into()),
             schemas: Default::default(),
@@ -477,7 +479,7 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
                 node, instance: Uuid::nil(), zone: "z".into(),
                 role: MemberRole::Node {
                     writer_key: [if index == last { 9 } else { 1 }; 32],
-                    addr: "[::1]:7000".into(), peer_cache: None, cache: None,
+                    addr: "[::1]:7000".into(), client: None, peer_cache: None, cache: None,
                     schemas: Default::default(), draining: false,
                 },
                 expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
@@ -542,6 +544,26 @@ fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
         assert!(census.members.is_empty());
         assert!(census.unresolved.is_empty());
     });
+}
+
+#[test]
+fn a_node_advertises_its_client_address_as_a_checked_member_endpoint() {
+    let role = |client: Option<&str>| MemberRole::Node {
+        writer_key: [1; 32], addr: "[fd00::1]:7000".into(), client: client.map(str::to_owned), peer_cache: None,
+        cache: None, schemas: Default::default(), draining: false,
+    };
+    let record = |client| MemberRecord {
+        node: NodeId::new("n1"), instance: Uuid::from_u128(1), zone: "z1".into(), role: role(client),
+        expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+    };
+    assert_eq!(record(Some("[fd00::1]:6543")).client(), Some("[fd00::1]:6543"));
+    assert_eq!(record(None).client(), None);
+    role(Some("[fd00::1]:6543")).require_data_advertisement().unwrap();
+    let refused = role(Some("10.0.0.1:6543")).require_data_advertisement().unwrap_err();
+    assert_eq!(refused.code, rtdb_net::errors::MEMBER_IPV4);
+    let advertised = record(Some("[fd00::1]:6543"));
+    let decoded: MemberRecord = serde_json::from_slice(&serde_json::to_vec(&advertised).unwrap()).unwrap();
+    assert_eq!(decoded, advertised);
 }
 
 #[test]

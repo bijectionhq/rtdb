@@ -795,7 +795,7 @@ The engine keys `server` and `grpc` and every engine `host`, `port`, `readOnlyPo
 | Stage | Change | Status |
 | --- | --- | --- |
 | 1 | Remove the engine sockets and the read-only port; engine keys become service settings; `LocalListener` for `Deployment::Local`; tests serve over memory streams | done |
-| 2 | Member records advertise the client address; the edge's `nodeClientPort` goes | planned |
+| 2 | Member records advertise the client address; the edge's `nodeClientPort` goes | done |
 | 3 | Peer cache and jobs become peer-listener ALPNs; `peerCachePort` and the worker job port go | planned |
 | 4 | One edge port; `flightListen` goes | planned |
 | 5 | Operator identity class and the `rtdb.operator.v1` package; operator RPCs leave `rtdb.cell.v1`, `rtdb.admin.v1`, `rtdb.data.v1` and the framed peer protocol | planned |

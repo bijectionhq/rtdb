@@ -213,7 +213,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
     let key = records.member_key(&pool, &node).unwrap();
     let advertisement = MemberRecord {
         node, instance: Default::default(), zone: "a".into(),
-        role: MemberRole::Node { writer_key: member.key().digest(), addr: "[::1]:7000".into(), peer_cache: None,
+        role: MemberRole::Node { writer_key: member.key().digest(), addr: "[::1]:7000".into(), client: None, peer_cache: None,
             cache: None, schemas: Default::default(), draining: false },
         expires_at_millis: now.as_millis() + 60_000, utilization: 0.0,
         writer_append_capacity: None, placement_load: None,
