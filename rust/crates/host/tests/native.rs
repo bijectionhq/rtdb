@@ -613,7 +613,7 @@ async fn local_recovery_reads_flushed_and_unflushed_transactions_and_retained_ba
 
 #[tokio::test]
 async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_restart() {
-    use rtdb_tx::transact::{RowEffect, ValidTime, ValidTimeBound};
+    use rtdb_tx::{transact::RowEffect, valid_time::{ValidTime, ValidTimeBound}};
 
     #[derive(Clone, Copy)]
     enum Mutation { Put(i64), Delete, Erase }
@@ -1899,7 +1899,7 @@ async fn ordered_index_serves_later_pages_after_independent_data_compaction() {
 
 #[tokio::test]
 async fn cosine_distance_ranks_the_versions_that_pass_the_filter_at_each_valid_point() {
-    use rtdb_tx::transact::{ValidTime, ValidTimeBound};
+    use rtdb_tx::valid_time::{ValidTime, ValidTimeBound};
 
     let placed = placed().await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
@@ -1929,7 +1929,7 @@ async fn cosine_distance_ranks_the_versions_that_pass_the_filter_at_each_valid_p
 
 #[tokio::test]
 async fn guarded_cosine_leaves_disabled_zero_norm_vectors_unread() {
-    use rtdb_tx::transact::{ValidTime, ValidTimeBound};
+    use rtdb_tx::valid_time::{ValidTime, ValidTimeBound};
 
     let placed = placed().await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();

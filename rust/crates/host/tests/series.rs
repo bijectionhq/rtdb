@@ -12,7 +12,7 @@ use rtdb_session::PreparedSql;
 use rtdb_session::session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_tx::{SqlArguments, TxOp};
-use rtdb_tx::transact::{Cell, Row, RowEffect, ValidTime, ValidTimeBound};
+use rtdb_tx::{transact::{Cell, Row, RowEffect}, valid_time::{ValidTime, ValidTimeBound}};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 

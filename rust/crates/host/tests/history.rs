@@ -6,7 +6,7 @@ use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{NodeServices};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_tx::transact::{RowEffect, ValidTime, ValidTimeBound};
+use rtdb_tx::{transact::RowEffect, valid_time::{ValidTime, ValidTimeBound}};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 

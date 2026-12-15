@@ -26,7 +26,7 @@ use rtdb_effects::{WallClock, WallTime};
 mod fixtures;
 
 use fixtures::hosted_cell::{DEFAULT_MEMORY_BYTES, HostedCell};
-use rtdb_tx::transact::{Cell, Effects, Receipt, Row, RowEffect, GuardedWrite, ValidTime, Window};
+use rtdb_tx::{transact::{Cell, Effects, Receipt, Row, RowEffect, GuardedWrite, Window}, valid_time::ValidTime};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;

@@ -14,7 +14,7 @@ use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_tx::transact::{ValidTime, ValidTimeBound},
+    rtdb_tx::valid_time::{ValidTime, ValidTimeBound},
 };
 
 use rtdb_fold_persisted::meta::IndexDefinition;

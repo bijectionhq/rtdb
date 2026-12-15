@@ -20,8 +20,7 @@ use {
 mod reaction_layout;
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 
-mod valid_time;
-pub use valid_time::{ValidTime, ValidTimeBound};
+use crate::valid_time::ValidTime;
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

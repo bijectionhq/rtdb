@@ -19,8 +19,9 @@ use super::{
 };
 use crate::transact::{
     AdapterSubmission, CatalogEffect, Cell, Declaration, Effects, Guard, GuardedWrite, PlacedEntity, Row, RowEffect,
-    SideIndexDeclaration, ValidTime, ValidTimeBound, Version, When, Window,
+    SideIndexDeclaration, Version, When, Window,
 };
+use crate::valid_time::{ValidTime, ValidTimeBound};
 
 /// `request`'s message: everything but what its canonical bytes leave out (its anchor, which precedes the message,
 /// and the fingerprint and memory a session attaches).

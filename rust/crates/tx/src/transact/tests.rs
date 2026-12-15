@@ -5,6 +5,8 @@ use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAME
 use prost::Message as _;
 
 use super::db_writer::{ReceiptRow, Version, visible};
+use crate::valid_time::ValidTimeBound;
+
 use super::*;
 
 fn receipt(key: &[u8]) -> Receipt {
