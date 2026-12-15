@@ -437,8 +437,8 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::Patch,
             names: Nameable::with_aliases("_patch", &["patch"]),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| Ok(args[0].clone())),
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::Derived(|args| Ok(args[0].join(&args[1]))),
                 kernel: Kernel::Elementwise(eval_patch),
                 volatility: Volatility::Immutable,
             }]),

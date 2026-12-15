@@ -1158,7 +1158,7 @@ async fn a_replayed_patch_preserves_a_null_override_and_fills_both_valid_time_ga
     let mut session = node.session("rtdb", placed::principal().await).unwrap();
     let table = TableRef::new("public", "patch_segments");
     let documents = Documents::new(vec![StructFields::from([
-        ("_id".into(), Value::I64(1)), ("retained".into(), Value::I64(11)),
+        ("_id".into(), Value::I64(1)), ("retained".into(), Value::I64(11)), ("inherited".into(), Value::I64(12)),
     ])], node.memory()).unwrap();
     let put = TxOp::PutDocs {
         table: table.clone(), documents, valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)),
@@ -1172,11 +1172,11 @@ async fn a_replayed_patch_preserves_a_null_override_and_fills_both_valid_time_ga
     };
     let result = session.state_mut().execute_tx(vec![patch.into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(result.committed(), "{:?}", result.error());
-    let cursor = session.query_sql("SELECT retained, revised FROM patch_segments FOR ALL VALID_TIME ORDER BY _valid_from", vec![]).await.unwrap();
+    let cursor = session.query_sql("SELECT retained, revised, inherited FROM patch_segments FOR ALL VALID_TIME ORDER BY _valid_from", vec![]).await.unwrap();
     assert_eq!(rows(cursor).await, [
-        vec![Value::Null, Value::I64(42)],
-        vec![Value::I64(11), Value::I64(42)],
-        vec![Value::Null, Value::I64(42)],
+        vec![Value::Null, Value::I64(42), Value::Null],
+        vec![Value::Null, Value::I64(42), Value::I64(12)],
+        vec![Value::Null, Value::I64(42), Value::Null],
     ]);
     drop(session);
     placed.stop().await;
