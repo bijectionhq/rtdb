@@ -226,7 +226,7 @@ impl RetainedBasis {
 /// Its settings are one [`SessionSettings`] value, replaced whole by every `SET`, `RESET` and `DISCARD ALL`.
 /// Its read floor is carried beside them in its [`SessionImage`] and projected to text at the SQL boundary.
 pub struct SessionState {
-    service: Arc<SessionPlacement>,
+    pub(crate) service: Arc<SessionPlacement>,
     txn: TxnState,
     auto_commit: bool,
     settings: Arc<HeldSettings>,
@@ -255,7 +255,18 @@ impl SessionState {
     fn replace_settings(&mut self, next: SessionSettings) -> Result<()> {
         self.ensure_open()?;
         if next != self.settings.settings {
-            self.settings = HeldSettings::charge(next, self.service.memory())?;
+            let placement = if next.database() != self.database() {
+                if self.txn.is_open() {
+                    return Err(Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION,
+                        "The session database can change only while its transaction is idle"));
+                }
+                Some(self.service.rebind(next.database())?)
+            } else {
+                None
+            };
+            let settings = HeldSettings::charge(next, self.service.memory())?;
+            if let Some(placement) = placement { self.service = placement; }
+            self.settings = settings;
         }
         Ok(())
     }
@@ -374,6 +385,9 @@ impl SessionState {
         }
         if timezone.is_some() && matches!(&self.txn, TxnState::Writing(WriteTxn { buffer, open, .. }) if !buffer.is_empty() || open.is_some()) {
             return Err(Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
+        }
+        if !self.txn.is_open() {
+            return self.replace_settings(next);
         }
         let next = next.with_timezone(self.settings().timezone())?;
         self.replace_settings(next)?;

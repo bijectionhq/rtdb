@@ -308,14 +308,22 @@ pub struct SessionPlacement {
 
 impl SessionPlacement {
     pub(crate) fn open(node: Node, database: String, identity: Arc<Principal>) -> Result<Session> {
+        let service = Self::admitted(node, database.clone(), identity)?;
+        Session::new(Arc::clone(&service), database, service.node.default_timezone(), service.node.default_statement_timeout(), service.node.cancellation())
+    }
+
+    fn admitted(node: Node, database: String, identity: Arc<Principal>) -> Result<Arc<Self>> {
         node.ensure_open()?;
         authorize_database_request(&identity, &database, Right::Read, node.now())?;
         let local = node.catalog().database(&database).map_err(|_| catalog_not_admitted())?;
         node.authorize_attachment(&local, Right::Read, &identity)?;
         let placement = AttachedSession::new(&local, local.attachment_generation());
         let memory = Arc::clone(node.memory());
-        let service = Arc::new(Self { node, identity, database: database.clone(), placement, memory });
-        Session::new(Arc::clone(&service), database, service.node.default_timezone(), service.node.default_statement_timeout(), service.node.cancellation())
+        Ok(Arc::new(Self { node, identity, database, placement, memory }))
+    }
+
+    pub(crate) fn rebind(&self, database: &str) -> Result<Arc<Self>> {
+        Self::admitted(self.node.clone(), database.to_owned(), Arc::clone(&self.identity))
     }
 
     fn placement(&self) -> Weak<Database> {
@@ -507,14 +515,22 @@ impl SessionPlacement {
         Ok(())
     }
     pub(crate) fn check_submission_basis(&self, database: &str, floor: Option<&ReadFloor>) -> Result<()> {
-        if floor.is_some() { self.node.attached_database(database, Some(&self.placement()))?; }
+        if floor.is_some() && database == self.database {
+            self.node.attached_database(database, Some(&self.placement()))?;
+        }
         Ok(())
     }
     pub(crate) async fn submit_scheduled(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+        let placement = if database == self.database {
+            self.placement()
+        } else {
+            let (target, _) = self.node.admit_attached(database, Right::Write, &self.identity, None, cancellation).await?;
+            Arc::downgrade(&target)
+        };
+        self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&placement), cancellation).await
     }
     pub(crate) async fn submit_scheduled_async(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+        self.submit_scheduled(database, operations, options, commit, cancellation).await
     }
     pub(crate) async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await

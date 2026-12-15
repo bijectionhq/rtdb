@@ -223,7 +223,7 @@ impl Session {
             let mut basis = self.state.prepare_basis().await?;
             if let Some(timezone) = timezone { basis.timezone = rtdb_lang::normalize_timezone(timezone)?; }
             let database = database.unwrap_or_else(|| self.state.database());
-            self.service.query_admission(database, &basis, self.state.application_name(), cancellation).await
+            self.state.service.query_admission(database, &basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -238,7 +238,7 @@ impl Session {
     ) -> Result<QueryAdmission> {
         cancellation.run_until_cancelled(async {
             self.state.prepare_basis().await?;
-            self.service.query_admission_at_cut(self.state.database(), basis, selector, self.state.application_name(), cancellation).await
+            self.state.service.query_admission_at_cut(self.state.database(), basis, selector, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -247,7 +247,7 @@ impl Session {
     pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(QueryBasis<QueryCapture<Database>>, Arc<QueryContext>)> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
-            let context = self.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?;
+            let context = self.state.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?;
             Ok((basis, context))
         }).await.ok_or_else(cancelled)?
     }
@@ -257,7 +257,7 @@ impl Session {
     pub async fn query_context_with(&mut self, cancellation: &CancellationToken, checked: bool) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };
-            self.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await
+            self.state.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
@@ -337,7 +337,7 @@ impl Session {
     }
 
     fn admit_control_arguments(&self, arguments: Parameters<'_>) -> Result<Arc<EvaluationScope>> {
-        let allocation = Arc::new(EvaluationScope::new(self.service.memory())?);
+        let allocation = Arc::new(EvaluationScope::new(self.state.service.memory())?);
         allocation.reserve(control_argument_bytes(arguments, 256)?)?;
         Ok(allocation)
     }
@@ -348,10 +348,10 @@ impl Session {
             && statement.is_show() && !statement.requires_read_transaction();
         self.check_control_transaction(matches!(statement, ControlStatement::Rollback) || failed_inspection)?;
         match statement {
-            ControlStatement::SetAwaitToken(_) => self.service.require_progress_authority()?,
+            ControlStatement::SetAwaitToken(_) => self.state.service.require_progress_authority()?,
             ControlStatement::Show { name } if matches!(name.as_str(),
                 "await_token" | "latest_submitted_tx" | "latest_completed_txs" | "snapshot_token") =>
-                self.service.require_progress_authority()?,
+                self.state.service.require_progress_authority()?,
             _ => {}
         }
         if arguments.width() < statement.parameter_count() { return Err(Anomaly::from_code(rtdb_plan::errors::MISSING_PARAMETER, "Control statement has fewer parameters than its expressions")); }
@@ -372,21 +372,21 @@ impl Session {
         };
         let catalog_context = if needs_catalog {
             let basis = self.state.inspection_basis()?;
-            Some(self.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?)
+            Some(self.state.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?)
         } else { None };
         let catalog = catalog_context.as_ref().map(|context| &context.catalog as &dyn PgCatalogLookup);
-        let entropy = self.service.entropy();
-        let monotonic = Some(self.service.monotonic());
-        let principal = self.service.user().unwrap_or("rtdb");
+        let entropy = self.state.service.entropy();
+        let monotonic = Some(self.state.service.monotonic());
+        let principal = self.state.service.user().unwrap_or("rtdb");
         match statement {
             ControlStatement::Begin(options) => {
                 self.state.check_begin()?;
-                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), principal, self.service.query_instant(), entropy.as_deref(), monotonic.as_deref(), self.service.memory(), &allocation, catalog).await?;
+                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), principal, self.state.service.query_instant(), entropy.as_deref(), monotonic.as_deref(), self.state.service.memory(), &allocation, catalog).await?;
                 self.state.begin_with(settings)?;
                 Ok(command("BEGIN", allocation))
             }
             ControlStatement::SetTransaction(options) => {
-                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), principal, self.service.query_instant(), entropy.as_deref(), monotonic.as_deref(), self.service.memory(), &allocation, catalog).await?;
+                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), principal, self.state.service.query_instant(), entropy.as_deref(), monotonic.as_deref(), self.state.service.memory(), &allocation, catalog).await?;
                 self.state.set_transaction(settings)?; Ok(command("SET TRANSACTION", allocation))
             }
             ControlStatement::Commit(mode) => {
@@ -499,11 +499,11 @@ impl Session {
         _monotonic: Option<&'a dyn rtdb_effects::Monotonic>,
         catalog: Option<&'a dyn PgCatalogLookup>,
     ) -> ControlEval<'a> {
-        let instant = StatementInstant::observed_instant(self.service.query_instant(), None);
+        let instant = StatementInstant::observed_instant(self.state.service.query_instant(), None);
         ControlEval {
             session: session_env,
             instant,
-            memory: self.service.memory(),
+            memory: self.state.service.memory(),
             allocation,
             parameters,
             entropy,
@@ -523,7 +523,7 @@ impl Session {
     async fn show(&mut self, name: &str, checked: bool, cancellation: &CancellationToken) -> Result<QueryCursor> {
         let context = if checked { self.query_context_with(cancellation, true).await? } else {
             let basis = self.state.inspection_basis()?;
-            self.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?
+            self.state.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?
         };
         let mut bound = 8192usize;
         let setting = self.state.settings().show(name);
@@ -542,8 +542,8 @@ impl Session {
         let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(LastSubmittedTx::Executed(tx))) => tx.encoded_error()?, _ => None };
         if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
         let databases = if name == "latest_completed_txs" {
-            self.service.admit_await_floor(self.state.effective_read_floor())?;
-            self.service.visible_databases()?
+            self.state.service.admit_await_floor(self.state.effective_read_floor())?;
+            self.state.service.visible_databases()?
         } else { Default::default() };
         for name in databases.keys() { bound = size(bound, size(8192, name.len().checked_mul(4).ok_or_else(|| invalid("SHOW database name size overflow"))?)?)?; }
         let reservation = context.memory.reserve(bound)?;

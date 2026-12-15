@@ -21,28 +21,27 @@ use crate::connection::SessionPlacement;
 /// handle): its settings and transaction ([`SessionState`]) and the placement of its database that serves them.
 pub struct Session {
     pub(crate) state: SessionState,
-    pub(crate) service: Arc<SessionPlacement>,
 }
 
 impl Session {
     pub(crate) fn new(service: Arc<SessionPlacement>, database: impl Into<String>, timezone: &str, statement_timeout: Option<std::time::Duration>, parent: &CancellationToken) -> Result<Self> {
-        let state = SessionState::new(Arc::clone(&service), database, timezone, statement_timeout, parent)?;
-        Ok(Self { state, service })
+        let state = SessionState::new(service, database, timezone, statement_timeout, parent)?;
+        Ok(Self { state })
     }
 
     /// Waits up to the reopen wait window for a reopen of the session's database to attach the replacement, so
     /// that a command arriving while the reopen has no attachment runs on the replacement.
     pub async fn reopen_settled(&self) {
-        self.service.reopen_settled(self.state.database()).await;
+        self.state.service.reopen_settled(self.state.database()).await;
     }
 
-    pub fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { Some(self.service.shared_plans()) }
+    pub fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { Some(self.state.service.shared_plans()) }
 
     /// The database id of the attachment admitted for this session.
-    pub fn database_id(&self) -> Result<[u8; 16]> { self.service.database_id() }
+    pub fn database_id(&self) -> Result<[u8; 16]> { self.state.service.database_id() }
 
     /// Refuses, before any input is read, a write this session's principal cannot make on its database.
-    pub fn authorize_write(&self) -> Result<()> { self.service.authorize_write() }
+    pub fn authorize_write(&self) -> Result<()> { self.state.service.authorize_write() }
 
     /// Ends the session (see [`SessionState::close`]).
     pub fn close(self) { self.state.close(); }
@@ -52,14 +51,14 @@ impl Session {
 
     /// The release of one answer page of this session's database, under its principal's current Read admission.
     pub async fn answer_release(&self, cancellation: &CancellationToken) -> Result<rtdb_auth::AnswerRelease> {
-        self.service.answer_release(cancellation).await
+        self.state.service.answer_release(cancellation).await
     }
 
     /// Re-admits a captured result for release by the session that produced it.
     pub async fn grant_retained_delivery(
         &self, read: &crate::StatementRead, cancellation: &CancellationToken,
     ) -> Result<rtdb_database::delivery::DeliveryGrant> {
-        drop(self.service.admit_retained_statement(read, cancellation).await?);
+        drop(self.state.service.admit_retained_statement(read, cancellation).await?);
         read.delivery_grant().await
     }
 
@@ -71,12 +70,12 @@ impl Session {
 
     pub async fn query_context(&mut self) -> Result<Arc<QueryContext>> {
         let basis = self.state.read_basis().await?;
-        self.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await
+        self.state.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await
     }
 
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let mut basis = self.state.read_basis().await?;
-        let parsed = crate::statement::one_statement(sql, self.service.memory())?;
+        let parsed = crate::statement::one_statement(sql, self.state.service.memory())?;
         let selector = parsed.snapshot_selector()?;
         if selector.snapshot_token.is_some() || selector.snapshot_time.is_some() {
             let selected = crate::statement_settings::resolve_settings(
@@ -96,7 +95,7 @@ impl Session {
             }
         }
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let admission = self.service.query_admission(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
+        let admission = self.state.service.query_admission(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
         let binding = admission.binding();
         let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: binding.timezone.to_owned(), generate_series_end_exclusive: binding.generate_series_end_exclusive, ..Default::default() };
         let (prepared, context) = crate::statement::prepare_query_at_snapshot(parsed, admission, &options, &arguments, basis.resume_token.as_deref())?;

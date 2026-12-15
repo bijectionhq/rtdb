@@ -521,7 +521,10 @@ async fn an_autonomous_transaction_writes_its_target_database_and_keeps_the_sess
     assert_eq!(state.database(), "rtdb");
     let basis = decode_tx_basis(&state.effective_await_token().unwrap().unwrap()).unwrap();
     assert_eq!(basis.databases, BTreeMap::from([("other".into(), vec![tx.tx_id])]));
-    assert!(ids(&mut session, "docs").await.is_empty());
+    let missing = session.query_sql("SELECT _id FROM docs", vec![]).await.err().expect("no write created docs");
+    assert_eq!(missing.code.name, "rtdb.plan/table-not-found");
+    session.state_mut().set_database("other").unwrap();
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
     drop(session);
     placed.stop().await;
 }
@@ -536,7 +539,8 @@ async fn autonomous_execution_refuses_a_false_assertion_and_an_open_transaction(
     state.begin().unwrap();
     assert_eq!(state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap_err().code.name, "rtdb.session/tx-already-in-progress");
     state.rollback_tx().unwrap();
-    assert!(ids(&mut session, "docs").await.is_empty());
+    let missing = session.query_sql("SELECT _id FROM docs", vec![]).await.err().expect("no write created docs");
+    assert_eq!(missing.code.name, "rtdb.plan/table-not-found");
     drop(session);
     placed.stop().await;
 }
@@ -622,6 +626,7 @@ async fn awaited_writes_merge_await_tokens_across_database_changes() {
     let second = state.last_submitted().unwrap().tx_id();
     let token = decode_tx_basis(&state.effective_await_token().unwrap().unwrap()).unwrap();
     assert_eq!(token.databases, BTreeMap::from([("rtdb".into(), vec![first]), ("other".into(), vec![second])]));
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
     drop(session);
     placed.stop().await;
 }
