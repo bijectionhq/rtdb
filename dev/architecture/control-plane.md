@@ -749,6 +749,56 @@ SHARD-v2 R53 deleted the family wake due and the internal `ResolveFamily` peer r
 No publisher arms a family resolution due.
 `resolve_family` stays a reserved due kind: an item armed before the cutover still parses, and its fire drops it; a due report naming the reserved `ResolveFamily` purpose decodes with that entry dropped.
 
+## Network planes
+
+A process's network surface is organized by audience, not by protocol.
+Each plane is one sealed listener type with its own authentication contract, and the code, never configuration, decides which services a plane serves.
+Authority checked on each call stays in force on every plane; the plane is the outer boundary, not a replacement for it.
+This section records the endgame and the cutover that reaches it; each stage lands as a hard cutover that updates this section, `spec/control-plane.allium` and `spec/trust.allium` in the same commit.
+
+| Plane | Who connects | Authentication | Serves |
+| --- | --- | --- | --- |
+| Client | applications, tools, the edge's pgwire splice | TLS under the node's own identity, SNI names the pool; credentials, capability chains or a possession-only client key per call | pgwire (ALPN `postgresql`), and on ALPN `h2`: `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and Flight SQL |
+| Peer | same-cell nodes, workers, followers, control and the ingress | mutual TLS under cell-issued process identities; the ALPN names the protocol and the certificate's cell, pool and role decide admission | framed `rtdb.peer.cell.v1`, pool relay, routed ingress, idle owner, membership gossip, peer cache and jobs |
+| Operator | operators and their automation | mutual TLS under an operator identity (see [trust](trust.md)) | `rtdb.operator.v1`, served only by control |
+| Probe | load balancers and orchestrators | none; it carries no data | `/healthz/started`, `/healthz/alive`, `/healthz/ready` |
+
+### Plane invariants
+
+- A node's only client entry is its client front; the engine binds no socket of its own, and tests reach the pgwire and gRPC servers through `serve_connection` over memory streams.
+- One process binds one peer listener; every mutual TLS protocol between cell processes is an ALPN on it, so no protocol has a dedicated port.
+- No gRPC package is served by more than one plane, so a package's full method set answers on its plane and no listener answers a partial subset with `UNIMPLEMENTED`.
+- Operator-only RPCs live in `rtdb.operator.v1`: the cell accounts, fence actor resolution and fence register rebuild, region loss and recovery reads, the forced `SwapFenceLineage`, grant-root administration, `RevokePrincipal`, `RetirePool`, `Move`, `Drain`, reservation limits and `finish-block`.
+- Tenant lifecycle authorized by the tenant's own capability or configured account stays on the client plane: `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume`, `CreateInstallation` and `DeleteInstallation`.
+- Read-only access is authorization only: a principal whose grant or capability lacks write is refused writes with `rtdb.auth/read-only-grant` on every protocol, and no listener carries a read-only mode.
+- Metrics leave the process only through its push exporters; the probe plane serves no metrics and no action.
+- A member record advertises its client address beside its peer address, so the edge dials what the node bound rather than a port both sides configure.
+- `Deployment::Local` alone carries `LocalListener`, a loopback-only plaintext pgwire and gRPC listener for development; no other deployment or role can express it.
+
+### Edge
+
+The ingress process binds one client-facing TLS port.
+ALPN `postgresql` splices the connection, unread, to a ranked member's client front of the pool its SNI names.
+ALPN `h2` terminates at `rtdb_adapter_server::ingress::RoutedIngress`, which authorizes each RPC's pool target against the client certificate and forwards it over the peer plane under `rtdb-pool-http2/1`.
+The `flightListen` key and its separate port do not exist.
+
+### Configuration
+
+Process configuration owns every socket: `process.node.{peer, clientPort}`, `process.worker.peer`, `process.follower.peer`, `process.control.{peer, operator}`, `process.ingress.listen` and an optional `probe` per process.
+Engine configuration owns service settings only: `pgwire: {maxConnections}`, `flightSql: {…timeouts}` (absent means Flight SQL is not served), `paging: {pageTokenTtl}`.
+The engine keys `server`, `grpc` and `healthz` and every engine `host`, `port`, `readOnlyPort` and `ssl` field do not exist.
+
+### Cutover
+
+| Stage | Change | Status |
+| --- | --- | --- |
+| 1 | Remove the engine sockets and the read-only port; engine keys become service settings; `LocalListener` for `Deployment::Local`; tests serve over memory streams | planned |
+| 2 | Member records advertise the client address; the edge's `nodeClientPort` goes | planned |
+| 3 | Peer cache and jobs become peer-listener ALPNs; `peerCachePort` and the worker job port go | planned |
+| 4 | One edge port; `flightListen` goes | planned |
+| 5 | Operator identity class and the `rtdb.operator.v1` package; operator RPCs leave `rtdb.cell.v1`, `rtdb.admin.v1`, `rtdb.data.v1` and the framed peer protocol | planned |
+| 6 | Probe plane: health keeps only the probes; `/metrics` and `finish-block` go | planned |
+
 ## Deployment roots
 
 A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraform/rtdb-cell` holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge; each pool is its own `aws/terraform/rtdb-pool` root, applied by Control over the cell root's `pool_contract` output.

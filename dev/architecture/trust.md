@@ -217,6 +217,17 @@ The maximum scope is served because admission checks every link against it and a
 Integrity is the server-authenticated TLS of the cell CA plus each rotation's own signatures under the rule it replaces, and the set carries no private key, seed or token (`RootSetIsPublicVerificationMaterial`).
 No right governs this read: `Right::ReadPublicRoots` and `AccessTarget::PublicRoots` are gone, and bit 5 stays unassigned.
 
+## Operator identity
+
+This section records the endgame of [network planes](control-plane.md#network-planes) stage 5; until that stage lands, an operator is a control-pool member as [grant-root administration](#grant-root-administration) describes.
+Operators are their own identity class, distinct from every process identity.
+The issuance function certifies an operator from its IAM role `rtdb.<cell>.operator.<name>` with one `urn:rtdb:operator:<cell>/<name>` URI, under the same cell CA and certificate lifetime as process identities, and only for the home account.
+An operator certificate names no pool, node or storage domain, and a process certificate never names an operator.
+The control process's operator listener admits only operator certificates of its own cell, and `rtdb_trust::operator::authorize` admits each operator RPC for that named operator into a `Permit` bound to the request's typed target, effect and digest, exactly as it does today for a framed control member.
+The permit's principal, revocation principal and receipt name the operator, so revocation and audit are per operator rather than per control member.
+Control members stop being operators: a control-pool certificate reaches only the peer plane.
+The `rtdb` operator verbs present an operator certificate and call `rtdb.operator.v1`.
+
 ## Chain admission
 
 pgwire and Flight SQL admit a chain under the node's trust roots whether or not `authn` has a rule for the connection, so a node whose `authn` names no account admits exactly the chains of its cell's registered roots and its own pool's signer.
