@@ -1,0 +1,40 @@
+= Temporal SQL and concurrent inserts on loopback
+
+XTDB 2.2.1, RTDB after cleanup (`62b6bb6a74`) and a build with restored XTQL and Transit returned identical normalized results for the cases in `temporal_compare.py`.
+The original pre-cleanup candidate `c5a9606b11` failed to compile, so the comparison uses an earlier revision with the sharding code (`f5d6cb3a70`).
+That historical revision matched the valid-time boundary reads, pre-correction snapshot, deletion history and rollback.
+It rejected PATCH with `rtdb/reserved-field` on `_rtdb_written_basis`, preventing the dependent join from running.
+The historical process also overflowed a worker stack under the debug defaults.
+Both builds used `RUST_MIN_STACK=33554432` for the write measurements.
+The check covers three valid-time boundaries, full history after a correction and a deletion, an earlier system-time snapshot, rollback, PATCH and a join.
+It compares the order and equality of system timestamps independently of wall clocks.
+
+== One database and one writer
+
+Both RTDB revisions ran the pgwire test fixture `Running::start(ServerConfig::default(), None)` on an Apple M1 Pro with four Tokio worker threads and unoptimized builds.
+Each build used one hosted database with a synthetic clock.
+After an initial 80-write run per concurrency level, each round used `--clients 1 4 8 --writes 96`.
+Each level used a new table and 96 independent autocommit inserts divided among the clients.
+The harness checked the final visible count after each level.
+The two builds ran sequentially, alternating which went first in three rounds.
+The table reports median throughput, its range across rounds and the median of the three per-round p95 latencies.
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Revision |Clients |Commits/s |Range |p95 (ms)
+|`f5d6cb3a70` |1 |16.4 |16.1–16.5 |74.0
+|`f5d6cb3a70` |4 |39.6 |36.4–40.1 |135.6
+|`f5d6cb3a70` |8 |23.0 |20.8–34.3 |525.7
+|`62b6bb6a74` |1 |21.5 |21.3–23.1 |49.6
+|`62b6bb6a74` |4 |39.9 |25.9–40.0 |135.4
+|`62b6bb6a74` |8 |35.9 |21.3–38.1 |533.2
+|===
+
+Both builds reached their highest median throughput at four clients, at about 40 commits per second.
+At eight clients, median p95 latency rose to over half a second on both builds.
+The ranges overlap at four and eight clients, so these samples give no clear evidence of a throughput regression with concurrent writers.
+
+These short runs on a shared development machine measure the complete pgwire path.
+Neither configuration distributes writes across shards.
+To quantify the effect of retiring sharding, use a sustained workload on dedicated hosts with release builds, equivalent durable replication, and a historical database actually distributing writes over several shard writers.
+Measure queueing, append latency and retry counts alongside client latency before attributing a bottleneck to the log.

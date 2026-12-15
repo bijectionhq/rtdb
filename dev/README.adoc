@@ -94,6 +94,7 @@ It exits unsuccessfully on an execution error, a violated expectation or any dif
 The second command times independent autocommit inserts in one table per concurrency level and checks their visible count.
 Compare repeated runs on equivalent hardware, build profiles, replica counts and durable media.
 A loopback test measures client concurrency and cannot establish horizontal capacity across hosts.
+See the link:../bench/scripts/temporal-comparison.adoc[historical comparison and measurement limits].
 
 == Replaying XTDB history
 
