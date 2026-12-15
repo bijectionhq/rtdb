@@ -108,9 +108,14 @@
       "since": 0, "time": 100, "guard": { "absent": { "places": [], "families": ["tenant"], "valid": "all" } }, "holds": false
     },
     {
-      "name": "absent holds once the row is deleted",
+      "name": "absent holds at a valid time after the row is deleted",
       "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "delete": { "id": "a", "place": "t1" } }],
-      "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": "all" } }, "holds": true
+      "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": { "at": 100 } } }, "holds": true
+    },
+    {
+      "name": "absent fails across all valid times after a delete leaves a historical slice",
+      "steps": [{ "put": { "id": "a", "place": "t1", "n": 1 } }, { "delete": { "id": "a", "place": "t1" } }],
+      "since": 0, "time": 100, "guard": { "absent": { "places": ["t1"], "valid": "all" } }, "holds": false
     },
     {
       "name": "absent fails on a row that expires after the commit",
