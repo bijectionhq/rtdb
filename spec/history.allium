@@ -541,6 +541,7 @@ rule RecordInPlaceRestore {
     -- The private cold-restore receipt authenticates the successor epoch's restore with its Exact source and singleton marker.
     -- Replay checks adjacency in log positions and records the marker and surviving cut in database versions.
     -- Exposing or retrying a parked restore requires the parked head to record the marker's signed LSN.
+    -- A parked restore names its predecessor by the writer epoch the head register records, never by the head version, which annex changes while parked (a fired due, a raised floor) advance past it.
     -- The parked restore publishes the cap time authenticated by that marker, including its absence when the surviving cut has no time.
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
     -- A fork pin addresses the parent catalog by log position and its exact inherited cut by database version.
