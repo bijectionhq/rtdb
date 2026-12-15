@@ -65,7 +65,6 @@ impl Writes<'_> {
                 refusal = %anomaly.code.name, "Recovering the log writer after an interrupted write");
             writer.pipeline.withdraw();
             let resumed = stream.and_then(|stream| {
-                writer.pipeline.resume().ok()?;
                 let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through())).ok()?;
                 writer.sequencer.resume(decided);
                 writer.next = next_lsn;
@@ -140,50 +139,14 @@ impl Writes<'_> {
             gate.settle_recovered(head).await?;
         }
         let stream = state.stream;
-        let reload = state.records.iter().zip(&state.entry_sections).enumerate().any(|(offset, (record, sections))| {
-            state.floor.0 + offset as u64 > acknowledged.0
-                && (matches!(record, Record::Extension(_)) || reload_writer_fold(sections))
-        });
-        if reload {
-            let pipeline = self.database.write_view().new_pipeline()?;
-            let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
-            writer.pipeline = pipeline;
-            writer.next = next(head)?;
-            writer.sequencer.resume(stream.version(head)?);
-            writer.acknowledged = head;
-            self.database.seat.phase.set_mode(WriterMode::Serving);
-            return Ok(());
-        }
-        let buffers = Arc::clone(&self.database.buffers);
-        let record_facts = self.database.db_log.record_facts();
-        let (state, writer) = self.database.seat.phase.writing_mut().ok_or_else(no_writer)?;
-        for (offset, record) in state.records.iter().enumerate() {
-            let position = state.floor.0 + offset as u64;
-            if position <= acknowledged.0 {
-                continue;
-            }
-            let logical = stream.version(Lsn(position))?.0;
-            let sections = &state.entry_sections[offset];
-            if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, record_facts)? {
-                let record = TransactionRecord::Tx(tx);
-                writer.pipeline.recover_decoded(&buffers, logical, record).await?;
-            } else {
-                for anchor in control_anchors(record, sections, logical) {
-                    anchor.apply(&mut writer.pipeline)?;
-                }
-            }
-            writer.acknowledged = Lsn(position);
-        }
-        if let Some(lo) = state.transactions.head().meta.witnessed_lo() {
-            writer.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))?;
-        }
-        writer.pipeline.resume()?;
-        let (decided, next_lsn) = resume_position(stream, head, Version(writer.pipeline.decided_through()))?;
+        // catch_up already folded every frame. Reuse the same captured basis as a newly seated writer.
+        let pipeline = self.database.write_view().new_pipeline()?;
+        let (decided, next_lsn) = resume_position(stream, head, Version(pipeline.decided_through()))?;
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
+        writer.pipeline = pipeline;
+        writer.acknowledged = head;
         writer.sequencer.resume(decided);
         writer.next = next_lsn;
-        if writer.pipeline.durable().cut() == state.transactions.cut() {
-            writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
-        }
         self.database.seat.phase.set_mode(WriterMode::Serving);
         Ok(())
         }).await
@@ -201,5 +164,49 @@ mod tests {
         assert_eq!(resume_position(stream, Lsn(7), Version(29)).unwrap(), (Version(29), Lsn(10)));
         assert!(resume_position(stream, Lsn(u64::MAX), Version(29)).is_err());
         assert!(resume_position(FrameCoordinates::default(), Lsn(7), Version(u64::MAX)).is_err());
+    }
+
+    #[tokio::test]
+    async fn recovery_adopts_the_replayed_receipt_and_the_control_frame_beyond_it() {
+        use crate::pipeline::tests::put;
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        db.apply_transaction(&put(3, 3, "acknowledged")).await.unwrap();
+        let epoch = db.authority().unwrap();
+        let request = put(1, 1, "landed");
+        let planned = db.writes().decide_one(
+            &request, TransactionOrder::Local, &VerifiedClaims::default(), None, None,
+        ).await.unwrap();
+        let Planned::Append(write) = planned else { panic!("expected a fresh decision") };
+        let position = write.version;
+        let window = std::time::Duration::from_secs(3600);
+        let mut control = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let section = rtdb_fold_persisted::sections::HistoryWindow { micros: window.as_micros() as u64 };
+        control.entry.sections = rtdb_history::Entry::new(vec![
+            rtdb_value::schema::Framed::encode(&section).unwrap().into_untyped(),
+        ]).unwrap();
+        let head = control.at;
+        let version = control.version;
+        let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
+        assert!(authority.append(vec![write, control], 0).await.is_ok());
+        assert!(db.state().head < head);
+        let _ = db.writes().begin_write_recovery(AttemptError::Local(missing_receipt()));
+        assert!(db.seat.phase.recovering());
+        db.writes().recover_writer().await.unwrap();
+
+        let writer = db.seat.phase.serving().unwrap();
+        assert_eq!(writer.acknowledged, head);
+        assert_eq!(writer.sequencer.last(), version);
+        assert_eq!(writer.next, next(head).unwrap());
+        assert_eq!(writer.pipeline.durable().head().applied_version(), version);
+        assert_eq!(writer.pipeline.meta().history_window(), window);
+        let replay = db.apply_transaction(&request).await.unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.basis.position(), position.0);
+        let after = db.apply_transaction(&put(2, 2, "after")).await.unwrap();
+        assert_eq!(after.basis.position(), version.0 + 1);
     }
 }

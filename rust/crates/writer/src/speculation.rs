@@ -337,10 +337,7 @@ impl SpeculativeHead {
 
     /// The acknowledged state. Reads and `TxStatus` use only this.
     pub fn durable(&self) -> &TransactState { &self.durable }
-    pub fn durable_mut(&mut self) -> &mut TransactState {
-        self.next_generation();
-        &mut self.durable
-    }
+
     /// Replaces the physical representation of the acknowledged prefix at exactly the cut already folded.
     pub(crate) fn rebase_acknowledged(&mut self, head: HeadState) -> Result<()> {
         self.durable.rebase(head)
@@ -644,36 +641,6 @@ impl SpeculativeHead {
         }
         dropped.reverse();
         dropped
-    }
-
-    /// After [`Self::withdraw`]: folds one record committed beyond the acknowledged prefix.
-    pub async fn recover_decoded(&mut self, buffers: &Arc<BufferPool>, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
-        self.recover_staged(buffers, position, record).await.map(|applied| applied.receipt)
-    }
-
-    /// [`Self::recover_decoded`], answering the write it staged with the receipt (SHARD-v2 R69: a share an owner folds
-    /// publishes the write's automatic-expiry delta).
-    pub async fn recover_staged(&mut self, buffers: &Arc<BufferPool>, position: u64, record: TransactionRecord) -> Result<rtdb_tx::transact::Applied> {
-        if !self.in_flight.is_empty() {
-            return Err(order_error("Withdraw before recovering committed records"));
-        }
-        self.next_generation();
-        let applied = self.durable.apply_prefetched_staged(buffers, position, record).await?;
-        self.meta = Arc::clone(&self.durable.head().meta);
-        self.cut = self.durable.cut();
-        Ok(applied)
-    }
-
-    /// After [`Self::withdraw`] and any [`Self::recover_decoded`]: resumes deciding from the durable prefix.
-    pub(crate) fn resume(&mut self) -> Result<()> {
-        if !self.in_flight.is_empty() {
-            return Err(order_error("Withdraw before resuming"));
-        }
-        self.next_generation();
-        self.staged.clear();
-        self.meta = Arc::clone(&self.durable.head().meta);
-        self.cut = self.durable.cut();
-        Ok(())
     }
 }
 

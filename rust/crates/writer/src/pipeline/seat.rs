@@ -242,14 +242,6 @@ impl SeatPhase {
         }
     }
 
-    /// The writer's prefix and the writer, borrowed apart.
-    pub(super) fn writing_mut(&mut self) -> Option<(&Committed, &mut super::Speculation)> {
-        match self {
-            Self::Writing { prefix, occupant } => Some((prefix, &mut occupant.writer)),
-            _ => None,
-        }
-    }
-
     /// The writer on this seat, serving or recovering.
     pub(super) fn writer(&self) -> Option<&super::Speculation> {
         self.occupant().map(|occupant| &occupant.writer)

@@ -192,6 +192,9 @@ Release compares that exact prefix to the then-current prefix and refuses delive
 
 A generation combines a fresh head incarnation with a checked counter.
 Withdrawal, recovery, relevant ordered controls and new lineage erasures retire the generation.
+After an interrupted append, replay folds the settled prefix once.
+Recovery uses the same pipeline constructor as writer installation, capturing the applied version and recorded cut even when control frames follow the last transaction.
+Both local withdrawal and replay derive the next log position from the later of the head version and the highest durable decision.
 A rebuild or a writer restart gives the new head a fresh incarnation even when it starts from the same applied cut.
 Data binds Submit to the ordered writer independently of the speculative snapshot, so a retry can reach its receipt even when the snapshot is absent.
 The writer first compares the authenticated key to the retained receipt or joins the same key's pending decision.
