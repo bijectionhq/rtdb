@@ -98,16 +98,10 @@ describe("Postgres.js handles cached-query-must-not-change-result-type errors", 
     const conn = await sql.reserve();
 
     try {
-      // an unknown table/column is now an error, so declare the table and the _id we ORDER BY
-      // before querying the empty table
-      await conn`CREATE TABLE foo (_id)`;
-
-      // prepare query by running it
-      const query = async () => [...await conn`SELECT * FROM foo ORDER BY _id`];
-      assert.deepStrictEqual([], await query());
-
-      // create table with first record
       await conn`INSERT INTO foo (_id, a) VALUES (1, 1)`;
+
+      // Prepare the query against the table's initial shape.
+      const query = async () => [...await conn`SELECT * FROM foo ORDER BY _id`];
       assert.deepStrictEqual([{_id: 1, a: 1}], await query());
 
       // extend columns

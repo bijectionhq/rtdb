@@ -34,13 +34,14 @@ describe("code examples", function () {
     `;
 
     console.log([...(await sql`SELECT _id, name FROM users`)]);
-    // => [ { _id: 2, name: 'Jeremy' }, { _id: 1, name: 'James' } ]
+    // Postgres.js reads bigint IDs as strings by default.
+    // => [ { _id: '2', name: 'Jeremy' }, { _id: '1', name: 'James' } ]
 
     assert.deepStrictEqual(
       [...(await sql`SELECT _id, name FROM users ORDER BY _id`)],
       [
-        { _id: 1, name: "James" },
-        { _id: 2, name: "Jeremy" },
+        { _id: "1", name: "James" },
+        { _id: "2", name: "Jeremy" },
       ],
     );
   });
