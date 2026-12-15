@@ -63,7 +63,11 @@ impl Attachment {
     async fn admit_query(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
         self.placed.serve(async {
             cancellation.run_until_cancelled(async {
-                Ok(HeldRead::from(self.placed.handle().admit_read(self.placed.files(), at).await?))
+                let start = self.placed.runtime_now();
+                let read = self.placed.handle().admit_read(self.placed.files(), at).await?;
+                tracing::debug!(target: "rtdb::session::commit",
+                    query_cut_us = self.placed.runtime_now().saturating_duration_since(start).as_micros() as u64);
+                Ok(HeldRead::from(read))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -76,9 +80,16 @@ impl Attachment {
         self.placed.serve(async {
             cancellation.run_until_cancelled(async {
                 let at = ReadSelector::linearizable();
+                let start = self.placed.runtime_now();
                 let admitted = self.placed.handle().admit_read(self.placed.files(), at).await?;
+                let cut = self.placed.runtime_now();
                 let head = CapturedHead::from(admitted.head().clone());
-                admitted.open_read(&head.all_tables()?).await.map(DatabaseRead::from)
+                let tables = head.all_tables()?;
+                let read = admitted.open_read(&tables).await?;
+                tracing::debug!(target: "rtdb::session::commit", resident_tables = tables.len(),
+                    write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
+                    residency_us = self.placed.runtime_now().saturating_duration_since(cut).as_micros() as u64);
+                Ok(DatabaseRead::from(read))
             }).await.ok_or_else(interrupted)?
         }).await
     }

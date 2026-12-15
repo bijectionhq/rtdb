@@ -247,6 +247,8 @@ impl Node {
     /// for this call, resubmitting within `min(statement_timeout, not_after)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: Vec<TxOp>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        let monotonic = self.monotonic();
+        let started = monotonic.now();
         self.admit_operation_erasure(database, &operations, principal, placement, cancellation).await?;
         let (_, admission) = self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
@@ -256,9 +258,12 @@ impl Node {
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         let now = self.now();
         let submitting = Submitting::new(SubmissionKey::for_commit(commit.key, now, commit.statement_timeout), now, commit.statement_timeout);
-        let monotonic = self.monotonic();
+        let ordered = monotonic.now();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
         let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, admitted, submitting, clocks, || self.now(), cancellation).await?;
+        tracing::debug!(target: "rtdb::session::commit",
+            admission_us = ordered.saturating_duration_since(started).as_micros() as u64,
+            submit_us = monotonic.now().saturating_duration_since(ordered).as_micros() as u64);
         Ok(SubmittedTx { database: DatabaseId(database.database_id()), tx_id: result.tx_key().tx_id, settled: Some(result) })
     }
 

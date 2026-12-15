@@ -982,7 +982,11 @@ impl FlushRead<'_> {
         {
             return Err(no_writer());
         }
+        let clock = self.database.monotonic();
+        let projecting = clock.now();
         let floor = self.database.fork_history().project_floor(through, window, None).await?;
+        tracing::debug!(target: "rtdb::writer::commit",
+            project_floor_us = clock.now().saturating_duration_since(projecting).as_micros() as u64);
         let at = self.database.state().floor_lsn(rtdb_value::coord::Version(floor.position))?;
         let head = log.raise_restorable_floor(observed, floor, at).await.map_err(rtdb_log::write_error)?;
         self.database.raised_restorable_floor(&head);

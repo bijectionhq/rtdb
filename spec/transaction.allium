@@ -1,4 +1,6 @@
 -- allium: 3
+-- Session commit diagnostics measure each resolution and decision attempt separately from the outer submission.
+-- Timing events contain durations and counts without SQL, keys, values or caller identity.
 -- A fence issuer is ordered by store epoch and then by lineage generation.
 -- A submit names a fence lineage exactly when either branch carries a fence write, and every fence write in it acts in the authenticated actor's lineage of that name.
 -- A retry or replay of a fence submit derives the same lineage namespace from the receipt's principal and the submitted lineage name.

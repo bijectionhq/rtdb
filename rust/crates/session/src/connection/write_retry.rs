@@ -129,6 +129,7 @@ async fn decide(
             first = FirstAttempt::None;
             continue;
         }
+        let started = clocks.monotonic.now();
         let resolved = match std::mem::replace(&mut first, FirstAttempt::None) {
             FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved,
             FirstAttempt::None => match fresh.resolve().await {
@@ -141,7 +142,12 @@ async fn decide(
         let request = resolved.ops.guarded(key.clone(), submitting.not_after(), resolved.claim, fingerprint, memory)?
             .with_visibility(resolved.visibility)
             .with_permit_provenance(admitted.cloned())?;
-        match submit(writer, submitting, request, clocks, cancellation).await? {
+        let resolved_at = clocks.monotonic.now();
+        let outcome = submit(writer, submitting, request, clocks, cancellation).await;
+        tracing::debug!(target: "rtdb::session::commit",
+            resolve_us = resolved_at.saturating_duration_since(started).as_micros() as u64,
+            decide_us = clocks.monotonic.now().saturating_duration_since(resolved_at).as_micros() as u64);
+        match outcome? {
             None => return Ok((key, Decided::TakenKey(anchor))),
             Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
                 if read { return Err(read_conflict()); }

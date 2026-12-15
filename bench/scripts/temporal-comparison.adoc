@@ -185,3 +185,18 @@ These cases report insert p50 and p95 in milliseconds and rates based on time in
 The delay cases also time two successive `SELECT 1` probes after each pause and report complete cycles/s including the insert, pause and both reads.
 Every case checks the cumulative visible row count outside the timed interval, excluding the setup row.
 The last JSON line should report 8,832 visible rows for the default run or 9,600 for the extended run.
+
+==== Commit phase diagnostics
+
+Set RTDB_PROFILE_PHASES=1 when running one ignored profile in its own test process to collect debug events across the runtime.
+The test emits a JSON summary on stderr after each client process with count, sum, mean and maximum for each numeric field.
+The collector retains one aggregate per field and takes a lock per event, so measure headline rates separately with collection off.
+The same events are available through the rtdb::session::commit, rtdb::writer::commit and rtdb::writer::burst debug targets.
+
+The session measures permission admission, submission, individual resolution and decision attempts, read admission and opening the write's table view.
+The writer measures quorum freshness, waiting for a confirmed head, prefetch, channel backpressure, queue wait and time from offering a request to receiving its reply.
+Queue wait includes channel backpressure.
+The head barrier can include a checkpoint that was ahead of the request.
+The duration of finishing a cut includes any inline retention projection.
+Phase durations ending in _us are microseconds and can overlap.
+Counts of groups, attempts and client commands can differ.

@@ -255,6 +255,8 @@ struct Work {
     origin: Origin,
     /// The write's reads, prefetched by its caller at the writer's last published snapshot ([`WriterHandle::order`]).
     prefetched: Option<Prefetched>,
+    /// From the start of channel admission to the first decision attempt, including backpressure.
+    offered: Option<Tick>,
 }
 
 /// A write's reads as its caller prefetched them on its own task at a [`DecisionSnapshot`] of the speculative head, and
@@ -266,6 +268,12 @@ pub(super) struct Prefetched {
 }
 
 impl Work {
+    fn observe_queue(&mut self, now: Tick) {
+        if let Some(offered) = self.offered.take() {
+            tracing::debug!(target: "rtdb::writer::commit", queue_us = now.saturating_duration_since(offered).as_micros() as u64);
+        }
+    }
+
     fn key(&self) -> TxKey {
         TxKey {
             namespace: self.request.receipt_namespace(self.origin.transaction().authority().map(|authority| authority.receipt_namespace)),
@@ -672,18 +680,27 @@ impl WriterHandle {
         }
         let (reply, result) = oneshot::channel();
         let origin = origin(reply);
-        let mut work = Work { request, claims, origin, prefetched: None };
+        let mut work = Work { request, claims, origin, prefetched: None, offered: None };
+        let started = self.monotonic.now();
         if work.batchable() && work.origin.scope().is_none() {
             match self.prefetch(&work.request, &work.claims, work.origin.transaction().authority(), work.origin.visibility()).await {
                 Ok(reads) => work.prefetched = reads,
                 Err(error) => tracing::debug!(code = %error.code.name, "Prefetch failed; the ordered write will read the current head"),
             }
         }
+        let offered = self.monotonic.now();
+        work.offered = Some(offered);
         self.input
             .send(Submission::Write(work))
             .await
             .map_err(|_| pipeline_closed())?;
-        result.await.map_err(|_| pipeline_closed())?
+        let admitted = self.monotonic.now();
+        let reply = result.await.map_err(|_| pipeline_closed())?;
+        tracing::debug!(target: "rtdb::writer::commit",
+            prefetch_us = offered.saturating_duration_since(started).as_micros() as u64,
+            channel_us = admitted.saturating_duration_since(offered).as_micros() as u64,
+            offer_to_reply_us = self.monotonic.now().saturating_duration_since(offered).as_micros() as u64);
+        reply
     }
 
     /// The same published head used by write prefetch, with its generation and position.
@@ -786,10 +803,15 @@ impl WriterHandle {
     /// The confirmed head, and a publisher of what is built over it, planned against the chain's ledgers as the head's
     /// masks hold them.
     pub async fn planned_head(&self) -> Result<(HeadState, PlannedPublisher<'_>)> {
+        let started = self.monotonic.now();
         let cut = self.fresh_cut().await?;
+        let confirmed = self.monotonic.now();
         let (head, mark) = self
             .request(|reply| Submission::Control(Box::new(ports::WriterControl::PlannedHead { cut, reply })))
             .await?;
+        tracing::debug!(target: "rtdb::writer::commit",
+            fresh_cut_us = confirmed.saturating_duration_since(started).as_micros() as u64,
+            head_barrier_us = self.monotonic.now().saturating_duration_since(confirmed).as_micros() as u64);
         Ok((head, self.planned(mark)))
     }
 
@@ -1189,7 +1211,8 @@ impl Writer {
                     }
                     status.publish(&database);
                 }
-                Submission::Write(work) => {
+                Submission::Write(mut work) => {
+                    work.observe_queue(monotonic.now());
                     let Work { request, mut origin, .. } = work;
                     let resolved = Box::pin(database.apply_serial_transaction(
                         &request, origin.transaction(), origin.basis_generation(),
@@ -1275,7 +1298,10 @@ impl Writer {
                                 "Derived publications are waiting for the flush cut in progress")));
                         }
                     } else {
+                        let started = monotonic.now();
                         let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
+                        tracing::debug!(target: "rtdb::writer::commit",
+                            publish_derived_us = monotonic.now().saturating_duration_since(started).as_micros() as u64);
                         status.publish(&database);
                         let _ = reply.send(result);
                     }
@@ -1309,6 +1335,8 @@ async fn finish_cut(
     uploaded: std::result::Result<Result<UploadedCut>, tokio::task::JoinError>,
     waiting: &mut Waiting,
 ) {
+    let clock = database.monotonic();
+    let started = clock.now();
     let finished = match uploaded {
         Ok(Ok(uploaded)) => match database.authority() {
             Ok(writer_epoch) => Box::pin(database.flush_writer().finish_cut(writer_epoch, uploaded)).await.map(drop),
@@ -1321,6 +1349,7 @@ async fn finish_cut(
         tracing::warn!(code = %error.code.name, "A flush cut did not finish; the next group resumes it");
         database.boundary_root_pending(&error);
     }
+    let published = clock.now();
     let mut resealed = false;
     for (class, record, reply) in waiting.drain() {
         if !matches!(class, DerivedClass::Erasure { .. }) && !std::mem::replace(&mut resealed, true)
@@ -1343,6 +1372,9 @@ async fn finish_cut(
     // derived append does, rather than leave it refusing writes until some later append fails.
     Box::pin(database.writes().recover_after_failure()).await;
     status.publish(database);
+    tracing::debug!(target: "rtdb::writer::commit",
+        finish_cut_us = published.saturating_duration_since(started).as_micros() as u64,
+        drain_derived_us = clock.now().saturating_duration_since(published).as_micros() as u64);
 }
 
 /// Which derived publications a flush cut admits first once it is published: by deadline, so a backlog of compactions

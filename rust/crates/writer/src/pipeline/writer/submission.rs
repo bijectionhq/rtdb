@@ -341,7 +341,8 @@ pub(super) async fn stage_batch(
     let drained_batch_size = queued.len();
     let mut distinct = Vec::new();
     let mut keys = BTreeSet::new();
-    for work in queued {
+    for mut work in queued {
+        work.observe_queue(deciding);
         let key = work.key();
         if keys.contains(&key) {
             stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct)).await;
@@ -492,7 +493,7 @@ mod tests {
             options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };
-        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None }, result)
+        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, offered: None }, result)
     }
 
     #[tokio::test]

@@ -1152,7 +1152,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None }, answer)
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, offered: None }, answer)
     };
     let (original, mut original_answer) = work(put(1, 1, "original"));
     let (retry, mut retry_answer) = work(put(1, 1, "original"));
@@ -1207,7 +1207,7 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     };
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None }, answer)
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None, offered: None }, answer)
     };
     let visible = labelled(3, 2, 1, "visible");
     let different = labelled(3, 2, 1, "different");
