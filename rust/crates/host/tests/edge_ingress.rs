@@ -72,6 +72,15 @@ impl Cluster {
     }
 }
 
+async fn serve_splice_fixture(
+    edge: Box<dyn rtdb_net::BoundListener>, ingress: Arc<Splice>, cancellation: CancellationToken,
+) -> rtdb_value::error::Result<()> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let tls = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+        .with_no_client_auth().with_cert_resolver(Arc::new(rustls::server::ResolvesServerCertUsingSni::new()));
+    serve(edge, ingress, tls, |_| async { panic!("unexpected HTTP/2 session") }, cancellation).await
+}
+
 #[tokio::test]
 async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
     use rustls::{
@@ -113,7 +122,7 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
     let edge = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
     let edge_address = edge.local_addr();
     let cancellation = CancellationToken::new();
-    let serving = tokio::spawn(serve(edge, ingress, cancellation.clone()));
+    let serving = tokio::spawn(serve_splice_fixture(edge, ingress, cancellation.clone()));
     let rejected = network.dial(&edge_address, within).await.unwrap()
         .secure_client(ServerName::try_from("orders.cell-a.example.com").unwrap(), tls_client.clone(), within).await;
     assert!(rejected.is_err());
@@ -146,7 +155,7 @@ async fn a_node_that_advertises_no_client_address_is_never_offered_a_client() {
     let edge = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
     let edge_address = edge.local_addr();
     let cancellation = CancellationToken::new();
-    tokio::spawn(serve(edge, ingress, cancellation.clone()));
+    tokio::spawn(serve_splice_fixture(edge, ingress, cancellation.clone()));
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut tls_client = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
         .with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
@@ -166,7 +175,7 @@ async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
     let edge = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
     let edge_address = edge.local_addr();
     let cancellation = CancellationToken::new();
-    tokio::spawn(serve(edge, ingress, cancellation.clone()));
+    tokio::spawn(serve_splice_fixture(edge, ingress, cancellation.clone()));
     let mut client = network.dial(&edge_address, Duration::from_secs(5)).await.unwrap();
     client.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
     let mut answer = Vec::new();
@@ -277,4 +286,129 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
 
 fn wall_millis() -> i64 {
     rtdb_effects::WallClock::now(&rtdb_effects::system::SystemEffects::new()).as_millis().max(0)
+}
+
+#[tokio::test]
+async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
+    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
+    use rtdb_adapter_api::cell::v1::{PoolEnvelopeRequest, pool_envelope_reply::Outcome};
+    use rtdb_domain::names::{CellName, PoolName, RootId};
+    use rtdb_host::{assemble::assemble, memory::{MEMORY_CELL, MemoryMedia}, spec::{IngressSections, ProcessSpec, Role}};
+    use rtdb_identity::ingress::ClientPoolTrust;
+    use rtdb_trust::{
+        access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
+        capability::{Chain, Coverage, Leaf, PoolCeiling, PoolSigner, RootRef},
+        rights::{Right, RightSet},
+    };
+    use rustls::pki_types::PrivatePkcs8KeyDer;
+
+    let effects = rtdb_effects::system::effects();
+    let media = MemoryMedia::new(effects.clone()).unwrap();
+    let within = Duration::from_secs(30);
+    let signer = PoolSigner::new(1, &[19; 32]);
+    let mut control = media.embedded_control_spec();
+    let Role::Control(settings) = &mut control.role else { unreachable!() };
+    settings.assignment_root = Some(AssignmentRoot::new(signer.slot().key().clone()));
+    let (control, driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
+    let control_run = tokio::spawn(driver.run());
+    let directory = tempfile::tempdir().unwrap();
+    let mut node = media.embedded_node_spec(directory.path(), 512 << 20, std::time::UNIX_EPOCH).unwrap();
+    let Role::Node(settings) = &mut node.role else { unreachable!() };
+    settings.configuration.grpc = Some(Default::default());
+    settings.configuration.pgwire = Some(Default::default());
+    settings.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") };
+    settings.pool_class = Some(rtdb_cell_records::pool_class::PoolClass::parse("installation").unwrap());
+    let (node, driver) = assemble(node, media.providers("pool-a").await.unwrap()).await.unwrap();
+    let node_run = tokio::spawn(driver.run());
+    for handle in [&control, &node] {
+        tokio::time::timeout(within, handle.lifecycle().serving()).await.unwrap().unwrap();
+    }
+
+    let ca_key = KeyPair::generate().unwrap();
+    let mut ca_params = CertificateParams::default();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca = ca_params.self_signed(&ca_key).unwrap();
+    let key = KeyPair::generate().unwrap();
+    let mut params = CertificateParams::default();
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    params.subject_alt_names = ["urn:rtdb:client-cell:memory", "urn:rtdb:client-pool:pool-a"]
+        .into_iter().map(|uri| SanType::URI(uri.try_into().unwrap())).collect();
+    let cert = params.signed_by(&key, &Issuer::new(ca_params, ca_key)).unwrap();
+    let cell = CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
+    let clients = ClientPoolTrust::new(cell.clone(), std::slice::from_ref(ca.der())).unwrap();
+    let spec = ProcessSpec { role: Role::Ingress(IngressSections {
+        cell: Cell::new(MEMORY_CELL), listen: "[::1]:0".parse().unwrap(), options: IngressOptions::default(),
+    }) };
+    let (edge, driver) = assemble(spec, media.ingress_providers(clients).await.unwrap()).await.unwrap();
+    let edge_run = tokio::spawn(driver.run());
+    let serving = tokio::time::timeout(within, edge.lifecycle().serving()).await.unwrap().unwrap();
+    let address = serving.listen.unwrap();
+    let network = media.network();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(media.client_root().clone()).unwrap();
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions().unwrap().with_root_certificates(roots);
+    let pg = tls.clone().with_no_client_auth();
+    let grpc = tls.with_client_auth_cert(vec![cert.der().clone()], PrivatePkcs8KeyDer::from(key.serialize_der()).into()).unwrap();
+    let dial = async |mut config: rustls::ClientConfig, protocols: Vec<Vec<u8>>| {
+        config.alpn_protocols = protocols;
+        network.dial(&address, within).await.unwrap()
+            .secure_client("pool-a.memory.localhost".try_into().unwrap(), Arc::new(config), within).await
+    };
+    let slow = network.dial(&address, within).await.unwrap();
+    let stream = dial(grpc.clone(), vec![b"h2".to_vec()]).await.unwrap();
+    assert_eq!(stream.alpn_protocol(), Some(b"h2".as_slice()));
+    drop(slow);
+    let socket = std::sync::Mutex::new(Some(stream));
+    let channel = tonic::transport::Endpoint::from_static("http://pool-a.memory.localhost")
+        .connect_with_connector(tower::service_fn(move |_: http::Uri| {
+            let stream = socket.lock().unwrap().take();
+            async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
+        })).await.unwrap();
+    let mut client = rtdb_adapter_api::CellClient::new(channel);
+    let leaf = Leaf {
+        cell, pool_ceiling: PoolCeiling::CellWide, root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
+        root_version: 1, parent_digest: [0; 32],
+        subject_key: rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap(),
+        coverage: Coverage::Cell, rights: RightSet::only(Right::Read), access: Some(Access::READ),
+        expires_at: rtdb_value::timestamp::Timestamp(effects.wall().now().as_micros() + 120_000_000),
+    };
+    let chain = Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), leaf.root_version, rtdb_crypto::signed::Signed::sign(&leaf, &signer).unwrap()).unwrap();
+    let request = |pool: &str| {
+        let mut request = tonic::Request::new(PoolEnvelopeRequest {});
+        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.encode_base64url().parse().unwrap());
+        rtdb_wire::grpc::pool::target(&mut request, &PoolName::try_from(pool.to_owned()).unwrap());
+        request
+    };
+    assert_eq!(client.pool_envelope(request("pool-b")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    let reply = tokio::time::timeout(within, async {
+        loop {
+            use rtdb_adapter_api::data::v1::refusal::Reason;
+            match client.pool_envelope(request("pool-a")).await.map(|response| response.into_inner().outcome) {
+                Err(status) if status.code() == tonic::Code::Unavailable => {}
+                Ok(Some(Outcome::Refusal(refusal))) if matches!(refusal.reason, Some(Reason::Unavailable(_))) => {}
+                result => break result.unwrap(),
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.unwrap();
+    assert!(matches!(reply, Some(Outcome::Envelope(envelope)) if envelope.pool == "pool-a"));
+
+    for protocols in [vec![], vec![b"postgresql".to_vec(), b"h2".to_vec()], vec![b"h2".to_vec(), b"postgresql".to_vec()]] {
+        assert!(dial(grpc.clone(), protocols).await.is_err());
+    }
+    let mut stream = dial(pg, vec![b"postgresql".to_vec()]).await.unwrap();
+    assert_eq!(stream.alpn_protocol(), Some(b"postgresql".as_slice()));
+    let startup = b"\x00\x03\x00\x00user\x00rtdb\x00database\x00orders\x00\x00";
+    stream.write_u32((startup.len() + 4) as u32).await.unwrap();
+    stream.write_all(startup).await.unwrap();
+    let mut challenge = [0; 9];
+    tokio::time::timeout(within, stream.read_exact(&mut challenge)).await.unwrap().unwrap();
+    assert_eq!(&challenge, b"R\x00\x00\x00\x08\x00\x00\x00\x03");
+    drop(stream);
+    drop(client);
+    for (handle, run) in [(edge, edge_run), (node, node_run), (control, control_run)] {
+        handle.shutdown();
+        run.await.unwrap().unwrap();
+    }
 }

@@ -16,8 +16,8 @@ pub struct Endpoint {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServiceEndpoints {
     pub pgwire: Endpoint,
-    /// The Arrow Flight SQL listener, when the service serves one.
-    pub flight: Option<Endpoint>,
+    /// Only a local deployment or fixture can serve plaintext gRPC on a separate loopback socket.
+    pub local_grpc: Option<std::net::SocketAddr>,
     pub database: String,
     pub username: String,
 }
@@ -47,9 +47,8 @@ pub fn build_command(
         ("PG_DATABASE".to_owned(), endpoints.database.clone()),
         ("PG_USER".to_owned(), endpoints.username.clone()),
     ];
-    if let Some(flight) = &endpoints.flight {
-        env.push(("FLIGHT_SQL_HOST".to_owned(), flight.host.clone()));
-        env.push(("FLIGHT_SQL_PORT".to_owned(), flight.port.to_string()));
+    if let Some(address) = endpoints.local_grpc {
+        env.push(("RTDB_LOCAL_GRPC".to_owned(), address.to_string()));
     }
 
     let (program, args) = match executor {
@@ -112,6 +111,7 @@ pub async fn run_client(command: ClientCommand, executor: ClientExecutor) -> Tes
     child
         .args(&command.args)
         .current_dir(&command.working_dir)
+        .env_remove("RTDB_LOCAL_GRPC")
         .envs(command.env)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -251,7 +251,7 @@ mod tests {
     fn endpoints() -> ServiceEndpoints {
         ServiceEndpoints {
             pgwire: Endpoint { host: "127.0.0.1".to_owned(), port: 15432 },
-            flight: Some(Endpoint { host: "127.0.0.1".to_owned(), port: 13000 }),
+            local_grpc: Some("[::1]:13000".parse().unwrap()),
             database: "rtdb".to_owned(),
             username: "rtdb".to_owned(),
         }
@@ -266,10 +266,14 @@ mod tests {
         assert_eq!(node.program, "yarn");
         assert!(node.args.contains(&"tap".to_owned()));
         assert!(node.env.contains(&("PG_PORT".to_owned(), "15432".to_owned())));
-        assert!(node.env.contains(&("FLIGHT_SQL_PORT".to_owned(), "13000".to_owned())));
-        let pgwire_only = ServiceEndpoints { flight: None, ..ep.clone() };
-        let without_flight = build_command(ClientExecutor::Node, root, "lang/js", "test/test.js", &pgwire_only);
-        assert!(!without_flight.env.iter().any(|(name, _)| name.starts_with("FLIGHT_SQL")));
+        assert!(node.env.contains(&("RTDB_LOCAL_GRPC".to_owned(), "[::1]:13000".to_owned())));
+        let edge = ServiceEndpoints {
+            pgwire: Endpoint { host: "pool-a.cell.test".to_owned(), port: 5432 }, local_grpc: None, ..ep.clone()
+        };
+        let flight = build_command(ClientExecutor::Rust, root, "lang/rust", "flight_sql_test", &edge);
+        assert!(flight.env.contains(&("PG_HOST".to_owned(), "pool-a.cell.test".to_owned())));
+        assert!(flight.env.contains(&("PG_PORT".to_owned(), "5432".to_owned())));
+        assert!(!flight.env.iter().any(|(name, _)| name == "RTDB_LOCAL_GRPC"));
 
         let py = build_command(ClientExecutor::Python, root, "lang/python", "test/test_psycopg.py", &ep);
         assert_eq!(py.program, "poetry");

@@ -90,11 +90,6 @@ impl Listening {
         }
     }
 
-    pub fn with_permits(mut self, permits: Arc<Semaphore>) -> Self {
-        self.permits = permits;
-        self
-    }
-
     pub fn with_shutdown_grace(mut self, grace: Duration) -> Self {
         self.shutdown_grace = grace;
         self

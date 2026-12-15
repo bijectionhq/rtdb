@@ -48,7 +48,11 @@
       ],
       "require": {
         "Store has one wildcard AAAA alias to the NLB": "resource \"aws_route53_record\" \"ingress\" \\{\\s+zone_id = var\\.ingress\\.dns\\.zone_id\\s+name\\s*= \"\\*\\.\\$\\{var\\.ingress\\.dns\\.hostname\\}\"\\s+type\\s*= \"AAAA\"\\s+alias \\{\\s+name\\s*= aws_lb\\.ingress\\.dns_name\\s+zone_id\\s*= aws_lb\\.ingress\\.zone_id",
-        "the NLB dials IPv6 targets": "target_type\\s*= \"ip\"\\s+ip_address_type\\s*= \"ipv6\""
+        "the NLB dials IPv6 targets": "target_type\\s*= \"ip\"\\s+ip_address_type\\s*= \"ipv6\"",
+        "the edge has one TCP port through the NLB and task": "(?s)listen: '\\[::\\]:\\$\\{local\\.edge_port\\}'.*?resource \"aws_lb_target_group\" \"ingress\" \\{\\s+name_prefix\\s*= \"rtdb-p\"\\s+port\\s*= local\\.edge_port\\s+protocol\\s*= \"TCP\".*?resource \"aws_lb_listener\" \"ingress\" \\{\\s+load_balancer_arn = aws_lb\\.ingress\\.arn\\s+port\\s*= local\\.edge_port\\s+protocol\\s*= \"TCP\".*?portMappings\\s*= \\[\\{ containerPort = local\\.edge_port, protocol = \"tcp\" \\}\\]"
+      },
+      "forbid": {
+        "the edge has no second network listener": "flightListen|^resource \"aws_lb_listener\" \"(?!ingress\")"
       }
     },
     {
@@ -66,7 +70,7 @@
         "aws/terraform/rtdb-pool/main.tf"
       ],
       "forbid": {
-        "deployment listeners never bind an IPv4 literal": "(?:listen|flightListen|peer|host)\\s*[:=]\\s*[\\x27\"]?(?:\\d{1,3}\\.){3}\\d{1,3}\\b"
+        "deployment listeners never bind an IPv4 literal": "(?:listen|peer|host)\\s*[:=]\\s*[\\x27\"]?(?:\\d{1,3}\\.){3}\\d{1,3}\\b"
       }
     },
     {

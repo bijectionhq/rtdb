@@ -22,9 +22,7 @@ locals {
   aws_suffix  = data.aws_partition.current.dns_suffix
   peer_port   = 3001
   client_port = 6432
-  pgwire_port = 5432
-  flight_port = 3000
-  flight      = var.ingress.flight
+  edge_port   = 5432
   domain      = var.storage.domain
   data_root   = var.storage.prefix == null || var.storage.prefix == "" ? "data/${local.domain}" : "${trimsuffix(var.storage.prefix, "/")}/data/${local.domain}"
   role_kinds  = toset(["node", "worker", "follower", "ingress", "control"])

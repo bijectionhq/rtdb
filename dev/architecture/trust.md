@@ -150,12 +150,17 @@ Zone claims from other roles, ambiguous claims, account-local AZ names, and clai
 `ClientDomain` is the DNS domain a cell serves clients under.
 The issuance function and `LocalAuthority::serving` name `<pool>.<domain>` in data pool certificates and `*.<domain>` in the home account's ingress certificate.
 Pgwire and direct pool listeners use `rtdb_net::tls::validation::optional_client_possession` to prove the client's in-memory key.
+On the edge's single TLS port, a ClientHello must offer exactly one protocol.
+The edge splices `postgresql` unchanged to the advertised front of a member of the SNI pool.
+Only `h2` terminates under the ingress wildcard.
 The cell HTTP/2 ingress also verifies the client certificate's issuer and scope using the client trust configuration of its own certified cell.
 The certificate's URI SANs name the cell and each authorized pool.
 The selected pool still admits each protected RPC's capability chain against the TLS client key.
 Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
 
-Before any TLS, the cell's internal ingress load balancer admits only the one `store_client` security group the deployment names, never an address range, so a workload sharing the clients' subnets but not their group (a guest-code sandbox) cannot open a connection (`aws/terraform/rtdb-cell`).
+The deployed internal NLB admits TCP 5432 from the Cell's trusted IPv6 prefix list and the task admits that port only from the NLB security group (`aws/terraform/rtdb-cell`).
+Guest-code sandboxes must remain outside the trusted ranges.
+This network boundary differs from the stricter `StoreIngressAdmitsOnlyTheStoreClientGroup` premise in `spec/trust.allium`, which requires group membership even for workloads on a shared subnet.
 
 ## Capability chains
 

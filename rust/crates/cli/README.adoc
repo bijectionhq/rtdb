@@ -30,3 +30,10 @@ The receipt's format is 2.
 The node's TLS client front is `client`.
 A local deployment's node serves developer clients in plaintext on the loopback addresses `process.node.local: {pgwire, grpc}` names, announced as `localPgwire` and `localGrpc`, each null when not named.
 The engine's `flightSql: null` unmounts Flight SQL from the gRPC services.
+
+== Cell ingress
+
+Run the edge with one `process.ingress.listen` address, for example `'[::]:5432'`, and the cell's ingress identity.
+Use the same pool hostname and port for direct TLS pgwire (ALPN `postgresql`) and Flight SQL or gRPC (ALPN `h2`).
+Offer exactly one protocol.
+For HTTP/2, supply a client certificate issued under `process.ingress.clientCaPem` (the cell CA by default) and name an authorized pool in `x-rtdb-pool-target-bin` on every RPC.

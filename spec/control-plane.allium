@@ -916,6 +916,10 @@ entity PoolFeedShardHorizon {
 
 -- The pool front refuses a ClientHello naming another pool before sending TLS handshake bytes.
 -- The front and the ingress bound concurrent connections, and a slow ClientHello does not block later accepts.
+-- The edge binds one client socket and shares its connection limit and handshake deadline across pgwire and HTTP/2.
+-- The edge reads the ClientHello once and closes missing, unsupported or multiple ALPN offers before sending any handshake bytes.
+-- The sole ALPN postgresql selects a ranked member of the pool named in SNI and forwards the unchanged first flight.
+-- The sole ALPN h2 continues the handshake at the edge and routes each authorized RPC under rtdb-pool-http2/1 on the member's peer listener.
 -- A node's member record advertises the address its client front bound, and the edge splices a pgwire connection only to an advertised client address.
 -- A node that advertises no client address serves no client protocol and is never offered a client connection.
 
@@ -1045,6 +1049,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The home edge serves bootstrap before enabling member transit.
 -- One wildcard AAAA alias for the Store suffix resolves pool names to the serving ingress NLB.
 -- The ingress routes Store requests to the selected pool without traversing the home VPC.
+-- One TCP listener on 5432 passes both protocols to the ingress task on 5432.
 -- The AWS ingress NLB admits the trusted IPv6 list and reaches ingress targets over IPv6 for requests and health checks.
 -- RTDB node, worker, follower, control and ingress IPv6 socket binds accept only IPv6.
 -- Deployed Cell services bind and dial only native IPv6.

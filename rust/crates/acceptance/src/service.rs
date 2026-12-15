@@ -33,7 +33,7 @@ pub enum ReadyProtocol {
     /// pgwire port on loopback once it serves the `rtdb` database and `ISOLATED` more named `rtdb_case_<n>`.
     FixturePort { isolated_databases: u32 },
     /// The `rtdb` binary: `rtdb run --config CONFIG --ready-file READY --parent-stdin`, whose ready file holds the local
-    /// process receipt naming its `pgwire` and `flight` addresses.
+    /// process receipt naming its `localPgwire` and `localGrpc` addresses.
     LocalProcess { config: PathBuf },
 }
 
@@ -194,7 +194,7 @@ fn read_ready(protocol: &ReadyProtocol, ready: &Path) -> Result<Option<ServiceEn
     match protocol {
         ReadyProtocol::FixturePort { .. } => Ok(contents.trim().parse::<u16>().ok().map(|port| ServiceEndpoints {
             pgwire: Endpoint { host: "127.0.0.1".to_owned(), port },
-            flight: None,
+            local_grpc: None,
             database: DATABASE.to_owned(),
             username: USERNAME.to_owned(),
         })),
@@ -204,14 +204,17 @@ fn read_ready(protocol: &ReadyProtocol, ready: &Path) -> Result<Option<ServiceEn
             }
             let receipt: serde_json::Value = serde_json::from_str(&contents)
                 .map_err(|error| format!("malformed ready receipt {}: {error}", ready.display()))?;
-            let address = |name: &str| -> Result<Option<Endpoint>, String> {
+            let address = |name: &str| -> Result<Option<SocketAddr>, String> {
                 match receipt.get(name) {
                     None | Some(serde_json::Value::Null) => Ok(None),
                     Some(serde_json::Value::String(address)) => {
                         let address: SocketAddr = address
                             .parse()
                             .map_err(|error| format!("ready receipt {name} address '{address}': {error}"))?;
-                        Ok(Some(Endpoint { host: address.ip().to_string(), port: address.port() }))
+                        if !address.ip().is_loopback() {
+                            return Err(format!("ready receipt {name} must be loopback"));
+                        }
+                        Ok(Some(address))
                     }
                     Some(other) => Err(format!("ready receipt {name} is not an address: {other}")),
                 }
@@ -219,8 +222,8 @@ fn read_ready(protocol: &ReadyProtocol, ready: &Path) -> Result<Option<ServiceEn
             let pgwire = address("localPgwire")?
                 .ok_or_else(|| format!("ready receipt {} names no local pgwire address", ready.display()))?;
             Ok(Some(ServiceEndpoints {
-                pgwire,
-                flight: address("localGrpc")?,
+                pgwire: Endpoint { host: pgwire.ip().to_string(), port: pgwire.port() },
+                local_grpc: address("localGrpc")?,
                 database: DATABASE.to_owned(),
                 username: USERNAME.to_owned(),
             }))

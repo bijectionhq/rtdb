@@ -606,7 +606,7 @@ async fn a_worker_assembled_over_memory_media_serves_with_shared_keys_and_drains
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
     let addresses = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap();
-    assert_eq!(addresses.listen.len(), 1);
+    assert!(addresses.listen.is_some());
     assert!(addresses.node.is_some());
     handle.shutdown();
     assert_eq!(lifecycle.stopped().await, HostExit::Drained);
@@ -674,16 +674,37 @@ async fn a_worker_refuses_retiring_key_providers() {
     assert_eq!(refused.category(), AnomalyCategory::Incorrect);
 }
 
+fn ingress_trust(media: &MemoryMedia) -> rtdb_identity::ingress::ClientPoolTrust {
+    let cell = rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
+    rtdb_identity::ingress::ClientPoolTrust::new(cell, std::slice::from_ref(media.client_root())).unwrap()
+}
+
 #[tokio::test]
-async fn a_pgwire_only_ingress_assembled_over_memory_media_serves_and_drains() {
+async fn an_ingress_refuses_a_node_identity_and_another_cells_identity_before_binding() {
     let media = media();
-    let providers = media.ingress_providers();
+    let spec = |cell: &str| ProcessSpec { role: Role::Ingress(IngressSections {
+        cell: Cell::new(cell), listen: "[::1]:0".parse().unwrap(), options: Default::default(),
+    }) };
+    let providers = media.ingress_providers(ingress_trust(&media)).await.unwrap();
+    let refused = assemble(spec("other"), providers).await.err().unwrap();
+    assert_eq!(refused.code, crate::errors::CERTIFICATE_ROLE);
+
+    let mut providers = media.ingress_providers(ingress_trust(&media)).await.unwrap();
+    let Providers::Ingress(edge) = &mut providers else { unreachable!() };
+    (edge.identity, edge.certification) = media.issue_identity("pool-a", rtdb_identity::PoolRole::Member).await.unwrap();
+    let refused = assemble(spec(MEMORY_CELL), providers).await.err().unwrap();
+    assert_eq!(refused.code, crate::errors::CERTIFICATE_ROLE);
+}
+
+#[tokio::test]
+async fn an_ingress_assembled_over_memory_media_serves_and_drains() {
+    let media = media();
+    let providers = media.ingress_providers(ingress_trust(&media)).await.unwrap();
     assert!(matches!(providers, Providers::Ingress(_)));
     let spec = ProcessSpec {
         role: Role::Ingress(IngressSections {
             cell: Cell::new(MEMORY_CELL),
-            pgwire: "127.0.0.1:0".parse().unwrap(),
-            http2: None,
+            listen: "127.0.0.1:0".parse().unwrap(),
             options: rtdb_cell::edge::ingress::IngressOptions::default(),
         }),
     };
@@ -691,7 +712,7 @@ async fn a_pgwire_only_ingress_assembled_over_memory_media_serves_and_drains() {
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
     let addresses = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap();
-    assert_eq!(addresses.listen.len(), 1);
+    assert!(addresses.listen.is_some());
     assert!(addresses.node.is_none());
     handle.shutdown();
     assert_eq!(lifecycle.stopped().await, HostExit::Drained);
@@ -1240,13 +1261,12 @@ async fn assemble_refuses_mismatched_role_and_providers() {
     let ingress_spec = || ProcessSpec {
         role: Role::Ingress(IngressSections {
             cell: Cell::new(MEMORY_CELL),
-            pgwire: "127.0.0.1:0".parse().unwrap(),
-            http2: None,
+            listen: "127.0.0.1:0".parse().unwrap(),
             options: rtdb_cell::edge::ingress::IngressOptions::default(),
         }),
     };
     for (spec, providers) in [
-        (control_spec(), media.ingress_providers()),
+        (control_spec(), media.ingress_providers(ingress_trust(&media)).await.unwrap()),
         (control_spec(), media.worker_providers("pool-a").await.unwrap()),
         (ingress_spec(), media.control_providers().await.unwrap()),
         (ingress_spec(), media.providers("pool-a").await.unwrap()),

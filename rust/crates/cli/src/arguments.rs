@@ -61,9 +61,10 @@ Run it with the operator's register and due-signing key-home grants.\n\
 bind-pool-domain creates the pool's permanent storage-domain binding from the deployment in FILE.\n\
 On AWS, run it under the home control role before deploying the pool.\n\
 pool-domains reads each requested pool's binding and prints the cell's node_pools Terraform input as JSON.\n\
-A node terminates client TLS on its client port (default 6432, on the IP of its peer listener) with the cell's client\n\
-certificate, and advertises that address in its member record. The edge holds no certificate: it reads the SNI of each\n\
-client's ClientHello and splices the TCP stream to the client address a node of that pool advertises. pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n";
+The edge serves one TLS port (5432 in the cell Terraform deployment). Offer exactly one ALPN.\n\
+For pgwire use direct TLS (sslnegotiation=direct, ALPN postgresql) and name the pool by SNI.\n\
+The edge splices to a member's advertised client front (default 6432).\n\
+For gRPC and Flight SQL use ALPN h2 on the same edge port, a client certificate and a pool target per RPC.\n";
 
 const OPERATOR_FLAGS: &[&str] = &["trust", "identity-url", "identity-ca", "certificate", "private-key"];
 

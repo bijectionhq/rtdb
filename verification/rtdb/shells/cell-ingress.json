@@ -79,7 +79,8 @@
         "rust/crates/cell/src/edge/ingress.rs"
       ],
       "require": {
-        "a client cannot bypass the routed HTTP/2 listener through the pgwire splice": "if !pgwire \\{\\s*return Err\\(Anomaly::from_code\\(crate::edge::errors::FRONT_REFUSED,[^;]*;\\s*\\}[\\s\\S]*?self\\.offer\\(candidates, &hello\\)"
+        "the edge splices only a sole postgresql offer and terminates only a sole h2 offer": "(?s)let pending = PendingTls::read\\(client, MAXIMUM_HELLO_BYTES\\)\\.await\\?;\\s*let hello = pending\\.hello\\(\\);\\s*let protocol = hello\\.alpn\\(\\)\\.and_then\\(\\|mut offers\\| \\{\\s*let first = offers\\.next\\(\\)\\?;\\s*offers\\.next\\(\\)\\.is_none\\(\\)\\.then_some\\(first\\)\\s*\\}\\);\\s*match protocol \\{\\s*Some\\(PGWIRE_ALPN\\) => \\{\\s*let pool = hello\\.server_name\\(\\)\\.and_then\\(sni_pool\\).*?let \\(client, first\\) = pending\\.into_splice\\(\\);\\s*Ok\\(Connection::Pgwire \\{ client, pool, first \\}\\)\\s*\\}\\s*Some\\(GRPC_ALPN\\) => Ok\\(Connection::Http2\\(pending\\.terminate\\(tls\\)\\.await\\?\\)\\),\\s*_ => Err\\(Anomaly::from_code\\(crate::edge::errors::CLIENT_HELLO,",
+        "the one edge listener sends only terminated sessions to the RPC router": "(?s)tls\\.alpn_protocols = vec!\\[GRPC_ALPN\\.to_vec\\(\\)\\];.*?listening\\.run\\(move \\|client\\|.*?handshake\\(client, tls\\).*?Ok\\(Connection::Pgwire \\{ client, pool, first \\}\\) => splice\\.splice\\(client, pool, first\\)\\.await,\\s*Ok\\(Connection::Http2\\(stream\\)\\) => http2\\(stream\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),"
       }
     }
   ]

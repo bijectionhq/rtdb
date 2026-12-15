@@ -11,23 +11,46 @@
 # Tasks keep open TCP egress for AWS APIs, keepers and peers.
 
 locals {
-  # Clients reach pgwire on 5432 and Flight on 443.
-  ingress_listeners = { for name, listener in {
-    pgwire = { port = local.pgwire_port, container_port = local.pgwire_port, enabled = true }
-    flight = { port = 443, container_port = local.flight_port, enabled = local.flight }
-  } : name => { port = listener.port, container_port = listener.container_port } if listener.enabled }
-
   # The HTTP/2 ingress obtains the cell's client wildcard and authenticates client pool grants.
   ingress_process = <<-YAML
     process:
       ingress:
         cell: ${var.cell}
-        listen: '[::]:${local.pgwire_port}'
+        listen: '[::]:${local.edge_port}'
         shutdownGraceSecs: 20
-        %{if local.flight}flightListen: '[::]:${local.flight_port}'
         clientCaPem: ${jsonencode(var.ingress.client_ca_pem)}
-        %{endif}
   YAML
+}
+
+# Retain the existing 5432 path and issuance grant when upgrading a deployed cell.
+moved {
+  from = aws_lb_listener.ingress["pgwire"]
+  to   = aws_lb_listener.ingress
+}
+
+moved {
+  from = aws_lb_target_group.ingress["pgwire"]
+  to   = aws_lb_target_group.ingress
+}
+
+moved {
+  from = aws_vpc_security_group_ingress_rule.nlb["pgwire/ipv6"]
+  to   = aws_vpc_security_group_ingress_rule.nlb
+}
+
+moved {
+  from = aws_vpc_security_group_egress_rule.nlb["pgwire"]
+  to   = aws_vpc_security_group_egress_rule.nlb
+}
+
+moved {
+  from = aws_vpc_security_group_ingress_rule.ingress["pgwire"]
+  to   = aws_vpc_security_group_ingress_rule.ingress
+}
+
+moved {
+  from = aws_iam_role_policy.ingress_issuance[0]
+  to   = aws_iam_role_policy.ingress_issuance
 }
 
 resource "aws_vpc_security_group_egress_rule" "role_ipv6" {
@@ -123,31 +146,28 @@ resource "aws_security_group" "nlb" {
 
 # Customer workloads live in a separate sandbox VPC with no transit attachment or trusted IPv6 range.
 resource "aws_vpc_security_group_ingress_rule" "nlb" {
-  for_each          = { for listener, config in local.ingress_listeners : "${listener}/ipv6" => config.port }
   security_group_id = aws_security_group.nlb.id
   prefix_list_id    = data.aws_ec2_managed_prefix_list.trusted["ipv6"].id
   ip_protocol       = "tcp"
-  from_port         = each.value
-  to_port           = each.value
+  from_port         = local.edge_port
+  to_port           = local.edge_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "nlb" {
-  for_each                     = local.ingress_listeners
   security_group_id            = aws_security_group.nlb.id
   referenced_security_group_id = aws_security_group.role["ingress"].id
   ip_protocol                  = "tcp"
-  from_port                    = each.value.container_port
-  to_port                      = each.value.container_port
+  from_port                    = local.edge_port
+  to_port                      = local.edge_port
 }
 
 # Ingress tasks accept client traffic, and load balancer health checks, from the load balancer only.
 resource "aws_vpc_security_group_ingress_rule" "ingress" {
-  for_each                     = local.ingress_listeners
   security_group_id            = aws_security_group.role["ingress"].id
   referenced_security_group_id = aws_security_group.nlb.id
   ip_protocol                  = "tcp"
-  from_port                    = each.value.container_port
-  to_port                      = each.value.container_port
+  from_port                    = local.edge_port
+  to_port                      = local.edge_port
 }
 
 resource "aws_lb" "ingress" {
@@ -186,9 +206,8 @@ resource "aws_lb" "ingress" {
 }
 
 resource "aws_lb_target_group" "ingress" {
-  for_each             = local.ingress_listeners
-  name_prefix          = each.key == "pgwire" ? "rtdb-p" : "rtdb-f"
-  port                 = each.value.container_port
+  name_prefix          = "rtdb-p"
+  port                 = local.edge_port
   protocol             = "TCP"
   target_type          = "ip"
   ip_address_type      = "ipv6"
@@ -205,13 +224,12 @@ resource "aws_lb_target_group" "ingress" {
 
 # TCP passthrough to the ingress tasks.
 resource "aws_lb_listener" "ingress" {
-  for_each          = local.ingress_listeners
   load_balancer_arn = aws_lb.ingress.arn
-  port              = each.value.port
+  port              = local.edge_port
   protocol          = "TCP"
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.ingress[each.key].arn
+    target_group_arn = aws_lb_target_group.ingress.arn
   }
   tags = var.tags
 }
@@ -229,7 +247,7 @@ resource "aws_route53_record" "ingress" {
 }
 
 # The ingress reads pool membership and the cell's routes. Its dedicated identity terminates HTTP/2 client TLS and
-# authenticates request carriage to data nodes. The pgwire listener splices pool TLS.
+# authenticates request carriage to data nodes. The same port splices pgwire TLS to the pool.
 resource "aws_iam_role" "ingress" {
   name               = "rtdb.${var.cell}.ingress"
   assume_role_policy = local.task_trust
@@ -243,7 +261,6 @@ resource "aws_iam_role_policy" "ingress_registers" {
 }
 
 resource "aws_iam_role_policy" "ingress_issuance" {
-  count  = local.flight ? 1 : 0
   name   = "rtdb-ingress-issuance"
   role   = aws_iam_role.ingress.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [local.issuance] })
@@ -281,7 +298,7 @@ resource "aws_ecs_task_definition" "ingress" {
       RTDB_PROCESS    = local.ingress_process
     } : { name = name, value = value }]
     stopTimeout     = 30
-    portMappings    = [for listener in values(local.ingress_listeners) : { containerPort = listener.container_port, protocol = "tcp" }]
+    portMappings    = [{ containerPort = local.edge_port, protocol = "tcp" }]
     linuxParameters = { capabilities = { drop = ["ALL"] } }
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group         = aws_cloudwatch_log_group.ingress.name
@@ -306,13 +323,10 @@ resource "aws_ecs_service" "ingress" {
     security_groups  = [aws_security_group.role["ingress"].id]
     assign_public_ip = false
   }
-  dynamic "load_balancer" {
-    for_each = local.ingress_listeners
-    content {
-      target_group_arn = aws_lb_target_group.ingress[load_balancer.key].arn
-      container_name   = "rtdb"
-      container_port   = load_balancer.value.container_port
-    }
+  load_balancer {
+    target_group_arn = aws_lb_target_group.ingress.arn
+    container_name   = "rtdb"
+    container_port   = local.edge_port
   }
   deployment_circuit_breaker {
     enable   = true

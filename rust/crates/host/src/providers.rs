@@ -8,7 +8,7 @@ use std::sync::Arc;
 use logkeeper_contract::{IdentityVerifier, SegmentKeys};
 use rtdb_blob::RegisterSpace;
 use rtdb_effects::Effects;
-use rtdb_identity::{NodeIdentity, Renewal, Standing, Trust};
+use rtdb_identity::{NodeIdentity, Renewal, Standing};
 use rtdb_keys::{KeyService, service::KeyRetirement};
 use rtdb_log::keeper::KeeperBoundary;
 use rtdb_net::Network;
@@ -111,22 +111,16 @@ pub struct FollowerProviders {
     pub network: Arc<dyn Network>,
 }
 
-/// The edge's port handles for routing and, when serving HTTP/2, terminating client TLS.
+/// The edge's port handles for routing and terminating client TLS.
 pub struct IngressProviders {
     pub effects: Effects,
-    /// The cell CA's trust anchors for membership gossip.
-    pub trust: Trust,
-    pub http2: Option<IngressHttp2>,
+    pub identity: NodeIdentity,
+    pub certification: Certification,
+    pub clients: rtdb_identity::ingress::ClientPoolTrust,
     /// The cell's register space (`route/`, `member/`).
     pub registers: RegisterSpace,
     /// The network transport port.
     pub network: Arc<dyn Network>,
-}
-
-pub struct IngressHttp2 {
-    pub identity: NodeIdentity,
-    pub certification: Certification,
-    pub clients: rtdb_identity::ingress::ClientPoolTrust,
 }
 
 /// The control process's port handles: a control-pool identity and the cell's register space.

@@ -108,11 +108,10 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             })
         }
         Providers::Ingress(IngressProviders {
-            effects, trust, http2, registers, network,
+            effects, identity, certification, clients, registers, network,
         }) => Providers::Ingress(IngressProviders {
             effects,
-            trust,
-            http2,
+            identity, certification, clients,
             registers: registers.faulty(consultation.clone(), process.clone()),
             network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
         }),
@@ -153,11 +152,6 @@ impl CellMedia {
     /// The decorated port handles of one compaction worker of `pool`, consulting the plan as `process`.
     pub async fn worker_providers(&self, process: ProcessIdentity, pool: &str) -> Result<Providers> {
         Ok(decorate(self.media.worker_providers(pool).await?, &self.scheduler.consultation(), process))
-    }
-
-    /// The decorated port handles of an edge (ingress) process, consulting the plan as `process`.
-    pub fn ingress_providers(&self, process: ProcessIdentity) -> Providers {
-        decorate(self.media.ingress_providers(), &self.scheduler.consultation(), process)
     }
 
     /// The decorated port handles of a control process, consulting the plan as `process`.

@@ -27,8 +27,8 @@ pub struct Addresses {
     pub local_pgwire: Option<rtdb_net::NetAddress>,
     /// A local deployment node's loopback listener for its gRPC services, in plaintext.
     pub local_grpc: Option<rtdb_net::NetAddress>,
-    /// The listeners of a worker or the edge.
-    pub listen: Vec<rtdb_net::NetAddress>,
+    /// The single listener of a worker or the edge.
+    pub listen: Option<rtdb_net::NetAddress>,
     /// The node's member id, once it has published its member record.
     pub node: Option<String>,
 }

@@ -23,7 +23,8 @@ Served cases (SQL, client drivers, bitemporal history) run against:
   --fixture PATH             an rtdb-host acceptance fixture (target/debug/examples/acceptance_pgwire) launched afresh
                              for every case, serving --isolated-databases N more databases (default 0); or else
   the running service at PG_HOST:PG_PORT (default 127.0.0.1:5432), database PG_DATABASE and user PG_USER (default
-  rtdb), with Arrow Flight SQL at FLIGHT_SQL_HOST:FLIGHT_SQL_PORT when FLIGHT_SQL_PORT is set.
+  rtdb). Flight SQL uses that same address over TLS with ALPN h2. Set RTDB_CLIENT_CA, RTDB_CLIENT_CERT and
+  RTDB_CLIENT_KEY to PEM file paths. Only local plaintext fixtures set RTDB_LOCAL_GRPC to a loopback socket.
 Recovery cases launch, SIGKILL and restart `rtdb run` from --rtdb PATH (default target/debug/rtdb).
 
 Options:
@@ -102,16 +103,13 @@ impl Invocation {
         }
         let read = |key: &str, default: &str| env::var(key).unwrap_or_else(|_| default.to_owned());
         let port = |key: &str, value: String| value.parse::<u16>().map_err(|_| format!("invalid {key} '{value}'"));
-        let flight = match env::var("FLIGHT_SQL_PORT") {
-            Ok(value) => Some(Endpoint {
-                host: read("FLIGHT_SQL_HOST", "127.0.0.1"),
-                port: port("FLIGHT_SQL_PORT", value)?,
-            }),
-            Err(_) => None,
-        };
+        let local_grpc = env::var("RTDB_LOCAL_GRPC").ok().map(|value| {
+            value.parse::<std::net::SocketAddr>().ok().filter(|address| address.ip().is_loopback())
+                .ok_or_else(|| "RTDB_LOCAL_GRPC must be a loopback socket address".to_owned())
+        }).transpose()?;
         Ok(ServiceLaunch::External(ServiceEndpoints {
             pgwire: Endpoint { host: read("PG_HOST", "127.0.0.1"), port: port("PG_PORT", read("PG_PORT", "5432"))? },
-            flight,
+            local_grpc,
             database: read("PG_DATABASE", "rtdb"),
             username: read("PG_USER", "rtdb"),
         }))

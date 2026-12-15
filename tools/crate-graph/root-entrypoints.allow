@@ -271,7 +271,6 @@ rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn worker_providers	
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn follower_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	struct MemoryMedia	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn embedded_control_spec	Supplies the embedded cell's control-process configuration.
-rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn routed_ingress_providers	Supplies an embedded ingress process with the client's pool trust.
 rtdb-host	rust/crates/host/src/memory.rs	mod family_ingress	Exposes the shared two-pool cell fixture only for tests and test-support builds.
 rtdb-host	rust/crates/host/src/memory/family_ingress.rs	fn with_family_ingress	Assembles and drains the disposable cell around a hosted conformance test.
 rtdb-host	rust/crates/host/src/memory/family_ingress.rs	struct FamilyIngress	Carries the ingress channel, family identities and TLS-bound test grants.
@@ -328,7 +327,6 @@ rtdb-host	rust/crates/host/src/providers.rs	struct NodeProviders	Assembles a pro
 rtdb-host	rust/crates/host/src/providers.rs	struct StorageMedia	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct WorkerProviders	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct FollowerProviders	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/providers.rs	struct IngressHttp2	Supplies HTTP/2 providers for the ingress process.
 rtdb-host	rust/crates/host/src/resources.rs	struct KeyHomeMedia	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn new	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn domain	Carries a storage domain's key home media and opens its key services for assembly.

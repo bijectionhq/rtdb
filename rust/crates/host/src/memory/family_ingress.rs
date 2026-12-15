@@ -139,9 +139,9 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
         .into_iter().map(|uri| SanType::URI(uri.try_into().unwrap())).collect();
     let cert = params.signed_by(&key, &issuer).unwrap();
     let clients = ClientPoolTrust::new(CellName::try_from(MEMORY_CELL.to_owned()).unwrap(), std::slice::from_ref(ca.der())).unwrap();
-    let providers = media.routed_ingress_providers(clients).await.unwrap();
+    let providers = media.ingress_providers(clients).await.unwrap();
     let ingress = ProcessSpec { role: Role::Ingress(IngressSections {
-        cell: Cell::new(MEMORY_CELL), pgwire: "127.0.0.1:0".parse().unwrap(), http2: Some("127.0.0.1:0".parse().unwrap()),
+        cell: Cell::new(MEMORY_CELL), listen: "127.0.0.1:0".parse().unwrap(),
         options: rtdb_cell::edge::ingress::IngressOptions::default(),
     }) };
     let (ingress, driver) = assemble(ingress, providers).await.unwrap();
@@ -154,7 +154,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
         .with_safe_default_protocol_versions().unwrap().with_root_certificates(roots)
         .with_client_auth_cert(vec![cert.der().clone()], PrivatePkcs8KeyDer::from(key.serialize_der()).into()).unwrap();
     tls.alpn_protocols = vec![b"h2".to_vec()];
-    let tcp = media.network().dial(&serving.listen[1], within).await.unwrap();
+    let tcp = media.network().dial(serving.listen.as_ref().unwrap(), within).await.unwrap();
     let tls = tcp.secure_client("pool-c.memory.localhost".try_into().unwrap(), Arc::new(tls), within).await.unwrap();
     let socket = std::sync::Mutex::new(Some(tls));
     let channel = tonic::transport::Endpoint::from_static("http://pool-c.memory.localhost")

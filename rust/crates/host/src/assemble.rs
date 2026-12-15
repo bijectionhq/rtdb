@@ -43,11 +43,12 @@ fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
         Providers::Worker(providers) => &providers.identity,
         Providers::Control(providers) => &providers.identity,
         Providers::Follower(providers) => &providers.identity,
-        Providers::Ingress(_) => return Ok(()),
+        Providers::Ingress(providers) => &providers.identity,
     };
     let certified = identity.role();
     let follower = matches!(role, Role::Follower(_));
-    if identity.scope().is_ingress() || follower != (certified == PoolRole::Follower) {
+    let ingress = matches!(providers, Providers::Ingress(_));
+    if identity.scope().is_ingress() != ingress || follower != (certified == PoolRole::Follower) {
         return Err(Anomaly::from_code(
             crate::errors::CERTIFICATE_ROLE,
             format!("A {} process cannot run under a {certified:?} certificate", role.name()),

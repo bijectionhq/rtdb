@@ -781,10 +781,18 @@ This section records the endgame and the cutover that reaches it; each stage lan
 
 ### Edge
 
-The ingress process binds one client-facing TLS port.
-ALPN `postgresql` splices the connection, unread, to a ranked member's client front of the pool its SNI names.
-ALPN `h2` terminates at `rtdb_adapter_server::ingress::RoutedIngress`, which authorizes each RPC's pool target against the client certificate and forwards it over the peer plane under `rtdb-pool-http2/1`.
-The `flightListen` key and its separate port do not exist.
+The ingress process binds one client-facing TLS socket at `process.ingress.listen`.
+The cell Terraform root publishes `ingress_endpoint.port` as TCP 5432, preserving the pgwire port through the NLB, its IPv6 target group and the task.
+One `Listening` loop holds a connection permit from accept to close and gives each client an independent handshake deadline.
+`rtdb_net::tls::PendingTls` parses the ClientHello once with rustls and retains the original first flight until dispatch.
+The edge requires exactly one ALPN, either `postgresql` or `h2`, and closes missing, unknown or mixed offers before any server handshake bytes.
+With `postgresql` the edge selects the pool by the first SNI label and offers the unchanged bytes to ranked members at their advertised client addresses.
+The selected node terminates TLS with its own pool identity.
+With `h2` the edge continues the handshake with the cell client wildcard and requires a client certificate under `clientCaPem` (the cell CA by default).
+`rtdb_adapter_server::ingress::RoutedIngress` serves that session, authorizes each RPC's pool target against the certificate and forwards it over the peer plane under `rtdb-pool-http2/1`.
+Flight SQL clients use the same host and port and supply the pool target on every RPC.
+The TLS identity and client trust are mandatory even for deployments whose clients currently use only pgwire.
+The `flightListen` key, the Terraform Flight toggle and the separate listener are gone.
 
 ### Configuration
 
@@ -801,7 +809,7 @@ The engine keys `server` and `grpc` and every engine `host`, `port`, `readOnlyPo
 | 1 | Remove the engine sockets and the read-only port; engine keys become service settings; `LocalListener` for `Deployment::Local`; tests serve over memory streams | done |
 | 2 | Member records advertise the client address; the edge's `nodeClientPort` goes | done |
 | 3 | Peer cache and jobs become peer-listener ALPNs; `peerCachePort` and the worker job port go | done |
-| 4 | One edge port; `flightListen` goes | planned |
+| 4 | One edge port; `flightListen` goes | done |
 | 5 | Operator identity class and the `rtdb.operator.v1` package; operator RPCs leave `rtdb.cell.v1`, `rtdb.admin.v1`, `rtdb.data.v1` and the framed peer protocol | planned |
 | 6 | Probe plane: health keeps only the probes; `/metrics` and `finish-block` go | planned |
 

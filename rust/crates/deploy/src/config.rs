@@ -197,15 +197,13 @@ pub struct FollowerProcess {
     pub engine: Yaml,
 }
 
-/// The cell's pgwire splice and optional routed HTTP/2 listener.
+/// The cell's single TLS listener for spliced pgwire and routed HTTP/2.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IngressProcess {
     /// The cell the edge routes into.
     pub cell: String,
     pub listen: SocketAddr,
-    #[serde(default)]
-    pub flight_listen: Option<SocketAddr>,
     /// CA anchors for pool grants in HTTP/2 client certificates. Defaults to the cell's CA anchors.
     #[serde(default)]
     pub client_ca_pem: Option<String>,
@@ -301,13 +299,7 @@ impl Process {
             Self::Worker(worker) => validate_listener(worker.peer, worker.advertise_host.as_deref(), local),
             Self::Follower(follower) => validate_listener(follower.peer, follower.advertise_host.as_deref(), local),
             Self::Control(control) => validate_listener(control.listen, control.advertise_host.as_deref(), local),
-            Self::Ingress(ingress) => {
-                validate_listener(ingress.listen, None, local)?;
-                if let Some(flight) = ingress.flight_listen {
-                    validate_listener(flight, None, local)?;
-                }
-                Ok(())
-            }
+            Self::Ingress(ingress) => validate_listener(ingress.listen, None, local),
             Self::Local(process) => {
                 if !local {
                     return Err(invalid("process.local requires deployment.local"));
@@ -529,8 +521,7 @@ impl IngressProcess {
         ProcessSpec {
             role: Role::Ingress(IngressSections {
                 cell: Cell::new(&self.cell),
-                pgwire: self.listen,
-                http2: self.flight_listen,
+                listen: self.listen,
                 options: self.options(),
             }),
         }

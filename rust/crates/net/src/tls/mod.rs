@@ -35,6 +35,46 @@ where
     }
 }
 
+/// One parsed ClientHello, still bound to the exact transport and first flight it came from.
+pub struct PendingTls {
+    stream: NetStream,
+    first: Vec<u8>,
+    accepted: rustls::server::Accepted,
+}
+
+impl PendingTls {
+    /// Reads at most `limit` bytes without sending a server response, even for malformed TLS.
+    pub async fn read(mut stream: NetStream, limit: u64) -> Result<Self> {
+        use tokio::io::AsyncReadExt;
+        if stream.is_tls() {
+            return Err(Anomaly::from_code(TLS_ACCEPT_FAILED, "Stream already uses TLS"));
+        }
+        let mut first = Vec::new();
+        let reader = tokio_util::io::InspectReader::new((&mut stream).take(limit), |bytes: &[u8]| first.extend_from_slice(bytes));
+        // Until termination is chosen the endpoint owns all replies, including TLS alerts.
+        let io = tokio::io::join(reader, tokio::io::sink());
+        let accepted = LazyConfigAcceptor::new(Acceptor::default(), io).await.map_err(tls_accept_failed)?.accepted;
+        Ok(Self { stream, first, accepted })
+    }
+
+    pub fn hello(&self) -> rustls::server::ClientHello<'_> {
+        self.accepted.client_hello()
+    }
+
+    /// The caller forwards the entire first flight before copying from the stream.
+    pub fn into_splice(self) -> (NetStream, Vec<u8>) {
+        (self.stream, self.first)
+    }
+
+    /// Continues the parsed handshake with the selected identity.
+    pub async fn terminate(self, config: Arc<ServerConfig>) -> Result<NetStream> {
+        let Self { stream, accepted, .. } = self;
+        stream.server_handshake(|inner| async move {
+            tokio_rustls::StartHandshake::from_parts(accepted, inner).into_stream(config).await.map_err(tls_accept_failed)
+        }).await
+    }
+}
+
 impl NetStream {
     pub async fn secure_server(self, acceptance: &Acceptance, within: Duration) -> Result<Self> {
         if self.is_tls() {

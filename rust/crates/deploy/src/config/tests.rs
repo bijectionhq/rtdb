@@ -341,7 +341,7 @@ fn a_cell_process_configuration_refuses_ipv4_listeners_and_advertisements() {
         "  node: {peer: '127.0.0.1:3001', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}\n",
         "  worker: {peer: '127.0.0.1:3002', cache: /var/lib/rtdb/cache}\n",
         "  follower: {peer: '[::ffff:127.0.0.1]:3001', cache: /var/lib/rtdb/cache}\n",
-        "  ingress: {cell: test-cell, listen: '[::1]:5432', flightListen: '127.0.0.1:443'}\n",
+        "  ingress: {cell: test-cell, listen: '127.0.0.1:5432'}\n",
         "  control: {listen: '[::1]:3001', advertiseHost: 127.0.0.1, legalErasureBound: P2D}\n",
     ] {
         assert_eq!(Config::decode(&local(process)).unwrap_err().code, code);
@@ -430,12 +430,18 @@ fn a_follower_config_produces_a_read_follower_spec_and_refuses_an_unknown_field(
 }
 
 #[test]
+fn ingress_refuses_flight_listen_as_an_unknown_field() {
+    let refused = Config::decode(&local("  ingress: {cell: test-cell, listen: '[::1]:5432', flightListen: '[::1]:50051'}\n")).unwrap_err();
+    assert_eq!(refused.code, crate::errors::INVALID_CONFIG);
+    assert!(refused.to_string().contains("unknown field `flightListen`"), "{refused}");
+}
+
+#[test]
 fn ingress_and_control_configs_produce_their_role_specs() {
-    let ingress = Config::decode(&local("  ingress: {cell: test-cell, listen: '[::1]:6432', flightListen: '[::1]:50051'}\n")).unwrap();
+    let ingress = Config::decode(&local("  ingress: {cell: test-cell, listen: '[::1]:5432'}\n")).unwrap();
     let ProcessSpec { role: Role::Ingress(sections) } = ingress.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Ingress") };
     assert_eq!(sections.cell.as_str(), "test-cell");
-    assert_eq!(sections.pgwire, "[::1]:6432".parse().unwrap());
-    assert_eq!(sections.http2, Some("[::1]:50051".parse().unwrap()));
+    assert_eq!(sections.listen, "[::1]:5432".parse().unwrap());
 
     let control = Config::decode(&local("  control: {listen: '[::1]:3005', legalErasureBound: P2D}\n")).unwrap();
     let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };

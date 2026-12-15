@@ -78,11 +78,10 @@ output "genesis_databases" {
 }
 
 output "ingress_endpoint" {
-  description = "The cell's client hostname, pgwire and optional Flight ports, and the internal NLB's security group."
+  description = "The cell's client hostname, shared TLS port, and the internal NLB's security group."
   value = {
     host              = var.ingress.dns.hostname
-    pgwire            = local.pgwire_port
-    flight            = local.flight ? 443 : null
+    port              = local.edge_port
     security_group_id = aws_security_group.nlb.id
     vpc_id            = var.serving_network.vpc_id
   }

@@ -489,6 +489,9 @@ rule FeedKeyIntervalBindsItsDatabase {
 rule ConfirmationIsTheKeyDigest {
     -- A leaf binds its subject key: SHA-256 of the DER SubjectPublicKeyInfo of the TLS client certificate's key, never a certificate thumbprint.
     -- Pgwire and direct pool listeners use the client certificate as proof of the client's in-memory key.
+    -- On the single edge port, exactly one ALPN selects the identity that completes TLS.
+    -- Only postgresql passes the original ClientHello to the member for its SNI pool.
+    -- Only h2 terminates under the cell ingress wildcard, and SNI grants no RPC authority.
     -- The cell HTTP/2 ingress requires a client certificate chaining to its configured client CA anchors, naming its own certified cell and at least one valid data pool at the TLS handshake.
     -- Each RPC requires the client's certificate to authorize its requested pool.
     -- A chain presented on a connection that proved another key, or no key, is refused.

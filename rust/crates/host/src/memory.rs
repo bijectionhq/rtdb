@@ -25,7 +25,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateDer;
 
 use crate::providers::{
-    Certification, ControlProviders, FollowerProviders, DomainMedia, IngressHttp2, IngressProviders, Keys, NodeProviders, OpenedObjects,
+    Certification, ControlProviders, FollowerProviders, DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects,
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::KeyHomeMedia;
@@ -294,25 +294,15 @@ impl MemoryMedia {
         }))
     }
 
-    /// The port handles of a pgwire-only ingress process.
-    pub fn ingress_providers(&self) -> Providers {
-        self.ingress_with_http2(None)
-    }
-
-    /// The port handles of the routed ingress, with a freshly issued ingress identity.
-    pub async fn routed_ingress_providers(&self, clients: rtdb_identity::ingress::ClientPoolTrust) -> Result<Providers> {
+    /// The port handles of the edge, with a freshly issued ingress identity.
+    pub async fn ingress_providers(&self, clients: rtdb_identity::ingress::ClientPoolTrust) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(rtdb_identity::INGRESS_POOL, PoolRole::Member).await?;
-        Ok(self.ingress_with_http2(Some(IngressHttp2 { identity, certification, clients })))
-    }
-
-    fn ingress_with_http2(&self, http2: Option<IngressHttp2>) -> Providers {
-        Providers::Ingress(IngressProviders {
+        Ok(Providers::Ingress(IngressProviders {
             effects: self.effects.clone(),
-            trust: self.authority.trust(),
-            http2,
+            identity, certification, clients,
             registers: self.registers.clone(),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
-        })
+        }))
     }
 
     /// The port handles of a control process: a fresh control-pool identity and the shared registers.

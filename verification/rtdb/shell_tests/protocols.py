@@ -2087,8 +2087,14 @@ class ProtocolsShellTests(ShellCase):
             ("each forwarded call's stream inherits the pool answer cutoff before returning the reply",
              "ingress.forward(request, client, hint, remote, Arc::clone(&fence)).await;",
              "ingress.forward(request, client, hint, remote, Arc::default()).await;"),
-            ("a client cannot bypass the routed HTTP/2 listener through the pgwire splice",
-             "if !pgwire {", "if false {"),
+            ("the edge splices only a sole postgresql offer and terminates only a sole h2 offer",
+             "offers.next().is_none().then_some(first)", "Some(first)"),
+            ("the edge splices only a sole postgresql offer and terminates only a sole h2 offer",
+             "Some(PGWIRE_ALPN) => {", "Some(_) => {"),
+            ("the edge splices only a sole postgresql offer and terminates only a sole h2 offer",
+             "pending.terminate(tls).await?", "pending.into_splice().0"),
+            ("the one edge listener sends only terminated sessions to the RPC router",
+             "splice.splice(client, pool, first).await", "http2(client).await"),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
 

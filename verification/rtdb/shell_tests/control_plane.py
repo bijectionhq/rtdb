@@ -1444,6 +1444,17 @@ class ControlPlaneShellTests(ShellCase):
             "can(cidrhost(subnet.ipv6_cidr_block, 0))", ("can(cidrhost(subnet.cidr_block, 0))",),
         )
 
+    def test_one_edge_port_reaches_the_ingress_task(self):
+        shell = "member-network-ipv6"
+        self.check_rejected_replacements(
+            shell, "the edge has one TCP port through the NLB and task",
+            'port              = local.edge_port', ('port              = 443',),
+        )
+        self.check_forbidden_replacements(
+            shell, "the edge has no second network listener",
+            'shutdownGraceSecs: 20', ("shutdownGraceSecs: 20\n        flightListen: '[::]:3000'",),
+        )
+
     def test_store_dns_and_member_listener_binds_use_ipv6(self):
         shell = "member-network-ipv6"
         self.check_rejected_replacements(

@@ -224,7 +224,7 @@ jobs:
           done
           test -s "$ready"
           if [[ "$FIXTURE" == flight ]]; then
-            export FLIGHT_SQL_PORT="$(cat "$ready")"
+            export RTDB_LOCAL_GRPC="127.0.0.1:$(cat "$ready")"
           else
             export PG_PORT="$(cat "$ready")"
           fi

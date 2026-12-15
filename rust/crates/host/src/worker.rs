@@ -188,7 +188,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     }
     driver.hold(certification);
     driver.ready_with(Box::pin(async move {
-        Ok(Addresses { listen: vec![listening], node: Some(node_id), ..Addresses::default() })
+        Ok(Addresses { listen: Some(listening), node: Some(node_id), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }

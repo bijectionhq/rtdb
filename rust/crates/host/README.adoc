@@ -27,6 +27,9 @@ Rendered byte slices keep their memory reservation alive.
 Each family is written once under Micrometer's `# HELP` and `# TYPE` lines, with a timer or distribution summary's maximum as its own `_max` gauge family.
 
 `ServerDriver::open` decodes passive settings into a node, authenticator, provider registry, shared metrics registry, the pgwire service, the gRPC services and the health listener.
+The edge binds `process.ingress.listen` once for both direct TLS pgwire and HTTP/2.
+A `postgresql` ClientHello reaches a member of its SNI pool unchanged.
+An `h2` ClientHello terminates at the edge under the ingress wildcard, and each RPC names its certificate-authorized target.
 The engine binds no client socket: the client front, the peer relay, the cell ingress and a local deployment's loopback listener hand the pgwire and gRPC services their connections.
 The gRPC services (`rtdb-grpc::server`) are `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`, and Flight SQL unless `flightSql` is null.
 `pgwire: {maxConnections}` bounds the pgwire service's connections and `paging: {pageTokenTtl}` bounds every gRPC service's continuation tokens.

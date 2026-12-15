@@ -6,7 +6,7 @@
 //! are `rtdb-cell`'s; the edge's splice, the node's client front and its peer relay are `rtdb-cell::edge`'s.
 //!
 //! Processes (SPEC §6.1, r4 §3.3): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),
-//! `follower` (pool reads its pool's nodes relay to it), `ingress` (the edge: a stateless layer-4 SNI splice) and
+//! `follower` (pool reads its pool's nodes relay to it), `ingress` (one port for spliced pgwire and routed HTTP/2) and
 //! `control` (the admin API and `route/`). One [`driver::HostDriver`] supervises each
 //! process; a host process embeds a node by attaching a database through its [`handle::HostHandle`].
 #![recursion_limit = "256"]

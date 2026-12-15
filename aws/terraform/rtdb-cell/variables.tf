@@ -400,13 +400,13 @@ variable "serving_network" {
 
 variable "ingress" {
   description = <<-EOT
-    Cell ingress settings: optional HTTP/2 on 443 (flight), the PEM anchors for workload pool certificates
+    The cell ingress serves pgwire and HTTP/2 on TCP 5432.
+    Supply the PEM anchors for workload pool certificates
     (client_ca_pem defaults to the cell CA), and the private DNS zone and Store suffix.
     Clients name pool p as p.<hostname> through a single wildcard record.
   EOT
   type = object({
-    flight                         = optional(bool, true)
-    client_ca_pem                  = optional(string)
+    client_ca_pem = optional(string)
     dns = object({
       zone_id  = string
       hostname = string

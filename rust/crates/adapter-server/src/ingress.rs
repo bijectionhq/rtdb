@@ -15,7 +15,7 @@ use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, answer_deadline, rela
 use rtdb_effects::{Effects, Tick};
 use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
-use rtdb_net::{NetStream, listen::Listening};
+use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, authorized_pool_feature, ingress_only_path};
@@ -78,19 +78,8 @@ impl RoutedIngress {
         Arc::new(Self { router, dialer, clients, effects, candidates, channels: Mutex::default() })
     }
 
-    /// Serves each client session `listening` accepts until it stops.
-    pub async fn serve(self: Arc<Self>, listening: Listening) -> Result<()> {
-        listening.run(move |stream| {
-            let ingress = Arc::clone(&self);
-            async move {
-                if let Err(error) = ingress.session(stream).await {
-                    tracing::debug!(code = %error.code, "Cell ingress session ended");
-                }
-            }
-        }, |_| async {}).await
-    }
-
-    async fn session(self: Arc<Self>, stream: NetStream) -> Result<()> {
+    /// Serves one HTTP/2 session terminated by the cell's client listener.
+    pub async fn serve(self: Arc<Self>, stream: NetStream) -> Result<()> {
         let (stream, client) = stream.admit_peer_lifetime(self.effects.wall().clone(), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| {
                 Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "Client certificate required by cell ingress")

@@ -191,7 +191,7 @@ mod tests {
     fn endpoints(port: u16) -> ServiceEndpoints {
         ServiceEndpoints {
             pgwire: Endpoint { host: "127.0.0.1".to_owned(), port },
-            flight: None,
+            local_grpc: None,
             database: "rtdb".to_owned(),
             username: "rtdb".to_owned(),
         }

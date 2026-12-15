@@ -81,8 +81,9 @@ typedef struct RtdbAbi {
         RtdbHandle *out, RtdbHandle *error);
 
     int32_t (*database_serving_scope)(RtdbHandle database, RtdbHandle *out, RtdbHandle *error);
-    /* pgwire and Flight SQL are reached on a local deployment node's plaintext loopback listener, or else on the
-     * node's client front, which terminates client TLS; -1 when the node serves neither. */
+    /* Each port is -1 when its service is absent.
+     * Both services use the node's one TLS client port (ALPN postgresql or h2), except when the local deployment
+     * names a plaintext loopback listener for that protocol. */
     int32_t (*database_pgwire_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
     int32_t (*database_pgwire_client_host)(RtdbHandle database, uint8_t *out, size_t capacity, size_t *length, RtdbHandle *error);
     int32_t (*database_flight_sql_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);

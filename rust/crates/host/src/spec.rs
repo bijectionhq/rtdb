@@ -148,14 +148,12 @@ pub struct FollowerSections {
     pub max_followed: usize,
 }
 
-/// The cell's client listeners and shared connection budget.
+/// The cell's client listener and shared connection budget.
 pub struct IngressSections {
     /// The cell the edge routes into.
     pub cell: Cell,
-    /// Splices pgwire to the pool named in SNI.
-    pub pgwire: SocketAddr,
-    /// Terminates TLS and routes each HTTP/2 RPC to its authorized pool.
-    pub http2: Option<SocketAddr>,
+    /// One TLS port for spliced pgwire and routed HTTP/2.
+    pub listen: SocketAddr,
     /// Connection limits, candidate count, route TTL and shutdown grace.
     pub options: IngressOptions,
 }

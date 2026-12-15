@@ -832,7 +832,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             peer: Some(peer_address), client: client.as_ref().map(|client| client.local_addr()),
             local_pgwire: local.as_ref().and_then(|local| local.pgwire_address()),
             local_grpc: local.as_ref().and_then(|local| local.grpc_address()),
-            listen: Vec::new(), node: Some(agent.node_id().to_owned()),
+            listen: None, node: Some(agent.node_id().to_owned()),
         };
         let monotonic = Arc::clone(effects.monotonic());
         let require_summary = settings.pool_class.is_some();
@@ -929,38 +929,28 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
 /// How often a starting node reads its member record until it names the node's peer address.
 const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 
-/// Assembles the pgwire splice and the cell's routed HTTP/2 listener under one [`HostDriver`].
+/// The edge runs one client listener and one cell membership subscription.
 pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressProviders) -> Result<(HostHandle, HostDriver)> {
-    let IngressSections { cell, pgwire, http2, options } = sections;
-    let IngressProviders { effects, trust, http2: routed, registers: store, network } = providers;
+    let IngressSections { cell, listen, options } = sections;
+    let IngressProviders { effects, identity, certification, clients, registers: store, network } = providers;
+    if identity.scope().cell.as_str() != cell.as_str() {
+        return Err(Anomaly::from_code(crate::errors::CERTIFICATE_ROLE, "The edge needs the identity of this cell's ingress"));
+    }
+    let tls = identity.ingress_listener_config(&clients)?;
     let wall = Arc::clone(effects.wall());
     let registers = rtdb_cell_records::registers::Registers::new(store);
-    let membership_client = MembershipClient::new(network.clone(), cell.as_str(), trust, &wall)?;
-    let router = Arc::new(CellRouter::new(registers.clone(), cell.clone(), options.route_ttl, None, Arc::clone(&wall)));
+    let membership_client = MembershipClient::new(network.clone(), cell.as_str(), identity.trust().clone(), &wall)?;
+    let router = Arc::new(CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall)));
     let membership = Arc::clone(router.membership());
-    let splice = Splice::new(network.clone(), router.clone(), options.clone())?;
-    let listener = network.bind(pgwire.into()).await?;
-    let mut bound = vec![listener.local_addr()];
+    let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity, options.node_within, wall.clone())?;
+    let ingress = rtdb_adapter_server::ingress::RoutedIngress::new(router.clone(), dialer, clients, effects, options.k);
+    let splice = Splice::new(network.clone(), router, options)?;
+    let listener = network.bind(listen.into()).await?;
+    let bound = listener.local_addr();
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
     let cancellation = driver.cancellation();
-    match (http2, routed) {
-        (Some(addr), Some(routed)) => {
-            let scope = routed.identity.scope();
-            if !scope.is_ingress() || scope.cell.as_str() != cell.as_str() {
-                return Err(Anomaly::from_code(crate::errors::CERTIFICATE_ROLE, "The HTTP/2 ingress needs the identity of this cell's ingress"));
-            }
-            let tls = routed.identity.ingress_listener_config(&routed.clients)?;
-            let dialer = rtdb_cell::peer::Dialer::new(network.clone(), routed.identity, options.node_within, wall.clone())?;
-            let ingress = rtdb_adapter_server::ingress::RoutedIngress::new(router, dialer, routed.clients, effects, options.k);
-            let listening = network.bind(addr.into()).await?;
-            bound.push(listening.local_addr());
-            driver.spawn(ingress.serve(splice.http2_listener(listening, tls, cancellation.clone())));
-            driver.hold(routed.certification);
-        }
-        (None, None) => {}
-        _ => return Err(Anomaly::from_code(crate::errors::CERTIFICATE_ROLE, "The HTTP/2 ingress listener and its certificate providers must be configured together")),
-    }
-    driver.spawn(rtdb_cell::edge::ingress::serve(listener, splice, cancellation.clone()));
+    driver.hold(certification);
+    driver.spawn(rtdb_cell::edge::ingress::serve(listener, splice, tls, move |stream| ingress.clone().serve(stream), cancellation.clone()));
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
@@ -969,7 +959,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
         });
     }
     driver.ready_with(Box::pin(async move {
-        Ok(Addresses { listen: bound, ..Addresses::default() })
+        Ok(Addresses { listen: Some(bound), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }

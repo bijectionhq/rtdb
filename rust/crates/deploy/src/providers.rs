@@ -10,7 +10,7 @@ use rtdb_cell_records::registers::Registers;
 use rtdb_effects::{Effects, Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_host::KeyHomeMedia;
 use rtdb_host::providers::{
-    Certification, ControlProviders, DomainMedia, FollowerProviders, IngressHttp2, IngressProviders, Keys, NodeProviders,
+    Certification, ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders,
     OpenedObjects, Providers, StorageMedia, WorkerProviders,
 };
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
@@ -79,7 +79,7 @@ async fn bind_aws(settings: &AwsSettings, effects: &Effects) -> Result<Aws> {
 
 /// Opens only the providers `process` requires over `deployment` (Pass O §3.1, §3.3): a node opens keepers, storage
 /// domain with key retirement and client TLS; a worker opens storage with a shared key service and no retirement; a
-/// read follower opens keepers and storage with a shared key service and no retirement; the HTTP/2 ingress opens its dedicated identity, client trust and registers; control opens a control-pool identity and registers.
+/// read follower opens keepers and storage with a shared key service and no retirement; the ingress opens its dedicated identity, client trust and registers; control opens a control-pool identity and registers.
 /// The deployment's cloud uses are bound once, here, for every provider of the process.
 pub async fn providers(deployment: &Deployment, process: &Process, effects: Effects) -> Result<Providers> {
     let bound = Bound::open(deployment, effects).await?;
@@ -221,31 +221,21 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     }))
 }
 
-/// The ingress reads membership and, when serving HTTP/2, holds its own certificate and the client trust anchors.
+/// The ingress reads membership and holds its own certificate and the client trust anchors.
 async fn ingress_providers(bound: &Bound<'_>, ingress: &crate::config::IngressProcess) -> Result<Providers> {
     let deployment = bound.deployment();
     let effects = bound.effects().clone();
-    let trust = trust(deployment)?;
+    let cell = rtdb_domain::names::CellName::try_from(ingress.cell.clone())?;
+    let anchors = match &ingress.client_ca_pem {
+        Some(pem) => pem.as_bytes().to_vec(),
+        None => read(deployment.trust())?,
+    };
+    let clients = rtdb_identity::ingress::ClientPoolTrust::from_pem(cell, &anchors)?;
+    let (identity, certification) = identity(bound).await?;
     let registers = register_store(bound).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
-    let http2 = if ingress.flight_listen.is_some() {
-        let cell = rtdb_domain::names::CellName::try_from(ingress.cell.clone())?;
-        let anchors = match &ingress.client_ca_pem {
-            Some(pem) => pem.as_bytes().to_vec(),
-            None => trust_pem(deployment)?,
-        };
-        let clients = rtdb_identity::ingress::ClientPoolTrust::from_pem(cell, &anchors)?;
-        let (identity, certification) = identity(bound).await?;
-        Some(IngressHttp2 { identity, certification, clients })
-    } else {
-        None
-    };
     Ok(Providers::Ingress(IngressProviders {
-        effects,
-        trust,
-        http2,
-        registers,
-        network,
+        effects, identity, certification, clients, registers, network,
     }))
 }
 
@@ -265,16 +255,6 @@ async fn control_providers(
         region_recovery: recovery::control_ports(bound)?,
         network,
     })
-}
-
-/// The cell CA's trust anchors, parsed for membership gossip on a process that holds no identity of its own (the edge).
-pub fn trust(deployment: &Deployment) -> Result<Trust> {
-    Trust::from_pem(&trust_pem(deployment)?, Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper()))
-}
-
-/// The cell CA's anchors, PEM, for a process that holds no identity of its own (the edge).
-pub fn trust_pem(deployment: &Deployment) -> Result<Vec<u8>> {
-    read(deployment.trust())
 }
 
 /// The process identity and how its certificate stays current; a renewed certificate renews for as long as the

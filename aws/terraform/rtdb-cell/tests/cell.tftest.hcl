@@ -965,8 +965,9 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
       aws_route53_record.ingress.type == "AAAA" &&
       one(aws_route53_record.ingress.alias).name == aws_lb.ingress.dns_name &&
       one(aws_route53_record.ingress.alias).zone_id == aws_lb.ingress.zone_id &&
-      alltrue([for target in aws_lb_target_group.ingress : target.ip_address_type == "ipv6"]) &&
+      aws_lb_target_group.ingress.ip_address_type == "ipv6" &&
       aws_lb.ingress.ip_address_type == "dualstack" &&
+      alltrue([for index, subnet in var.serving_network.nlb_subnet_ids : data.aws_subnet.serving["nlb/${index}"].id == subnet]) &&
       output.ingress_endpoint.host == "cell-a.example.com" &&
       output.ingress_endpoint.vpc_id == var.vpc_id &&
       output.pool_contract.client_hostname == "cell-a.example.com"
@@ -982,21 +983,26 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
   }
 }
 
-run "the_edge_admits_one_trusted_ipv6_prefix_list_per_port" {
+run "the_edge_admits_the_trusted_ipv6_list_on_one_client_port" {
   command = apply
   assert {
     condition = (
       aws_lb.ingress.internal &&
       toset(aws_lb.ingress.security_groups) == toset([output.ingress_endpoint.security_group_id]) &&
-      length(aws_vpc_security_group_ingress_rule.nlb) == length(aws_lb_listener.ingress) &&
-      toset([for rule in values(aws_vpc_security_group_ingress_rule.nlb) : "${rule.from_port}/${rule.prefix_list_id}"]) == toset([
-        "5432/pl-22222222", "443/pl-22222222",
-      ]) &&
-      alltrue([for rule in values(aws_vpc_security_group_ingress_rule.nlb) :
-        rule.referenced_security_group_id == null && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null
+      output.ingress_endpoint.port == 5432 &&
+      aws_lb_listener.ingress.port == 5432 && aws_lb_listener.ingress.protocol == "TCP" &&
+      aws_lb_target_group.ingress.port == 5432 &&
+      one(aws_ecs_service.ingress.load_balancer).container_port == 5432 &&
+      one(jsondecode(aws_ecs_task_definition.ingress.container_definitions)[0].portMappings).containerPort == 5432 &&
+      yamldecode(local.ingress_process).process.ingress.listen == "[::]:5432" &&
+      aws_vpc_security_group_ingress_rule.nlb.prefix_list_id == "pl-22222222" &&
+      aws_vpc_security_group_ingress_rule.nlb.referenced_security_group_id == null &&
+      aws_vpc_security_group_ingress_rule.nlb.cidr_ipv4 == null && aws_vpc_security_group_ingress_rule.nlb.cidr_ipv6 == null &&
+      alltrue([for rule in [aws_vpc_security_group_ingress_rule.nlb, aws_vpc_security_group_egress_rule.nlb, aws_vpc_security_group_ingress_rule.ingress] :
+        rule.from_port == 5432 && rule.to_port == 5432 && rule.ip_protocol == "tcp"
       ])
     )
-    error_message = "The internal NLB admits the Cell's trusted IPv6 list once on each listener."
+    error_message = "The internal NLB admits the Cell's trusted IPv6 list on TCP 5432 alone."
   }
   assert {
     condition = (
