@@ -2454,8 +2454,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a command arriving during an append joins only if it is batchable",
-            "Some(Submission::Write(work)) if work.batchable() => {\n                        stage_ready(",
-            ("Some(Submission::Write(work)) => {\n                        stage_ready(",),
+            "Some(Submission::Write(work)) if work.batchable() => {\n                        admitted += stage_ready(",
+            ("Some(Submission::Write(work)) => {\n                        admitted += stage_ready(",),
         )
         self.check_rejected_replacements(
             shell, "a command arriving during an append joins only if it is batchable",

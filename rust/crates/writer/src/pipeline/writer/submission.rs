@@ -40,7 +40,7 @@ fn first_group_limit(capacity: usize, pipeline_depth: usize) -> usize {
     if pipeline_depth > 1 { capacity.div_ceil(2) } else { capacity }
 }
 
-/// Decides the batchable writes queued with `first` and every one that arrives while the burst runs, in arrival order on
+/// Decides up to one burst capacity of batchable writes starting with `first`, in arrival order on
 /// the speculative head, and keeps several of their batches in flight (Logkeeper API-v1 §5.4): each batch claims its
 /// positions when it is sent, in position order, and is published when it lands, oldest first, each write answered
 /// with its own receipt.
@@ -70,7 +70,9 @@ pub(super) async fn burst(
     let limit = first_group_limit(capacity, pipeline_depth);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
-    stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit).await;
+    // Returning credits at each landing lets a permanent backlog keep this actor turn alive forever.
+    // Charge intake, including joins, immediate answers and refusals, exactly once per ordered submission.
+    let mut admitted = stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit).await;
     publish_decided(database, status, &mut staged);
     let mut authority: Option<Authority> = None;
     // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
@@ -162,10 +164,6 @@ pub(super) async fn burst(
                 }
             }
         }
-        let occupied = staged.len()
-            + joined.len()
-            + flight.iter().map(|batch| batch.waiters.len()).sum::<usize>()
-            + unclaimed.iter().map(|(waiters, _)| waiters.len()).sum::<usize>();
         let Some(front) = flight.front_mut() else {
             if let Some((waiters, error)) = stopped.take() {
                 status.snapshot.send_replace(None);
@@ -197,10 +195,10 @@ pub(super) async fn burst(
                 continue;
             }
             submission = input.recv(), if input_open && pending.is_none() && barrier.is_none() && stopped.is_none()
-                && occupied < capacity && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
+                && admitted < capacity && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
                 match submission {
                     Some(Submission::Write(work)) if work.batchable() => {
-                        stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, capacity - occupied).await;
+                        admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, capacity - admitted).await;
                         publish_decided(database, status, &mut staged);
                     }
                     Some(submission) => *barrier = Some(submission),
@@ -364,10 +362,11 @@ async fn stage_ready(
     controls: &mpsc::Receiver<Control>,
     first: Work,
     limit: usize,
-) {
+) -> usize {
     let mut queued = vec![first];
     fill(input, barrier, &mut queued, limit);
-    let remaining = limit - queued.len();
+    let mut admitted = queued.len();
+    let remaining = limit - admitted;
     stage_batch(database, staged, joined, queued).await;
     if remaining > 0 && barrier.is_none() && !input.is_empty() && controls.is_empty()
         && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero())
@@ -375,9 +374,11 @@ async fn stage_ready(
         let mut arrivals = Vec::new();
         fill(input, barrier, &mut arrivals, remaining);
         if !arrivals.is_empty() {
+            admitted += arrivals.len();
             stage_batch(database, staged, joined, arrivals).await;
         }
     }
+    admitted
 }
 
 fn fill(
@@ -485,6 +486,7 @@ async fn stage(
 pub(super) struct JoinedRetries(BTreeMap<TxKey, Vec<Work>>);
 
 impl JoinedRetries {
+    #[cfg(test)]
     fn len(&self) -> usize { self.0.values().map(Vec::len).sum() }
 
     pub(super) async fn answer(&mut self, database: &WriterCore, work: Work, result: Result<Receipt>) {
@@ -581,6 +583,30 @@ mod tests {
         assert!(SendGate::Busy.after_landing(2) == SendGate::Open);
         assert!(SendGate::Drain.after_landing(1) == SendGate::Drain);
         assert!(SendGate::Drain.after_landing(0) == SendGate::Open);
+    }
+
+    #[tokio::test]
+    async fn burst_charges_replayed_receipts_even_without_an_append() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let request = put(1, 1, "original");
+        writer.apply_transaction(&request).await.unwrap();
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let (first, _reply) = work(request.clone(), epoch, basis);
+        let (second, _second_reply) = work(request.clone(), epoch, basis);
+        let (third, _third_reply) = work(request, epoch, basis);
+        let (input, mut receive) = mpsc::channel(2);
+        let (_control, controls) = mpsc::channel(1);
+        input.try_send(Submission::Write(second)).unwrap();
+        input.try_send(Submission::Write(third)).unwrap();
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+        let admitted = stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut None, &controls, first, 2).await;
+        assert_eq!(admitted, 2);
+        assert!(staged.is_empty());
+        assert_eq!(receive.len(), 1);
     }
 
     #[tokio::test]

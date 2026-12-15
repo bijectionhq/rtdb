@@ -78,6 +78,7 @@ The prepared group carries an `acknowledged::Cut` with its log number, writer ep
 The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
 The seat adapts the number of Logkeeper appends in flight beneath the configured `pipelineDepth` cap.
+Each admission consumes a burst slot until the writer returns to its actor loop, even if an earlier append has already landed.
 The node's `burstCapacity` bounds the single-owner writer's drained, staged and in-flight work, including joined retries, and defaults to 64 writes.
 The `rtdb::writer::burst` tracing target emits drained batch size, average ordering and staging time per drained write in microseconds, in-flight batches with the configured pipeline depth, and time waiting for the log in microseconds.
 Enable these samples with `RTDB_LOGGING_LEVEL_WRITER_BURST=debug`.
