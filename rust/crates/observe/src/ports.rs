@@ -195,15 +195,6 @@ pub trait IncidentSink: Send + Sync {
     fn record(&self, incident: Incident);
 }
 
-/// A structured point event emitted through the trace port with no clock attached (sinks stamp arrival).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TraceEvent<'a> {
-    pub layer: &'static str,
-    pub name: &'static str,
-    pub database: Option<&'a str>,
-    pub parent: Option<SpanContext>,
-}
-
 /// Formats a [`SpanContext`] as a W3C `traceparent` header (`00-<trace_id>-<span_id>-01`).
 pub fn format_traceparent(context: SpanContext) -> String {
     let mut out = String::with_capacity(55);

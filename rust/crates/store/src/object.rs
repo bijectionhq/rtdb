@@ -32,12 +32,3 @@ pub enum ObjectRead<'a> {
     /// Providers with response metadata can validate the size and read the body in one operation.
     FreshExact(usize),
 }
-
-/// A read whose response names the physical version that supplied its bytes.
-#[derive(Clone, Debug)]
-pub enum ObservedRead {
-    /// Exactly the expected full object length.
-    Exact(usize),
-    /// Exactly the half-open range.
-    Range(Range<u64>),
-}
