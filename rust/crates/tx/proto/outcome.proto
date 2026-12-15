@@ -1191,6 +1191,8 @@ message ScopedUnique {
   optional TypedTable table = 1;
   optional string index = 2;
   optional bytes scope = 3;
+  // Omit the tuples and held cut to request preparation after mandatory local uniqueness.
+  // This state cannot publish either arm.
   repeated Tuple tuples = 4;
   optional bytes held_log = 5;
   optional uint64 held_through = 6;

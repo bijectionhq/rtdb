@@ -388,8 +388,11 @@ pub fn framing(
             }
             Some(Condition::ScopedUnique(condition)) => {
                 table(condition.table.as_ref())?;
-                require(!condition.index.is_empty() && !condition.scope.is_empty() && !condition.tuples.is_empty(),
-                    "a scoped uniqueness condition needs an index, scope and nonempty tuples")?;
+                require(!condition.index.is_empty() && !condition.scope.is_empty(),
+                    "a scoped uniqueness condition needs an index and exact scope")?;
+                let awaiting = condition.held_log.is_empty() && condition.held_through == 0 && condition.tuples.is_empty();
+                require(awaiting || condition.held_log.len() == 32 && condition.held_through > 0 && !condition.tuples.is_empty(),
+                    "a prepared scoped uniqueness condition needs a log, held cut and nonempty tuples")?;
                 budget.operation(condition)?;
             }
             Some(Condition::AdmittedBoundFit(condition)) => {

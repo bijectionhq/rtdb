@@ -1346,7 +1346,14 @@ fn materialize<'v, V: Predecessor>(
         && let Some(Alternative { condition, on_false }) = &submit.alternative
     {
         let mut duplicate = match condition {
-            Condition::ScopedUnique(scope) => !scoped_unique_fits(&overlay, scope).map_err(|cause| cause.at(SubmitSite::Condition))?,
+            Condition::ScopedUnique(scope) => {
+                let Some((cut, tuples)) = scope.held() else {
+                    let awaiting = Refusal::ScopedEvidenceMoved.at(SubmitSite::Primary);
+                    require_arm_observations(judged, judged.view.head(), submit, &BatchOutcome::Refused(awaiting))?;
+                    return Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));
+                };
+                !scoped_unique_fits(&overlay, scope, cut, tuples).map_err(|cause| cause.at(SubmitSite::Condition))?
+            },
             _ => false,
         };
         let mut unread = BTreeSet::new();
@@ -1455,7 +1462,9 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
 
 /// The signed count establishes completeness, including the empty set.
 /// Held holder stamps and row images establish identity, live eligibility and custody at the assigned instant.
-fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUnique) -> Result<bool, Refusal> {
+fn scoped_unique_fits<V: Predecessor>(
+    overlay: &Overlay<'_, V>, scope: &ScopedUnique, held: rtdb_value::coord::LogCut, tuples: &[crate::submit::ScopedTuple],
+) -> Result<bool, Refusal> {
     use crate::{index_projection, model::{IndexKind, PLACE}};
 
     let table = scope.table();
@@ -1464,7 +1473,6 @@ fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUn
     overlay.view.visibility.require(true, Some(scope.scope())).map_err(|_| Refusal::ConstraintAboveWriter)?;
     let predecessor = overlay.view.view;
     let through = predecessor.head().cut;
-    let held = scope.held_at();
     if held.log != through.log || held.through > through.through
         || predecessor.global_generation(&crate::submit::GlobalRef::Definition(table.clone()))
             .is_none_or(|generation| generation > held.through)
@@ -1494,7 +1502,7 @@ fn scoped_unique_fits<V: Predecessor>(overlay: &Overlay<'_, V>, scope: &ScopedUn
     let mut unread_holders = BTreeSet::new();
     let mut evidence_matches = true;
     let mut fits = true;
-    for tuple in scope.tuples() {
+    for tuple in tuples {
         if tuple.values.len() != columns.len() { return Err(invalid()); }
         for (column, value) in columns.iter().zip(&tuple.values) {
             let column = def.column(column).ok_or_else(invalid)?;

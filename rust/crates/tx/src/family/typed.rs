@@ -1201,9 +1201,9 @@ fn scoped_unique(condition: &ScopedUnique) -> proto::ScopedUnique {
         table: Some(table(condition.table())),
         index: Some(condition.index().into()),
         scope: Some(condition.scope().into()),
-        held_log: Some(condition.held_at().log.bytes().to_vec()),
-        held_through: Some(condition.held_at().through.0),
-        tuples: condition.tuples().iter().map(|tuple| proto::scoped_unique::Tuple {
+        held_log: condition.held().map(|(cut, _)| cut.log.bytes().to_vec()),
+        held_through: condition.held().map(|(cut, _)| cut.through.0),
+        tuples: condition.held().into_iter().flat_map(|(_, tuples)| tuples).map(|tuple| proto::scoped_unique::Tuple {
             values: tuple.values.iter().map(value).collect(),
             holders: tuple.holders.iter().map(|holder| proto::scoped_unique::Holder {
                 id: Some(holder.id.clone()),
@@ -1239,14 +1239,19 @@ fn scoped_unique_of(condition: proto::ScopedUnique) -> Result<ScopedUnique> {
                 .map_err(|_| invalid("A scoped holder custody digest is 32 bytes"))?,
         })).collect::<Result<_>>()?;
         Ok(ScopedTuple { values: values_of(tuple.values)?, holders, final_holders })
-    }).collect::<Result<_>>()?;
+    }).collect::<Result<Vec<_>>>()?;
+    let table = table_name_of(condition.table)?;
+    let index = required(condition.index, "a scoped claim index")?;
+    let scope = required(condition.scope, "a claim scope")?;
+    if condition.held_log.is_none() && condition.held_through.is_none() && tuples.is_empty() {
+        return ScopedUnique::awaiting(table, index, scope).ok_or_else(|| invalid("Invalid scoped uniqueness address"));
+    }
     let held_at = rtdb_value::coord::LogCut {
         log: rtdb_value::coord::LogId::from_bytes(required(condition.held_log, "a scoped claim log")?.try_into()
             .map_err(|_| invalid("A scoped claim log is 32 bytes"))?),
         through: rtdb_value::coord::Version(required(condition.held_through, "a scoped held position")?),
     };
-    ScopedUnique::new(table_name_of(condition.table)?, required(condition.index, "a scoped claim index")?,
-        required(condition.scope, "a claim scope")?, held_at, tuples).ok_or_else(|| invalid("Invalid scoped uniqueness condition"))
+    ScopedUnique::new(table, index, scope, held_at, tuples).ok_or_else(|| invalid("Invalid scoped uniqueness condition"))
 }
 
 fn alternative(alternative: &Alternative) -> proto::Alternative {

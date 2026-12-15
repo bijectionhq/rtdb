@@ -561,17 +561,27 @@ pub struct ScopedUnique {
     table: TableName,
     index: String,
     scope: Vec<u8>,
-    held_at: LogCut,
-    tuples: Vec<ScopedTuple>,
+    #[serde(flatten)]
+    evidence: ScopedEvidence,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(untagged)]
+enum ScopedEvidence {
+    Awaiting {},
+    Held { held_at: LogCut, tuples: Vec<ScopedTuple> },
 }
 
 impl ScopedUnique {
+    /// Ask whether the local constraints let this candidate reach family preparation.
+    pub fn awaiting(table: TableName, index: String, scope: Vec<u8>) -> Option<Self> {
+        Self::valid_address(&table, &index, &scope).then_some(Self { table, index, scope, evidence: ScopedEvidence::Awaiting {} })
+    }
+
     pub fn new(table: TableName, index: String, scope: Vec<u8>, held_at: LogCut, tuples: Vec<ScopedTuple>) -> Option<Self> {
         use crate::model::MAX_KEY_BYTES;
 
-        if table.schema != "sys" || !table.name.starts_with("family_claim_")
-            || index.is_empty() || scope.is_empty() || scope.len() > MAX_KEY_BYTES || held_at.through.0 == 0 || tuples.is_empty()
-        {
+        if !Self::valid_address(&table, &index, &scope) || held_at.through.0 == 0 || tuples.is_empty() {
             return None;
         }
         let mut prefixes = BTreeSet::new();
@@ -585,14 +595,23 @@ impl ScopedUnique {
                 return None;
             }
         }
-        Some(Self { table, index, scope, held_at, tuples })
+        Some(Self { table, index, scope, evidence: ScopedEvidence::Held { held_at, tuples } })
+    }
+
+    fn valid_address(table: &TableName, index: &str, scope: &[u8]) -> bool {
+        table.schema == "sys" && table.name.starts_with("family_claim_") && !index.is_empty()
+            && !scope.is_empty() && scope.len() <= crate::model::MAX_KEY_BYTES
     }
 
     pub fn table(&self) -> &TableName { &self.table }
     pub fn index(&self) -> &str { &self.index }
     pub fn scope(&self) -> &[u8] { &self.scope }
-    pub fn held_at(&self) -> LogCut { self.held_at }
-    pub fn tuples(&self) -> &[ScopedTuple] { &self.tuples }
+    pub fn held(&self) -> Option<(LogCut, &[ScopedTuple])> {
+        match &self.evidence {
+            ScopedEvidence::Awaiting {} => None,
+            ScopedEvidence::Held { held_at, tuples } => Some((*held_at, tuples)),
+        }
+    }
 }
 
 /// Exact holder point reads, requested only once mandatory local uniqueness has passed.

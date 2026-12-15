@@ -1609,6 +1609,49 @@ fn mandatory_duplicate_precedes_selectable_uniqueness_and_arm_observations() {
 }
 
 #[test]
+fn scoped_preflight_only_reaches_preparation_after_local_uniqueness() {
+    use rtdb_typed::submit::{Alternative, Condition, ScopedUnique, SubmitSite, UniqueCondition};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+    let projection = TableName::new("sys", "family_claim_handles").unwrap();
+    let mut shared = def.clone();
+    shared.table = projection.clone();
+    apply(&mut db, 1, vec![
+        Mutation::Define(def),
+        Mutation::DefineGoverned { def: shared, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
+        put(1, "taken", b"fixture/local"),
+    ]);
+
+    for (time, body) in [(2, "taken"), (3, "free")] {
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: vec![time; 16], guards: vec![], within: None,
+            ops: vec![
+                put(2, body, b"fixture/candidate"),
+                Mutation::RequireUnique(UniqueCondition {
+                    table: table(), index: "by_body".into(), place: b"one".to_vec(),
+                    values: vec![Value::Utf8(body.into())],
+                }),
+            ],
+            alternative: Some(Alternative {
+                condition: Condition::ScopedUnique(ScopedUnique::awaiting(projection.clone(), "by_body".into(), b"one".to_vec()).unwrap()),
+                on_false: vec![],
+            }),
+        };
+        let expected = if body == "taken" {
+            Refusal::Duplicate { table: table(), index: "by_body".into(), mutation: Some(1) }.at(SubmitSite::Primary)
+        } else {
+            Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition)
+        };
+        assert_eq!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))), Err(expected));
+        assert_eq!(db.cut().basis.position(), 1);
+    }
+}
+
+#[test]
 fn scoped_uniqueness_checks_exact_holders_and_admits_a_swap() {
     use rtdb_typed::submit::{Alternative, Condition, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, SubmitSite};
 
