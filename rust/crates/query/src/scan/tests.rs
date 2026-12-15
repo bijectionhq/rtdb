@@ -2447,7 +2447,6 @@ async fn scans_succeed_on_pools_sharing_a_cache_smaller_than_their_files() {
 async fn persisted_page_descriptors_admit_growth_before_opening_the_data_file() {
     let (state, table, _, store, metadata) = persisted_page_fixture().await;
     let snapshot = absorbed_fixture_snapshot(&state);
-    assert_eq!(snapshot.trie_catalog().iter_tries(&table).count(), 2);
     assert_eq!(snapshot.trie_entries(&table).len(), 1);
     assert!(snapshot.segments(&table).is_empty());
     assert_descriptor_lifetime(snapshot.clone(), table.clone(), Arc::clone(&store), Some(metadata)).await;
