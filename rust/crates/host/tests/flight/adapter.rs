@@ -2913,34 +2913,21 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(pages.message().await.unwrap().is_none());
 
         let request = client.request(stage(3, b"c", unprotected(b"c")));
-        let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let publish = proto::PublishRequest {
+        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
+        let publish = client.request(proto::PublishRequest {
             target: Some(target(3)),
-            manifest: held.manifest,
+            manifest: staged.manifest.clone(),
             terminal: Some(proto::PublicationPart { mutations: erase(3, &[PRIVATE_UNIT]).mutations, ..Default::default() }),
             ..Default::default()
-        };
-        let request = client.request(publish.clone());
-        let reply = client.client.publish(request).await.unwrap().into_inner();
-        let Some(submit_reply::Outcome::Applied(applied)) = &reply.outcome else { panic!("expected an applied erase: {reply:?}") };
-        assert_eq!(applied.erasures.len(), 1);
-        let erased_at = applied.cut.as_ref().unwrap().position;
-        assert!(erased_at > commit_version);
-        assert_eq!(publication_count(&running.server, Some(commit_version)).await, 2);
-        assert_eq!(publication_count(&running.server, Some(erased_at)).await, 3);
-
-        let retry = client.request(publish.clone());
-        let retry = client.client.publish(retry).await.unwrap().into_inner();
-        let Some(submit_reply::Outcome::Applied(replayed)) = retry.outcome else { panic!("expected the original receipt") };
-        assert_eq!(replayed.cut, applied.cut);
-        assert_eq!(replayed.erasures, applied.erasures);
-        let changed = client.request(proto::PublishRequest { terminal: None, ..publish });
-        let failed = client.client.publish(changed).await.unwrap().into_inner();
-        let Some(submit_reply::Outcome::Refusal(refusal)) = failed.outcome else {
-            panic!("the changed publication must be refused: {failed:?}");
-        };
-        assert!(matches!(refusal.reason, Some(Reason::KeyConflict(_))), "{refusal:?}");
+        });
+        let status = client.client.publish(publish).await.unwrap_err();
+        let refusal = decode_status_refusal(&status).unwrap();
+        assert!(matches!(refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == "publication-erase"));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        assert_eq!(publication_count(&running.server, Some(commit_version)).await, 3);
+        assert_eq!(publication_count(&running.server, None).await, 3);
+        let request = client.request(proto::AbandonRequest { target: Some(target(3)), manifest: staged.manifest });
+        assert!(client.client.abandon(request).await.unwrap().into_inner().released_bytes > 0);
 
         let request = client.request(stage(4, b"d", unprotected(b"d")));
         let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
