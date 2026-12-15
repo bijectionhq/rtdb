@@ -116,9 +116,9 @@ locals {
   # a node with pgwire off names no `server` section and binds no pgwire listener (`process.node.pgwire`).
   pgwire_server = var.pgwire == "served" ? "server:\n  host: '::1'\n  port: 0\n" : ""
 
-  # The node binds both client listeners to loopback; the host enforces it as well. No account authenticates on them:
-  # a client's authority is a capability chain from a registered root, admitted against the key its TLS connection
-  # proved (Pass M §3.1). There is no root user and no stored password.
+  # The node binds both client listeners to loopback; the host enforces it as well. A client's authority is a
+  # capability chain from a registered root, admitted against the key its TLS connection proved (Pass M §3.1), or a
+  # grant of the cell's one configured access policy.
   node_settings = <<-YAML
     diskCache:
       path: ${local.cache}
@@ -126,10 +126,6 @@ locals {
     ${local.pgwire_server}grpc:
       host: '::1'
       port: 0
-    authn: !UserList
-      users: {}
-      rules: []
-      grants: {}
   YAML
 
   # Each unit's `process` section. No node id is passed: a node's `me` is its transport's SPKI digest, taken from the
@@ -179,6 +175,9 @@ locals {
     node = {
       RTDB_ADVERTISE = "1"
       RTDB_ENGINE    = local.node_configuration_secret == null ? "${local.node_settings}${var.cell.domain_storage}" : null
+      # Every node's `authn` is the cell's one access policy, the value Control records (pool contract). The launcher
+      # appends it after the engine settings, rendered or a secret's, so no engine secret replaces it.
+      RTDB_AUTHN     = "authn: ${indent(2, var.cell.configured_access)}"
     }
     worker = {
       RTDB_ADVERTISE = "1"

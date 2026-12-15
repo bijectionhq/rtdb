@@ -63,6 +63,9 @@ A capability that carries an OIDC account revalidates the account proof as well 
 Trust owns the byte encoding of receipt namespaces.
 Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
+On a cell node every configured decision holds only at the grant-root stream position that recorded the node's policy digest as the cell's latest revision (`PoolRoots::configured_position`).
+A node whose digest differs is refused `rtdb.authz/configuration-drift` (`ForbiddenKind::ConfigurationDrift`, `ERROR_KIND_FORBIDDEN_CONFIGURATION_DRIFT`, Data `Refusal.configuration_drift`), a definite refusal clients alert on and do not retry; a stream with no recorded revision is `rtdb.multi/grant-roots`, unavailable.
+The deployment makes drift impossible by construction: `rtdb-cell` renders its one `configured_access` input into Control's `configuredAccess` and into `pool_contract.configured_access`, which every `rtdb-pool` node, home or member, takes as its engine `authn` (the launcher appends it after any engine secret, so a secret cannot replace it).
 SQL `GRANT` and `REVOKE` refuse before binding and leave those grants untouched.
 An operation without a row filter requires unrestricted reader scope after checking the required configured right.
 Public-only grants and selected label grants receive the same typed `Unsupported(row-visibility)` refusal at that boundary.

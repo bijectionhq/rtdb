@@ -223,8 +223,8 @@ variable "configured_access" {
   description = <<-EOT
     Optional: the cell's configured access policy in the exact shape of the node engine `authn` section, as YAML text such
     as `!UserList {users: {...}, grants: {...}}`. The control process records its digest as the cell's configured policy
-    revision, and every node whose own `authn` grants differ refuses configured-grant reads and writes. Secrets do not enter
-    the digest, so a root-only cell may state `!SingleRootUser {insecureLocal: true}`. Null records the default `authn`,
+    revision, and every pool's nodes take the same value as their engine `authn` through the pool contract, so Control and
+    nodes cannot differ. Secrets do not enter the digest. Null is the empty `!UserList {users: {}, rules: [], grants: {}}`,
     which configures no account.
   EOT
   type        = string
@@ -438,7 +438,7 @@ variable "ingress_tasks" {
 }
 
 variable "node_configuration_secret" {
-  description = "Optional node engine settings for every pool (the `engine` mapping of a node's configuration document), as a Secrets Manager selector or SSM parameter ARN that the cell's node execution role reads. Keep its `domainStorage` section equal to the one the cell renders; it names no medium."
+  description = "Optional node engine settings for every pool (the `engine` mapping of a node's configuration document), as a Secrets Manager selector or SSM parameter ARN that the cell's node execution role reads. Keep its `domainStorage` section equal to the one the cell renders; it names no medium. It states no `authn`: nodes take `configured_access`, and a node whose secret also states `authn` refuses to start."
   type        = string
   default     = null
 }

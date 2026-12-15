@@ -70,6 +70,7 @@ variables {
     trust          = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     launcher       = "exec /usr/local/bin/rtdb run --config \"$PWD/config.yaml\""
     domain_storage = "domainStorage:\n  collectionInterval: PT10M\n  jobInterval: PT30S\n"
+    configured_access = "!UserList\n  users: {}\n  rules: []\n  grants: {alice: {orders: [read]}}"
     grants = {
       node          = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
       worker        = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
@@ -199,11 +200,11 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
     condition = (
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: 1073741824") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "domain: main") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "authn: !UserList") &&
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "grants: {}") &&
+      local.environment.node.RTDB_AUTHN == "authn: ${indent(2, var.cell.configured_access)}" &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "grants: {alice: {orders: [read]}}") &&
       aws_ecs_task_definition.unit["node"].execution_role_arn == var.cell.execution_roles.node
     )
-    error_message = "A node runs the cell's deployment with its pool's limits and admits capability chains only."
+    error_message = "A node runs the cell's deployment with its pool's limits and enforces the cell's one configured access policy."
   }
 }
 

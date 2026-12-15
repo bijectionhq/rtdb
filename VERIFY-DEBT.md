@@ -885,3 +885,15 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - Written and unrun: `cargo test --locked -p rtdb-native-api a_rebound_key_is_never_admitted_as_fresh_work_and_its_outcome_stays_indeterminate` and `cargo test --locked -p rtdb-host a_key_bound_to_another_birth_of_the_name_is_rebound_and_an_absent_binding_is_unbound`.
 - Owed: an end-to-end cell case where a Native Transact's reply is lost, the name is dropped and re-created at a new birth, and the retry under the same key answers indeterminate (prior use unknown) rather than applying; a TxStatus of that key at the new birth answers the same; and a first Transact on a database created without a feed key binds (the Control first-claim check now compares the at-birth key).
 - Not yet built: reading the original birth's receipt from another node to replay it, or to answer the definite `retry_birth_rebound` (150) on proven absence; both currently answer indeterminate, which keeps the law "a lost-reply retry across a name rebind never admits fresh work".
+
+## One access-policy input and distinct refusal identities (lane policy-codes)
+
+Written, not run (no cargo, no terraform under the owner rule):
+- `cargo test --locked -p rtdb-value --lib error` (the two Forbidden leaves keep their family's category, retry and effect).
+- `cargo test --locked -p rtdb-wire --lib error_codec` (`stable_actor_and_configuration_drift_refusals_carry_their_native_codes` and the kind table).
+- `cargo test --locked -p rtdb-trust --lib errors`; `cargo test --locked -p rtdb-cell-records --lib grant_roots`; `cargo test --locked -p rtdb-auth --lib` (drift kind on configured reads and writes; `NO_STABLE_ACTOR` is its kind's code).
+- `cargo test --locked -p rtdb-adapter-server --lib protocol::status` (`stable_actor_and_configuration_drift_refusals_are_distinct_definite_permission_refusals`, `all_reasons`).
+- `cargo test --locked -p rtdb-pgwire --lib sqlstate`; `cargo check --locked -p rtdb-adapter-api -p rtdb-adapter-server` (exhaustive `Reason` and `ForbiddenKind` matches).
+- `terraform test` in `aws/terraform/rtdb-cell` (`control_and_every_pool_take_the_one_configured_access_policy`, `a_cell_without_configured_access_states_the_empty_policy_once`) and `aws/terraform/rtdb-pool` (node `RTDB_AUTHN`).
+- Qualify end to end: a node rendered with a secret that states `authn` refuses to start on the duplicate key; a fence-writing Submit from a pool-signed ticket returns `Refusal.no_stable_actor`; a hand-drifted node returns `ERROR_KIND_FORBIDDEN_CONFIGURATION_DRIFT` with NOT_APPLIED.
+- `dev/lint-vocabulary.sh` and `tools/crate-graph/persisted.py --check` (cargo metadata) are owed.

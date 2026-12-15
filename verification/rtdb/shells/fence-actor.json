@@ -43,7 +43,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a fence-writing submit without a stable actor is refused before ordering": "let fence_actor = match \\(&submit\\.fence_lineage, fence_actor\\) \\{\\s*\\(Some\\(_\\), None\\) => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*\\(Some\\(_\\), actor\\) => actor,\\s*\\(None, _\\) => None,\\s*\\};[\\s\\S]*?generation_lease: order\\.generation_lease,\\s*fence_actor,"
+        "a fence-writing submit without a stable actor is refused before ordering": "let fence_actor = match \\(&submit\\.fence_lineage, fence_actor\\) \\{\\s*\\(Some\\(_\\), None\\) => return Err\\(Reason::NoStableActor\\(proto::Empty \\{\\}\\)\\),\\s*\\(Some\\(_\\), actor\\) => actor,\\s*\\(None, _\\) => None,\\s*\\};[\\s\\S]*?generation_lease: order\\.generation_lease,\\s*fence_actor,"
       }
     },
     {

@@ -809,7 +809,12 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A configured grant's position is the stream version that recorded the node's digest as the latest revision.
 -- A node whose digest differs from the latest revision, or that observes no revision, has no configured position.
 -- Control records the digest of its configured access, given in the exact shape of a node's authn section, after the assignment-root genesis of an active authority epoch.
--- On a cell node every configured decision, read or write, and every revalidation refuses with the typed grant-roots refusal while the node's digest is not the cell's latest recorded revision.
+-- On a cell node every configured decision, read or write, and every revalidation refuses while the node's digest is not the cell's latest recorded revision.
+-- A node whose digest differs from a recorded latest revision is refused configuration-drift, a definite refusal of its own identity that nothing applied and no retry changes.
+-- A node that observes no recorded revision is refused grant-roots, the unavailable refusal of the grant-root stream, and configuration-drift never stands for an unavailable grant root.
+-- The cell's deployment renders one access-policy input both into Control's configured access and into every pool node's authn, in home and member accounts, so in a rendered deployment no node differs from Control.
+-- A principal without a stable actor is refused no-stable-actor, its own definite identity, wherever an act is owned by a stable actor, a fence-writing Submit included.
+-- Each of no-stable-actor and configuration-drift crosses every process boundary as its own error kind and Data refusal arm, and decodes to the same native code.
 -- A configured write Permit on a cell node records the proved account and the configured grant id at the recording position; a named development account records a development origin whose rule id is that grant id.
 -- Data Submit and Publish, Native Transact and SQL writes each record the provenance of the Permit that admitted them; only a node outside any cell, which has no grant-root stream, records none.
 -- The grant-root set carries every terminal principal revocation Control has accepted, in canonical principal order, and never removes or replaces a carried row.

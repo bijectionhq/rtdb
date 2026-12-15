@@ -656,6 +656,11 @@ message Refusal {
     Empty not_a_founder = 154;
     // NOT_APPLIED: the owner retired refused sources. Re-read and submit newly evaluated effects under a new key.
     Empty reaction_sources_retired = 155;
+    // NOT_APPLIED: the principal has no stable actor, so it writes no fence and reads no fence actor.
+    Empty no_stable_actor = 156;
+    // NOT_APPLIED: the answering node's configured access policy differs from the cell's recorded revision. The
+    // deployment must change; a client alerts and does not retry.
+    Empty configuration_drift = 157;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

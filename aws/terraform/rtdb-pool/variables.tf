@@ -22,6 +22,7 @@ variable "cell" {
     trust                      = string
     launcher                   = string
     domain_storage             = string
+    configured_access          = string
     node_configuration_secret  = optional(string)
     grants                     = object({ node = string, worker = string, follower = string, node_disposal = string })
     client_hostname            = string
@@ -75,7 +76,7 @@ variable "cell_account_network" {
 }
 
 variable "cell_account_node_configuration_secret" {
-  description = "The member account's node engine secret, required there when home uses a node engine secret."
+  description = "The member account's node engine secret, required there when home uses a node engine secret. It states no `authn`: every node takes the cell's `configured_access`."
   type        = string
   default     = null
 }

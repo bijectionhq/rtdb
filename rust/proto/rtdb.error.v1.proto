@@ -220,6 +220,12 @@ enum ErrorKind {
   ERROR_KIND_INCORRECT_FOUNDER_AUTHORITY_INTEGRITY = 185;
   ERROR_KIND_INCORRECT_NOT_A_FOUNDER = 186;
   ERROR_KIND_CONFLICT_REACTION_SOURCES_RETIRED = 187;
+  // rtdb.auth/no-stable-actor: the principal has no stable actor for an act its actor owns. Nothing was applied, and
+  // the same principal is refused again.
+  ERROR_KIND_FORBIDDEN_NO_STABLE_ACTOR = 188;
+  // rtdb.authz/configuration-drift: the answering node's configured access policy differs from the cell's recorded
+  // revision. Nothing was applied; the deployment must change, so a client alerts and stops instead of retrying.
+  ERROR_KIND_FORBIDDEN_CONFIGURATION_DRIFT = 189;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

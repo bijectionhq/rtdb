@@ -218,6 +218,12 @@ pub enum ForbiddenKind {
     ConstraintAboveWriter,
     FenceEnrolledCellMove,
     ReactionAuthorityRevoked,
+    /// The principal has no stable actor, so it may not act where an act is owned by its actor (a fence write, a
+    /// fence-actor read). Definite: the same principal is refused again.
+    NoStableActor,
+    /// The answering node's configured access policy differs from the cell's recorded revision. Definite: nothing was
+    /// applied and the deployment, not the request, must change.
+    ConfigurationDrift,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -724,6 +730,8 @@ impl Kind {
             Self::Busy(BusyKind::SpanBusy) => "rtdb.shard/span-busy",
             Self::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => "rtdb/fence-enrolled-cell-move",
             Self::Forbidden(ForbiddenKind::ReactionAuthorityRevoked) => "rtdb.error/forbidden-reaction-authority-revoked",
+            Self::Forbidden(ForbiddenKind::NoStableActor) => "rtdb.auth/no-stable-actor",
+            Self::Forbidden(ForbiddenKind::ConfigurationDrift) => "rtdb.authz/configuration-drift",
             Self::Conflict(ConflictKind::WriterEpochStale) => "rtdb.error/conflict-writer-epoch-stale",
             Self::Conflict(ConflictKind::Quarantined) => "rtdb.error/conflict-quarantined",
             Self::Conflict(ConflictKind::NameTaken) => "rtdb.error/conflict-name-taken",
@@ -1378,6 +1386,8 @@ mod tests {
             (Kind::Conflict(ConflictKind::CapacityExceeded), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardLate), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Forbidden(ForbiddenKind::NotOwner), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+            (Kind::Forbidden(ForbiddenKind::NoStableActor), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+            (Kind::Forbidden(ForbiddenKind::ConfigurationDrift), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
             (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),

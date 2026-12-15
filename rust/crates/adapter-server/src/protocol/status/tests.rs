@@ -37,6 +37,28 @@ fn retired_reaction_sources_require_reevaluation_after_a_definite_refusal() {
     assert_eq!(effect_for(Verb::Submit, &reason, true), RefusalEffect::NotApplied);
 }
 
+#[test]
+fn stable_actor_and_configuration_drift_refusals_are_distinct_definite_permission_refusals() {
+    use rtdb_value::error::{ForbiddenKind, Kind, Retry};
+
+    for (leaf, expected) in [
+        (ForbiddenKind::NoStableActor, Reason::NoStableActor(Empty {})),
+        (ForbiddenKind::ConfigurationDrift, Reason::ConfigurationDrift(Empty {})),
+    ] {
+        let error = Anomaly::from_code(Kind::Forbidden(leaf).code(), "refused");
+        assert_eq!(error.retry(), Retry::Never);
+        let status = status_from_anomaly(error, RefusalEffect::NotApplied);
+        assert_eq!(status.code(), Code::PermissionDenied);
+        let refusal = decode_status_refusal(&status).unwrap();
+        assert_eq!(refusal.effect(), Effect::NotApplied);
+        let reason = refusal.reason.unwrap();
+        assert_eq!(reason, expected);
+        assert_ne!(reason, Reason::Unauthorized(Default::default()));
+        assert_eq!(status_code(&reason), Code::PermissionDenied);
+        assert_eq!(effect_for(Verb::Submit, &reason, true), RefusalEffect::NotApplied);
+    }
+}
+
 fn all_reasons() -> Vec<Reason> {
     vec![
         Reason::RetryUnverifiable(refusal::RetryUnverifiable { position: 1 }),
@@ -218,6 +240,8 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ClientAdmissionTagTooLarge(Empty {}),
         Reason::RetryBirthRebound(Empty {}),
         Reason::ReactionAuthorityRevoked(Empty {}),
+        Reason::NoStableActor(Empty {}),
+        Reason::ConfigurationDrift(Empty {}),
         Reason::ReactionSourcesRetired(Empty {}),
         Reason::VectorUncalibrated(refusal::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),
         Reason::VectorWork(refusal::VectorWork { expected_calibration_bound: Some(0.25) }),

@@ -80,7 +80,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::ReactionAuthorityRevoked => {
+            | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift => {
                 SqlState("42501")
             }
         },

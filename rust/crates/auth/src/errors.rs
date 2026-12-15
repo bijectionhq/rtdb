@@ -52,7 +52,7 @@ pub const NO_MATCHING_RULE: Code = Code::new(
 );
 pub const NO_STABLE_ACTOR: Code = Code::new(
     "rtdb.auth/no-stable-actor",
-    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+    Kind::Forbidden(ForbiddenKind::NoStableActor),
 );
 pub const OIDC_CONFIGURATION: Code = Code::new(
     "rtdb.auth/oidc-configuration",

@@ -972,7 +972,7 @@ impl WriteCall {
         }
         // A fence write acts in the lineage its stable actor owns; a principal without one writes no fence.
         let fence_actor = match (&submit.fence_lineage, fence_actor) {
-            (Some(_), None) => return Err(Reason::Unauthorized(Default::default())),
+            (Some(_), None) => return Err(Reason::NoStableActor(proto::Empty {})),
             (Some(_), actor) => actor,
             (None, _) => None,
         };

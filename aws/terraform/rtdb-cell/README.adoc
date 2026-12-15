@@ -36,8 +36,10 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs`.
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
 | `genesis_pools` | Initial data pool name by pool class for classes named by `genesis_databases`. Use those same names when applying the independent pool roots.
-| `configured_access` | Optional YAML text in the exact shape of the node engine `authn` section, whose digest the control process records as the cell's configured policy revision.
-Every node whose own `authn` grants differ refuses configured-grant reads and writes; null records the default `authn`, which configures no account.
+| `configured_access` | The cell's one access policy: optional YAML text in the exact shape of the node engine `authn` section.
+The control process records its digest as the cell's configured policy revision, and `pool_contract.configured_access` carries the same text to every pool, whose nodes in every account take it as their engine `authn`.
+Control and nodes therefore cannot differ in a rendered deployment; a node that does differ refuses configured-grant reads and writes with the definite `rtdb.authz/configuration-drift` refusal.
+Null is the empty `!UserList {users: {}, rules: [], grants: {}}`, which configures no account.
 | `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a `creator`, optional `tenant_grants`, optional `explicit_ceilings`, and optional `stale_work_bound_micros`.
 Each class must exist in the release manifest's `pool_classes` and have an entry in `genesis_pools`.
 An omitted bound commissions a signed founder entry with an absent bound.
@@ -46,6 +48,7 @@ An omitted bound commissions a signed founder entry with an absent bound.
 | `storage` | The storage domain, an optional object prefix and the `domainStorage` timings. `legal_erasure_bound` is required and is a legal-regime choice (how long after an erase every version of its units may remain in the database's files; the engine's own default of `P30D` is never inherited here). `erase_rewrite_bound` (`P28D`), `erase_window` (`P1D`), `erase_inflight` (`PT1H`) and `erase_rewrite_throughput` (64 MiB/s) are companion legal-regime choices; the engine refuses a set that does not fit inside the legal bound.
 | `ingress`, `ingress_tasks` | The Flight toggle, the Store DNS suffix and private zone, and the edge's task sizing.
 | `node_configuration_secret`, `secrets_kms_key_arns` | Optional node engine settings for every pool, read by the node execution role.
+They state no `authn`: the launcher appends the node's `authn` from `configured_access`, and a node whose secret repeats the key refuses to start.
 | `allow_domain_rebind` | Break-glass: let the control role delete any pool's storage-domain binding.
 |===
 

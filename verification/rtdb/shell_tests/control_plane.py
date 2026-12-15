@@ -4152,6 +4152,45 @@ class ControlPlaneShellTests(ShellCase):
             "let (port, _) = Self::open_archive(heads, OwnerFeedOpen {",
             ("let port = Self::open(heads, OwnerFeedOpen {",))
 
+    def test_policy_codes_mutants(self):
+        """One access-policy input reaches Control and every node; drift and a missing stable actor keep their own identities."""
+        for law, original, mutant in (
+            ("a drifted configured policy is refused with its own definite identity, never unavailable grant roots",
+             "Some(_) => Err(Anomaly::from_code(crate::errors::CONFIGURATION_DRIFT,",
+             "Some(_) => Err(Anomaly::from_code(crate::errors::GRANT_ROOTS,"),
+            ("configuration drift is a definite forbidden leaf",
+             "Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift),",
+             "Kind::Unavailable(UnavailableKind::Unavailable),"),
+            ("the stable-actor refusal is its own forbidden leaf",
+             "Kind::Forbidden(ForbiddenKind::NoStableActor),",
+             "Kind::Forbidden(ForbiddenKind::PermissionDenied),"),
+            ("each refusal leaf's code name is its native code",
+             'Self::Forbidden(ForbiddenKind::NoStableActor) => "rtdb.auth/no-stable-actor",',
+             'Self::Forbidden(ForbiddenKind::NoStableActor) => "rtdb.error/forbidden-no-stable-actor",'),
+            ("the encoder carries each refusal leaf as its own error kind",
+             "Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => ErrorKind::ForbiddenConfigurationDrift,",
+             "Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => ErrorKind::ForbiddenPermissionDenied,"),
+            ("the decoder restores each refusal leaf from its error kind",
+             "ErrorKind::ForbiddenNoStableActor => Kind::Forbidden(ForbiddenKind::NoStableActor),",
+             "ErrorKind::ForbiddenNoStableActor => Kind::Forbidden(ForbiddenKind::PermissionDenied),"),
+            ("each refusal leaf maps to its own Data refusal arm",
+             "Kind::Forbidden(ForbiddenKind::NoStableActor) => Reason::NoStableActor(Empty {}),",
+             "Kind::Forbidden(ForbiddenKind::NoStableActor) => Reason::Unauthorized(Default::default()),"),
+            ("Control records the cell's one configured access policy",
+             "configuredAccess: ${indent(6, local.configured_access)}",
+             "configuredAccess: ${indent(6, var.configured_access)}"),
+            ("the pool contract carries the same configured access policy",
+             "    configured_access         = local.configured_access\n",
+             "    configured_access         = \"!UserList {users: {}, rules: [], grants: {}}\"\n"),
+            ("every pool node takes its authn from the pool contract's configured access policy",
+             'RTDB_AUTHN     = "authn: ${indent(2, var.cell.configured_access)}"',
+             'RTDB_AUTHN     = "authn: !UserList {users: {}, rules: [], grants: {}}"'),
+            ("the launcher appends the node's authn after any engine settings",
+             """printf '%s\\n' "$RTDB_AUTHN" | sed 's/^/      /'""",
+             """true"""),
+        ):
+            self.check_rejected_replacements("policy-codes", law, original, (mutant,))
+
     def test_fence_actor_mutants(self):
         """Fence lineages belong to the authenticated stable actor, never to a grant-scoped receipt principal."""
         for law, original, mutant in (
@@ -4183,7 +4222,10 @@ class ControlPlaneShellTests(ShellCase):
              "call.submit(writer, order, decided, fence_actor)",
              "call.submit(writer, order, decided, None)"),
             ("a fence-writing submit without a stable actor is refused before ordering",
-             "(Some(_), None) => return Err(Reason::Unauthorized(Default::default())),", ""),
+             "(Some(_), None) => return Err(Reason::NoStableActor(proto::Empty {})),", ""),
+            ("a fence-writing submit without a stable actor is refused before ordering",
+             "(Some(_), None) => return Err(Reason::NoStableActor(proto::Empty {})),",
+             "(Some(_), None) => return Err(Reason::Unauthorized(Default::default())),"),
             ("the ordered submit binds the authenticated fence actor to its request",
              "\n            .with_fence_actor(options.fence_actor.take())", ""),
             ("fence authorization reads the bound actor's lineage",

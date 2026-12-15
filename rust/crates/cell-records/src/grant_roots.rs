@@ -524,21 +524,24 @@ mod tests {
         let grants = GrantRoots::in_memory().await;
         let stream = RootStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
         let observed = source(&grants, "pool").current().await.unwrap();
-        assert!(observed.configured_position(&[1; 32]).is_err(), "no revision is recorded before Control records one");
+        assert_eq!(observed.configured_position(&[1; 32]).unwrap_err().code, rtdb_trust::errors::GRANT_ROOTS,
+            "no revision is recorded before Control records one");
 
         grants.record_policy([1; 32]).await.unwrap();
         grants.record_policy([1; 32]).await.unwrap();
         let first = source(&grants, "pool").current().await.unwrap();
         assert_eq!(first.versions().cell, 1, "recording the current revision again records nothing");
         assert_eq!(first.configured_position(&[1; 32]).unwrap(), stream.position(1).unwrap());
-        assert!(first.configured_position(&[2; 32]).is_err(), "a drifted node records no position");
+        assert_eq!(first.configured_position(&[2; 32]).unwrap_err().code, rtdb_trust::errors::CONFIGURATION_DRIFT,
+            "a drifted node records no position and is refused definitely");
 
         let root = AssignmentRoot::new(PoolSigner::new(1, &[5; 32]).slot().key().clone());
         assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Past);
         grants.record_policy([2; 32]).await.unwrap();
         let second = source(&grants, "pool").current().await.unwrap();
         assert_eq!(second.configured_position(&[2; 32]).unwrap(), stream.position(2).unwrap());
-        assert!(second.configured_position(&[1; 32]).is_err(), "a superseded revision admits nothing");
+        assert_eq!(second.configured_position(&[1; 32]).unwrap_err().code, rtdb_trust::errors::CONFIGURATION_DRIFT,
+            "a superseded revision admits nothing");
         assert!(grants.record_policy([0; 32]).await.is_err());
     }
 

@@ -21,8 +21,12 @@ data "aws_kms_public_key" "assignment" {
 }
 
 locals {
+  # The cell's one access policy, in the node engine `authn` shape. Control records its digest and every pool's nodes
+  # enforce it, both rendered from this value (pool_contract.configured_access), so a rendered deployment cannot drift.
+  configured_access = trimspace(coalesce(var.configured_access, "!UserList {users: {}, rules: [], grants: {}}"))
+
   # `configuredAccess` is a tagged YAML value, which yamlencode cannot emit, so it closes the control mapping as text.
-  control_process = join("", [yamlencode({
+  control_settings = yamlencode({
     process = {
       control = merge({
         listen        = "[::]:${local.peer_port}"
@@ -52,7 +56,8 @@ locals {
         })]
       })
     }
-    }), var.configured_access == null ? "" : "    configuredAccess: ${indent(6, trimspace(var.configured_access))}\n"])
+  })
+  control_process = "${local.control_settings}    configuredAccess: ${indent(6, local.configured_access)}\n"
 }
 
 # Nodes relay lifecycle requests, register disposals and in-band rotations to the control listener; an operator's

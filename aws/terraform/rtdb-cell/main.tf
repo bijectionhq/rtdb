@@ -79,7 +79,8 @@ locals {
 
   # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor to a private directory, then the configuration document:
   # the deployment, the process section with the task's address and zone filled in, and the engine settings indented
-  # under the process section's `engine`. Every process of the cell, the pools' included, runs it.
+  # under the process section's `engine`, followed by the node's `authn` section from the cell's one access policy
+  # (`RTDB_AUTHN`); engine settings that also state `authn` repeat the key, and the process refuses the document. Every process of the cell, the pools' included, runs it.
   s3_primary = "s3.${local.region}.${local.aws_suffix}"
   s3_replica = "s3.${var.recovery_region}.${local.aws_suffix}"
   aws_api_origins = [for host in [
@@ -114,12 +115,17 @@ locals {
     {
       printf '%s\n' "$RTDB_DEPLOYMENT"
       printf '%s\n' "$RTDB_PROCESS" | sed -e "s/@ADVERTISE_HOST@/$address/" -e "s/@ZONE@/$zone/"
-      if [ -n "$${RTDB_ENGINE:-}" ]; then
+      if [ -n "$${RTDB_ENGINE:-}$${RTDB_AUTHN:-}" ]; then
         printf '    engine:\n'
+      fi
+      if [ -n "$${RTDB_ENGINE:-}" ]; then
         printf '%s\n' "$RTDB_ENGINE" | sed 's/^/      /'
       fi
+      if [ -n "$${RTDB_AUTHN:-}" ]; then
+        printf '%s\n' "$RTDB_AUTHN" | sed 's/^/      /'
+      fi
     } > config.yaml
-    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE
+    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE RTDB_AUTHN
     exec /usr/local/bin/rtdb run --config "$PWD/config.yaml"
   SH
 

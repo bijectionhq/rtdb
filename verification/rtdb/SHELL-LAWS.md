@@ -6170,3 +6170,21 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 | `authz-receipt-birth` · every placed pool node resolves Native keys through Control's bindings | **ADDED** | Presence of the port at the only production placement; omitting it fails. |
 | `authz-receipt-birth` · existing birth beats the proposed birth and CAS conflict reads the winner | **REBOUND** | The first-claim check compares the birth key in its at-birth form, so a database created without a feed key can be bound; comparing the raw stored key is the new mutation, and the existing mutations remain applicable. |
 | `view-cache` · rtdb.v1 passes transactions and receipt reads through session admission; an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session | **REBOUND** | Both now also require the key's original-birth resolution between admission and the receipt read; the existing mutations remain applicable. |
+
+## One access-policy input and distinct refusal identities (policy-codes, Bijection repin-31 items 2 and 3)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `fence-actor` · a fence-writing submit without a stable actor is refused before ordering | **REBOUND** | Binds `Reason::NoStableActor(proto::Empty {})`; deleting the arm and restoring the generic `Reason::Unauthorized` are both killed. |
+| (new) `policy-codes` · a drifted configured policy is refused with its own definite identity, never unavailable grant roots | **ADDED** | Restoring `GRANT_ROOTS` for a differing recorded revision is killed. |
+| (new) `policy-codes` · configuration drift is a definite forbidden leaf | **ADDED** | Declaring the code unavailable is killed. |
+| (new) `policy-codes` · the stable-actor refusal is its own forbidden leaf | **ADDED** | Declaring it `PermissionDenied` is killed. |
+| (new) `policy-codes` · each refusal leaf's code name is its native code | **ADDED** | A generic `rtdb.error/forbidden-…` name is killed. |
+| (new) `policy-codes` · the encoder carries each refusal leaf as its own error kind | **ADDED** | Encoding drift as `ForbiddenPermissionDenied` is killed. |
+| (new) `policy-codes` · the decoder restores each refusal leaf from its error kind | **ADDED** | Decoding 188 as `PermissionDenied` is killed. |
+| (new) `policy-codes` · each refusal leaf maps to its own Data refusal arm | **ADDED** | Mapping no-stable-actor to `Unauthorized` is killed. |
+| (new) `policy-codes` · Control records the cell's one configured access policy | **ADDED** | Rendering the raw nullable variable is killed. |
+| (new) `policy-codes` · the pool contract carries the same configured access policy | **ADDED** | A constant contract policy is killed. |
+| (new) `policy-codes` · every pool node takes its authn from the pool contract's configured access policy | **ADDED** | A constant node `authn` is killed. |
+| (new) `policy-codes` · no pool renders its own node authn | **ADDED** | Forbids an `authn:` line in `rtdb-pool/main.tf`; the previous hard-coded `!UserList` section is the excluded shape. |
+| (new) `policy-codes` · the launcher appends the node's authn after any engine settings | **ADDED** | Dropping the `RTDB_AUTHN` append is killed. |

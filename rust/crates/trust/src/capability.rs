@@ -859,14 +859,17 @@ impl PoolRoots {
     }
 
     /// The position of the configured access policy `digest` in this observation's grant-root stream: the root-set
-    /// version that recorded it as the latest revision. A node whose policy differs from that revision has drifted,
-    /// and admits no configured grant that records a position.
+    /// version that recorded it as the latest revision. A node whose policy differs from that revision has drifted:
+    /// it admits no configured grant and refuses with the definite configuration-drift identity. A stream that has
+    /// recorded no revision yet is unavailable, as the grant roots are.
     pub fn configured_position(&self, digest: &[u8; 32]) -> Result<AuthorityPosition> {
         let stream = self.stream.ok_or_else(crate::trust_roots::unavailable)?;
         match self.roots.configured_policy() {
             Some(policy) if policy.digest() == digest => stream.position(policy.version()),
-            _ => Err(Anomaly::from_code(crate::errors::GRANT_ROOTS,
+            Some(_) => Err(Anomaly::from_code(crate::errors::CONFIGURATION_DRIFT,
                 "The node's configured access policy differs from the cell's recorded revision")),
+            None => Err(Anomaly::from_code(crate::errors::GRANT_ROOTS,
+                "The cell has recorded no configured access policy revision")),
         }
     }
 

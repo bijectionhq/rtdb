@@ -26,7 +26,9 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter
             | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::ReactionAuthorityRevoked,
+            | ForbiddenKind::ReactionAuthorityRevoked
+            | ForbiddenKind::NoStableActor
+            | ForbiddenKind::ConfigurationDrift,
         ) => Code::PermissionDenied,
         Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded
             | ConflictKind::GenerationBelowFloor | ConflictKind::RetryBirthRebound | ConflictKind::ReactionSourcesRetired) => Code::FailedPrecondition,

@@ -160,6 +160,8 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge) => ErrorKind::IncorrectClientAdmissionTagTooLarge,
         Kind::Conflict(ConflictKind::RetryBirthRebound) => ErrorKind::ConflictRetryBirthRebound,
         Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked) => ErrorKind::ForbiddenReactionAuthorityRevoked,
+        Kind::Forbidden(ForbiddenKind::NoStableActor) => ErrorKind::ForbiddenNoStableActor,
+        Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => ErrorKind::ForbiddenConfigurationDrift,
         Kind::Busy(BusyKind::StagingExhausted) => ErrorKind::BusyStagingExhausted,
         Kind::Busy(BusyKind::ErasureBehind) => ErrorKind::BusyErasureBehind,
         Kind::Busy(BusyKind::EraseStagingHeld) => ErrorKind::BusyEraseStagingHeld,
@@ -565,6 +567,8 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::IncorrectClientAdmissionTagTooLarge => Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge),
         ErrorKind::ConflictRetryBirthRebound => Kind::Conflict(ConflictKind::RetryBirthRebound),
         ErrorKind::ForbiddenReactionAuthorityRevoked => Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked),
+        ErrorKind::ForbiddenNoStableActor => Kind::Forbidden(ForbiddenKind::NoStableActor),
+        ErrorKind::ForbiddenConfigurationDrift => Kind::Forbidden(ForbiddenKind::ConfigurationDrift),
         ErrorKind::ConflictRetryUnverifiable => match wire.receipt_position {
             Some(position) if position > 0 => Kind::Conflict(ConflictKind::RetryUnverifiable { position }),
             _ => Kind::Fault(FaultKind::Internal),
@@ -821,6 +825,24 @@ mod tests {
     }
 
     #[test]
+    fn stable_actor_and_configuration_drift_refusals_carry_their_native_codes() {
+        for (code, wire_kind) in [
+            (Code::new("rtdb.auth/no-stable-actor", Kind::Forbidden(ForbiddenKind::NoStableActor)), ErrorKind::ForbiddenNoStableActor),
+            (Code::new("rtdb.authz/configuration-drift", Kind::Forbidden(ForbiddenKind::ConfigurationDrift)),
+                ErrorKind::ForbiddenConfigurationDrift),
+        ] {
+            let wire = encode_code(code.clone(), "refused");
+            assert_eq!(wire.kind, wire_kind as i32, "{code}");
+            assert_eq!(wire.feature, None, "{code} is carried by its kind, not by a feature tag");
+            assert_eq!(wire.diagnostics.as_ref().unwrap().effect, WireEffect::NotApplied as i32, "{code}");
+            let decoded = decode_anomaly(&wire);
+            assert_eq!(decoded.code, code, "the decoded anomaly holds the native code");
+            assert_eq!(decoded.retry(), rtdb_value::error::Retry::Never, "{code}");
+            assert_ne!(decoded.kind, Kind::Unavailable(UnavailableKind::Unavailable), "{code} is not an unavailable grant root");
+        }
+    }
+
+    #[test]
     fn a_generation_floor_conflict_keeps_its_error_kind() {
         let kind = Kind::Conflict(ConflictKind::GenerationBelowFloor);
         let wire = encode_code(kind.code(), "The wrapping generation is below its floor");
@@ -907,6 +929,8 @@ mod tests {
             (Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge), ErrorKind::IncorrectClientAdmissionTagTooLarge),
             (Kind::Conflict(ConflictKind::RetryBirthRebound), ErrorKind::ConflictRetryBirthRebound),
             (Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked), ErrorKind::ForbiddenReactionAuthorityRevoked),
+            (Kind::Forbidden(ForbiddenKind::NoStableActor), ErrorKind::ForbiddenNoStableActor),
+            (Kind::Forbidden(ForbiddenKind::ConfigurationDrift), ErrorKind::ForbiddenConfigurationDrift),
             (Kind::Busy(BusyKind::StagingExhausted), ErrorKind::BusyStagingExhausted),
             (Kind::Conflict(ConflictKind::UnitErasedSinceDecision), ErrorKind::ConflictUnitErasedSinceDecision),
             (Kind::Conflict(ConflictKind::EraseRetired), ErrorKind::ConflictEraseRetired),

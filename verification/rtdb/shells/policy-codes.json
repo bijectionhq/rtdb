@@ -1,0 +1,88 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
+      "require": {
+        "a drifted configured policy is refused with its own definite identity, never unavailable grant roots": "Some\\(policy\\) if policy\\.digest\\(\\) == digest => stream\\.position\\(policy\\.version\\(\\)\\),\\s*Some\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION_DRIFT,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/errors.rs"
+      ],
+      "require": {
+        "configuration drift is a definite forbidden leaf": "pub const CONFIGURATION_DRIFT: Code = Code::new\\(\\s*\\\"rtdb\\.authz/configuration-drift\\\",\\s*Kind::Forbidden\\(rtdb_value::error::ForbiddenKind::ConfigurationDrift\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/errors.rs"
+      ],
+      "require": {
+        "the stable-actor refusal is its own forbidden leaf": "\\\"rtdb\\.auth/no-stable-actor\\\",\\s*Kind::Forbidden\\(ForbiddenKind::NoStableActor\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/error.rs"
+      ],
+      "require": {
+        "each refusal leaf's code name is its native code": "Self::Forbidden\\(ForbiddenKind::NoStableActor\\) => \\\"rtdb\\.auth/no-stable-actor\\\",\\s*Self::Forbidden\\(ForbiddenKind::ConfigurationDrift\\) => \\\"rtdb\\.authz/configuration-drift\\\","
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/wire/src/error_codec.rs"
+      ],
+      "require": {
+        "the encoder carries each refusal leaf as its own error kind": "Kind::Forbidden\\(ForbiddenKind::NoStableActor\\) => ErrorKind::ForbiddenNoStableActor,\\s*Kind::Forbidden\\(ForbiddenKind::ConfigurationDrift\\) => ErrorKind::ForbiddenConfigurationDrift,",
+        "the decoder restores each refusal leaf from its error kind": "ErrorKind::ForbiddenNoStableActor => Kind::Forbidden\\(ForbiddenKind::NoStableActor\\),\\s*ErrorKind::ForbiddenConfigurationDrift => Kind::Forbidden\\(ForbiddenKind::ConfigurationDrift\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/status/anomaly.rs"
+      ],
+      "require": {
+        "each refusal leaf maps to its own Data refusal arm": "Kind::Forbidden\\(ForbiddenKind::NoStableActor\\) => Reason::NoStableActor\\(Empty \\{\\}\\),\\s*Kind::Forbidden\\(ForbiddenKind::ConfigurationDrift\\) => Reason::ConfigurationDrift\\(Empty \\{\\}\\),"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/control.tf"
+      ],
+      "require": {
+        "Control records the cell's one configured access policy": "control_process = \\\"\\$\\{local\\.control_settings\\}    configuredAccess: \\$\\{indent\\(6, local\\.configured_access\\)\\}\\\\n\\\""
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/outputs.tf"
+      ],
+      "require": {
+        "the pool contract carries the same configured access policy": "configured_access\\s+= local\\.configured_access\\n"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-pool/main.tf"
+      ],
+      "require": {
+        "every pool node takes its authn from the pool contract's configured access policy": "RTDB_AUTHN\\s+= \\\"authn: \\$\\{indent\\(2, var\\.cell\\.configured_access\\)\\}\\\""
+      },
+      "forbid": {
+        "no pool renders its own node authn": "(?m)^\\s*authn:"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/main.tf"
+      ],
+      "require": {
+        "the launcher appends the node's authn after any engine settings": "if \\[ -n \\\"\\$\\$\\{RTDB_ENGINE:-\\}\\\" \\]; then\\s*printf '%s\\\\n' \\\"\\$RTDB_ENGINE\\\" \\| sed 's/\\^/      /'\\s*fi\\s*if \\[ -n \\\"\\$\\$\\{RTDB_AUTHN:-\\}\\\" \\]; then\\s*printf '%s\\\\n' \\\"\\$RTDB_AUTHN\\\" \\| sed 's/\\^/      /'"
+      }
+    }
+  ]
+}

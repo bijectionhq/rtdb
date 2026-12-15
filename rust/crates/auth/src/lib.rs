@@ -58,8 +58,8 @@ pub trait TrustRootLookup: std::fmt::Debug + Send + Sync {
     async fn roots_for(&self, cell: &str, versions: RootVersions) -> Result<Arc<TrustRootFreshness>>;
 
     /// The grant-root stream position at which `cell` recorded `digest` as its latest configured access policy
-    /// revision, as this node observes it. A node whose policy differs, or that observes no revision, is refused with
-    /// the typed grant-roots drift refusal.
+    /// revision, as this node observes it. A node whose policy differs is refused with the definite configuration-drift
+    /// refusal; a node that observes no revision is refused as the grant roots are unavailable.
     fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition>;
 }
 
@@ -1319,7 +1319,7 @@ mod tests {
         fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
             assert_eq!(cell, "cell");
             if *self.0.lock().unwrap() != *digest {
-                return Err(Anomaly::from_code(rtdb_trust::errors::GRANT_ROOTS, "drift"));
+                return Err(Anomaly::from_code(rtdb_trust::errors::CONFIGURATION_DRIFT, "drift"));
             }
             rtdb_domain::admission::AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3)
         }
@@ -1354,8 +1354,9 @@ mod tests {
             PermitOrigin::Development { name, .. } if name == "alice"), "a named account records a development origin");
 
         *recorded.0.lock().unwrap() = [9; 32];
-        assert!(alice.authorize_scoped("orders", Right::Read).is_err(), "a drifted node decides no configured read");
-        assert!(alice.authorize_scoped("orders", Right::Write).is_err(), "a drifted node decides no configured write");
+        let drift = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift);
+        assert_eq!(alice.authorize_scoped("orders", Right::Read).unwrap_err().kind, drift, "a drifted node decides no configured read");
+        assert_eq!(alice.authorize_scoped("orders", Right::Write).unwrap_err().kind, drift, "a drifted node decides no configured write");
         assert!(alice.revalidate(Timestamp(0)).await.is_err());
         assert!(alice.configured_provenance("orders").is_err());
 
@@ -1601,6 +1602,9 @@ mod tests {
         assert_eq!(named_stable_actor(&cell, &oidc), Some(oidc.clone()));
         assert_eq!(named_stable_actor(&cell, &TenantSelector::Oidc { issuer: "issuer".into(), subject: "svc".into() }), None);
         assert_eq!(fence_actor_digest(None).unwrap_err().code, errors::NO_STABLE_ACTOR);
+        assert_eq!(errors::NO_STABLE_ACTOR,
+            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::NoStableActor).code(),
+            "the stable-actor refusal is its own kind, so its native code is what crosses a process");
         assert_ne!(fence_actor_digest(Some(key)).unwrap(), fence_actor_digest(Some(oidc)).unwrap());
     }
 

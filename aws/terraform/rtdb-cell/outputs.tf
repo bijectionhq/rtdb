@@ -7,8 +7,9 @@ output "pool_contract" {
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
     storage domain; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
-    `domain_storage` the engine's `domainStorage` timings; `node_configuration_secret` the optional node engine
-    settings; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal);
+    `domain_storage` the engine's `domainStorage` timings; `configured_access` the cell's one access policy, which
+    every pool's nodes take as their engine `authn` and Control records; `node_configuration_secret` the optional node
+    engine settings other than `authn`; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal);
     `client_hostname` the name under which clients reach pool `p` as `p.<client_hostname>`.
   EOT
   value = {
@@ -43,6 +44,7 @@ output "pool_contract" {
     trust                     = local.trust
     launcher                  = local.launcher
     domain_storage            = local.domain_storage
+    configured_access         = local.configured_access
     node_configuration_secret = var.node_configuration_secret
     grants = {
       node          = jsonencode(local.grants.node)

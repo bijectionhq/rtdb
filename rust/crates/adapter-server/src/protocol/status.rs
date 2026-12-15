@@ -106,6 +106,8 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::EraseStagingHeld(_)
         | Reason::ErasureFenced(_)
         | Reason::Unauthorized(_)
+        | Reason::NoStableActor(_)
+        | Reason::ConfigurationDrift(_)
         | Reason::HistoryTruncated(_)
         | Reason::Unindexed(_)
         | Reason::CounterBound(_)
@@ -188,7 +190,7 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::Unauthorized(_) => Code::Unauthenticated,
         Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_)
-        | Reason::ReactionAuthorityRevoked(_) => Code::PermissionDenied,
+        | Reason::ReactionAuthorityRevoked(_) | Reason::NoStableActor(_) | Reason::ConfigurationDrift(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
         | Reason::FounderAuthorityIntegrity(_)
         | Reason::NotAFounder(_)

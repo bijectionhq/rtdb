@@ -14,10 +14,11 @@ The issuer checks that binding against the cell storage domain before issuing ta
 | Input | Meaning
 
 | `cell` | The cell root's `pool_contract` output, passed unchanged.
+Its `configured_access` is every node's engine `authn`, the policy Control records, so no pool input sets a node's access policy.
 | `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
 | `cell_account_cluster_arn` | The ECS cluster Control opens in the cell account and serving region. Control records the account as Open with the home cell before starting pool tasks. Omit for a home pool.
 | `cell_account_network` | The retained `network` output of the member network module, required alongside the member ECS cluster. Omit for a home pool.
-| `cell_account_node_configuration_secret`, `cell_account_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one.
+| `cell_account_node_configuration_secret`, `cell_account_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one. The secret states no `authn`.
 | `image` | The `rtdb` image the pool's nodes, workers and followers run, by digest, as the release manifest names it.
 | `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `installation`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.
 | `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.

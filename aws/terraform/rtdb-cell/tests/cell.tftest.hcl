@@ -184,8 +184,8 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       one(aws_lambda_permission.member_invoke).principal_org_id == "o-abcdefghij" &&
       one(aws_lambda_permission.member_invoke).invoked_via_function_url &&
       one(aws_ram_principal_association.member_ou).principal == "arn:aws:organizations::456789012345:ou/o-abcdefghij/ou-abcd-efghijkl" &&
-      yamldecode(local.control_process).process.control.homeAccount == local.account &&
-      yamldecode(local.control_process).process.control.legalErasureBound == var.storage.legal_erasure_bound &&
+      yamldecode(local.control_settings).process.control.homeAccount == local.account &&
+      yamldecode(local.control_settings).process.control.legalErasureBound == var.storage.legal_erasure_bound &&
       aws_ram_resource_association.member_transit["home"].resource_arn == "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111" &&
       !one(aws_ram_resource_share.members).allow_external_principals &&
       output.pool_contract.trusted_prefix_lists == var.trusted_prefix_lists &&
@@ -611,6 +611,32 @@ run "the_cell_renders_node_metrics_beside_secret_engine_settings" {
       yamldecode(output.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
     )
     error_message = "The cell renders the node's CloudWatch destination in the deployment document even when its engine settings come from a secret."
+  }
+}
+
+run "control_and_every_pool_take_the_one_configured_access_policy" {
+  command = apply
+  variables {
+    configured_access = "!UserList\n  users: {}\n  rules: []\n  grants: {alice: {orders: [read]}}\n"
+  }
+  assert {
+    condition = (
+      output.pool_contract.configured_access == trimspace(var.configured_access) &&
+      endswith(local.control_process, "    configuredAccess: ${indent(6, output.pool_contract.configured_access)}\n") &&
+      strcontains(aws_ecs_task_definition.control.container_definitions, "grants: {alice: {orders: [read]}}")
+    )
+    error_message = "Control records and every pool's nodes enforce the same configured access policy, taken from one input."
+  }
+}
+
+run "a_cell_without_configured_access_states_the_empty_policy_once" {
+  command = apply
+  assert {
+    condition = (
+      output.pool_contract.configured_access == "!UserList {users: {}, rules: [], grants: {}}" &&
+      endswith(local.control_process, "    configuredAccess: !UserList {users: {}, rules: [], grants: {}}\n")
+    )
+    error_message = "Without configured access, Control and nodes both state the empty policy."
   }
 }
 
