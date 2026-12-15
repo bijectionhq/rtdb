@@ -53,7 +53,7 @@ impl Adapter {
         }
     }
 
-    async fn read_refusal(&mut self, body: wire::ReadRequest) -> Result<Refusal> {
+    pub(super) async fn read_refusal(&mut self, body: wire::ReadRequest) -> Result<Refusal> {
         let request = self.request(body);
         let failure = match self.data.read(request).await {
             Ok(response) => match response.into_inner().message().await {

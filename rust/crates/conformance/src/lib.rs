@@ -39,10 +39,17 @@ pub enum HostedCase {
     ByteBudgetedSelectors,
     /// Owner, lineage and placement scope of hosted dues; the embedded engine has no placement to address.
     DueScope,
+    /// Work reports of reads and their refusals, requested per call at the transport.
+    RefusalQueryWork,
+    /// Decision work reported on a refused Submit, requested per call at the transport.
+    RefusalSubmitWork,
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 4] = [Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope];
+    pub const ALL: [Self; 6] = [
+        Self::OwnerCounter, Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::DueScope, Self::RefusalQueryWork,
+        Self::RefusalSubmitWork,
+    ];
 
     pub const fn features(self) -> &'static [&'static str] {
         match self {
@@ -50,6 +57,8 @@ impl HostedCase {
             Self::ReadRequestBytes => &["typed.read-request-bytes"],
             Self::ByteBudgetedSelectors => &["typed.byte-budgeted-selectors"],
             Self::DueScope => &["typed.pending-dues-scope", "typed.row-due-owner-lineage"],
+            Self::RefusalQueryWork => &["typed.refusal-query-work"],
+            Self::RefusalSubmitWork => &["typed.refusal-submit-work"],
         }
     }
 }

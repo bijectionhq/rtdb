@@ -2,6 +2,7 @@
 
 mod due_scope;
 mod read_limits;
+mod work;
 mod submit;
 
 use std::{
@@ -738,6 +739,8 @@ impl crate::HostedCase {
             Self::ReadRequestBytes => adapter.read_request_bytes().await,
             Self::ByteBudgetedSelectors => adapter.byte_budgeted_selectors().await,
             Self::DueScope => adapter.due_scope().await,
+            Self::RefusalQueryWork => adapter.refusal_query_work().await,
+            Self::RefusalSubmitWork => adapter.refusal_submit_work().await,
         }
     }
 }
