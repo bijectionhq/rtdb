@@ -45,6 +45,14 @@ cargo test --locked -p <crate> <test_filter>
 
 Whole-system and deterministic simulation tests run via `cargo test` in the host crate.
 The acceptance catalog lists SQL, driver, bitemporal history and recovery cases.
+For SQL and bitemporal history, launch the PostgreSQL fixture with `--fixture-tls` as CI does.
+The plain loopback fixture lacks the proved account needed for erasure and unrestricted history reads.
+For example, run the erasure case against a fresh database with the following command.
+
+```bash
+target/debug/rtdb-acceptance --run --case history/erasure-removes-all-versions --fixture target/debug/examples/acceptance_pgwire --fixture-tls
+```
+
 Run an individual client driver against a reachable RTDB fixture with `rtdb-acceptance --run --case CASE_ID`.
 Use `rtdb-acceptance --list --tier client-drivers` to see driver cases.
 The workflow starts the Rust PostgreSQL fixture separately for each JavaScript, Python, .NET, Elixir, and Rust PostgreSQL driver case it selects.
