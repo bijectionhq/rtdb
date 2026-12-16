@@ -3004,14 +3004,18 @@ async fn a_degraded_writer_rolls_in_place_during_recovery_and_commits_the_retry(
     let before_segment = before.head.value.segment().unwrap().id;
     let handle = crate::WriterHandle::new(writer);
 
+    cell.at(1_000);
     handle.transact(put(1, 1, "before")).await.unwrap();
     // Two keepers accept at 1_000us (<= 251_000us ceiling) while the third refuses WallAhead at 500_000us,
     // committing the quorum while degrading Logkeeper's WriterCore without setting unknown_seen or fence_seen.
-    cell.at(1_000);
     cell.set_keeper_interval(1_000, 500_000);
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
     handle.enqueue_ready_writes([(put(2, 2, "degrades"), crate::pipeline::writer::Origin::Local(reply_tx))]).await;
     reply_rx.await.unwrap().unwrap();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !seat.writer.reseal_forced() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
     assert!(seat.writer.reseal_forced(), "one WallAhead member degrades the writer capability");
     assert!(!seat.stand().unknown_seen());
     assert!(!seat.stand().fence_seen());
