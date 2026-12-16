@@ -929,8 +929,9 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
-            "judge_witness_parts(witness, vec![part], head.cut().basis.version(), now)",
-            ("judge_witness_parts(witness, Vec::new(), head.cut().basis.version(), now)",),
+            "judge_witness_parts(witness, vec![part], head.applied_version().max(head.cut().basis.version()), now)",
+            ("judge_witness_parts(witness, Vec::new(), head.applied_version().max(head.cut().basis.version()), now)",
+             "judge_witness_parts(witness, vec![part], head.cut().basis.version(), now)"),
         )
 
     def test_a_live_summary_compares_the_net_clock_and_commit(self):
