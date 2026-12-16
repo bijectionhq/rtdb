@@ -70,6 +70,8 @@ rule AdvanceBackfillChunk {
 }
 
 rule BeginDeltaCatchup {
+    -- An empty snapshot chunk must signal exhaustion because it cannot advance the cursor.
+    -- The builder rejects a nonterminal empty chunk before staging or checkpointing it.
     -- Once the snapshot scan at start_cut is exhausted, the build enters CatchingUp with tail_cut = start_cut.
     when: BackfillExhausted(build)
     requires: build.checkpoint.phase == planned or build.checkpoint.phase == backfilling
@@ -80,11 +82,12 @@ rule BeginDeltaCatchup {
 }
 
 rule ApplyTailDeltaBatch {
-    -- Concurrent Put, Update, Delete, and Erase mutations over (tail_cut, head] advance tail_cut monotonically.
+    -- The builder requires each source batch to advance through at least one version in (tail_cut, head].
+    -- A batch with no applicable mutations still advances the tail.
     when: TailDeltaBatchApplied(build, new_tail_cut, events_applied)
     requires: build.checkpoint.phase == catching_up
         and build.checkpoint.tail_cut != null
-        and new_tail_cut.value >= build.checkpoint.tail_cut.value
+        and new_tail_cut.value > build.checkpoint.tail_cut.value
 
     ensures:
         build.checkpoint.tail_cut = new_tail_cut

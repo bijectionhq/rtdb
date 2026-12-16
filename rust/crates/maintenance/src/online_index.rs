@@ -200,6 +200,7 @@ pub trait IndexBuildStore: Send + Sync {
 pub trait OnlineIndexSource: Send + Sync {
     async fn current_head(&self) -> Result<Version>;
 
+    /// Return at least one row unless the scan is exhausted.
     async fn scan_snapshot_chunk(
         &self,
         table: &TableRef,
@@ -209,6 +210,7 @@ pub trait OnlineIndexSource: Send + Sync {
         max_bytes: usize,
     ) -> Result<BackfillChunk>;
 
+    /// Advance through at least one version even when no events apply to the table.
     async fn read_delta_batch(
         &self,
         table: &TableRef,
@@ -595,7 +597,7 @@ impl OnlineIndexBuilder {
                 }
             };
 
-            if let Err(err) = validate_backfill_chunk(start_cut, cursor.as_deref(), &chunk.rows) {
+            if let Err(err) = validate_backfill_chunk(start_cut, cursor.as_deref(), &chunk) {
                 drop(lease);
                 return Err(self.handle_build_error(&mut sm, sink, store, err).await);
             }
@@ -868,10 +870,16 @@ fn check_cancelled(cancel: &CancellationToken) -> Result<()> {
 fn validate_backfill_chunk(
     start_cut: Version,
     prev_cursor: Option<&[u8]>,
-    rows: &[BackfillRow],
+    chunk: &BackfillChunk,
 ) -> Result<()> {
+    if chunk.rows.is_empty() && !chunk.exhausted {
+        return Err(Anomaly::from_code(
+            crate::errors::ONLINE_INDEX_OUT_OF_ORDER,
+            "An empty snapshot chunk must finish the scan",
+        ));
+    }
     let mut prev: Option<&[u8]> = prev_cursor;
-    for row in rows {
+    for row in &chunk.rows {
         if row.version > start_cut {
             return Err(Anomaly::from_code(
                 crate::errors::ONLINE_INDEX_OUT_OF_ORDER,
@@ -895,7 +903,7 @@ fn validate_backfill_chunk(
 }
 
 fn validate_delta_batch(after_cut: Version, up_to_cut: Version, batch: &DeltaBatch) -> Result<()> {
-    if batch.through < after_cut || batch.through > up_to_cut {
+    if batch.through <= after_cut || batch.through > up_to_cut {
         return Err(Anomaly::from_code(
             crate::errors::ONLINE_INDEX_OUT_OF_ORDER,
             format!(
@@ -938,6 +946,28 @@ mod tests {
     use rtdb_value::error::{Code, FaultKind, UnavailableKind};
 
     use super::*;
+
+    #[test]
+    fn empty_snapshot_chunk_must_finish_the_scan() {
+        let mut chunk = BackfillChunk { rows: vec![], exhausted: false };
+        assert_eq!(
+            validate_backfill_chunk(Version(5), None, &chunk).unwrap_err().code,
+            crate::errors::ONLINE_INDEX_OUT_OF_ORDER
+        );
+        chunk.exhausted = true;
+        validate_backfill_chunk(Version(5), None, &chunk).unwrap();
+    }
+
+    #[test]
+    fn empty_delta_batch_must_advance_the_tail() {
+        let mut batch = DeltaBatch { events: vec![], through: Version(5) };
+        assert_eq!(
+            validate_delta_batch(Version(5), Version(8), &batch).unwrap_err().code,
+            crate::errors::ONLINE_INDEX_OUT_OF_ORDER
+        );
+        batch.through = Version(8);
+        validate_delta_batch(Version(5), Version(8), &batch).unwrap();
+    }
 
     /// Zero-wall-time deterministic monotonic clock counting pacing sleeps for fast, flake-free tests.
     struct CountingInstantClock {
