@@ -14,13 +14,14 @@ mod case;
 mod clients;
 mod execute;
 mod pgwire;
+mod recovery_fixture;
 mod runner;
 mod service;
 mod slt;
 mod tiers;
 
 pub use case::{
-    AcceptanceCase, AcceptanceTier, CaseInput, CaseResult, ClientExecutor, RecoveryScenario, RunSummary, ServedInput,
+    AcceptanceCase, AcceptanceTier, CaseInput, CaseResult, ClientExecutor, RecoveryDeployment, RecoveryScenario, RunSummary, ServedInput,
     TestOutcome,
 };
 pub use clients::{ClientCommand, Endpoint, PgwireTls, ServiceEndpoints, build_command, parse_report, run_client};

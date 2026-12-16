@@ -129,32 +129,12 @@ pub fn bitemporal_history_cases() -> Vec<AcceptanceCase> {
     ]
 }
 
-/// The `Deployment::Local` document of a single-node local cell over a private state directory
-/// ([`RecoveryScenario::STATE`]), whose node serves pgwire on IPv6 loopback.
-const LOCAL_NODE_DEPLOYMENT: &str = "\
-deployment:
-  local:
-    directory: {state}/cell
-    trust: {state}/trust.pem
-    identity: {certificate: {state}/node.pem, privateKey: {state}/node.key}
-    keepers: {zones: [use1-az1], quietMs: 1000}
-    domain: local
-    keys: {directory: {state}/keys}
-process:
-  node:
-    peer: '[::1]:0'
-    cache: {state}/cache
-    quotaBytes: 1073741824
-    maxRecordBytes: 1048576
-    local: {pgwire: '[::1]:0', grpc: '[::1]:0'}
-";
-
 /// Kill-and-restart recovery cases over `Deployment::Local` documents (Pass H X11).
 pub fn recovery_lifecycle_cases() -> Vec<AcceptanceCase> {
     vec![AcceptanceCase {
         id: "recovery/sigkill-local-deployment-preserves-acked-commits".to_owned(),
         input: CaseInput::Recovery(RecoveryScenario {
-            deployment_document: LOCAL_NODE_DEPLOYMENT.to_owned(),
+            deployment: crate::RecoveryDeployment::LocalCell,
             pre_kill_writes: vec![
                 "INSERT INTO ledger (_id, amount) VALUES (1, 100)".to_owned(),
                 "INSERT INTO ledger (_id, amount) VALUES (2, 200)".to_owned(),

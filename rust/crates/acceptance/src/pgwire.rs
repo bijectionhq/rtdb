@@ -76,10 +76,15 @@ impl PgSession {
         let (stream, password) = if let Some(tls) = &endpoints.pgwire_tls {
             let mut roots = RootCertStore::empty();
             roots.add(CertificateDer::from(tls.certificate.clone())).map_err(|error| connection(error.to_string()))?;
-            let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            let mut config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
                 .with_safe_default_protocol_versions().map_err(|error| connection(error.to_string()))?
                 .with_root_certificates(roots).with_no_client_auth();
-            let name = ServerName::from(peer.ip());
+            let name = if let Some(name) = &tls.server_name {
+                config.alpn_protocols = vec![b"postgresql".to_vec()];
+                ServerName::try_from(name.clone()).map_err(|error| connection(error.to_string()))?
+            } else {
+                ServerName::from(peer.ip())
+            };
             let stream = stream.secure_client(name, Arc::new(config), Duration::from_secs(5)).await
                 .map_err(|error| connection(error.to_string()))?;
             (stream, Some(tls.password.as_str()))

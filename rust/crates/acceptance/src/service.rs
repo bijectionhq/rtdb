@@ -35,8 +35,8 @@ pub enum ReadyProtocol {
     /// A password-protected fixture launched with `--tls`, which reports its private TLS identity in the ready file.
     FixtureTls { isolated_databases: u32 },
     /// The `rtdb` binary: `rtdb run --config CONFIG --ready-file READY --parent-stdin`, whose ready file holds the local
-    /// process receipt naming its `localPgwire` and `localGrpc` addresses.
-    LocalProcess { config: PathBuf },
+    /// process receipt naming its TLS client address or loopback fixture addresses.
+    LocalProcess { config: PathBuf, database: Option<String>, tls: Option<PgwireTls> },
 }
 
 /// One binary to launch and the protocol it speaks.
@@ -70,7 +70,7 @@ impl ServiceProcess {
             ReadyProtocol::FixtureTls { isolated_databases } => {
                 command.arg(&ready).arg(isolated_databases.to_string()).arg("--tls").stdin(Stdio::null());
             }
-            ReadyProtocol::LocalProcess { config } => {
+            ReadyProtocol::LocalProcess { config, .. } => {
                 command
                     .arg("run")
                     .arg("--config")
@@ -223,7 +223,7 @@ fn read_ready(protocol: &ReadyProtocol, ready: &Path) -> Result<Option<ServiceEn
                 username: USERNAME.to_owned(),
             }))
         }
-        ReadyProtocol::LocalProcess { .. } => {
+        ReadyProtocol::LocalProcess { database, tls, .. } => {
             if !contents.ends_with('\n') {
                 return Ok(None);
             }
@@ -244,13 +244,14 @@ fn read_ready(protocol: &ReadyProtocol, ready: &Path) -> Result<Option<ServiceEn
                     Some(other) => Err(format!("ready receipt {name} is not an address: {other}")),
                 }
             };
-            let pgwire = address("localPgwire")?
-                .ok_or_else(|| format!("ready receipt {} names no local pgwire address", ready.display()))?;
+            let pgwire_key = if tls.is_some() { "client" } else { "localPgwire" };
+            let pgwire = address(pgwire_key)?
+                .ok_or_else(|| format!("ready receipt {} names no {pgwire_key} address", ready.display()))?;
             Ok(Some(ServiceEndpoints {
                 pgwire: Endpoint { host: pgwire.ip().to_string(), port: pgwire.port() },
-                pgwire_tls: None,
+                pgwire_tls: tls.clone(),
                 local_grpc: address("localGrpc")?,
-                database: DATABASE.to_owned(),
+                database: database.clone().unwrap_or_else(|| DATABASE.to_owned()),
                 username: USERNAME.to_owned(),
             }))
         }

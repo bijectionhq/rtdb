@@ -27,6 +27,7 @@ Served cases (SQL, client drivers, bitemporal history) run against:
   rtdb). Flight SQL uses that same address over TLS with ALPN h2. Set RTDB_CLIENT_CA, RTDB_CLIENT_CERT and
   RTDB_CLIENT_KEY to PEM file paths. Only local plaintext fixtures set RTDB_LOCAL_GRPC to a loopback socket.
 Recovery cases launch, SIGKILL and restart `rtdb run` from --rtdb PATH (default target/debug/rtdb).
+They run over the matching --logkeeper PATH (default target/debug/logkeeper).
 
 Options:
   --corpus DIR               SLT corpus directory (default rust/crates/acceptance/corpus)
@@ -46,6 +47,7 @@ struct Invocation {
     fixture_tls: bool,
     isolated_databases: u32,
     rtdb_binary: PathBuf,
+    logkeeper_binary: PathBuf,
     case_timeout: Duration,
     ready_timeout: Duration,
 }
@@ -62,6 +64,7 @@ impl Invocation {
             fixture_tls: false,
             isolated_databases: 0,
             rtdb_binary: PathBuf::from("target/debug/rtdb"),
+            logkeeper_binary: PathBuf::from("target/debug/logkeeper"),
             case_timeout: Duration::from_secs(600),
             ready_timeout: Duration::from_secs(60),
         };
@@ -82,6 +85,7 @@ impl Invocation {
                 "--fixture-tls" => invocation.fixture_tls = true,
                 "--isolated-databases" => invocation.isolated_databases = number(&value("--isolated-databases")?)?,
                 "--rtdb" => invocation.rtdb_binary = PathBuf::from(value("--rtdb")?),
+                "--logkeeper" => invocation.logkeeper_binary = PathBuf::from(value("--logkeeper")?),
                 "--case-timeout" => invocation.case_timeout = Duration::from_secs(number(&value("--case-timeout")?)?),
                 "--ready-timeout" => invocation.ready_timeout = Duration::from_secs(number(&value("--ready-timeout")?)?),
                 "--help" | "-h" => return Err(String::new()),
@@ -192,6 +196,7 @@ async fn main() -> ExitCode {
         corpus_dir: invocation.corpus_dir.clone(),
         repo_root: invocation.repo_root.clone(),
         rtdb_binary: invocation.rtdb_binary.clone(),
+        logkeeper_binary: invocation.logkeeper_binary.clone(),
         ready_timeout: invocation.ready_timeout,
     };
     let cancel = CancellationToken::new();

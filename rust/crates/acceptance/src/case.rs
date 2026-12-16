@@ -88,15 +88,19 @@ pub enum ServedInput {
     },
 }
 
-/// Kill-and-restart recovery over one `Deployment::Local` document (Pass H X11).
-///
-/// The executor renders `deployment_document` with every [`RecoveryScenario::STATE`] replaced by the absolute path of
-/// a private, empty state directory, runs `rtdb run` over it, applies `pre_kill_writes`, kills the process group with
-/// `SIGKILL`, restarts `rtdb run` over the same state directory, and requires `post_restart_query` to return
-/// `expected_rows` in order.
+/// How a recovery case obtains its deployment documents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecoveryDeployment {
+    /// A disposable, single-keeper cell with fresh process identities for each boot.
+    LocalCell,
+    /// A launch document for a fixture that owns its own startup. `{state}` names the private state directory.
+    Template(String),
+}
+
+/// The writes and observations over two `rtdb run` processes separated by `SIGKILL` on the same state directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveryScenario {
-    pub deployment_document: String,
+    pub deployment: RecoveryDeployment,
     pub pre_kill_writes: Vec<String>,
     pub post_restart_query: String,
     pub expected_rows: Vec<Vec<String>>,
@@ -106,9 +110,8 @@ impl RecoveryScenario {
     /// The placeholder a deployment document names its private state directory by.
     pub const STATE: &'static str = "{state}";
 
-    /// The deployment document over the state directory `state`.
-    pub fn render(&self, state: &std::path::Path) -> String {
-        self.deployment_document.replace(Self::STATE, &state.to_string_lossy())
+    pub(crate) fn render_template(document: &str, state: &std::path::Path) -> String {
+        document.replace(Self::STATE, &state.to_string_lossy())
     }
 }
 
@@ -193,14 +196,9 @@ mod tests {
 
     #[test]
     fn a_recovery_document_names_its_private_state_directory() {
-        let scenario = RecoveryScenario {
-            deployment_document: "directory: {state}\nkeys: {directory: {state}/keys}\n".to_owned(),
-            pre_kill_writes: Vec::new(),
-            post_restart_query: String::new(),
-            expected_rows: Vec::new(),
-        };
+        let document = "directory: {state}\nkeys: {directory: {state}/keys}\n";
         assert_eq!(
-            scenario.render(std::path::Path::new("/run/case")),
+            RecoveryScenario::render_template(document, std::path::Path::new("/run/case")),
             "directory: /run/case\nkeys: {directory: /run/case/keys}\n"
         );
     }

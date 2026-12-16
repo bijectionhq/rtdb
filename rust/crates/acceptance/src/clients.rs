@@ -28,6 +28,8 @@ pub struct ServiceEndpoints {
 pub struct PgwireTls {
     pub(crate) certificate: Vec<u8>,
     pub(crate) password: String,
+    #[serde(default)]
+    pub(crate) server_name: Option<String>,
 }
 
 impl std::fmt::Debug for PgwireTls {

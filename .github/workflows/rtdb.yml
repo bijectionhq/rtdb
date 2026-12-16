@@ -253,7 +253,7 @@ jobs:
         include:
           - { tier: sql, packages: -p rtdb-acceptance, launch: --fixture target/debug/examples/acceptance_pgwire --fixture-tls }
           - { tier: bitemporal-history, packages: -p rtdb-acceptance, launch: --fixture target/debug/examples/acceptance_pgwire --fixture-tls }
-          - { tier: recovery-lifecycle, packages: -p rtdb-acceptance -p rtdb-cli, launch: --rtdb target/debug/rtdb }
+          - { tier: recovery-lifecycle, packages: -p rtdb-acceptance -p rtdb-cli, launch: --rtdb target/debug/rtdb --logkeeper target/recovery-keeper/bin/logkeeper }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - name: Build the acceptance runner and what the tier launches
@@ -264,7 +264,15 @@ jobs:
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
           # shellcheck disable=SC2086 # PACKAGES is a word list of -p flags.
           cargo +1.94.1 build --locked $PACKAGES
-          cargo +1.94.1 build --locked -p rtdb-host --example acceptance_pgwire
+      - name: Build the SQL fixture
+        if: matrix.tier != 'recovery-lifecycle'
+        run: cargo +1.94.1 build --locked -p rtdb-host --example acceptance_pgwire
+      - name: Install the keeper pinned by RTDB
+        if: matrix.tier == 'recovery-lifecycle'
+        run: |
+          revision=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["dependencies"]["logkeeper"]["rev"])')
+          cargo +1.94.1 install --locked --debug --git https://github.com/bijectionhq/logkeeper.git \
+            --rev "$revision" --root target/recovery-keeper logkeeper-server
       - name: Run the tier
         env:
           TIER: ${{ matrix.tier }}

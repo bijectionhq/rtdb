@@ -218,7 +218,7 @@ mod tests {
         AcceptanceCase {
             id: id.to_owned(),
             input: CaseInput::Recovery(RecoveryScenario {
-                deployment_document: String::new(),
+                deployment: crate::RecoveryDeployment::Template(String::new()),
                 pre_kill_writes: Vec::new(),
                 post_restart_query: String::new(),
                 expected_rows: Vec::new(),

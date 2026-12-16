@@ -3400,7 +3400,11 @@ name = "rtdb-acceptance"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
+ "bcrypt",
  "md-5",
+ "rcgen",
+ "rtdb-adapter-api",
  "rtdb-conformance",
  "rtdb-effects",
  "rtdb-host",
@@ -3412,6 +3416,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "tonic",
+ "uuid",
 ]
 
 [[package]]
@@ -5707,6 +5713,7 @@ name = "rustls"
 version = "0.23.46"
 dependencies = [
  "aws-lc-rs",
+ "log",
  "once_cell",
  "ring",
  "rustls-pki-types",
@@ -6287,6 +6294,7 @@ dependencies = [
  "socket2",
  "sync_wrapper",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tower",
  "tower-layer",

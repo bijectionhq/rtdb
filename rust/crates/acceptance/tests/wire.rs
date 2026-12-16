@@ -42,6 +42,7 @@ fn executor(corpus: &Path, rtdb: PathBuf) -> BlackBoxExecutor {
         corpus_dir: corpus.to_owned(),
         repo_root: corpus.to_owned(),
         rtdb_binary: rtdb,
+        logkeeper_binary: PathBuf::from("unused-logkeeper"),
         ready_timeout: Duration::from_secs(30),
     }
 }
@@ -188,7 +189,7 @@ fn recovery(id: &str, document: &str) -> AcceptanceCase {
     AcceptanceCase {
         id: id.to_owned(),
         input: CaseInput::Recovery(RecoveryScenario {
-            deployment_document: document.to_owned(),
+            deployment: rtdb_acceptance::RecoveryDeployment::Template(document.to_owned()),
             pre_kill_writes: vec!["INSERT 1,100".to_owned(), "INSERT 2,200".to_owned()],
             post_restart_query: "SELECT".to_owned(),
             expected_rows: rows(&[&["1", "100"], &["2", "200"]]),

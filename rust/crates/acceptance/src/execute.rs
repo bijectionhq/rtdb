@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use crate::case::{RecoveryScenario, ServedInput, TestOutcome};
+use crate::case::{RecoveryDeployment, RecoveryScenario, ServedInput, TestOutcome};
 use crate::clients::{ServiceEndpoints, build_command, run_client};
 use crate::pgwire::{BOOL_OID, PgSession, QueryError, ResultSet};
+use crate::recovery_fixture::RecoveryFixture;
 use crate::runner::CaseExecutor;
 use crate::service::{Launch, ReadyProtocol, ServiceProcess, killed_by_sigkill};
 use crate::slt::{SltRecord, check_query, parse_slt, render_rows, sorted_values, values_digest};
@@ -31,6 +32,8 @@ pub struct BlackBoxExecutor {
     pub repo_root: PathBuf,
     /// The `rtdb` binary recovery cases launch over their `Deployment::Local` documents.
     pub rtdb_binary: PathBuf,
+    /// The matching Logkeeper binary that serves throughout the recovery case.
+    pub logkeeper_binary: PathBuf,
     /// How long a launched `rtdb` process may take to serve.
     pub ready_timeout: Duration,
 }
@@ -74,16 +77,38 @@ impl BlackBoxExecutor {
         for directory in [&state, &harness] {
             std::fs::create_dir(directory).map_err(|error| format!("create {}: {error}", directory.display()))?;
         }
-        let config = harness.join("deployment.yaml");
-        std::fs::write(&config, scenario.render(&state))
-            .map_err(|error| format!("write {}: {error}", config.display()))?;
-        let launch = Launch {
+        let (fixture, configs) = match &scenario.deployment {
+            RecoveryDeployment::LocalCell => {
+                let fixture = RecoveryFixture::provision(
+                    &state, &self.rtdb_binary, &self.logkeeper_binary, self.ready_timeout,
+                )
+                .await?;
+                let configs = fixture.configs.clone();
+                (Some(fixture), configs)
+            }
+            RecoveryDeployment::Template(document) => {
+                let config = harness.join("deployment.yaml");
+                std::fs::write(&config, RecoveryScenario::render_template(document, &state))
+                    .map_err(|error| format!("write {}: {error}", config.display()))?;
+                (None, [config.clone(), config])
+            }
+        };
+        let launch = |config| Launch {
             binary: self.rtdb_binary.clone(),
-            protocol: ReadyProtocol::LocalProcess { config },
+            protocol: ReadyProtocol::LocalProcess {
+                config,
+                database: fixture.as_ref().map(|fixture| fixture.id.simple().to_string()),
+                tls: fixture.as_ref().map(|fixture| fixture.tls.clone()),
+            },
             ready_timeout: self.ready_timeout,
         };
+        let [first_config, second_config] = configs;
 
-        let first = ServiceProcess::launch(&launch, &harness, 1).await?;
+        let first = ServiceProcess::launch(&launch(first_config), &harness, 1).await?;
+        if let Some(fixture) = &fixture {
+            fixture.open_writer(first.endpoints(), self.ready_timeout).await
+                .map_err(|error| format!("{error}{}", first.log_tail()))?;
+        }
         let mut session = PgSession::connect(first.endpoints())
             .await
             .map_err(|error| format!("connect before the kill: {error}{}", first.log_tail()))?;
@@ -99,7 +124,11 @@ impl BlackBoxExecutor {
             return Ok(TestOutcome::Fail(format!("rtdb exited with {status} before SIGKILL reached it")));
         }
 
-        let second = ServiceProcess::launch(&launch, &harness, 2).await?;
+        let second = ServiceProcess::launch(&launch(second_config), &harness, 2).await?;
+        if let Some(fixture) = &fixture {
+            fixture.open_writer(second.endpoints(), self.ready_timeout).await
+                .map_err(|error| format!("{error}{}", second.log_tail()))?;
+        }
         let mut session = PgSession::connect(second.endpoints())
             .await
             .map_err(|error| format!("connect after the restart: {error}{}", second.log_tail()))?;

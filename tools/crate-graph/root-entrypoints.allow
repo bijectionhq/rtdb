@@ -12,11 +12,11 @@ rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl AcceptanceCase > fn tier
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl AcceptanceTier > const ALL	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl AcceptanceTier > fn parse	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl RecoveryScenario > const STATE	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
-rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl RecoveryScenario > fn render	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl RunSummary > fn all_passed	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	impl TestOutcome > fn is_pass	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct AcceptanceCase	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct CaseResult	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
+rtdb-acceptance	rust/crates/acceptance/src/case.rs	enum RecoveryDeployment	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct RecoveryScenario	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/case.rs	struct RunSummary	Defines the RTDB-owned acceptance case, tier, input, and outcome value types.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	fn build_command	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
@@ -34,6 +34,7 @@ rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::AcceptanceTier	Re-ex
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::CaseInput	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::CaseResult	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ClientExecutor	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::RecoveryDeployment	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::RecoveryScenario	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::RunSummary	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ServedInput	Re-exports the public rtdb-acceptance harness API.
