@@ -5,6 +5,8 @@
 -- Inline XTQL takes only SQL parameters as arguments and charges syntax and embedded metadata to the caller.
 -- Pgwire accepts Transit values and COPY input in Transit JSON and MessagePack.
 -- COPY checks write authority before accepting input and decodes the complete Transit stream before submitting documents.
+-- Prepared and raw SQL use the same syntax tree predicate to identify ERASE statements.
+-- A prepared mutation retains that fact with its source, independent of the catalog used for execution.
 ---- Statement settings
 
 -- SQL query settings belong to a statement query and apply throughout its nested queries, subject to explicit table extents.

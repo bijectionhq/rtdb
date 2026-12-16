@@ -9,7 +9,7 @@ use rtdb_query_operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor, StatementSettings};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
-use rtdb_tx::values::{SqlArguments, TxOp};
+use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 /// The search path and parameter types a protocol binds for a request.
@@ -67,7 +67,72 @@ struct PreparedData {
 }
 enum PreparedResult {
     Query { schema: Schema, parameter_projection: bool },
-    Dml { returning: Option<Schema> },
+    Dml { returning: Option<Schema>, erases: bool },
+}
+
+/// Syntax evidence travels with the exact operations it describes, never with a connection or a plan key.
+pub(crate) struct SessionWrites<T> {
+    writes: T,
+    erasure: ErasureCheck,
+}
+
+#[derive(Clone, Copy)]
+enum ErasureCheck {
+    Inspect,
+    Parsed(bool),
+}
+
+impl<T> From<T> for SessionWrites<T> {
+    fn from(writes: T) -> Self { Self { writes, erasure: ErasureCheck::Inspect } }
+}
+
+impl<T> SessionWrites<T> {
+    pub(crate) fn into_inner(self) -> T { self.writes }
+
+    pub(crate) fn uses_erasure(&self, inspect: impl FnOnce(&T) -> Result<bool>) -> Result<bool> {
+        match self.erasure {
+            ErasureCheck::Inspect => inspect(&self.writes),
+            ErasureCheck::Parsed(erases) => Ok(erases),
+        }
+    }
+}
+
+impl ScheduledWrite for SessionWrites<TxOp> {
+    fn operation(&self) -> &TxOp { &self.writes }
+    fn into_operation(self) -> TxOp { self.writes }
+
+    fn append_sql(&mut self, next: Self) -> Result<Option<Self>> {
+        // Only argument rows of identical SQL coalesce, leaving the original source intact.
+        let remainder = self.writes.append_sql(next.writes)?;
+        if remainder.is_none() && matches!(next.erasure, ErasureCheck::Inspect) {
+            self.erasure = ErasureCheck::Inspect;
+        }
+        Ok(remainder.map(|writes| Self { writes, erasure: next.erasure }))
+    }
+}
+
+impl SessionWrites<TxOp> {
+    pub(crate) fn single(self) -> SessionWrites<Vec<TxOp>> {
+        SessionWrites { writes: vec![self.writes], erasure: self.erasure }
+    }
+}
+
+impl Default for SessionWrites<Vec<TxOp>> {
+    fn default() -> Self { Self { writes: Vec::new(), erasure: ErasureCheck::Parsed(false) } }
+}
+
+impl Extend<SessionWrites<TxOp>> for SessionWrites<Vec<TxOp>> {
+    fn extend<I: IntoIterator<Item = SessionWrites<TxOp>>>(&mut self, operations: I) {
+        let operations = operations.into_iter();
+        self.writes.reserve(operations.size_hint().0);
+        for operation in operations {
+            self.erasure = match (self.erasure, operation.erasure) {
+                (ErasureCheck::Parsed(a), ErasureCheck::Parsed(b)) => ErasureCheck::Parsed(a || b),
+                _ => ErasureCheck::Inspect,
+            };
+            self.writes.push(operation.writes);
+        }
+    }
 }
 
 /// An immutable SQL preparation; each query execution binds against its supplied snapshot.
@@ -277,6 +342,7 @@ impl PreparedSql {
         let mut cached = None;
         let result = match parsed.kind() {
             StatementKind::Dml => {
+                let erases = parsed.uses_erasure();
                 let returning = if dml_notices || parsed.has_returning() {
                     let prepared = parsed.bind(context.catalog, &options)?;
                     notices = prepared.notices;
@@ -290,7 +356,7 @@ impl PreparedSql {
                 } else {
                     None
                 };
-                PreparedResult::Dml { returning }
+                PreparedResult::Dml { returning, erases }
             }
             StatementKind::Query => {
                 if let Some(plans) = plans { plans.record_read_preparation(); }
@@ -376,7 +442,7 @@ impl PreparedSql {
     pub fn prepared_schema(&self) -> Option<&Schema> {
         match &self.data.result {
             PreparedResult::Query { schema, .. } => Some(schema),
-            PreparedResult::Dml { returning } => returning.as_ref(),
+            PreparedResult::Dml { returning, .. } => returning.as_ref(),
         }
     }
 
@@ -682,8 +748,15 @@ impl PreparedSql {
     /// SQL argument-width validation belongs to submission and transaction resolution.
     /// Table lookup occurs during transaction resolution.
     pub fn dml_operation(&self, arguments: Option<SqlArguments>) -> Result<TxOp> {
-        if !self.is_dml() { return Err(kind_error()); }
-        Ok(TxOp::sql(self.data.source.clone(), arguments))
+        self.scheduled_dml(arguments).map(SessionWrites::into_inner)
+    }
+
+    pub(crate) fn scheduled_dml(&self, arguments: Option<SqlArguments>) -> Result<SessionWrites<TxOp>> {
+        let PreparedResult::Dml { erases, .. } = &self.data.result else { return Err(kind_error()); };
+        Ok(SessionWrites {
+            writes: TxOp::sql(self.data.source.clone(), arguments),
+            erasure: ErasureCheck::Parsed(*erases),
+        })
     }
 
     pub(crate) fn bind(&self, context: &Arc<QueryContext>, argument_types: &[LogicalType], execution: bool) -> Result<PreparedQuery> {
@@ -1097,7 +1170,7 @@ fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<Lo
     for notice in notices { bytes = bytes.checked_add(notice.message.capacity()).ok_or_else(size_error)?; }
     if let Some(schema) = match result {
         PreparedResult::Query { schema, .. } => Some(schema),
-        PreparedResult::Dml { returning } => returning.as_ref(),
+        PreparedResult::Dml { returning, .. } => returning.as_ref(),
     } {
         for field in schema.fields() { bytes = bytes.checked_add(field.data_type.retained_bytes()?).and_then(|n| n.checked_add(field.name.capacity())).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?; }
     }
@@ -1555,6 +1628,47 @@ mod shared_plan_tests {
         assert_eq!(value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), &["alt", "public"], &plans).await, Value::I64(1));
         put(&state, 2, "alt", Value::I64(2), &memory);
         assert_eq!(value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), &["alt", "public"], &plans).await, Value::I64(2));
+    }
+
+    #[test]
+    fn simple_insert_reuses_its_syntax_at_staging_and_commit() {
+        use crate::statement_batch::{BatchExecution, BatchStatement, StatementBatch};
+
+        let state = MemoryDatabase::default();
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let sql = "INSERT INTO docs (_id, v) VALUES (1, 'ERASE FROM docs')";
+        let mut batch = StatementBatch::parse(sql, &context.memory).unwrap();
+        let Some(BatchExecution::Command(command)) = batch.next_for_execution() else { panic!() };
+        let (BatchStatement::Sql(syntax), _charge) = command.bind(&StatementOptions::default()).unwrap() else { panic!() };
+        let read = crate::StatementRead::new(Arc::clone(&context));
+        let prepared = syntax.prepare(read.binding(), StatementOptions::with_search_path(vec!["public".into()]), None).unwrap();
+        let operation = prepared.scheduled_dml(None).unwrap();
+        assert!(!operation.uses_erasure(|_| panic!("reparsed at staging")).unwrap());
+        let mut submitted = SessionWrites::default();
+        submitted.extend([operation]);
+        assert!(!submitted.uses_erasure(|_| panic!("reparsed at commit")).unwrap());
+        assert!(matches!(submitted.into_inner().as_slice(), [TxOp::Sql { sql: text, args: None }] if text.as_str() == sql));
+    }
+
+    #[test]
+    fn prepared_erasure_survives_batching_and_raw_operations_require_inspection() {
+        let state = MemoryDatabase::default();
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let prepare = |sql| PreparedSql::prepare(sql, &context, Default::default()).unwrap().scheduled_dml(None).unwrap();
+        let insert = "INSERT INTO docs (_id) VALUES (1)";
+        let erase = "ERASE FROM docs WHERE _id = 1";
+        let mut batch = prepare(insert).single();
+        batch.extend([prepare(erase), prepare(insert)]);
+        assert!(batch.uses_erasure(|_| panic!("reparsed prepared batch")).unwrap());
+        let mut mixed = prepare(insert).single();
+        mixed.extend([SessionWrites::from(TxOp::sql(erase.into(), None)), prepare(insert)]);
+        let mut inspected = false;
+        assert!(mixed.uses_erasure(|writes| {
+            inspected = true;
+            assert!(matches!(&writes[1], TxOp::Sql { sql, .. } if sql.as_str() == erase));
+            Ok(true)
+        }).unwrap());
+        assert!(inspected);
     }
 
     #[test]

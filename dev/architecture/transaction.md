@@ -48,6 +48,10 @@ The embedded submission module supplies the reflected family state to the shared
 The embedded read module captures the closed units and grouped carries under one family ledger lock.
 
 `rtdb-session` owns connection state, transaction begin/buffer/commit/rollback, access mode (`read_only` | `read_write`), read basis, and prepared-statement caching.
+A prepared SQL operation carries the parser's erasure classification with its source through the session buffer.
+Staging and submission check current authority independently, so a simple pgwire insert avoids two extra parses.
+Coalescing appends arguments only to identical SQL, and any unclassified operation requires inspecting the batch in order.
+Resolution still binds against the writer-confirmed catalog and seals the claim at that cut.
 A session's transaction is one `rtdb_session::session::TxnState` value (`Idle | Reading | Writing | Failed`), swapped whole: a failed transaction is its own phase holding no reads or writes, there is no closed phase (`Session::close(self)` consumes the session; pgwire's `ProtocolSession::close(self)` consumes its frontend, and Flight's `ConnectionResource` and ffi's `SessionHandle` hold `Option<Session>`, taken on close), and only a writing transaction carries a client retry key, fixed before its first statement.
 Its commit reaches the writer under that key (or, without one, a `Session` key minted for the commit call), with the key's `not_after` on the request, through one call-local `rtdb_session::txn::Submitting` loop that resubmits after retryable non-deciding replies or in-doubt sends within `min(statement deadline, not_after)`.
 Native Transact forwards its client key's explicit retry cutoff to the same writer decision, with either an explicit execution window or its default.

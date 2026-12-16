@@ -148,6 +148,9 @@ entity Transaction {
     }
 }
 
+-- A prepared mutation carries its parsed erasure requirement through staging and submission with its unchanged SQL.
+-- Both stages enforce current erasure authority when required.
+-- A batch containing unclassified operations is inspected in order at submission.
 -- INSERT and UPDATE RETURNING project the new row image and DELETE RETURNING projects the removed image.
 -- Returned rows belong to the same staged resolution as the write and reporting them makes that resolution observed.
 -- An update that changes a column-placed row's key deletes its old IID over the put's valid interval before putting the row at its new IID.

@@ -10,6 +10,7 @@ use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}}
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
+use crate::statement::SessionWrites;
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
@@ -146,7 +147,7 @@ pub struct ReadTxn { pin: ReadPin, zones: Zones }
 
 /// An open read-write transaction: its client retry key, fixed before its first statement (Pass N §3.1), its buffered
 /// writes, and, once its first statement ran where the service resolves statements as they run, its open resolution.
-pub struct WriteTxn { key: Option<ClientKey>, buffer: DmlBuffer<TxOp>, options: WriteOptions, open: Option<OpenWrite>, zones: Zones }
+pub struct WriteTxn { key: Option<ClientKey>, buffer: DmlBuffer<SessionWrites<TxOp>>, options: WriteOptions, open: Option<OpenWrite>, zones: Zones }
 impl WriteTxn {
     /// The client retry key the transaction was declared with.
     pub fn key(&self) -> Option<&ClientKey> { self.key.as_ref() }
@@ -674,8 +675,8 @@ impl SessionState {
     fn schedule_sql_dml<'state>(
         &'state mut self, statement: &crate::PreparedSql, arguments: Option<SqlArguments>, _reuse_plan: bool,
     ) -> Result<impl Future<Output = Result<Option<TransactionResult>>> + use<'state>> {
-        let operation = statement.dml_operation(arguments)?;
-        Ok(self.execute_scheduled_operation(operation))
+        let operation = statement.scheduled_dml(arguments)?;
+        Ok(self.execute_session_operation(operation))
     }
 
     pub async fn put_documents(&mut self, write: crate::PutDocuments) -> Result<Option<TransactionResult>> {
@@ -683,15 +684,19 @@ impl SessionState {
     }
 
     pub async fn execute_operation(&mut self, operation: TxOp) -> Result<Option<TransactionResult>> {
-        self.execute_scheduled_operation(operation.into()).await
+        self.execute_scheduled_operation(operation).await
     }
     pub async fn execute_scheduled_operation(&mut self, operation: TxOp) -> Result<Option<TransactionResult>> {
+        self.execute_session_operation(operation.into()).await
+    }
+
+    async fn execute_session_operation(&mut self, operation: SessionWrites<TxOp>) -> Result<Option<TransactionResult>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         self.require_live_clock()?;
         if self.auto_commit && !self.txn.is_open() {
             let options = SubmitOptions { default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
-            let result = self.submit_to(self.database().to_owned(), vec![operation], options, CommitMode::Sync, None, None).await?;
+            let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, None).await?;
             let CommitResult::Executed(result) = result else { return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")); };
             if let Some(error) = result.error() { return Err(error.clone()); }
             return Ok(Some(result));
@@ -706,7 +711,7 @@ impl SessionState {
         if statement.prepared_schema().is_none() {
             return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "Prepared statement has no RETURNING result"));
         }
-        let operation = statement.dml_operation(arguments.map(crate::BoundSqlArguments::into_arguments))?;
+        let operation = statement.scheduled_dml(arguments.map(crate::BoundSqlArguments::into_arguments))?;
         self.revalidate().await?;
         self.require_usable_transaction()?;
         self.require_live_clock()?;
@@ -719,7 +724,7 @@ impl SessionState {
     }
 
     async fn stage_operation(
-        &mut self, operation: TxOp, returning: bool,
+        &mut self, operation: SessionWrites<TxOp>, returning: bool,
     ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
         let undeclared = match &self.txn {
             TxnState::Idle => Some(self.session_zones()?),
@@ -777,7 +782,7 @@ impl SessionState {
         open.read_basis(timezone)
     }
     /// Submits `operations` to `database`'s writer under the transaction's client `key`, or a key minted for the call.
-    async fn submit_to(&mut self, database: String, operations: Vec<TxOp>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, key: Option<ClientKey>) -> Result<CommitResult> {
+    async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, key: Option<ClientKey>) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
@@ -833,7 +838,7 @@ impl SessionState {
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(self.settings().timezone()))?;
         let database = options.database.unwrap_or_else(|| self.database().to_owned());
-        rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations,
+        rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations.into(),
             SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None, None)).await
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
@@ -862,7 +867,7 @@ impl SessionState {
         )?;
         let options = SubmitOptions { user_metadata: Some(metadata), default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
         let result = self.submit_to(
-            self.database().to_owned(), Vec::new(), options, CommitMode::Sync, None, None,
+            self.database().to_owned(), SessionWrites::default(), options, CommitMode::Sync, None, None,
         ).await?;
         match result {
             CommitResult::Executed(TransactionResult::Committed { tx_key }) => Ok(tx_key),
@@ -884,7 +889,7 @@ impl SessionState {
         };
         self.replace_timezone(zones.session)?;
         let mode = mode.unwrap_or(if options.asynchronous { CommitMode::Async } else { CommitMode::Sync });
-        let (operations, reservations): (Vec<_>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
+        let (operations, reservations): (SessionWrites<Vec<TxOp>>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
         let result = self.submit_to(self.database().to_owned(), operations, SubmitOptions {
             default_tz: zones.timezone.to_string(), system_time: options.system_time,
             user: None, user_metadata: options.user_metadata,

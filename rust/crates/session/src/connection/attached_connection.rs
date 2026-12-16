@@ -5,6 +5,7 @@ use rtdb_database::attached::AttachmentGeneration;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
 use crate::portable::ReadFloor;
+use crate::statement::SessionWrites;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext, ReadSettings};
 use rtdb_tx::values::TxOp;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
@@ -246,10 +247,13 @@ impl Node {
     /// ([`crate::connection::submit_placed_write`]), under the transaction's client `key` or, without one, a key minted
     /// for this call, resubmitting within `min(statement_timeout, not_after)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
-    async fn submit(&self, database: &str, operations: Vec<TxOp>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         let monotonic = self.monotonic();
         let started = monotonic.now();
-        self.admit_operation_erasure(database, &operations, principal, placement, cancellation).await?;
+        if operations.uses_erasure(|writes| self.operations_erase(writes))? {
+            self.admit_erasure(database, principal, placement, cancellation).await?;
+        }
+        let operations = operations.into_inner();
         let (_, admission) = self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
         let admitted = crate::admission::write_provenance(principal, database, admission)?;
@@ -267,19 +271,21 @@ impl Node {
         Ok(SubmittedTx { database: DatabaseId(database.database_id()), tx_id: result.tx_key().tx_id, settled: Some(result) })
     }
 
-    async fn admit_operation_erasure(&self, database: &str, operations: &[TxOp], principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<()> {
+    fn operations_erase(&self, operations: &[TxOp]) -> Result<bool> {
         for operation in operations {
             let erases = match operation {
                 TxOp::EraseDocs { .. } => true,
                 TxOp::Sql { sql, .. } => rtdb_sql::parse_syntax_in(sql, self.memory())?.uses_erasure(),
                 _ => false,
             };
-            if erases {
-                principal.require_erasure(database)?;
-                self.admit_attached(database, Right::Erase, principal, placement, cancellation).await?;
-                break;
-            }
+            if erases { return Ok(true); }
         }
+        Ok(false)
+    }
+
+    async fn admit_erasure(&self, database: &str, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<()> {
+        principal.require_erasure(database)?;
+        self.admit_attached(database, Right::Erase, principal, placement, cancellation).await?;
         Ok(())
     }
 
@@ -525,7 +531,7 @@ impl SessionPlacement {
         }
         Ok(())
     }
-    pub(crate) async fn submit_scheduled(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    pub(crate) async fn submit_scheduled(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         let placement = if database == self.database {
             self.placement()
         } else {
@@ -534,17 +540,20 @@ impl SessionPlacement {
         };
         self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&placement), cancellation).await
     }
-    pub(crate) async fn submit_scheduled_async(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    pub(crate) async fn submit_scheduled_async(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.submit_scheduled(database, operations, options, commit, cancellation).await
     }
     pub(crate) async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
 
-    pub(crate) async fn admit_staged_erasure(&self, database: &str, operation: &TxOp, cancellation: &CancellationToken) -> Result<()> {
-        self.node.admit_operation_erasure(database, std::slice::from_ref(operation), &self.identity, Some(&self.placement()), cancellation).await
+    pub(crate) async fn admit_staged_erasure(&self, database: &str, operation: &SessionWrites<TxOp>, cancellation: &CancellationToken) -> Result<()> {
+        if operation.uses_erasure(|write| self.node.operations_erase(std::slice::from_ref(write)))? {
+            self.node.admit_erasure(database, &self.identity, Some(&self.placement()), cancellation).await?;
+        }
+        Ok(())
     }
-    pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, Some(open), commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     pub(crate) async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<TransactionResult> {

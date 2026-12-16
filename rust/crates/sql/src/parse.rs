@@ -94,7 +94,7 @@ impl<'input> StatementSyntaxBatch<'input> {
     }
 
     pub fn uses_erasure(&self) -> bool {
-        self.statements.iter().any(|statement| matches!(&statement.syntax.tree.statement, ast::Statement::Erase(_)))
+        self.statements.iter().any(|statement| statement.syntax.tree.uses_erasure())
     }
 
     pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
@@ -213,6 +213,10 @@ pub(crate) struct StatementTree<S> {
 }
 
 impl<S> StatementTree<S> {
+    fn uses_erasure(&self) -> bool {
+        matches!(&self.statement, ast::Statement::Erase(_))
+    }
+
     fn with_source<T>(self, source: T) -> StatementTree<T> {
         let Self { statement, period_columns, .. } = self;
         StatementTree { source, statement, period_columns }
@@ -305,6 +309,11 @@ impl<'input> ParsedStatement<'input> {
 
     pub fn parameter_count(&self) -> usize {
         self.parameter_count
+    }
+
+    /// The same syntax check used for erasure admission of an unprepared batch.
+    pub fn uses_erasure(&self) -> bool {
+        self.tree.uses_erasure()
     }
 
     pub fn has_returning(&self) -> bool {
