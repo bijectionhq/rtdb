@@ -232,6 +232,93 @@ mod tests {
         assert_eq!(page.rows[0].0.ranks, [None, Some(1)]);
     }
 
+    fn predicate(table: &str) -> Predicate {
+        Predicate {
+            table: TableName::new("app", table).unwrap(), places: [b"one".to_vec()].into(), families: Default::default(),
+            valid: crate::filter::ValidSelect::All, filter: None,
+        }
+    }
+
+    fn component(predicate: &Predicate, weight: f64) -> FuseComponent {
+        FuseComponent {
+            predicate: predicate.clone(),
+            rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
+            weight: F64(weight), window: 4, staged: Staged::default(),
+        }
+    }
+
+    fn fused(components: Vec<FuseComponent>, limit: u32) -> Query {
+        Query {
+            predicate: components[0].predicate.clone(),
+            shape: Shape::Fuse { components, project: Projection::All, limit, after: None },
+            staged: Staged::default(), section_after: None,
+        }
+    }
+
+    fn row(id: &str) -> Row {
+        Row {
+            id: id.as_bytes().to_vec(), place: b"one".to_vec(), units: Default::default(),
+            valid: crate::model::ValidTime { from: 0, to: None }, expires: None, columns: Default::default(),
+        }
+    }
+
+    fn window(predicate: &Predicate, ids: &[&str]) -> Answer<(Row, ())> {
+        Answer::Ranked(RankedPage {
+            rows: ids.iter().map(|id| ((row(id), ()), F64(1.0))).collect(), resume: None, footprint: predicate.into(),
+        })
+    }
+
+    fn page(answer: Answer<(Row, ())>) -> RankedPage<FusedHit<(Row, ())>> {
+        let Answer::Fused { page, .. } = answer else { unreachable!() };
+        page
+    }
+
+    #[test]
+    fn fused_scores_sum_ascending_terms_for_any_window_order() {
+        let docs = predicate("docs");
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let windows = [&["x"][..], &["y", "x"][..], &["y", "z", "x"][..]];
+        let canonical = 0.3 / 63.0 + 0.3 / 62.0 + 0.3 / 61.0;
+        assert_ne!(canonical, 0.3 / 61.0 + 0.3 / 62.0 + 0.3 / 63.0);
+        let forward = fused((0..3).map(|_| component(&docs, 0.3)).collect(), 4);
+        let hits = page(forward.fuse_rank(cut, None, windows.iter().map(|ids| window(&docs, ids))).unwrap());
+        let reversed = page(forward.fuse_rank(cut, None, windows.iter().rev().map(|ids| window(&docs, ids))).unwrap());
+        assert_eq!(hits.rows[0].0.row.0.id, b"x");
+        assert_eq!(hits.rows[0].0.ranks, [Some(1), Some(2), Some(3)]);
+        assert_eq!(hits.rows[0].1.0.to_bits(), canonical.to_bits());
+        assert_eq!(reversed.rows[0].0.ranks, [Some(3), Some(2), Some(1)]);
+        assert_eq!(reversed.rows[0].1.0.to_bits(), canonical.to_bits());
+    }
+
+    #[test]
+    fn fused_ties_order_by_table_and_page_until_the_windows_are_exhausted() {
+        let (first, second) = (predicate("alpha"), predicate("beta"));
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let mut query = fused(vec![component(&second, 1.0), component(&first, 1.0)], 1);
+        let inputs = || [window(&second, &["same"]), window(&first, &["same"])];
+        let head = page(query.fuse_rank(cut, Some([1; 32]), inputs()).unwrap());
+        assert_eq!(head.rows.len(), 1);
+        assert_eq!(head.rows[0].0.table, first.table);
+        assert_eq!(head.rows[0].0.ranks, [None, Some(1)]);
+        let cursor = head.resume.expect("a full page continues");
+        assert_eq!(cursor.position.table.as_ref(), Some(&first.table));
+
+        let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
+        *after = Some(cursor);
+        let tail = page(query.fuse_rank(cut, Some([1; 32]), inputs()).unwrap());
+        assert_eq!(tail.rows.len(), 1);
+        assert_eq!(tail.rows[0].0.table, second.table);
+        assert_eq!(tail.rows[0].0.ranks, [Some(1), None]);
+        assert_eq!(tail.rows[0].1, head.rows[0].1);
+        assert!(tail.resume.is_none());
+
+        let changed = || [window(&second, &["same", "other"]), window(&first, &["same"])];
+        let error = query.fuse_rank(cut, Some([1; 32]), changed()).unwrap_err();
+        assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
+        let error = query.fuse_rank(cut, Some([2; 32]), inputs()).unwrap_err();
+        assert!(error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)));
+    }
+
     #[test]
     fn fusion_keeps_every_component_footprint_and_only_combines_shared_selections() {
         let table = TableName::new("app", "docs").unwrap();
