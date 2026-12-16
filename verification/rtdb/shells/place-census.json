@@ -56,7 +56,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "the durable single-owner guard uses the shared verdict and the ordered count (R77)": "(?s)let predecessor = place_census::Predecessor \\{\\s*version: head\\.basis\\.version\\(\\),.*?let judgment = predecessor\\.judge\\(&table, premise, since, \\|generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::NewlyOccupiedPlaces \\{ generation, since \\} \\}\\)"
+        "the durable single-owner guard uses the shared verdict and the ordered count (R77)": "(?s)let predecessor = place_census::Predecessor \\{\\s*version: Version\\(latest\\),.*?let judgment = predecessor\\.judge\\(&table, premise, since, \\|generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::NewlyOccupiedPlaces \\{ generation, since \\} \\}\\)"
       }
     },
     {

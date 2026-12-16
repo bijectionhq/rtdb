@@ -676,3 +676,39 @@ fn a_binding_copy_checks_create_only_vacancy_at_its_predecessor() {
     assert_eq!(refused.code, crate::errors::BINDING_PREMISE);
     assert!(check_binding_copy_vacancy(&rows, Timestamp(10), |digest| *digest == incumbent.anchor().digest().0).is_ok());
 }
+
+#[test]
+fn adapter_head_follows_the_applied_control_frontier() {
+    use std::sync::Arc;
+    use rtdb_fold_persisted::{HeadState, history::DbHead, persisted::ReadSet};
+    use rtdb_unit_store::unit_store::UnitStore;
+    use rtdb_value::coord::{Cut as Basis, SpaceId, TimedCut};
+
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let mut head = HeadState::empty(
+        SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)),
+        rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let database_id = head.cut().basis.database_id();
+    let empty_applied = head.clone().with_applied_version(Version(3));
+    let empty_reads = ReadSet::empty(head.cut());
+    let empty_view_reads = db_writer::Reads::new(&empty_reads, &empty_applied, &rtdb_format::log_record::AlignedRecordFacts);
+    let empty_view = View { head: &empty_applied, cut: head.cut(), reads: &empty_view_reads };
+    let empty_adapter_head = predecessor::head(&empty_view);
+    assert_eq!(empty_adapter_head.cut.through, Version(3));
+    assert_eq!(empty_adapter_head.time, None);
+
+    let batch_cut = TimedCut { basis: Basis::new(database_id, 9), system_time: Timestamp(20) };
+    let meta = Arc::new(head.meta.advance(batch_cut).unwrap());
+    head = HeadState::from_parts((**head.catalog()).clone(), meta, head.live().clone(), head.snapshot().lineage_keys().clone()).unwrap();
+    let applied = head.clone().with_applied_version(Version(11));
+    let reads = ReadSet::empty(batch_cut);
+    let view_reads = db_writer::Reads::new(&reads, &applied, &rtdb_format::log_record::AlignedRecordFacts);
+    let view = View { head: &applied, cut: batch_cut, reads: &view_reads };
+    let adapter_head = predecessor::head(&view);
+    assert_eq!(adapter_head.cut.through, Version(11));
+    assert_eq!(adapter_head.time, Some(Timestamp(20)));
+}

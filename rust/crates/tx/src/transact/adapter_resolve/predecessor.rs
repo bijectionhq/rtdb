@@ -119,12 +119,12 @@ pub(super) fn change_keys(predicate: &Predicate, since: u64) -> Vec<ReadKey> {
     PlaceSeeks::of(predicate).change_ranges(since).into_iter().map(|entries| range(&changes, entries)).collect()
 }
 
-/// The adapter's view of the decision's head.
+/// The adapter's view of the decision's head, including trailing control records after the last batch.
 pub(super) fn head(view: &View<'_>) -> Head {
-    let position = view.cut.basis.position();
+    let applied = view.head.applied_version().0.max(view.cut.basis.position());
     Head {
-        cut: LogCut { log: LogId::of(view.cut.basis.database), through: Version(position) },
-        time: (position > 0).then_some(view.cut.system_time),
+        cut: LogCut { log: LogId::of(view.cut.basis.database), through: Version(applied) },
+        time: (view.cut.basis.position() > 0).then_some(view.cut.system_time),
     }
 }
 
@@ -298,7 +298,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 use super::super::OpenedWitness;
                 let result = match request.witnesses.get(sealed) {
                     Some(Ok(OpenedWitness::ReactionLayout(witness))) => {
-                        let at = view.cut.basis.version();
+                        let at = head(view).cut.through;
                         if view.meta().placed() || witness.principal != request.principal
                             || *request.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted
                             || witness.observed > at
