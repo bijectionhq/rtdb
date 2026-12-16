@@ -8,6 +8,7 @@ mod job;
 pub mod jobs;
 mod key_tables;
 mod merge;
+pub mod online_index;
 pub mod page_values;
 pub mod unit_backfill;
 pub mod unit_purge;
@@ -23,6 +24,12 @@ pub use job::{
     masked_files_remain, plan_compaction_jobs, plan_fork_cap_jobs, plan_mask_jobs, plan_purge_jobs,
 };
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
+pub use online_index::{
+    ApplyOutcome, BackfillChunk, BackfillPacing, BackfillRow, BackgroundQosBudget, CutoverAttempt,
+    DeltaBatch, DeltaEvent, DeltaMutationKind, EntryPrecedence, InMemoryIndexBuildStore,
+    IndexBuildStore, OnlineIndexBuildReport, OnlineIndexBuilder, OnlineIndexSink, OnlineIndexSource,
+    VersionedIndexTable,
+};
 
 /// Where a maintenance task reads its database: the newest partition each time it asks, or one fixed root.
 pub trait SnapshotSource: Send + Sync {

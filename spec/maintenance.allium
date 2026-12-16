@@ -1,0 +1,149 @@
+-- allium: 3
+-- Online, zero-stall resumable index builds with paced backfill, live delta tailing, and atomic cutover.
+-- Background index builds never block foreground writes and yield resource share to interactive traffic through QosGovernor.
+-- Every build persists deterministic, integrity-checked checkpoints after backfill chunks and phase transitions so a crashed worker resumes from the exact cursor without restarting from zero.
+-- Snapshot backfill rows and concurrent Put, Update, Delete, and Erase deltas resolve strictly by (version, ordinal) precedence so an older backfill row never overwrites or resurrects a newer update, delete, or erase.
+-- An index remains invisible to reads until atomic cutover commits at cutover_cut == current_head, after which reads at cuts >= active_since_cut observe the exact consistent index.
+-- Concurrent writes arriving during cutover preparation do not pause writers; the builder incrementally re-tails from cutover_cut to the new head and retries atomic cutover.
+-- Transient errors and cancellation preserve the latest checkpoint for resume; fatal errors and explicit aborts transition to Aborted and clean up staged artefacts.
+
+use "./history.allium" as history
+use "./catalog.allium" as catalog
+
+enum IndexBuildPhaseKind {
+    planned
+    backfilling
+    catching_up
+    ready_for_cutover
+    active
+    aborted
+}
+
+value IndexBuildCheckpoint {
+    index_id: String
+    table: catalog/TableRef
+    start_cut: history/Version
+    phase: IndexBuildPhaseKind
+    cursor: Bytes?
+    rows_indexed: Integer
+    bytes_indexed: Integer
+    chunks_completed: Integer
+    tail_cut: history/Version?
+    delta_events_applied: Integer
+    cutover_cut: history/Version?
+    index_root_digest: Bytes?
+    active_since_cut: history/Version?
+    abort_reason: String?
+}
+
+entity OnlineIndexBuild {
+    checkpoint: IndexBuildCheckpoint
+    current_head: history/Version
+
+    invariant CursorPresentWhenRowsIndexed {
+        checkpoint.phase == backfilling and checkpoint.rows_indexed > 0 implies checkpoint.cursor != null
+    }
+
+    invariant TailNeverPrecedesStart {
+        checkpoint.tail_cut != null implies checkpoint.tail_cut.value >= checkpoint.start_cut.value
+    }
+
+    invariant ActiveCutNeverPrecedesStart {
+        checkpoint.active_since_cut != null implies checkpoint.active_since_cut.value >= checkpoint.start_cut.value
+    }
+}
+
+---- Rules
+
+rule AdvanceBackfillChunk {
+    -- Each non-empty chunk advances the persisted cursor strictly monotonically under background QoS pacing.
+    when: BackfillChunkApplied(build, next_cursor, rows, bytes)
+    requires: (build.checkpoint.phase == planned or build.checkpoint.phase == backfilling)
+        and (rows > 0 implies next_cursor != null)
+
+    ensures:
+        build.checkpoint.phase = backfilling
+        build.checkpoint.cursor = next_cursor
+        build.checkpoint.rows_indexed = build.checkpoint.rows_indexed + rows
+        build.checkpoint.bytes_indexed = build.checkpoint.bytes_indexed + bytes
+        build.checkpoint.chunks_completed = build.checkpoint.chunks_completed + 1
+}
+
+rule BeginDeltaCatchup {
+    -- Once the snapshot scan at start_cut is exhausted, the build enters CatchingUp with tail_cut = start_cut.
+    when: BackfillExhausted(build)
+    requires: build.checkpoint.phase == planned or build.checkpoint.phase == backfilling
+
+    ensures:
+        build.checkpoint.phase = catching_up
+        build.checkpoint.tail_cut = build.checkpoint.start_cut
+}
+
+rule ApplyTailDeltaBatch {
+    -- Concurrent Put, Update, Delete, and Erase mutations over (tail_cut, head] advance tail_cut monotonically.
+    when: TailDeltaBatchApplied(build, new_tail_cut, events_applied)
+    requires: build.checkpoint.phase == catching_up
+        and build.checkpoint.tail_cut != null
+        and new_tail_cut.value >= build.checkpoint.tail_cut.value
+
+    ensures:
+        build.checkpoint.tail_cut = new_tail_cut
+        build.checkpoint.delta_events_applied = build.checkpoint.delta_events_applied + events_applied
+}
+
+rule MarkReadyForCutover {
+    -- Cutover preparation requires catch-up to have reached current_head and binds the canonical root digest.
+    when: CutoverPrepared(build, observed_head, root_digest)
+    requires: build.checkpoint.phase == catching_up
+        and build.checkpoint.tail_cut != null
+        and build.checkpoint.tail_cut.value == observed_head.value
+
+    ensures:
+        build.checkpoint.phase = ready_for_cutover
+        build.checkpoint.cutover_cut = observed_head
+        build.checkpoint.index_root_digest = root_digest
+}
+
+rule ResumeCatchupAfterHeadAdvance {
+    -- If concurrent foreground writes advance head during cutover preparation, re-tail incrementally from cutover_cut.
+    when: CutoverHeadAdvanced(build, new_head)
+    requires: build.checkpoint.phase == ready_for_cutover
+        and build.checkpoint.cutover_cut != null
+        and new_head.value > build.checkpoint.cutover_cut.value
+
+    ensures:
+        build.checkpoint.phase = catching_up
+        build.checkpoint.tail_cut = build.checkpoint.cutover_cut
+}
+
+rule CommitAtomicCutover {
+    -- Atomic cutover flips the index Active only when cutover_cut equals current_head.
+    when: AtomicCutoverCommitted(build, observed_head)
+    requires: build.checkpoint.phase == ready_for_cutover
+        and build.checkpoint.cutover_cut != null
+        and build.checkpoint.cutover_cut.value == observed_head.value
+
+    ensures:
+        build.checkpoint.phase = active
+        build.checkpoint.active_since_cut = observed_head
+}
+
+rule AbortOnlineIndexBuild {
+    -- Any non-terminal build may abort with a non-empty reason and release all staged artefacts.
+    when: IndexBuildAborted(build, reason)
+    requires: build.checkpoint.phase != active
+        and build.checkpoint.phase != aborted
+        and reason != ""
+
+    ensures:
+        build.checkpoint.phase = aborted
+        build.checkpoint.abort_reason = reason
+}
+
+---- Invariants
+
+invariant IndexInvisibleBeforeActiveCut {
+    -- No read serves from an index before Active, nor at any cut strictly preceding active_since_cut.
+    for b in OnlineIndexBuild:
+        b.checkpoint.phase != active implies b.checkpoint.active_since_cut == null
+}
