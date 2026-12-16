@@ -233,10 +233,10 @@ impl QosGovernor {
         if demand.is_zero() {
             return Ok(());
         }
-        let next_total = self.total_usage.saturating_add(demand);
+        let used = self.total_usage;
         let c = self.capacities;
-        if next_total.memory_bytes > c.memory_bytes
-            || next_total.log_append_bytes_per_sec > c.log_append_bytes_per_sec
+        if demand.memory_bytes > c.memory_bytes - used.memory_bytes
+            || demand.log_append_bytes_per_sec > c.log_append_bytes_per_sec - used.log_append_bytes_per_sec
         {
             self.record_throttle(tenant);
             return Err(Anomaly::overloaded(
@@ -244,8 +244,8 @@ impl QosGovernor {
                 format!("Node resource capacity reached for tenant {tenant}"),
             ));
         }
-        if next_total.cpu_work_units > c.cpu_work_units
-            || next_total.active_requests > c.active_requests
+        if demand.cpu_work_units > c.cpu_work_units - used.cpu_work_units
+            || demand.active_requests > c.active_requests - used.active_requests
         {
             self.record_throttle(tenant);
             return Err(Anomaly::overloaded(
@@ -282,7 +282,7 @@ impl QosGovernor {
         let entry = self.tenants.get_mut(&tenant).expect("tenant registered");
         entry.usage = next_usage;
         entry.admitted = entry.admitted.saturating_add(1);
-        self.total_usage = next_total;
+        self.total_usage = used.saturating_add(demand);
         Ok(())
     }
 
@@ -317,7 +317,7 @@ impl QosGovernor {
                     other_floor.saturating_sub(get(&other.usage))
                 })
                 .fold(0u64, u64::saturating_add);
-            if total_u.saturating_add(req).saturating_add(protected_other) > cap {
+            if protected_other > cap - total_u - req {
                 return Some(overload);
             }
         }
@@ -514,6 +514,38 @@ mod tests {
     use rtdb_value::error::{BusyKind, Kind};
 
     fn db(n: u64) -> DatabaseId { DatabaseId::from_log_number(u128::from(n)) }
+
+    #[test]
+    fn maximum_capacity_still_enforces_remaining_headroom() {
+        let mut gov = QosGovernor::new(ResourceCapacities {
+            memory_bytes: u64::MAX,
+            cpu_work_units: u64::MAX,
+            log_append_bytes_per_sec: u64::MAX,
+            active_requests: u64::MAX,
+        });
+        let full = ResourceDemand {
+            memory_bytes: u64::MAX,
+            cpu_work_units: u64::MAX,
+            log_append_bytes_per_sec: u64::MAX,
+            active_requests: u64::MAX,
+        };
+        gov.admit(db(1), full).unwrap();
+        for extra in [
+            ResourceDemand { memory_bytes: 1, ..Default::default() },
+            ResourceDemand { cpu_work_units: 1, ..Default::default() },
+            ResourceDemand { log_append_bytes_per_sec: 1, ..Default::default() },
+            ResourceDemand::request(1),
+        ] {
+            assert!(gov.admit(db(1), extra).is_err());
+            gov.release(db(1), extra);
+            gov.admit(db(1), extra).unwrap();
+            assert_eq!(gov.total_usage(), full);
+        }
+        gov.release(db(1), full);
+        gov.admit(db(2), ResourceDemand::request(1)).unwrap();
+        assert!(gov.admit(db(1), ResourceDemand::request(u64::MAX - 1)).is_err());
+        assert_eq!(gov.total_usage(), ResourceDemand::request(1));
+    }
 
     #[test]
     fn noisy_neighbor_bursting_10x_cannot_starve_sibling_drf_share() {
