@@ -377,6 +377,20 @@ impl FundedColumn {
         Ok(Self::from_parts(array, owners))
     }
 
+    /// Builds a derived [`FundedColumn`] whose array is `array`, sharing `self`'s allocation owners
+    /// plus an optional `extra` allocation owner covering any newly patched buffers.
+    pub fn with_replaced_array(&self, array: ArrayRef, extra: Option<Arc<FundedAllocation>>) -> Self {
+        match extra {
+            Some(owner) => {
+                let mut owners = Vec::with_capacity(self.owners.len() + 1);
+                owners.extend(self.owners.iter().cloned());
+                owners.push(owner);
+                Self::from_parts(array, owners)
+            }
+            None => Self { array, owners: Arc::clone(&self.owners) },
+        }
+    }
+
     /// Assembles a union column from funded type-id/offset buffers and funded child columns.
     pub fn from_union(
         fields: UnionFields,

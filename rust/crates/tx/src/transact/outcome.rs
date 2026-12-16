@@ -25,27 +25,7 @@ impl TransactionRecord {
         if tx.write_admission.is_some() {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "A committed admission requires its authenticated owner section"));
         }
-        let Some(request) = &tx.request else {
-            return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
-        };
-        tx.check_unit_mints(tx.dated_units())?;
-        let message = proto::TransactionRecord {
-            fingerprint: Some(tx.fingerprint.to_vec()),
-            receipt: Some(receipt(&Receipt { adapter: None, ..tx.receipt.clone() })?),
-            metadata: tx.metadata.message()?,
-            effects: tx.effects.iter().map(effect).collect(),
-            receipt_namespace: tx.receipt_namespace.map(|namespace| namespace.to_vec()),
-            admitted_at: Some(tx.admitted_at.0),
-            // Field 7 retains its original descriptor name and schema identity.
-            commit_ts: Some(tx.census_moment.0),
-            request: Some(request.as_bytes().to_vec()),
-            adapter_frame: tx.adapter_frame.clone(),
-            text_erase: None,
-            row_addresses: None,
-            authority: None,
-            dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
-        };
-        Ok(Bytes::from(with_extension(&tx.receipt, message.encode_to_vec())))
+        encode_tx(tx, true).map(Bytes::from)
     }
 
     /// The record [`TransactionRecord::encode`] encoded, its adapter evidence restored from the submit frame it carries,
@@ -177,8 +157,42 @@ pub(super) fn split_extension<'a>(bytes: &'a [u8], facts: &dyn RecordFacts) -> R
     Ok((Some(extension.to_vec()), body))
 }
 
+/// Encodes `tx` for an entry's `TxBatch` payload without cloning `tx` or `tx.receipt`:
+/// owner sections carry metadata, write admission, and reaction retirements outside the batch.
+pub(super) fn encode_for_entry(tx: &ResolvedTransact) -> Result<Vec<u8>> {
+    encode_tx(tx, false)
+}
+
+fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
+    let Some(request) = &tx.request else {
+        return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
+    };
+    tx.check_unit_mints(tx.dated_units())?;
+    let message = proto::TransactionRecord {
+        fingerprint: Some(tx.fingerprint.to_vec()),
+        receipt: Some(receipt_with_adapter(&tx.receipt, false)?),
+        metadata: if include_metadata { tx.metadata.message()? } else { None },
+        effects: tx.effects.iter().map(effect).collect(),
+        receipt_namespace: tx.receipt_namespace.map(|namespace| namespace.to_vec()),
+        admitted_at: Some(tx.admitted_at.0),
+        // Field 7 retains its original descriptor name and schema identity.
+        commit_ts: Some(tx.census_moment.0),
+        request: Some(request.as_bytes().to_vec()),
+        adapter_frame: tx.adapter_frame.clone(),
+        text_erase: None,
+        row_addresses: None,
+        authority: None,
+        dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
+    };
+    Ok(with_extension(&tx.receipt, message.encode_to_vec()))
+}
+
 /// `receipt` as the family carries it, its adapter evidence included where it has some.
 pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
+    receipt_with_adapter(receipt, true)
+}
+
+fn receipt_with_adapter(receipt: &Receipt, include_adapter: bool) -> Result<proto::Receipt> {
     Ok(proto::Receipt {
         key: Some(receipt.key.clone()),
         basis: Some(cut(receipt.basis)),
@@ -187,7 +201,7 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
         replayed: Some(receipt.replayed),
         erasure: receipt.erasure.map(|time| time.0),
         not_after: receipt.not_after.map(|time| time.0),
-        adapter: receipt.adapter.as_ref().map(evidence).transpose()?,
+        adapter: if include_adapter { receipt.adapter.as_ref().map(evidence).transpose()? } else { None },
         cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
     })
 }

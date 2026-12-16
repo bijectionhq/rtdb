@@ -63,6 +63,18 @@ impl ReadFootprint {
     /// The position the write was staged at.
     pub fn position(&self) -> u64 { self.position }
 
+    /// Rebinds this footprint to `position` when order-rebinding a write whose row identities did not change.
+    pub fn rebind_position(&mut self, position: u64) { self.position = position; }
+
+    /// Replaces the tracked row keys of `table` after an order rebind changed that table's `_id` / `iid` values.
+    pub fn rebind_table_rows(&mut self, table: &TableRef, rows: BTreeMap<Iid, Option<Vec<u8>>>) {
+        if let Some(tables) = &mut self.tables
+            && let Some(touch) = tables.get_mut(table)
+        {
+            touch.rows = rows;
+        }
+    }
+
     pub(super) fn table(&self, table: &TableRef) -> Option<Option<&TableTouch>> {
         self.tables.as_ref().map(|tables| tables.get(table))
     }
@@ -157,6 +169,85 @@ impl ReadSet {
             touched.insert(ReadKey::CutTime { pos: *pos });
         }
         touched
+    }
+
+    /// Zero-allocation check for the preresolved fast path.
+    /// Returns `None` if any non-receipt read (or any other receipt) was touched by `written`.
+    /// Returns `Some(false)` if nothing was touched, or `Some(true)` if only the single receipt
+    /// `(anchor, namespace, key)` was touched.
+    pub fn only_receipt_touched<'a, I>(
+        &self,
+        snapshot: u64,
+        written: I,
+        anchor: rtdb_value::id::Place,
+        namespace: Option<[u8; 32]>,
+        key: &[u8],
+    ) -> Option<bool>
+    where
+        I: IntoIterator<Item = &'a ReadFootprint> + Clone,
+    {
+        if written.clone().into_iter().next().is_none() {
+            return Some(false);
+        }
+        if !self.anchors.is_empty()
+            || !self.markers.is_empty()
+            || !self.binding_premises.is_empty()
+            || self.batch_times.keys().any(|pos| *pos > snapshot)
+            || self.cut_times.keys().any(|pos| *pos > snapshot)
+        {
+            return None;
+        }
+        let receipt_touched = match self.receipts.len() {
+            0 => false,
+            1 => {
+                let ((a, ns, k), _) = self.receipts.iter().next().expect("checked len == 1");
+                if *a != anchor || *ns != namespace || k.as_slice() != key {
+                    return None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        if self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
+            .any(|(table, range)| range.valid_at().is_none() || written.clone().into_iter().any(|write| write.meets_table(table)))
+        {
+            return None;
+        }
+        if self.coverages.keys().any(|(table, _, _)| written.clone().into_iter().any(|write| write.meets_table(table))) {
+            return None;
+        }
+        if self.points.keys().any(|(table, iid)| written.clone().into_iter().any(|write| write.meets_row(table, *iid))) {
+            return None;
+        }
+        if self.ranges.iter().any(|((table, lo, hi), held)| written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))) {
+            return None;
+        }
+        if self.seeks.iter().any(|((table, lo, hi), held)| written.clone().into_iter().any(|write| write.meets_range(table, lo, hi, held))) {
+            return None;
+        }
+        Some(receipt_touched)
+    }
+
+    /// Advances the visibility instant of the sole prefetched receipt `(anchor, namespace, key)` in place
+    /// when no intervening write touched its row. Returns `true` iff the receipt exists and remains absent.
+    pub fn advance_untouched_receipt(
+        &mut self,
+        anchor: rtdb_value::id::Place,
+        namespace: Option<[u8; 32]>,
+        key: &[u8],
+        at: Cut,
+    ) -> bool {
+        if self.receipts.len() != 1 {
+            return false;
+        }
+        let Some(((a, ns, k), receipt)) = self.receipts.iter_mut().next() else {
+            return false;
+        };
+        if *a != anchor || *ns != namespace || k.as_slice() != key {
+            return false;
+        }
+        receipt.at = at.system_time;
+        receipt.visible().is_none()
     }
 
     /// Brings a prefetched set forward over the ordered decisions above it, including decisions already acknowledged.

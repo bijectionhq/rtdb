@@ -18,7 +18,8 @@ pub struct LiveTable {
 /// The immutable directory shares its prefix between versions of the live relation.
 #[derive(Clone, Debug, Default)]
 pub(super) struct BinaryKeys {
-    pub(super) entries: imbl::OrdMap<(Arc<[u8]>, Iid), Arc<MemoryReservation>>,
+    pub(super) entries: imbl::OrdMap<(Arc<[u8]>, Iid), ()>,
+    pub(super) reservations: imbl::Vector<Arc<MemoryReservation>>,
     pub(super) bytes: u64,
 }
 
@@ -30,18 +31,69 @@ impl BinaryKeys {
     }
 
     pub(super) fn append(&mut self, batch: &IndexBatch) -> Result<bool> {
-        let memory = batch.arrow_reservation().budget();
-        for (row, header) in batch.headers().iter().enumerate() {
-            if header.op != EventOp::Put { continue; }
-            let event = batch.view().borrow_event(row)?;
-            let Some((field, array, offset)) = event.put_column("_id") else { continue; };
-            let id = rtdb_columnar::ColumnReader::new(field)?.read_owned_entity_id(array, offset)?;
-            let Some(rtdb_columnar::EntityIdRef::Binary(bytes)) = id else { return Ok(false); };
-            let reserved = memory.reserve(bytes.len().saturating_add(128))?;
-            let key = (Arc::<[u8]>::from(bytes), header.iid);
-            if !self.entries.contains_key(&key) {
+        self.append_batches(std::slice::from_ref(&batch))
+    }
+
+    pub(super) fn append_batches(&mut self, batches: &[&IndexBatch]) -> Result<bool> {
+        use arrow_array::BinaryArray;
+
+        let Some(first) = batches.first() else { return Ok(true); };
+        let memory = first.arrow_reservation().budget();
+        let mut pending_keys: Vec<(Arc<[u8]>, Iid)> = Vec::new();
+        let mut pending_bytes = 0usize;
+        for &batch in batches {
+            let headers = batch.headers();
+            // Fast path: directly index the put struct's BinaryArray `_id` column once per batch.
+            let fast = batch.arrow().column_by_name("op")
+                .and_then(|col| col.as_any().downcast_ref::<UnionArray>())
+                .and_then(|union| {
+                    let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return None };
+                    let (tag, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
+                    let put = union.child(tag).as_any().downcast_ref::<StructArray>()?;
+                    let slot = put.fields().iter().position(|field| field.name() == "_id")?;
+                    let ids = put.column(slot).as_any().downcast_ref::<BinaryArray>()?;
+                    Some((union, tag, ids))
+                });
+            if let Some((union, put_tag, ids)) = fast {
+                for (row, header) in headers.iter().enumerate() {
+                    if header.op != EventOp::Put || union.type_id(row) != put_tag { continue; }
+                    let offset = union.value_offset(row);
+                    if ids.is_null(offset) { return Ok(false); }
+                    let bytes = ids.value(offset);
+                    let key = (Arc::<[u8]>::from(bytes), header.iid);
+                    if !self.entries.contains_key(&key) {
+                        pending_bytes = pending_bytes.saturating_add(bytes.len().saturating_add(128));
+                        pending_keys.push(key);
+                    }
+                }
+                continue;
+            }
+            for (row, header) in headers.iter().enumerate() {
+                if header.op != EventOp::Put { continue; }
+                let event = batch.view().borrow_event(row)?;
+                let Some((field, array, offset)) = event.put_column("_id") else { continue; };
+                let id = rtdb_columnar::ColumnReader::new(field)?.read_owned_entity_id(array, offset)?;
+                let Some(rtdb_columnar::EntityIdRef::Binary(bytes)) = id else { return Ok(false); };
+                let key = (Arc::<[u8]>::from(bytes), header.iid);
+                if !self.entries.contains_key(&key) {
+                    pending_bytes = pending_bytes.saturating_add(bytes.len().saturating_add(128));
+                    pending_keys.push(key);
+                }
+            }
+        }
+        if !pending_keys.is_empty() {
+            let mut deduped_bytes = 0usize;
+            let mut inserted = false;
+            for key in pending_keys {
+                if self.entries.insert(key.clone(), ()).is_none() {
+                    deduped_bytes = deduped_bytes.saturating_add(key.0.len().saturating_add(128));
+                    inserted = true;
+                }
+            }
+            if inserted {
+                let reserved = memory.reserve(deduped_bytes.min(pending_bytes))?;
                 self.bytes = self.bytes.saturating_add(reserved.bytes() as u64);
-                self.entries.insert(key, reserved);
+                self.reservations.push_back(reserved);
             }
         }
         Ok(true)
@@ -329,6 +381,72 @@ impl LiveTable {
             self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
             next.append_relation_batch(Arc::clone(batch), pack)?;
         }
+        Ok(next)
+    }
+
+    /// Appends a contiguous group of writes to this table in one clone, one bulk trie insertion,
+    /// one binary-key reservation, and one coalesced relation push.
+    pub(super) fn append_group(&self, writes: &[(&TableWrite, Timestamp)], pack: bool) -> Result<Self> {
+        let Some(&(first_write, first_time)) = writes.first() else {
+            return Ok(self.clone());
+        };
+        if writes.len() == 1 {
+            return self.append_with_layout(first_write, first_time, pack);
+        }
+        let mut prev_time = self.last_system_time;
+        let mut column_types = Arc::clone(&self.column_types);
+        let mut declared_columns = Arc::clone(&self.declared_columns);
+        for &(write, system_time) in writes {
+            if prev_time.is_some_and(|previous| previous > system_time) {
+                return Err(invalid("Live table system time moved backwards"));
+            }
+            prev_time = Some(system_time);
+            if !absorbs_column_types(&column_types, &write.column_types) {
+                column_types = Arc::new(merge_column_types(&column_types, &write.column_types));
+            }
+            if !write.declared_columns.is_empty() {
+                rtdb_format::relation_types::add_declarations(Arc::make_mut(&mut declared_columns), &write.declared_columns);
+            }
+            if let Some(batch) = &write.batch {
+                self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
+            }
+        }
+        let mut next = Self {
+            table: self.table.clone(),
+            relation: self.relation.clone(),
+            row_count: self.row_count,
+            lineage: self.lineage.clone(),
+            column_types,
+            declared_columns,
+            trie: self.trie.clone(),
+            binary_keys: self.binary_keys.clone(),
+            last_system_time: prev_time,
+            located: LocatedLeaves::default(),
+        };
+        let first_new_row = next.row_count;
+        let mut running_row = first_new_row;
+        let mut incoming: Vec<(u32, Arc<IndexBatch>)> = Vec::with_capacity(writes.len());
+        let mut batch_refs: Vec<&IndexBatch> = Vec::with_capacity(writes.len());
+        for &(write, _) in writes {
+            let Some(batch) = &write.batch else { continue; };
+            let count = u32::try_from(batch.len()).map_err(invalid)?;
+            if count == 0 { continue; }
+            let end_row = running_row.checked_add(count).ok_or_else(|| invalid("Live table exceeds u32 row address space"))?;
+            incoming.push((running_row, Arc::clone(batch)));
+            batch_refs.push(batch.as_ref());
+            running_row = end_row;
+        }
+        let total_added = running_row - first_new_row;
+        if total_added == 0 {
+            return Ok(next);
+        }
+        if let Some(keys) = &mut next.binary_keys && !keys.append_batches(&batch_refs)? {
+            next.binary_keys = None;
+        }
+        next.relation.push_group(&incoming, pack);
+        next.row_count = running_row;
+        next.trie = next.trie.add_range(&next, first_new_row, total_added)?;
+        next.lineage.append(next.row_count);
         Ok(next)
     }
 

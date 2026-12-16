@@ -366,7 +366,7 @@ impl SpeculativeHead {
 
     /// Staged positions increase strictly but reservations can leave gaps.
     /// Locate the requested end first, then check every position in (mark.position, through].
-    fn retained_interval(&self, mark: SnapshotMark, through: u64) -> Option<(Vec<&ReadFootprint>, Vec<&StagedWrite>)> {
+    fn retained_range(&self, mark: SnapshotMark, through: u64) -> Option<std::collections::vec_deque::Iter<'_, WrittenDecision>> {
         if mark.generation != self.generation {
             return None;
         }
@@ -382,6 +382,11 @@ impl SpeculativeHead {
         if !positions.eq((mark.position..through).map(|previous| previous + 1)) {
             return None;
         }
+        Some(history)
+    }
+
+    fn retained_interval(&self, mark: SnapshotMark, through: u64) -> Option<(Vec<&ReadFootprint>, Vec<&StagedWrite>)> {
+        let history = self.retained_range(mark, through)?;
         Some(history.map(|entry| (&entry.footprint, entry.write.as_ref())).unzip())
     }
 
@@ -529,8 +534,8 @@ impl SpeculativeHead {
     /// The caller has already checked the acknowledged retry ledger and excluded local turns.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn judge_preresolved(
-        &self, resolved: PreResolved, reads: &mut ReadSet, request: &GuardedWrite,
-        context: DecisionContext<'_>, epoch: rtdb_value::coord::WriterEpoch, admission: &mut Admission, staging_room: u64,
+        &self, resolved: PreResolved, reads: &mut ReadSet, request: &GuardedWrite, request_matched: bool,
+        context: DecisionContext<'_>, epoch: rtdb_value::coord::WriterEpoch, staging_room: u64,
     ) -> Result<Option<UnpublishedDecision>> {
         let PreResolved { mark, keys, context: original, append } = resolved;
         let predecessor = self.predecessor();
@@ -553,11 +558,11 @@ impl SpeculativeHead {
         {
             return Ok(None);
         }
-        let Some((written, staged)) = self.staged_since(mark) else { return Ok(None) };
-        if written.is_empty() && reads.cut() != predecessor { return Ok(None); }
-        if staged.iter().any(|write| {
+        let Some(history) = self.retained_range(mark, predecessor.basis.position()) else { return Ok(None) };
+        if history.len() == 0 && reads.cut() != predecessor { return Ok(None); }
+        if history.clone().any(|decision| {
             append.write().tables().keys().any(|table| {
-                write.tables().get(table).is_some_and(|written| !written.placement().is_home())
+                decision.write.tables().get(table).is_some_and(|written| !written.placement().is_home())
             })
         }) {
             return Ok(None);
@@ -568,32 +573,38 @@ impl SpeculativeHead {
 
         // A receipt is conservatively stale even if no write changed its iid. Exclude
         // physical conflicts first, then advance only its visibility instant in memory.
-        let touched = reads.touched(mark.position, &written);
-        if !touched.is_empty() {
-            let receipt = TransactState::anchored_receipt_read_key(&request.key, namespace, request.anchor);
-            if touched.len() != 1 || !touched.contains(&receipt) { return Ok(None); }
-            let table = rtdb_fold_core::temporal::time_map::receipts_table();
-            let Some(batch) = append.write().tables().get(&table).and_then(|write| write.batch()) else { return Ok(None) };
-            let iid = batch.header(0)?.iid;
-            if staged.iter().any(|write| write.tables().get(&table).is_some_and(|ledger| {
-                ledger.batch().is_none_or(|batch| batch.headers().iter().any(|event| event.iid == iid))
-            })) {
-                return Ok(None);
-            }
-            let residual = reads.bring_forward(touched, &[], predecessor, &self.erasures, admission)?;
-            if !residual.is_empty() || reads.receipt(request.anchor, namespace.as_ref(), &request.key)?.is_some() {
-                return Ok(None);
+        match reads.only_receipt_touched(
+            mark.position,
+            history.clone().map(|decision| &decision.footprint),
+            request.anchor,
+            namespace,
+            &request.key,
+        ) {
+            None => return Ok(None),
+            Some(false) => {}
+            Some(true) => {
+                let table = rtdb_fold_core::temporal::time_map::receipts_table();
+                let Some(batch) = append.write().tables().get(&table).and_then(|write| write.batch()) else { return Ok(None) };
+                let iid = batch.header(0)?.iid;
+                if history.clone().any(|decision| decision.write.tables().get(&table).is_some_and(|ledger| {
+                    ledger.batch().is_none_or(|batch| batch.headers().iter().any(|event| event.iid == iid))
+                })) {
+                    return Ok(None);
+                }
+                if !reads.advance_untouched_receipt(request.anchor, namespace, &request.key, predecessor) {
+                    return Ok(None);
+                }
             }
         }
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
-        let Some((prepared, write)) = append.rebind_order(
-            request, reads, context.frame, context.now, predecessor, meta, self.tx_basis(),
+        let Some((prepared, write, footprint)) = append.rebind_order(
+            request, request_matched, reads, context.frame, context.now, predecessor, meta, self.tx_basis(),
             context.write.claims, self.durable.memory(),
         )?
             else { return Ok(None) };
         if write.retained_batch_bytes() > staging_room { return Ok(None); }
-        Self::unpublished(identity, context.frame, prepared, write).map(Some)
+        Self::unpublished_with_footprint(identity, context.frame, prepared, write, footprint).map(Some)
     }
 
     /// Dispatches any closed [`Request`] and prepares transaction decisions without advancing the head.
@@ -676,8 +687,18 @@ impl SpeculativeHead {
         if cut.basis.position() != frame.position.0 {
             return Err(order_error("The prepared cut does not match the candidate's decision version"));
         }
-        let meta = Arc::clone(prepared.meta());
         let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
+        Self::unpublished_with_footprint(identity, frame, prepared, write, footprint)
+    }
+
+    fn unpublished_with_footprint(
+        identity: TxKey, frame: Frame, prepared: PreparedAppend, write: Arc<StagedWrite>, footprint: ReadFootprint,
+    ) -> Result<UnpublishedDecision> {
+        let cut = prepared.cut();
+        if cut.basis.position() != frame.position.0 {
+            return Err(order_error("The prepared cut does not match the candidate's decision version"));
+        }
+        let meta = Arc::clone(prepared.meta());
         let (batch, entry) = StagedBatch::from_decision(prepared)?;
         let pending = InFlight { position: frame.position.0, key: identity, batch, write, meta, cut };
         Ok(UnpublishedDecision { pending, footprint, entry })
@@ -1065,7 +1086,7 @@ mod tests {
         let mut admission = Admission::read(pipeline.durable().memory())?;
         let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 4).await?;
         let context = judge_context();
-        let fast = pipeline.judge_preresolved(resolved, &mut reads, &request, context, EPOCH, &mut admission, u64::MAX)?
+        let fast = pipeline.judge_preresolved(resolved, &mut reads, &request, false, context, EPOCH, u64::MAX)?
             .expect("disjoint write");
         let kernel = Request::Write(Box::new(request));
         let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
@@ -1076,7 +1097,13 @@ mod tests {
         assert_eq!(fast.cut().basis.position(), 3);
         assert_eq!(fast.write().tx_key(), slow.write().tx_key());
         assert_eq!(fast.write().predecessor(), slow.write().predecessor());
-        assert_eq!(fast.write().retained_batch_bytes(), slow.write().retained_batch_bytes());
+        let fast_bytes = fast.write().retained_batch_bytes();
+        let slow_bytes = slow.write().retained_batch_bytes();
+        let max_slab = fast.write().row_count()?.saturating_mul(128).saturating_add(1024);
+        assert!(
+            fast_bytes >= slow_bytes && fast_bytes - slow_bytes <= max_slab,
+            "rebound retained bytes should track fresh dispatch within slab overhead: fast={fast_bytes}, slow={slow_bytes}, max_slab={max_slab}",
+        );
         assert_eq!(fast.footprint, slow.footprint);
         assert_eq!(fast.pending.batch.transaction().receipt(), slow.pending.batch.transaction().receipt());
         assert_eq!(fast.pending.meta.snapshots()?, slow.pending.meta.snapshots()?);
@@ -1164,7 +1191,7 @@ mod tests {
         // Intervening write hits row 5 (id = 15) inside the 8-row batch.
         let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 15).await?;
         let context = judge_context();
-        assert!(pipeline.judge_preresolved(resolved, &mut reads, &request, context, EPOCH, &mut admission, u64::MAX)?.is_none());
+        assert!(pipeline.judge_preresolved(resolved, &mut reads, &request, false, context, EPOCH, u64::MAX)?.is_none());
         Ok(())
     }
 
@@ -1223,7 +1250,7 @@ mod tests {
         let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 1).await?;
         let mark = resolved.mark;
         let context = judge_context();
-        assert!(pipeline.judge_preresolved(resolved, &mut reads, &request, context, EPOCH, &mut admission, u64::MAX)?.is_none());
+        assert!(pipeline.judge_preresolved(resolved, &mut reads, &request, false, context, EPOCH, u64::MAX)?.is_none());
         let kernel = Request::Write(Box::new(request));
         let (head, _) = pipeline.read_keys_for(&kernel, None)?;
         let (written, staged) = pipeline.staged_since(mark).unwrap();
@@ -1789,7 +1816,7 @@ mod tests {
         decide_at(&mut pipeline, &store, Frame::at(Version(3)), &intervening).await?;
 
         let context = adapter_judge_context(4, 1_002, 20_000, 19_000, 21_000, None);
-        let fast = pipeline.judge_preresolved(resolved, &mut reads, &request, context, EPOCH, &mut admission, u64::MAX)?
+        let fast = pipeline.judge_preresolved(resolved, &mut reads, &request, false, context, EPOCH, u64::MAX)?
             .expect("disjoint typed adapter submit must hit judge_preresolved");
         let kernel = Request::Write(Box::new(request));
         let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
@@ -1808,7 +1835,13 @@ mod tests {
         assert_eq!(fast.cut().basis.position(), 4);
         assert_eq!(fast.write().tx_key(), slow.write().tx_key());
         assert_eq!(fast.write().predecessor(), slow.write().predecessor());
-        assert_eq!(fast.write().retained_batch_bytes(), slow.write().retained_batch_bytes());
+        let fast_bytes = fast.write().retained_batch_bytes();
+        let slow_bytes = slow.write().retained_batch_bytes();
+        let max_slab = fast.write().row_count()?.saturating_mul(128).saturating_add(1024);
+        assert!(
+            fast_bytes >= slow_bytes && fast_bytes - slow_bytes <= max_slab,
+            "rebound retained bytes should track fresh dispatch within slab overhead: fast={fast_bytes}, slow={slow_bytes}, max_slab={max_slab}",
+        );
         assert_eq!(fast.footprint, slow.footprint);
         assert_eq!(fast.pending.batch.transaction().receipt(), slow.pending.batch.transaction().receipt());
         assert_eq!(fast.pending.meta.snapshots()?, slow.pending.meta.snapshots()?);
@@ -2063,7 +2096,7 @@ mod tests {
         let ctx = adapter_judge_context(4, 1_002, 20_000, 19_000, 21_000, None);
         for ((mut reads, resolved), req) in prepared.drain(..4).zip([&put_hit, &absent_hit, &unchanged_p1, &expiring_before]) {
             assert!(
-                pipeline.judge_preresolved(resolved, &mut reads, req, ctx, EPOCH, &mut admission, u64::MAX)?.is_none(),
+                pipeline.judge_preresolved(resolved, &mut reads, req, false, ctx, EPOCH, u64::MAX)?.is_none(),
                 "must conservatively decline conflicted or expired-window adapter submit"
             );
         }
@@ -2079,7 +2112,7 @@ mod tests {
         let (mut reads, resolved) = prepared.pop().unwrap();
         let late_ctx = adapter_judge_context(5, 100_000_000, 100_001_000, 100_000_500, 100_001_000, None);
         assert!(
-            pipeline.judge_preresolved(resolved, &mut reads, &unchanged_p2_retiring, late_ctx, EPOCH, &mut admission, u64::MAX)?.is_none(),
+            pipeline.judge_preresolved(resolved, &mut reads, &unchanged_p2_retiring, false, late_ctx, EPOCH, u64::MAX)?.is_none(),
             "must decline when Guard::Unchanged basis retires beyond readable_window"
         );
         Ok(())

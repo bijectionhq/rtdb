@@ -14,10 +14,11 @@ use {
 pub struct IndexBatch {
     funded: FundedBatch,
     events: EventBatch,
-    put_types: StructFields<LogicalType>,
+    put_types: Arc<StructFields<LogicalType>>,
     /// The exact logical type of each put struct child, in field order, for reading cells without re-deriving it.
-    put_field_types: Vec<LogicalType>,
+    put_field_types: Arc<[LogicalType]>,
     system_times: Option<(Timestamp, Timestamp)>,
+    retained_bytes: u64,
     /// The first canonical-iid proof made, with the iids it was made under.
     canonical_iids: OnceLock<(TableIids, bool)>,
     packing_level: u8,
@@ -57,6 +58,38 @@ impl IndexBatch {
         let events = EventBatch::new(funded.as_record_batch().clone())?;
         Self::with_decoded_headers(funded, events, headers, header_reservation)
     }
+    /// As `from_written_headers`, reusing `original`'s derived put column types when the Arrow schema is unchanged.
+    pub fn from_rebound(
+        original: &Self,
+        funded: FundedBatch,
+        headers: Vec<EventHeader>,
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        if !Arc::ptr_eq(funded.schema(), original.arrow().schema_ref())
+            && funded.schema() != original.arrow().schema_ref()
+        {
+            return Self::from_written_headers(funded, headers, budget);
+        }
+        if headers.len() != funded.num_rows() {
+            return Err(invalid("Event headers and rows disagree"));
+        }
+        let header_reservation = budget.reserve(Self::header_bytes(headers.len())?)?;
+        let events = original.events.with_same_schema(funded.as_record_batch().clone())?;
+        let system_times = headers.iter().map(|header| header.system_from)
+            .fold(None, |times: Option<(Timestamp, Timestamp)>, time| Some(times.map_or((time, time), |(first, last)| (first.min(time), last.max(time)))));
+        let retained_bytes = (funded.retained_bytes() as u64).saturating_add(header_reservation.bytes() as u64);
+        Ok(Arc::new(Self {
+            funded,
+            events,
+            put_types: Arc::clone(&original.put_types),
+            put_field_types: Arc::clone(&original.put_field_types),
+            system_times,
+            retained_bytes,
+            canonical_iids: OnceLock::new(),
+            packing_level: 0,
+            headers: (headers.into_boxed_slice(), header_reservation),
+        }))
+    }
     fn with_decoded_headers(
         funded: FundedBatch, events: EventBatch, headers: Vec<EventHeader>, header_reservation: Arc<MemoryReservation>,
     ) -> Result<Arc<Self>> {
@@ -64,17 +97,18 @@ impl IndexBatch {
         let schema = funded.schema();
         let index = schema.index_of("op").map_err(invalid)?;
         let ty = from_field(schema.field(index))?;
-        let put_types = ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default();
-        let put_field_types = match schema.field(index).data_type() {
+        let put_types = Arc::new(ty.legs().into_iter().find_map(|leg| match leg { LogicalType::Struct(fields) => Some(fields), _ => None }).unwrap_or_default());
+        let put_field_types: Arc<[LogicalType]> = match schema.field(index).data_type() {
             arrow_schema::DataType::Union(legs, _) => match legs.iter().find(|(_, leg)| leg.name() == "put").map(|(_, leg)| leg.data_type()) {
-                Some(arrow_schema::DataType::Struct(fields)) => fields.iter().map(|field| from_field(field)).collect::<Result<Vec<_>>>()?,
-                _ => Vec::new(),
+                Some(arrow_schema::DataType::Struct(fields)) => fields.iter().map(|field| from_field(field)).collect::<Result<Vec<_>>>()?.into(),
+                _ => Arc::from([]),
             },
-            _ => Vec::new(),
+            _ => Arc::from([]),
         };
         let system_times = headers.iter().map(|header| header.system_from)
             .fold(None, |times: Option<(Timestamp, Timestamp)>, time| Some(times.map_or((time, time), |(first, last)| (first.min(time), last.max(time)))));
-        Ok(Arc::new(Self { funded, events, put_types, put_field_types, system_times, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
+        let retained_bytes = (funded.retained_bytes() as u64).saturating_add(header_reservation.bytes() as u64);
+        Ok(Arc::new(Self { funded, events, put_types, put_field_types, system_times, retained_bytes, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation) }))
     }
     /// As `from_funded`, for `funded` holding the rows of `parts` in order with their event columns unchanged, such as their
     /// concatenation or a copy with a column added: the parts' decoded headers and put types are taken rather than derived again.
@@ -103,9 +137,10 @@ impl IndexBatch {
                 system_times = Some(system_times.map_or((low, high), |(first, last)| (first.min(low), last.max(high))));
             }
         }
+        let retained_bytes = (funded.retained_bytes() as u64).saturating_add(header_reservation.bytes() as u64);
         Ok(Arc::new(Self {
-            funded, events, put_types: first.put_types.clone(), put_field_types: first.put_field_types.clone(), system_times,
-            canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
+            funded, events, put_types: Arc::clone(&first.put_types), put_field_types: Arc::clone(&first.put_field_types), system_times,
+            retained_bytes, canonical_iids: OnceLock::new(), packing_level: 0, headers: (headers.into_boxed_slice(), header_reservation),
         }))
     }
     pub fn from_events(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
@@ -207,7 +242,7 @@ impl IndexBatch {
         self.headers.0.get(row).copied().ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length"))
     }
     pub fn retained_bytes(&self) -> u64 {
-        (self.funded.retained_bytes() as u64).saturating_add(self.headers.1.bytes() as u64)
+        self.retained_bytes
     }
 
     pub fn try_join_live_run(run: &[&Self]) -> Option<Arc<Self>> {
@@ -398,6 +433,61 @@ impl LiveRelation {
     pub fn push(&mut self, start: u32, batch: Arc<IndexBatch>, pack: bool) {
         self.push_back(start, batch);
         while pack && self.pack_tail() {}
+    }
+    /// Appends a contiguous group of `(start_row, batch)` entries in one `starts` mutation,
+    /// coalescing compatible level-0 runs in one concatenation pass when `pack` is true.
+    pub fn push_group(&mut self, incoming: &[(u32, Arc<IndexBatch>)], pack: bool) {
+        if incoming.is_empty() { return; }
+        if !pack || incoming.len() == 1 {
+            let starts = Arc::make_mut(&mut self.starts);
+            starts.reserve(incoming.len());
+            for (start, batch) in incoming {
+                self.retained_bytes += batch.retained_bytes();
+                self.batches.push_back((*start, Arc::clone(batch)));
+                starts.push(*start);
+            }
+            while pack && self.pack_tail() {}
+            return;
+        }
+        // Coalesce contiguous compatible level-0 runs inside the incoming group into single level-1 batches
+        // before pushing, avoiding repeated 8-row concatenations during a burst group commit.
+        let mut cursor = 0usize;
+        while cursor < incoming.len() {
+            let first = &incoming[cursor];
+            if first.1.packing_level == 0 && !first.1.is_empty() && first.1.len() <= MAX_PACKED_LIVE_ROWS / 2 {
+                let mut end = cursor + 1;
+                let mut rows = first.1.len();
+                let mut bytes = first.1.arrow().get_array_memory_size();
+                while end < incoming.len() {
+                    let next = &incoming[end].1;
+                    if next.packing_level != 0 || next.is_empty()
+                        || rows + next.len() > MAX_PACKED_LIVE_ROWS
+                        || next.arrow().schema_ref() != first.1.arrow().schema_ref()
+                    {
+                        break;
+                    }
+                    let next_bytes = next.arrow().get_array_memory_size();
+                    if bytes.saturating_add(next_bytes) > MAX_PACKED_LIVE_INPUT_BYTES {
+                        break;
+                    }
+                    rows += next.len();
+                    bytes += next_bytes;
+                    end += 1;
+                }
+                if end - cursor >= PACK_FAN_IN {
+                    let run: Vec<&IndexBatch> = incoming[cursor..end].iter().map(|(_, b)| b.as_ref()).collect();
+                    if let Some(joined) = IndexBatch::try_join_live_run(&run) {
+                        self.push_back(first.0, joined);
+                        while self.pack_tail() {}
+                        cursor = end;
+                        continue;
+                    }
+                }
+            }
+            self.push_back(first.0, Arc::clone(&first.1));
+            while self.pack_tail() {}
+            cursor += 1;
+        }
     }
     fn push_back(&mut self, start: u32, batch: Arc<IndexBatch>) {
         self.retained_bytes += batch.retained_bytes();

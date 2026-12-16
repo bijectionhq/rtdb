@@ -732,6 +732,79 @@ mod chunk_tests {
         assert_eq!(live.seal().absorb(head).unwrap().live_batch_bytes(), 0);
     }
 
+    #[test]
+    fn live_index_apply_group_matches_sequential_apply() {
+        let seq_memory = MemoryBudget::new(1 << 24);
+        let grp_memory = MemoryBudget::new(1 << 24);
+        let items = TableRef::new("public", "items");
+        let bin_table = TableRef::new("public", "blobs");
+
+        let mut sequential = LiveIndex::new(None, TrieConfig::default());
+        let mut group_writes = Vec::new();
+        let mut prev = None;
+        for id in 1..=40i64 {
+            let key_bytes = format!("k-{id:04}").into_bytes();
+            let make_staged = |mem: &Arc<MemoryBudget>, predecessor: Option<TransactionKey>| {
+                let item_event = StoredEvent {
+                    admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                    iid: test_iid(&items, &EntityId::Integer(id)),
+                    system_from: Timestamp(id * 10), valid_time: Interval::ALL,
+                    operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])),
+                    recency: None,
+                };
+                let bin_event = StoredEvent {
+                    admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                    iid: test_iid(&bin_table, &EntityId::Binary(key_bytes.clone())),
+                    system_from: Timestamp(id * 10), valid_time: Interval::ALL,
+                    operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(key_bytes.clone()))])),
+                    recency: None,
+                };
+                let item_batch = IndexBatch::copy_events(&[item_event], &StructFields::new(), mem).unwrap();
+                let bin_batch = IndexBatch::copy_events(&[bin_event], &StructFields::new(), mem).unwrap();
+                let tx_key = TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time: Timestamp(id * 10) };
+                StagedWrite::new(tx_key, predecessor, BTreeMap::from([
+                    (items.clone(), TableWrite::new(StructFields::new(), Some(item_batch))),
+                    (bin_table.clone(), TableWrite::new(StructFields::new(), Some(bin_batch))),
+                ])).unwrap()
+            };
+            let seq_staged = make_staged(&seq_memory, sequential.latest_completed_tx());
+            sequential = sequential.apply(&seq_staged).unwrap();
+            let grp_staged = make_staged(&grp_memory, prev);
+            prev = Some(grp_staged.tx_key());
+            group_writes.push(grp_staged);
+        }
+
+        let refs: Vec<&StagedWrite> = group_writes.iter().collect();
+        let grouped = LiveIndex::new(None, TrieConfig::default()).apply_group(&refs).unwrap();
+        drop(group_writes);
+
+        assert_eq!(grouped.latest_completed_tx(), sequential.latest_completed_tx());
+        assert_eq!(grouped.row_count(), sequential.row_count());
+        for table in [&items, &bin_table] {
+            let seq_t = &sequential.tables()[table];
+            let grp_t = &grouped.tables()[table];
+            assert_eq!(grp_t.row_count(), seq_t.row_count());
+            for row in 0..seq_t.row_count() {
+                assert_eq!(grp_t.header(row).unwrap(), seq_t.header(row).unwrap());
+            }
+            assert_eq!(
+                grp_t.ordered_events().unwrap().iter().map(|e| e.header).collect::<Vec<_>>(),
+                seq_t.ordered_events().unwrap().iter().map(|e| e.header).collect::<Vec<_>>(),
+            );
+        }
+        assert_eq!(
+            grouped.tables()[&bin_table].binary_ids(b"k-0005", b"k-0010").collect::<Vec<_>>(),
+            sequential.tables()[&bin_table].binary_ids(b"k-0005", b"k-0010").collect::<Vec<_>>(),
+        );
+        assert!(grouped.live_batch_bytes() > 0 && grouped.live_batch_bytes() <= grp_memory.used_bytes() as u64);
+        let head = grouped.latest_completed_tx().unwrap();
+        let absorbed = grouped.seal().absorb(head).unwrap();
+        assert_eq!(absorbed.live_batch_bytes(), 0);
+        drop(grouped);
+        drop(absorbed);
+        assert_eq!(grp_memory.used_bytes(), 0);
+    }
+
 }
 
 mod cut_tests {

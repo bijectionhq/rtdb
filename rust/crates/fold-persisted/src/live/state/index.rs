@@ -349,6 +349,119 @@ impl LiveIndex {
         Ok(next)
     }
 
+    /// Applies a contiguous sequence of staged writes in one structural update:
+    /// one clone of the live index, one bulk table append and trie insertion per touched table,
+    /// and one batched delta update per touched index section.
+    pub fn apply_group(&self, staged_writes: &[&StagedWrite]) -> Result<Self> {
+        let Some(&first) = staged_writes.first() else {
+            return Ok(self.clone());
+        };
+        if staged_writes.len() == 1 {
+            return self.apply(first);
+        }
+        let mut expected_prev = self.latest_completed_tx;
+        let mut positions = Vec::with_capacity(staged_writes.len());
+        for &staged in staged_writes {
+            if staged.predecessor != expected_prev {
+                return Err(invalid("Staged transaction no longer follows this live index"));
+            }
+            positions.push(position(staged.tx_key)?);
+            expected_prev = Some(staged.tx_key);
+        }
+        let mut next = self.clone();
+        let mut by_table: BTreeMap<&TableRef, Vec<(&TableWrite, Timestamp)>> = BTreeMap::new();
+        let mut latest_write: BTreeMap<&TableRef, TransactionKey> = BTreeMap::new();
+        let mut latest_row_at: BTreeMap<&TableRef, u64> = BTreeMap::new();
+        let mut added_rows = 0u64;
+        for (&staged, &at) in staged_writes.iter().zip(&positions) {
+            let system_time = staged.tx_key.system_time;
+            for (table, write) in &staged.tables {
+                by_table.entry(table).or_default().push((write, system_time));
+                latest_write.insert(table, staged.tx_key);
+                if write.row_count() > 0 {
+                    latest_row_at.insert(table, at);
+                }
+            }
+            added_rows = added_rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
+        }
+        let last_writes = Arc::make_mut(&mut next.last_writes);
+        for (table, writes) in by_table {
+            let updated = match self.active.tables.get(table) {
+                Some(existing) => existing.append_group(&writes, false)?,
+                None => LiveTable::new(table.clone(), self.config).append_group(&writes, false)?,
+            };
+            next.active.tables.insert(table.clone(), Arc::new(updated));
+            if let Some(&tx_key) = latest_write.get(table) {
+                last_writes.insert(table.clone(), tx_key);
+            }
+        }
+        // Track section coverage and accumulate per-section deltas across the group in exact apply order.
+        let mut section_complete: BTreeMap<rtdb_index::section::SectionKey, bool> = BTreeMap::new();
+        let mut section_deltas: BTreeMap<rtdb_index::section::SectionKey, Vec<rtdb_index::section::SignedEntry>> = BTreeMap::new();
+        let mut running_last_rows_at = self.active.last_rows_at.clone();
+        let has_existing_sections = !self.active.sections.is_empty();
+        for (&staged, &at) in staged_writes.iter().zip(&positions) {
+            if has_existing_sections || !section_complete.is_empty() {
+                for (key, section) in self.active.sections.iter() {
+                    let is_complete = section_complete.get(key).copied().unwrap_or(section.complete);
+                    if is_complete
+                        && at >= key.generation
+                        && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
+                        && !staged.index.contains_key(key)
+                    {
+                        section_complete.insert(key.clone(), false);
+                    }
+                }
+                for (key, complete) in section_complete.iter_mut() {
+                    if *complete
+                        && at >= key.generation
+                        && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
+                        && !staged.index.contains_key(key)
+                    {
+                        *complete = false;
+                    }
+                }
+            }
+            for (key, delta) in &staged.index {
+                let complete = match section_complete.get(key) {
+                    Some(&c) => c,
+                    None => match self.active.sections.get(key) {
+                        Some(section) => section.complete,
+                        None => !running_last_rows_at.get(&key.table).is_some_and(|last| *last >= key.generation),
+                    },
+                };
+                section_complete.insert(key.clone(), complete);
+                section_deltas.entry(key.clone()).or_default().extend(delta.iter().cloned());
+            }
+            for (table, write) in &staged.tables {
+                if write.row_count() > 0 {
+                    running_last_rows_at.insert(table.clone(), at);
+                }
+            }
+        }
+        for (table, at) in latest_row_at {
+            next.active.last_rows_at.insert(table.clone(), at);
+        }
+        for (key, complete) in section_complete {
+            let existing = self.active.sections.get(&key).map(|section| section.entries.clone()).unwrap_or_default();
+            let entries = match section_deltas.remove(&key) {
+                Some(delta) => existing.applied(&delta),
+                None => existing,
+            };
+            next.active.sections.insert(key, LiveSection { entries, complete });
+        }
+        next.active.rows = next.active.rows.checked_add(added_rows).ok_or_else(|| invalid("Live row count overflow"))?;
+        let last = *staged_writes.last().expect("nonempty group");
+        next.active.span = Some((self.active.span.map_or(first.tx_key, |(first, _)| first), last.tx_key));
+        for (&staged, &at) in staged_writes.iter().zip(&positions) {
+            let system_time = staged.tx_key.system_time;
+            next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
+            next.batch_times.insert(at, system_time);
+        }
+        next.latest_completed_tx = Some(last.tx_key);
+        Ok(next)
+    }
+
 
     /// Seals the active segment at the head, so later applies start a new one and a cut at the head can be frozen while
     /// they continue.

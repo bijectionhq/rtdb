@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::ops::Deref;
+use std::sync::Arc;
 
 use imbl::{OrdMap, OrdSet};
 use rtdb_fold_core::erasure::EraseMark;
@@ -11,10 +13,40 @@ use super::{Aggregate, Contribution, RowSize, RowTimeline, register_mismatch};
 pub(crate) type RowId = (Iid, Iid);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Row {
+pub(crate) struct RowInner {
     bucket: usize,
     counter_slots: Vec<u8>,
     timeline: RowTimeline,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Row(Arc<RowInner>);
+
+impl Row {
+    fn new(bucket: usize, counter_slots: Vec<u8>, timeline: RowTimeline) -> Self {
+        Self(Arc::new(RowInner { bucket, counter_slots, timeline }))
+    }
+
+    fn make_mut(&mut self) -> &mut RowInner {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl Deref for Row {
+    type Target = RowInner;
+    fn deref(&self) -> &Self::Target { &self.0 }
+}
+
+impl Serialize for Row {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Row {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        RowInner::deserialize(deserializer).map(|inner| Self(Arc::new(inner)))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -106,11 +138,47 @@ impl CensusFold {
         }
     }
 
+    /// Applies a pre-measured put version whose `bucket`, `counter_slots`, `counter`, and `size`
+    /// were computed under the same [`CensusRegister`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_measured_put(
+        &mut self,
+        id: RowId,
+        bucket: usize,
+        counter_slots: &[u8],
+        counter: i64,
+        size: RowSize,
+        at: Timestamp,
+        valid: Interval,
+        version: u64,
+        ordinal: u64,
+    ) -> Result<()> {
+        self.advance_timeline(at)?;
+        let contribution = Contribution { size, counter, system_from: at, version, ordinal };
+        let old = self.rows.get(&id).cloned();
+        let mut next = match &old {
+            Some(existing) => {
+                if existing.bucket != bucket || existing.counter_slots.as_slice() != counter_slots {
+                    return Err(register_mismatch());
+                }
+                existing.clone()
+            }
+            None => Row::new(bucket, counter_slots.to_vec(), RowTimeline::empty(self.time)),
+        };
+        next.make_mut().timeline.write_version(self.time, valid, Some(contribution))?;
+        self.replace(id, old.as_ref(), next, self.moment_time)
+    }
+
+    /// Applies a pre-decoded delete version at `at` over `valid`.
+    pub fn apply_measured_delete(&mut self, id: RowId, at: Timestamp, valid: Interval) -> Result<()> {
+        self.delete_at(id, at, valid)
+    }
+
     pub fn update_index_bytes(&mut self, id: RowId, at: Timestamp, segments: &[(Interval, u64)]) -> Result<()> {
         self.advance_timeline(at)?;
         let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
         let mut next = old.clone();
-        next.timeline.reindex(at, segments)?;
+        next.make_mut().timeline.reindex(at, segments)?;
         self.replace(id, Some(&old), next, self.moment_time)
     }
 
@@ -137,14 +205,16 @@ impl CensusFold {
         if at < self.time {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CUT_REGRESSED, "The census fold lies above the requested cut"));
         }
-        let moment_time = self.moment_time;
-        loop {
-            let first = self.due.iter().next().copied();
-            let Some((_, id)) = first.filter(|&(time, _)| time <= at) else { break; };
-            let row = self.rows.get(&id).cloned().ok_or_else(register_mismatch)?;
-            let mut next = row.clone();
-            next.timeline.advance(at)?;
-            self.replace(id, Some(&row), next, moment_time)?;
+        if !self.due.is_empty() {
+            let moment_time = self.moment_time;
+            loop {
+                let first = self.due.iter().next().copied();
+                let Some((_, id)) = first.filter(|&(time, _)| time <= at) else { break; };
+                let row = self.rows.get(&id).cloned().ok_or_else(register_mismatch)?;
+                let mut next = row.clone();
+                next.make_mut().timeline.advance(at)?;
+                self.replace(id, Some(&row), next, moment_time)?;
+            }
         }
         self.time = at;
         Ok(())
@@ -162,11 +232,9 @@ impl CensusFold {
     ) -> Result<()> {
         let old = self.rows.get(&id).cloned();
         let bucket = self.aggregate.register().bucket(table, key);
-        let mut next = old.clone().unwrap_or_else(|| Row {
-            bucket, counter_slots: counter_slots.clone(), timeline: RowTimeline::empty(self.time),
-        });
+        let mut next = old.clone().unwrap_or_else(|| Row::new(bucket, counter_slots.clone(), RowTimeline::empty(self.time)));
         if next.bucket != bucket || next.counter_slots != counter_slots { return Err(register_mismatch()); }
-        next.timeline.write_version(self.time, valid, Some(contribution))?;
+        next.make_mut().timeline.write_version(self.time, valid, Some(contribution))?;
         self.replace(id, old.as_ref(), next, self.moment_time)
     }
 
@@ -179,7 +247,7 @@ impl CensusFold {
         self.advance_timeline(at)?;
         let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
         let mut next = old.clone();
-        next.timeline.write(at, valid, None)?;
+        next.make_mut().timeline.write(at, valid, None)?;
         self.replace(id, Some(&old), next, self.moment_time)
     }
 
@@ -202,7 +270,7 @@ impl CensusFold {
     fn mask_row(&mut self, id: RowId, covered: impl Fn(Contribution) -> bool) -> Result<()> {
         let Some(old) = self.rows.get(&id).cloned() else { return Ok(()); };
         let mut next = old.clone();
-        if next.timeline.mask(covered) {
+        if next.make_mut().timeline.mask(covered) {
             self.replace(id, Some(&old), next, self.moment_time)?;
         }
         Ok(())

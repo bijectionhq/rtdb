@@ -201,6 +201,43 @@ impl EventBatch {
         Ok(view)
     }
 
+    /// Reuses this batch's validated schema layout for `batch` when both share the exact same `SchemaRef`
+    /// and carry no optional origin, admission, or retired governance columns.
+    pub fn with_same_schema(&self, batch: RecordBatch) -> Result<Self> {
+        if !std::sync::Arc::ptr_eq(self.batch.schema_ref(), batch.schema_ref())
+            || self.admissions.is_some()
+            || self.origins.is_some()
+            || self.entity_keys.is_some()
+            || self.commit_positions.is_some()
+        {
+            return Self::new(batch);
+        }
+        IidView::new(batch.column(self.iid).as_ref())?;
+        if let Some(index) = self.event_positions && batch.column(index).null_count() != 0 {
+            return Self::new(batch);
+        }
+        for index in [Some(self.system_from), Some(self.valid_from), Some(self.valid_to), self.recency].into_iter().flatten() {
+            if batch.column(index).null_count() != 0 {
+                return Err(invalid("Event timestamp column must be non-null"));
+            }
+        }
+        Ok(Self {
+            batch,
+            iid: self.iid,
+            system_from: self.system_from,
+            valid_from: self.valid_from,
+            valid_to: self.valid_to,
+            op: self.op,
+            recency: self.recency,
+            entity_keys: self.entity_keys,
+            commit_positions: self.commit_positions,
+            origins: self.origins,
+            event_positions: self.event_positions,
+            admissions: self.admissions,
+            put_type: std::sync::Arc::clone(&self.put_type),
+        })
+    }
+
     pub fn put_text_column(&self, name: &str) -> PutTextColumn<'_> {
 
         let field = self.operations().ok().and_then(|operations| {

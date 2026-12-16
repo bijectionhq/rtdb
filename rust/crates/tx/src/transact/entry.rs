@@ -548,9 +548,6 @@ impl TransactionRecord {
         if sections.metadata()? != tx.metadata {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
         }
-        let batch = ResolvedTransact {
-            metadata: Metadata::default(), write_admission: None, reaction_retirements: None, appended: None, ..tx.clone()
-        };
         let mut entry = sections.encode()?;
         if let Some(admission) = &tx.write_admission {
             entry.push(Framed::encode(admission)?.into_untyped());
@@ -558,7 +555,7 @@ impl TransactionRecord {
         if let Some(retirements) = &tx.reaction_retirements {
             entry.push(Framed::encode(retirements)?.into_untyped());
         }
-        let batch = TxBatch { payload: Self::Tx(batch).encode()?.to_vec(), objects: Vec::new() };
+        let batch = TxBatch { payload: super::outcome::encode_for_entry(tx)?, objects: Vec::new() };
         entry.push(Framed::encode(&batch)?.into_untyped());
         Entry::new(entry)
     }

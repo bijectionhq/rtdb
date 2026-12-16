@@ -136,7 +136,8 @@ impl StagedBatch {
     pub fn from_decision(prepared: PreparedAppend) -> Result<(Self, rtdb_history::Entry)> {
         let entry = prepared.entry()?;
         let TransactionRecord::Tx(tx) = prepared.into_record();
-        Ok((Self { tx, digest: Self::digest(&entry) }, entry))
+        let digest = Self::digest(&entry);
+        Ok((Self { tx, digest }, entry))
     }
 
     pub fn transaction(&self) -> &ResolvedTransact { &self.tx }
@@ -161,22 +162,38 @@ impl StagedBatch {
     }
 
     fn digest(entry: &rtdb_history::Entry) -> Option<[u8; 32]> {
-        use rtdb_fold_persisted::{history::StagingRootEdit, sections::TxBatch};
+        use rtdb_fold_persisted::{history::StagingRootEdit, sections::{RowAddresses, TxBatch}};
+        use rtdb_format::event::EventAdmission;
         use rtdb_value::schema::Schema;
 
-        // TransactionRecord emits owner sections before the batch. Bind both lengths and the exact bytes.
+        // TransactionRecord emits owner sections in canonical order before the batch.
+        // Bind section count, family rank, lengths, and exact bytes for every allowed section.
+        let sections = entry.sections();
+        let (batch, prefix) = sections.split_last()?;
+        if batch.family() != TxBatch::NAME || batch.schema() != TxBatch::ID {
+            return None;
+        }
         let mut hash = Sha256::new();
-        hash.update((entry.sections().len() as u64).to_le_bytes());
-        let batch = match entry.sections() {
-            [batch] => batch,
-            [edit, batch] if edit.family() == StagingRootEdit::NAME && edit.schema() == StagingRootEdit::ID => {
-                hash.update((edit.bytes().len() as u64).to_le_bytes());
-                hash.update(edit.bytes());
-                batch
+        hash.update((sections.len() as u64).to_le_bytes());
+        let mut last_rank = 0u8;
+        for section in prefix {
+            let rank = if section.family() == StagingRootEdit::NAME && section.schema() == StagingRootEdit::ID {
+                1
+            } else if section.family() == RowAddresses::NAME && section.schema() == RowAddresses::ID {
+                2
+            } else if section.family() == EventAdmission::NAME && section.schema() == EventAdmission::ID {
+                3
+            } else {
+                return None;
+            };
+            if rank <= last_rank {
+                return None;
             }
-            _ => return None,
-        };
-        if batch.family() != TxBatch::NAME || batch.schema() != TxBatch::ID { return None; }
+            last_rank = rank;
+            hash.update([rank]);
+            hash.update((section.bytes().len() as u64).to_le_bytes());
+            hash.update(section.bytes());
+        }
         hash.update((batch.bytes().len() as u64).to_le_bytes());
         hash.update(batch.bytes());
         Some(hash.finalize().into())
@@ -1286,17 +1303,21 @@ impl Committed {
 
         // Only the transaction fold can fail. Keep one rollback point until every adoption succeeds.
         let mut candidate = ApplyCandidate::new(self);
-        let mut receipts = Vec::with_capacity(frames.len());
+        let mut witness_lo = candidate.prefix.transactions.head().meta.witnessed_lo();
         for frame in frames.iter() {
-            candidate.prefix.fold_witnesses(&*frame.entry)?;
-            let transactions = &mut candidate.prefix.transactions;
-            // Each decision predates the witnesses sealed into this and earlier frames of the group.
-            let meta = match transactions.head().meta.witnessed_lo() {
-                Some(lo) if frame.meta.witnessed_lo() < Some(lo) => Arc::new(frame.meta.witnessed(lo)),
-                _ => Arc::clone(frame.meta),
-            };
-            receipts.push(transactions.adopt_staged(frame.batch.transaction(), Arc::clone(frame.write), meta, frame.cut)?);
+            for folded in &frame.entry.witnessed {
+                let witness = folded.interval();
+                let lo = candidate.prefix.witnessed.as_ref().map_or(witness.lo, |prev| prev.lo.max(witness.lo));
+                candidate.prefix.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness });
+                witness_lo = Some(witness_lo.map_or(Timestamp(witness.lo), |prev| prev.max(Timestamp(witness.lo))));
+            }
         }
+        let last_frame_meta = frames.last().expect("checked non-empty").meta;
+        let last_meta = match witness_lo {
+            Some(lo) if last_frame_meta.witnessed_lo() < Some(lo) => Arc::new(last_frame_meta.witnessed(lo)),
+            _ => Arc::clone(last_frame_meta),
+        };
+        let receipts = candidate.prefix.transactions.adopt_staged_group(frames, last_meta)?;
         candidate.previous = None;
         for frame in frames {
             let sections = std::mem::take(&mut frame.entry.sections);

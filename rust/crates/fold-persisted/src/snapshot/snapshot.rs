@@ -592,6 +592,42 @@ impl Snapshot {
         Ok(next)
     }
 
+    /// This snapshot with a contiguous group of committed transactions applied to its durable live index in one step.
+    pub fn with_applied_group(&self, writes: &[&StagedWrite]) -> Result<Self> {
+        let Some(last) = writes.last() else { return Ok(self.clone()) };
+        if writes.len() == 1 {
+            return self.with_applied(writes[0]);
+        }
+        let mut next = self.clone();
+        next.mutate_visible(|visible| {
+            if !visible.layered.is_empty() {
+                return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write applies under no staged overlay"));
+            }
+            let mut expected = visible.basis;
+            for write in writes {
+                if write.predecessor() != expected {
+                    return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write does not follow the snapshot basis"));
+                }
+                expected = Some(write.tx_key());
+            }
+            visible.durable = Arc::new(visible.durable.apply_group(writes)?);
+            let mut catalog_owned: Option<TableCatalog> = None;
+            for write in writes {
+                let catalog_ref = catalog_owned.as_ref().unwrap_or(&visible.table_catalog);
+                if write.registers_tables(catalog_ref) {
+                    catalog_owned = Some(write.register_tables(catalog_ref)?);
+                }
+            }
+            if let Some(catalog) = catalog_owned {
+                visible.table_catalog = Arc::new(catalog);
+            }
+            visible.basis = Some(last.tx_key());
+            visible.system_time_cap = Some(last.tx_key().system_time);
+            Ok(())
+        })?;
+        Ok(next)
+    }
+
     /// This snapshot with `placements`, the placement classes a global record of home's stream declared (SHARD-v1 V6,
     /// §7), folded into its table catalog: each table is registered, as the write that declared it registered it on
     /// home, and placed by its class. Its basis and its rows are unchanged: a shard other than home folds the record

@@ -103,15 +103,15 @@ impl WriteView<'_> {
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
     }
 
-    pub(super) fn admit_prepared(&self, request: &GuardedWrite, prepared: Option<&Prefetched>) -> Result<Admission> {
+    pub(super) fn admit_prepared(&self, request: &GuardedWrite, prepared: Option<&Prefetched>) -> Result<(Admission, bool)> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
         if let Some(resolved) = prepared.and_then(|prepared| prepared.resolved.as_ref())
             && let Some(bytes) = resolved.admission_bytes(request)
         {
-            return self.reserve_unpublished(resolved.tables().iter(), bytes, Throttle::unless_erasing(request));
+            return Ok((self.reserve_unpublished(resolved.tables().iter(), bytes, Throttle::unless_erasing(request))?, true));
         }
-        self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
+        Ok((self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))?, false))
     }
 
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
@@ -388,6 +388,7 @@ impl Writes<'_> {
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_time = None;
         let mut group_census_fence: Option<(WriterEpoch, Timestamp)> = None;
+        let mut deferred_drops: Vec<(ReadSet, ReadSet)> = Vec::new();
         for DecisionInput { append_witness, request, prefetched, order, basis, preparation, claims } in requests {
             if preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
@@ -418,7 +419,7 @@ impl Writes<'_> {
                 closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
-                let mut admission = self.database.write_view().admit_prepared(request, prefetched.as_ref())?;
+                let (mut admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref())?;
                 let writer_epoch = self.database.authority()?;
                 let stream = self.database.state().stream;
                 let mut decided_wall_us = None;
@@ -511,10 +512,13 @@ impl Writes<'_> {
                     );
                     let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write);
                     if let Some(candidate) = writer.pipeline.judge_preresolved(
-                        resolved, &mut prepared.reads, request, context, writer_epoch.epoch, &mut prepared.admission,
+                        resolved, &mut prepared.reads, request, request_matched, context, writer_epoch.epoch,
                         admission.staging_room().saturating_sub(charge),
                     )? {
-                        drop(prefetched.take());
+                        if let Some(Prefetched { durable, reads, admission: snap_admission, .. }) = prefetched.take() {
+                            drop(snap_admission);
+                            deferred_drops.push((durable, reads));
+                        }
                         admission.charge(charge)?;
                         admission.hold_staged(candidate.write().retained_batch_bytes())?;
                         let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
@@ -571,6 +575,9 @@ impl Writes<'_> {
                     missed = true;
                 }
             }
+        }
+        if !deferred_drops.is_empty() {
+            tokio::spawn(async move { drop(deferred_drops); });
         }
         decisions
     }
@@ -1645,5 +1652,144 @@ mod tests {
         ).await.unwrap();
         assert!(matches!(r_nb.adapter, Some(Evidence::Applied { .. })), "{r_nb:?}");
         assert_eq!(seat.stamp_rounds(), rounds + 2, "NotBefore window must stamp before append");
+    }
+
+    #[tokio::test]
+    async fn decide_group_and_apply_staged_group_fast_promotes_typed_adapter_writes() {
+        use rtdb_typed::submit::{Evidence, HistoryWindow, Mutation};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        cell.at(10_000);
+        let epoch = db.writes().adapter_writer().await.unwrap().epoch;
+        let db_id = db.database_id();
+        let def_submit = typed_submit(db_id, 1, vec![Mutation::Define(typed_items_def())], None);
+        db.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionVisibility::unrestricted()).await.unwrap();
+        let seed_submit = typed_submit(db_id, 2, vec![typed_put(b"p1", b"seed", b"s0", 10)], None);
+        db.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionVisibility::unrestricted()).await.unwrap();
+
+        let claims = VerifiedClaims::default();
+        let vis = DecisionVisibility::unrestricted();
+        let order = TransactionOrder::Typed { epoch, grant: None, scope: None, require_dedicated_turn: false };
+        cell.at(20_000);
+        let snap = db.seat.phase.writer().unwrap().pipeline.decision_snapshot().unwrap();
+        let seat = db.db_log.seat().unwrap();
+        let mut batch = Vec::new();
+        for seq in 10u64..18 {
+            let mut rk = vec![0u8; 16];
+            rk[..8].copy_from_slice(&seq.to_be_bytes());
+            let id = format!("k-{seq}");
+            let submit = rtdb_typed::submit::Submit {
+                fence_lineage: None,
+                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db_id)).bytes(),
+                retry_key: rk,
+                guards: vec![],
+                ops: vec![typed_put(b"p1", id.as_bytes(), b"val12345", seq as i64)],
+                alternative: None,
+                within: Some(HistoryWindow::Before(Timestamp(999_999_999))),
+            };
+            let req = GuardedWrite::adapter_admitted([4; 32], submit, vis.clone());
+            let mut admission = Admission::read(&db.options.memory).unwrap();
+            let durable = snap.receipt_reads(&req, None, &db.buffers, &mut admission).await.unwrap();
+            let (reads, resolved) = snap.prefetch(
+                &req, db.write_view().write_features(), &claims, None, None, Some(seat.epoch),
+                &db.buffers, &mut admission, None,
+            ).await.unwrap();
+            assert!(resolved.is_some());
+            let prefetched = Prefetched { mark: snap.mark, durable, reads, resolved, admission, witness: None };
+            batch.push((req, Some(prefetched)));
+        }
+
+        let inputs = batch.iter_mut().map(|(request, prefetched)| DecisionInput {
+            append_witness: true,
+            request,
+            prefetched,
+            order: order.clone(),
+            basis: None,
+            preparation: Preparation::Initial,
+            claims: &claims,
+        }).collect();
+        let decisions = db.writes().decide_group(inputs).await;
+        let mut writes = Vec::with_capacity(decisions.len());
+        for decision in decisions {
+            let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else { panic!("expected append"); };
+            writes.push(write);
+        }
+        assert!(writes[0].entry.sections.section(<rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME).is_some());
+
+        let through = writes.last().unwrap().version;
+        let stream = db.state().stream;
+        for write in &mut writes {
+            write.entry.coordinates = stream;
+        }
+        let charges = vec![256u64; writes.len()];
+        let (state_opt, occupant) = db.seat.phase.take_prefix();
+        let mut fast_state = state_opt.unwrap();
+        let live = occupant.as_ref().unwrap();
+        let promoted = live.writer.pipeline.apply_staged_group(
+            &mut fast_state,
+            &db.db_log,
+            through,
+            writes.iter_mut().zip(&charges).map(|(w, &c)| (w.at, w.version, &mut w.entry, c)),
+        ).unwrap();
+        let receipts = promoted.expect("typed adapter writes with RowAddresses must fast-promote");
+        assert_eq!(receipts.len(), 8);
+        for receipt in &receipts {
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+        }
+
+        // Compare against slow log-replay on an identical database state.
+        let replay_cell = Cell::new();
+        replay_cell.create(DATABASE).await;
+        let mut replay_db = replay_cell.writer(DATABASE, 1).await;
+        replay_cell.at(10_000);
+        let replay_epoch = replay_db.writes().adapter_writer().await.unwrap().epoch;
+        let replay_db_id = replay_db.database_id();
+        assert_eq!(replay_db_id, db_id);
+        replay_db.writes().adapter_submit(
+            replay_epoch, [4; 32], typed_submit(replay_db_id, 1, vec![Mutation::Define(typed_items_def())], None),
+            DecisionVisibility::unrestricted(),
+        ).await.unwrap();
+        replay_db.writes().adapter_submit(
+            replay_epoch, [4; 32], typed_submit(replay_db_id, 2, vec![typed_put(b"p1", b"seed", b"s0", 10)], None),
+            DecisionVisibility::unrestricted(),
+        ).await.unwrap();
+        replay_cell.at(20_000);
+        let mut slow_none: Vec<Option<Prefetched>> = (0..batch.len()).map(|_| None).collect();
+        let replay_inputs = batch.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
+            append_witness: true,
+            request,
+            prefetched,
+            order: TransactionOrder::Typed { epoch: replay_epoch, grant: None, scope: None, require_dedicated_turn: false },
+            basis: None,
+            preparation: Preparation::Pinned,
+            claims: &claims,
+        }).collect();
+        let replay_decisions = replay_db.writes().decide_group(replay_inputs).await;
+        let replay_stream = replay_db.state().stream;
+        let (replay_state_opt, _replay_occupant) = replay_db.seat.phase.take_prefix();
+        let mut replay_state = replay_state_opt.unwrap();
+        let mut replayed_receipts = Vec::with_capacity(replay_decisions.len());
+        for decision in replay_decisions {
+            let GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else { panic!("expected append"); };
+            write.entry.coordinates = replay_stream;
+            replayed_receipts.push(replay_state.apply_log(&replay_db.db_log, write.at, write.entry, 256).await.unwrap().unwrap());
+        }
+        assert_eq!(receipts, replayed_receipts);
+        assert_eq!(fast_state.transactions.cut(), replay_state.transactions.cut());
+        assert_eq!(
+            fast_state.transactions.head().meta.census_fold().aggregate(),
+            replay_state.transactions.head().meta.census_fold().aggregate(),
+        );
+
+        db.install_committed(fast_state);
+        db.seat.phase.reoccupy(occupant);
+        let state = db.state();
+        let folded = state.capture_basis(state.transactions.head().clone()).unwrap();
+        let transactions = state.transactions.clone();
+        let writer = db.seat.phase.serving_mut().unwrap();
+        let acked = writer.pipeline.acknowledge_applied(through, transactions, folded, receipts).unwrap();
+        assert_eq!(acked.len(), 8);
     }
 }
