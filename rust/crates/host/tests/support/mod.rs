@@ -6,18 +6,134 @@
 
 use std::sync::Arc;
 
-use rtdb_effects::deterministic::{Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, TraceEntry};
+use logkeeper_contract::{
+    BoxFuture, DbId, DbRef, HeadVersion, Key32, ListedSegmentKey, SegmentId, SegmentKey, SegmentKeyError, SegmentKeys,
+};
+use rtdb_effects::Effects;
+use rtdb_effects::deterministic::{
+    CallSite, Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, TraceEntry,
+};
 use rtdb_host::memory::MemoryMedia;
 use rtdb_host::providers::{
     ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders, OpenedObjects, Providers, StorageMedia,
     WorkerProviders,
 };
+use rtdb_host::spec::ProcessSpec;
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::KeeperBoundary;
 use rtdb_log::keeper::faulty::{ArcKeeperPort, ArcObjects, Faulty as FaultyKeepers, FaultyRegisters};
 use rtdb_log::memory::KeeperSet;
 use rtdb_net::{Network, faulty::Faulty as FaultyNetwork};
 use rtdb_value::error::Result;
+use rustls::pki_types::CertificateDer;
+
+/// Passive deterministic fault decorator over any [`SegmentKeys`] handle.
+struct FaultySegmentKeys {
+    inner: Arc<dyn SegmentKeys>,
+    consultation: Consultation,
+    process: ProcessIdentity,
+}
+
+impl FaultySegmentKeys {
+    fn new(inner: Arc<dyn SegmentKeys>, consultation: Consultation, process: ProcessIdentity) -> Self {
+        Self {
+            inner,
+            consultation,
+            process,
+        }
+    }
+}
+
+impl SegmentKeys for FaultySegmentKeys {
+    fn create<'a>(
+        &'a self,
+        db: &'a DbRef,
+        segment: SegmentId,
+        expected: HeadVersion,
+        key: &'a Key32,
+    ) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "create", format!("{}/{:?}", db.db.0, segment));
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
+            self.inner.create(db, segment, expected, key).await?;
+            if lose_ack {
+                return Err(SegmentKeyError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost create ack".into(),
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    fn get<'a>(
+        &'a self,
+        db: &'a DbRef,
+        segment: SegmentId,
+    ) -> BoxFuture<'a, std::result::Result<SegmentKey, SegmentKeyError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "get", format!("{}/{:?}", db.db.0, segment));
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
+            let key = self.inner.get(db, segment).await?;
+            if lose_ack {
+                return Err(SegmentKeyError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost get ack".into(),
+                ));
+            }
+            Ok(key)
+        })
+    }
+
+    fn delete<'a>(
+        &'a self,
+        db: &'a DbRef,
+        segment: SegmentId,
+    ) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "delete", format!("{}/{:?}", db.db.0, segment));
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
+            self.inner.delete(db, segment).await?;
+            if lose_ack {
+                return Err(SegmentKeyError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost delete ack".into(),
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    fn list<'a>(
+        &'a self,
+        db: DbId,
+    ) -> BoxFuture<'a, std::result::Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "list", format!("{}", db.0));
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
+            let listed = self.inner.list(db).await?;
+            if lose_ack {
+                return Err(SegmentKeyError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost list ack".into(),
+                ));
+            }
+            Ok(listed)
+        })
+    }
+}
 
 fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process: &ProcessIdentity) -> StorageMedia {
     let StorageMedia { domain, objects, keys, keyrings, key_home, recovery_history } = storage;
@@ -42,7 +158,7 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
 /// Destructures exhaustively over every role variant, with no `..`, so a new role or handle stops this compiling until
 /// it is decorated or passed through deliberately. Passed through: the effects (the scheduler's own), the identity,
 /// trust and certification (obtained before decoration), the keeper verifier and observers
-/// (no port calls), and the segment keys, due keys, keyrings and provider retirement handle
+/// (no port calls), and the due keys, keyrings, session-state keys, control head census and provider retirement handle
 /// (no decorator yet).
 pub fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
     match providers {
@@ -64,7 +180,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
                 log: KeeperBoundary::standard(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
-                segment_keys,
+                segment_keys: Arc::new(FaultySegmentKeys::new(segment_keys, consultation.clone(), process.clone())),
                 domain: DomainMedia { storage, due_keys, session_state },
                 region_recovery,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
@@ -100,7 +216,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
                 log: KeeperBoundary::standard(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
-                segment_keys,
+                segment_keys: Arc::new(FaultySegmentKeys::new(segment_keys, consultation.clone(), process.clone())),
                 storage,
                 due_keys,
                 session_state,
@@ -144,6 +260,13 @@ impl CellMedia {
         Ok(Self { scheduler, media })
     }
 
+    /// A cell on `seed` anchored at `epoch` under `faults`.
+    pub fn with_epoch(seed: Seed, epoch: rtdb_effects::WallTime, faults: FaultPlan) -> Result<Self> {
+        let scheduler = DeterministicEffects::with_epoch(seed, epoch, faults)?;
+        let media = MemoryMedia::new(scheduler.effects())?;
+        Ok(Self { scheduler, media })
+    }
+
     /// The decorated port handles of one node of `pool`, consulting the plan as `process`.
     pub async fn providers(&self, process: ProcessIdentity, pool: &str) -> Result<Providers> {
         Ok(decorate(self.media.providers(pool).await?, &self.scheduler.consultation(), process))
@@ -154,9 +277,43 @@ impl CellMedia {
         Ok(decorate(self.media.worker_providers(pool).await?, &self.scheduler.consultation(), process))
     }
 
+    /// The decorated port handles of one read follower of `pool`, consulting the plan as `process`.
+    pub async fn follower_providers(&self, process: ProcessIdentity, pool: &str) -> Result<Providers> {
+        Ok(decorate(self.media.follower_providers(pool).await?, &self.scheduler.consultation(), process))
+    }
+
+    /// The decorated port handles of an edge ingress process, consulting the plan as `process`.
+    pub async fn ingress_providers(
+        &self,
+        process: ProcessIdentity,
+        clients: rtdb_identity::ingress::ClientPoolTrust,
+    ) -> Result<Providers> {
+        Ok(decorate(self.media.ingress_providers(clients).await?, &self.scheduler.consultation(), process))
+    }
+
     /// The decorated port handles of a control process, consulting the plan as `process`.
     pub async fn control_providers(&self, process: ProcessIdentity) -> Result<Providers> {
         Ok(decorate(self.media.control_providers().await?, &self.scheduler.consultation(), process))
+    }
+
+    /// The scheduler's deterministic effects (virtual monotonic clock, wall clock, and seeded entropy).
+    pub fn effects(&self) -> Effects {
+        self.scheduler.effects()
+    }
+
+    /// The fault consultation handle, supporting runtime partition/heal windows and dynamic policy toggles.
+    pub fn consultation(&self) -> Consultation {
+        self.scheduler.consultation()
+    }
+
+    /// The client-facing root certificate for the cell's memory authority.
+    pub fn client_root(&self) -> &CertificateDer<'static> {
+        self.media.client_root()
+    }
+
+    /// Settings for the Control process that commissions databases in this cell.
+    pub fn embedded_control_spec(&self) -> ProcessSpec {
+        self.media.embedded_control_spec()
     }
 
     /// The keeper set's lifecycle handle.
