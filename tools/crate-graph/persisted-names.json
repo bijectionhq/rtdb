@@ -290,7 +290,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:09c2e782a1d468497750a3f01b1fedd18d5b884d87d63be80ab81171c4e6fcbc",
+   "schema_id": "proto:fe6524537822e1bbad36bc3d6a698f7dee49ac7fbe58ca1b6ad9d2892a8268d0",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
@@ -8680,7 +8680,12 @@
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_REQUIREMENT_FAILED=7",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_RESERVED_FIELD=34",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_SCHEMA_HISTORY=25",
+   "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_SCHEMA_KEY=39",
+   "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_SCHEMA_KEY_CHANGE=40",
+   "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_SCHEMA_TYPE=41",
+   "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_SCHEMA_TYPE_CHANGE=42",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_SYSTEM_TABLE=26",
+   "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_UNDECLARED_COLUMN=43",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_UNKNOWN_INDEX=10",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_UNKNOWN_TABLE=11",
    "rtdb.tx.RecordedRefusalCode.RECORDED_REFUSAL_CODE_UNSPECIFIED=0",

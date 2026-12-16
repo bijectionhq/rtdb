@@ -250,6 +250,11 @@ const REFUSAL_CODES: &[(proto::RecordedRefusalCode, rtdb_value::error::Code)] = 
     (proto::RecordedRefusalCode::FencesUnenrolled, rtdb_typed::errors::FENCES_UNENROLLED),
     (proto::RecordedRefusalCode::FencesUnconfirmed, rtdb_typed::errors::FENCES_UNCONFIRMED),
     (proto::RecordedRefusalCode::Fenced, rtdb_typed::errors::FENCED),
+    (proto::RecordedRefusalCode::SchemaKey, rtdb_fold_persisted::errors::SCHEMA_KEY),
+    (proto::RecordedRefusalCode::SchemaKeyChange, rtdb_fold_persisted::errors::SCHEMA_KEY_CHANGE),
+    (proto::RecordedRefusalCode::SchemaType, rtdb_fold_persisted::errors::SCHEMA_TYPE),
+    (proto::RecordedRefusalCode::SchemaTypeChange, rtdb_fold_persisted::errors::SCHEMA_TYPE_CHANGE),
+    (proto::RecordedRefusalCode::UndeclaredColumn, rtdb_fold_persisted::errors::UNDECLARED_COLUMN),
 ];
 
 fn encode_refusal(error: &Anomaly) -> Result<proto::RecordedRefusal> {
@@ -817,6 +822,14 @@ mod tests {
             assert_eq!(outcome_of(Some(stored)).unwrap(), original);
             assert!(encode_refusal(&error.with_prior_use_unknown()).is_err());
         }
+    }
+
+    #[test]
+    fn an_untyped_schema_key_records_the_original_refusal() {
+        let fields = StructFields::from([("_id".to_owned(), LogicalType::Nothing)]);
+        let error = rtdb_fold_persisted::history::TableSchema::default().declare(&fields).unwrap_err();
+        assert_eq!(error.code, rtdb_fold_persisted::errors::SCHEMA_KEY);
+        assert_eq!(record_plain_refusal(&error).unwrap(), Outcome::Refused { error });
     }
 
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
