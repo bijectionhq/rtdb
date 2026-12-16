@@ -1406,17 +1406,17 @@ pub struct ResolvedTransact {
 }
 
 impl ResolvedTransact {
-    /// A fixed valid-time point guard is independent of the grant. Keep all reads on the
-    /// same ordinary table so the resolver can certify a single definition.
+    /// A single-row ordinary write whose effects can be rebound to a later position and system time.
+    /// Keep all reads bounded so the judge can validate conflicts purely in memory.
     fn order_independent_row<'a>(&self, request: &'a GuardedWrite) -> Option<&'a TableRef> {
         let receipt = &self.receipt;
-        if request.adapter.is_some() || request.window.not_after.is_some()
+        if request.adapter.is_some()
             || crate::time_window::TimeWindow::of(request) != crate::time_window::TimeWindow::OPEN
             || request.window.not_before.is_some() || request.anchor != Place::Home
             || !request.otherwise.is_empty() || !request.then.catalog.is_empty()
             || !matches!(receipt.outcome, Outcome::Then) || receipt.replayed || receipt.erasure.is_some()
             || receipt.adapter.is_some() || receipt.reservation_guard.is_some() || receipt.extension.is_some()
-            || !receipt.cancelled_deadlines.is_empty() || receipt.not_after.is_some()
+            || !receipt.cancelled_deadlines.is_empty() || receipt.not_after != request.window.not_after
             || !self.metadata.is_empty() || !self.dated_units.is_empty() || self.reaction_retirements.is_some()
             || self.adapter_frame.is_some() || self.receipt_elsewhere || !self.foreign_deadlines.is_empty()
             || self.kept_owner.is_some() || self.appended.is_some()
@@ -1427,32 +1427,44 @@ impl ResolvedTransact {
             ([RowEffect::Put { table, rows, if_absent: false }], [Effect::Put { table: target, cells, .. }])
                 if table == target && cells.contains_key(SystemColumn::WrittenBasis.name()) => {
                 let [row] = rows.as_slice() else { return None };
-                if !row.valid.is_some_and(ValidTime::is_literal) || row.cells.contains_key(rtdb_typed::model::UNITS)
+                if row.cells.contains_key(rtdb_typed::model::UNITS)
                     || row.cells.values().any(|cell| !matches!(cell, Cell::Value(_)))
                 {
                     return None;
                 }
                 table
             }
-            ([RowEffect::Delete { table, ids, valid: Some(ValidTime::Literal(_)) }], [Effect::Delete { table: target, .. }])
+            ([RowEffect::Delete { table, ids, .. }], [Effect::Delete { table: target, .. }])
                 if table == target && ids.len() == 1 => table,
             _ => return None,
         };
         if db_writer::application_event_table(&self.effects[0]).is_none() || db_writer::typed_data_table(table) {
             return None;
         }
-        request.guards.iter().chain(&request.requires).all(|guard| {
+        let guards_ok = request.guards.iter().all(|guard| {
+            matches!(guard, Guard::Unchanged(_))
+                || matches!(guard, Guard::Version { table: source, valid_at: Some(_), .. } if source == table)
+        });
+        let requires_ok = request.requires.iter().all(|guard| {
             matches!(guard, Guard::Version { table: source, valid_at: Some(_), .. } if source == table)
-        }).then_some(table)
+        });
+        (guards_ok && requires_ok).then_some(table)
     }
 
-    fn rebind_order(&mut self, cut: rtdb_value::coord::TimedCut, now: Timestamp, census_moment: Timestamp) {
+    fn rebind_order(&mut self, cut: rtdb_value::coord::TimedCut, now: Timestamp, census_moment: Timestamp, valid_time: Option<Interval>) {
         self.receipt.basis = cut.basis;
         self.receipt.system_time = cut.system_time;
         self.admitted_at = now;
         self.census_moment = census_moment;
-        if let [Effect::Put { cells, .. }] = self.effects.as_mut_slice() {
-            cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+        match self.effects.as_mut_slice() {
+            [Effect::Put { valid, cells, .. }] => {
+                if let Some(updated) = valid_time { *valid = updated; }
+                cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+            }
+            [Effect::Delete { valid, .. }] => {
+                if let Some(updated) = valid_time { *valid = updated; }
+            }
+            _ => {}
         }
     }
 

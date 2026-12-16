@@ -53,6 +53,7 @@ pub struct RebindableAppend {
     table_id: rtdb_value::id::Iid,
     definition: Option<BranchTable>,
     event: rtdb_format::event::StoredEvent,
+    snapshot_cut: Cut,
     _payload: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
@@ -88,7 +89,8 @@ impl PreparedAppend {
         let event = batch.view().read_event(0)?;
         let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), table);
         Ok(Some(RebindableAppend {
-            prepared: self, write, table: table.clone(), table_id, definition: definition.cloned(), event, _payload: payload,
+            prepared: self, write, table: table.clone(), table_id, definition: definition.cloned(), event,
+            snapshot_cut: head.cut(), _payload: payload,
         }))
     }
 }
@@ -96,13 +98,16 @@ impl PreparedAppend {
 impl RebindableAppend {
     pub fn write(&self) -> &StagedWrite { &self.write }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn rebind_order(
-        self, request: &GuardedWrite, frame: Frame, now: Timestamp, head: &HeadState, memory: &Arc<MemoryBudget>,
+        self, request: &GuardedWrite, reads: &ReadSet, frame: Frame, now: Timestamp, head: &HeadState,
+        claims: &dyn ClaimVerifier, record_facts: &dyn rtdb_format::log_record::RecordFacts, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<(PreparedAppend, Arc<StagedWrite>)>> {
         use crate::system_time::TimeReq;
         use rtdb_format::event::StoredOperation;
+        use rtdb_value::claim::ClaimRegion;
 
-        let Self { mut prepared, write, table, table_id, definition, mut event, _payload } = self;
+        let Self { mut prepared, write, table, table_id, definition, mut event, snapshot_cut, _payload } = self;
         let TransactionRecord::Tx(tx) = &mut prepared.record;
         let predecessor = head.cut();
         if frame.position.0 <= predecessor.basis.position() || head.meta.placed() || frame.witnessed_lower != Some(now)
@@ -111,8 +116,18 @@ impl RebindableAppend {
             || head.meta.admitted_schemas() != prepared.meta.admitted_schemas()
             || request.adapter.is_some() || request.write_admission != tx.write_admission
             || request.key != tx.receipt.key || request.anchor != tx.anchor()
+            || request.window.not_after != tx.receipt.not_after
         {
             return Ok(None);
+        }
+        if let Some(not_after) = request.window.not_after {
+            let max_window = crate::ledger::effective_max_window(
+                crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
+                head.meta.history_window(),
+            );
+            if crate::ledger::check_not_after(now, not_after, max_window).is_err() {
+                return Ok(None);
+            }
         }
         let canonical = request.canonical_request()?;
         if tx.request.as_ref() != Some(&canonical) || request.retry_fingerprint(&canonical) != tx.fingerprint {
@@ -125,7 +140,45 @@ impl RebindableAppend {
             basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
             system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
         };
-        tx.rebind_order(cut, now, census_moment);
+        if cut.system_time < snapshot_cut.system_time { return Ok(None); }
+        if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
+            if reads.across().is_some() { return Ok(None); }
+            let reads_view = Reads::new(reads, head, record_facts);
+            for guard in &request.guards {
+                let Guard::Unchanged(token) = guard else { continue };
+                let Ok(claim) = claims.verify(token) else { return Ok(None) };
+                if claim.basis.database_id() != predecessor.basis.database_id() { return Ok(None); }
+                let Some(regions) = claim.footprint.regions() else { return Ok(None) };
+                for region in regions {
+                    let ClaimRegion::Row { table, iid } = region else { return Ok(None) };
+                    if head.meta.defined_at(table).is_some_and(|at| at > claim.basis) { return Ok(None); }
+                    let history = current_generation(&head.meta, table, reads_view.history_iid(table, *iid)?);
+                    if history.iter().any(|version| {
+                        (snapshot_cut.system_time < version.valid.lower() && version.valid.lower() <= cut.system_time)
+                            || (snapshot_cut.system_time < version.valid.upper() && version.valid.upper() <= cut.system_time)
+                    }) {
+                        return Ok(None);
+                    }
+                }
+            }
+            if !reads_view.misses().is_empty() { return Ok(None); }
+        }
+        let requested_valid = match request.then.rows.as_slice() {
+            [RowEffect::Put { rows, .. }] => {
+                let [row] = rows.as_slice() else { return Ok(None) };
+                row.valid
+            }
+            [RowEffect::Delete { valid, .. }] => *valid,
+            _ => return Ok(None),
+        };
+        let resolved_valid = match requested_valid {
+            None => Interval::new(cut.system_time, Timestamp::MAX),
+            Some(valid) => valid.resolve(cut.system_time),
+        };
+        let Ok(resolved_valid) = resolved_valid else { return Ok(None) };
+        if resolved_valid.is_empty() { return Ok(None); }
+        let updated_valid = (resolved_valid != event.valid_time).then_some(resolved_valid);
+        tx.rebind_order(cut, now, census_moment, updated_valid);
         let receipt = StoredReceipt::new(tx.receipt.clone(), tx, None).row(tx.receipt_namespace)?;
         let basis = match tx.effects.as_slice() {
             [Effect::Put { cells, .. }] => cells.get(SystemColumn::WrittenBasis.name()),
@@ -134,9 +187,10 @@ impl RebindableAppend {
         };
         let key = db_writer::tx_key(cut)?;
         let Some(write) = Arc::unwrap_or_clone(write).rebind_order(
-            &table, key, head.snapshot().tx_basis(), receipt.cells(), basis, memory,
+            &table, key, head.snapshot().tx_basis(), updated_valid, receipt.cells(), basis, memory,
         )? else { return Ok(None) };
         event.system_from = cut.system_time;
+        event.valid_time = resolved_valid;
         event.position = Some(rtdb_value::time::EventPosition { transaction: key.tx_id, ordinal: 0 });
         if let (StoredOperation::Put(cells), Some(value)) = (&mut event.operation, basis) {
             cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());

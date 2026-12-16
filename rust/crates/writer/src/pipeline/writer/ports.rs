@@ -923,7 +923,20 @@ impl WriterHandle {
     }
 
     /// Reads the masking marks in force for a captured read, including this database's own ledger.
+    /// While the writer serves a live snapshot, refreshes on the caller's task without queueing a write barrier.
     pub async fn read_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
+        let snapshot = if self.input.is_closed() { None } else { self.snapshot.borrow().clone() };
+        if let Some(snapshot) = snapshot.filter(|snapshot| snapshot.decision.is_live()) {
+            let ancestors = snapshot.decision.head().meta.ancestors().iter()
+                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+            let chain = rtdb_maintenance::jobs::lineage_chain(
+                snapshot.domain_objects.as_ref(), uuid::Uuid::from_bytes(self.database_id), ancestors,
+            ).await?;
+            return snapshot.erasures.refresh(
+                &chain, snapshot.erase_ledger_bytes,
+                rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,
+            ).await;
+        }
         self.call_control(WriterControl::ReadMasks).await
     }
 

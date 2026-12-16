@@ -59,19 +59,19 @@ async fn wall_ahead_redecides_with_a_stamp_then_uses_the_learned_offset() {
     let seat = database.db_log.seat().unwrap().clone();
     let writer = WriterHandle::new(database);
     cell.at(1_000);
-    cell.set_keeper_interval(20_000, 20_000);
-    assert!(seat.writer.propose_witness_ceiling(1_000) < 20_000);
+    cell.set_keeper_interval(500_000, 500_000);
+    assert!(seat.writer.propose_witness_ceiling(1_000) < 500_000);
     let before = seat.stamp_rounds();
     let first = writer.transact(put(1, 1, "retry")).await.unwrap();
-    assert!(first.system_time >= Timestamp(20_000));
-    assert!(seat.writer.propose_witness_ceiling(1_000) > 20_000);
+    assert!(first.system_time >= Timestamp(500_000));
+    assert!(seat.writer.propose_witness_ceiling(1_000) > 500_000);
     let rounds = seat.stamp_rounds();
     assert!(rounds > before);
-    cell.set_keeper_interval(21_000, 21_000);
+    cell.set_keeper_interval(501_000, 501_000);
     let next = writer.transact(put(2, 2, "learned")).await.unwrap();
     assert_eq!(seat.stamp_rounds(), rounds);
     assert!(next.system_time > first.system_time);
-    assert!(next.system_time >= Timestamp(21_000));
+    assert!(next.system_time >= Timestamp(501_000));
 }
 
 #[tokio::test]
@@ -93,6 +93,77 @@ async fn bounded_writes_still_stamp_before_append() {
     upper.window.not_after = Some(Timestamp(20_000));
     writer.transact(upper).await.unwrap();
     assert_eq!(seat.stamp_rounds(), rounds + 2);
+    let mut sql_not_after = put(3, 3, "horizon");
+    sql_not_after.window.not_after = Some(Timestamp(30_000_000));
+    let receipt = writer.transact(sql_not_after).await.unwrap();
+    assert_eq!(seat.stamp_rounds(), rounds + 2, "not_after well past ceiling commits in 1 RTT");
+    assert_eq!(receipt.not_after, Some(Timestamp(30_000_000)));
+}
+
+#[tokio::test]
+async fn concurrent_sql_not_after_writes_survive_clock_advance_and_rebind() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let database = cell.writer(DATABASE, 1).await;
+    let writer = Arc::new(WriterHandle::new(database));
+    cell.at(10_000);
+    // Seed table and establish initial witness.
+    let mut seed = put(0, 0, "seed");
+    seed.window.not_after = Some(Timestamp(30_000_000));
+    writer.transact(seed).await.unwrap();
+
+    for wave in 0..8u64 {
+        if wave == 2 {
+            cell.set_keeper_interval(100_000, 100_000);
+        } else if wave == 5 {
+            cell.set_keeper_interval(250_000, 250_000);
+        }
+        let mut tasks = Vec::new();
+        for i in 0..8u64 {
+            let w = Arc::clone(&writer);
+            let k = (wave * 8 + i + 1) as u8;
+            let id = (wave * 8 + i + 1) as i64;
+            tasks.push(tokio::spawn(async move {
+                let mut req = put(k, id, "val");
+                req.window.not_after = Some(Timestamp(60_000_000));
+                if let rtdb_tx::transact::RowEffect::Put { rows, .. } = &mut req.then.rows[0] {
+                    rows[0].valid = Some(rtdb_tx::valid_time::ValidTime::new(
+                        rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
+                        rtdb_tx::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
+                    ).unwrap());
+                }
+                w.transact(req).await
+            }));
+        }
+        for t in tasks {
+            t.await.unwrap().unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn confirm_cut_accepts_a_segment_this_writer_rolled_off_in_place() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut database = cell.writer(DATABASE, 1).await;
+    cell.at(10_000);
+    database.apply_transaction(&put(1, 1, "before-roll")).await.unwrap();
+    let old_segment = database.db_log.seat().unwrap().segment().id;
+    let old_head = database.state().head;
+    let rolled_cut = rtdb_log::FreshCut::Hot { segment: old_segment, target: old_head, last_masking: Lsn(0) };
+
+    let seat = database.db_log.seat().unwrap().clone();
+    seat.writer.roll(old_segment, None).await.unwrap();
+    assert_ne!(seat.segment().id, old_segment);
+    assert!(seat.writer.owns_segment(old_segment));
+
+    let confirmed = database.seat_lifecycle().confirm_cut(rolled_cut).await.unwrap();
+    assert_eq!(confirmed, old_head);
+    assert!(database.seat.phase.serving().is_some(), "rolling off its own segment must not withdraw the writer");
 }
 
 #[test]

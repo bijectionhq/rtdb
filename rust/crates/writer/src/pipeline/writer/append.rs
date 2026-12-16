@@ -6,6 +6,7 @@ use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate
 
 pub(in crate::pipeline) struct Append {
     pub(super) witness_ceiling: Option<i64>,
+    pub(super) decided_wall_us: Option<i64>,
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
     pub(super) idle_time: Option<rtdb_log::segment_log::IdleTimeSample>,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
@@ -270,7 +271,8 @@ impl Authority {
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;
         let witness_ceiling = writes.iter().filter_map(|write| write.witness_ceiling).min();
-        Ok(Prepared { witness_ceiling, records: Arc::new(records), row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
+        let decided_wall_us = writes.iter().filter_map(|write| write.decided_wall_us).min();
+        Ok(Prepared { witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
     }
 
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
@@ -378,6 +380,7 @@ fn drive_claim<T: Send + 'static>(
 /// A batch encoded and checked for the log by [`Authority::prepare`], not yet claimed.
 pub(in crate::pipeline) struct Prepared {
     pub(super) witness_ceiling: Option<i64>,
+    pub(super) decided_wall_us: Option<i64>,
     pub(super) records: Arc<Vec<(Lsn, logkeeper_contract::Record)>>,
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
     pub(super) cut: acknowledged::Cut,
@@ -473,7 +476,9 @@ impl Writes<'_> {
         }
         if writes.iter().any(|write| write.witness_ceiling.is_some()) {
             let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-            writer.keeper_time.observe_append(self.database.options.wall.now().as_micros());
+            let decided_wall_us = writes.iter().filter_map(|write| write.decided_wall_us).min()
+                .unwrap_or_else(|| self.database.options.wall.now().as_micros());
+            writer.keeper_time.observe_append(decided_wall_us);
             tracing::debug!(target: "rtdb::writer::burst", one_rtt_groups = 1u64, one_rtt_writes = writes.len() as u64);
         }
         let through = Lsn(cut.through);

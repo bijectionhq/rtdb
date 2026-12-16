@@ -276,6 +276,16 @@ impl ReadSet {
         self.merge(fresh)?;
         Ok(self)
     }
+
+    /// Rebase within a single speculative generation where no reaction enrollment changed.
+    pub fn rebase_same_reactions(mut self, at: Cut, fresh: ReadSet) -> Result<Self> {
+        let reactions = self.reaction_keys.take();
+        let mut rebased = self.rebase(at, fresh)?;
+        if rebased.reaction_keys.is_none() {
+            rebased.reaction_keys = reactions;
+        }
+        Ok(rebased)
+    }
 }
 
 /// Adds retained events to existing nominations, plus newly nominated entities whose base point history was prefetched.

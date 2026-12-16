@@ -47,7 +47,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "roll uses the latest published tail and installs only the capability reseal returns": "async\\s+fn\\s+install_rolled\\([\\s\\S]*?let\\s+mut\\s+published\\s+=\\s+lock\\(\\&self\\.stand\\);\\s+let\\s+mut\\s+tail\\s+=\\s+published\\.tail\\.clone\\(\\);\\s+tail\\.push\\(published\\.segment\\.clone\\(\\)\\);[\\s\\S]*?\\*published\\s+=\\s+Arc::new\\(Stand::seated\\(segment,\\s+tail,\\s+\\(self\\.runtime_now\\)\\(\\)\\)\\);[\\s\\S]*?\\*held\\s+=\\s+Some\\(fresh\\);"
+        "roll uses the latest published tail and installs only the capability reseal returns": "async\\s+fn\\s+install_rolled\\([\\s\\S]*?let\\s+mut\\s+published\\s+=\\s+lock\\(\\&self\\.stand\\);\\s+let\\s+mut\\s+tail\\s+=\\s+published\\.tail\\.clone\\(\\);\\s+tail\\.push\\(published\\.segment\\.clone\\(\\)\\);[\\s\\S]*?\\*published\\s+=\\s+Arc::new\\(Stand::seated_with_owned\\(segment,\\s+tail,\\s+own_segments,\\s+\\(self\\.runtime_now\\)\\(\\)\\)\\);[\\s\\S]*?\\*held\\s+=\\s+Some\\(fresh\\);"
       }
     },
     {
@@ -89,7 +89,7 @@
         "rust/crates/writer/src/pipeline/fresh.rs"
       ],
       "require": {
-        "confirming a different hot cut waits for the roll to settle": "let own = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if \\*segment != seat\\.segment\\(\\)\\.id => Some\\(seat\\.writer\\.settled\\(\\)\\.await\\.segment\\.id\\),\\s*\\(seat, _\\) => seat\\.map\\(\\|seat\\| seat\\.segment\\(\\)\\.id\\),\\s*\\};\\s*match cut \\{\\s*FreshCut::Hot \\{ segment, target, \\.\\. \\} if Some\\(segment\\) == own"
+        "confirming a different hot cut waits for the roll to settle": "let owns = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if seat\\.writer\\.owns_segment\\(\\*segment\\) => true,\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) => seat\\.writer\\.settled\\(\\)\\.await\\.owns_segment\\(\\*segment\\),\\s*_ => false,\\s*\\};\\s*match cut \\{\\s*FreshCut::Hot \\{ target, \\.\\. \\} if owns"
       }
     },
     {

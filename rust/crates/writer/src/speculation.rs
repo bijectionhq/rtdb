@@ -521,7 +521,7 @@ impl SpeculativeHead {
         if !original.matches(context.write, epoch, &self.durable) || head.cut() != self.predecessor()
             || reads.cut().basis.position() != mark.position || keys.iter().any(|key| !reads.contains(key))
             || append.write().retained_batch_bytes() > staging_room
-            || request.adapter.is_some() || request.window.not_before.is_some() || request.window.not_after.is_some()
+            || request.adapter.is_some() || request.window.not_before.is_some()
             || rtdb_tx::time_window::TimeWindow::of(request) != rtdb_tx::time_window::TimeWindow::OPEN
             || request.publication_live_until().is_some() || request.fence_read_count().is_some()
         {
@@ -554,7 +554,10 @@ impl SpeculativeHead {
         }
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
-        let Some((prepared, write)) = append.rebind_order(request, context.frame, context.now, head, self.durable.memory())?
+        let Some((prepared, write)) = append.rebind_order(
+            request, reads, context.frame, context.now, head, context.write.claims,
+            self.durable.record_facts(), self.durable.memory(),
+        )?
             else { return Ok(None) };
         if write.retained_batch_bytes() > staging_room { return Ok(None); }
         Self::unpublished(identity, context.frame, prepared, write).map(Some)
@@ -994,12 +997,27 @@ mod tests {
     #[tokio::test]
     async fn judge_preresolved_matches_fresh_dispatch_after_disjoint_put() -> Result<()> {
         compare_rebound(guarded_insert()).await?;
+        let mut sql_style = literal_put(3, 2);
+        sql_style.window.not_after = Some(Timestamp(30_000_000));
+        if let RowEffect::Put { rows, .. } = &mut sql_style.then.rows[0] {
+            rows[0].valid = Some(rtdb_tx::valid_time::ValidTime::new(
+                rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
+                rtdb_tx::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
+            )?);
+        }
+        compare_rebound(sql_style).await?;
         let mut removal = delete(&[3; 16]);
         removal.then = Effects::rows(vec![RowEffect::Delete {
             table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(0)],
             valid: Some(rtdb_value::time::Interval::ALL.into()),
         }]);
-        compare_rebound(removal).await
+        compare_rebound(removal).await?;
+        let mut relative_delete = delete(&[3; 16]);
+        relative_delete.then = Effects::rows(vec![RowEffect::Delete {
+            table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(0)],
+            valid: None,
+        }]);
+        compare_rebound(relative_delete).await
     }
 
     async fn compare_rebound(request: GuardedWrite) -> Result<()> {
@@ -1008,6 +1026,8 @@ mod tests {
 
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
         let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 4).await?;
@@ -1055,6 +1075,8 @@ mod tests {
     async fn judge_preresolved_excludes_clock_dependent_rows_and_guards() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
         decide_at(&mut pipeline, &store, Frame::at(Version(1)), &literal_put(1, 0)).await?;
@@ -1066,7 +1088,7 @@ mod tests {
         let mut current = guarded_insert();
         let rtdb_tx::transact::Guard::Version { valid_at, .. } = &mut current.guards[0] else { unreachable!() };
         *valid_at = None;
-        for request in [clock, current, delete(&[3; 16])] {
+        for request in [clock, current] {
             let (_, resolved) = snapshot.prefetch(&request, &[], &NoClaims, None, None, Some(EPOCH),
                 &buffers, &mut admission, None).await?;
             assert!(resolved.is_none());
@@ -1078,6 +1100,8 @@ mod tests {
     async fn judge_preresolved_declines_a_changed_guard_and_dispatch_sees_the_staged_put() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
         let request = guarded_insert();

@@ -58,13 +58,15 @@ impl SeatLifecycle<'_> {
         self.database.require_locally_clear()?;
         if self.database.seat.phase.writer().is_some() {
             // A roll of this seat installs its fresh segment before it publishes it, so a cut of another segment waits for
-            // the roll in flight before it reads as the head moving past this writer.
-            let own = match (self.database.db_log.seat(), &cut) {
-                (Some(seat), FreshCut::Hot { segment, .. }) if *segment != seat.segment().id => Some(seat.writer.settled().await.segment.id),
-                (seat, _) => seat.map(|seat| seat.segment().id),
+            // the roll in flight before it reads as the head moving past this writer; a cut of a segment this seat itself
+            // rolled off in place remains covered by this writer's applied state.
+            let owns = match (self.database.db_log.seat(), &cut) {
+                (Some(seat), FreshCut::Hot { segment, .. }) if seat.writer.owns_segment(*segment) => true,
+                (Some(seat), FreshCut::Hot { segment, .. }) => seat.writer.settled().await.owns_segment(*segment),
+                _ => false,
             };
             match cut {
-                FreshCut::Hot { segment, target, .. } if Some(segment) == own => {
+                FreshCut::Hot { target, .. } if owns => {
                     if self.database.state().head < target {
                         return Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
                             "The writer's own segment has not committed what it accepted"));

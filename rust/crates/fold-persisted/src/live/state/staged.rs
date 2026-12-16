@@ -98,9 +98,10 @@ impl StagedWrite {
     }
 
     /// Keep the application payload buffers. The receipt body is variable length and must be encoded anew.
+    #[allow(clippy::too_many_arguments)]
     pub fn rebind_order(
         mut self, table: &TableRef, tx_key: TransactionKey, predecessor: Option<TransactionKey>,
-        receipt: StructFields<Value>, basis: Option<&Value>, memory: &Arc<MemoryBudget>,
+        valid_time: Option<Interval>, receipt: StructFields<Value>, basis: Option<&Value>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
         use arrow_array::{TimestampMicrosecondArray, builder::FixedSizeBinaryBuilder};
         use rtdb_fold_core::temporal::time_map::{receipts_columns, receipts_table};
@@ -121,6 +122,13 @@ impl StagedWrite {
         columns[schema.index_of(rtdb_format::event::EVENT_POSITION_FIELD).map_err(invalid)?] = Arc::new(positions.finish());
         columns[schema.index_of("_system_from").map_err(invalid)?] =
             Arc::new(TimestampMicrosecondArray::from(vec![tx_key.system_time.0]).with_timezone("UTC"));
+        if let Some(valid) = valid_time {
+            header.valid_time = valid;
+            columns[schema.index_of("_valid_from").map_err(invalid)?] =
+                Arc::new(TimestampMicrosecondArray::from(vec![valid.lower().0]).with_timezone("UTC"));
+            columns[schema.index_of("_valid_to").map_err(invalid)?] =
+                Arc::new(TimestampMicrosecondArray::from(vec![valid.upper().0]).with_timezone("UTC"));
+        }
         if header.op == EventOp::Put {
             let Some(basis) = basis else { return Ok(None) };
             let op = schema.index_of("op").map_err(invalid)?;

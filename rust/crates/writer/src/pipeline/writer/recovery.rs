@@ -14,9 +14,10 @@ fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Res
 impl Writes<'_> {
     /// All claims after the acknowledged prefix have drained with definite refusals.
     /// Logkeeper breaks the capability on WallAhead, so renew it before sealing fresh frames.
-    pub(super) async fn rewind_wall_ahead(&mut self, first: Version, wall_us: i64) -> Result<()> {
+    pub(super) async fn rewind_wall_ahead(&mut self, first: Version, decided_wall_us: Option<i64>, wall_us: i64) -> Result<()> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        seat.writer.observe_wall_ahead(self.database.options.wall.now().as_micros(), wall_us);
+        let observed_at = decided_wall_us.unwrap_or_else(|| self.database.options.wall.now().as_micros());
+        seat.writer.observe_wall_ahead(observed_at, wall_us);
         let stream = self.database.state().stream;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         writer.pipeline.end_generation_and_withdraw_from(first.0);

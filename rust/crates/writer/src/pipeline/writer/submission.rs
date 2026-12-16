@@ -389,6 +389,7 @@ async fn drive(
                         status.snapshot.send_replace(None);
                         authority = None;
                         let first = again[0].1.writes[0].version;
+                        let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
 
                         // Drop every seal and admission before reserving room again, in original order.
                         let retry = again.into_iter().chain(unclaimed.drain(..))
@@ -402,7 +403,7 @@ async fn drive(
                                 work
                             }).collect();
                         tracing::debug!(target: "rtdb::writer::burst", one_rtt_wall_ahead_retries = 1u64);
-                        if let Err(error) = database.writes().rewind_wall_ahead(first, wall_us).await {
+                        if let Err(error) = database.writes().rewind_wall_ahead(first, decided_wall_us, wall_us).await {
                             side.withdraw().await;
                             fail(database, status, &mut staged, &mut joined, retry, AttemptError::BeforeAppend(error)).await;
                             return;
@@ -723,6 +724,7 @@ impl SideRefresh {
         };
         let buffers = Arc::clone(&database.buffers);
         let memory = Arc::clone(&database.options.memory);
+        let wall = Arc::clone(&database.options.wall);
         let features = database.write_view().write_features();
         let seat = database.db_log.seat().cloned();
         let remaining = deferred.len();
@@ -731,9 +733,9 @@ impl SideRefresh {
         let task = AbortOnDropHandle::new(tokio::spawn(async move {
             use futures::StreamExt;
             let mut prepared = futures::stream::iter(deferred.into_iter().map(|(mut work, partial)| {
-                let (snapshot, cohort, buffers, memory) = (&snapshot, &cohort, &buffers, &memory);
+                let (snapshot, cohort, wall, buffers, memory) = (&snapshot, &cohort, &wall, &buffers, &memory);
                 async move {
-                    work.prefetched = work.refresh(snapshot, cohort, partial, features, buffers, memory).await.ok();
+                    work.prefetched = work.refresh(snapshot, cohort, partial, wall.as_ref(), features, buffers, memory).await.ok();
                     work.preparation = match (work.preparation, work.prefetched.is_some()) {
                         (Preparation::Initial, true) => Preparation::Refreshed,
                         _ => Preparation::Pinned,
@@ -826,9 +828,18 @@ async fn stage_distinct_batch(
             }
         }
     }
+    let append_context = database.seat.phase.serving().zip(database.db_log.seat()).map(|(writer, seat)| {
+        let lower = writer.keeper_time.lower();
+        let ceiling = Timestamp(seat.writer.propose_witness_ceiling(database.options.wall.now().as_micros()));
+        (lower, ceiling, writer.pipeline.meta().history_window())
+    });
     let requests = queued.iter_mut()
         .map(|work| decisions::DecisionInput {
-            append_witness: work.prefetched.as_ref().is_some_and(|p| p.witness.is_none() && work.can_use_append_witness(&p.durable)),
+            append_witness: append_context.is_some_and(|(lower, ceiling, history_window)| {
+                work.prefetched.as_ref().is_some_and(|p| {
+                    p.witness.is_none() && work.can_use_append_witness(&p.durable, lower, ceiling, history_window)
+                })
+            }),
             request: &work.request,
             prefetched: &mut work.prefetched,
             order: work.origin.transaction(),
@@ -968,7 +979,7 @@ mod tests {
         let seat = database.db_log.seat().unwrap().clone();
         let writer = WriterHandle::new(database);
         cell.at(1_000);
-        cell.set_keeper_interval(20_000, 20_000);
+        cell.set_keeper_interval(500_000, 500_000);
         let (first, original) = oneshot::channel();
         let (second, later) = oneshot::channel();
         let (retry, duplicate) = oneshot::channel();
@@ -981,7 +992,7 @@ mod tests {
         let original = original.await.unwrap().unwrap();
         let later = later.await.unwrap().unwrap();
         let duplicate = duplicate.await.unwrap().unwrap();
-        assert!(seat.writer.propose_witness_ceiling(1_000) > 20_000);
+        assert!(seat.writer.propose_witness_ceiling(1_000) > 500_000);
         assert!(original.system_time < later.system_time);
         assert_eq!(later.basis.position(), original.basis.position() + 1);
         assert_eq!(duplicate, Receipt { replayed: true, ..original });

@@ -396,28 +396,52 @@ impl Writes<'_> {
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
-                let (now, census_moment) = if append_witness {
+                let stream = self.database.state().stream;
+                let mut decided_wall_us = None;
+                let mut use_append_witness = append_witness;
+                let (now, census_moment) = if use_append_witness {
                     let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
                     let local = self.database.options.wall.now().as_micros();
                     let proposed = Timestamp(seat.writer.propose_witness_ceiling(local));
                     let lower = self.database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
                     let census = self.database.census_moment_at(proposed.max(lower)).await?;
                     if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
-                    (lower, census)
+                    let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
+                    let census_moment = census.max(writer.pipeline.meta().census_fold().moment_time());
+                    let fits_not_after = match request.window.not_after {
+                        None => true,
+                        Some(horizon) => {
+                            let max_window = rtdb_tx::ledger::effective_max_window(
+                                rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW, writer.pipeline.meta().history_window(),
+                            );
+                            let provisional = writer.grant_at_floor(stream, census_moment.max(lower), rtdb_tx::time_window::TimeWindow::of(request))?;
+                            let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
+                            lower > Timestamp::MIN && assigned < horizon
+                                && rtdb_tx::ledger::check_not_after(lower, horizon, max_window).is_ok()
+                        }
+                    };
+                    if fits_not_after {
+                        decided_wall_us = Some(local);
+                        (lower, census_moment)
+                    } else {
+                        use_append_witness = false;
+                        let (witnessed, census) =
+                            GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch, prefetched.as_mut()).await?;
+                        (witnessed.lower(), census.max(witnessed.upper()))
+                    }
                 } else {
                     let (witnessed, census) =
                         GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch, prefetched.as_mut()).await?;
                     (witnessed.lower(), census.max(witnessed.upper()))
                 };
                 let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
-                let stream = self.database.state().stream;
                 let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
                 let head = self.database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
                 let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));
                 let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
                 let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
                 let grant = writer.grant_at_floor(stream, census_moment.max(now), rtdb_tx::time_window::TimeWindow::of(request))?;
-                let ceiling = if append_witness {
+                let ceiling = if use_append_witness {
                     Some(grant.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?.0)
                 } else { None };
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
@@ -442,7 +466,7 @@ impl Writes<'_> {
                         let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
                             writer_epoch, stream, family_mask_read.clone())?;
                         tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
-                        return Ok(Some(planned.with_ceiling(ceiling).holding(admission)));
+                        return Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
                     }
                 }
                 let reads = first_reads(&writer.pipeline, &head, keys, prefetched.take(), &mut admission)?;
@@ -463,7 +487,7 @@ impl Writes<'_> {
                 ).await?;
                 let (decision, admission) = match resolution {
                     Resolution::Complete(decision, admission) => (decision, admission),
-                    Resolution::Incomplete(ReadRound { reads, missing }, charge) => {
+                    Resolution::Incomplete(ReadRound { reads, missing, .. }, charge) => {
                         tracing::debug!(target: "rtdb::writer::commit",
                             deferred_after_witness = 1u64, missing_read_keys = missing.len() as u64);
                         let mark = SnapshotMark {
@@ -479,7 +503,7 @@ impl Writes<'_> {
                     }
                 };
                 let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
-                Ok(Some(planned.with_ceiling(ceiling).holding(admission)))
+                Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)))
             }.await;
             match decision.transpose() {
                 Some(result) => decisions.push(GroupDecision::Decided(result)),
@@ -523,11 +547,12 @@ pub(super) async fn read_task<T: Send + 'static>(
 struct ReadRound {
     reads: ReadSet,
     missing: BTreeSet<ReadKey>,
+    same_generation: bool,
 }
 
 impl ReadRound {
     fn missing(head: &HeadState, missing: BTreeSet<ReadKey>) -> Self {
-        Self { reads: ReadSet::empty(head.cut()), missing }
+        Self { reads: ReadSet::empty(head.cut()), missing, same_generation: false }
     }
 }
 
@@ -558,7 +583,7 @@ fn first_reads(
     drop(snapshot_admission);
     let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
     stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
-    Ok(ReadRound { reads, missing: stale })
+    Ok(ReadRound { reads, missing: stale, same_generation: true })
 }
 
 /// The only dispatch is synchronous. No candidate or verdict crosses the read boundary.
@@ -577,18 +602,22 @@ async fn resolve_reads(
     preparation: Preparation,
 ) -> Result<Resolution> {
     let cut = head.cut();
-    let ReadRound { mut reads, mut missing } = round;
+    let ReadRound { mut reads, mut missing, same_generation } = round;
     let mut replay: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>> = None;
     loop {
         let deadlines = pipeline.deadline_reader();
         if reads.cut() != cut && missing.is_empty() && replay.is_none() {
-            reads = reads.rebase(cut, ReadSet::empty(cut))?;
+            reads = if same_generation {
+                reads.rebase_same_reactions(cut, ReadSet::empty(cut))?
+            } else {
+                reads.rebase(cut, ReadSet::empty(cut))?
+            };
         }
         if !missing.is_empty() || replay.is_some()
             || deadlines.as_ref().map(|reader| reader.needed(&head, &reads)).transpose()?.unwrap_or(false)
         {
             if preparation != Preparation::Pinned {
-                return Ok(Resolution::Incomplete(ReadRound { reads, missing }, admission));
+                return Ok(Resolution::Incomplete(ReadRound { reads, missing, same_generation }, admission));
             }
             let base = head.clone();
             let storage = Arc::clone(buffers);
@@ -885,7 +914,7 @@ impl WriterCore {
         let original = write.at;
         // The firing gate's recorded refusal commits no effect, so it erases nothing however the Submit was written.
         let erases = request.uses_erasure() && firing.is_none();
-        if erases {
+        if erases || write.reaction_edits {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;

@@ -105,6 +105,8 @@ pub struct Stand {
     pub segment: SegmentRef,
     /// The fenced segments that hold the records between the root the writer opened from and `segment`, oldest first.
     pub tail: Vec<SegmentRef>,
+    /// Every segment this seat has owned across its own in-place rolls.
+    own_segments: std::collections::BTreeSet<SegmentId>,
     installed: std::time::Instant,
     pub(crate) witnesses: crate::time::WitnessRounds,
     /// A loss of authority on this segment.
@@ -117,10 +119,23 @@ pub struct Stand {
 impl Stand {
     /// A stand seated now: its writer rolls one `roll_lead` before `lifetime` from here.
     fn seated(segment: SegmentRef, tail: Vec<SegmentRef>, installed: std::time::Instant) -> Self {
+        let own_segments = std::collections::BTreeSet::from([segment.id]);
+        Self::seated_with_owned(segment, tail, own_segments, installed)
+    }
+
+    fn seated_with_owned(
+        segment: SegmentRef, tail: Vec<SegmentRef>, own_segments: std::collections::BTreeSet<SegmentId>,
+        installed: std::time::Instant,
+    ) -> Self {
         Self {
-            segment, tail, installed, witnesses: Default::default(),
+            segment, tail, own_segments, installed, witnesses: Default::default(),
             fence_seen: Arc::default(), unknown_seen: Arc::default(), acknowledged_send: Arc::default(),
         }
+    }
+
+    /// Whether `segment` is this seat's active segment or one it rolled off in place.
+    pub fn owns_segment(&self, segment: SegmentId) -> bool {
+        self.segment.id == segment || self.own_segments.contains(&segment)
     }
 
     /// An observation that rules out using this segment's local lease, including a foreign head.
@@ -148,17 +163,24 @@ impl Stand {
     }
 }
 
-const DEFAULT_WITNESS_MARGIN_US: i64 = 2_000;
+const DEFAULT_WITNESS_MARGIN_US: i64 = 250_000;
+const MAX_ADAPTIVE_MARGIN_US: i64 = 1_000_000;
 
 impl Seat {
+    /// Whether `segment` is this seat's active segment or one it rolled off in place.
+    pub fn owns_segment(&self, segment: SegmentId) -> bool {
+        self.stand().owns_segment(segment)
+    }
+
     /// A proposal for an inclusive append bound. Only signed replies establish time.
     pub fn propose_witness_ceiling(&self, local_wall_us: i64) -> i64 {
         local_wall_us.saturating_add(self.clock_offset_us.load(Ordering::Relaxed).max(0))
             .saturating_add(DEFAULT_WITNESS_MARGIN_US)
     }
 
-    pub fn observe_append_witness(&self, local_wall_us: i64, witness: logkeeper_contract::TimeWitness) {
-        self.clock_offset_us.fetch_max(witness.hi.saturating_sub(local_wall_us), Ordering::Relaxed);
+    pub fn observe_append_witness(&self, decided_wall_us: i64, witness: logkeeper_contract::TimeWitness) {
+        let offset = witness.hi.saturating_sub(decided_wall_us).max(0).min(MAX_ADAPTIVE_MARGIN_US);
+        self.clock_offset_us.fetch_max(offset, Ordering::Relaxed);
     }
 
     pub fn observe_wall_ahead(&self, local_wall_us: i64, wall_us: i64) {
@@ -761,8 +783,11 @@ impl Seat {
         let mut published = lock(&self.stand);
         let mut tail = published.tail.clone();
         tail.push(published.segment.clone());
-        tail.extend(intervening);
-        *published = Arc::new(Stand::seated(segment, tail, (self.runtime_now)()));
+        tail.extend(intervening.iter().cloned());
+        let mut own_segments = published.own_segments.clone();
+        own_segments.insert(segment.id);
+        own_segments.extend(intervening.iter().map(|seg| seg.id));
+        *published = Arc::new(Stand::seated_with_owned(segment, tail, own_segments, (self.runtime_now)()));
         *held = Some(fresh);
         Ok(Lsn(end.0.saturating_sub(1)))
     }

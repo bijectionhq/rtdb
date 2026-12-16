@@ -311,18 +311,13 @@ impl RefreshCohort {
 }
 
 impl Work {
-    fn can_use_append_witness(&self, durable: &ReadSet) -> bool {
-        !self.force_stamped && self.batchable() && self.request.window.before.is_none()
-            && self.request.window.not_after.is_none() && self.can_prepare_time(durable)
-    }
-
-    fn can_prepare_time(&self, durable: &ReadSet) -> bool {
+    fn can_prepare_open_time(&self, durable: &ReadSet) -> bool {
         use rtdb_tx::time_window::TimeWindow;
         let order = self.origin.transaction();
         if !matches!(order, TransactionOrder::Local | TransactionOrder::Admitted(..) | TransactionOrder::Scoped(..)
             | TransactionOrder::Bound { .. } | TransactionOrder::Typed { grant: None, require_dedicated_turn: false, .. })
             || self.request.publication_live_until().is_some() || self.request.fence_read_count().is_some()
-            || self.request.window.not_before.is_some() || self.request.window.not_after.is_some()
+            || self.request.window.not_before.is_some() || self.request.window.before.is_some()
             || TimeWindow::of(&self.request) != TimeWindow::OPEN
         {
             return false;
@@ -331,16 +326,43 @@ impl Work {
         matches!(durable.receipt(self.request.anchor, namespace.as_ref(), &self.request.key), Ok(None))
     }
 
+    fn can_prepare_time(&self, durable: &ReadSet) -> bool {
+        self.request.window.not_after.is_none() && self.can_prepare_open_time(durable)
+    }
+
+    fn can_use_append_witness(
+        &self, durable: &ReadSet, lower: Timestamp, ceiling: Timestamp, history_window: std::time::Duration,
+    ) -> bool {
+        if self.force_stamped || !self.batchable() || !self.can_prepare_open_time(durable) {
+            return false;
+        }
+        let Some(not_after) = self.request.window.not_after else {
+            return true;
+        };
+        if lower == Timestamp::MIN || ceiling >= not_after {
+            return false;
+        }
+        let max_window = rtdb_tx::ledger::effective_max_window(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW, history_window);
+        rtdb_tx::ledger::check_not_after(lower, not_after, max_window).is_ok()
+    }
+
     async fn prepare(
-        &self, snapshot: &DecisionSnapshot, seat: Option<&rtdb_log::segment_log::SeatedLog>, features: &'static [&'static str],
+        &self, snapshot: &DecisionSnapshot, seat: Option<&rtdb_log::segment_log::SeatedLog>,
+        wall: &dyn rtdb_effects::WallClock, features: &'static [&'static str],
         buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let mut admission = Admission::read(memory)?;
         let authority = self.origin.transaction().authority();
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
+        let append_witness = seat.is_some_and(|seat| {
+            let lower = seat.witnessed.latest().map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+                .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
+            let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()));
+            self.can_use_append_witness(&durable, lower, ceiling, snapshot.head().meta.history_window())
+        });
         let stamp = async {
-            let seat = seat.filter(|_| !self.can_use_append_witness(&durable) && self.can_prepare_time(&durable))?;
+            let seat = seat.filter(|_| !append_witness && self.can_prepare_time(&durable))?;
             let witness = seat.prepare_witness().await.ok();
             tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
             witness
@@ -358,7 +380,8 @@ impl Work {
     /// Retained reads and decisions keep their original mark for validation.
     async fn refresh(
         &mut self, snapshot: &DecisionSnapshot, cohort: &RefreshCohort, partial: Option<decisions::Repair>,
-        features: &'static [&'static str], buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+        wall: &dyn rtdb_effects::WallClock, features: &'static [&'static str], buffers: &Arc<BufferPool>,
+        memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
         let authority = self.origin.transaction().authority();
@@ -374,8 +397,14 @@ impl Work {
             Some(set) if set.cut() == snapshot.acknowledged_cut() && set.contains(&key) => set,
             _ => snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?,
         };
+        let append_witness = cohort.seat.as_ref().is_some_and(|seat| {
+            let lower = seat.witnessed.latest().map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+                .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
+            let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()));
+            self.can_use_append_witness(&durable, lower, ceiling, snapshot.head().meta.history_window())
+        });
         let stamp = async {
-            if self.can_use_append_witness(&durable) || !self.can_prepare_time(&durable) { return None; }
+            if append_witness || !self.can_prepare_time(&durable) { return None; }
             let witness = cohort.witness().await;
             tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
             witness
@@ -891,7 +920,8 @@ impl WriterHandle {
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
     async fn prefetch(&self, work: &Work) -> Result<Option<Prefetched>> {
         let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
-        work.prepare(&snapshot.decision, Some(&snapshot.seat), self.write_features, &self.buffers, &self.memory).await.map(Some)
+        work.prepare(&snapshot.decision, Some(&snapshot.seat), self.wall.as_ref(), self.write_features, &self.buffers, &self.memory)
+            .await.map(Some)
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -1876,8 +1906,11 @@ pub(super) enum Planned {
 }
 
 impl Planned {
-    fn with_ceiling(mut self, ceiling: Option<i64>) -> Self {
-        if let Self::Append(write) = &mut self { write.witness_ceiling = ceiling; }
+    fn with_ceiling(mut self, ceiling: Option<i64>, decided_wall_us: Option<i64>) -> Self {
+        if let Self::Append(write) = &mut self {
+            write.witness_ceiling = ceiling;
+            write.decided_wall_us = decided_wall_us;
+        }
         self
     }
 
@@ -2423,6 +2456,7 @@ impl Writes<'_> {
             at,
             admit_before: None,
             witness_ceiling: None,
+            decided_wall_us: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
             _admission: None,
             head_removals: Default::default(),
@@ -2589,6 +2623,7 @@ fn stage_ordered(
         at,
         admit_before: None,
         witness_ceiling: None,
+        decided_wall_us: None,
         family_mask_read,
         _admission: None,
         head_removals: Default::default(),
