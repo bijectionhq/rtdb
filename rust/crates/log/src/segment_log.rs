@@ -1347,7 +1347,6 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         | Refusal::CursorExpired { .. }
         | Refusal::Exhausted
         | Refusal::Uncommitted { .. }
-        | Refusal::WallAhead { .. }
         | Refusal::Unreachable => SegmentLogError::Unavailable,
     }
 }

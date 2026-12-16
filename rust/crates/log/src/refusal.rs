@@ -110,7 +110,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::errors::LOG_MALFORMED_REQUEST,
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. }
         | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
-        Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable | Refusal::WallAhead { .. } => crate::errors::REFUSED_UNAVAILABLE,
+        Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
     };
     Anomaly::from_code(code, format!("{error:?}"))
 }
@@ -179,7 +179,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::MemoTooLarge { .. } | Refusal::SegmentKeyConflict | Refusal::InvalidSegmentKey => crate::log_error(error),
         Refusal::JudgeRefused { code, detail } => judge_anomaly(&code, detail),
         Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
-        | Refusal::Uncommitted { .. } | Refusal::WallAhead { .. } => {
+        | Refusal::Uncommitted { .. } => {
             Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The log did not answer")
         }
     }
@@ -237,6 +237,16 @@ mod tests {
                 judge_anomaly(name, "keeper refused".to_owned()),
                 Anomaly::from_code(code, "keeper refused"),
             );
+        }
+    }
+
+    #[test]
+    fn wall_ahead_preserves_the_refusing_clock_and_reports_a_conflict() {
+        let refusal = || Refusal::WallAhead { wall_us: 500_000 };
+        let append = crate::segment_log::write_error(WriteError::Definite(refusal()));
+        assert_eq!(append, SegmentLogError::WallAhead { wall_us: 500_000 });
+        for error in [log_error(refusal()), log_anomaly(refusal()), crate::segment_log::segment_log_error(append)] {
+            assert_eq!(error.code, REFUSED_CONFLICT);
         }
     }
 
