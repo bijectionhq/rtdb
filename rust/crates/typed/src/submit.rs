@@ -561,12 +561,11 @@ pub struct ScopedUnique {
     table: TableName,
     index: String,
     scope: Vec<u8>,
-    #[serde(flatten)]
+    // The memory fingerprint encodes the evidence variant and its complete payload.
     evidence: ScopedEvidence,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(untagged)]
 enum ScopedEvidence {
     Awaiting {},
     Held { held_at: LogCut, tuples: Vec<ScopedTuple> },

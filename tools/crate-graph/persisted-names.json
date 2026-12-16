@@ -10546,6 +10546,8 @@
    "ScopeJobLeft::Nothing",
    "ScopeJobLeft::Until",
    "ScopeJobLeft::Waiting",
+   "ScopedEvidence::Awaiting",
+   "ScopedEvidence::Held",
    "ScopedHoldCommand::Release",
    "ScopedHoldCommand::Retain",
    "SecretRef::env",
