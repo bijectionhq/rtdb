@@ -59,7 +59,13 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
     let listed = list_all(store, Some(&ObjectKey::new(prefix).unwrap()), 1, &ctx).await.unwrap();
     assert_eq!(listed.len(), 2);
 
-    assert!(!store.delete_tagged(&k1, &t1).await.unwrap());
+    let deleted = store.delete_tagged(&k1, &t1).await.unwrap();
+    let retained = store.get_tagged(&k1, &ctx).await.unwrap();
+    assert_eq!(
+        (deleted, retained),
+        (false, Some((Bytes::from_static(b"updated"), t2.clone()))),
+        "a stale delete must report a conflict and preserve the replacement and its tag",
+    );
     assert!(store.delete_tagged(&k1, &t2).await.unwrap());
     assert!(matches!(store.read(&k1, None, &ctx).await, Err(Error::MissingObject(_))));
 }

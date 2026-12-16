@@ -77,6 +77,10 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
             assert!(delete.request.starts_with("delete /cont/contract/alpha "));
             assert_eq!(delete.header("if-match"), Some(format!("\"{tag}\"").as_str()));
             delete.reply(status, "", "").await;
+            if tag == "e1" {
+                let read = respond(&listener, "200 OK", "etag: \"e2\"\r\n", "updated").await;
+                assert!(read.starts_with("get /cont/contract/alpha "));
+            }
         }
         respond(&listener, "404 Not Found", "", "").await;
 

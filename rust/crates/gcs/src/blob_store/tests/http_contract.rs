@@ -74,6 +74,10 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
         for (tag, status) in [("1", "412 Precondition Failed"), ("2", "204 No Content")] {
             let delete = respond(&listener, status, "", "").await;
             assert!(delete.starts_with(&format!("delete {base}/contract%2falpha?ifgenerationmatch={tag} ")));
+            if tag == "1" {
+                let read = respond(&listener, "200 OK", "x-goog-generation: 2\r\n", "updated").await;
+                assert!(read.starts_with(&format!("get {base}/contract%2falpha?alt=media ")));
+            }
         }
         respond(&listener, "404 Not Found", "", "").await;
 
