@@ -1,7 +1,7 @@
 hash-threshold 100
 
 statement ok
-CREATE TABLE t1 (_id, missing)
+CREATE TABLE t1 (_id BIGINT, missing BIGINT)
 
 statement ok
 INSERT INTO t1(_id) VALUES(1)

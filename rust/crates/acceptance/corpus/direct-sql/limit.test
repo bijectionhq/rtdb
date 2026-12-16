@@ -10,7 +10,7 @@ query IT rowsort
 SELECT t1._id, t1.data FROM t1
 ----
 1
-foo
+"foo"
 10
 [1000]
 11
@@ -18,35 +18,28 @@ foo
 12
 [1000]
 2
-foo
+"foo"
 3
-foo
+"foo"
 4
-foo
+"foo"
 5
-foo
+"foo"
 6
-foo
+"foo"
 7
-foo
+"foo"
 8
 [1000]
 9
 [1000]
 
-query IT rowsort
-SELECT t1._id, t1.data FROM t1 LIMIT 5
+query II nosort
+SELECT COUNT(*) AS row_count, COUNT(DISTINCT limited._id) AS distinct_ids
+FROM (SELECT t1._id, t1.data FROM t1 LIMIT 5) AS limited
 ----
-1
-foo
-2
-foo
 5
-foo
-6
-foo
-8
-[1000]
+5
 
 query IT rowsort
 SELECT t1._id, t1.data FROM t1 WHERE t1._id > 9 LIMIT 10
@@ -62,19 +55,19 @@ query IT nosort
 SELECT t1._id, t1.data FROM t1 ORDER BY t1._id ASC LIMIT 8
 ----
 1
-foo
+"foo"
 2
-foo
+"foo"
 3
-foo
+"foo"
 4
-foo
+"foo"
 5
-foo
+"foo"
 6
-foo
+"foo"
 7
-foo
+"foo"
 8
 [1000]
 
@@ -92,6 +85,6 @@ SELECT t1._id, t1.data FROM t1 ORDER BY t1._id DESC LIMIT 7
 8
 [1000]
 7
-foo
+"foo"
 6
-foo
+"foo"

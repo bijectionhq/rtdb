@@ -17,9 +17,9 @@ dog
 2000
 
 statement ok
-CREATE TABLE t2 (_id, col1, col2)
+CREATE TABLE t2 (_id BIGINT, col1 TEXT, col2 BIGINT)
 
-query TII rowsort
+query ITI rowsort
 SELECT t2._id, t2.col1, t2.col2 FROM t2
 ----
 
@@ -30,7 +30,7 @@ query ITI rowsort
 SELECT t1._id, t1.col1, t1.col2 FROM t1
 ----
 1
-fish
+"fish"
 1000
 2
 30
@@ -39,7 +39,7 @@ fish
 statement ok
 DELETE FROM t1 WHERE t1.col1 = 'fish'
 
-query ITI rowsort
+query I rowsort
 SELECT t1._id FROM t1
 ----
 2

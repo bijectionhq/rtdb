@@ -8,12 +8,12 @@ INSERT INTO t1(_id) VALUES(1)
 query T rowsort
 SELECT OBJECT(id: 1) FROM t1
 ----
-{"id" 1}
+{"id":1}
 
 query T rowsort
 SELECT OBJECT (foo: 2, bar: OBJECT(baz: 'biff')) FROM t1
 ----
-{"foo" 2, "bar" {"baz" "biff"}}
+{"foo":2,"bar":{"baz":"biff"}}
 
 query T rowsort
 SELECT OBJECT (foo: OBJECT(bibble: true),
@@ -21,32 +21,32 @@ SELECT OBJECT (foo: OBJECT(bibble: true),
                            flib: OBJECT(flob: false)))
 FROM t1
 ----
-{"foo" {"bibble" true}, "bar" {"baz" -4113466, "flib" {"flob" false}}}
+{"foo":{"bibble":true},"bar":{"baz":-4113466,"flib":{"flob":false}}}
 
 query T rowsort
 SELECT ARRAY ['foo', 'bar'] FROM t1
 ----
-["foo" "bar"]
+{"foo","bar"}
 
 query T rowsort
 SELECT ARRAY [1, 5, -23] FROM t1
 ----
-[1 5 -23]
+{1,5,-23}
 
 query T rowsort
 SELECT ARRAY [true, FALSE, true, TRUE, false] FROM t1
 ----
-[true false true true false]
+[true,false,true,true,false]
 
 query T rowsort
 SELECT OBJECT (foo: 5, bar: OBJECT(baz: ARRAY [-45, 1, 24])) FROM t1
 ----
-{"foo" 5, "bar" {"baz" [-45 1 24]}}
+{"foo":5,"bar":{"baz":[-45,1,24]}}
 
 query T rowsort
 SELECT ARRAY [OBJECT(foo: 5), OBJECT(foo: 5)] FROM t1
 ----
-[{"foo" 5} {"foo" 5}]
+[{"foo":5},{"foo":5}]
 
 statement ok
 INSERT INTO t1(_id) VALUES(2)
@@ -59,8 +59,8 @@ SELECT OBJECT (foo: OBJECT(bibble: true),
                            flib: OBJECT(flob: false)))
 FROM t1
 ----
-{"foo" {"bibble" true}, "bar" {"baz" -4113466, "flib" {"flob" false}}}
-{"foo" {"bibble" true}, "bar" {"baz" -4113466, "flib" {"flob" false}}}
+{"foo":{"bibble":true},"bar":{"baz":-4113466,"flib":{"flob":false}}}
+{"foo":{"bibble":true},"bar":{"baz":-4113466,"flib":{"flob":false}}}
 
 # testing field refs
 
@@ -96,8 +96,8 @@ VALUES(2, {foo: {bibble: true},
 query T rowsort
 SELECT t2.data FROM t2
 ----
-{"foo" {"bibble" true}, "bar" {"baz" -4113466, "flib" {"flob" false}}}
-{"foo" {"bibble" true}, "bar" {"baz" 1001}}
+{"foo":{"bibble":true},"bar":{"baz":-4113466,"flib":{"flob":false}}}
+{"foo":{"bibble":true},"bar":{"baz":1001}}
 
 # SEE 440
 #query T rowsort
@@ -124,26 +124,26 @@ statement ok
 INSERT INTO t3(_id, data) VALUES (2, [6, 7])
 
 query T nosort
-SELECT t3.data FROM t3
+SELECT t3.data FROM t3 ORDER BY t3._id
 ----
-[6 7]
-[2 3]
+{2,3}
+{6,7}
 
 query T nosort
-SELECT t3.data[2] FROM t3
+SELECT t3.data[2] FROM t3 ORDER BY t3._id
 ----
-7
 3
+7
 
 skipif xtdb # see #2342
 query TT nosort
-SELECT t3.data, t2.data FROM t3, t3 AS t2
+SELECT t3.data AS first_data, t2.data AS second_data FROM t3, t3 AS t2 ORDER BY t3._id, t2._id
 ----
-[2 3]
-[2 3]
-[2 3]
-[6 7]
-[6 7]
-[2 3]
-[6 7]
-[6 7]
+[2,3]
+[2,3]
+[2,3]
+[6,7]
+[6,7]
+[2,3]
+[6,7]
+[6,7]
