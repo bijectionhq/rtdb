@@ -5,7 +5,7 @@ use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaR
 use rtdb_columnar::{FundedBatch, FundedColumn, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::Schema;
-use rtdb_value::{logical::LogicalType, error::Result};
+use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, logical::{LogicalType, ScalarType}, value::Value};
 
 use rtdb_columnar::{Column, ColumnBatch};
 use crate::invalid;
@@ -184,8 +184,18 @@ fn emit_result_column<'a>(
     {
         return Ok((array, scratch, EmittedFunding::Copy));
     }
+    // Arithmetic can widen a row to I64 even when the final value fits the declared INTEGER.
+    let target = match logical {
+        LogicalType::Maybe(inner) => inner.as_ref(),
+        other => other,
+    };
     let (array, scratch) = rtdb_columnar::copy_evaluated_cells(logical, batch.len, memory,
-        |row| column.bound(row), |row| column.value(row))?;
+        |row| column.bound(row), |row| match (target, column.value(row)?) {
+            (LogicalType::Scalar(ScalarType::I32), Value::I64(n)) => i32::try_from(n)
+                .map(Value::I32)
+                .map_err(|_| Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")),
+            (_, value) => Ok(value),
+        })?;
     Ok((array, scratch, EmittedFunding::Copy))
 }
 

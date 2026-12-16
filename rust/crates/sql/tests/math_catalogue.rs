@@ -27,6 +27,22 @@ async fn query(source: &str) -> Result<Vec<Vec<V>>> {
     Ok(rows)
 }
 #[tokio::test]
+async fn nullable_integer_products_keep_the_result_width_after_widening() {
+    let rows = query("SELECT x*x*-x*x*x/x + y AS product, x*y*x*y*-x/-x AS mixed
+                      FROM (VALUES (99::INTEGER, 97::INTEGER), (NULL::INTEGER, 15::INTEGER)) AS t(x,y)
+                      ORDER BY product NULLS LAST").await.unwrap();
+    assert_eq!(rows, [vec![V::I32(-96_059_504), V::I32(92_217_609)], vec![V::Null, V::Null]]);
+}
+
+#[tokio::test]
+async fn integer_products_can_widen_before_division() {
+    let rows = query("SELECT x*x*x*x*x/x AS product FROM (VALUES (99::INTEGER), (47::INTEGER), (10::INTEGER)) AS t(x)").await.unwrap();
+    assert_eq!(rows, [vec![V::I32(96_059_601)], vec![V::I32(4_879_681)], vec![V::I32(10_000)]]);
+    let overflow = query("SELECT x*x*x*x*x AS product FROM (VALUES (99::INTEGER)) AS t(x)").await.unwrap_err();
+    assert_eq!(overflow.code.name, "rtdb.lang/overflow-error");
+}
+
+#[tokio::test]
 async fn sql_registered_math_calls_reach_the_numeric_core() {
     assert_eq!(query("SELECT LOG10(100),SINH(0),COSH(0),TANH(0),MOD(-5,3),MOD(5,-3) AS test_output_6").await.unwrap(),
         [vec![V::F64(2.0),V::F64(0.0),V::F64(1.0),V::F64(0.0),V::I64(1),V::I64(-1)]]);

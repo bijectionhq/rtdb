@@ -983,6 +983,34 @@ fn real_arithmetic_matches_the_promoted_type_in_rows_and_columns() {
 }
 
 #[test]
+fn integer_arithmetic_preserves_row_widening_in_mixed_columns() {
+    let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::I32).maybe();
+    let schema = Schema::new(vec![Field { data_type: ty.clone(), ..int_field(0, "x") }]).unwrap();
+    let rows = [Value::I32(1), Value::I32(i32::MAX), Value::Null];
+    let batch = typed_batch(&[(&ty, &rows)], &budget);
+    let params = BoundParameters::empty();
+    for (op, rhs, narrow, wide) in [
+        (BinaryOp::Add, 1, 2, 1_i64 << 31),
+        (BinaryOp::Subtract, -1, 2, 1_i64 << 31),
+        (BinaryOp::Multiply, 2, 2, 2 * i64::from(i32::MAX)),
+    ] {
+        let expr = Expr::binary(op, Expr::column(ColumnId(0), ty.clone()), Expr::Literal(Value::I32(rhs)));
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let (column, _charge) = run.eval_column(&batch, &ctx).unwrap();
+        for (index, expected) in [Value::I32(narrow), Value::I64(wide), Value::Null].into_iter().enumerate() {
+            let row = ExpressionRow::Values(std::slice::from_ref(&rows[index]));
+            assert_eq!(run.eval_row(row, &ctx).unwrap(), expected, "{op:?}");
+            assert_eq!(column.value(index).unwrap(), expected, "{op:?}");
+        }
+    }
+}
+
+#[test]
 fn arrow_integer_division_preserves_row_widening_and_skips_null_pairs() {
     let effects = DeterministicEffects::new(Seed(20), FaultPlan::empty())
         .unwrap()
