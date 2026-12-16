@@ -1867,9 +1867,19 @@ async fn erasing_a_unit_hides_only_the_versions_that_carry_it() {
     assert_eq!((retried.basis, retried.adapter), (erased.basis, erased.adapter), "a retried erase returns the original receipt");
 }
 
+type SubmitReply = (Receipt, Option<rtdb_log::sealed_frame::SealedFrame>);
+
+fn queued_submit(
+    epoch: u64, submit: adapter::Submit, seal: adapter::SubmitSeal,
+) -> ((GuardedWrite, crate::pipeline::writer::Origin), tokio::sync::oneshot::Receiver<Result<SubmitReply>>) {
+    let (reply, result) = tokio::sync::oneshot::channel();
+    let request = GuardedWrite::adapter(PRINCIPAL, submit);
+    let origin = crate::pipeline::writer::Origin::Typed { epoch, grant: None, seal, options: Default::default(), reply };
+    ((request, origin), result)
+}
+
 #[tokio::test]
 async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
-    use futures::FutureExt;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1878,7 +1888,10 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
 
     let pipeline = crate::WriterHandle::new(writer);
-    assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).now_or_never().is_none());
+    let (queued, reply) = queued_submit(epoch, first.clone(), adapter::SubmitSeal::Exact);
+    pipeline.enqueue_ready_writes([queued]).await;
+    drop(reply);
+    pipeline.inspect(|_| ()).await;
 
     let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
     frame_sealed_exactly(seal, retried.basis.position());
@@ -2373,11 +2386,11 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     let keys = (GuardedWrite::adapter(PRINCIPAL, first.clone()).key, GuardedWrite::adapter(PRINCIPAL, second.clone()).key);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (first, second) = tokio::join!(
-        pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
-        pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
-    );
-    let ((first, first_seal), (second, second_seal)) = (first.unwrap(), second.unwrap());
+    let (first, first_reply) = queued_submit(epoch, first, adapter::SubmitSeal::Exact);
+    let (second, second_reply) = queued_submit(epoch, second, adapter::SubmitSeal::Exact);
+    pipeline.enqueue_ready_writes([first, second]).await;
+    let (first, first_seal) = first_reply.await.unwrap().unwrap();
+    let (second, second_seal) = second_reply.await.unwrap().unwrap();
     assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && matches!(second.adapter, Some(Evidence::Applied { .. })));
     assert_eq!((first.key.clone(), second.key.clone()), keys);
     assert_eq!(second.basis.position(), first.basis.position() + 1, "decided in arrival order at consecutive positions");
@@ -2398,12 +2411,11 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     let races = submission(&cell, &writer, 2, vec![absent(b"k")], vec![put_value(b"k", b"second")]);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (created, raced) = tokio::join!(
-        pipeline.adapter_submit(epoch, PRINCIPAL, creates, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()),
-        pipeline.adapter_submit(epoch, PRINCIPAL, races, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()),
-    );
-    let (created, _) = created.unwrap();
-    let (raced, _) = raced.unwrap();
+    let (creates, created) = queued_submit(epoch, creates, adapter::SubmitSeal::ReceiptOnly);
+    let (races, raced) = queued_submit(epoch, races, adapter::SubmitSeal::ReceiptOnly);
+    pipeline.enqueue_ready_writes([creates, races]).await;
+    let (created, _) = created.await.unwrap().unwrap();
+    let (raced, _) = raced.await.unwrap().unwrap();
     assert!(matches!(created.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "the first in arrival order wins: {created:?}");
     assert!(matches!(raced.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }) | Evidence::Refused(Refusal::AssertFailed { guard: 0 }))),
         "the second reads the first's put on the speculative head: {raced:?}");
@@ -2555,12 +2567,12 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
     let typed = submission(&cell, &writer, 1, vec![], vec![put_value(b"typed", b"t")]);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (plain, typed) = tokio::join!(
-        pipeline.transact(crate::pipeline::tests::put(9, 1, "plain")),
-        pipeline.adapter_submit(epoch, PRINCIPAL, typed, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
-    );
-    let plain = plain.unwrap();
-    let (typed, seal) = typed.unwrap();
+    let (reply, plain) = tokio::sync::oneshot::channel();
+    let local = (crate::pipeline::tests::put(9, 1, "plain"), crate::pipeline::writer::Origin::Local(reply));
+    let (submit, typed) = queued_submit(epoch, typed, adapter::SubmitSeal::Exact);
+    pipeline.enqueue_ready_writes([local, submit]).await;
+    let plain = plain.await.unwrap().unwrap();
+    let (typed, seal) = typed.await.unwrap().unwrap();
     assert_eq!(typed.basis.position(), plain.basis.position() + 1, "the typed submit follows the write queued before it");
     let seal = frame_sealed_exactly(seal, typed.basis.position());
     assert!(seal.holds(logkeeper_contract::Lsn(plain.basis.position())), "one batch holds both frames");
