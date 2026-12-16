@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "only single byte-key columns use byte bounds": "pub\\s+fn\\s+uses_byte_keys\\(\\&self,\\s+schema:\\s+\\&TableSchema\\)\\s+\\->\\s+bool\\s+\\{\\s+use\\s+rtdb_format::ordered_index_key::\\{Family,\\s+family\\};\\s+if\\s+self\\.is_compound\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+let\\s+TableSchema::Declared\\(declared\\)\\s+=\\s+schema\\s+else\\s+\\{\\s+return\\s+true;\\s+\\};\\s+matches!\\(declared\\.parts\\(\\)\\.1\\.get\\(\\&self\\.column\\)\\.and_then\\(family\\),\\s+None\\s+\\|\\s+Some\\(Family::Binary\\s+\\|\\s+Family::Text\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
@@ -10,7 +18,7 @@
         "an unchanged index range checks its half open bounds and refuses changes": "ClaimRegion::IndexRange\\s+\\{\\s+index,\\s+lower,\\s+upper,\\s+\\.\\.\\s+\\}\\s+=>[\\s\\S]*?if\\s+rows\\.reads\\(\\)\\.table_erased_after\\(table,\\s+cut\\)\\?\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}[\\s\\S]*?\\.any\\(\\|key\\|\\s+lower\\.as_deref\\(\\)\\.is_none_or\\(\\|lower\\|\\s+key\\s+>=\\s+lower\\)\\s+\\&\\&\\s+upper\\.as_deref\\(\\)\\.is_none_or\\(\\|upper\\|\\s+key\\s+<\\s+upper\\)\\)[\\s\\S]*?if\\s+changed\\(table,\\s*\\&history\\)\\?\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}",
         "a claimed point checks its erase and current generation before accepting": "if\\s+let\\s+ClaimRegion::Row\\s*\\{\\s*iid,\\s*\\.\\.\\s*\\}\\s*=\\s*region\\s*\\{\\s*if\\s+rows\\.reads\\(\\)\\.erased_after\\(table,\\s*\\*iid,\\s*cut\\)\\?\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*let\\s+history\\s*=\\s*state::current_generation\\(meta,\\s*table,\\s*rows\\.reads\\(\\)\\.history_iid\\(table,\\s*\\*iid\\)\\?\\);\\s*if\\s+changed\\(table,\\s*&history\\)\\?\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*continue;",
         "a placed claim rejects a recorded change or a crossed valid time boundary": "let\\s+crossed\\s*=\\s*\\|at:\\s*Timestamp\\|\\s*cut\\.system_time\\s*<\\s*at\\s*&&\\s*at\\s*<=\\s*now;\\s*let\\s+changed\\s*=\\s*\\|table,\\s*history:\\s*&\\[db_writer::Version\\]\\|\\s*-> Result<bool> \\{\\s*for version in history \\{\\s*require_version\\(visibility, rows\\.meta\\(\\), table, version\\)\\?;\\s*\\}\\s*Ok\\(history\\.iter\\(\\)\\.any\\(\\|version\\|\\s*\\{\\s*version\\.written_after\\(cut\\)\\s*\\|\\|\\s*crossed\\(version\\.valid\\.lower\\(\\)\\)\\s*\\|\\|\\s*crossed\\(version\\.valid\\.upper\\(\\)\\)\\s*\\}\\)\\)\\s*\\};",
-        "a compound index claim checks the whole table": "\\(!column\\.is_compound\\(\\)\\)\\.then\\(\\|\\|\\s*\\(column\\.column\\.clone\\(\\),\\s*lower\\.clone\\(\\),\\s*upper\\.clone\\(\\)\\)\\)\\s*\\}\\s*_\\s*=>\\s*None,\\s*\\};[\\s\\S]*?for\\s+\\(_,\\s*history\\)\\s+in\\s+rows\\.entities\\(table\\)\\?\\s*\\{\\s*if\\s+let\\s+Some\\(\\(column,\\s*lower,\\s*upper\\)\\)\\s*=\\s*&range"
+        "compound and non-byte index claims check the whole table": "column\\.uses_byte_keys\\(\\&definition\\.schema\\)\\.then\\(\\|\\|\\s*\\(column\\.column\\.clone\\(\\),\\s*lower\\.clone\\(\\),\\s*upper\\.clone\\(\\)\\)\\)\\s*\\}\\s*_\\s*=>\\s*None,\\s*\\};[\\s\\S]*?for\\s+\\(_,\\s*history\\)\\s+in\\s+rows\\.entities\\(table\\)\\?\\s*\\{\\s*if\\s+let\\s+Some\\(\\(column,\\s*lower,\\s*upper\\)\\)\\s*=\\s*&range"
       }
     },
     {

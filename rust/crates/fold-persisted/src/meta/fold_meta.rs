@@ -42,6 +42,15 @@ impl IndexDefinition {
 
     pub fn is_compound(&self) -> bool { !self.additional_columns.is_empty() }
 
+    /// Native byte ranges cannot delimit tuples or a declared non-byte ordered family.
+    pub fn uses_byte_keys(&self, schema: &TableSchema) -> bool {
+        use rtdb_format::ordered_index_key::{Family, family};
+
+        if self.is_compound() { return false; }
+        let TableSchema::Declared(declared) = schema else { return true; };
+        matches!(declared.parts().1.get(&self.column).and_then(family), None | Some(Family::Binary | Family::Text))
+    }
+
     pub fn declaration(&self, table: &TableRef, generation: u64) -> rtdb_format::derived::IndexDeclaration {
         rtdb_format::derived::IndexDeclaration {
             table: table.clone(),
@@ -66,19 +75,25 @@ pub struct CountRange {
 }
 
 impl CountRange {
-    pub fn check(&self, index: &IndexDefinition) -> Result<()> {
+    pub fn unbounded(&self) -> bool { self.lower.is_none() && self.upper.is_none() }
+
+    pub fn check(&self, index: &IndexDefinition, schema: &TableSchema) -> Result<()> {
         if self.lower.as_ref().zip(self.upper.as_ref()).is_some_and(|(lower, upper)| lower > upper) {
             return Err(Anomaly::from_code(crate::errors::INVALID_RANGE, "Index lower bound exceeds its upper bound"));
         }
-        if index.is_compound() && (self.lower.is_some() || self.upper.is_some()) {
+        if self.unbounded() { return Ok(()); }
+        if index.is_compound() {
             return Err(Anomaly::from_code(crate::errors::COMPOUND_INDEX_RANGE, "A compound index count needs an unbounded range"));
+        }
+        if !index.uses_byte_keys(schema) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_RANGE, "Byte bounds require a binary or text index"));
         }
         Ok(())
     }
 
     /// Whether a visible row's cells count towards this range of `index`.
     pub fn counts(&self, index: &IndexDefinition, cells: &StructFields<Value>) -> bool {
-        if index.is_compound() {
+        if self.unbounded() {
             return index.columns().all(|column| cells.get(column).is_some_and(|value| !matches!(value, Value::Null | Value::Undefined)));
         }
         cells.get(&index.column).and_then(index_key).is_some_and(|key| {

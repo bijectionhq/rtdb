@@ -222,11 +222,9 @@ pub(crate) trait Rows {
     }
 
     fn count_at_most(&self, range: &CountRange, default_at: Timestamp) -> Result<bool> {
-        let index = self.meta().table(&range.table).and_then(|table| table.indexes.get(&range.index)).cloned()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Count guard names an unknown index"))?;
-        range.check(&index)?;
+        let index = checked_count_index(self.meta(), range)?;
         let at = range.valid_at.unwrap_or(default_at);
-        Ok(self.count(range, &index, at)? <= range.n)
+        Ok(self.count(range, index, at)? <= range.n)
     }
 }
 
@@ -1021,6 +1019,13 @@ fn constrained(meta: &DbHead, table: &TableRef, keys: &mut BTreeSet<ReadKey>) {
             keys.insert(db_writer::count_key(range, index, at));
         }
     }
+}
+
+pub(super) fn checked_count_index<'m>(meta: &'m DbHead, range: &CountRange) -> Result<&'m IndexDefinition> {
+    let (table, index) = meta.table(&range.table).and_then(|table| Some((table, table.indexes.get(&range.index)?)))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Count guard names an unknown index"))?;
+    range.check(index, &table.schema)?;
+    Ok(index)
 }
 
 fn count_index<'m>(meta: &'m DbHead, range: &CountRange) -> Option<&'m IndexDefinition> {

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_format::{
     SystemColumn,
     derived::{IndexDeclaration, IndexSpec, KindId},
-    ordered_index_key::{Atom, KeyCodec, ORDERED_KIND},
+    ordered_index_key::{Atom, KeyCodec, ORDERED_KIND, family},
 };
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed};
 use rtdb_query_scan::side_index::{
@@ -160,8 +160,8 @@ fn extract_ordered_predicate(
 ) -> Option<OrderedClaimPayload> {
     match expr {
         Expr::Binary { op, left, right } => {
-            let (claim_op, rhs) = match (left.as_ref(), right.as_ref()) {
-                (Expr::Column { id, .. }, other) if context.column_name(*id) == Some(column) => {
+            let (claim_op, data_type, rhs) = match (left.as_ref(), right.as_ref()) {
+                (Expr::Column { id, data_type }, other) if context.column_name(*id) == Some(column) => {
                     let mapped = match op {
                         BinaryOp::Eq => ClaimOp::Eq,
                         BinaryOp::Lt => ClaimOp::Lt,
@@ -170,9 +170,9 @@ fn extract_ordered_predicate(
                         BinaryOp::GtEq => ClaimOp::GtEq,
                         _ => return None,
                     };
-                    (mapped, other)
+                    (mapped, data_type, other)
                 }
-                (other, Expr::Column { id, .. }) if context.column_name(*id) == Some(column) => {
+                (other, Expr::Column { id, data_type }) if context.column_name(*id) == Some(column) => {
                     let mapped = match op {
                         BinaryOp::Eq => ClaimOp::Eq,
                         BinaryOp::Lt => ClaimOp::Gt,
@@ -181,12 +181,17 @@ fn extract_ordered_predicate(
                         BinaryOp::GtEq => ClaimOp::LtEq,
                         _ => return None,
                     };
-                    (mapped, other)
+                    (mapped, data_type, other)
                 }
                 _ => return None,
             };
             let bound = fixed_operand(rhs, |value| Atom::of(value).filter(|atom| atom.borrowed().is_bound()))?;
-            Some(OrderedClaimPayload::Predicate { op: claim_op, bound })
+            // The codec orders families by tag, while SQL compares mixed numeric values.
+            let bound_family = match &bound {
+                Fixed::Literal(atom) => atom.family()?,
+                Fixed::Parameter(_) => family(&rhs.data_type())?,
+            };
+            (family(data_type)? == bound_family).then_some(OrderedClaimPayload::Predicate { op: claim_op, bound })
         }
         _ => None,
     }

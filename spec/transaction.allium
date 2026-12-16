@@ -274,6 +274,10 @@ rule CommitTransaction {
 -- An ordered family resolution verifies each candidate version carries a named unit digest and folds an eligible expiry carry at the assigned resolution time in the same record.
 -- A live event removed by that resolution carries a contribution only under a keeps-erased declaration.
 -- An ordered count-range or grouped-count capacity condition judges the selected batch overlay at the assigned time.
+-- A declared single-column ordered index admits values of its ordered scalar family on creation and write.
+-- An unbounded index count includes a row exactly when every key component is present and non-null.
+-- Byte bounds require a single binary or text key.
+-- An index claim conservatively covers the table when byte bounds cannot delimit the key.
 -- The capacity refusal carries only the fit or full result and has retry disposition never.
 -- Ordering checks the caller's authority over each affected constraint before exposing a fit or full result.
 -- A range covering a governed table needs clearance over the whole table, and a grouped bound can prove a narrower domain by fixing its visibility label.

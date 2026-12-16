@@ -276,13 +276,10 @@ pub(super) fn require_version(
 }
 
 fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
-    let table = rows.meta().table(&range.table);
     if !visibility.restricts_table(rows.meta().visibility(&range.table).is_some()) {
         return rows.count_at_most(range, time);
     }
-    let index = table.and_then(|table| table.indexes.get(&range.index))
-        .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Count guard names an unknown index"))?;
-    range.check(index)?;
+    let index = state::checked_count_index(rows.meta(), range)?;
     let at = range.valid_at.unwrap_or(time);
     let mut count = 0;
     for (_, history) in rows.entities(&range.table)? {
@@ -334,10 +331,10 @@ pub(super) fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Times
         }
         let range = match region {
             ClaimRegion::IndexRange { index, lower, upper, .. } => {
-                let column = meta.table(table).and_then(|definition| definition.indexes.get(index))
+                let (definition, column) = meta.table(table).and_then(|definition| Some((definition, definition.indexes.get(index)?)))
                     .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Claim names an unknown index"))?;
-                // A table footprint covers changes to any component of a compound key.
-                (!column.is_compound()).then(|| (column.column.clone(), lower.clone(), upper.clone()))
+                // Use a table footprint when byte comparisons cannot delimit the key.
+                column.uses_byte_keys(&definition.schema).then(|| (column.column.clone(), lower.clone(), upper.clone()))
             }
             _ => None,
         };

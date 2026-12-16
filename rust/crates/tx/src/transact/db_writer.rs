@@ -83,7 +83,7 @@ pub(crate) fn typed_point(lineage_keys: &LineageKeys, class: &rtdb_value::id::Pl
 
 /// The read a count constraint over `index` makes, evaluated at `at`.
 pub(crate) fn count_key(range: &CountRange, index: &IndexDefinition, at: Timestamp) -> ReadKey {
-    let range_key = if index.is_compound() {
+    let range_key = if range.unbounded() {
         CountKey::Present { columns: index.columns().map(str::to_owned).collect(), valid_at: Some(at) }
     } else {
         CountKey::Keys { column: index.column.clone(), lower: range.lower.clone(), upper: range.upper.clone(), valid_at: Some(at) }

@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE readings (_id BIGINT, sample INTEGER, weight FLOAT)
+
+statement ok
+CREATE INDEX by_weight ON readings (weight)
+
+statement ok
+INSERT INTO readings (_id, sample, weight) VALUES (1, CAST(4 AS INTEGER), CAST(2.5 AS FLOAT)), (2, CAST(-3 AS INTEGER), CAST(0.5 AS FLOAT))
+
+statement ok
+CREATE INDEX by_sample ON readings (sample)
+
+statement ok
+INSERT INTO readings (_id, sample, weight) VALUES (3, CAST(1 AS INTEGER), CAST(-1.5 AS FLOAT))
+
+query I rowsort
+SELECT _id FROM readings WHERE sample < 2
+----
+2
+3
+
+query I rowsort
+SELECT _id FROM readings WHERE weight >= 0.0
+----
+1
+2
+
+query I rowsort
+SELECT _id FROM readings WHERE weight < 2
+----
+2
+3
+
+query I rowsort
+SELECT _id FROM readings WHERE 0.5 < sample
+----
+1
+3

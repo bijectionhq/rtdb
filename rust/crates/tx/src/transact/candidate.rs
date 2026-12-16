@@ -801,7 +801,7 @@ impl<'a> Candidate<'a> {
                 if definition.indexes.get(&index.name).is_some_and(|old| old != index) {
                     return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
                 }
-                if !index.is_compound() {
+                if index.uses_byte_keys(&definition.schema) {
                     for (_, history) in self.entities(table)? {
                         for cells in history.iter().filter_map(|version| version.cells.as_ref()) {
                             if let Some(cell) = cells.get(&index.column) {
@@ -1042,7 +1042,7 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
         if name == "_id" { continue; }
         validate_column(name)?;
         definition.schema.admit_value(name, cell)?;
-        if definition.indexes.values().any(|index| !index.is_compound() && index.column == *name) {
+        if definition.indexes.values().any(|index| index.column == *name && index.uses_byte_keys(&definition.schema)) {
             validate_index_key(name, cell)?;
         }
     }
@@ -1144,4 +1144,35 @@ mod registration_tests {
 
 
 
+}
+
+#[test]
+fn declared_numeric_index_counts_present_values_without_accepting_byte_bounds() {
+    use rtdb_value::logical::ScalarType;
+    use rtdb_fold_persisted::persisted::{CountRange as CountKey, ReadKey};
+
+    let index = IndexDefinition { name: "by_score".into(), column: "score".into(), additional_columns: vec![] };
+    let mut definition = BranchTable::default();
+    definition.indexes.insert(index.name.clone(), index.clone());
+    let cells = StructFields::from([("score".into(), Value::I64(42))]);
+    assert!(validate_cells(&definition, &cells).is_err());
+    definition.schema = definition.schema.declare(&StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("score".into(), LogicalType::Scalar(ScalarType::I64)),
+    ])).unwrap();
+    validate_cells(&definition, &cells).unwrap();
+    let mut range = CountRange {
+        table: TableRef::new("public", "scores"), index: index.name.clone(),
+        lower: None, upper: None, valid_at: None, n: 1,
+    };
+    range.check(&index, &definition.schema).unwrap();
+    assert!(range.counts(&index, &cells));
+    assert!(!range.counts(&index, &StructFields::from([("score".into(), Value::Null)])));
+    assert!(matches!(db_writer::count_key(&range, &index, Timestamp(1)), ReadKey::Count {
+        range: CountKey::Present { columns, .. }, ..
+    } if columns == ["score"]));
+    range.lower = Some(b"a".to_vec());
+    assert!(range.check(&index, &definition.schema).is_err());
+    range.check(&index, &Default::default()).unwrap();
+    assert!(range.counts(&index, &StructFields::from([("score".into(), Value::Utf8("b".into()))])));
 }
