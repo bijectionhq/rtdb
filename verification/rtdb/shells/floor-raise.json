@@ -4,18 +4,18 @@
       "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
-      "note": "SHARD-v2 §1 and R60 S1. Before its checkpoint is stored, a placed Home pin authenticates the RootPublish following its beacon.",
+      "note": "The single Home writer reads the registered catalog and propagates image errors before applying its logical frontier.",
       "require": {
-        "the selected fork version comes from the exact publication": "registered\\.image\\(self\\.store\\.as_ref\\(\\)\\)\\.await[\\s\\S]*?return Ok\\(root\\.root_publish\\.frontier\\)[\\s\\S]*?let publish_at = next\\(logkeeper_contract::Lsn\\(root_lsn\\.0\\)\\)\\?;[\\s\\S]*?log\\.records\\(publish_at\\.\\.=publish_at\\)[\\s\\S]*?\\(publish\\.through, publish\\.root\\) == \\(root_lsn, digest\\)[\\s\\S]*?return Ok\\(publish\\.frontier\\)"
+        "the selected fork version comes from the exact publication": "let \\(_, root\\) = registered\\.image\\(self\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*hold\\(FloorHolder::ForkBirth, root\\.root_publish\\.frontier\\.0\\);"
       }
     },
     {
       "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
-      "note": "SHARD-v2 §1 and R60 RC5. A pending fork clamps retention at the frontier of its admitted root.",
+      "note": "The root registration must name the pending fork's database, physical position and exact digest.",
       "require": {
-        "a pending fork clamps the version floor at its exact registered catalog's frontier": "for \\(_, pinned\\) in head\\.meta\\.fork_pins\\(\\) \\{\\s*let registered = RegisteredRetainedRoot::require\\(\\s*self\\.store\\.as_ref\\(\\), self\\.options\\.database, logkeeper_contract::Lsn\\(pinned\\.at\\.0\\), pinned\\.root,\\s*\\)\\.await\\?;\\s*let selected = self\\.fork_pin_version\\(registered\\)\\.await\\?;\\s*hold\\(FloorHolder::ForkBirth, selected\\.0\\);"
+        "a pending fork clamps the version floor at its exact registered catalog's frontier": "for \\(_, pinned\\) in head\\.meta\\.fork_pins\\(\\) \\{\\s*let registered = RegisteredRetainedRoot::require\\(\\s*self\\.store\\.as_ref\\(\\), self\\.options\\.database, logkeeper_contract::Lsn\\(pinned\\.at\\.0\\), pinned\\.root,\\s*\\)\\.await\\?;\\s*let \\(_, root\\) = registered\\.image\\(self\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*hold\\(FloorHolder::ForkBirth, root\\.root_publish\\.frontier\\.0\\);"
       }
     },
     {

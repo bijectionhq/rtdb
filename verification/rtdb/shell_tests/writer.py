@@ -2008,11 +2008,14 @@ class WriterShellTests(ShellCase):
     def test_pending_fork_retention_uses_the_admitted_catalog_version(self):
         for law, original, mutants in (
             ("a pending fork clamps the version floor at its exact registered catalog's frontier",
-             "hold(FloorHolder::ForkBirth, selected.0);",
-             ("hold(FloorHolder::ForkBirth, pinned.at.0);",)),
+             "logkeeper_contract::Lsn(pinned.at.0), pinned.root,",
+             ("logkeeper_contract::Lsn(0), pinned.root,", "logkeeper_contract::Lsn(pinned.at.0), [0; 32],")),
             ("the selected fork version comes from the exact publication",
-             "(publish.through, publish.root) == (root_lsn, digest)",
-             ("publish.root == digest", "true")),
+             "hold(FloorHolder::ForkBirth, root.root_publish.frontier.0);",
+             ("hold(FloorHolder::ForkBirth, pinned.at.0);", "hold(FloorHolder::ForkBirth, root.through.0);")),
+            ("the selected fork version comes from the exact publication",
+             "let (_, root) = registered.image(self.store.as_ref()).await?;",
+             ("let Ok((_, root)) = registered.image(self.store.as_ref()).await else { continue };",)),
             ("the pin record preserves the existing physical coordinate on disk",
              "at: Some(self.pin.at.0),",
              ("at: Some(0),",)),

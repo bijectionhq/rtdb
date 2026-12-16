@@ -2,13 +2,10 @@
 //! catalog's read floor, the head annex's restorable floor and the next root's `writer_history_floor` together, so the
 //! history below the raised floor is refused to every read and left to collection.
 
-use futures::StreamExt;
 use rtdb_fold_persisted::{
     durable_roots::retained::RegisteredRetainedRoot, persisted::{first_surviving_version_at_or_after, retention_version_at},
-    sections::{HistoryFloorRaised, RootPublish},
+    sections::HistoryFloorRaised,
 };
-use rtdb_log::segment_log::next;
-use rtdb_tx::log_entry::RecordLog;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
 use rtdb_lineage::{lineage, lineage::Birth, lineage::Parent};
@@ -26,16 +23,6 @@ impl WriterCore {
     /// changes nothing. A repeat after an interrupted raise finishes it.
     /// Admitted as erasure, so a suspended database is still purged. Refuses `rtdb.multi/floor-past-head` for a cut past
     /// the head.
-    ///
-
-    /// (SHARD-v2 A13, A21, V6'): the raise is one global `HistoryFloorRaised` on home's stream at the version `vg` it
-    /// takes, stamped at `vg` on every shard, and **it is visible-class**: no shard other than home is granted above `vg`
-    /// before it folded it. It is answered only once home and **every** shard acknowledged folding it, so after the
-    /// answer no shard serves a read below the floor, an idle shard with no grant included. Each shard clamps the
-    /// requested floor by its own pins, the minimum across shards is where it goes, and the reply names the shard whose
-    /// hold clamped it. The wait is bounded by one detection interval: a shard silent that long is failed over (§7), its
-    /// successor folds the raise from home's log before it serves, and the call is refused Busy `rtdb.shard/floor-unacked`
-    /// (a repeat finishes the raise). A database of one shard is unchanged.
     pub async fn raise_floor(&mut self, requested: u64) -> Result<FloorRaise> {
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         self.refresh().await?;
@@ -150,8 +137,8 @@ impl WriterCore {
             let registered = RegisteredRetainedRoot::require(
                 self.store.as_ref(), self.options.database, logkeeper_contract::Lsn(pinned.at.0), pinned.root,
             ).await?;
-            let selected = self.fork_pin_version(registered).await?;
-            hold(FloorHolder::ForkBirth, selected.0);
+            let (_, root) = registered.image(self.store.as_ref()).await?;
+            hold(FloorHolder::ForkBirth, root.root_publish.frontier.0);
         }
         for child in lineage::children(self.store.as_ref(), self.options.database).await? {
             if let Some(Parent { birth: Birth::Fork { at, .. }, .. }) = lineage::lineage(self.store.as_ref(), child).await?.born_of {
@@ -159,27 +146,5 @@ impl WriterCore {
             }
         }
         Ok(lowest)
-    }
-    /// The registered catalog's publication selects the pin's version.
-    /// A live placed Home publication can be pinned after the log append and before its checkpoint object is written.
-    async fn fork_pin_version(&self, registered: RegisteredRetainedRoot) -> Result<Version> {
-        match registered.image(self.store.as_ref()).await {
-            Ok((_, root)) => return Ok(root.root_publish.frontier),
-            Err(error) => return Err(error),
-        }
-        let (root_lsn, digest) = registered.identity();
-        let publish_at = next(logkeeper_contract::Lsn(root_lsn.0))?;
-        let log = self.segment_log();
-        let mut records = log.records(publish_at..=publish_at);
-        if let Some(record) = records.next().await {
-            let (at, bytes) = record.map_err(super::flush::flush_chain_scan_error)?;
-            let entry = log.decode(at, &bytes)?;
-            if let Some(RootPublish(publish)) = entry.sections.decode_section::<RootPublish>()?
-                && (publish.through, publish.root) == (root_lsn, digest)
-            {
-                return Ok(publish.frontier);
-            }
-        }
-        Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_RETIRED, "The pinned catalog's exact publication is unavailable"))
     }
 }
