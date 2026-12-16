@@ -165,9 +165,12 @@ An acknowledgement can advance a prepared receipt through the retained interval 
 The writer checks consecutive positions only through the acknowledged cut for receipts and through the speculative predecessor for decision reads.
 A gap in the unacknowledged tail can therefore invalidate decision reads while leaving the durable receipt usable.
 Unprovable intervals, generation changes and incomplete history leave the key for a fresh read.
-A short `decide_group` result stops staging at the first missing preparation, obsolete receipt cut or unresolved read round.
+A short `decide_group` result defers only the missing request and any later retry of a refreshing key, letting ready disjoint writes keep their preparations and join the current append group while refresh proceeds.
+Each burst owns a bounded side-refresh lane with one active worker, one immutable decision snapshot and one closed witness cohort per refresh round.
+Only deferred requests discard their prepared witnesses, and each repair remains associated with its originating request.
+Reentry consumes no additional resident credit, takes priority over new intake, and repeated misses pin the request for synchronous resolution.
 The proposed grant and admission drop before the worker starts.
-The writer selects the next ready prefix of an abortable preparation task alongside controls, checkpoint completion, recovery and expiry.
+The writer selects ready refreshed work alongside new intake, controls, checkpoint completion, recovery and expiry, and drains outstanding refresh work before crossing an ordering barrier or ending the turn.
 The same refill path can resume a prepared prefix during the oldest outstanding append, within the original turn budget.
 A ready outcome takes priority, and a suspended refresh keeps its receiver and displaced barrier across cancellation.
 It keeps the unready tail ahead of later submissions, so a ready prefix can start a WAL append while slower reads are still outstanding.

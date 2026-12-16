@@ -1099,6 +1099,8 @@ mod tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.options.row_deadline_store = None;
+        cell.at(1_000);
+        writer.apply_transaction(&put(0, 0, "seed")).await.unwrap();
         let authority = writer.authority().unwrap();
         let pipeline = writer.write_view().new_pipeline().unwrap();
         writer.seat.phase.writer_mut().unwrap().pipeline = pipeline;

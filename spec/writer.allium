@@ -514,13 +514,16 @@ rule GroupCommitQueuedWrites {
     -- Missing preparation or an incomplete suffix requires a full first round at the ordered predecessor.
     -- A changed cut discards deadline settlements, reaction layouts and coverage, and refreshed counts replace all corresponding clearance evidence.
     -- A reader outside the writer task resolves residuals, missing keys, deadline evidence, signed answer replays and reservation occupancy against the pinned predecessor.
-    -- A batchable order with missing or stale receipt evidence, residual keys, unsettled deadlines or a further read round can yield before taking a position.
+    -- A batchable request missing receipt evidence or decision reads yields without taking a position, and later ready requests with distinct transaction keys may proceed at their exact speculative predecessors.
+    -- Retries of a refreshing key remain behind its original request.
+    -- Refreshed requests retain their resident admission and take priority over new intake.
+    -- A pinned request cannot be bypassed, and the writer drains outstanding refresh work before crossing an ordering barrier or ending the turn.
     -- Each decision borrows its own preparation slot and consumes transaction reads only when it reaches the first read round.
-    -- An unvisited suffix retains its reads and admission, but every deferred member discards old temporal evidence.
-    -- Refresh can replace missing keys of the first member only at the identical predecessor and generation.
+    -- Only deferred requests discard their prepared witnesses, and each repair remains associated with its originating request.
+    -- Refresh can replace missing keys of a deferred member only at the identical predecessor and generation.
     -- Only read credit accompanies a repair and a changed generation discards the old reads.
     -- A refresh worker fixes membership before issuing one fresh Stamp request for eligible members.
-    -- The ready prefix can append and settle while a single owned worker prepares the unassigned suffix in parallel at a new immutable snapshot.
+    -- The ready prefix can append and settle while a single owned side-refresh worker prepares deferred requests in parallel at a new immutable snapshot.
     -- A yield drops provisional grants and admissions without staging a candidate, reserving a key, notifying Decided or changing the generation.
     -- A failed adoption keeps the affected decision and its retry identity together until recovery withdraws the suffix.
     -- Retries of deciding keys still join their original settlement.

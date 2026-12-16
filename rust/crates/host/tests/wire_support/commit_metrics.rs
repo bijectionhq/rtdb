@@ -118,7 +118,9 @@ impl Visit for Observation<'_> {
                     && !matches!(name, "resident_tables" | "drained_batch_size" | "prepared_witnesses" | "consumed_witnesses"
                         | "refresh_stamp_requests" | "receipt_refreshes" | "deferred_after_witness" | "missing_read_keys"
                         | "deferred_writes" | "retained_preparations" | "repaired_preparations" | "full_preparations"
-                        | "encoded_group_bytes" | "effective_depth" | "pending_groups" | "ready_at_seal" | "staged_at_seal") { return; }
+                        | "encoded_group_bytes" | "effective_depth" | "pending_groups" | "ready_at_seal" | "staged_at_seal"
+                        | "occ_bypasses" | "side_refresh_deferred" | "publish_fast_groups"
+                        | "stamp_rounds" | "stamp_subscribers") { return; }
             }
         }
         self.fields.add(name, value);

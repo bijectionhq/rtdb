@@ -56,7 +56,18 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.at(10_000);
     writer.apply_transaction(&put(1, 1, "prior")).await.unwrap();
-    let mut replay = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, None)
+    let birth = Committed::from_cold(
+        DATABASE,
+        writer.catalogs(),
+        writer.options.adapter_receipt_retention,
+        &rtdb_fold_persisted::durable_roots::ColdRoot::Empty {
+            window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+            lost: None,
+            census: rtdb_format::census::CensusRegister::ungrouped(),
+            custody_edep: None,
+        },
+    ).await.unwrap();
+    let mut replay = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, Some(birth))
         .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
     let writes = vec![
         stage_local(&mut writer, put(2, 2, "insert")).await,

@@ -5,7 +5,7 @@
         "rust/crates/log/src/time.rs"
       ],
       "require": {
-        "prepared time is checked against its live stand and retained clock": "(?s)pub\\ async\\ fn\\ prepare_witness\\(\\&self\\)\\ \\->\\ Result<PreparedWitness>\\ \\{\\s*let\\ stand\\ =\\ self\\.stand\\(\\);\\s*let\\ stamps\\ =\\ self\\.log\\.fresh_stamps\\(\\&stand\\.segment\\)\\.await\\?;\\s*let\\ time\\ =\\ TimeWitness::of\\(stamps\\.stamps\\.iter\\(\\)\\.map\\(\\|stamp\\|\\ stamp\\.at_us\\)\\);\\s*Ok\\(PreparedWitness\\ \\{\\ stand:\\ Arc::downgrade\\(\\&stand\\),\\ lo:\\ time\\.lo,\\ hi:\\ time\\.hi\\ \\}\\)\\s*\\}.*?pub\\ fn\\ consume\\(\\&self,\\ sample:\\ PreparedWitness\\)\\ \\->\\ Option<Witnessed>\\ \\{\\s*let\\ stand\\ =\\ self\\.seat\\.as_ref\\(\\)\\?\\.stand\\(\\);\\s*if\\ !Arc::ptr_eq\\(\\&stand,\\ \\&sample\\.stand\\.upgrade\\(\\)\\?\\)\\ \\|\\|\\ stand\\.fence_seen\\(\\)\\ \\|\\|\\ stand\\.unknown_seen\\(\\)\\ \\{\\s*return\\ None;\\s*\\}\\s*self\\.advance\\(sample\\.lo,\\ sample\\.hi\\)\\.ok\\(\\)\\s*\\}"
+        "prepared time is checked against its live stand and retained clock": "(?s)pub async fn prepare_witness\\(&self\\) -> Result<PreparedWitness> \\{\\s*let stand = self\\.stand\\(\\);\\s*let time = stand\\.witnesses\\.collect\\(\\|members\\| self\\.stamp_round\\(&stand, members\\)\\)\\.await\\?;\\s*Ok\\(PreparedWitness::new\\(&stand, time\\)\\)\\s*\\}.*?pub fn consume\\(&self, sample: PreparedWitness\\) -> Option<Witnessed> \\{\\s*let stand = self\\.seat\\.as_ref\\(\\)\\?\\.stand\\(\\);\\s*if !Arc::ptr_eq\\(&stand, &sample\\.stand\\.upgrade\\(\\)\\?\\) \\|\\| stand\\.fence_seen\\(\\) \\|\\| stand\\.unknown_seen\\(\\) \\{\\s*return None;\\s*\\}\\s*self\\.advance\\(sample\\.lo, sample\\.hi\\)\\.ok\\(\\)\\s*\\}"
       }
     },
     {
@@ -35,7 +35,9 @@
       }
     },
     {
-      "paths": ["rust/crates/native-api/src/transact.rs"],
+      "paths": [
+        "rust/crates/native-api/src/transact.rs"
+      ],
       "require": {
         "Native passes the supplied retry cutoff even without a time window": "let window = request\\.window\\.unwrap_or_default\\(\\);\\s*Ok\\(ClientWrite \\{\\s*key: request\\.key,\\s*require,\\s*window: Window \\{\\s*not_before: window\\.not_before_micros\\.map\\(Timestamp\\),\\s*before: window\\.before_micros\\.map\\(Timestamp\\),\\s*not_after: request\\.not_after_micros\\.map\\(Timestamp\\),"
       }
