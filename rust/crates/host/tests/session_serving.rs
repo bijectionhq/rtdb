@@ -3205,6 +3205,38 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
 }
 
 #[tokio::test]
+async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
+    use rtdb_database::feeds::AdapterReadEvidence::Exact;
+    use rtdb_typed::submit::SubmitSeal;
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let define = typed_submit(writer.database_id(), 1, vec![notes_definition()]);
+    let put = typed_submit(writer.database_id(), 2, vec![note_write(b"k", Some("after"))]);
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    driver.adapter_submit(epoch, [4; 32], define, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
+
+    clock.advance_by(10);
+    let (receipt, frame) = driver.adapter_submit(epoch, [4; 32], put, SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let original = frame.unwrap();
+    let position = receipt.basis.position();
+    let until = follower.handle().monotonic().now().saturating_add(Duration::from_secs(10));
+    follower.handle().admitted_head(position, until).await.unwrap();
+
+    let (read, _) = follower.adapter_read(vec![notes_rows(1, false, None)], Some(position), Exact, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
+    assert_eq!(read.cut.basis, receipt.basis);
+    assert_eq!(read.frame_digest, Some(original.digest()));
+    assert_eq!(read.exact_seal.as_ref(), Some(&original.witness));
+    assert_eq!(follower.adapter_exact_seal(position, &cancel).await.unwrap().as_ref(), Some(&original.witness));
+    assert_eq!(follower.handle().adapter_cut_evidence(position).await.unwrap(), Some(original));
+}
+
+#[tokio::test]
 async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
     use rtdb_database::feeds::AdapterReadEvidence::Exact;
 
