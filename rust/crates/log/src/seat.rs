@@ -994,8 +994,8 @@ mod tests {
     impl Writer for DelayedAck {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
-        fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> {
-            let pending = self.0.send(at, records)?;
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
+            let pending = self.0.append_with_ceiling(at, records, max_wall_us)?;
             let (at, last) = (pending.at(), pending.last());
             let monotonic = Arc::clone(&self.1);
             let delay = (self.2)(at.0 - self.segment().genesis.base.0);
@@ -1199,7 +1199,7 @@ mod tests {
     impl Writer for RefusingReseal {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
-        fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> { self.0.send(at, records) }
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> { self.0.append_with_ceiling(at, records, max_wall_us) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
             self.0.checkpoint(through, root, last_masking)
@@ -1224,7 +1224,7 @@ mod tests {
     impl Writer for FencerSealsFirst {
         fn segment(&self) -> &SegmentRef { self.inner.segment() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.inner.stamps() }
-        fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> { self.inner.send(at, records) }
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> { self.inner.append_with_ceiling(at, records, max_wall_us) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
             self.inner.checkpoint(through, root, last_masking)
