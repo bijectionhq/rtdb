@@ -17,6 +17,48 @@ struct InFlight {
     through: Lsn,
 }
 
+/// One group encoding and validating off the writer actor while earlier batches are in flight.
+/// Waiters stay on the actor so cancellation on failure settles them in exact submission order.
+struct Preparing {
+    waiters: Vec<Work>,
+    through: Lsn,
+    started: Tick,
+    task: AbortOnDropHandle<(Authority, std::result::Result<Prepared, AttemptError>)>,
+}
+
+/// Owned background full-pack archiver for one burst turn.
+/// At most one pack upload runs at a time; newer boundaries coalesce into one pending job.
+#[derive(Default)]
+struct EvidenceArchiver {
+    active: Option<AbortOnDropHandle<Result<()>>>,
+    pending: Option<super::super::cut_evidence::FullEvidenceWork>,
+}
+
+impl EvidenceArchiver {
+    fn is_active(&self) -> bool { self.active.is_some() }
+
+    fn enqueue(&mut self, work: super::super::cut_evidence::FullEvidenceWork) {
+        if self.active.is_none() {
+            self.active = Some(AbortOnDropHandle::new(tokio::spawn(work.run())));
+        } else if self.pending.as_ref().is_none_or(|queued| work.through() > queued.through()) {
+            self.pending = Some(work);
+        }
+    }
+
+    async fn ready(&mut self) -> Result<()> {
+        let task = self.active.as_mut().expect("guarded by is_active");
+        let outcome = match task.await {
+            Ok(result) => result,
+            Err(_) => Ok(()),
+        };
+        self.active = None;
+        if let Some(next) = self.pending.take() {
+            self.active = Some(AbortOnDropHandle::new(tokio::spawn(next.run())));
+        }
+        outcome
+    }
+}
+
 fn submitted(flight: &VecDeque<InFlight>) -> Option<(WriterEpoch, Lsn)> {
     flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))
 }
@@ -156,6 +198,8 @@ async fn drive(
     let mut authority: Option<Authority> = None;
     // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
     let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
+    let mut preparing: Option<Preparing> = None;
+    let mut evidence = EvidenceArchiver::default();
     let mut flight: VecDeque<InFlight> = VecDeque::new();
     FrontierEvent::Decided.report(database, submitted(&flight));
     let mut gate = SendGate::Open;
@@ -166,6 +210,7 @@ async fn drive(
     let mut controls_open = true;
     loop {
         while stopped.is_none() && gate == SendGate::Open
+            && preparing.is_none()
             && (pipeline_depth == 0 || flight.len() < pipeline_depth)
             && !flight.back().is_some_and(|batch| batch.sent.holds)
         {
@@ -179,7 +224,6 @@ async fn drive(
                     }
                 }
             }
-            let Some(authority) = authority.as_mut() else { break };
             let (waiters, batch) = match unclaimed.pop_front() {
                 Some(unclaimed) => unclaimed,
                 None => {
@@ -199,11 +243,21 @@ async fn drive(
                         waiters.push(work);
                     }
                     let through = writes.last().expect("nonempty group").at;
-                    let preparing = clock.now();
-                    let prepared = authority.prepare(writes, 0).await;
+                    let preparing_at = clock.now();
+                    if !flight.is_empty() {
+                        let mut auth = authority.take().expect("checked authority");
+                        let task = AbortOnDropHandle::new(tokio::spawn(async move {
+                            let prepared = auth.prepare(writes, 0).await;
+                            (auth, prepared)
+                        }));
+                        preparing = Some(Preparing { waiters, through, started: preparing_at, task });
+                        break;
+                    }
+                    let auth = authority.as_mut().expect("checked authority");
+                    let prepared = auth.prepare(writes, 0).await;
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
-                        prepare_us = clock.now().duration_since(preparing).as_secs_f64() * 1_000_000.0);
+                        prepare_us = clock.now().duration_since(preparing_at).as_secs_f64() * 1_000_000.0);
                     match prepared {
                         Ok(batch) => (waiters, batch),
                         Err(error) => {
@@ -213,6 +267,7 @@ async fn drive(
                     }
                 }
             };
+            let Some(authority) = authority.as_mut() else { break };
             if batch.row_deadlines.is_some() && !flight.is_empty() {
                 unclaimed.push_front((waiters, batch));
                 break;
@@ -256,15 +311,16 @@ async fn drive(
         if flight.is_empty() {
             if let Some((waiters, error)) = stopped.take() {
                 status.snapshot.send_replace(None);
+                withdraw_preparing(&mut joined, &mut preparing);
                 withdraw_unclaimed(&mut joined, &mut unclaimed);
                 side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, error).await;
                 return;
             }
-            if unclaimed.is_empty() && staged.is_empty() && side.is_empty() {
+            if preparing.is_none() && unclaimed.is_empty() && staged.is_empty() && side.is_empty() {
                 return;
             }
-            if !unclaimed.is_empty() && let Some(authority) = &authority {
+            if preparing.is_none() && !unclaimed.is_empty() && let Some(authority) = &authority {
                 let waiting = clock.now();
                 authority.ready().await;
                 time.capacity += clock.now() - waiting;
@@ -287,6 +343,28 @@ async fn drive(
                     None => std::future::pending().await,
                 }
             } => landed,
+            prepared = async {
+                (&mut preparing.as_mut().expect("guarded by preparing.is_some()").task).await
+            }, if preparing.is_some() => {
+                time.quorum += clock.now() - waiting;
+                let Preparing { waiters, through, started, .. } = preparing.take().expect("checked preparing");
+                let (auth, prepared) = match prepared {
+                    Ok(result) => result,
+                    Err(_) => {
+                        stopped = Some((waiters, AttemptError::Local(pipeline_closed())));
+                        continue;
+                    }
+                };
+                authority = Some(auth);
+                tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+                    through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
+                    prepare_us = clock.now().duration_since(started).as_secs_f64() * 1_000_000.0);
+                match prepared {
+                    Ok(batch) => unclaimed.push_back((waiters, batch)),
+                    Err(error) => stopped = Some((waiters, error)),
+                }
+                continue;
+            }
             (epoch, observation) = revocations.next(database), if pending.is_none() && barrier.is_none() => {
                 time.quorum += clock.now() - waiting;
                 *barrier = Some(Submission::RevocationPoll(epoch, observation));
@@ -327,6 +405,14 @@ async fn drive(
                     }
                     Some(submission) => *barrier = Some(submission),
                     None => input_open = false,
+                }
+                continue;
+            }
+            archived = evidence.ready(), if evidence.is_active() => {
+                time.quorum += clock.now() - waiting;
+                if let Err(error) = archived {
+                    tracing::debug!(database = %database.options.database, code = %error.code.name,
+                        "Background seal evidence pack upload did not finish; a later archive pass will resume");
                 }
                 continue;
             }
@@ -372,11 +458,27 @@ async fn drive(
                 }).max();
                 if definite && (wall_ahead.is_some() || !resent && stopped.is_none()) {
                     gate = SendGate::Open;
+                    if wall_ahead.is_none() && let Some(prep) = preparing.take() {
+                        match prep.task.await {
+                            Ok((auth, Ok(batch))) => {
+                                authority = Some(auth);
+                                unclaimed.push_back((prep.waiters, batch));
+                            }
+                            Ok((auth, Err(error))) => {
+                                authority = Some(auth);
+                                stopped = Some((prep.waiters, error));
+                            }
+                            Err(_) => {
+                                stopped = Some((prep.waiters, AttemptError::Local(pipeline_closed())));
+                            }
+                        }
+                    }
                     // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
                     // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
                     // republished keeps its higher extent, which only delays a settle.
-                    if let Some(gate) = authority.as_ref().and_then(|authority| authority.hold_gate.as_ref())
-                        && let Some(writer) = database.seat.phase.writer()
+                    if let Some(writer) = database.seat.phase.writer()
+                        && let Some(gate) = authority.as_ref().and_then(|authority| authority.hold_gate.as_ref())
+                            .or(writer.hold_gate.as_ref())
                         && let Err(error) = gate.settle_recovered(writer.acknowledged).await
                     {
                         tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
@@ -388,12 +490,14 @@ async fn drive(
                     if let Some(wall_us) = wall_ahead {
                         status.snapshot.send_replace(None);
                         authority = None;
+                        let preparing_waiters = preparing.take().map(|prep| prep.waiters).unwrap_or_default();
                         let first = again[0].1.writes[0].version;
                         let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
 
                         // Drop every seal and admission before reserving room again, in original order.
                         let retry = again.into_iter().chain(unclaimed.drain(..))
                             .flat_map(|(waiters, _)| waiters)
+                            .chain(preparing_waiters)
                             .chain(stopped.take().into_iter().flat_map(|(waiters, _)| waiters))
                             .chain(staged.drain(..).map(|item| item.work))
                             .map(|mut work| {
@@ -434,6 +538,7 @@ async fn drive(
                         joined.fail(work, withdrawn());
                     }
                 }
+                withdraw_preparing(&mut joined, &mut preparing);
                 withdraw_unclaimed(&mut joined, &mut unclaimed);
                 side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, failed.into_error()).await;
@@ -443,24 +548,30 @@ async fn drive(
         FrontierEvent::QuorumConfirmed(writer_epoch.epoch, through).report(database, claimed);
         let publishing = clock.now();
         let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
-        let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, frame_digests).await {
-            Ok(receipts) => receipts.into_iter(),
+        let (mut receipts, full_evidence) = match database.writes().publish_staged_burst(writer_epoch, accepted, frame_digests).await {
+            Ok((receipts, full_evidence)) => (receipts.into_iter(), full_evidence),
             Err(error) => {
                 status.snapshot.send_replace(None);
+                withdraw_preparing(&mut joined, &mut preparing);
                 abandon(&mut joined, &mut flight, &mut unclaimed, stopped.take(), time, clock.as_ref()).await;
                 side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
                 return;
             }
         };
+        if let Some(work) = full_evidence {
+            evidence.enqueue(work);
+        }
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
             publish_us = clock.now().duration_since(publishing).as_secs_f64() * 1_000_000.0);
         FrontierEvent::Applied(writer_epoch.epoch).report(database, submitted(&flight));
-        if flight.is_empty() && unclaimed.is_empty() {
-            // Nothing of this authority's is in flight: the next batch is prepared against the published head.
-            authority = None;
+        if flight.is_empty() && unclaimed.is_empty() && preparing.is_none() {
+            // Nothing of this authority's is in flight: refresh against the published head while retaining cached reactions.
+            if let Some(auth) = &mut authority && auth.refresh_published(database.write_view()).is_err() {
+                authority = None;
+            }
         }
         intake.published += waiters.len();
         for (work, position) in waiters.into_iter().zip(positions) {
@@ -494,6 +605,15 @@ fn withdrawn() -> Anomaly {
         Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn).code(),
         "The writer discarded the speculative decision before it committed",
     )
+}
+
+/// Withdraws an in-flight async preparation task and its waiters: none of it was sent.
+fn withdraw_preparing(joined: &mut JoinedRetries, preparing: &mut Option<Preparing>) {
+    if let Some(prep) = preparing.take() {
+        for work in prep.waiters {
+            joined.fail(work, withdrawn());
+        }
+    }
 }
 
 /// Withdraws every batch prepared and not claimed: none of it was sent.
@@ -1506,5 +1626,92 @@ mod tests {
 
         assert_eq!(original_reply.await.unwrap().unwrap().0, applied);
         assert_eq!(retry_reply.await.unwrap().unwrap().0, Receipt { replayed: true, ..applied });
+    }
+
+    #[tokio::test]
+    async fn pipelined_preparation_commits_groups_in_order_and_handles_retry_with_preparing_batch() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+
+        struct GatedFence {
+            armed: AtomicBool,
+            entered: tokio::sync::Notify,
+            release: tokio::sync::Notify,
+        }
+
+        #[async_trait::async_trait]
+        impl crate::CensusFenceReader for GatedFence {
+            async fn read(&self, _: &rtdb_store::register::Cell, _: Db) -> Result<Option<i64>> {
+                if self.armed.swap(false, Ordering::SeqCst) {
+                    self.entered.notify_one();
+                    self.release.notified().await;
+                }
+                Ok(None)
+            }
+        }
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        let fence = Arc::new(GatedFence {
+            armed: AtomicBool::new(false),
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        database.options.census_fence_reader = Some(Arc::clone(&fence) as Arc<dyn crate::CensusFenceReader>);
+        let writer = WriterHandle::new(database);
+
+        let (r1_tx, r1_rx) = oneshot::channel();
+        let (r2_tx, r2_rx) = oneshot::channel();
+        let (r3_tx, r3_rx) = oneshot::channel();
+        writer.enqueue_ready_writes([(put(1, 1, "first"), Origin::Local(r1_tx))]).await;
+        let first = tokio::time::timeout(Duration::from_secs(5), r1_rx).await.unwrap().unwrap().unwrap();
+
+        fence.armed.store(true, Ordering::SeqCst);
+        let release = Arc::clone(&fence);
+        let releaser = tokio::spawn(async move {
+            release.entered.notified().await;
+            release.release.notify_one();
+        });
+        writer.enqueue_ready_writes([
+            (put(2, 2, "second"), Origin::Local(r2_tx)),
+            (put(3, 3, "third"), Origin::Local(r3_tx)),
+        ]).await;
+        let second = tokio::time::timeout(Duration::from_secs(5), r2_rx).await.unwrap().unwrap().unwrap();
+        let third = tokio::time::timeout(Duration::from_secs(5), r3_rx).await.unwrap().unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), releaser).await.unwrap().unwrap();
+        assert!(second.basis.position() > first.basis.position());
+        assert_eq!(third.basis.position(), second.basis.position() + 1);
+        assert!(first.system_time < second.system_time);
+        assert!(second.system_time < third.system_time);
+    }
+
+    #[tokio::test]
+    async fn withdraw_preparing_cancels_task_and_fails_waiters_withdrawn() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let (item, reply) = work(put(1, 1, "preparing"), epoch.epoch.0, basis);
+        let (started_tx, started_rx) = oneshot::channel();
+        let (dropped_tx, dropped_rx) = oneshot::channel::<()>();
+        let mut preparing = Some(Preparing {
+            waiters: vec![item],
+            through: Lsn(2),
+            started: writer.monotonic().now(),
+            task: AbortOnDropHandle::new(tokio::spawn(async move {
+                let _guard = dropped_tx;
+                let _ = started_tx.send(());
+                std::future::pending::<(Authority, std::result::Result<Prepared, AttemptError>)>().await
+            })),
+        });
+        started_rx.await.unwrap();
+        let mut joined = JoinedRetries::default();
+        withdraw_preparing(&mut joined, &mut preparing);
+        assert!(preparing.is_none());
+        let error = reply.await.unwrap().unwrap_err();
+        assert_eq!(error.code, withdrawn().code);
+        assert!(dropped_rx.await.is_err());
     }
 }

@@ -254,3 +254,81 @@ fn evolving_live_layouts_flush_with_column_bounded_scratch() {
     drop(pages);
     assert_eq!(output.used_bytes(), 0);
 }
+
+#[test]
+fn live_index_structural_sharing_preserves_batches_times_and_absorb_boundaries() {
+    use rtdb_fold_core::temporal::time_map::TimeLookup;
+    use rtdb_value::position::TxId;
+
+    let memory = MemoryBudget::new(64 << 20);
+    let docs = TableRef::new("public", "docs");
+    let other = TableRef::new("public", "other");
+    let tx = |id: i64| TransactionKey { tx_id: TxId(id), system_time: Timestamp(id * 10) };
+    let write = |table: &TableRef, id: i64, previous: Option<i64>, value: Value| {
+        let document = StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), value)]);
+        let event = StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(id), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            commit_position: 0,
+            iid: test_iid(table, &EntityId::Integer(id)),
+            system_from: Timestamp(id * 10),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(document),
+            recency: None,
+        };
+        let rows = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
+        let types = rows.put_types().clone();
+        let table_write = TableWrite::new(types, Some(rows));
+        StagedWrite::new(tx(id), previous.map(tx), BTreeMap::from([(table.clone(), table_write)])).unwrap()
+    };
+
+    let mut live = LiveIndex::new(None, TrieConfig::default());
+    let mut mid = None;
+    for id in 1..=120i64 {
+        let table = if id % 5 == 0 { &other } else { &docs };
+        let value = if id == 110 { Value::Utf8("widened".into()) } else { Value::I64(id) };
+        let staged = write(table, id, (id > 1).then_some(id - 1), value);
+        live = live.apply(&staged).unwrap();
+        if id == 60 {
+            live = live.seal();
+            mid = Some(live.clone());
+        }
+    }
+
+    let mid = mid.unwrap();
+    assert_eq!(mid.batches().len(), 60);
+    assert_eq!(mid.batch_times().len(), 60);
+    assert_eq!(mid.last_writes().get(&docs), Some(&tx(59)));
+    assert_eq!(mid.last_writes().get(&other), Some(&tx(60)));
+
+    assert_eq!(live.batches().len(), 120);
+    assert_eq!(live.batch_times().len(), 120);
+    assert_eq!(live.last_writes().get(&docs), Some(&tx(119)));
+    assert_eq!(live.last_writes().get(&other), Some(&tx(120)));
+    assert_eq!(live.lookup_batch_time(0, 75), TimeLookup::Live { position: 75, time: Timestamp(750) });
+
+    let frozen = live.freeze(tx(60)).unwrap();
+    assert_eq!(frozen.batches().len(), 60);
+    assert_eq!(frozen.batches().keys().copied().min(), Some(1));
+    assert_eq!(frozen.batches().keys().copied().max(), Some(60));
+
+    let absorbed = live.absorb(tx(60)).unwrap();
+    assert_eq!(absorbed.flushed(), Some(tx(60)));
+    assert_eq!(absorbed.batches().len(), 60);
+    assert_eq!(absorbed.batch_times().len(), 60);
+    assert_eq!(absorbed.batches().keys().copied().min(), Some(61));
+    assert_eq!(absorbed.batches().keys().copied().max(), Some(120));
+    assert_eq!(absorbed.batch_times().get(&60), None);
+    assert_eq!(absorbed.batch_times().get(&61), Some(&Timestamp(610)));
+    assert_eq!(absorbed.lookup_batch_time(60, 61), TimeLookup::Live { position: 61, time: Timestamp(610) });
+    assert!(matches!(absorbed.lookup_batch_time(60, 60), TimeLookup::Predecessor { .. }));
+    assert_eq!(absorbed.indexed_batch(60), Some(Some((60, Timestamp(600)))));
+    assert_eq!(absorbed.indexed_batch(61), Some(Some((61, Timestamp(610)))));
+    assert_eq!(absorbed.last_writes().get(&docs), Some(&tx(119)));
+    assert_eq!(absorbed.last_writes().get(&other), Some(&tx(120)));
+    // Pinned snapshot before absorb stays intact.
+    assert_eq!(live.batches().len(), 120);
+    assert_eq!(mid.batches().len(), 60);
+}

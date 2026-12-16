@@ -8,9 +8,9 @@ pub struct LiveIndex {
     pub(super) latest_completed_tx: Option<TransactionKey>,
     pub(super) sealed: imbl::Vector<LiveSegment>,
     pub(super) active: LiveSegment,
-    pub(super) last_writes: BTreeMap<TableRef, TransactionKey>,
-    pub(super) batches: BTreeMap<u64, LiveBatch>,
-    pub(super) batch_times: BTreeMap<u64, Timestamp>,
+    pub(super) last_writes: Arc<BTreeMap<TableRef, TransactionKey>>,
+    pub(super) batches: imbl::OrdMap<u64, LiveBatch>,
+    pub(super) batch_times: imbl::OrdMap<u64, Timestamp>,
     pub(super) config: TrieConfig,
     history: Arc<parking_lot::Mutex<BatchHistory>>,
     pub(crate) point_routes: Arc<crate::persisted::point_routes::PointRoutes>,
@@ -209,7 +209,7 @@ impl LiveIndex {
     /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
     pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
         Self { flushed, latest_completed_tx: flushed, sealed: imbl::Vector::new(), active: LiveSegment::default(),
-            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), config, history: Arc::default(), point_routes: Arc::default() }
+            last_writes: Arc::default(), batches: imbl::OrdMap::new(), batch_times: imbl::OrdMap::new(), config, history: Arc::default(), point_routes: Arc::default() }
     }
     pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }
@@ -219,7 +219,7 @@ impl LiveIndex {
             segment.remove_split_table(table);
         }
         next.active.remove_split_table(table);
-        next.last_writes.remove(table);
+        Arc::make_mut(&mut next.last_writes).remove(table);
         next
     }
 
@@ -316,13 +316,14 @@ impl LiveIndex {
         let mut next = self.clone();
         let at = position(staged.tx_key)?;
         let system_time = staged.tx_key.system_time;
+        let last_writes = Arc::make_mut(&mut next.last_writes);
         for (table, write) in &staged.tables {
             let updated = match self.active.tables.get(table) {
                 Some(table) => table.append_with_layout(write, system_time, true)?,
                 None => LiveTable::new(table.clone(), self.config).append(write, system_time)?,
             };
             next.active.tables.insert(table.clone(), Arc::new(updated));
-            next.last_writes.insert(table.clone(), staged.tx_key);
+            last_writes.insert(table.clone(), staged.tx_key);
             if write.row_count() > 0 {
                 next.active.last_rows_at.insert(table.clone(), at);
             }
@@ -404,9 +405,10 @@ impl LiveIndex {
         next.sealed = self.sealed.iter().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id > hi.tx_id)).cloned().collect();
         if self.active.span.is_some_and(|(_, last)| last.tx_id <= hi.tx_id) { next.active = LiveSegment::default(); }
         let boundary = position(hi)?;
-        next.batches = self.batches.range(boundary.saturating_add(1)..).map(|(position, batch)| (*position, batch.clone())).collect();
-        next.batch_times = self.batch_times.range(boundary.saturating_add(1)..).map(|(position, time)| (*position, *time)).collect();
-        next.last_writes.retain(|_, written| written.tx_id > hi.tx_id);
+        // `imbl::OrdMap::split(&boundary)` returns `(keys < boundary, keys > boundary)`.
+        next.batches = self.batches.clone().split(&boundary).1;
+        next.batch_times = self.batch_times.clone().split(&boundary).1;
+        Arc::make_mut(&mut next.last_writes).retain(|_, written| written.tx_id > hi.tx_id);
         let mut history = self.history.lock().clone();
         let mut end = boundary;
         for (&at, &time) in self.batch_times.range(..=boundary).rev().take(BatchHistory::LIMIT) {
@@ -431,7 +433,7 @@ impl LiveIndex {
     pub fn last_writes(&self) -> &BTreeMap<TableRef, TransactionKey> { &self.last_writes }
 
     /// Every live batch above the last absorb: the unflushed part of `rtdb$batches`.
-    pub fn batches(&self) -> &BTreeMap<u64, LiveBatch> { &self.batches }
+    pub fn batches(&self) -> &imbl::OrdMap<u64, LiveBatch> { &self.batches }
 
     pub(crate) fn crossing_hint(&self) -> Version {
         self.history.lock().crossing.unwrap_or(Version(1))
@@ -441,11 +443,22 @@ impl LiveIndex {
         self.history.lock().crossing = Some(at);
     }
 
+    pub(crate) fn lookup_batch_time(&self, flushed: u64, pos: u64) -> rtdb_fold_core::temporal::time_map::TimeLookup {
+        use rtdb_fold_core::temporal::time_map::{TimeLookup, batch_iid};
+
+        if pos > flushed
+            && let Some((&position, &time)) = self.batch_times.range(flushed + 1..=pos).next_back()
+        {
+            return TimeLookup::Live { position, time };
+        }
+        TimeLookup::Predecessor { iid_hi: batch_iid(pos.min(flushed)) }
+    }
+
     pub(crate) fn indexed_batch(&self, at: u64) -> Option<Option<(u64, Timestamp)>> {
-        use rtdb_fold_core::temporal::time_map::{self, TimeLookup};
+        use rtdb_fold_core::temporal::time_map::TimeLookup;
 
         let flushed = self.flushed.map(position).transpose().ok()?.unwrap_or(0);
-        match time_map::lookup(&self.batch_times, flushed, at) {
+        match self.lookup_batch_time(flushed, at) {
             TimeLookup::Live { position, time } => Some(Some((position, time))),
             TimeLookup::Predecessor { .. } => self.history.lock().lookup(at.min(flushed)),
         }
@@ -463,7 +476,7 @@ impl LiveIndex {
     }
 
     /// The system times of [`LiveIndex::batches`], for `time_map::lookup`.
-    pub fn batch_times(&self) -> &BTreeMap<u64, Timestamp> { &self.batch_times }
+    pub fn batch_times(&self) -> &imbl::OrdMap<u64, Timestamp> { &self.batch_times }
 }
 
 #[cfg(test)]

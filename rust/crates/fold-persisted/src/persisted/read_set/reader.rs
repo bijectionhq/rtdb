@@ -623,7 +623,7 @@ impl<'a> Reader<'a> {
             })?,
             None => 0,
         };
-        let target = match time_map::lookup(live.batch_times(), flushed, pos) {
+        let target = match live.lookup_batch_time(flushed, pos) {
             TimeLookup::Live { position, time } => return Ok(Some((batch_iid(position), time))),
             TimeLookup::Predecessor { iid_hi } => iid_hi,
         };

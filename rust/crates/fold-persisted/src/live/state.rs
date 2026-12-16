@@ -38,9 +38,13 @@ fn position(key: TransactionKey) -> Result<u64> {
 
 /// Whether `merge_column_types(table, appended)` would give `table` back unchanged, in field and leg order too.
 fn absorbs_column_types(table: &StructFields<LogicalType>, appended: &StructFields<LogicalType>) -> bool {
+    if identical_types(table, appended) { return true; }
     let appended_absent = absent_type(appended);
     appended.keys().all(|name| table.contains_key(name))
-        && table.iter().all(|(name, ty)| identical_type(&ty.join(appended.get(name).unwrap_or(&appended_absent)), ty))
+        && table.iter().all(|(name, ty)| {
+            let other = appended.get(name).unwrap_or(&appended_absent);
+            identical_type(ty, other) || identical_type(&ty.join(other), ty)
+        })
 }
 
 /// Whether two column-type maps are equal in the order of their fields and union legs at every depth too, which `==` ignores.

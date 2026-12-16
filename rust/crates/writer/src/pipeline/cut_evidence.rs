@@ -297,6 +297,23 @@ impl WriteView<'_> {
         self.keep_evidence(epoch, &seat.log, &head, &segment, through, false).await
     }
 
+    /// Captures passive full-pack archive work at a pack boundary so the writer actor can run it
+    /// concurrently while later burst groups commit.
+    pub(super) fn prepare_full_evidence_packs(
+        &self, epoch: super::AppendAuthority, through: Lsn,
+    ) -> Result<Option<FullEvidenceWork>> {
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let segment = seat.segment();
+        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(None); }
+        Ok(Some(FullEvidenceWork {
+            feed: self.archive_feed(epoch),
+            seat: seat.clone(),
+            segment: segment.clone(),
+            through,
+            birth: self.birth_segment(&segment),
+        }))
+    }
+
     pub(super) async fn keep_segment_evidence(
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn,
     ) -> Result<()> {
@@ -509,6 +526,25 @@ impl ArchiveSource {
             source: self.clone(),
             database,
         }
+    }
+}
+
+/// Passive seal-pack archiving work for one active segment at a pack boundary.
+/// Owns only immutable handles and runs to completion on whichever task polls it.
+pub(super) struct FullEvidenceWork {
+    feed: ArchiveFeed,
+    seat: rtdb_log::segment_log::SeatedLog,
+    segment: SegmentRef,
+    through: Lsn,
+    birth: bool,
+}
+
+impl FullEvidenceWork {
+    pub(super) fn through(&self) -> Lsn { self.through }
+
+    pub(super) async fn run(self) -> Result<()> {
+        let head = self.seat.log.head().await.map_err(log_error)?;
+        self.feed.keep_packs(&self.seat.log, &head, &self.segment, self.through, false, self.birth).await
     }
 }
 

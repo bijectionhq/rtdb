@@ -77,12 +77,21 @@ async fn encode_group(
     inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     let count = inputs.len();
+    if count == 0 {
+        return Ok(Vec::new());
+    }
     const MAX_WORKERS: usize = 8;
-    let workers = if count < 4 {
-        1
-    } else {
-        std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_WORKERS))
-    };
+    const MIN_FRAMES_PER_WORKER: usize = 4;
+    if count < MIN_FRAMES_PER_WORKER {
+        let mut sealed = Vec::with_capacity(count);
+        for (mut write, capture) in inputs {
+            let frame = rtdb_tx::log_entry::encode_captured(capture, &mut write.entry).await?;
+            sealed.push(Sealed::new(write, frame, last));
+        }
+        return Ok(sealed);
+    }
+    let available = std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_WORKERS));
+    let workers = (count / MIN_FRAMES_PER_WORKER).clamp(1, available);
     let chunk_size = count.div_ceil(workers);
     let mut inputs = inputs.into_iter();
     let mut tasks = Vec::new();
@@ -138,6 +147,26 @@ impl Authority {
         self.db_log.ready().await;
     }
 
+    /// Refreshes the published head coordinates and log budget when nothing of this authority's is in flight,
+    /// retaining cached owner reaction enrollments across consecutive groups of the same burst.
+    pub(in crate::pipeline) fn refresh_published(&mut self, view: WriteView<'_>) -> Result<()> {
+        let writer_epoch = view.database.authority()?;
+        if writer_epoch.epoch != self.writer_epoch.epoch {
+            return Err(no_writer());
+        }
+        let writer = view.database.seat.phase.writer().ok_or_else(no_writer)?;
+        self.writer_epoch = writer_epoch;
+        self.hold_gate = writer.hold_gate.clone();
+        self.restore = view.database.head().meta.restores().last().map_or(0, |mark| mark.at);
+        self.next = next(writer.acknowledged)?;
+        self.stream = view.database.state().stream;
+        self.budget = view.log_budget();
+        if self.owner_reactions.is_none() {
+            self.reaction_head = Some(view.database.head());
+        }
+        Ok(())
+    }
+
     /// Encodes the next group without claiming positions and checks its clock, byte budget and census fence.
     /// Deadline transitions remain ordered alongside the sealed frames until the exact keeper group is sent.
     pub(in crate::pipeline) async fn prepare(
@@ -145,12 +174,17 @@ impl Authority {
         writes: Vec<Append>,
         reserve: u64,
     ) -> std::result::Result<Prepared, AttemptError> {
+        use rtdb_fold_persisted::sections::TxBatch;
+        use rtdb_value::schema::Schema;
+
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
         let group_size = writes.len();
         let singleton = group_size == 1;
         let log = Arc::new(self.db_log.clone());
         let mut captures = Vec::with_capacity(group_size);
         let mut special = None;
+        let mut application_batch = false;
+        let mut has_reaction_edits = false;
         for (offset, mut write) in writes.into_iter().enumerate() {
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
@@ -160,7 +194,16 @@ impl Authority {
             if !places_version(self.stream, &write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
-            if let Some(reporter) = &self.due_reporter {
+            let has_tx_batch = write.entry.sections.section(TxBatch::NAME).is_some();
+            if has_tx_batch
+                && !rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?
+            {
+                application_batch = true;
+            }
+            has_reaction_edits |= write.reaction_edits;
+            if let Some(reporter) = &self.due_reporter
+                && (has_tx_batch || !matches!(write.entry.record, Record::Beacon))
+            {
                 crate::due::arm_index_stages(reporter.as_ref(), self.db_log.database, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
                     .await.map_err(AttemptError::Local)?;
             }
@@ -184,10 +227,34 @@ impl Authority {
                 captures.push((write, capture));
             }
         }
-        let sealed = match special {
-            Some(frame) => vec![frame],
-            None => encode_group(captures, expected).await.map_err(AttemptError::Local)?,
-        };
+        let fence_read = self.db_log.seat().and_then(|seat| {
+            let reader = Arc::clone(self.census_fence_reader.as_ref()?);
+            let cell = Cell::new(seat.log.db.cell.as_str());
+            let db = Db(self.db_log.database);
+            Some(async move { reader.read(&cell, db).await })
+        });
+        let (sealed, fence, reactions) = tokio::join!(
+            async {
+                match special {
+                    Some(frame) => Ok(vec![frame]),
+                    None => encode_group(captures, expected).await,
+                }
+            },
+            async {
+                match fence_read {
+                    Some(read) => read.await,
+                    None => Ok(None),
+                }
+            },
+            async {
+                if application_batch {
+                    self.open_owner_reactions().await
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        let sealed = sealed.map_err(AttemptError::Local)?;
         let tail = sealed.last().and_then(|frame| frame.tail).expect("the last frame carries the read-back hash");
         let mut writes = Vec::with_capacity(group_size);
         let mut records = Vec::with_capacity(group_size);
@@ -212,17 +279,6 @@ impl Authority {
             return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
-        use rtdb_fold_persisted::sections::TxBatch;
-        use rtdb_value::schema::Schema;
-
-        let mut application_batch = false;
-        for write in &writes {
-            if write.entry.sections.section(TxBatch::NAME).is_some()
-                && !rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?
-            {
-                application_batch = true;
-            }
-        }
         let append = if application_batch {
             LogAppend::Transaction
         } else {
@@ -246,28 +302,23 @@ impl Authority {
         let bytes = charges.iter().sum::<u64>();
         self.budget.admit(bytes.saturating_add(reserve), append).map_err(AttemptError::Local)?;
         self.budget.charged(bytes);
-        if let Some(seat) = self.db_log.seat() {
-            let cell = Cell::new(seat.log.db.cell.as_str());
-            let db = Db(self.db_log.database);
-            if let Some(reader) = &self.census_fence_reader
-                && let Some(fence) = reader.read(&cell, db).await.map_err(AttemptError::BeforeAppend)?
-            {
-                let fence = Timestamp(fence);
-                for write in &writes {
-                    let earliest = record_min_census_moment(&write.entry.record, &write.entry.sections, self.db_log.record_facts())
-                        .map_err(AttemptError::BeforeAppend)?;
-                    if earliest.is_some_and(|ts| ts < fence) {
-                        return Err(AttemptError::BeforeAppend(census_fence_advanced()));
-                    }
+        if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
+            let fence = Timestamp(fence);
+            for write in &writes {
+                let earliest = record_min_census_moment(&write.entry.record, &write.entry.sections, self.db_log.record_facts())
+                    .map_err(AttemptError::BeforeAppend)?;
+                if earliest.is_some_and(|ts| ts < fence) {
+                    return Err(AttemptError::BeforeAppend(census_fence_advanced()));
                 }
             }
         }
-        if application_batch {
-            self.open_owner_reactions().await.map_err(AttemptError::BeforeAppend)?;
-        }
+        reactions.map_err(AttemptError::BeforeAppend)?;
         let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
             &mut writes, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(), self.db_log.record_facts(),
         ).map_err(AttemptError::BeforeAppend)?;
+        if has_reaction_edits {
+            self.owner_reactions = None;
+        }
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;
         let witness_ceiling = writes.iter().filter_map(|write| write.witness_ceiling).min();
@@ -462,6 +513,29 @@ impl Writes<'_> {
         accepted: Acknowledged<Append>,
         frame_digests: Vec<[u8; 32]>,
     ) -> Result<Vec<Receipt>> {
+        self.publish_staged_with_evidence(writer_epoch, accepted, frame_digests, false)
+            .await
+            .map(|(receipts, _)| receipts)
+    }
+
+    /// Publishes an acknowledged burst group while returning any due full-pack archive work so the
+    /// ordering loop can run it off the serial commit path.
+    pub(in crate::pipeline) async fn publish_staged_burst(
+        &mut self,
+        writer_epoch: AppendAuthority,
+        accepted: Acknowledged<Append>,
+        frame_digests: Vec<[u8; 32]>,
+    ) -> Result<(Vec<Receipt>, Option<super::super::cut_evidence::FullEvidenceWork>)> {
+        self.publish_staged_with_evidence(writer_epoch, accepted, frame_digests, true).await
+    }
+
+    async fn publish_staged_with_evidence(
+        &mut self,
+        writer_epoch: AppendAuthority,
+        accepted: Acknowledged<Append>,
+        frame_digests: Vec<[u8; 32]>,
+        defer_full_evidence: bool,
+    ) -> Result<(Vec<Receipt>, Option<super::super::cut_evidence::FullEvidenceWork>)> {
         let clock = tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG)
             .then(|| Arc::clone(&self.database.options.monotonic));
         let now = || clock.as_ref().map(|clock| clock.now());
@@ -571,9 +645,16 @@ impl Writes<'_> {
         if rolled {
             self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         }
-        if full {
-            self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
-        }
+        let full_evidence = if full {
+            if defer_full_evidence {
+                self.database.write_view().prepare_full_evidence_packs(writer_epoch, through)?
+            } else {
+                self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
+                None
+            }
+        } else {
+            None
+        };
         let acknowledging = now();
         let state = self.database.state();
         let stream = state.stream;
@@ -641,7 +722,7 @@ impl Writes<'_> {
                 publish_install_us = micros(keep - install), publish_evidence_us = micros(ack - keep),
                 publish_ack_us = micros(end - ack));
         }
-        Ok(receipts)
+        Ok((receipts, full_evidence))
     }
 
     pub(in crate::pipeline) async fn commit_one(
@@ -869,5 +950,79 @@ mod tests {
     async fn losing_the_claim_task_never_authorizes_a_resend() {
         let claim = drive_claim(async { panic!("failed WAL task") });
         assert!(matches!(claim.await, Err(AppendFailure::Unknown(SegmentLogError::Unavailable))));
+    }
+
+    #[tokio::test]
+    async fn inline_and_single_worker_groups_match_sequential_frames() {
+        for group_size in [1usize, 3, 6] {
+            let cell = TestCell::new();
+            cell.create(DATABASE).await;
+            let mut writer = cell.writer(DATABASE, 1).await;
+            let epoch = writer.authority().unwrap();
+            let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+            let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+            let through = first.at;
+            assert!(authority.append(vec![first], 0).await.is_ok());
+
+            let writes = (0..group_size).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
+            let Ok(batch) = authority.prepare(writes, 0).await else { panic!("prepare group of {group_size}") };
+            assert_eq!(batch.records.len(), group_size);
+            assert_eq!(batch.frame_digests.len(), group_size);
+            assert_eq!(batch.writes.len(), group_size);
+            for (index, write) in batch.writes.iter().enumerate() {
+                let at = Lsn(through.0 + 1 + index as u64);
+                assert_eq!(write.at, at);
+                assert_eq!(batch.records[index].0, at);
+                assert_eq!(write.entry.witnessed.last().unwrap().through, through);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn burst_publish_defers_full_evidence_pack_work_with_equivalent_archive() {
+        use crate::pipeline::cut_evidence::PACK_RECORDS;
+        use rtdb_reclaim_ledger::seal_archive::{Archive, SegmentRange};
+
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let segment = writer.db_log.seat().unwrap().segment();
+        let first = segment.genesis.base.0;
+        let last = first + PACK_RECORDS - 1;
+        let prefix = SegmentRange { first: Lsn(first), last: Lsn(last), segment: segment.id.0 };
+
+        let mut deferred = None;
+        while writer.state().head.0 < last {
+            let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+            let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+            let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![write], 0).await else { panic!("append beacon") };
+            let (_, work) = writer.writes().publish_staged_burst(epoch, accepted, frame_digests).await.unwrap();
+            if work.is_some() {
+                deferred = work;
+            }
+        }
+        let archive = Archive::new(writer.store.as_ref(), &writer.options.domain, DATABASE, logkeeper_contract::Replication::Standard);
+        let work = deferred.expect("crossing PACK_RECORDS boundary must produce deferred archive work");
+        assert!(!archive.contains(prefix).await.unwrap());
+        work.run().await.unwrap();
+        assert!(archive.contains(prefix).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn refresh_published_advances_next_without_dropping_authority() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let expected_next = Lsn(first.at.0 + 1);
+        let Ok(Appended { accepted, frame_digests, .. }) = authority.append(vec![first], 0).await else { panic!("append beacon") };
+        writer.writes().publish_staged(epoch, accepted, frame_digests).await.unwrap();
+
+        authority.refresh_published(writer.write_view()).unwrap();
+        assert_eq!(authority.next, expected_next);
+        assert_eq!(authority.writer_epoch.epoch, epoch.epoch);
     }
 }
