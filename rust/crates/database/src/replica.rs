@@ -87,8 +87,13 @@ impl AppliedHead {
 
 enum ReplicaCommand {
     Progress(oneshot::Sender<Result<(Basis, u64)>>),
+    CutEvidence {
+        position: u64,
+        wait_acknowledged: bool,
+        reply: oneshot::Sender<Result<Option<rtdb_log::sealed_frame::SealedFrame>>>,
+    },
     Promote(oneshot::Sender<Follower>),
-    }
+}
 
 /// Active Object driving a single database's passive [`Follower`] over its log.
 struct Replica {
@@ -142,6 +147,10 @@ impl Replica {
                     Some(ReplicaCommand::Progress(reply)) => {
                         let result = self.progress().await;
                         self.publish();
+                        let _ = reply.send(result);
+                    }
+                    Some(ReplicaCommand::CutEvidence { position, wait_acknowledged, reply }) => {
+                        let result = self.services.archive.follower_cut_evidence(&self.follower, position, wait_acknowledged).await;
                         let _ = reply.send(result);
                     }
                 },
@@ -285,6 +294,13 @@ impl ReplicaHandle {
     pub async fn progress(&self) -> Result<(Basis, u64)> {
         let (tx, rx) = oneshot::channel();
         self.commands.send(ReplicaCommand::Progress(tx)).await.map_err(|_| replica_closed())?;
+        rx.await.map_err(|_| replica_closed())?
+    }
+
+    /// Reads the original Home frame for a cut already applied by this follower replica.
+    pub async fn cut_evidence(&self, position: u64, wait_acknowledged: bool) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        let (tx, rx) = oneshot::channel();
+        self.commands.send(ReplicaCommand::CutEvidence { position, wait_acknowledged, reply: tx }).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())?
     }
 

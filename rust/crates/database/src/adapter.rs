@@ -109,6 +109,9 @@ impl DatabaseHandle {
     }
 
     pub async fn adapter_exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
+        if let Some(followed) = &self.follower {
+            return Ok(followed.replica.cut_evidence(position, false).await?.map(|frame| frame.witness));
+        }
         self.writes.adapter_exact_seal(position).await
     }
 
@@ -117,10 +120,16 @@ impl DatabaseHandle {
     }
 
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        if let Some(followed) = &self.follower {
+            return followed.replica.cut_evidence(position, false).await;
+        }
         self.writes.adapter_cut_evidence(position).await
     }
 
     pub async fn adapter_acknowledged_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        if let Some(followed) = &self.follower {
+            return followed.replica.cut_evidence(position, true).await;
+        }
         self.writes.adapter_acknowledged_cut_evidence(position).await
     }
 

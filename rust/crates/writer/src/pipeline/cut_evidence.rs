@@ -434,6 +434,62 @@ pub struct ArchiveSource {
 }
 
 impl ArchiveSource {
+    /// Reads the original Home frame for a cut already applied by `follower`,
+    /// mirroring [`WriteView::adapter_cut_evidence`] and [`WriteView::adapter_acknowledged_cut_evidence`].
+    pub async fn follower_cut_evidence(
+        &self,
+        follower: &rtdb_tx::follower::Follower,
+        position: u64,
+        wait_acknowledged: bool,
+    ) -> Result<Option<SealedFrame>> {
+        let Some(state) = follower.committed() else {
+            return Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"));
+        };
+        let db_log = follower.db_log();
+        let database = db_log.database;
+        let cut = Cut::new(database.into_bytes(), position);
+        let at = state.stream.own_lsn(cut.version())?;
+        if (at < state.log_floor || db_log.seat().is_none())
+            && let Some(kept) = archived_frame(self.store.as_ref(), &self.domain, database, at, db_log.replication()).await?
+        {
+            kept.require_home_cut(cut, at, db_log.facts())?;
+            return Ok(Some(kept));
+        }
+        if at > state.head {
+            return Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"));
+        }
+        let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
+        let committed = at.0 > inherited_through;
+        if let Some(seat) = db_log.seat() {
+            let stand = seat.stand();
+            let segment = match stand.newest_first().find(|segment| at >= segment.genesis.base) {
+                Some(segment) => Some(segment.clone()),
+                None => seat.log.segment_holding(at).await.map_err(log_error)?,
+            };
+            if let Some(segment) = segment.filter(|segment| segment.genesis.db.same_database(&seat.log.db)) {
+                let frame = if wait_acknowledged {
+                    seat.log.acknowledged_frame_batch(&segment, at).await?
+                        .map(|batch| batch.take(at)).transpose()?
+                } else {
+                    segment_frame(&seat.log, &segment, at).await?
+                };
+                if let Some(frame) = frame {
+                    frame.require_home_cut(cut, at, db_log.facts())?;
+                    return Ok(Some(frame));
+                }
+            }
+        }
+        if let Some(kept) = archived_frame(self.store.as_ref(), &self.domain, database, at, db_log.replication()).await? {
+            kept.require_home_cut(cut, at, db_log.facts())?;
+            return Ok(Some(kept));
+        }
+        if committed {
+            return Ok(None);
+        }
+        Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
+            .with_context("position", at.0.into()))
+    }
+
     /// Reads the original Home frame from its live segment or retained seal pack.
     async fn frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
         if let Some(segment) = log.segment_holding(at).await.map_err(log_error)?
