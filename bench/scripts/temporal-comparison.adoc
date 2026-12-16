@@ -199,6 +199,73 @@ The delay cases also time two successive `SELECT 1` probes after each pause and 
 Every case checks the cumulative visible row count outside the timed interval, excluding the setup row.
 The last JSON line should report 8,832 visible rows for the default run or 9,600 for the extended run.
 
+==== Writer qualification
+
+The five qualification profiles each start a fresh placed loopback host and reuse one table for the entire invocation.
+They use the same four runtime workers, physical WAL sync, quorum, advancing keeper clock and compaction loop as the fixed-table profiles above.
+The host allows 256 connections and enforces a two-hour timeout per invocation.
+Run one exact test at a time with the Python environment above.
+From the repository root, use the following commands.
+
+[source,shell]
+----
+cd rust
+export RUST_MIN_STACK=16777216
+(
+    for profile in fine duration mixed disjoint hot_key; do
+        cargo test --locked --release -p rtdb-host --features test-support --test wire \
+            "profile_fixed_table_${profile}" -- --exact --ignored --nocapture || exit 1
+    done
+)
+----
+
+`fine` uses the existing single-row insert measurement with 1,024 commits per point.
+It covers 1 through 8 clients, then 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 72, 80, 88, 96, 112, 128, 144, 160, 192, 224 and 256.
+Set `RTDB_QUALIFY_CLIENTS=all` for every integer from 1 to 256.
+Set `RTDB_QUALIFY_WRITES` to change the number of commits per point, with at least one per client.
+
+The other four profiles default to 30 seconds per point at 8, 16, 32, 48, 64 and 96 clients.
+These points cover the throughput rise, the region around the prior peak at 64 and the onset of saturation.
+Set `RTDB_QUALIFY_SECONDS` to a positive whole number of seconds.
+For any profile, `RTDB_QUALIFY_CLIENTS` accepts a space-separated list in execution order, including repeats.
+Mixed and hot-key runs require at least two clients.
+For example, from `rust/`, run a longer ascending and descending insert comparison or a traced contention case as follows.
+
+[source,shell]
+----
+RTDB_QUALIFY_SECONDS=120 RTDB_QUALIFY_CLIENTS="32 48 64 64 48 32" \
+    cargo test --locked --release -p rtdb-host --features test-support --test wire \
+    profile_fixed_table_duration -- --exact --ignored --nocapture
+RTDB_PROFILE_PHASES=1 RTDB_QUALIFY_SECONDS=60 RTDB_QUALIFY_CLIENTS="8 32" \
+    cargo test --locked --release -p rtdb-host --features test-support --test wire \
+    profile_fixed_table_hot_key -- --exact --ignored --nocapture
+----
+
+* `duration` inserts fresh integer keys and checks the cumulative visible row count after every point, as does `fine`.
+* `disjoint` assigns each writer its own counter and checks every increment.
+* `mixed` assigns half the clients to point reads on the writers' counters, with an extra writer for odd totals.
+Each reader must see a nondecreasing value including all increments acknowledged before its read began and excluding those started after its read finished.
+* `hot_key` sends all writers to one counter.
+Successful increments must form a gapless sequence consistent with the order of nonoverlapping calls.
+Only SQLSTATE `40001` with detail code `rtdb.session/serialization-failure` counts as a conflict, and only in this workload.
+
+All counter writes use autocommit `UPDATE ... SET v = v + 1 ... RETURNING _id,v`.
+Returning the row makes the resolution observed, so the client can see a serialization failure under contention.
+The harness never retries or counts a refusal as a commit.
+It checks the full counter table from a fresh connection after every point, including keys idle in that case.
+Unexpected errors, mismatched results, a client that never issues a request or a window with no commits fail the profile.
+
+Each validated point emits a JSON line with the workload, one-based round, client count, write count, commits/s and cumulative visible rows.
+The timed profiles use one monotonic start and deadline across connected clients, with one outstanding request per client.
+Rates use actual elapsed time through the drain of in-flight requests.
+Connection setup, initial data and final checks stay outside the measured interval.
+The timed reports separate successful write, read and serialization failure counts and p50/p95/p99 latencies in milliseconds.
+An empty latency distribution is `null`.
+Set `RTDB_PROFILE_PHASES=1` for a per-point `phases` snapshot as described below.
+Any keeper WAL sync failure observed in that snapshot fails qualification.
+Use untraced runs for throughput comparisons.
+To run only the Python regression tests from the repository root, use `python3 -m unittest discover -s bench/scripts -p test_writer_qualification.py`.
+
 ==== Commit phase diagnostics
 
 Set RTDB_PROFILE_PHASES=1 when running one ignored profile in its own test process to collect debug events across the runtime.

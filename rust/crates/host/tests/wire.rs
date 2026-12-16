@@ -3646,6 +3646,42 @@ async fn profile_fixed_table_saturation() {
     fixed_table_profile(config, "1", "1024", &["64", "128", "256", "256", "128", "64"]).await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "fixed-table pgwire fine sweep from 1 through 256 clients"]
+async fn profile_fixed_table_fine() {
+    qualify_fixed_table("fine").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "fixed-table pgwire inserts over a common duration"]
+async fn profile_fixed_table_duration() {
+    qualify_fixed_table("duration").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "fixed-table pgwire point reads concurrent with counter updates"]
+async fn profile_fixed_table_mixed() {
+    qualify_fixed_table("mixed").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "fixed-table pgwire updates on disjoint keys"]
+async fn profile_fixed_table_disjoint() {
+    qualify_fixed_table("disjoint").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "fixed-table pgwire updates contending for one key"]
+async fn profile_fixed_table_hot_key() {
+    qualify_fixed_table("hot-key").await;
+}
+
+async fn qualify_fixed_table(workload: &str) {
+    let config = ServerConfig { maximum_connections: 256, ..ServerConfig::default() };
+    let args = ["writer_qualification.py", "LOOPBACK", "--fixed-table", workload];
+    run_fixed_table(config, &args, Duration::from_secs(2 * 60 * 60)).await;
+}
+
 async fn fixed_table_profile(config: ServerConfig, rounds: &str, writes: &str, clients: &[&str]) {
     let mut args = vec![
         "commit_profile.py", "LOOPBACK", "--fixed-table", "--rounds", rounds, "--writes", writes, "--samples", "24", "--clients",
