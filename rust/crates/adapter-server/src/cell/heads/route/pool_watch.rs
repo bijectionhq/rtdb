@@ -470,7 +470,7 @@ impl PoolWatch {
         })
     }
 
-    pub(super) async fn apply_feed_change(
+    async fn apply_feed_change(
         &self,
         verifier: &PoolFeedVerifier,
         capability: &AdmittedCapability,
