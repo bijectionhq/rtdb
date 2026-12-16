@@ -88,10 +88,16 @@ export RTDB_MINIO_REGION
 run_test() {
     bucket=$1
     name=$2
+    case_id="blob_store::minio_contract::$name"
+    result="$work/$name.log"
+    # Cargo exits successfully even when an exact filter selects no tests.
     if RTDB_MINIO_BUCKET="$bucket" RUST_TEST_NOCAPTURE=1 cargo test --locked -p rtdb-s3 --lib \
-        "blob_store::minio_contract::$name" -- --ignored --exact; then
+        "$case_id" -- --ignored --exact --format pretty --color never >"$result" &&
+        grep -Fxq "test $case_id ... ok" "$result"; then
+        cat "$result"
         printf 'PASS %s\n' "$name"
     else
+        cat "$result"
         printf 'FAIL %s\n' "$name" >&2
         return 1
     fi

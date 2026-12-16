@@ -16,7 +16,8 @@ The script starts its own server and reports the production open probe, blob ope
 The open test expects RTDB to refuse a bucket without the required multipart-abort lifecycle action.
 The blob operations test bypasses only that lifecycle check.
 
-MinIO revision `9e49d5e7a648` failed the blob operations contract.
+MinIO revisions `9e49d5e7a648` and `7aac2a2c5b7c` failed the blob operations contract.
+On `7aac2a2c5b7c` the register contract passed and production open refused the missing multipart-abort rule as expected.
 A DELETE carrying the old object's ETag in `If-Match` reported success and removed the replacement.
 The contract requires a conflict and leaves the replacement and its ETag intact.
 A separate read before DELETE cannot enforce this condition because a concurrent writer can replace the object between requests.
