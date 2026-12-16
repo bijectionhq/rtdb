@@ -336,7 +336,19 @@ async fn reach_catalogs_in(
     historical: bool,
 ) -> Result<()> {
     let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
-    visit_catalog_objects(storage, roots, historical, &cache, |key| {
+    let mut names_cache = BTreeMap::new();
+    reach_catalogs_with_cache(storage, roots, reachable, historical, &cache, &mut names_cache).await
+}
+
+async fn reach_catalogs_with_cache(
+    storage: &ErasureStorage,
+    roots: &[DbRoot],
+    reachable: &mut BTreeSet<ObjectKey>,
+    historical: bool,
+    cache: &Arc<PageCache>,
+    names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
+) -> Result<()> {
+    visit_catalog_objects_with_names(storage, roots, historical, cache, names_cache, |key| {
         reachable.insert(key);
         ready(Ok(true))
     }).await.map(drop)
@@ -348,12 +360,33 @@ async fn visit_catalog_objects<F>(
     roots: &[DbRoot],
     historical: bool,
     cache: &Arc<PageCache>,
+    visit: impl FnMut(ObjectKey) -> F + Send,
+) -> Result<bool>
+where F: Future<Output = Result<bool>> + Send,
+{
+    let mut names_cache = BTreeMap::new();
+    visit_catalog_objects_with_names(storage, roots, historical, cache, &mut names_cache, visit).await
+}
+
+async fn visit_catalog_objects_with_names<F>(
+    storage: &ErasureStorage,
+    roots: &[DbRoot],
+    historical: bool,
+    cache: &Arc<PageCache>,
+    names_cache: &mut BTreeMap<Uuid, rtdb_keys::lineage::ObjectNameKey>,
     mut visit: impl FnMut(ObjectKey) -> F + Send,
 ) -> Result<bool>
 where F: Future<Output = Result<bool>> + Send,
 {
     for DbRoot { db, root } in roots {
-        let names = storage.object_names(*db).await?;
+        let names = match names_cache.get(db) {
+            Some(cached) => cached.clone(),
+            None => {
+                let loaded = storage.object_names(*db).await?;
+                names_cache.insert(*db, loaded.clone());
+                loaded
+            }
+        };
         let pages = reachable_pages(*root, storage.store().clone(), names.clone(), Arc::clone(cache), storage.head_codec());
         futures::pin_mut!(pages);
         while let Some(key) = pages.next().await {
@@ -1724,11 +1757,15 @@ impl Reclamation<'_> {
             return Ok((Vec::new(), unreadable));
         }
         let (_, roots) = first;
+        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let mut names_cache = BTreeMap::new();
         let mut reach = BTreeSet::new();
         let mut walked = BTreeSet::new();
         let mut unreadable = BTreeSet::new();
         for root @ (db, through, digest) in roots {
-            if self.reach(&[db_root(db, through, digest)], &mut reach).await.is_err() { unreadable.insert(db); }
+            if reach_catalogs_with_cache(self.storage, &[db_root(db, through, digest)], &mut reach, false, &cache, &mut names_cache).await.is_err() {
+                unreadable.insert(db);
+            }
             walked.insert(root);
         }
         if !unreadable.is_empty() {
@@ -1748,7 +1785,7 @@ impl Reclamation<'_> {
         candidates.retain(|key| !accounted.contains(key) && !reach.contains(key));
         for (db, through, digest) in roots.into_iter().filter(|root| !walked.contains(root)) {
             if candidates.is_empty() { break; }
-            if self.reach(&[db_root(db, through, digest)], &mut reach).await.is_err() {
+            if reach_catalogs_with_cache(self.storage, &[db_root(db, through, digest)], &mut reach, false, &cache, &mut names_cache).await.is_err() {
                 return Ok((Vec::new(), BTreeSet::from([db])));
             }
             candidates.retain(|key| !reach.contains(key));
