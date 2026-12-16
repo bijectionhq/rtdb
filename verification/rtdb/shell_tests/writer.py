@@ -1100,14 +1100,32 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("window-pending", law, original, (replacement,))
 
-    def test_deferred_reads_end_the_stamp_subscription_and_repair_only_the_head(self):
-        for original, replacement in (
-            ("prepared.witness = None;", ""),
-            ("let partial = repair.take();", "let partial = None;"),
-            ("work.refresh(snapshot, cohort, partial, features, buffers, memory).await.ok()", "None"),
+    def test_side_refresh_preserves_keys_witnesses_and_priority(self):
+        cohort = "a single closed refresh round clears witnesses and keeps each repair with its request"
+        keys = "same-key retries wait for their leader and a pinned tail closes bypass"
+        drain = "a hard barrier closes intake while resident refreshes drain before burst exit"
+        priority = "ready refreshes outrank channel intake and only batchable writes can pass"
+        for law, original, replacement in (
+            (cohort, "prepared.witness = None;", ""),
+            (cohort, "let work = without_witness(work);", ""),
+            (cohort, "self.active.is_some() || self.pending.is_empty()", "self.pending.is_empty()"),
+            (cohort, "work.refresh(snapshot, cohort, partial, features, buffers, memory).await.ok()", "None"),
+            (cohort, "_ => Preparation::Pinned,", "_ => Preparation::Refreshed,"),
+            (cohort, ".buffered(remaining).ready_chunks(remaining)", ".buffer_unordered(remaining).chunks(remaining)"),
+            (keys, "side.blocked_keys.get_mut(&key)", "None"),
+            (keys, "deferred.blocked_keys.contains(&key)", "false"),
+            (keys, "deferred.blocked_keys.insert(work.key());", ""),
+            (keys, "deferred.missed.push((work, repair));", "deferred.missed.push((work, None));"),
+            (keys, "queued.extend(retries);", ""),
+            (drain, "staged.is_empty() && side.is_empty()", "staged.is_empty()"),
+            (drain, "barrier.is_none() && side.held.is_empty()", "barrier.is_none()"),
+            (drain, "time.stage(clock.now() - deciding, 0);", "time.stage(clock.now() - deciding, 1);"),
+            (drain, "queued = side.ready(), if stopped.is_none()", "queued = side.ready(), if limit > 0"),
+            (priority, "barrier.is_none() && !side.has_priority()", "barrier.is_none()"),
+            (priority, "!job.batches.is_empty()", "false"),
+            (priority, "work.preparation != Preparation::Pinned && work.request.publication_live_until().is_none()", "true"),
         ):
-            self.check_rejected_replacements("group-commit",
-                "refresh preserves the displaced barrier and bounds reentry", original, (replacement,))
+            self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
     def test_writer_preparation_reentry(self):
         for law, original, replacement in (
@@ -1117,16 +1135,8 @@ class WriterShellTests(ShellCase):
              "if p.mark == snapshot.mark", "if true"),
             ("refresh binds repair to the snapshot and validates the receipt key",
              "set.cut() == snapshot.acknowledged_cut() && set.contains(&key)", "set.cut() == snapshot.acknowledged_cut()"),
-            ("refresh preserves the displaced barrier and bounds reentry",
-             "let following = barrier.take();", "let following = None;"),
-            ("refresh preserves the displaced barrier and bounds reentry",
-             "_ => Preparation::Pinned,", "_ => Preparation::Refreshed,"),
-            ("refresh preserves the displaced barrier and bounds reentry",
-             ".buffered(remaining).ready_chunks(remaining)", ".buffer_unordered(remaining).chunks(remaining)"),
-            ("refresh blocks intake while the actor selects other events",
-             "if !refreshing && !upload.as_ref()", "if !upload.as_ref()"),
-            ("refresh blocks intake while the actor selects other events",
-             " && !upload.as_ref().is_some_and(CutTask::blocks_intake)", ""),
+            ("only the actor takes the next barrier and a blocking cut stops fresh intake",
+             "if !upload.as_ref().is_some_and(CutTask::blocks_intake)", "if true"),
             ("the last retention search and completed cut phases stop fresh intake",
              "Self::Files { task, .. } => task.is_finished(),", "Self::Files { .. } => false,"),
             ("the last retention search and completed cut phases stop fresh intake",
@@ -1137,13 +1147,14 @@ class WriterShellTests(ShellCase):
             ("the last retention search and completed cut phases stop fresh intake",
              "Self::Checkpoint { intake: CutIntake::FinalRetention, .. } => true,",
              "Self::Checkpoint { intake: CutIntake::FinalRetention, .. } => false,"),
-            ("stale receipt preparation stops the group before a fresh order",
+            ("a stale receipt skips only its own order and a pinned member stops bypass",
              "prepared.durable.cut() != self.database.durable_transactions().cut()", "false"),
-            ("refresh stops before staging and returns only the decided prefix",
-             "let Some(decision) = decision.transpose() else { break };",
-             "let Some(decision) = decision.transpose() else { continue };"),
-            ("buffered writes precede later channel arrivals",
-             "if barrier.is_some() { break; }", "if false { break; }"),
+            ("a stale receipt skips only its own order and a pinned member stops bypass",
+             "decisions.push(GroupDecision::Missed(None));", "break;"),
+            ("a stale receipt skips only its own order and a pinned member stops bypass",
+             "if missed && preparation == Preparation::Pinned", "if false"),
+            ("a missing round yields its own read credit without staging a grant",
+             "decisions.push(GroupDecision::Missed(repair));", "break;"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 

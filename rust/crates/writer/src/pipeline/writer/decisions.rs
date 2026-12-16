@@ -3,7 +3,7 @@
 use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
-/// Only the stopped member owns this read round. No verdict or grant crosses the yield.
+/// Each missed request owns its own read round. No verdict or grant crosses the yield.
 pub(super) struct Repair {
     pub(super) mark: SnapshotMark,
     pub(super) reads: ReadSet,
@@ -11,9 +11,9 @@ pub(super) struct Repair {
     pub(super) admission: Admission,
 }
 
-pub(super) struct DecisionBatch {
-    pub(super) decisions: Vec<Result<Planned>>,
-    pub(super) repair: Option<Repair>,
+pub(super) enum GroupDecision {
+    Decided(Result<Planned>),
+    Missed(Option<Repair>),
 }
 
 enum Resolution {
@@ -352,12 +352,12 @@ impl Writes<'_> {
 
     /// Decides `requests` in order on the speculative head, each from the reads its caller prefetched at a snapshot
     /// when it has them ([`first_reads`]).
-    /// A short result leaves the first unprepared request and its suffix unordered.
+    /// Distinct keys can pass a miss until a pinned request closes the group.
     pub(super) async fn decide_group(
         &mut self,
         requests: Vec<DecisionInput<'_>>,
-    ) -> DecisionBatch {
-        let mut repair = None;
+    ) -> Vec<GroupDecision> {
+        let mut missed = false;
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
@@ -377,6 +377,13 @@ impl Writes<'_> {
                 })
             {
                 tracing::debug!(target: "rtdb::writer::commit", receipt_refreshes = 1u64);
+                group_time = None;
+                decisions.push(GroupDecision::Missed(None));
+                missed = true;
+                continue;
+            }
+            let mut repair = None;
+            if missed && preparation == Preparation::Pinned {
                 break;
             }
             let decision = async {
@@ -442,10 +449,17 @@ impl Writes<'_> {
                 let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
                 Ok(Some(planned.holding(admission)))
             }.await;
-            let Some(decision) = decision.transpose() else { break };
-            decisions.push(decision);
+            match decision.transpose() {
+                Some(result) => decisions.push(GroupDecision::Decided(result)),
+                None => {
+                    // A provisional ordered sample must not mask a later request's own witness.
+                    group_time = None;
+                    decisions.push(GroupDecision::Missed(repair));
+                    missed = true;
+                }
+            }
         }
-        DecisionBatch { decisions, repair }
+        decisions
     }
 }
 
@@ -1003,9 +1017,9 @@ mod tests {
                 basis: None, preparation: Preparation::Pinned, claims: &claims,
             },
         ]).await;
-        let mut decisions = decisions.decisions.into_iter();
+        let mut decisions = decisions.into_iter();
         for offset in 0..2 {
-            let Planned::Append(write) = decisions.next().unwrap().unwrap() else { panic!("expected an append") };
+            let GroupDecision::Decided(Ok(Planned::Append(write))) = decisions.next().unwrap() else { panic!("expected an append") };
             assert_eq!(write.at, Lsn(next.0 + offset));
             if offset == 1 {
                 let Some(EntryBatch::Application(tx)) = EntryBatch::read(

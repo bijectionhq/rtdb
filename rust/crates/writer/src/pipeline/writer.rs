@@ -88,8 +88,6 @@ pub type Reply<T> = oneshot::Sender<Result<T>>;
 enum Submission {
     RevocationPoll(AppendAuthority, Observation),
     Write(Work),
-    Refresh(Box<Refresh>),
-    Buffered(VecDeque<Work>, Box<Option<Submission>>),
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
     #[cfg(test)]
@@ -262,45 +260,6 @@ enum Preparation {
     Pinned,
 }
 
-struct Refresh {
-    _task: AbortOnDropHandle<()>,
-    batches: mpsc::Receiver<Vec<Work>>,
-    remaining: usize,
-    clock: Arc<dyn rtdb_effects::Monotonic>,
-    blocked_since: Option<Tick>,
-    following: Option<Submission>,
-}
-
-impl Refresh {
-    async fn ready(barrier: &mut Option<Submission>) {
-        let Some(Submission::Refresh(refresh)) = barrier else { unreachable!() };
-        let started = *refresh.blocked_since.get_or_insert_with(|| refresh.clock.now());
-        // A cancelled select retains both the queue and the start of this wait.
-        let batch = refresh.batches.recv().await;
-        let elapsed = refresh.clock.now() - started;
-        refresh.blocked_since = None;
-        tracing::debug!(target: "rtdb::writer::commit",
-            refresh_block_us = elapsed.as_micros() as u64, remaining = refresh.remaining);
-        let Some(batch) = batch else {
-            // A stopped child dropped any remaining reply senders.
-            *barrier = refresh.following.take();
-            return;
-        };
-        refresh.remaining -= batch.len();
-        let following = if refresh.remaining == 0 { refresh.following.take() } else { barrier.take() };
-        *barrier = Some(Submission::Buffered(batch.into(), Box::new(following)));
-    }
-
-    fn pop(barrier: &mut Option<Submission>) -> Option<Work> {
-        let Some(Submission::Buffered(queue, following)) = barrier else { return None };
-        let work = queue.pop_front();
-        if queue.is_empty() {
-            *barrier = following.take();
-        }
-        work
-    }
-}
-
 struct Work {
     preparation: Preparation,
     request: GuardedWrite,
@@ -334,7 +293,7 @@ struct RefreshCohort {
 impl RefreshCohort {
     fn new(seat: Option<rtdb_log::segment_log::SeatedLog>, members: usize) -> Self {
         Self {
-            seat, members: std::num::NonZeroUsize::new(members).expect("a deferred prefix has a first member"),
+            seat, members: std::num::NonZeroUsize::new(members).expect("a refresh has at least one member"),
             round: tokio::sync::OnceCell::new(),
         }
     }
@@ -385,8 +344,8 @@ impl Work {
         Ok(Prefetched { mark: snapshot.mark, durable, reads: reads?, admission, witness })
     }
 
-    /// Reuse only facts. The stopped member replaces its residual keys at the exact
-    /// predecessor. Untouched members retain their original marks for first_reads.
+    /// Reuse only facts. Each repair replaces residual keys only at its exact predecessor.
+    /// Retained preparations keep their original marks for first_reads.
     async fn refresh(
         &mut self, snapshot: &DecisionSnapshot, cohort: &RefreshCohort, partial: Option<decisions::Repair>,
         features: &'static [&'static str], buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
@@ -1266,16 +1225,12 @@ impl Writer {
                     Control::FenceForMove(reply) => Submission::FenceForMove(reply),
                     Control::DrainFenceLineage { namespace, rebuild, reply } => Submission::DrainFenceLineage { namespace, rebuild, reply },
                 }
-            } else if let Some(work) = Refresh::pop(&mut barrier) {
-                Submission::Write(work)
-            } else if barrier.is_some() && !matches!(barrier, Some(Submission::Refresh(_))) {
-                barrier.take().expect("ordered barrier")
+            } else if let Some(ordered) = barrier.take() {
+                ordered
             } else {
-                let refreshing = barrier.is_some();
                 tokio::select! {
-                    () = Refresh::ready(&mut barrier), if refreshing => continue,
-                    (epoch, observation) = revocations.next(&database), if !refreshing => Submission::RevocationPoll(epoch, observation),
-                    observed = fence_enrollment.next(&database), if !refreshing => {
+                    (epoch, observation) = revocations.next(&database) => Submission::RevocationPoll(epoch, observation),
+                    observed = fence_enrollment.next(&database) => {
                         if let Err(error) = Box::pin(database.order_fence_enrollment(observed)).await {
                             tracing::warn!(code = %error.code, "Home will retry fence enrollment");
                             Box::pin(database.writes().recover_after_failure()).await;
@@ -1283,7 +1238,7 @@ impl Writer {
                         status.publish(&database);
                         continue;
                     }
-                    submission = input.recv(), if !refreshing && !upload.as_ref().is_some_and(CutTask::blocks_intake) => match submission {
+                    submission = input.recv(), if !upload.as_ref().is_some_and(CutTask::blocks_intake) => match submission {
                         Some(submission) => submission,
                         None => return,
                     },
@@ -1418,7 +1373,6 @@ impl Writer {
             }
             // The Home writer dispatches each submission from its ordered queue.
             match submission {
-                Submission::Refresh(_) | Submission::Buffered(..) => unreachable!("ordered queue handles refresh"),
                 Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
                 Submission::Write(work) if work.batchable() => {
                     Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending,

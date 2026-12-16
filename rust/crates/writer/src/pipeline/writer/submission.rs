@@ -94,7 +94,7 @@ fn target_depth(database: &WriterCore, configured: usize) -> usize {
         .map_or(1, |capacity| capacity.effective_depth().max(2))
 }
 
-/// Decides a bounded stream of batchable writes starting with `first`, in arrival order on
+/// Decides a bounded stream of batchable writes starting with `first`, in decision order on
 /// the speculative head, and keeps several of their batches in flight (Logkeeper API-v1 §5.4): each batch claims its
 /// positions when it is sent, in position order, and is published when it lands, oldest first, each write answered
 /// with its own receipt.
@@ -148,8 +148,9 @@ async fn drive(
     let limit = intake.limit(0);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
+    let mut side = SideRefresh::default();
     // Charge intake, including joins, immediate answers and refusals, exactly once per ordered submission.
-    let mut admitted = stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit).await;
+    let mut admitted = stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit, &mut side).await;
     time.stage(clock.now() - deciding, admitted);
     publish_decided(database, status, &mut staged);
     let mut authority: Option<Authority> = None;
@@ -252,14 +253,15 @@ async fn drive(
                 }
             }
         }
-        let Some(front) = flight.front_mut() else {
+        if flight.is_empty() {
             if let Some((waiters, error)) = stopped.take() {
                 status.snapshot.send_replace(None);
                 withdraw_unclaimed(&mut joined, &mut unclaimed);
+                side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, error).await;
                 return;
             }
-            if unclaimed.is_empty() && staged.is_empty() {
+            if unclaimed.is_empty() && staged.is_empty() && side.is_empty() {
                 return;
             }
             if !unclaimed.is_empty() && let Some(authority) = &authority {
@@ -268,11 +270,10 @@ async fn drive(
                 time.capacity += clock.now() - waiting;
                 tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                     log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
+                continue;
             }
-            continue;
-        };
-        let resuming = matches!(barrier, Some(Submission::Refresh(_) | Submission::Buffered(..)));
-        let limit = if stopped.is_none() && pending.is_none() && (resuming || barrier.is_none())
+        }
+        let limit = if stopped.is_none() && pending.is_none() && barrier.is_none() && side.held.is_empty()
             && gate != SendGate::Drain && !turn.yield_due(database)
         {
             intake.limit(admitted)
@@ -280,7 +281,12 @@ async fn drive(
         let waiting = clock.now();
         let landed = tokio::select! {
             biased;
-            landed = &mut front.sent => landed,
+            landed = async {
+                match flight.front_mut() {
+                    Some(front) => (&mut front.sent).await,
+                    None => std::future::pending().await,
+                }
+            } => landed,
             (epoch, observation) = revocations.next(database), if pending.is_none() && barrier.is_none() => {
                 time.quorum += clock.now() - waiting;
                 *barrier = Some(Submission::RevocationPoll(epoch, observation));
@@ -292,19 +298,34 @@ async fn drive(
                 *pending = control;
                 continue;
             }
-            submission = refill(input, barrier), if (resuming || input_open)
+            queued = side.ready(), if stopped.is_none() && gate != SendGate::Drain && !side.is_empty() => {
+                let deciding = clock.now();
+                time.quorum += deciding - waiting;
+                if queued.is_empty() {
+                    side.start_pending(database);
+                    continue;
+                }
+                stage_batch(database, &mut staged, &mut joined, queued, &mut side).await;
+                time.stage(clock.now() - deciding, 0);
+                publish_decided(database, status, &mut staged);
+                FrontierEvent::Decided.report(database, submitted(&flight));
+                continue;
+            }
+            submission = input.recv(), if input_open
                 && limit > 0 && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
                 let deciding = clock.now();
                 time.quorum += deciding - waiting;
                 match submission {
+                    Some(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
+                        *barrier = Some(Submission::Write(work));
+                    }
                     Some(Submission::Write(work)) if work.batchable() => {
-                        admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, limit).await;
+                        admitted += stage_ready(database, &mut staged, &mut joined, input, barrier, controls, work, limit, &mut side).await;
                         time.stage(clock.now() - deciding, admitted - time.admitted);
                         publish_decided(database, status, &mut staged);
                         FrontierEvent::Decided.report(database, submitted(&flight));
                     }
                     Some(submission) => *barrier = Some(submission),
-                    None if resuming => continue,
                     None => input_open = false,
                 }
                 continue;
@@ -380,6 +401,7 @@ async fn drive(
                     }
                 }
                 withdraw_unclaimed(&mut joined, &mut unclaimed);
+                side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, failed.into_error()).await;
                 return;
             }
@@ -392,6 +414,7 @@ async fn drive(
             Err(error) => {
                 status.snapshot.send_replace(None);
                 abandon(&mut joined, &mut flight, &mut unclaimed, stopped.take(), time, clock.as_ref()).await;
+                side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
                 return;
             }
@@ -477,17 +500,6 @@ async fn abandon(
     withdraw_unclaimed(joined, unclaimed);
 }
 
-/// Poll an ordered refresh while the oldest append is in flight.
-/// Cancellation leaves its receiver in the barrier. A stopped worker may expose
-/// a displaced barrier, so only an empty queue on entry can poll the channel.
-async fn refill(input: &mut mpsc::Receiver<Submission>, barrier: &mut Option<Submission>) -> Option<Submission> {
-    if barrier.is_none() { return input.recv().await; }
-    if matches!(barrier, Some(Submission::Refresh(_))) {
-        Refresh::ready(barrier).await;
-    }
-    Refresh::pop(barrier).map(Submission::Write)
-}
-
 /// Extend the contiguous staged prefix from ready arrivals without waiting for a timer.
 /// Every pass spends resident credit even if every request replays. A queued barrier,
 /// due deadline or control closes the group before another pass can start.
@@ -500,22 +512,24 @@ async fn stage_ready(
     controls: &mpsc::Receiver<Control>,
     first: Work,
     limit: usize,
+    side: &mut SideRefresh,
 ) -> usize {
     let mut queued = vec![first];
-    fill(input, barrier, &mut queued, limit);
+    fill(input, barrier, &mut queued, limit, side);
     let mut admitted = queued.len();
-    stage_batch(database, staged, joined, queued, barrier).await;
+    stage_batch(database, staged, joined, queued, side).await;
     let seal = loop {
         if admitted == limit { break "resident_limit"; }
         if barrier.is_some() { break "barrier"; }
+        if side.has_priority() { break "refresh"; }
         if input.is_empty() { break "idle"; }
         if !controls.is_empty() { break "control"; }
         if database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) { break "expiry"; }
         let mut arrivals = Vec::new();
-        fill(input, barrier, &mut arrivals, limit - admitted);
+        fill(input, barrier, &mut arrivals, limit - admitted, side);
         if arrivals.is_empty() { break "barrier"; }
         admitted += arrivals.len();
-        stage_batch(database, staged, joined, arrivals, barrier).await;
+        stage_batch(database, staged, joined, arrivals, side).await;
     };
     tracing::debug!(target: "rtdb::writer::commit", seal, ready_at_seal = input.len() as u64,
         staged_at_seal = staged.len() as u64);
@@ -527,14 +541,13 @@ fn fill(
     barrier: &mut Option<Submission>,
     queued: &mut Vec<Work>,
     limit: usize,
+    side: &SideRefresh,
 ) {
-    while queued.len() < limit {
-        if let Some(work) = Refresh::pop(barrier) {
-            queued.push(work);
-            continue;
-        }
-        if barrier.is_some() { break; }
+    while queued.len() < limit && barrier.is_none() && !side.has_priority() {
         match input.try_recv() {
+            Ok(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
+                *barrier = Some(Submission::Write(work));
+            }
             Ok(Submission::Write(work)) if work.batchable() => queued.push(work),
             Ok(submission) => *barrier = Some(submission),
             Err(_) => break,
@@ -551,7 +564,7 @@ fn publish_decided(database: &WriterCore, status: &Observations, staged: &mut Ve
 
 pub(super) async fn stage_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
-    barrier: &mut Option<Submission>,
+    side: &mut SideRefresh,
 ) {
     // A recovery that did not finish after an earlier failure is retried by the next write, before it is decided.
     database.writes().recover_after_failure().await;
@@ -559,94 +572,200 @@ pub(super) async fn stage_batch(
     let deciding = clock.now();
     let drained_batch_size = queued.len();
     let mut distinct = Vec::new();
-    let mut deferred = Deferred::default();
     let mut keys = BTreeSet::new();
+    let mut deferred = Deferred::default();
     for mut work in queued {
         work.observe_queue(deciding);
         let key = work.key();
         if keys.contains(&key) {
-            deferred = stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct)).await;
+            stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct), &mut deferred).await;
             keys.clear();
         }
         // A staged key already passed retained-receipt lookup and stays reserved through settlement.
         if database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key)) {
             drop(work.prefetched.take());
             joined.0.entry(key).or_default().push(work);
-        } else if !deferred.works.is_empty() {
-            deferred.works.push(work);
+        } else if !deferred.held.is_empty() || (!deferred.missed.is_empty() && !can_bypass(&work)) {
+            deferred.held.push(work);
+        } else if let Some(retries) = side.blocked_keys.get_mut(&key) {
+            retries.push(without_witness(work));
+        } else if deferred.blocked_keys.contains(&key) {
+            deferred.missed.push((work, None));
         } else {
             keys.insert(key);
             distinct.push(work);
         }
     }
     if !distinct.is_empty() {
-        deferred = stage_distinct_batch(database, staged, joined, distinct).await;
+        stage_distinct_batch(database, staged, joined, distinct, &mut deferred).await;
     }
-    if !deferred.works.is_empty() {
-        defer_reads(database, barrier, deferred);
-    }
+    side.enqueue(database, deferred);
     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, drained_batch_size,
         decide_us_per_write = clock.now().duration_since(deciding).as_secs_f64() * 1_000_000.0 / drained_batch_size as f64);
 }
 
-#[derive(Default)]
-struct Deferred {
-    works: Vec<Work>,
-    repair: Option<decisions::Repair>,
+fn can_bypass(work: &Work) -> bool {
+    work.preparation != Preparation::Pinned && work.request.publication_live_until().is_none()
+        && work.request.fence_read_count().is_none() && work.batchable()
 }
 
-/// Keep the drained suffix in front of the displaced barrier. One owned task
-/// shares one immutable snapshot across at most one intake of preparations.
-fn defer_reads(database: &WriterCore, barrier: &mut Option<Submission>, deferred: Deferred) {
-    let Deferred { works: mut deferred, mut repair } = deferred;
-    tracing::debug!(target: "rtdb::writer::commit", deferred_writes = deferred.len() as u64);
-    // End the old time subscription for every member, including those never reached.
-    for work in &mut deferred {
-        if let Some(prepared) = &mut work.prefetched { prepared.witness = None; }
+fn without_witness(mut work: Work) -> Work {
+    if let Some(prepared) = &mut work.prefetched { prepared.witness = None; }
+    work
+}
+
+#[derive(Default)]
+struct Deferred {
+    missed: Vec<(Work, Option<decisions::Repair>)>,
+    blocked_keys: BTreeSet<TxKey>,
+    held: Vec<Work>,
+}
+
+struct Refresh {
+    _task: AbortOnDropHandle<()>,
+    batches: mpsc::Receiver<Vec<Work>>,
+    remaining: usize,
+    clock: Arc<dyn rtdb_effects::Monotonic>,
+    blocked_since: Option<Tick>,
+    hold_tail: bool,
+}
+
+/// All members retain their original Intake slot through reentry.
+/// Each blocked key owns its waiting retries until its leader returns to ordering.
+#[derive(Default)]
+pub(super) struct SideRefresh {
+    active: Option<Refresh>,
+    pending: Vec<(Work, Option<decisions::Repair>)>,
+    blocked_keys: BTreeMap<TxKey, Vec<Work>>,
+    held: Vec<Work>,
+}
+
+impl SideRefresh {
+    fn is_empty(&self) -> bool {
+        self.active.is_none() && self.pending.is_empty() && self.held.is_empty()
     }
-    let snapshot = database.seat.phase.serving().and_then(|writer| writer.pipeline.decision_snapshot().ok());
-    let following = barrier.take();
-    let Some(snapshot) = snapshot else {
-        for work in &mut deferred { work.preparation = Preparation::Pinned; }
-        *barrier = Some(Submission::Buffered(deferred.into(), Box::new(following)));
-        return;
-    };
-    let buffers = Arc::clone(&database.buffers);
-    let memory = Arc::clone(&database.options.memory);
-    let features = database.write_view().write_features();
-    let seat = database.db_log.seat().cloned();
-    let remaining = deferred.len();
-    let cohort = RefreshCohort::new(seat, remaining);
-    let (send, batches) = mpsc::channel(remaining);
-    let task = AbortOnDropHandle::new(tokio::spawn(async move {
-        use futures::StreamExt;
-        let mut prepared = futures::stream::iter(deferred.into_iter().map(|mut work| {
-            let (snapshot, cohort, buffers, memory) = (&snapshot, &cohort, &buffers, &memory);
-            let partial = repair.take();
-            async move {
-                if work.preparation != Preparation::Pinned {
+
+    fn has_priority(&self) -> bool {
+        !self.held.is_empty() || self.active.as_ref().is_some_and(|job| !job.batches.is_empty())
+    }
+
+    fn enqueue(&mut self, database: &WriterCore, deferred: Deferred) {
+        let Deferred { missed, held, .. } = deferred;
+        if !missed.is_empty() {
+            tracing::debug!(target: "rtdb::writer::commit", side_refresh_deferred = missed.len() as u64,
+                deferred_writes = missed.len() as u64);
+            for (work, repair) in missed {
+                use std::collections::btree_map::Entry;
+                let work = without_witness(work);
+                match self.blocked_keys.entry(work.key()) {
+                    Entry::Vacant(slot) => {
+                        slot.insert(Vec::new());
+                        self.pending.push((work, repair));
+                    }
+                    Entry::Occupied(mut slot) => slot.get_mut().push(work),
+                }
+            }
+        }
+        if !held.is_empty() {
+            // The pinned member closes intake and precedes any trailing chunks of this round.
+            self.held.splice(..0, held.into_iter().map(without_witness));
+            if let Some(job) = &mut self.active { job.hold_tail = true; }
+        }
+        self.start_pending(database);
+    }
+
+    fn start_pending(&mut self, database: &WriterCore) {
+        if self.active.is_some() || self.pending.is_empty() { return; }
+        let deferred = std::mem::take(&mut self.pending);
+        let snapshot = database.seat.phase.serving().and_then(|writer| writer.pipeline.decision_snapshot().ok());
+        let Some(snapshot) = snapshot else {
+            let mut pinned = Vec::new();
+            for (mut work, _) in deferred {
+                work.preparation = Preparation::Pinned;
+                self.release(work, &mut pinned);
+            }
+            pinned.append(&mut self.held);
+            self.held = pinned;
+            return;
+        };
+        let buffers = Arc::clone(&database.buffers);
+        let memory = Arc::clone(&database.options.memory);
+        let features = database.write_view().write_features();
+        let seat = database.db_log.seat().cloned();
+        let remaining = deferred.len();
+        let cohort = RefreshCohort::new(seat, remaining);
+        let (send, batches) = mpsc::channel(remaining);
+        let task = AbortOnDropHandle::new(tokio::spawn(async move {
+            use futures::StreamExt;
+            let mut prepared = futures::stream::iter(deferred.into_iter().map(|(mut work, partial)| {
+                let (snapshot, cohort, buffers, memory) = (&snapshot, &cohort, &buffers, &memory);
+                async move {
                     work.prefetched = work.refresh(snapshot, cohort, partial, features, buffers, memory).await.ok();
                     work.preparation = match (work.preparation, work.prefetched.is_some()) {
                         (Preparation::Initial, true) => Preparation::Refreshed,
                         _ => Preparation::Pinned,
                     };
+                    work
                 }
-                work
+            })).buffered(remaining).ready_chunks(remaining);
+            while let Some(batch) = prepared.next().await {
+                if send.send(batch).await.is_err() { break; }
             }
-        })).buffered(remaining).ready_chunks(remaining);
-        while let Some(batch) = prepared.next().await {
-            if send.send(batch).await.is_err() { break; }
+        }));
+        self.active = Some(Refresh {
+            _task: task, batches, remaining, clock: database.monotonic(), blocked_since: None, hold_tail: false,
+        });
+    }
+
+    fn release(&mut self, work: Work, queued: &mut Vec<Work>) {
+        let retries = self.blocked_keys.remove(&work.key()).expect("refresh owns its key");
+        queued.push(work);
+        queued.extend(retries);
+    }
+
+    /// The receiver and wait start survive cancellation by an older landing.
+    async fn ready(&mut self) -> Vec<Work> {
+        let Some(job) = &mut self.active else { return std::mem::take(&mut self.held) };
+        let started = *job.blocked_since.get_or_insert_with(|| job.clock.now());
+        let Some(batch) = job.batches.recv().await else {
+            // A stopped child closed its own replies. Settle the waiting retries and pending work too.
+            self.withdraw().await;
+            return Vec::new();
+        };
+        let elapsed = job.clock.now() - started;
+        job.blocked_since = None;
+        tracing::debug!(target: "rtdb::writer::commit",
+            refresh_block_us = elapsed.as_micros() as u64, remaining = job.remaining);
+        let hold_tail = job.hold_tail;
+        job.remaining -= batch.len();
+        if job.remaining == 0 { self.active = None; }
+        let mut queued = Vec::new();
+        for work in batch { self.release(work, &mut queued); }
+        if hold_tail {
+            self.held.extend(queued.into_iter().map(without_witness));
+            return Vec::new();
         }
-    }));
-    *barrier = Some(Submission::Refresh(Box::new(Refresh {
-        _task: task, batches, remaining, clock: database.monotonic(), blocked_since: None, following,
-    })));
+        queued
+    }
+
+    async fn withdraw(&mut self) {
+        // Unordered work may not yet have checked the retained receipt.
+        let error = withdrawn().with_prior_use_unknown();
+        if let Some(mut job) = self.active.take() {
+            while let Some(batch) = job.batches.recv().await {
+                for work in batch { work.origin.fail(error.clone()); }
+            }
+        }
+        for (work, _) in self.pending.drain(..) { work.origin.fail(error.clone()); }
+        for retry in std::mem::take(&mut self.blocked_keys).into_values().flatten() { retry.origin.fail(error.clone()); }
+        for work in self.held.drain(..) { work.origin.fail(error.clone()); }
+    }
 }
 
-/// Stop at the first read miss. Only the decided prefix may leave this intake.
 async fn stage_distinct_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, mut queued: Vec<Work>,
-) -> Deferred {
+    deferred: &mut Deferred,
+) {
     if queued.iter().any(|work| work.request.publication_live_until().is_some() || work.request.fence_read_count().is_some()) {
         for mut work in queued {
             let prefetched = work.prefetched.take();
@@ -659,7 +778,7 @@ async fn stage_distinct_batch(
             ).await;
             stage(database, staged, joined, work, decision).await;
         }
-        return Deferred::default();
+        return;
     }
     if let Some(writer) = database.seat.phase.serving() {
         for prepared in queued.iter_mut().filter_map(|work| work.prefetched.as_mut()) {
@@ -683,13 +802,24 @@ async fn stage_distinct_batch(
             preparation: work.preparation,
             claims: &work.claims,
         }).collect();
-    // Consume preparation lazily. Stopping at a miss must leave every untouched preparation in its Work.
-    let decisions::DecisionBatch { decisions, repair } = database.writes().decide_group(requests).await;
-    let deferred = queued.split_off(decisions.len());
-    for (work, decision) in queued.into_iter().zip(decisions) {
-        stage(database, staged, joined, work, decision).await;
+    let decisions = database.writes().decide_group(requests).await;
+    let mut works = queued.into_iter();
+    for decision in decisions {
+        let work = works.next().expect("each decision belongs to one request");
+        match decision {
+            decisions::GroupDecision::Decided(result) => {
+                if !deferred.missed.is_empty() {
+                    tracing::debug!(target: "rtdb::writer::commit", occ_bypasses = 1u64);
+                }
+                stage(database, staged, joined, work, result).await;
+            }
+            decisions::GroupDecision::Missed(repair) => {
+                deferred.blocked_keys.insert(work.key());
+                deferred.missed.push((work, repair));
+            }
+        }
     }
-    Deferred { works: deferred, repair }
+    deferred.held.extend(works);
 }
 
 async fn stage(
@@ -797,7 +927,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_ready_refresh_prefix_does_not_wait_for_the_tail_or_release_the_barrier() {
+    async fn a_refresh_holds_matching_arrivals_and_its_ready_prefix_precedes_new_intake() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
@@ -806,29 +936,73 @@ mod tests {
         let (first, _first) = work(put(1, 1, "first"), epoch, basis);
         let (last, _last) = work(put(2, 2, "last"), epoch, basis);
         let (send, batches) = mpsc::channel(2);
-        let mut barrier = Some(Submission::Refresh(Box::new(Refresh {
+        let mut side = SideRefresh::default();
+        side.active = Some(Refresh {
             _task: AbortOnDropHandle::new(tokio::spawn(std::future::pending::<()>())),
-            batches, remaining: 2, clock: writer.monotonic(), blocked_since: None,
-            following: Some(Submission::Flush(oneshot::channel().0)),
-        })));
-        let first_key = first.key();
-        let last_key = last.key();
-        let (arrivals, mut input) = mpsc::channel(1);
-        arrivals.send(Submission::Flush(oneshot::channel().0)).await.unwrap();
-        tokio::select! {
-            biased;
-            _ = refill(&mut input, &mut barrier) => panic!("a later arrival overtook an unfinished refresh"),
-            () = std::future::ready(()) => {}
+            batches, remaining: 2, clock: writer.monotonic(), blocked_since: None, hold_tail: false,
+        });
+        side.blocked_keys.insert(first.key(), Vec::new());
+        side.blocked_keys.insert(last.key(), Vec::new());
+        let (mut retry, _retry) = work(first.request.clone(), epoch, basis);
+        let (mut ready, _ready) = work(put(3, 3, "ready"), epoch, basis);
+        for item in [&mut retry, &mut ready] {
+            item.preparation = Preparation::Initial;
+            item.prefetched = Some(writer.writes().prefetch_at_snapshot(&item.request, &item.claims).await.unwrap());
         }
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+        let mut barrier = None;
+        let (arrivals, mut input) = mpsc::channel(2);
+        arrivals.try_send(Submission::Write(retry)).unwrap();
+        arrivals.try_send(Submission::Write(ready)).unwrap();
+        let mut arrivals_batch = Vec::new();
+        fill(&mut input, &mut barrier, &mut arrivals_batch, 2, &side);
+        stage_batch(&mut writer, &mut staged, &mut joined, arrivals_batch, &mut side).await;
+        assert_eq!(staged.len(), 1);
+        assert_eq!(staged[0].work.request.key, put(3, 3, "ready").key);
+        assert_eq!(side.blocked_keys[&first.key()].len(), 1);
+        arrivals.try_send(Submission::Flush(oneshot::channel().0)).unwrap();
         send.send(vec![first]).await.unwrap();
-        let Some(Submission::Write(prefix)) = refill(&mut input, &mut barrier).await else { panic!("missing prefix") };
-        assert_eq!(prefix.key(), first_key);
-        assert!(matches!(barrier, Some(Submission::Refresh(_))));
-        send.send(vec![last]).await.unwrap();
-        let Some(Submission::Write(tail)) = refill(&mut input, &mut barrier).await else { panic!("missing tail") };
-        assert_eq!(tail.key(), last_key);
+        fill(&mut input, &mut barrier, &mut Vec::new(), 1, &side);
+        assert!(barrier.is_none());
         assert_eq!(input.len(), 1);
+        let prefix = side.ready().await;
+        assert_eq!(prefix.len(), 2);
+        assert_eq!(prefix[0].key(), prefix[1].key());
+        assert!(!side.is_empty());
+        send.send(vec![last]).await.unwrap();
+        assert_eq!(side.ready().await.len(), 1);
+        assert!(side.is_empty());
+    }
+
+    #[tokio::test]
+    async fn flush_waits_for_a_refresh_even_without_an_append_in_flight() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let (mut first, mut reply) = work(put(1, 1, "miss"), epoch, basis);
+        first.preparation = Preparation::Initial;
+        let (later, mut later_reply) = work(put(2, 2, "later"), epoch, basis);
+        let (input, mut receive) = mpsc::channel(2);
+        input.try_send(Submission::Flush(oneshot::channel().0)).unwrap();
+        input.try_send(Submission::Write(later)).unwrap();
+        let (_control, mut controls) = mpsc::channel(1);
+        let status = Observations {
+            status: watch::channel(WriterStatus::of(&writer)).0,
+            fresh: Arc::new(std::sync::Mutex::new(None)),
+            snapshot: watch::channel(None).0,
+        };
+        let mut revocations = RevocationPoll::new(writer.monotonic().now());
+        let mut barrier = None;
+        burst(&mut writer, &status, &mut receive, &mut barrier, &mut controls, &mut None, &mut revocations,
+            first, Turn::Foreground(None)).await;
+        let receipt = reply.try_recv().unwrap().unwrap().0;
+        assert_eq!(writer.head().cut().basis, receipt.basis);
         assert!(matches!(barrier, Some(Submission::Flush(_))));
+        assert_eq!(receive.len(), 1);
+        assert!(matches!(later_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
     }
 
     #[tokio::test]
@@ -842,7 +1016,9 @@ mod tests {
         let (first, first_reply) = work(put(1, 1, "prefix"), epoch, basis);
         let request = put(2, 2, "refresh");
         let (mut second, mut second_reply) = work(request.clone(), epoch, basis);
-        let (retry, retry_reply) = work(request.clone(), epoch, basis);
+        let (mut retry, retry_reply) = work(request.clone(), epoch, basis);
+        retry.preparation = Preparation::Initial;
+        retry.prefetched = Some(writer.writes().prefetch_at_snapshot(&request, &retry.claims).await.unwrap());
         let (later, _later_reply) = work(put(3, 3, "later"), epoch, basis);
         let mut incomplete = writer.writes().prefetch_at_snapshot(&request, &second.claims).await.unwrap();
         incomplete.reads = ReadSet::empty(incomplete.reads.cut());
@@ -857,9 +1033,12 @@ mod tests {
         let mut barrier = None;
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
-        stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut barrier, &controls, first, 4).await;
+        let mut side = SideRefresh::default();
+        stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut barrier, &controls, first, 4, &mut side).await;
         assert_eq!(staged.len(), 1);
-        assert!(matches!(barrier, Some(Submission::Refresh(_))));
+        assert_eq!(side.blocked_keys.len(), 1);
+        assert_eq!(side.blocked_keys.values().next().unwrap().len(), 1);
+        assert!(matches!(barrier, Some(Submission::Flush(_))));
         assert_eq!(writer.seat.phase.writer().unwrap().next, Lsn(next.0 + 1));
         assert!(!writer.seat.phase.writer().unwrap().pipeline.is_deciding(&TxKey { namespace: None, key: request.key.clone() }));
         assert!(matches!(second_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
@@ -868,12 +1047,10 @@ mod tests {
         let (_, receipts) = writer.writes().commit_one(authority, write).await.unwrap();
         joined.answer(&writer, work, Ok(receipts.into_iter().next().unwrap())).await;
         let prefix = first_reply.await.unwrap().unwrap().0;
-        for _ in 0..2 {
-            Refresh::ready(&mut barrier).await;
-            let resumed = Refresh::pop(&mut barrier).unwrap();
-            assert_eq!(resumed.origin.basis_generation(), Some(basis));
-            stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut barrier, &controls, resumed, 4).await;
-            if !staged.is_empty() { break; }
+        while !side.is_empty() {
+            let resumed = side.ready().await;
+            assert_eq!(resumed[0].origin.basis_generation(), Some(basis));
+            stage_batch(&mut writer, &mut staged, &mut joined, resumed, &mut side).await;
         }
         assert!(matches!(barrier, Some(Submission::Flush(_))));
         assert_eq!(receive.len(), 1);
@@ -898,75 +1075,137 @@ mod tests {
         let next = writer.seat.phase.writer().unwrap().next;
         let (mut queued, reply) = work(put(1, 1, "missing"), epoch, basis);
         queued.preparation = Preparation::Initial;
-        let mut barrier = None;
+        let mut side = SideRefresh::default();
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
         for expected in [Preparation::Refreshed, Preparation::Pinned] {
             queued.prefetched = None;
-            stage_batch(&mut writer, &mut staged, &mut joined, vec![queued], &mut barrier).await;
+            stage_batch(&mut writer, &mut staged, &mut joined, vec![queued], &mut side).await;
             assert!(staged.is_empty());
-            Refresh::ready(&mut barrier).await;
-            queued = Refresh::pop(&mut barrier).unwrap();
+            queued = side.ready().await.pop().unwrap();
             assert!(queued.preparation == expected);
         }
         writer.seat.phase.writer_mut().unwrap().pipeline.next_generation();
-        stage_batch(&mut writer, &mut staged, &mut joined, vec![queued], &mut barrier).await;
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![queued], &mut side).await;
         assert!(reply.await.unwrap().unwrap_err().is(&Kind::Conflict(ConflictKind::GenerationEnded)));
-        assert!(barrier.is_none());
+        assert!(side.is_empty());
         assert!(staged.is_empty());
         assert_eq!(writer.seat.phase.writer().unwrap().next, next);
     }
 
     #[tokio::test]
-    async fn a_read_miss_only_consumes_the_visited_prefix_and_renews_all_stamps() {
+    async fn disjoint_ready_writes_keep_their_witnesses_and_only_the_miss_refreshes() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.options.row_deadline_store = None;
+        let authority = writer.authority().unwrap();
+        let pipeline = writer.write_view().new_pipeline().unwrap();
+        writer.seat.phase.writer_mut().unwrap().pipeline = pipeline;
+        let epoch = authority.epoch.0;
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let (mut c, c_reply) = work(put(1, 1, "miss"), epoch, basis);
+        let (mut d, d_reply) = work(put(2, 2, "ready"), epoch, basis);
+        let (mut e, e_reply) = work(put(3, 3, "ready"), epoch, basis);
+        for (item, at) in [(&mut c, 9_000), (&mut d, 10_000), (&mut e, 11_000)] {
+            cell.at(at);
+            item.preparation = Preparation::Initial;
+            let mut reads = writer.writes().prefetch_at_snapshot(&item.request, &item.claims).await.unwrap();
+            reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
+            item.prefetched = Some(reads);
+        }
+        let reads = &mut c.prefetched.as_mut().unwrap().reads;
+        *reads = ReadSet::empty(reads.cut());
+        let keys = [c.key(), d.key(), e.key()];
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+        let mut side = SideRefresh::default();
+        cell.at(20_000);
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![c, d, e], &mut side).await;
+        assert_eq!(staged.len(), 2);
+        assert_eq!(staged[0].work.key(), keys[1]);
+        assert_eq!(staged[1].work.key(), keys[2]);
+        assert_eq!(side.blocked_keys.len(), 1);
+        assert!(side.blocked_keys.contains_key(&keys[0]));
+        let resumed = side.ready().await;
+        assert_eq!(resumed.len(), 1);
+        assert!(resumed[0].preparation == Preparation::Refreshed);
+        assert!(resumed[0].prefetched.as_ref().unwrap().witness.is_some());
+        cell.at(30_000);
+        stage_batch(&mut writer, &mut staged, &mut joined, resumed, &mut side).await;
+        assert!(side.is_empty());
+        assert_eq!(staged.len(), 3);
+        assert_eq!(staged[2].work.key(), keys[0]);
+        let (works, writes): (Vec<_>, Vec<_>) = staged.into_iter().map(|s| (s.work, s.write)).unzip();
+        let receipts = writer.writes().commit_group(authority, writes).await.unwrap();
+        for (work, receipt) in works.into_iter().zip(receipts) {
+            joined.answer(&writer, work, Ok(receipt)).await;
+        }
+        assert_eq!(d_reply.await.unwrap().unwrap().0.system_time, Timestamp(10_000));
+        assert_eq!(e_reply.await.unwrap().unwrap().0.system_time, Timestamp(11_000));
+        assert_eq!(c_reply.await.unwrap().unwrap().0.system_time, Timestamp(20_000));
+    }
+
+    #[tokio::test]
+    async fn a_second_miss_pins_the_request_ahead_of_ready_work() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
-        let (mut first, _a) = work(put(1, 1, "miss"), epoch, basis);
-        let (mut last, _b) = work(put(2, 2, "tail"), epoch, basis);
-        for item in [&mut first, &mut last] {
-            item.preparation = Preparation::Initial;
-            item.prefetched = Some(writer.writes().prefetch_at_snapshot(&item.request, &item.claims).await.unwrap());
-        }
-        let first_reads = &mut first.prefetched.as_mut().unwrap().reads;
-        *first_reads = ReadSet::empty(first_reads.cut());
-        cell.at(10_000);
-        let tail = last.prefetched.as_mut().unwrap();
-        let mark = tail.mark;
-        tail.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
+        let (mut first, _first) = work(put(1, 1, "miss"), epoch, basis);
+        let (later, _later) = work(put(2, 2, "later"), epoch, basis);
+        first.preparation = Preparation::Initial;
+        let key = first.key();
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
-        let suffix = stage_distinct_batch(&mut writer, &mut staged, &mut joined, vec![first, last]).await;
+        let mut side = SideRefresh::default();
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![first], &mut side).await;
+        let mut resumed = side.ready().await;
+        assert!(resumed[0].preparation == Preparation::Refreshed);
+        resumed[0].prefetched = None;
+        resumed.push(later);
+        stage_batch(&mut writer, &mut staged, &mut joined, resumed, &mut side).await;
         assert!(staged.is_empty());
-        assert_eq!(suffix.works.len(), 2);
-        assert!(suffix.repair.as_ref().is_some_and(|repair| !repair.missing.is_empty()));
-        assert!(suffix.works[0].prefetched.is_none());
-        assert!(suffix.works[1].prefetched.as_ref().unwrap().witness.is_some());
-        cell.at(20_000);
-        let mut barrier = None;
-        defer_reads(&writer, &mut barrier, suffix);
-        let mut resumed = Vec::new();
-        while barrier.is_some() {
-            if matches!(barrier, Some(Submission::Refresh(_))) { Refresh::ready(&mut barrier).await; }
-            resumed.push(Refresh::pop(&mut barrier).unwrap());
-        }
-        assert_eq!(resumed.len(), 2);
-        let tail = resumed[1].prefetched.as_mut().unwrap();
-        assert_eq!(tail.mark, mark);
-        let stamp = tail.witness.take().unwrap();
-        let time = writer.seat.phase.serving().unwrap().keeper_time.consume(stamp).unwrap();
-        assert_eq!(time.lower(), Timestamp(20_000));
-        stage_batch(&mut writer, &mut staged, &mut joined, resumed, &mut barrier).await;
-        assert_eq!(staged.len(), 1);
-        Refresh::ready(&mut barrier).await;
-        let tail = Refresh::pop(&mut barrier).unwrap();
-        assert!(tail.preparation == Preparation::Pinned);
-        assert!(tail.prefetched.as_ref().unwrap().witness.is_some());
-        stage_batch(&mut writer, &mut staged, &mut joined, vec![tail], &mut barrier).await;
+        assert_eq!(side.held.len(), 1);
+        let mut pinned = side.ready().await;
+        assert!(pinned[0].preparation == Preparation::Pinned);
+        pinned[0].prefetched = None;
+        stage_batch(&mut writer, &mut staged, &mut joined, pinned, &mut side).await;
+        assert_eq!(staged[0].work.key(), key);
+        let tail = side.ready().await;
+        stage_batch(&mut writer, &mut staged, &mut joined, tail, &mut side).await;
         assert_eq!(staged.len(), 2);
-        assert!(barrier.is_none());
+        assert!(side.is_empty());
+    }
+
+    #[tokio::test]
+    async fn withdrawal_settles_active_pending_and_same_key_refresh_waiters() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
+        let (mut first, first_reply) = work(put(1, 1, "first"), epoch, basis);
+        let (mut retry, retry_reply) = work(first.request.clone(), epoch, basis);
+        let (mut next, next_reply) = work(put(2, 2, "pending"), epoch, basis);
+        for item in [&mut first, &mut retry, &mut next] { item.preparation = Preparation::Initial; }
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+        let mut side = SideRefresh::default();
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![first], &mut side).await;
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![retry, next], &mut side).await;
+        assert_eq!(side.active.as_ref().unwrap().remaining, 1);
+        assert_eq!(side.pending.len(), 1);
+        assert_eq!(side.blocked_keys.len(), 2);
+        side.withdraw().await;
+        assert!(side.is_empty());
+        assert!(side.blocked_keys.is_empty());
+        for mut reply in [first_reply, retry_reply, next_reply] {
+            let error = reply.try_recv().unwrap().unwrap_err();
+            assert_eq!(error.code, withdrawn().code);
+            assert!(error.prior_use_unknown());
+        }
     }
 
     #[tokio::test]
@@ -1033,7 +1272,7 @@ mod tests {
         input.try_send(Submission::Write(third)).unwrap();
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
-        let admitted = stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut None, &controls, first, 2).await;
+        let admitted = stage_ready(&mut writer, &mut staged, &mut joined, &mut receive, &mut None, &controls, first, 2, &mut SideRefresh::default()).await;
         assert_eq!(admitted, 2);
         assert!(staged.is_empty());
         assert_eq!(receive.len(), 1);
@@ -1121,7 +1360,7 @@ mod tests {
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
 
-        stage_batch(&mut writer, &mut staged, &mut joined, vec![current, ended, fresh, vacant], &mut None).await;
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![current, ended, fresh, vacant], &mut SideRefresh::default()).await;
 
         let expected = Receipt { replayed: true, ..applied };
         assert_eq!(current_reply.await.unwrap().unwrap().0, expected);
@@ -1147,7 +1386,7 @@ mod tests {
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
 
-        stage_batch(&mut writer, &mut staged, &mut joined, vec![queued], &mut None).await;
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![queued], &mut SideRefresh::default()).await;
 
         assert!(!writer.seat.phase.recovering());
         assert!(writer.authority().is_ok());
@@ -1156,7 +1395,7 @@ mod tests {
         assert!(refusal.prior_use_unknown());
         let current = writer.seat.phase.writer().unwrap().pipeline.generation();
         let (retried, mut retried_reply) = work(put(1, 1, "decided before recovery"), epoch, current);
-        stage_batch(&mut writer, &mut staged, &mut joined, vec![retried], &mut None).await;
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![retried], &mut SideRefresh::default()).await;
         assert_eq!(staged.len(), 1);
         assert!(matches!(retried_reply.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
     }
@@ -1175,10 +1414,10 @@ mod tests {
         let mut staged = VecDeque::new();
         let mut joined = JoinedRetries::default();
 
-        stage_batch(&mut writer, &mut staged, &mut joined, vec![original], &mut None).await;
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![original], &mut SideRefresh::default()).await;
         assert_eq!(staged.len(), 1);
         writer.seat.phase.writer_mut().unwrap().pipeline.next_generation();
-        stage_batch(&mut writer, &mut staged, &mut joined, vec![retry], &mut None).await;
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![retry], &mut SideRefresh::default()).await;
         assert_eq!(staged.len(), 1);
         assert_eq!(joined.len(), 1);
         assert!(joined.0.values().flatten().all(|work| work.prefetched.is_none()));
