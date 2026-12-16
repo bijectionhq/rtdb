@@ -30,8 +30,8 @@ class WriterShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
-            "census.max(witnessed.upper())",
-            ("stamps.durable_by(p).map(Timestamp).unwrap_or(census)",),
+            "(witnessed.lower(), census.max(witnessed.upper()))\n                };",
+            ("(witnessed.lower(), stamps.durable_by(p).map(Timestamp).unwrap_or(census))\n                };",),
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
@@ -415,7 +415,8 @@ class WriterShellTests(ShellCase):
             ("the predecessor is the newest staged decision while any is staged",
              "|last| last.meta.head()", "|_| self.durable.head().cut()"),
             ("a witnessed time steps past the pipeline's predecessor",
-             "let predecessor = self.predecessor();", "let predecessor = self.durable.head().cut();"),
+             "let predecessor = self.predecessor();\n        let meta = &self.durable.head().meta;",
+             "let predecessor = self.durable.head().cut();\n        let meta = &self.durable.head().meta;"),
             ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
              "next_lsn: self.next, time: self.pipeline.grant_predecessor_time()", "next_lsn: self.acknowledged, time: self.pipeline.grant_predecessor_time()"),
             ("a witnessed grant proposes the writer's next log position in the active stream with the witnessed time",
@@ -439,8 +440,8 @@ class WriterShellTests(ShellCase):
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "                    checked.as_ref(),\n                    &kernel,", "                    None,\n                    &kernel,"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));",
-             "let kernel = Request::Write(Box::new(request.clone()));"),
+             "self.database.with_local_fence_gate(admitted, head)?",
+             "request.clone()"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;",
              "let planned = stage_ordered(writer, decision, other_grant, writer_epoch, stream, family_mask_read.clone())?;"),
@@ -454,7 +455,7 @@ class WriterShellTests(ShellCase):
         decide = "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position"
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
-        group_now = "(witnessed.lower(), census.max(witnessed.upper()))"
+        group_now = "(witnessed.lower(), census.max(witnessed.upper()))\n                };"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(receipt)));\n                }\n"
@@ -983,7 +984,7 @@ class WriterShellTests(ShellCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "for batch in again.into_iter().rev() {", "for batch in again {"),
             ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
-             "let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, frame_digests)", "let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, vec![])"),
+             "let (mut receipts, full_evidence) = match database.writes().publish_staged_burst(writer_epoch, accepted, frame_digests)", "let (mut receipts, full_evidence) = match database.writes().publish_staged_burst(writer_epoch, accepted, vec![])"),
             ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
              "}\n                    unclaimed.push_front((waiters, batch));",
              "}\n                    unclaimed.push_back((waiters, batch));"),
@@ -1108,7 +1109,7 @@ class WriterShellTests(ShellCase):
             (cohort, "prepared.witness = None;", ""),
             (cohort, "let work = without_witness(work);", ""),
             (cohort, "self.active.is_some() || self.pending.is_empty()", "self.pending.is_empty()"),
-            (cohort, "work.refresh(snapshot, cohort, partial, features, buffers, memory).await.ok()", "None"),
+            (cohort, "work.refresh(snapshot, cohort, partial, wall.as_ref(), features, buffers, memory).await.ok()", "None"),
             (cohort, "_ => Preparation::Pinned,", "_ => Preparation::Refreshed,"),
             (cohort, ".buffered(remaining).ready_chunks(remaining)", ".buffer_unordered(remaining).chunks(remaining)"),
             (keys, "side.blocked_keys.get_mut(&key)", "None"),
