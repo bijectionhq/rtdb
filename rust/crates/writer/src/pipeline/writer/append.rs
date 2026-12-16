@@ -259,6 +259,20 @@ impl Authority {
         };
         drop(ticket);
         let holds = pending.holds();
+        let pending = match kind {
+            AppendKind::Other => futures::future::Either::Left(pending),
+            AppendKind::Submits => {
+                let database = self.db_log.database;
+                let through = pending.last().0;
+                let task = drive_claim(pending.complete());
+                futures::future::Either::Right(async move {
+                    let completed = task.await?;
+                    tracing::debug!(target: "rtdb::writer::burst", %database, through,
+                        completion_to_observation_us = completed.observation_delay().as_secs_f64() * 1_000_000.0);
+                    completed.observe()
+                })
+            }
+        };
         let landed = async move {
             let (head, witnessed) = match pending.await {
                 Ok(landed) => landed,
@@ -271,6 +285,17 @@ impl Authority {
             batch.acknowledge(head, upper)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
+    }
+}
+
+/// Start on claim, before the FIFO first polls its handle. Only the WAL work goes to the child.
+/// The queue retains the prepared writes and their admissions through ordered observation.
+fn drive_claim<T: Send + 'static>(
+    work: impl std::future::Future<Output = T> + Send + 'static,
+) -> impl std::future::Future<Output = std::result::Result<T, AppendFailure>> + Send {
+    let task = AbortOnDropHandle::new(tokio::spawn(work));
+    async move {
+        task.await.map_err(|_| AppendFailure::Unknown(SegmentLogError::Unavailable))
     }
 }
 
@@ -492,5 +517,47 @@ impl Writes<'_> {
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
         }).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test(start_paused = true)]
+    async fn claimed_work_progresses_before_the_writer_polls_either_result() {
+        let (release, held) = oneshot::channel();
+        let first = drive_claim(async move { held.await.unwrap() });
+        let (finished, done) = oneshot::channel();
+        let second = drive_claim(async move {
+            finished.send(()).unwrap();
+            2
+        });
+
+        tokio::time::timeout(Duration::from_secs(1), done).await.unwrap().unwrap();
+        release.send(1).unwrap();
+        assert_eq!(first.await, Ok(1));
+        assert_eq!(second.await, Ok(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dropping_an_unobserved_claim_cancels_the_child() {
+        let (started, running) = oneshot::channel();
+        let (guard, released) = oneshot::channel::<()>();
+        let claim = drive_claim(async move {
+            started.send(()).unwrap();
+            std::future::pending::<()>().await;
+            drop(guard);
+        });
+        tokio::time::timeout(Duration::from_secs(1), running).await.unwrap().unwrap();
+        drop(claim);
+        assert!(tokio::time::timeout(Duration::from_secs(1), released).await.unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn losing_the_claim_task_never_authorizes_a_resend() {
+        let claim = drive_claim(async { panic!("failed WAL task") });
+        assert!(matches!(claim.await, Err(AppendFailure::Unknown(SegmentLogError::Unavailable))));
     }
 }

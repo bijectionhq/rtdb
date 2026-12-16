@@ -2,6 +2,7 @@
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.
 -- A grouped append measures its own send through observation of its ordered outcome.
+-- A claimed submit also measures the monotonic delay from WAL completion to ordered observation.
 -- Publication and retention observations can be nested and are not additive.
 -- Fixed-table diagnostics count group size once per ordered outcome and compute sent writes per group from burst totals.
 -- Pipeline occupancy divides outstanding group time by the sum of each burst duration times its finite depth.
@@ -459,6 +460,10 @@ rule GroupCommitQueuedWrites {
     -- An intake never sleeps to gather a larger group.
     -- Neither pass crosses an ordered barrier, and a pending control or due row expiry prevents the extra pass.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
+    -- Each claimed submit batch progresses independently of the ordering task under its existing seat and resident limits.
+    -- The writer retains its prepared writes and admissions and observes completed batches oldest first.
+    -- Dropping a pending batch cancels its child task without withdrawing the claim.
+    -- Loss of the child before delivery leaves the batch unknown.
     -- A send the seat refuses Busy claims nothing and is sent again, first, once a batch in flight returned or the seat is ready.
     -- Deadline arms and cancellations join other decided writes in arrival order, with their own receipts at their own positions.
     -- Each exact keeper append folds deadline changes in position order, including removals and any earlier staged arms or cancellations in the group.

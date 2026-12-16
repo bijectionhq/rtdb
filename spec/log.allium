@@ -29,6 +29,9 @@
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Each append group folds its own signed positions and the batch reports the final group's stamps.
 -- A split append drives the seat's claimed groups concurrently and delivers outcomes and witnesses in position order.
+-- Completing a claimed batch releases the seat slots as its physical appends return.
+-- The completion retains each committed range and its verified witness until observation in claim order.
+-- Observation folds the committed prefix even on failure and returns only the final group's stamps on success.
 -- A deferred suffix reserves its positions until completion.
 -- After observing the oldest outstanding group it may refill freed slots with segment-bound groups in order while other prefix groups remain in flight.
 -- On Busy the suffix observes its oldest pending outcome before retrying and waits for the capability only with no pending sends.

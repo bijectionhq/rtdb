@@ -202,6 +202,11 @@ The adapter advertises this behavior as `typed.refusal-submit-work`.
 Both come from one `SealedFrame` (`rtdb-log` `sealed_frame`), the frame and its path under its batch's original seal: `WriteView::cut_evidence` reads it from the log (`frame_batch`) or the seal archive (`Archive::cut`), so a submit's reply, its retries and a read at its cut carry the same evidence.
 A write whose order fails at its decision is refused before deciding and takes no position.
 A burst keeps several batches in flight (Logkeeper API-v1 §5.4): `Authority::prepare` encodes and checks a batch without claiming, `Authority::send` claims and sends it through `SegmentLog::send`, and the burst holds each `Sent` in a FIFO, publishing the oldest as it lands.
+Each claimed submit starts one child task to drive the batch while the writer works on other decisions or publications.
+The FIFO owns the task handle, the prepared writes and their admissions until ordered observation.
+Dropping the handle aborts the task, and a failed join yields an unknown outcome.
+Only the FIFO owner folds the completed batch's keeper witnesses and binds its acknowledgement.
+Row-deadline reservations stay on the writer task through settlement.
 The prepared group carries an `acknowledged::Cut` with its log number, writer epoch and expected final log position.
 The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
@@ -229,6 +234,8 @@ The sum of outstanding group lifetimes divided by burst duration gives time-weig
 A resend contributes another group and its writes to the send counters, while an admission counts once.
 The longest staging intake is a head-of-line indicator and can include useful CPU work.
 The `rtdb::writer::burst` tracing target emits drained batch size, average ordering and staging time per drained write in microseconds, in-flight batches with the configured pipeline depth, and time waiting for the log in microseconds.
+`completion_to_observation_us` measures the interval from a submit task's completed WAL result to the writer observing it at the front of the queue, using the seat's monotonic clock.
+This interval is already part of the observed group lifetime.
 Once a policy cut finishes, the writer freezes its queue of derived publications and processes erasure deadlines before the catalog seal.
 Each subsequent publication gives one ready write burst a turn without crossing a queued barrier, and the writer recovers interrupted appends before taking a new turn.
 An explicit barrier finishes the frozen queue without interleaving later writes.

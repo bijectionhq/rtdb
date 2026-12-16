@@ -263,6 +263,10 @@ impl Seat {
         self.attributed_to.map_or(stand.segment.genesis.db.db.0, |logical| logical.as_u128())
     }
 
+    pub(crate) fn append_tick(&self) -> rtdb_effects::Tick {
+        rtdb_effects::Tick::from_std((self.runtime_now)())
+    }
+
     /// The node's capacity estimator this seat's appends feed, if it has one.
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
@@ -1055,6 +1059,54 @@ mod tests {
             assert_eq!(capacity.try_totals(), Some(crate::append_capacity::AppendTotals {
                 groups: 3, overlapping_groups: 1, submit_groups: 1, submits: 2, elapsed: Duration::from_millis(400),
             }));
+        });
+    }
+
+    #[test]
+    fn claimed_batches_release_seat_slots_before_ordered_observation() {
+        use crate::segment_log::{Claim, SeatedLog, SegmentLog};
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+        let det = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
+        let clock = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (world, handle, capability) = hot_writer().await;
+            let db = capability.segment().db();
+            let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+            let database = uuid::Uuid::from_u128(db.db.0);
+            let log = {
+                let world = world.lock().unwrap();
+                crate::PoolLog::over(Arc::new(handle), world.segment_keys(), world.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                    .database(database)
+            };
+            let capacity = Arc::new(AppendCapacity::new(NonZeroUsize::new(2).unwrap(), Arc::clone(&clock)));
+            let delayed = DelayedAck(capability, Arc::clone(&clock), |offset| {
+                Duration::from_millis(if offset == 1 { 100 } else { 10 })
+            });
+            let now = Arc::clone(&clock);
+            let writer = Seat::new(Box::new(delayed), Vec::new(), move || now.now().into_std())
+                .with_append_capacity(Some(Arc::clone(&capacity)));
+            let base = writer.segment().genesis.base;
+            writer.append(base, record(), AppendKind::Other).await.unwrap();
+            let witnessed = Arc::new(crate::WitnessedTime::new());
+            let segment = SegmentLog::new(database).seated(SeatedLog {
+                log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::clone(&witnessed),
+            });
+            let send = |offset: u64| segment.send(vec![(Lsn(base.0 + offset), record().pop().unwrap())], AppendKind::Submits);
+            let Claim::Sent(first) = send(1).await.unwrap() else { panic!("first slot") };
+            let Claim::Sent(second) = send(2).await.unwrap() else { panic!("second slot") };
+            assert!(matches!(send(3).await, Ok(Claim::Busy)));
+            let (first, second) = tokio::join!(first.complete(), second.complete());
+            assert_eq!(capacity.try_totals().unwrap().submit_groups, 2);
+            assert!(segment.seat().unwrap().writer.room().await);
+            assert_eq!(witnessed.latest(), None);
+            clock.sleep(Duration::from_millis(5)).await;
+            assert!(first.observation_delay() >= Duration::from_millis(5));
+            assert!(second.observation_delay() > first.observation_delay());
+            assert_eq!(first.observe().unwrap().0, Lsn(base.0 + 1));
+            assert_eq!(second.observe().unwrap().0, Lsn(base.0 + 2));
+            let folded = witnessed.unfolded(Lsn(base.0 + 3));
+            assert_eq!(folded.iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(base.0 + 1), Lsn(base.0 + 2)]);
         });
     }
 

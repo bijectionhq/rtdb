@@ -1002,52 +1002,55 @@ impl SegmentLog {
         let quorum = seat.log.verifier.replication().quorum();
         let outcome = async move {
             let mut landed = Landed::default();
-            if sent.len() == 1 && !holds && refused.is_none() {
-                let (at, expected, pending) = sent.pop().expect("one sent group");
-                landed.group(&witnessed, quorum, at, expected, pending.await)?;
-                return landed.into_head();
-            }
-            let mut inflight = sent.into_iter().map(|(at, expected, pending)| delivery(at, expected, pending))
-                .collect::<FuturesOrdered<_>>();
-            if let Some(error) = refused {
-                landed.drain(&witnessed, quorum, &mut inflight).await?;
-                return Err(AppendFailure::Unknown(write_error(error)));
-            }
-            // The first deferred send already encountered Busy or Expired. Release one
-            // slot before retrying it, keeping the rest of the prefix in flight.
-            if holds && let Some((first, last, outcome)) = inflight.next().await {
-                landed.group(&witnessed, quorum, first, last, outcome)?;
-            }
-            for (at, group) in deferred {
-                // A frame bound to this segment cannot roll on pending expiry. Refill the
-                // seat in order, never waiting for the capability while still holding it.
-                let expected = Lsn(at.0 + (group.len() as u64 - 1));
-                if commitment::StoredFrame::bound_segment(&group[0].bytes).is_some() {
-                    loop {
-                        match writer.send(at, group.clone(), kind).await {
-                            Ok(pending) => inflight.push_back(delivery(at, expected, pending)),
-                            Err(WriteError::Definite(Refusal::Busy)) => {
-                                if let Some((first, last, outcome)) = inflight.next().await {
-                                    landed.group(&witnessed, quorum, first, last, outcome)?;
-                                } else {
-                                    writer.ready().await;
-                                }
-                                continue;
-                            }
-                            Err(error) => {
-                                landed.drain(&witnessed, quorum, &mut inflight).await?;
-                                landed.group(&witnessed, quorum, at, expected, Err(error))?;
-                            }
-                        }
-                        break;
-                    }
-                    continue;
+            let result = async {
+                if sent.len() == 1 && !holds && refused.is_none() {
+                    let (at, expected, pending) = sent.pop().expect("one sent group");
+                    landed.group(quorum, at, expected, pending.await)?;
+                    return Ok(());
                 }
-                landed.drain(&witnessed, quorum, &mut inflight).await?;
-                landed.group(&witnessed, quorum, at, expected, writer.append(at, group, kind).await)?;
-            }
-            landed.drain(&witnessed, quorum, &mut inflight).await?;
-            landed.into_head()
+                let mut inflight = sent.into_iter().map(|(at, expected, pending)| delivery(at, expected, pending))
+                    .collect::<FuturesOrdered<_>>();
+                if let Some(error) = refused {
+                    landed.drain(quorum, &mut inflight).await?;
+                    return Err(AppendFailure::Unknown(write_error(error)));
+                }
+                // The first deferred send already encountered Busy or Expired. Release one
+                // slot before retrying it, keeping the rest of the prefix in flight.
+                if holds && let Some((first, last, outcome)) = inflight.next().await {
+                    landed.group(quorum, first, last, outcome)?;
+                }
+                for (at, group) in deferred {
+                    // A frame bound to this segment cannot roll on pending expiry. Refill the
+                    // seat in order, never waiting for the capability while still holding it.
+                    let expected = Lsn(at.0 + (group.len() as u64 - 1));
+                    if commitment::StoredFrame::bound_segment(&group[0].bytes).is_some() {
+                        loop {
+                            match writer.send(at, group.clone(), kind).await {
+                                Ok(pending) => inflight.push_back(delivery(at, expected, pending)),
+                                Err(WriteError::Definite(Refusal::Busy)) => {
+                                    if let Some((first, last, outcome)) = inflight.next().await {
+                                        landed.group(quorum, first, last, outcome)?;
+                                    } else {
+                                        writer.ready().await;
+                                    }
+                                    continue;
+                                }
+                                Err(error) => {
+                                    landed.drain(quorum, &mut inflight).await?;
+                                    landed.group(quorum, at, expected, Err(error))?;
+                                }
+                            }
+                            break;
+                        }
+                        continue;
+                    }
+                    landed.drain(quorum, &mut inflight).await?;
+                    landed.group(quorum, at, expected, writer.append(at, group, kind).await)?;
+                }
+                landed.drain(quorum, &mut inflight).await
+            }.await;
+            let completed = writer.append_tick();
+            CompletedAppend { writer, witnessed, landed, result, completed }
         };
         Ok(Claim::Sent(SegmentPending { last, holds, outcome: Box::pin(outcome) }))
     }
@@ -1060,13 +1063,14 @@ pub enum Claim {
     Busy,
 }
 
-/// One batch in flight on the seat (Logkeeper API-v1 §5.4): its outcome resolves after every batch sent before it,
-/// and is committed only if every one of them was. Dropping it does not withdraw the batch.
+/// One batch in flight on the seat (Logkeeper API-v1 §5.4).
+/// Observe claims oldest first, either by awaiting them directly or by observing their completions.
+/// Dropping a pending batch does not withdraw the claim.
 #[must_use = "dropping a SegmentPending does not withdraw its batch; await it to learn its outcome"]
 pub struct SegmentPending {
     last: Lsn,
     holds: bool,
-    outcome: std::pin::Pin<Box<dyn Future<Output = std::result::Result<(Lsn, Option<Stamps>), AppendFailure>> + Send>>,
+    outcome: std::pin::Pin<Box<dyn Future<Output = CompletedAppend> + Send>>,
 }
 
 impl SegmentPending {
@@ -1075,13 +1079,17 @@ impl SegmentPending {
 
     /// A deferred suffix still owns the next positions. Nothing may be sent behind it until it returns.
     pub fn holds(&self) -> bool { self.holds }
+
+    /// Drive the claimed groups without publishing their witnesses to the writer.
+    /// The ordered owner must observe every completion in claim order, including failures.
+    pub async fn complete(self) -> CompletedAppend { self.outcome.await }
 }
 
 impl Future for SegmentPending {
     type Output = std::result::Result<(Lsn, Option<Stamps>), AppendFailure>;
 
     fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
-        self.outcome.as_mut().poll(cx)
+        self.outcome.as_mut().poll(cx).map(CompletedAppend::observe)
     }
 }
 
@@ -1122,58 +1130,95 @@ impl AppendFailure {
 
 type Delivery = (Lsn, Lsn, WriteResult<logkeeper_contract::Appended>);
 
-/// Carry the requested span through concurrent polling so only ordered delivery folds evidence.
+/// Carry the requested span through concurrent polling for ordered validation.
 async fn delivery(at: Lsn, expected: Lsn, pending: logkeeper_contract::Pending) -> Delivery {
     (at, expected, pending.await)
 }
 
-/// The groups of one batch that returned so far, in position order.
+/// A completed claim still awaiting ordered observation by its owner.
+#[must_use]
+pub struct CompletedAppend {
+    writer: Arc<crate::seat::Seat>,
+    witnessed: Arc<crate::WitnessedTime>,
+    landed: Landed,
+    result: std::result::Result<(), AppendFailure>,
+    completed: rtdb_effects::Tick,
+}
+
+impl CompletedAppend {
+    /// Monotonic time since the final group or failure returned, including any wait behind older claims.
+    pub fn observation_delay(&self) -> std::time::Duration {
+        self.writer.append_tick().saturating_duration_since(self.completed)
+    }
+
+    /// Fold even the committed prefix of a failed batch before returning its exact error.
+    pub fn observe(self) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
+        self.landed.observe(&self.witnessed, self.result)
+    }
+}
+
+/// One group's committed range, with stamps only if they passed the quorum and chain checks.
+struct CommittedGroup {
+    at: Lsn,
+    through: Lsn,
+    stamps: Option<Stamps>,
+}
+
+/// Keep the common single group inline. Only split batches need storage for a prefix.
 #[derive(Default)]
 struct Landed {
-    head: Option<Lsn>,
-    witnessed: Option<Stamps>,
+    prefix: Vec<CommittedGroup>,
+    last: Option<CommittedGroup>,
 }
 
 impl Landed {
     async fn drain(
-        &mut self, time: &crate::WitnessedTime, quorum: usize,
-        inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
+        &mut self, quorum: usize, inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
     ) -> std::result::Result<(), AppendFailure> {
         while let Some((first, last, outcome)) = inflight.next().await {
-            self.group(time, quorum, first, last, outcome)?;
+            self.group(quorum, first, last, outcome)?;
         }
         Ok(())
     }
 
-    /// Takes one group's outcome: a failure after an earlier group committed leaves the batch partly committed, which
-    /// is unknown, never definite.
+    /// Only a refusal before any committed group can leave the entire claim definitely absent.
     fn group(
-        &mut self, time: &crate::WitnessedTime, quorum: usize, at: Lsn, expected: Lsn, outcome: WriteResult<logkeeper_contract::Appended>,
+        &mut self, quorum: usize, at: Lsn, expected: Lsn, outcome: WriteResult<logkeeper_contract::Appended>,
     ) -> std::result::Result<(), AppendFailure> {
         let appended = match outcome {
             Ok(appended) => appended,
-            Err(error) if self.head.is_none() => return Err(AppendFailure::of(error)),
+            Err(error) if self.last.is_none() => return Err(AppendFailure::of(error)),
             Err(error) => return Err(AppendFailure::Unknown(write_error(error))),
         };
-        time.committed(at, appended.end);
         let through = appended.end;
+        if let Some(previous) = self.last.take() {
+            self.prefix.push(previous);
+        }
         if appended.stamps.stamps.iter().any(|stamp| stamp.accepted < through || stamp.accepted == through && stamp.chain != appended.chain)
             || appended.stamps.keepers() < quorum
         {
+            self.last = Some(CommittedGroup { at, through, stamps: None });
             return Err(AppendFailure::Unknown(SegmentLogError::Corrupted));
         }
-        time.witnessed(through, appended.stamps.clone());
-        self.witnessed = Some(appended.stamps);
-        self.head = Some(appended.end);
+        self.last = Some(CommittedGroup { at, through, stamps: Some(appended.stamps) });
         if appended.end != expected {
             return Err(AppendFailure::Unknown(SegmentLogError::Unavailable));
         }
         Ok(())
     }
 
-    fn into_head(self) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
-        let head = self.head.ok_or(AppendFailure::Unknown(SegmentLogError::Unavailable))?;
-        Ok((head, self.witnessed))
+    fn observe(
+        self, time: &crate::WitnessedTime, result: std::result::Result<(), AppendFailure>,
+    ) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
+        let head = self.last.as_ref().map(|last| (last.through, last.stamps.clone()));
+        for CommittedGroup { at, through, stamps } in self.prefix.into_iter().chain(self.last) {
+            time.committed(at, through);
+            if let Some(stamps) = stamps {
+                time.witnessed(through, stamps);
+            }
+        }
+        result?;
+        head.ok_or(AppendFailure::Unknown(SegmentLogError::Unavailable))
     }
 }
 
@@ -1611,7 +1656,7 @@ mod tests {
         let time = crate::WitnessedTime::new();
         let mut landed = Landed::default();
         {
-            let drain = landed.drain(&time, 2, &mut inflight);
+            let drain = landed.drain(2, &mut inflight);
             futures::pin_mut!(drain);
             assert!(futures::poll!(&mut drain).is_pending());
             assert_eq!(later.try_recv(), Ok(()));
@@ -1619,7 +1664,8 @@ mod tests {
             release.send(()).unwrap();
             drain.await.unwrap();
         }
-        assert_eq!(landed.into_head().unwrap().0, Lsn(3));
+        assert_eq!(time.latest(), None);
+        assert_eq!(landed.observe(&time, Ok(())).unwrap().0, Lsn(3));
         assert_eq!(time.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(2), Lsn(3)]);
     }
 
@@ -1635,8 +1681,29 @@ mod tests {
             inflight.push_back(delivery(end, end, pending));
         }
         let time = crate::WitnessedTime::new();
-        assert_eq!(Landed::default().drain(&time, 2, &mut inflight).await,
+        let mut landed = Landed::default();
+        let result = landed.drain(2, &mut inflight).await;
+        assert_eq!(time.latest(), None);
+        assert_eq!(landed.observe(&time, result),
             Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+        assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
+    }
+
+    #[test]
+    fn a_definite_refusal_after_a_committed_group_is_unknown_for_the_batch() {
+        let time = crate::WitnessedTime::new();
+        let refusal = || Err(WriteError::Definite(Refusal::Full));
+        let mut empty = Landed::default();
+        let failed = empty.group(2, Lsn(1), Lsn(1), refusal());
+        assert_eq!(empty.observe(&time, failed), Err(AppendFailure::Definite(SegmentLogError::Full)));
+        assert_eq!(time.latest(), None);
+
+        let mut split = Landed::default();
+        let stamps = crate::signed_time::test_stamps(Lsn(1), 10, 20);
+        split.group(2, Lsn(1), Lsn(1), Ok(logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps })).unwrap();
+        let failed = split.group(2, Lsn(2), Lsn(2), refusal());
+        assert_eq!(time.latest(), None);
+        assert_eq!(split.observe(&time, failed), Err(AppendFailure::Unknown(SegmentLogError::Full)));
         assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
     }
 

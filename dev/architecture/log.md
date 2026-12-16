@@ -119,8 +119,12 @@ The effective depth divided by the mean round time in the current bucket and 59 
 The node has no estimate once the window contains no acknowledgements.
 `SegmentLog::send` splits a batch at the log's limits and reserves any deferred suffix with `SegmentPending::holds`.
 Logkeeper drives claimed appends independently of its reply handles.
-For a split batch, one caller-owned `FuturesOrdered` polls the claimed groups together while delivering their results and folding their witnesses in position order.
+For a split batch, one caller-owned `FuturesOrdered` polls the claimed groups together and delivers their results in position order.
 A single successful claim with no suffix awaits its reply directly.
+Each physical reply releases its seat slot and feeds the capacity estimator as before.
+`SegmentPending::complete` retains the committed ranges and verified stamps of that batch until the ordered owner calls `CompletedAppend::observe`.
+Observation folds each group's evidence in position order, including a committed prefix before an error.
+Awaiting `SegmentPending` directly performs both steps.
 After delivering the oldest group, the pending batch can refill available slots with segment-bound frames while the rest of the prefix is still in flight.
 On Busy it delivers the oldest pending group and retries the same position, waiting for the capability only when it holds no sends.
 It drains in order before an unframed group's rolling `Seat::append`, a later refusal or final success.

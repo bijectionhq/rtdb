@@ -10,6 +10,27 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_completion_retains_each_committed_range_until_ordered_observation(self):
+        law = "the placed append updates the witness at the acknowledged end and checks that end"
+        for original, replacement in (
+            ("let completed = writer.append_tick();", ""),
+            ("self.prefix.push(previous);", "drop(previous);"),
+            ("stamp.chain != appended.chain", "false"),
+            ("self.last = Some(CommittedGroup { at, through, stamps: None });", ""),
+            ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
+            ("time.committed(at, through);", "time.committed(through, through);"),
+            ("time.witnessed(through, stamps);", "time.witnessed(at, stamps);"),
+            ("last.stamps.clone()", "None"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
+        law = "only observation publishes the completed batch to the seat witness"
+        for original, replacement in (
+            ("{ self.outcome.await }", "{ self.outcome.await.observe() }"),
+            ("self.landed.observe(&self.witnessed, self.result)", "self.landed.observe(&self.witnessed, Ok(()))"),
+            ("self.writer.append_tick().saturating_duration_since(self.completed)", "std::time::Duration::ZERO"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
+
     def test_keeper_client_group_delivery_and_observation(self):
         self.check_rejected_replacements(
             "group-commit", "a deferred suffix holds the pipeline and refills after the oldest outcome before draining for a roll",
@@ -22,7 +43,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
-            "= inflight.next().await {\n                                    landed.group", ("= inflight.next_back().await {\n                                    landed.group",),
+            "= inflight.next().await {\n                                        landed.group", ("= inflight.next_back().await {\n                                        landed.group",),
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
@@ -30,7 +51,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
-            "self.group(time, quorum, first, last, outcome)?;", ("drop(outcome);",),
+            "self.group(quorum, first, last, outcome)?;", ("drop(outcome);",),
         )
         self.check_rejected_replacements(
             "seat-roll", "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback",

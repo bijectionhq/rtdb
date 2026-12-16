@@ -1013,8 +1013,8 @@ class WriterShellTests(ShellCase):
              "            Err(error) => return Err(AppendFailure::Unknown(write_error(error))),",
              "            Err(error) => return Err(AppendFailure::of(error)),"),
             ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
-             "return Err(AppendFailure::Unknown(write_error(error)));\n            }",
-             "return Err(AppendFailure::of(error));\n            }"),
+             "return Err(AppendFailure::Unknown(write_error(error)));\n                }",
+             "return Err(AppendFailure::of(error));\n                }"),
             ("only a definite refusal other than equivocation leaves a batch to be sent again",
              "Self::Unknown(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })",
              "Self::Definite(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })"),
@@ -1034,6 +1034,22 @@ class WriterShellTests(ShellCase):
             "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind).await",
             ("Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        drop(held);\n        self.send(at, records, kind)",),
         )
+
+    def test_claimed_wal_work_starts_before_fifo_observation(self):
+        law = "each claimed submit starts a cancellable WAL task before ordered observation and a lost task is unknown"
+        for original, replacement in (
+            ("drop(ticket);\n        let holds = pending.holds();", "ticket.unwrap().unsent();\n        let holds = pending.holds();"),
+            ("let task = drive_claim(pending.complete());", "let task = async move { drive_claim(pending.complete()).await };"),
+            ("fn drive_claim<T: Send", "async fn drive_claim<T: Send"),
+            ("AbortOnDropHandle::new(tokio::spawn(work))", "tokio::spawn(work)"),
+            ("task.await.map_err(|_| AppendFailure::Unknown(SegmentLogError::Unavailable))",
+             "task.await.map_err(|_| AppendFailure::Definite(SegmentLogError::Unavailable))"),
+            ("completion_to_observation_us = completed.observation_delay()", "completion_to_observation_us = Duration::ZERO"),
+            ("completed.observe()", "Ok((Lsn(through), None))"),
+            ("Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::SegmentLog(error))),",
+             "Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Definite { error, batch: Box::new(batch) }),"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
     def test_row_deadlines_group_with_neighbours_and_settle_each_keeper_append(self):
         for law, original, replacement in (
