@@ -1,40 +1,40 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab0(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab1(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab1(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab2(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab2(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-INSERT INTO tab0 VALUES(89,91,82)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (1, CAST(89 AS INTEGER), CAST(91 AS INTEGER), CAST(82 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(35,97,1)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (2, CAST(35 AS INTEGER), CAST(97 AS INTEGER), CAST(1 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(24,86,33)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (3, CAST(24 AS INTEGER), CAST(86 AS INTEGER), CAST(33 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(64,10,57)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (1, CAST(64 AS INTEGER), CAST(10 AS INTEGER), CAST(57 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(3,26,54)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (2, CAST(3 AS INTEGER), CAST(26 AS INTEGER), CAST(54 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(80,13,96)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (3, CAST(80 AS INTEGER), CAST(13 AS INTEGER), CAST(96 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(7,31,27)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (1, CAST(7 AS INTEGER), CAST(31 AS INTEGER), CAST(27 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(79,17,38)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (2, CAST(79 AS INTEGER), CAST(17 AS INTEGER), CAST(38 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(78,59,26)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (3, CAST(78 AS INTEGER), CAST(59 AS INTEGER), CAST(26 AS INTEGER))
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
@@ -177,7 +177,7 @@ SELECT ALL 86 * - cor0.col2 AS col0 FROM tab1, tab2 AS cor0
 9 values hashing to dc1f0cb2996c6a8818fe6c88e4fc7055
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab0 cor0 CROSS JOIN tab2, tab2 AS cor1, tab1 AS cor2, tab0 AS cor3
+SELECT DISTINCT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab0 cor0 CROSS JOIN tab2, tab2 AS cor1, tab1 AS cor2, tab0 AS cor3
 ----
 3645 values hashing to 825c5bff5308aeedb3a0a28713da0683
 
@@ -312,7 +312,7 @@ SELECT - ( col1 ) + col2 / CAST ( - col1 AS INTEGER ) + + col2 AS col2 FROM tab1
 76
 
 query IIIIIIIIIIII rowsort
-SELECT * FROM tab1, tab1 cor0, tab0 AS cor1, tab0 cor2
+SELECT tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab1, tab1 cor0, tab0 AS cor1, tab0 cor2
 ----
 972 values hashing to b2fa3f9d060540fe1eb4ad1c0754e163
 
@@ -777,7 +777,7 @@ SELECT DISTINCT + - col2 * col0 - col1 AS col0 FROM tab2 AS cor0
 -3019
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab1, tab1 cor0, tab0 AS cor1, tab2, tab2 cor2
+SELECT DISTINCT tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab1, tab1 cor0, tab0 AS cor1, tab2, tab2 cor2
 ----
 3645 values hashing to bb6428239bf7f3ea361f6a10500a581d
 
@@ -1130,7 +1130,7 @@ SELECT DISTINCT - col0 * col1 - col0 AS col0 FROM tab2 WHERE + col0 + + col0 = (
 ----
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE NOT NULL > ( - col1 / col0 - col0 )
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE NOT NULL > ( - col1 / col0 - col0 )
 ----
 
 query I rowsort
@@ -1185,7 +1185,7 @@ SELECT - - cor0.col0 + col2 * col0 FROM tab1 AS cor0
 7760
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 WHERE ( NULL ) BETWEEN NULL AND NULL
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 WHERE ( NULL ) BETWEEN NULL AND NULL
 ----
 
 query I rowsort
@@ -1421,7 +1421,7 @@ SELECT ALL col0 * tab0.col2 + - col1 AS col1 FROM tab0
 7207
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT ( col1 * - col0 ) <= ( col0 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT ( col1 * - col0 ) <= ( col0 )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -1503,7 +1503,7 @@ SELECT - col0 + - tab1.col0 * col1 FROM tab1
 -81
 
 query IIIIIIIIIIII rowsort
-SELECT * FROM tab1 AS cor0 CROSS JOIN tab2, tab1 cor1, tab0 cor2
+SELECT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab1 AS cor0 CROSS JOIN tab2, tab1 cor1, tab0 cor2
 ----
 972 values hashing to 9b91cf9fcc064ee1c13074a678b72ac7
 
@@ -1726,7 +1726,7 @@ SELECT - col2 * 15 FROM tab0 AS cor0
 -495
 
 query IIIIII rowsort
-SELECT ALL * FROM tab1, tab0 cor0 WHERE NULL IN ( tab1.col1 )
+SELECT ALL tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab1, tab0 cor0 WHERE NULL IN ( tab1.col1 )
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -3726,15 +3726,15 @@ SELECT + col0 * col0 + - col2 AS col0 FROM tab2
 6203
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE ( - col0 ) BETWEEN NULL AND col0
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE ( - col0 ) BETWEEN NULL AND col0
 ----
 
 query III rowsort
-SELECT * FROM tab2 WHERE ( NULL ) NOT IN ( + tab2.col0 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE ( NULL ) NOT IN ( + tab2.col0 )
 ----
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE NOT NULL IN ( col0 + col0 * col0 )
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE NOT NULL IN ( col0 + col0 * col0 )
 ----
 
 query I rowsort
@@ -3841,7 +3841,7 @@ SELECT col0 * + tab0.col0 + + col0 + + col2 / col0 FROM tab0
 8010
 
 query IIIIIIIII rowsort
-SELECT DISTINCT * FROM tab2, tab1, tab2 AS cor0 WHERE ( NULL ) BETWEEN NULL AND ( - cor0.col1 )
+SELECT DISTINCT tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab2, tab1, tab2 AS cor0 WHERE ( NULL ) BETWEEN NULL AND ( - cor0.col1 )
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -4129,7 +4129,7 @@ SELECT - tab0.col1 + - col1 * col1 AS col0 FROM tab0
 -9506
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE NOT NULL NOT IN ( + col0 + col1 * col1 + col0 )
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NOT NULL NOT IN ( + col0 + col1 * col1 + col0 )
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -4242,7 +4242,7 @@ SELECT col0 FROM tab0 WHERE NOT NULL NOT IN ( - col0 * - col0 + - col1 * tab0.co
 ----
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT ( NULL ) NOT BETWEEN NULL AND + col2 - + col0
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT ( NULL ) NOT BETWEEN NULL AND + col2 - + col0
 ----
 
 query I rowsort
@@ -5796,7 +5796,7 @@ SELECT + cor1.col2 col2 FROM tab0 AS cor0 CROSS JOIN tab1 AS cor1
 9 values hashing to 80ca0a1cc337a7714a8990a764cfdb17
 
 query IIIIIIIIIIII rowsort
-SELECT * FROM tab2, tab1 AS cor0, tab1 cor1, tab1 cor2
+SELECT tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab1 AS cor0, tab1 cor1, tab1 cor2
 ----
 972 values hashing to a8481bfbfcb330825976c5896e54bc19
 
@@ -8494,7 +8494,7 @@ SELECT + col0 + col1 + - col2 * - col0 FROM tab1
 7773
 
 query IIIIIIIIIIIIIII rowsort
-SELECT * FROM tab0, tab2 cor0 CROSS JOIN tab2, tab2 AS cor1, tab1 AS cor2
+SELECT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab0, tab2 cor0 CROSS JOIN tab2, tab2 AS cor1, tab1 AS cor2
 ----
 3645 values hashing to 97b2ae21242e1e40418ee2ad06544f7a
 
@@ -10322,7 +10322,7 @@ SELECT + - col2 * col2 * col0 + - col2 FROM tab1 AS cor0
 -8802
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT col1 <= NULL
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT col1 <= NULL
 ----
 
 query I rowsort
@@ -10344,7 +10344,7 @@ SELECT DISTINCT col2 + + col0 * - col0 + col2 AS col1 FROM tab1
 99
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE NOT NULL IN ( + tab1.col1 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE NOT NULL IN ( + tab1.col1 )
 ----
 
 query I rowsort
@@ -10427,7 +10427,7 @@ SELECT ALL col2 * col0 FROM tab1 WHERE NOT tab1.col0 * - col1 + col0 NOT BETWEEN
 ----
 
 query III rowsort
-SELECT * FROM tab0 WHERE col1 * - col0 + col2 IN ( col1 * + col1 * - tab0.col2 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE col1 * - col0 + col2 IN ( col1 * + col1 * - tab0.col2 )
 ----
 
 query I rowsort
@@ -12982,7 +12982,7 @@ SELECT DISTINCT - col1 * + col0 + col1 FROM tab1
 -630
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 WHERE NOT NULL NOT IN ( col0 + - col0 )
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 WHERE NOT NULL NOT IN ( col0 + - col0 )
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -13017,7 +13017,7 @@ SELECT ALL col1 * col2 + col2 FROM tab2
 864
 
 query III rowsort
-SELECT * FROM tab2 WHERE col2 NOT IN ( col2 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE col2 NOT IN ( col2 )
 ----
 
 query I rowsort
@@ -13893,7 +13893,7 @@ SELECT + + 51 * col0 + col2 FROM tab2 cor0
 4067
 
 query IIIIIIIIIIIIIII rowsort
-SELECT * FROM tab2, tab1 AS cor0 CROSS JOIN tab1, tab2 cor1, tab2 AS cor2
+SELECT tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab1 AS cor0 CROSS JOIN tab1, tab2 cor1, tab2 AS cor2
 ----
 3645 values hashing to 5a114c3d024b82b28eeddb04849c8215
 
@@ -14302,11 +14302,11 @@ SELECT - col1 * col0 * col1 + col1 AS col1 FROM tab0
 -736918
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE + col0 <> NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE + col0 <> NULL
 ----
 
 query III rowsort
-SELECT ALL * FROM tab1 WHERE NOT NULL IN ( col1 + + tab1.col2 )
+SELECT ALL * EXCLUDE (_id) FROM tab1 WHERE NOT NULL IN ( col1 + + tab1.col2 )
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -16941,7 +16941,7 @@ SELECT ALL col0 / col2 + - col0 + + col2 FROM tab2 WHERE NOT ( NULL ) = NULL
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 WHERE ( - col2 ) <= ( NULL )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE ( - col2 ) <= ( NULL )
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -16961,7 +16961,7 @@ SELECT ALL col0 * col1 + col1 / - col2 + + col2 * + col1 FROM tab0
 4900
 
 query III rowsort
-SELECT ALL * FROM tab1 WHERE NULL IN ( - col1 + - col0 + + col2 * + col0 )
+SELECT ALL * EXCLUDE (_id) FROM tab1 WHERE NULL IN ( - col1 + - col0 + + col2 * + col0 )
 ----
 
 query I rowsort
@@ -16972,7 +16972,7 @@ SELECT - col0 * tab2.col2 * col2 FROM tab2
 -52728
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE NOT NULL NOT BETWEEN NULL AND + col2 - tab2.col2
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NOT NULL NOT BETWEEN NULL AND + col2 - tab2.col2
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -16999,7 +16999,7 @@ SELECT ALL col2 FROM tab0 WHERE col2 = NULL
 ----
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE col0 <= col0
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE col0 <= col0
 ----
 9 values hashing to ad05b5942400d5e7a21b323b3da65a45
 
@@ -17020,7 +17020,7 @@ SELECT + col0 * - col2 + + col2 / + col0 AS col1 FROM tab1
 -7679
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE NOT NULL NOT BETWEEN + col1 * + col1 AND NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE NOT NULL NOT BETWEEN + col1 * + col1 AND NULL
 ----
 
 query I rowsort
@@ -19296,11 +19296,11 @@ SELECT DISTINCT - col1 * cor0.col2 AS col0 FROM tab2 AS cor0
 -837
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 cor0 WHERE NULL IN ( col1 * + cor0.col0 + col1 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 cor0 WHERE NULL IN ( col1 * + cor0.col0 + col1 )
 ----
 
 query IIIIII rowsort
-SELECT ALL * FROM tab0, tab1 AS cor0 WHERE NOT ( NULL ) < ( NULL )
+SELECT ALL tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab0, tab1 AS cor0 WHERE NOT ( NULL ) < ( NULL )
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -19332,15 +19332,15 @@ SELECT col2 * + col0 col1 FROM tab2 AS cor0 WHERE NOT ( NULL ) IN ( + col0 + + c
 ----
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 WHERE ( NULL ) NOT IN ( col2 + + col1 * + col1 )
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 WHERE ( NULL ) NOT IN ( col2 + + col1 * + col1 )
 ----
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE NOT ( - col2 + col1 ) BETWEEN NULL AND NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT ( - col2 + col1 ) BETWEEN NULL AND NULL
 ----
 
 query III rowsort
-SELECT * FROM tab0 WHERE + col2 * col2 IN ( + tab0.col2 + + tab0.col0 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE + col2 * col2 IN ( + tab0.col2 + + tab0.col0 )
 ----
 
 query I rowsort
@@ -19351,7 +19351,7 @@ SELECT + col0 * col1 * col2 AS col1 FROM tab2
 5859
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT col2 + - col0 <= NULL
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT col2 + - col0 <= NULL
 ----
 
 query I rowsort
@@ -20589,7 +20589,7 @@ SELECT ALL + tab1.col2 * col0 + + 49 FROM tab1
 7729
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 CROSS JOIN tab2, tab2 AS cor1, tab1 AS cor2, tab1 AS cor3
+SELECT DISTINCT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab2 AS cor0 CROSS JOIN tab2, tab2 AS cor1, tab1 AS cor2, tab1 AS cor3
 ----
 3645 values hashing to fb3687512d3714969d7c6afc5561ed79
 
@@ -20601,7 +20601,7 @@ SELECT ALL col1 + col1 * + col1 * - col0 AS col2 FROM tab1
 -6390
 
 query IIIIIIIIIIIIIIIIII rowsort
-SELECT * FROM tab0 AS cor0 CROSS JOIN tab2, tab2 AS cor1, tab0, tab1 AS cor2, tab2 AS cor3
+SELECT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab0 AS cor0 CROSS JOIN tab2, tab2 AS cor1, tab0, tab1 AS cor2, tab2 AS cor3
 ----
 13122 values hashing to 5affb545e3b7d306d5d8504d5f786ff4
 
@@ -20851,7 +20851,7 @@ SELECT DISTINCT - + col0 * - ( - col1 ) FROM tab0 AS cor0
 -8099
 
 query IIIIIIIIIIIIIII rowsort
-SELECT ALL * FROM tab1, tab2 AS cor0, tab1 AS cor1, tab2, tab1 cor2
+SELECT ALL tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab1, tab2 AS cor0, tab1 AS cor1, tab2, tab1 cor2
 ----
 3645 values hashing to 2563d2f4127fd757b80c46400c5511cb
 
@@ -22174,7 +22174,7 @@ SELECT col2 + col0 + - col0 AS col1 FROM tab2
 38
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT ( NULL ) NOT IN ( + col1 + tab2.col2 ) AND NOT col0 BETWEEN ( NULL ) AND NULL
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT ( NULL ) NOT IN ( + col1 + tab2.col2 ) AND NOT col0 BETWEEN ( NULL ) AND NULL
 ----
 
 query I rowsort
@@ -23291,7 +23291,7 @@ SELECT - + cor0.col0 FROM tab1 AS cor0 CROSS JOIN tab0 AS cor1
 9 values hashing to 4ec304b8ce935f2226e7548d72c2b2f0
 
 query III rowsort
-SELECT ALL * FROM tab1 WHERE NOT NULL BETWEEN col1 + col0 AND NULL
+SELECT ALL * EXCLUDE (_id) FROM tab1 WHERE NOT NULL BETWEEN col1 + col0 AND NULL
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -23319,7 +23319,7 @@ SELECT col2 / col2 + - col1 / + col1 FROM tab0 WHERE NOT NULL IN ( col0 )
 ----
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT - col1 * - col2 NOT BETWEEN NULL AND ( NULL )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT - col1 * - col2 NOT BETWEEN NULL AND ( NULL )
 ----
 
 query I rowsort
@@ -23663,7 +23663,7 @@ SELECT DISTINCT col1 + - cor0.col2 AS col2 FROM tab0 AS cor0
 96
 
 query III rowsort
-SELECT * FROM tab0 WHERE col2 * - col2 + col1 * - col1 < - col2
+SELECT * EXCLUDE (_id) FROM tab0 WHERE col2 * - col2 + col1 * - col1 < - col2
 ----
 9 values hashing to 38a1673e2e09d694c8cec45c797034a7
 
@@ -23782,7 +23782,7 @@ SELECT - cor0.col2 * 32 AS col1 FROM tab1, tab1 AS cor0, tab1 AS cor1
 27 values hashing to e9bd98bd0b109bb81e666f77d070e90f
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab2, tab2 AS cor0 CROSS JOIN tab1, tab0 AS cor1, tab2 cor2
+SELECT DISTINCT tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab2 AS cor0 CROSS JOIN tab1, tab0 AS cor1, tab2 cor2
 ----
 3645 values hashing to d6a6e32c6adcc8525ed3eb7827781237
 
@@ -24861,7 +24861,7 @@ SELECT ALL - + ( - col0 ) + + col1 FROM tab2 AS cor0
 96
 
 query IIIIII rowsort
-SELECT ALL * FROM tab0, tab1 AS cor0 WHERE NOT NULL BETWEEN NULL AND NULL
+SELECT ALL tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab0, tab1 AS cor0 WHERE NOT NULL BETWEEN NULL AND NULL
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -26345,7 +26345,7 @@ SELECT DISTINCT col1 + + col0 * col0 / col2 FROM tab1
 81
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT + col1 NOT BETWEEN NULL AND col2 + col1
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT + col1 NOT BETWEEN NULL AND col2 + col1
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -26540,7 +26540,7 @@ SELECT ALL + col2 * col1 * col1 AS col1 FROM tab0
 9409
 
 query III rowsort
-SELECT * FROM tab0 WHERE ( NULL ) NOT IN ( - col0 * col1 / tab0.col0 + - col1 * col2 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE ( NULL ) NOT IN ( - col0 * col1 / tab0.col0 + - col1 * col2 )
 ----
 
 query I rowsort
@@ -26551,7 +26551,7 @@ SELECT col1 * + tab0.col2 - - tab0.col2 FROM tab0
 98
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT ( - col1 ) <= ( NULL )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT ( - col1 ) <= ( NULL )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -26595,7 +26595,7 @@ SELECT + tab1.col0 + - col0 * col0 AS col2 FROM tab1
 -6320
 
 query III rowsort
-SELECT * FROM tab0 WHERE + tab0.col1 NOT BETWEEN - col2 AND col1
+SELECT * EXCLUDE (_id) FROM tab0 WHERE + tab0.col1 NOT BETWEEN - col2 AND col1
 ----
 
 query I rowsort
@@ -28209,7 +28209,7 @@ SELECT ALL - 3 AS col1 FROM tab2
 -3
 
 query IIIIIIIII rowsort
-SELECT ALL * FROM tab1, tab2, tab2 cor0 WHERE NOT NULL <> ( NULL )
+SELECT ALL tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab1, tab2, tab2 cor0 WHERE NOT NULL <> ( NULL )
 ----
 
 query I rowsort
@@ -28381,7 +28381,7 @@ SELECT + 9 / 70 FROM tab2 AS cor0
 0
 
 query IIIIIIIIIIII rowsort
-SELECT * FROM tab1, tab2, tab0 cor0, tab2 cor1
+SELECT tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2 FROM tab1, tab2, tab0 cor0, tab2 cor1
 ----
 972 values hashing to 42e69ecdafb3c81046bc5cb4c98b1666
 
@@ -29812,7 +29812,7 @@ NULL
 NULL
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 CROSS JOIN tab2, tab0 AS cor1, tab1 AS cor2, tab2 cor3
+SELECT DISTINCT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab2 AS cor0 CROSS JOIN tab2, tab0 AS cor1, tab1 AS cor2, tab2 cor3
 ----
 3645 values hashing to 47906197307eee6829150d762058792a
 
@@ -31405,7 +31405,7 @@ SELECT ALL + ( 70 ) * + col2 FROM tab1 AS cor0
 6720
 
 query IIIIII rowsort
-SELECT ALL * FROM tab2, tab0 AS cor0 WHERE ( NULL ) BETWEEN NULL AND ( NULL )
+SELECT ALL tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab2, tab0 AS cor0 WHERE ( NULL ) BETWEEN NULL AND ( NULL )
 ----
 
 query I rowsort
@@ -32032,7 +32032,7 @@ SELECT ALL + + 61 + col0 * col0 col2 FROM tab1 cor0
 70
 
 query IIIIIIIIIIIIIII rowsort
-SELECT ALL * FROM tab1 AS cor0 CROSS JOIN tab2, tab0 AS cor1, tab0, tab2 AS cor2
+SELECT ALL cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab1 AS cor0 CROSS JOIN tab2, tab0 AS cor1, tab0, tab2 AS cor2
 ----
 3645 values hashing to 28412d50061391eec23a02d0efcfb3f9
 
@@ -32438,7 +32438,7 @@ SELECT - col0 + + col1 + col1 * col0 FROM tab1 AS cor0
 973
 
 query IIIIIIIIIIII rowsort
-SELECT ALL * FROM tab2, tab0 cor0, tab2 cor1, tab1 AS cor2
+SELECT ALL tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab0 cor0, tab2 cor1, tab1 AS cor2
 ----
 972 values hashing to 75a813ebd5ec5ec2e67a66d0593ff763
 
@@ -32711,7 +32711,7 @@ SELECT + col0 * + col1 + col1 FROM tab1 cor0
 650
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 WHERE ( NULL ) = ( NULL ) OR NOT ( col2 * col1 ) NOT BETWEEN ( col0 ) AND ( NULL )
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 WHERE ( NULL ) = ( NULL ) OR NOT ( col2 * col1 ) NOT BETWEEN ( col0 ) AND ( NULL )
 ----
 
 query I rowsort
@@ -32802,7 +32802,7 @@ SELECT - tab1.col0 + - col0 + - col2 * - col1 FROM tab1
 442
 
 query III rowsort
-SELECT * FROM tab0 WHERE NULL = - col0
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NULL = - col0
 ----
 
 query I rowsort
@@ -32881,7 +32881,7 @@ SELECT + col0 + col1 * - col0 - - col2 AS col1 FROM tab0 WHERE NOT + col1 * col2
 ----
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT + col2 * - col1 IN ( col2 * col1 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT + col2 * - col1 IN ( col2 * col1 )
 ----
 9 values hashing to ad05b5942400d5e7a21b323b3da65a45
 
@@ -32994,7 +32994,7 @@ SELECT 50 * col2 + - CAST ( + 56 AS REAL ) AS col1 FROM tab0 AS cor0
 4044
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE - col1 NOT IN ( + tab2.col0 * + col0 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE - col1 NOT IN ( + tab2.col0 * + col0 )
 ----
 9 values hashing to ad05b5942400d5e7a21b323b3da65a45
 
@@ -33013,7 +33013,7 @@ SELECT ALL col2 * + col1 + - col0 AS col1 FROM tab2 AS cor0
 830
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT ( + col1 * col0 ) NOT IN ( col2 - col0 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT ( + col1 * col0 ) NOT IN ( col2 - col0 )
 ----
 
 query I rowsort
@@ -35030,7 +35030,7 @@ SELECT - col1 + - col2 * ( col1 ) * + tab0.col1 AS col0 FROM tab0
 -9506
 
 query IIIIIIIIIIIIIII rowsort
-SELECT ALL * FROM tab1 AS cor0 CROSS JOIN tab2, tab0 AS cor1, tab0 cor2, tab1 cor3
+SELECT ALL cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab1 AS cor0 CROSS JOIN tab2, tab0 AS cor1, tab0 cor2, tab1 cor3
 ----
 3645 values hashing to 25b043ae64f25e8f205735b09d2d3d6a
 
@@ -35111,7 +35111,7 @@ SELECT DISTINCT + col1 + tab1.col0 * col0 * - col0 AS col1 FROM tab1
 -511987
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE NULL IN ( col1 + - col2 * - col0 * col1 + + tab2.col0 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE NULL IN ( col1 + - col2 * - col0 * col1 + + tab2.col0 )
 ----
 
 query I rowsort
@@ -35122,7 +35122,7 @@ SELECT + col1 + - col2 + + col2 FROM tab0
 97
 
 query III rowsort
-SELECT * FROM tab0 WHERE ( - col1 * - col0 ) <> ( col2 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE ( - col1 * - col0 ) <> ( col2 )
 ----
 9 values hashing to 38a1673e2e09d694c8cec45c797034a7
 
@@ -35601,7 +35601,7 @@ SELECT - col0 * - col2 + - col2 + cor0.col1 FROM tab1 AS cor0
 7597
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 WHERE NOT NULL NOT IN ( - cor0.col0 * col0 + col2 + col0 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT NULL NOT IN ( - cor0.col0 * col0 + col2 + col0 )
 ----
 
 query I rowsort
@@ -35642,7 +35642,7 @@ SELECT ALL tab2.col1 - col1 AS col0 FROM tab2
 0
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE NULL BETWEEN ( + col0 + col2 ) AND col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE NULL BETWEEN ( + col0 + col2 ) AND col0
 ----
 
 query I rowsort
@@ -35671,7 +35671,7 @@ SELECT DISTINCT + col0 * - col2 + col0 + col1 FROM tab0
 97
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE NOT - col1 * col1 + + col1 <= ( + col0 * col2 )
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NOT - col1 * col1 + + col1 <= ( + col0 * col2 )
 ----
 
 query I rowsort
@@ -36131,7 +36131,7 @@ SELECT - cor0.col1 * + 55 FROM tab2 AS cor0
 -935
 
 query IIIIIIIIIIII rowsort
-SELECT * FROM tab1, tab2 AS cor0, tab2 cor1, tab1 cor2
+SELECT tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab1, tab2 AS cor0, tab2 cor1, tab1 cor2
 ----
 972 values hashing to 980274175fafec015a83080672486a9a
 
@@ -36812,7 +36812,7 @@ SELECT DISTINCT + - ( + 48 ) * + col1 AS col2 FROM tab1 AS cor0
 -624
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 CROSS JOIN tab2, tab0 cor1, tab2 AS cor2, tab1 cor3
+SELECT DISTINCT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab0 AS cor0 CROSS JOIN tab2, tab0 cor1, tab2 AS cor2, tab1 cor3
 ----
 3645 values hashing to 7ccb6e2515d95809a8c30b73a5cf5f46
 
@@ -39107,7 +39107,7 @@ SELECT col1 * col0 + 60 * + 55 + col0 AS col2 FROM tab0 AS cor0
 6730
 
 query IIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab1, tab1 AS cor0 CROSS JOIN tab2, tab0 AS cor1 WHERE NULL = NULL
+SELECT DISTINCT tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2 FROM tab1, tab1 AS cor0 CROSS JOIN tab2, tab0 AS cor1 WHERE NULL = NULL
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -40425,7 +40425,7 @@ SELECT ALL - + col0 + col1 / - 71 col0 FROM tab0 cor0
 -90
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab0, tab2 AS cor0, tab0 AS cor1, tab1, tab0 cor2
+SELECT DISTINCT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab0, tab2 AS cor0, tab0 AS cor1, tab1, tab0 cor2
 ----
 3645 values hashing to a3c09af95301183ccb084eb1936b14e3
 
@@ -41357,7 +41357,7 @@ SELECT - col0 * 49 AS col1 FROM tab2 AS cor0
 -3871
 
 query IIIIIIIIIIIIIII rowsort
-SELECT * FROM tab0 AS cor0 CROSS JOIN tab1, tab2 AS cor1, tab2 AS cor2, tab2 AS cor3
+SELECT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab0 AS cor0 CROSS JOIN tab1, tab2 AS cor1, tab2 AS cor2, tab2 AS cor3
 ----
 3645 values hashing to db428ec66bce13149e3129b417b0fe94
 
@@ -41522,7 +41522,7 @@ SELECT DISTINCT + - ( - col2 ) AS col2 FROM tab0 AS cor0
 82
 
 query III rowsort
-SELECT * FROM tab1 WHERE + col1 BETWEEN NULL AND + col1 + col0 * - col2
+SELECT * EXCLUDE (_id) FROM tab1 WHERE + col1 BETWEEN NULL AND + col1 + col0 * - col2
 ----
 
 query I rowsort
@@ -41533,7 +41533,7 @@ SELECT DISTINCT cor0.col1 * - cor0.col0 AS col1 FROM tab1 AS cor0
 -78
 
 query IIIIII rowsort
-SELECT * FROM tab0, tab1 AS cor0 WHERE NULL NOT BETWEEN ( NULL ) AND NULL
+SELECT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab0, tab1 AS cor0 WHERE NULL NOT BETWEEN ( NULL ) AND NULL
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -41553,7 +41553,7 @@ SELECT ALL col1 / - col1 + col0 * col2 / + col2 - col1 AS col1 FROM tab0 AS cor0
 -63
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT NULL NOT BETWEEN NULL AND col2
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT NULL NOT BETWEEN NULL AND col2
 ----
 
 query I rowsort
@@ -41594,7 +41594,7 @@ SELECT ALL - col2 * + col1 * + col0 - + col1 / - tab0.col0 FROM tab0
 -68109
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE NOT NULL BETWEEN NULL AND + col0 * + tab0.col2 * col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE NOT NULL BETWEEN NULL AND + col0 * + tab0.col2 * col1
 ----
 
 query I rowsort
@@ -41620,7 +41620,7 @@ SELECT ALL col0 + + col0 FROM tab0 WHERE ( NULL ) NOT IN ( col1 * + col1 + col2 
 ----
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE NOT + col2 BETWEEN NULL AND ( + tab2.col2 )
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NOT + col2 BETWEEN NULL AND ( + tab2.col2 )
 ----
 
 query I rowsort
@@ -41631,7 +41631,7 @@ SELECT col2 + + col2 + tab0.col0 * + col0 FROM tab0
 8085
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE ( NULL ) IN ( + col1 )
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE ( NULL ) IN ( + col1 )
 ----
 
 query I rowsort
@@ -42238,7 +42238,7 @@ SELECT ALL tab2.col2 + - tab2.col0 + tab2.col2 AS col2 FROM tab2
 47
 
 query IIIIIIIII rowsort
-SELECT ALL * FROM tab2, tab0, tab2 AS cor0 WHERE NOT NULL NOT BETWEEN NULL AND NULL
+SELECT ALL tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab2, tab0, tab2 AS cor0 WHERE NOT NULL NOT BETWEEN NULL AND NULL
 ----
 
 query I rowsort
@@ -44172,12 +44172,12 @@ SELECT + col0 * tab2.col1 + + col1 / + col1 AS col1 FROM tab2
 4603
 
 query III rowsort
-SELECT * FROM tab0 WHERE col2 NOT IN ( col1 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE col2 NOT IN ( col1 )
 ----
 9 values hashing to 38a1673e2e09d694c8cec45c797034a7
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT ( + col1 * col2 ) NOT IN ( tab1.col2 * + col2 * col0 - - col1 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT ( + col1 * col2 ) NOT IN ( tab1.col2 * + col2 * col0 - - col1 )
 ----
 
 query I rowsort
@@ -44192,11 +44192,11 @@ SELECT + col0 * col0 AS col2 FROM tab0 WHERE NULL IN ( col0 * col0 )
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE ( NULL ) > - col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE ( NULL ) > - col1
 ----
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE col1 BETWEEN col1 AND NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE col1 BETWEEN col1 AND NULL
 ----
 
 query I rowsort
@@ -44226,7 +44226,7 @@ SELECT ALL + col0 * col2 + - col2 AS col0 FROM tab2
 2964
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT NULL < ( col2 * + tab2.col1 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT NULL < ( col2 * + tab2.col1 )
 ----
 
 query I rowsort
@@ -44255,15 +44255,15 @@ SELECT col1 FROM tab1 WHERE NOT ( + col1 ) > NULL
 ----
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE ( - col2 * + col1 ) = ( NULL )
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE ( - col2 * + col1 ) = ( NULL )
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE NULL NOT IN ( col2 * tab1.col2 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE NULL NOT IN ( col2 * tab1.col2 )
 ----
 
 query III rowsort
-SELECT * FROM tab0 WHERE NOT NULL >= + col0 * - col2 * - col1
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NOT NULL >= + col0 * - col2 * - col1
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -44361,7 +44361,7 @@ SELECT col1 + col1 * - col0 AS col0 FROM tab0 AS cor0
 -8008
 
 query III rowsort
-SELECT * FROM tab2 cor0 WHERE NOT ( NULL ) <> ( + col2 - - col1 )
+SELECT * EXCLUDE (_id) FROM tab2 cor0 WHERE NOT ( NULL ) <> ( + col2 - - col1 )
 ----
 
 query I rowsort
@@ -46758,7 +46758,7 @@ SELECT ALL + col2 + col1 - col1 AS col2 FROM tab1 AS cor0
 96
 
 query IIIIII rowsort
-SELECT DISTINCT * FROM tab0, tab0 AS cor0 WHERE NOT NULL > ( NULL )
+SELECT DISTINCT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab0, tab0 AS cor0 WHERE NOT NULL > ( NULL )
 ----
 
 query I rowsort
@@ -47760,7 +47760,7 @@ SELECT ALL - tab2.col1 FROM tab2, tab1 AS cor0, tab2 AS cor1
 27 values hashing to 6e0b7d583bc2c53842166d3e6ba2d6d2
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab0, tab0 AS cor0, tab1 AS cor1, tab1, tab0 cor2
+SELECT DISTINCT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab0, tab0 AS cor0, tab1 AS cor1, tab1, tab0 cor2
 ----
 3645 values hashing to 1260d4dbe7a8d809e8010586a3c398c5
 
@@ -50807,7 +50807,7 @@ SELECT - col0 + - col2 / - tab2.col1 AS col2 FROM tab2
 -78
 
 query III rowsort
-SELECT * FROM tab0 WHERE NULL NOT BETWEEN + col1 AND NULL
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NULL NOT BETWEEN + col1 AND NULL
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -51195,7 +51195,7 @@ SELECT ALL - tab2.col0 * + col2 AS col1 FROM tab2
 -3002
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT NULL = col2
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT NULL = col2
 ----
 
 query I rowsort
@@ -51218,7 +51218,7 @@ SELECT col0 FROM tab0 WHERE NOT - col0 < col0
 ----
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT - col1 * + col0 <> NULL
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT - col1 * + col0 <> NULL
 ----
 
 query I rowsort
@@ -51226,7 +51226,7 @@ SELECT - col0 AS col1 FROM tab0 WHERE NOT NULL NOT IN ( col0 )
 ----
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE NULL IN ( + tab2.col2 / - col0 + col0 / col1 )
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NULL IN ( + tab2.col2 / - col0 + col0 / col1 )
 ----
 
 query I rowsort
@@ -53827,11 +53827,11 @@ SELECT ALL col0 * col2 * - col1 AS col0 FROM tab1
 -99840
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE NOT col1 + - col2 / - col1 >= col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE NOT col1 + - col2 / - col1 >= col1
 ----
 
 query III rowsort
-SELECT * FROM tab1 WHERE ( + col1 + col0 * col1 ) >= ( NULL )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE ( + col1 + col0 * col1 ) >= ( NULL )
 ----
 
 query I rowsort
@@ -53849,7 +53849,7 @@ SELECT - col1 * + col1 + col1 * col1 - + col2 AS col2 FROM tab1
 -96
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE NULL BETWEEN col2 - - col2 * col1 AND ( NULL )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE NULL BETWEEN col2 - - col2 * col1 AND ( NULL )
 ----
 
 query I rowsort
@@ -53976,11 +53976,11 @@ SELECT DISTINCT col2 * col0 + col2 * col0 col2 FROM tab0 cor0
 70
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE col1 * + col0 + col0 <= col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE col1 * + col0 + col0 <= col1
 ----
 
 query III rowsort
-SELECT * FROM tab0 WHERE NULL IN ( tab0.col2 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NULL IN ( tab0.col2 )
 ----
 
 query I rowsort
@@ -53991,7 +53991,7 @@ SELECT DISTINCT col2 * col1 + + col2 * col1 AS col1 FROM tab2
 3068
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE col1 <= + col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE col1 <= + col0
 ----
 78
 59
@@ -54006,7 +54006,7 @@ SELECT DISTINCT + 99 AS col1 FROM tab2, tab1 AS cor0, tab1 AS cor1
 99
 
 query IIIIIIIII rowsort
-SELECT ALL * FROM tab1, tab1 AS cor0 CROSS JOIN tab0 WHERE tab0.col2 < NULL
+SELECT ALL tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2 FROM tab1, tab1 AS cor0 CROSS JOIN tab0 WHERE tab0.col2 < NULL
 ----
 
 query I rowsort
@@ -56425,7 +56425,7 @@ SELECT ALL col0 * ( col0 ) AS col1 FROM tab1 AS cor0
 9
 
 query IIIIIIIIIIIIIII rowsort
-SELECT * FROM tab1 AS cor0 CROSS JOIN tab0, tab1 AS cor1, tab2 AS cor2, tab2 AS cor3
+SELECT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab1 AS cor0 CROSS JOIN tab0, tab1 AS cor1, tab2 AS cor2, tab2 AS cor3
 ----
 3645 values hashing to 3eea7cef970c8ff51d71b8a23ee129bf
 
@@ -56959,7 +56959,7 @@ SELECT ( - 91 ) + + col0 AS col0 FROM tab2 AS cor0
 -84
 
 query IIIIIIIIIIIIIII rowsort
-SELECT * FROM tab1, tab0 AS cor0, tab2 cor1, tab0, tab1 cor2
+SELECT tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab1, tab0 AS cor0, tab2 cor1, tab0, tab1 cor2
 ----
 3645 values hashing to def82b52aa9c83b91991d7d043276abe
 
@@ -57515,7 +57515,7 @@ SELECT ALL - 2 + ( col0 ) AS col0 FROM tab0 AS cor0
 87
 
 query IIIIIIIIIIII rowsort
-SELECT * FROM tab2, tab0 cor0, tab1 cor1, tab2 AS cor2
+SELECT tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab0 cor0, tab1 cor1, tab2 AS cor2
 ----
 972 values hashing to 49c8bf3e931a898ba7af63d0e377eb79
 
@@ -57750,7 +57750,7 @@ SELECT col0 FROM tab2 WHERE col1 - + col2 >= - col1 - col2
 79
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE NULL IN ( + tab1.col0 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE NULL IN ( + tab1.col0 )
 ----
 
 query I rowsort
@@ -58182,7 +58182,7 @@ SELECT + + cor0.col0 + - col0 FROM tab1 AS cor0
 0
 
 query IIIIIIIIIIIIIII rowsort
-SELECT ALL * FROM tab2, tab1 cor0, tab1 AS cor1, tab1, tab1 AS cor2
+SELECT ALL tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab1 cor0, tab1 AS cor1, tab1, tab1 AS cor2
 ----
 3645 values hashing to 0a3bf4d9642f43f11aad64de0d046e6b
 
@@ -60216,7 +60216,7 @@ SELECT ALL + + col1 * cor0.col1 FROM tab0 cor0
 9409
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE NOT col2 = ( cor0.col1 )
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT col2 = ( cor0.col1 )
 ----
 9 values hashing to ad05b5942400d5e7a21b323b3da65a45
 
@@ -60235,7 +60235,7 @@ SELECT ALL col1 FROM tab0 AS cor0 WHERE col0 NOT IN ( col1 + + col2 )
 97
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 WHERE col2 <> NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE col2 <> NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -60247,7 +60247,7 @@ SELECT DISTINCT tab2.col0 - col2 col2 FROM tab2
 52
 
 query III rowsort
-SELECT * FROM tab0 WHERE NULL BETWEEN NULL AND ( + col2 - + col2 * col1 / - col1 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NULL BETWEEN NULL AND ( + col2 - + col2 * col1 / - col1 )
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -60319,7 +60319,7 @@ SELECT ALL col1 * col2 + + col1 * col2 FROM tab2
 3068
 
 query III rowsort
-SELECT * FROM tab1 WHERE NULL > ( NULL ) AND NULL NOT IN ( + tab1.col2 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NULL > ( NULL ) AND NULL NOT IN ( + tab1.col2 )
 ----
 
 query I rowsort
@@ -61087,7 +61087,7 @@ SELECT ALL - col1 * ( + col1 ) + - col1 FROM tab2 AS cor0
 -992
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab0, tab0 cor0, tab1 AS cor1, tab2, tab1 AS cor2
+SELECT DISTINCT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab0, tab0 cor0, tab1 AS cor1, tab2, tab1 AS cor2
 ----
 3645 values hashing to 731e4a6549b312ba21c2e61ca9bede27
 
@@ -61854,7 +61854,7 @@ SELECT ALL cor0.col1 + + col2 * col0 / + 32 FROM tab0 AS cor0
 98
 
 query IIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab2, tab0 AS cor0, tab1 cor1, tab1 cor2
+SELECT DISTINCT tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab0 AS cor0, tab1 cor1, tab1 cor2
 ----
 972 values hashing to 7864aada86bf5bf5e1621c7905de8dcd
 
@@ -64261,7 +64261,7 @@ SELECT DISTINCT col0 / + tab0.col1 + col2 AS col0 FROM tab0
 82
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE + col1 IN ( + col0 )
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE + col1 IN ( + col0 )
 ----
 
 query I rowsort
@@ -64269,7 +64269,7 @@ SELECT + col2 FROM tab0 WHERE NOT NULL NOT IN ( col0 / + col2 + tab0.col2 )
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE NULL IN ( + tab1.col2 + + col1 - - col0 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE NULL IN ( + tab1.col2 + + col1 - - col0 )
 ----
 
 query I rowsort
@@ -66878,7 +66878,7 @@ SELECT ALL + 20 * + cor0.col0 FROM tab2 cor0
 1580
 
 query III rowsort
-SELECT * FROM tab2 WHERE col1 * col0 NOT IN ( - col1 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE col1 * col0 NOT IN ( - col1 )
 ----
 9 values hashing to ad05b5942400d5e7a21b323b3da65a45
 
@@ -66890,7 +66890,7 @@ SELECT col0 + - col2 * + col2 + col2 FROM tab0
 35
 
 query III rowsort
-SELECT ALL * FROM tab1 WHERE NOT NULL <= col2
+SELECT ALL * EXCLUDE (_id) FROM tab1 WHERE NOT NULL <= col2
 ----
 
 query I rowsort
@@ -66955,7 +66955,7 @@ SELECT col0 + + col2 * col1 * col0 FROM tab1
 99920
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE ( NULL ) <> ( NULL )
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE ( NULL ) <> ( NULL )
 ----
 
 query I rowsort
@@ -67051,7 +67051,7 @@ SELECT DISTINCT col1 / col2 + - col0 FROM tab1 WHERE NOT NULL IN ( col2 * - col2
 ----
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 WHERE NOT - col1 + col1 NOT IN ( + col2 * + col1 + + col0 / cor0.col1 )
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NOT - col1 + col1 NOT IN ( + col2 * + col1 + + col0 / cor0.col1 )
 ----
 
 query I rowsort
@@ -67069,7 +67069,7 @@ SELECT ALL - col1 + + col2 + + col0 FROM tab0 AS cor0
 80
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 WHERE NOT col0 * col1 * - col0 IN ( - col0 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NOT col0 * col1 * - col0 IN ( - col0 )
 ----
 9 values hashing to 38a1673e2e09d694c8cec45c797034a7
 
@@ -67078,7 +67078,7 @@ SELECT + col2 * col2 FROM tab0 AS cor0 WHERE NULL NOT BETWEEN NULL AND NULL
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 WHERE - cor0.col2 * + col1 = NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE - cor0.col2 * + col1 = NULL
 ----
 
 query I rowsort
@@ -67195,7 +67195,7 @@ SELECT DISTINCT + + ( col1 ) + - 29 col0 FROM tab1 AS cor0
 -3
 
 query III rowsort
-SELECT * FROM tab0 WHERE NOT col2 + col1 IN ( col0 * + tab0.col1 + col1 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NOT col2 + col1 IN ( col0 * + tab0.col1 + col1 )
 ----
 9 values hashing to 38a1673e2e09d694c8cec45c797034a7
 
@@ -68174,7 +68174,7 @@ SELECT + col1 * cor0.col2 + - col1 FROM tab0 AS cor0
 7371
 
 query IIIIIIIIIIIIIII rowsort
-SELECT * FROM tab0, tab0 cor0 CROSS JOIN tab2, tab1, tab1 AS cor1
+SELECT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2 FROM tab0, tab0 cor0 CROSS JOIN tab2, tab1, tab1 AS cor1
 ----
 3645 values hashing to 199388980dc5177ebebcfdbc0408ba02
 
@@ -70165,7 +70165,7 @@ SELECT col0 + 21 AS col2 FROM tab2
 99
 
 query IIIIIIIIIIII rowsort
-SELECT * FROM tab2 cor0 CROSS JOIN tab2, tab0 AS cor1, tab0 cor2
+SELECT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2 cor0 CROSS JOIN tab2, tab0 AS cor1, tab0 cor2
 ----
 972 values hashing to 3a31dab513390ca6bd05c71a3d9c50f0
 
@@ -70550,7 +70550,7 @@ SELECT col1 - 64 * 51 FROM tab1
 -3254
 
 query IIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab0, tab0 cor0 CROSS JOIN tab2, tab2 AS cor1
+SELECT DISTINCT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2 FROM tab0, tab0 cor0 CROSS JOIN tab2, tab2 AS cor1
 ----
 972 values hashing to 82def1c3361e635dd4cf447edc22edb9
 
@@ -70858,7 +70858,7 @@ SELECT DISTINCT - 0 FROM tab0, tab1 AS cor0
 0
 
 query IIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab2, tab0 AS cor0, tab2 cor1, tab2 cor2
+SELECT DISTINCT tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab0 AS cor0, tab2 cor1, tab2 cor2
 ----
 972 values hashing to 617c9545df26d6d983e3967864e8e9e4
 
@@ -73784,7 +73784,7 @@ SELECT ALL col1 + col2 + col1 / + col2 FROM tab0
 195
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE NOT NULL NOT BETWEEN col2 AND NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE NOT NULL NOT BETWEEN col2 AND NULL
 ----
 
 query I rowsort
@@ -73795,11 +73795,11 @@ SELECT DISTINCT - col1 * + col2 - + col1 FROM tab2
 -868
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT col0 NOT BETWEEN ( NULL ) AND NULL
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT col0 NOT BETWEEN ( NULL ) AND NULL
 ----
 
 query III rowsort
-SELECT * FROM tab2 WHERE NULL NOT BETWEEN NULL AND ( col2 - col2 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NULL NOT BETWEEN NULL AND ( col2 - col2 )
 ----
 
 query I rowsort
@@ -73939,7 +73939,7 @@ SELECT ALL - col1 * col1 - col0 * + col1 col1 FROM tab2 AS cor0
 -8083
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 WHERE NOT col2 NOT IN ( col2 ) OR NOT - col1 NOT BETWEEN ( NULL ) AND - col1 - cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT col2 NOT IN ( col2 ) OR NOT - col1 NOT BETWEEN ( NULL ) AND - col1 - cor0.col2
 ----
 9 values hashing to ad05b5942400d5e7a21b323b3da65a45
 
@@ -74159,11 +74159,11 @@ SELECT col2 + + tab2.col2 + col0 FROM tab2
 61
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT NULL IN ( col0 * col0 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT NULL IN ( col0 * col0 )
 ----
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT tab1.col0 * col2 IN ( - tab1.col1 * col2 + col0 * col2 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT tab1.col0 * col2 IN ( - tab1.col1 * col2 + col0 * col2 )
 ----
 9 values hashing to 8d6692e6d41505c3ad42d919bd9ecd0d
 
@@ -74204,7 +74204,7 @@ SELECT ALL tab1.col1 + - tab1.col1 * tab1.col2 / col0 AS col2 FROM tab1
 2
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE - tab0.col1 = col2 * - col1
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE - tab0.col1 = col2 * - col1
 ----
 35
 97
@@ -74703,7 +74703,7 @@ SELECT ( col0 ) + col1 AS col0 FROM tab1
 93
 
 query IIIIIIIIIIIIIII rowsort
-SELECT * FROM tab0, tab0 AS cor0 CROSS JOIN tab2, tab0 AS cor1, tab1 AS cor2
+SELECT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab0, tab0 AS cor0 CROSS JOIN tab2, tab0 AS cor1, tab1 AS cor2
 ----
 3645 values hashing to 6275704c8dcc358f1d7c268582457eaa
 
@@ -74879,7 +74879,7 @@ SELECT + - 54 * col0 * ( + col1 ) + col2 FROM tab0 AS cor0
 -437264
 
 query IIIIII rowsort
-SELECT DISTINCT * FROM tab0, tab1 cor0 WHERE NOT NULL NOT BETWEEN NULL AND NULL
+SELECT DISTINCT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab0, tab1 cor0 WHERE NOT NULL NOT BETWEEN NULL AND NULL
 ----
 
 query I rowsort
@@ -74991,7 +74991,7 @@ SELECT ALL + + col0 - - col2 * - cor0.col2 FROM tab2 AS cor0
 -722
 
 query IIIIIIIIIIIIIII rowsort
-SELECT ALL * FROM tab0 cor0 CROSS JOIN tab0, tab1 AS cor1, tab2, tab0 cor2
+SELECT ALL cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab0 cor0 CROSS JOIN tab0, tab1 AS cor1, tab2, tab0 cor2
 ----
 3645 values hashing to ca4c79a162f92454e0544707b897521a
 
@@ -75745,7 +75745,7 @@ SELECT + ( cor0.col1 + + 70 ) FROM tab0, tab1 AS cor0, tab0 AS cor1
 27 values hashing to 0476725d9677bc97a8ff35bf7e2a05d1
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 CROSS JOIN tab2, tab2 AS cor1, tab2 AS cor2, tab1 AS cor3
+SELECT DISTINCT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2, cor3.col0 AS cor3_0, cor3.col1 AS cor3_1, cor3.col2 AS cor3_2 FROM tab0 AS cor0 CROSS JOIN tab2, tab2 AS cor1, tab2 AS cor2, tab1 AS cor3
 ----
 3645 values hashing to 97b2ae21242e1e40418ee2ad06544f7a
 
@@ -76751,7 +76751,7 @@ SELECT DISTINCT - col0 + - col0 + col2 FROM tab0
 -96
 
 query III rowsort
-SELECT * FROM tab2 WHERE col0 - col0 * + col1 <= NULL
+SELECT * EXCLUDE (_id) FROM tab2 WHERE col0 - col0 * + col1 <= NULL
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -76888,7 +76888,7 @@ SELECT DISTINCT + - col0 * + col1 + - CAST ( - col1 AS INTEGER ) AS col0 FROM ta
 -8008
 
 query IIIIIIIIIIIIIII rowsort
-SELECT DISTINCT * FROM tab0, tab1 cor0, tab0 AS cor1, tab1, tab0 AS cor2
+SELECT DISTINCT tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab0, tab1 cor0, tab0 AS cor1, tab1, tab0 AS cor2
 ----
 3645 values hashing to 6dd6930689f177711fda407b5ce0d072
 
@@ -78334,7 +78334,7 @@ SELECT + - col1 + ( - col2 ) * - col2 FROM tab0 AS cor0
 6633
 
 query IIIIIIIIIIIIIII rowsort
-SELECT ALL * FROM tab0, tab0 AS cor0, tab0 AS cor1, tab2, tab2 cor2
+SELECT ALL tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab0, tab0 AS cor0, tab0 AS cor1, tab2, tab2 cor2
 ----
 3645 values hashing to c9ee6ec1bc8c6eb5f95042f98a50bd57
 
@@ -81488,7 +81488,7 @@ SELECT ALL + CAST ( NULL AS INTEGER ) AS col1 FROM tab0, tab1 cor0
 9 values hashing to cd7a7901e47c15155404aff0d216fe0b
 
 query IIIIIIIII rowsort
-SELECT * FROM tab1, tab2, tab2 AS cor0 WHERE NOT NULL = NULL
+SELECT tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab1, tab2, tab2 AS cor0 WHERE NOT NULL = NULL
 ----
 
 onlyif mysql # use DIV operator for integer division
@@ -83000,7 +83000,7 @@ SELECT - tab2.col2 - - tab2.col1 * col2 FROM tab2
 810
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE NOT ( NULL ) = NULL
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE NOT ( NULL ) = NULL
 ----
 
 query I rowsort
@@ -83048,7 +83048,7 @@ SELECT ALL cor0.col1 * cor0.col1 / col2 FROM tab0 AS cor0
 9409
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT NULL NOT IN ( - col1 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT NULL NOT IN ( - col1 )
 ----
 
 query I rowsort
@@ -83168,7 +83168,7 @@ SELECT DISTINCT + - 18 / col0 + + col0 AS col0 FROM tab2 AS cor0
 79
 
 query IIIIIIIIIIIIIII rowsort
-SELECT ALL * FROM tab2, tab2 cor0, tab2 AS cor1, tab0, tab1 AS cor2
+SELECT ALL tab2.col0 AS tab2_0, tab2.col1 AS tab2_1, tab2.col2 AS tab2_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2, tab0.col0 AS tab0_0, tab0.col1 AS tab0_1, tab0.col2 AS tab0_2, cor2.col0 AS cor2_0, cor2.col1 AS cor2_1, cor2.col2 AS cor2_2 FROM tab2, tab2 cor0, tab2 AS cor1, tab0, tab1 AS cor2
 ----
 3645 values hashing to d865c68b86e66898eeac28f450e48e70
 
@@ -83430,7 +83430,7 @@ SELECT col1 + - col2 / - col1 + + tab0.col2 AS col0 FROM tab0
 98
 
 query IIIIII rowsort
-SELECT * FROM tab1, tab1 AS cor0 WHERE NOT ( NULL ) = NULL
+SELECT tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2, cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2 FROM tab1, tab1 AS cor0 WHERE NOT ( NULL ) = NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -83465,7 +83465,7 @@ SELECT DISTINCT col2 * cor0.col1 + col2 / col0 FROM tab0 AS cor0
 97
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE NULL = col1
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE NULL = col1
 ----
 
 query I rowsort
@@ -83480,16 +83480,16 @@ SELECT + col0 AS col2 FROM tab1 WHERE NULL > col0
 ----
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT col0 * col0 NOT BETWEEN NULL AND + col1 / col2
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT col0 * col0 NOT BETWEEN NULL AND + col1 / col2
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE NOT + col0 NOT BETWEEN ( + col0 ) AND col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE NOT + col0 NOT BETWEEN ( + col0 ) AND col0
 ----
 9 values hashing to 38a1673e2e09d694c8cec45c797034a7
 
 query III rowsort
-SELECT ALL * FROM tab1 WHERE NULL > ( col2 )
+SELECT ALL * EXCLUDE (_id) FROM tab1 WHERE NULL > ( col2 )
 ----
 
 query I rowsort
@@ -83508,7 +83508,7 @@ SELECT DISTINCT + col1 * tab1.col1 col1 FROM tab1
 676
 
 query III rowsort
-SELECT * FROM tab1 WHERE NULL NOT IN ( + col1 * col1 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NULL NOT IN ( + col1 * col1 )
 ----
 
 query I rowsort
@@ -83519,7 +83519,7 @@ SELECT col2 + - col1 * col0 + + col0 AS col0 FROM tab1
 -864
 
 query III rowsort
-SELECT * FROM tab1 WHERE ( NULL ) NOT IN ( - col1 / - col1 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE ( NULL ) NOT IN ( - col1 / - col1 )
 ----
 
 query I rowsort
