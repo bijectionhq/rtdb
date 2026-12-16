@@ -546,7 +546,7 @@ dependencies = [
  "aws-types",
  "bytes",
  "fastrand",
- "http 1.5.0",
+ "http",
  "regex-lite",
  "tracing",
  "url",
@@ -1277,16 +1277,6 @@ dependencies = [
  "getrandom 0.2.17",
  "once_cell",
  "tiny-keccak",
-]
-
-[[package]]
-name = "core-foundation"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
-dependencies = [
- "core-foundation-sys",
- "libc",
 ]
 
 [[package]]
@@ -2299,7 +2289,7 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=91ab10f98e0f52991e5444e08796ae87c76ccd6e#91ab10f98e0f52991e5444e08796ae87c76ccd6e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3e6af44631b33191b588687ede3246e1ef2ee22c#3e6af44631b33191b588687ede3246e1ef2ee22c"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
@@ -2419,7 +2409,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=91ab10f98e0f52991e5444e08796ae87c76ccd6e#91ab10f98e0f52991e5444e08796ae87c76ccd6e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3e6af44631b33191b588687ede3246e1ef2ee22c#3e6af44631b33191b588687ede3246e1ef2ee22c"
 dependencies = [
  "bytes",
  "futures",
@@ -2438,7 +2428,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=91ab10f98e0f52991e5444e08796ae87c76ccd6e#91ab10f98e0f52991e5444e08796ae87c76ccd6e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3e6af44631b33191b588687ede3246e1ef2ee22c#3e6af44631b33191b588687ede3246e1ef2ee22c"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -2452,7 +2442,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=91ab10f98e0f52991e5444e08796ae87c76ccd6e#91ab10f98e0f52991e5444e08796ae87c76ccd6e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3e6af44631b33191b588687ede3246e1ef2ee22c#3e6af44631b33191b588687ede3246e1ef2ee22c"
 dependencies = [
  "crc32fast",
  "getrandom 0.4.3",
@@ -2467,12 +2457,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=91ab10f98e0f52991e5444e08796ae87c76ccd6e#91ab10f98e0f52991e5444e08796ae87c76ccd6e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3e6af44631b33191b588687ede3246e1ef2ee22c#3e6af44631b33191b588687ede3246e1ef2ee22c"
 
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=91ab10f98e0f52991e5444e08796ae87c76ccd6e#91ab10f98e0f52991e5444e08796ae87c76ccd6e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3e6af44631b33191b588687ede3246e1ef2ee22c#3e6af44631b33191b588687ede3246e1ef2ee22c"
 dependencies = [
  "aws-sdk-s3",
  "bytes",
@@ -2493,7 +2483,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=91ab10f98e0f52991e5444e08796ae87c76ccd6e#91ab10f98e0f52991e5444e08796ae87c76ccd6e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=3e6af44631b33191b588687ede3246e1ef2ee22c#3e6af44631b33191b588687ede3246e1ef2ee22c"
 dependencies = [
  "bytes",
  "logkeeper-contract",
@@ -2688,12 +2678,6 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
-
-[[package]]
-name = "openssl-probe"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "outref"
@@ -3212,6 +3196,7 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-history",
  "rtdb-index",
  "rtdb-keys",
@@ -3235,25 +3220,33 @@ dependencies = [
  "bytes",
  "futures",
  "http",
+ "hyper",
  "hyper-util",
  "logkeeper-contract",
  "minicbor",
+ "parking_lot",
  "prost",
  "rtdb-adapter-api",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-cell",
+ "rtdb-cell-due",
+ "rtdb-cell-membership",
+ "rtdb-cell-records",
+ "rtdb-crypto",
  "rtdb-database",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-format",
  "rtdb-grpc",
  "rtdb-history",
+ "rtdb-identity",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-net",
  "rtdb-pool-feed",
- "rtdb-standing",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-typed",
@@ -3267,6 +3260,7 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tower",
+ "tracing",
  "uuid",
 ]
 
@@ -3283,6 +3277,7 @@ dependencies = [
  "rand_core 0.6.4",
  "rtdb-budget",
  "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-observe",
  "rtdb-outbound",
@@ -3295,6 +3290,30 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
+ "zeroize",
+]
+
+[[package]]
+name = "rtdb-azure"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "http",
+ "quick-xml",
+ "rtdb-blob",
+ "rtdb-crypto",
+ "rtdb-effects",
+ "rtdb-outbound",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "url",
+ "uuid",
  "zeroize",
 ]
 
@@ -3344,12 +3363,13 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-domain",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
  "rtdb-format",
  "rtdb-index",
  "rtdb-keys",
- "rtdb-seal",
+ "rtdb-layout",
  "rtdb-store",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -3377,8 +3397,12 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
+ "rtdb-cell-due",
+ "rtdb-cell-membership",
+ "rtdb-cell-records",
  "rtdb-crypto",
  "rtdb-database",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -3395,10 +3419,8 @@ dependencies = [
  "rtdb-observe",
  "rtdb-pool-feed",
  "rtdb-read-tiers",
- "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
- "rtdb-standing",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -3417,6 +3439,108 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-cell-due"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "logkeeper-contract",
+ "parking_lot",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-cell-membership",
+ "rtdb-cell-records",
+ "rtdb-database",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-log",
+ "rtdb-reclaim",
+ "rtdb-row-deadlines",
+ "rtdb-store",
+ "rtdb-typed",
+ "rtdb-value",
+ "rtdb-writer",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-cell-membership"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "logkeeper-contract",
+ "parking_lot",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-cell-records",
+ "rtdb-crypto",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-identity",
+ "rtdb-log",
+ "rtdb-net",
+ "rtdb-store",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-cell-records"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "futures",
+ "logkeeper",
+ "logkeeper-contract",
+ "parking_lot",
+ "rtdb-blob",
+ "rtdb-crypto",
+ "rtdb-database",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-erasure",
+ "rtdb-fold-persisted",
+ "rtdb-history",
+ "rtdb-identity",
+ "rtdb-lineage",
+ "rtdb-log",
+ "rtdb-net",
+ "rtdb-reclaim-ledger",
+ "rtdb-store",
+ "rtdb-trust",
+ "rtdb-tx",
+ "rtdb-typed",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "rtdb-writer",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
  "tracing",
  "uuid",
 ]
@@ -3482,6 +3606,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-delivery",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -3490,12 +3615,15 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
+ "rtdb-text-epochs",
+ "rtdb-trust",
  "rtdb-tx",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -3542,11 +3670,14 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-net",
  "logkeeper-proto",
+ "rtdb-azure",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
- "rtdb-edge",
+ "rtdb-cell-records",
+ "rtdb-domain",
  "rtdb-effects",
+ "rtdb-gcs",
  "rtdb-host",
  "rtdb-identity",
  "rtdb-identity-aws",
@@ -3568,20 +3699,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-edge"
+name = "rtdb-domain"
 version = "0.1.0"
 dependencies = [
- "async-trait",
- "logkeeper-contract",
  "parking_lot",
- "rtdb-cell",
- "rtdb-effects",
- "rtdb-net",
  "rtdb-value",
- "rustls",
- "tokio",
- "tokio-util",
- "tracing",
+ "serde",
+ "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]
@@ -3604,9 +3729,10 @@ dependencies = [
  "rtdb-blob",
  "rtdb-fold-core",
  "rtdb-index",
+ "rtdb-keys",
+ "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
- "rtdb-seal",
  "rtdb-store",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -3637,13 +3763,13 @@ dependencies = [
  "rtdb-history",
  "rtdb-index",
  "rtdb-keys",
+ "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
- "rtdb-seal",
  "rtdb-store",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -3661,8 +3787,11 @@ dependencies = [
 name = "rtdb-eval"
 version = "0.1.0"
 dependencies = [
+ "arrow-arith",
  "arrow-array",
  "arrow-buffer",
+ "arrow-cast",
+ "arrow-ord",
  "arrow-schema",
  "parking_lot",
  "regex",
@@ -3705,12 +3834,11 @@ dependencies = [
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
- "rtdb-crypto",
  "rtdb-database",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-grpc",
  "rtdb-lang",
- "rtdb-net",
  "rtdb-observe",
  "rtdb-session",
  "rtdb-value",
@@ -3762,6 +3890,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-columnar",
  "rtdb-cow-tree",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
@@ -3770,14 +3899,15 @@ dependencies = [
  "rtdb-history",
  "rtdb-index",
  "rtdb-keys",
+ "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-observe",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
- "rtdb-seal",
  "rtdb-store",
  "rtdb-text",
+ "rtdb-text-epochs",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -3809,13 +3939,33 @@ dependencies = [
  "roaring",
  "rtdb-budget",
  "rtdb-columnar",
- "rtdb-seal",
+ "rtdb-layout",
  "rtdb-value",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "uuid",
  "zstd",
+]
+
+[[package]]
+name = "rtdb-gcs"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "http",
+ "rtdb-blob",
+ "rtdb-effects",
+ "rtdb-outbound",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -3844,13 +3994,18 @@ dependencies = [
  "bytes",
  "futures",
  "http",
+ "http-body",
  "prost",
+ "rtdb-adapter-api",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-crypto",
+ "rtdb-database",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-format",
+ "rtdb-net",
  "rtdb-value",
  "rtdb-wire",
  "tokio",
@@ -3871,6 +4026,7 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protoc-bin-vendored",
+ "rtdb-domain",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -3892,10 +4048,12 @@ dependencies = [
  "hyper",
  "hyper-util",
  "keyhome",
+ "libc",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-proto",
  "parking_lot",
+ "prost",
  "regex",
  "rtdb-adapter-api",
  "rtdb-adapter-server",
@@ -3904,9 +4062,12 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-cell",
+ "rtdb-cell-due",
+ "rtdb-cell-membership",
+ "rtdb-cell-records",
  "rtdb-crypto",
  "rtdb-database",
- "rtdb-edge",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -3923,7 +4084,6 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
- "rtdb-metrics",
  "rtdb-native-api",
  "rtdb-net",
  "rtdb-observe",
@@ -3937,9 +4097,9 @@ dependencies = [
  "rtdb-resolve",
  "rtdb-session",
  "rtdb-sql-indexes",
+ "rtdb-sql-syntax",
  "rtdb-store",
  "rtdb-store-fs",
- "rtdb-tls",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-unit-store",
@@ -3966,18 +4126,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
- "base64 0.22.1",
- "bytes",
- "http",
  "parking_lot",
  "rcgen",
- "rtdb-budget",
  "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-net",
- "rtdb-outbound",
  "rtdb-store",
- "rtdb-tls",
  "rtdb-value",
  "rustls",
  "serde",
@@ -4003,11 +4158,13 @@ dependencies = [
  "aws-smithy-runtime-api",
  "base64 0.22.1",
  "http",
- "pem",
  "quick-xml",
  "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-identity",
+ "rtdb-net",
  "rtdb-outbound",
  "rtdb-value",
  "rustls",
@@ -4024,9 +4181,7 @@ name = "rtdb-index"
 version = "0.1.0"
 dependencies = [
  "arrow-buffer",
- "bincode",
  "imbl",
- "rtdb-crypto",
  "rtdb-geometry",
  "rtdb-seal",
  "rtdb-text",
@@ -4037,6 +4192,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-index-witness"
+version = "0.1.0"
+dependencies = [
+ "arrow-buffer",
+ "bincode",
+ "rtdb-index",
+ "rtdb-text",
+ "rtdb-text-epochs",
+ "rtdb-value",
+ "serde",
+]
+
+[[package]]
 name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
@@ -4044,10 +4212,13 @@ dependencies = [
  "bytes",
  "futures",
  "keyhome",
+ "logkeeper-contract",
  "logkeeper-proto",
+ "minicbor",
  "parking_lot",
  "rtdb-blob",
  "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-index",
  "rtdb-reclaim",
@@ -4056,6 +4227,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "tokio",
  "uuid",
  "zeroize",
@@ -4077,12 +4249,19 @@ dependencies = [
  "rtdb-effects",
  "rtdb-geometry",
  "rtdb-pg-codec",
- "rtdb-sql-syntax",
+ "rtdb-sql-ident",
  "rtdb-text",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-layout"
+version = "0.1.0"
+dependencies = [
+ "rtdb-value",
 ]
 
 [[package]]
@@ -4117,6 +4296,7 @@ dependencies = [
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-keeper",
+ "logkeeper-net",
  "logkeeper-proto",
  "parking_lot",
  "rtdb-blob",
@@ -4148,6 +4328,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
@@ -4155,10 +4336,10 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-keys",
+ "rtdb-layout",
  "rtdb-lineage",
  "rtdb-reclaim-ledger",
  "rtdb-scratch",
- "rtdb-seal",
  "rtdb-store",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -4171,22 +4352,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-metrics"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "libc",
- "parking_lot",
- "prost",
- "rtdb-budget",
- "rtdb-effects",
- "rtdb-observe",
- "rtdb-value",
- "tokio",
 ]
 
 [[package]]
@@ -4230,6 +4395,7 @@ name = "rtdb-net"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "logkeeper-proto",
  "parking_lot",
  "rtdb-crypto",
@@ -4237,6 +4403,7 @@ dependencies = [
  "rtdb-value",
  "rustls",
  "rustls-pki-types",
+ "rustls-webpki",
  "socket2",
  "tokio",
  "tokio-rustls",
@@ -4249,8 +4416,6 @@ name = "rtdb-observe"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "rtdb-budget",
- "rtdb-effects",
  "rtdb-value",
  "serde",
 ]
@@ -4260,6 +4425,7 @@ name = "rtdb-outbound"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "aws-credential-types",
  "aws-smithy-runtime-api",
  "aws-smithy-types",
  "base64 0.22.1",
@@ -4272,7 +4438,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-net",
- "rtdb-tls",
  "rtdb-value",
  "rustls",
  "rustls-pki-types",
@@ -4310,12 +4475,11 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "memmap2",
- "prost",
- "prost-types",
  "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-database",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-format",
  "rtdb-net",
@@ -4323,8 +4487,7 @@ dependencies = [
  "rtdb-pg-codec",
  "rtdb-session",
  "rtdb-value",
- "rtdb-wire",
- "rustls",
+ "rtdb-xtdb-wire",
  "serde",
  "serde_json",
  "tempfile",
@@ -4362,14 +4525,11 @@ dependencies = [
  "logkeeper-contract",
  "rtdb-history",
  "rtdb-log",
- "rtdb-standing",
  "rtdb-value",
- "rtdb-writer",
  "serde",
  "serde_json",
  "tokio",
  "tokio-util",
- "uuid",
 ]
 
 [[package]]
@@ -4405,6 +4565,7 @@ dependencies = [
  "rtdb-query-scan",
  "rtdb-store",
  "rtdb-text",
+ "rtdb-text-epochs",
  "rtdb-unit-store",
  "rtdb-value",
  "stacker",
@@ -4434,6 +4595,7 @@ dependencies = [
  "rtdb-value",
  "serde_json",
  "stacker",
+ "tokio",
  "tokio-util",
 ]
 
@@ -4453,6 +4615,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
+ "rtdb-domain",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -4475,12 +4638,12 @@ dependencies = [
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-value",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "tokio-util",
  "tracing",
 ]
 
@@ -4505,9 +4668,9 @@ dependencies = [
  "rtdb-history",
  "rtdb-index",
  "rtdb-keys",
+ "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
- "rtdb-seal",
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
@@ -4527,11 +4690,11 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
+ "rtdb-domain",
  "rtdb-eval",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-keys",
- "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
@@ -4540,7 +4703,6 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "serde_json",
- "sha2 0.10.9",
  "tokio-util",
 ]
 
@@ -4596,9 +4758,11 @@ dependencies = [
  "bytes",
  "rtdb-crypto",
  "rtdb-effects",
+ "rtdb-layout",
  "rtdb-seal",
  "rtdb-value",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -4608,6 +4772,7 @@ dependencies = [
  "bytes",
  "rtdb-crypto",
  "rtdb-effects",
+ "rtdb-layout",
  "rtdb-value",
  "sha2 0.10.9",
  "subtle",
@@ -4631,6 +4796,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-database",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-eval",
  "rtdb-format",
@@ -4646,6 +4812,7 @@ dependencies = [
  "rtdb-tx",
  "rtdb-value",
  "rtdb-wire",
+ "rtdb-xtql",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4668,9 +4835,14 @@ dependencies = [
  "rtdb-sql-syntax",
  "rtdb-text",
  "rtdb-value",
+ "rtdb-xtql",
  "serde_json",
  "stacker",
 ]
+
+[[package]]
+name = "rtdb-sql-ident"
+version = "0.1.0"
 
 [[package]]
 name = "rtdb-sql-indexes"
@@ -4696,23 +4868,9 @@ name = "rtdb-sql-syntax"
 version = "0.1.0"
 dependencies = [
  "rtdb-budget",
+ "rtdb-sql-ident",
  "rtdb-value",
  "stacker",
-]
-
-[[package]]
-name = "rtdb-standing"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "logkeeper-contract",
- "rtdb-log",
- "rtdb-store",
- "rtdb-value",
- "rtdb-writer",
- "serde",
- "serde_json",
- "uuid",
 ]
 
 [[package]]
@@ -4757,13 +4915,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-tls"
+name = "rtdb-text-epochs"
 version = "0.1.0"
 dependencies = [
- "rtdb-crypto",
+ "arrow-buffer",
+ "imbl",
+ "rtdb-index",
+ "rtdb-text",
  "rtdb-value",
- "rustls",
- "rustls-webpki",
+ "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -4774,7 +4935,9 @@ dependencies = [
  "base64 0.22.1",
  "minicbor",
  "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-effects",
+ "rtdb-identity",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
@@ -4801,17 +4964,20 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
+ "rtdb-domain",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
+ "rtdb-text-epochs",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -4831,10 +4997,12 @@ dependencies = [
  "async-trait",
  "bincode",
  "bytes",
- "rtdb-budget",
+ "rtdb-domain",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-text",
+ "rtdb-text-epochs",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -4858,11 +5026,14 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-format",
  "rtdb-history",
  "rtdb-index",
+ "rtdb-index-witness",
  "rtdb-keys",
+ "rtdb-layout",
  "rtdb-read-tiers",
  "rtdb-scratch",
  "rtdb-seal",
@@ -4894,7 +5065,6 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
- "parking_lot",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4911,6 +5081,7 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protoc-bin-vendored",
+ "rtdb-domain",
  "rtdb-value",
  "serde_json",
  "tonic",
@@ -4930,6 +5101,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-cow-tree",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
@@ -4938,6 +5110,7 @@ dependencies = [
  "rtdb-history",
  "rtdb-index",
  "rtdb-keys",
+ "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
@@ -4946,7 +5119,6 @@ dependencies = [
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
- "rtdb-seal",
  "rtdb-store",
  "rtdb-tx",
  "rtdb-typed",
@@ -4959,6 +5131,42 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "rtdb-xtdb-wire"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "base64 0.22.1",
+ "half",
+ "num-bigint",
+ "rtdb-budget",
+ "rtdb-columnar",
+ "rtdb-pg-codec",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-xtql"
+version = "0.1.0"
+dependencies = [
+ "bigdecimal",
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "rtdb-budget",
+ "rtdb-lang",
+ "rtdb-plan",
+ "rtdb-value",
+ "serde",
+ "serde_json",
  "uuid",
 ]
 
@@ -5008,25 +5216,12 @@ name = "rustls"
 version = "0.23.46"
 dependencies = [
  "aws-lc-rs",
- "log",
  "once_cell",
  "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
  "zeroize",
-]
-
-[[package]]
-name = "rustls-native-certs"
-version = "0.8.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4"
-dependencies = [
- "openssl-probe",
- "rustls-pki-types",
- "schannel",
- "security-framework",
 ]
 
 [[package]]
@@ -5072,15 +5267,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "schannel"
-version = "0.1.30"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5098,29 +5284,6 @@ dependencies = [
  "hybrid-array",
  "subtle",
  "zeroize",
-]
-
-[[package]]
-name = "security-framework"
-version = "3.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
-dependencies = [
- "bitflags",
- "core-foundation",
- "core-foundation-sys",
- "libc",
- "security-framework-sys",
-]
-
-[[package]]
-name = "security-framework-sys"
-version = "2.17.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
-dependencies = [
- "core-foundation-sys",
- "libc",
 ]
 
 [[package]]
@@ -5406,7 +5569,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -5569,11 +5732,9 @@ dependencies = [
  "hyper-util",
  "percent-encoding",
  "pin-project",
- "rustls-native-certs",
  "socket2",
  "sync_wrapper",
  "tokio",
- "tokio-rustls",
  "tokio-stream",
  "tower",
  "tower-layer",
