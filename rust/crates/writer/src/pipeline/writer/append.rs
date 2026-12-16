@@ -387,7 +387,7 @@ impl Writes<'_> {
         let now = || clock.as_ref().map(|clock| clock.now());
         let started = now();
         self.database.require_quarantine_clear().await?;
-        let (cut, writes, charges, tail) = accepted.into_parts();
+        let (cut, mut writes, charges, tail) = accepted.into_parts();
         if frame_digests.len() != writes.len() {
             return Err(order_error("The acknowledged group does not index every frame"));
         }
@@ -396,7 +396,6 @@ impl Writes<'_> {
         }
         let through = Lsn(cut.through);
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
-        let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
         let armed_expiry = writes.iter().filter_map(|write| write.armed_expiry_micros).min();
         if self.database.seat.phase.prefix().is_none() {
             self.database.catch_up(through).await?;
@@ -413,11 +412,42 @@ impl Writes<'_> {
         let (state, occupant) = self.database.seat.phase.take_prefix();
         let mut state = state.ok_or_else(no_writer)?;
         let group_size = writes.len();
-        let mut receipts = Vec::new();
         let applying = now();
+        let witnessed_only = anchors.iter().all(|anchor| matches!(anchor, Anchor::Witnessed(_)));
+        #[cfg(test)]
+        let allow_promotion = self.database.apply_fault.is_none();
+        #[cfg(not(test))]
+        let allow_promotion = true;
+        let promoted = if allow_promotion && witnessed_only
+            && let Some(live) = &occupant
+            && live.mode == crate::pipeline::seat::WriterMode::Serving
+            && live.writer.writer_epoch.epoch == writer_epoch.epoch && live.writer.acknowledged == state.head
+            && let Some(last) = writes.last().filter(|write| write.at == through)
+            && writes.iter().all(|write| write.entry.epoch == writer_epoch.epoch)
+        {
+            live.writer.pipeline.apply_staged_group(
+                &mut state, &self.database.db_log, last.version,
+                writes.iter_mut().zip(&charges).map(|(write, &charge)| (write.at, write.version, &mut write.entry, charge)),
+            )
+        } else {
+            Ok(None)
+        };
+        let promoted = match promoted {
+            Ok(receipts) => receipts,
+            Err(error) => {
+                if let Some(occupant) = occupant { occupant.withdraw(); }
+                return Err(error);
+            }
+        };
+        let fast = promoted.is_some();
+        // The exact staged application excludes every reload carrier, including trust-only batches.
+        // Classifying trust on the fallback path opens the batch.
+        let reload = !fast && writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
+        let mut receipts = promoted.unwrap_or_default();
         // Each admission drops here, once its batch is in the live index.
         for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
-            if at > state.head {
+            if !fast && at <= state.head { continue; }
+            if !fast {
                 let applied = state.apply_log(&self.database.db_log, at, entry, charge).await;
                 #[cfg(test)]
                 let applied = match self.database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
@@ -434,11 +464,11 @@ impl Writes<'_> {
                         return Err(error);
                     }
                 }
-                if at == through {
-                    state.read_back(tail, exact);
-                } else {
-                    state.index_frame(at, exact);
-                }
+            }
+            if at == through {
+                state.read_back(tail, exact);
+            } else {
+                state.index_frame(at, exact);
             }
         }
         let installing = now();
@@ -464,7 +494,7 @@ impl Writes<'_> {
             Publication::Reload(self.database.write_view().new_pipeline()?)
         } else {
             let folded = state.capture_basis(state.transactions.head().clone())?;
-            if receipts.len() == group_size && anchors.iter().all(|anchor| matches!(anchor, Anchor::Witnessed(_))) {
+            if receipts.len() == group_size && witnessed_only {
                 if state.head != through {
                     return Err(order_error("The applied transaction group must end at the acknowledged head"));
                 }
@@ -513,6 +543,10 @@ impl Writes<'_> {
         if let (Some(start), Some(apply), Some(install), Some(keep), Some(ack), Some(end)) =
             (started, applying, installing, evidence, acknowledging, now())
         {
+            if fast {
+                tracing::debug!(target: "rtdb::writer::burst", database = %self.database.options.database,
+                    writer_epoch = writer_epoch.epoch.0, through = through.0, publish_fast_groups = 1u64);
+            }
             let micros = |elapsed: std::time::Duration| elapsed.as_secs_f64() * 1_000_000.0;
             tracing::debug!(target: "rtdb::writer::burst", database = %self.database.options.database,
                 writer_epoch = writer_epoch.epoch.0, through = through.0, group_size,

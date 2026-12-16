@@ -12,7 +12,9 @@ use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch}};
-use rtdb_log::deadline::RowDeadlineHead;
+use logkeeper_contract::Lsn;
+use rtdb_format::log_record::ContinuingRecord as Record;
+use rtdb_log::{deadline::RowDeadlineHead, segment_log::{Entry, SegmentLog}};
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::{Db, Pool};
 use rtdb_catalog::Admission;
@@ -22,11 +24,11 @@ use rtdb_keys::claims::ClaimVerifier;
 use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
     ledger::TxKey,
+    replay::{Committed, StagedBatch, StagedFrame},
     request::{PublicationDecision, Request},
     transact::{
         Frame, HeadState, Lookup,
         Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
-        TransactionRecord,
     },
 };
 use rtdb_value::{
@@ -190,10 +192,19 @@ impl DeadlineReader {
 struct InFlight {
     position: u64,
     key: TxKey,
-    tx: ResolvedTransact,
+    batch: StagedBatch,
     write: Arc<StagedWrite>,
     meta: Arc<DbHead>,
     cut: Cut,
+}
+
+impl InFlight {
+    fn matches_identity(&self, receipt: &Receipt) -> bool {
+        let key = self.write.tx_key();
+        self.position == receipt.basis.position() && self.cut == (Cut { basis: receipt.basis, system_time: receipt.system_time })
+            && self.key.key == receipt.key && self.key.namespace == self.batch.transaction().receipt_namespace()
+            && u64::try_from(key.tx_id.0).ok() == Some(self.position) && key.system_time == receipt.system_time
+    }
 }
 
 /// A decision still private to the ordering call, with all the state needed for its installation.
@@ -524,15 +535,14 @@ impl SpeculativeHead {
         if write.retained_batch_bytes() > staging_room {
             return Err(rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly());
         }
-        let entry = prepared.entry()?;
         let cut = prepared.cut();
         if cut.basis.position() != frame.position.0 {
             return Err(order_error("The prepared cut does not match the candidate's decision version"));
         }
         let meta = Arc::clone(prepared.meta());
         let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
-        let TransactionRecord::Tx(tx) = prepared.into_record();
-        let pending = InFlight { position: frame.position.0, key: identity, tx, write, meta, cut };
+        let (batch, entry) = StagedBatch::from_decision(prepared)?;
+        let pending = InFlight { position: frame.position.0, key: identity, batch, write, meta, cut };
         Ok(SpeculationDecision::Append(UnpublishedDecision { pending, footprint, entry }))
     }
 
@@ -563,7 +573,7 @@ impl SpeculativeHead {
     }
 
     pub(crate) fn staged_erasure(&self, position: u64) -> Option<&ResolvedTransact> {
-        self.in_flight.back().filter(|pending| pending.position == position).map(|pending| &pending.tx)
+        self.in_flight.back().filter(|pending| pending.position == position).map(|pending| pending.batch.transaction())
     }
 
     /// Updates the pending record and its speculative metadata before either is exposed to append.
@@ -576,12 +586,37 @@ impl SpeculativeHead {
         let delta = rtdb_fold_persisted::history::StagingRootEdit::new(installed.clone(), edit.next.clone());
         let delta = rtdb_value::schema::Framed::encode(&delta)?.into_untyped();
         let meta = Arc::new(pending.meta.fold_control(&delta, position)?);
-        let entry = pending.tx.settle_erased_staging(entry, edit)?;
+        let entry = pending.batch.settle_erased_staging(entry, edit)?;
         pending.meta = meta;
         Ok(entry)
     }
 
-    /// Replay checked and applied every frame in this transaction group.
+    /// Bind exactly the pending prefix, leaving its keys in flight through installation and evidence publication.
+    pub(crate) fn apply_staged_group<'a>(
+        &'a self, state: &mut Committed, log: &SegmentLog, through: Version,
+        writes: impl ExactSizeIterator<Item = (Lsn, Version, &'a mut Entry<Record>, u64)>,
+    ) -> Result<Option<Vec<Receipt>>> {
+        let count = writes.len();
+        if count == 0 || self.in_flight.partition_point(|entry| entry.position <= through.0) != count
+            || self.in_flight[count - 1].position != through.0
+            || self.durable.cut() != state.transactions.cut()
+            || self.durable.head().snapshot().tx_basis() != state.transactions.head().snapshot().tx_basis()
+        {
+            return Ok(None);
+        }
+        let mut frames = Vec::with_capacity(count);
+        for (pending, (at, version, entry, charge)) in self.in_flight.iter().zip(writes) {
+            if pending.position != version.0 || !pending.matches_identity(pending.batch.transaction().receipt()) {
+                return Ok(None);
+            }
+            frames.push(StagedFrame {
+                at, entry, charge, batch: &pending.batch, write: &pending.write, meta: &pending.meta, cut: pending.cut,
+            });
+        }
+        state.apply_staged_group(log, &mut frames)
+    }
+
+    /// The committed fold applied every frame in this transaction group.
     /// Match the complete prefix before retiring any key, retaining the request-local guard absent from the log.
     pub(crate) fn acknowledge_applied(
         &mut self, through: Version, mut applied: TransactState, folded: HeadState, mut receipts: Vec<Receipt>,
@@ -599,12 +634,9 @@ impl SpeculativeHead {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::OVERLAY_ORDER,
                     "A committed write does not follow the snapshot basis"));
             }
-            receipt.reservation_guard.clone_from(&entry.tx.receipt().reservation_guard);
-            if entry.position != receipt.basis.position() || entry.cut != (Cut { basis: receipt.basis, system_time: receipt.system_time })
-                || entry.key.key != receipt.key || entry.key.namespace != entry.tx.receipt_namespace()
-                || u64::try_from(key.tx_id.0).ok() != Some(entry.position) || key.system_time != receipt.system_time
-                || entry.tx.receipt() != receipt
-            {
+            let decided = entry.batch.transaction().receipt();
+            receipt.reservation_guard.clone_from(&decided.reservation_guard);
+            if !entry.matches_identity(receipt) || decided != receipt {
                 return Err(invalid_record());
             }
             predecessor = Some(key);
@@ -635,7 +667,7 @@ impl SpeculativeHead {
         let mut released = Vec::new();
         while let Some(entry) = self.in_flight.front().filter(|entry| entry.position <= through) {
             let receipt = self.durable.adopt_staged(
-                &entry.tx, Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut,
+                entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut,
             )?;
             self.deciding.remove(&entry.key);
             self.in_flight.pop_front();
@@ -841,7 +873,7 @@ mod tests {
         let mut applied = head.durable().clone();
         let mut receipts = Vec::new();
         for entry in head.in_flight.iter().take(2) {
-            receipts.push(applied.adopt_staged(&entry.tx, Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut)?);
+            receipts.push(applied.adopt_staged(entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut)?);
         }
         applied.fold_control(|meta| Ok(meta.witnessed(Timestamp(2000))))?;
         let folded = applied.head().clone();

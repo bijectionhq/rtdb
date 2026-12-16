@@ -33,6 +33,135 @@ async fn end_idle_hold(writer: &WriterCore) {
     }
 }
 
+async fn stage_local(writer: &mut WriterCore, request: GuardedWrite) -> writer::Append {
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let planned = writer.writes().decide_one(&request, writer::TransactionOrder::Local, &claims, None, None).await.unwrap();
+    let writer::Planned::Append(write) = planned else { panic!("expected a fresh decision") };
+    write
+}
+
+fn staged_docs(writer: &WriterCore, first: Version) -> Arc<rtdb_fold_persisted::live::IndexBatch> {
+    let pipeline = &writer.seat.phase.serving().unwrap().pipeline;
+    let mark = crate::speculation::SnapshotMark { generation: pipeline.generation(), position: first.0 - 1 };
+    let (_, staged) = pipeline.staged_since(mark).unwrap();
+    Arc::clone(staged[0].tables().get(&table()).unwrap().batch().unwrap())
+}
+
+#[tokio::test]
+async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledged_frames() {
+    use rtdb_tx::log_entry::RecordLog;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(10_000);
+    writer.apply_transaction(&put(1, 1, "prior")).await.unwrap();
+    let mut replay = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, None)
+        .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
+    let writes = vec![
+        stage_local(&mut writer, put(2, 2, "insert")).await,
+        stage_local(&mut writer, put(3, 1, "update")).await,
+        stage_local(&mut writer, request(4, RowEffect::Delete {
+            table: table(), ids: vec![EntityId::Integer(2)], valid: None,
+        })).await,
+    ];
+    let inserted = staged_docs(&writer, writes[0].version);
+    let first = writes[0].at;
+    let through = writes.last().unwrap().at;
+    let epoch = writer.authority().unwrap();
+    let receipts = writer.writes().commit_group(epoch, writes).await.unwrap();
+
+    let mut frames = writer.db_log.records_for_replay(first..=through);
+    let mut expected = Vec::new();
+    while let Some((at, bytes)) = frames.try_next().await.unwrap() {
+        let (entry, charge) = writer.db_log.decode_charged(at, &bytes).unwrap();
+        if at == first { assert!(!entry.witnessed.is_empty()); }
+        let digest = rtdb_log::segment_log::commitment::frame_digest(&bytes).unwrap();
+        expected.push(replay.apply_log(&writer.db_log, at, entry, charge).await.unwrap().unwrap());
+        replay.read_back(Sha256::digest(&bytes).into(), digest);
+    }
+    assert_eq!(expected.len(), 3);
+    assert_eq!(receipts, expected);
+    let promoted = writer.state();
+    assert_eq!(promoted.head, replay.head);
+    assert_eq!(promoted.epoch, replay.epoch);
+    assert_eq!(promoted.witnessed, replay.witnessed);
+    assert_eq!(promoted.recorded_cut(), replay.recorded_cut());
+    assert_eq!(promoted.retained_bytes(), replay.retained_bytes());
+    assert_eq!(promoted.records, replay.records);
+    assert_eq!(promoted.entry_sections, replay.entry_sections);
+    assert_eq!(promoted.frame_digests(first, through).unwrap(), replay.frame_digests(first, through).unwrap());
+    let actual = promoted.transactions.head();
+    let expected = replay.transactions.head();
+    assert_eq!(actual.cut(), expected.cut());
+    assert_eq!(actual.meta.snapshots().unwrap(), expected.meta.snapshots().unwrap());
+    assert_eq!(actual.meta.witnessed_lo(), expected.meta.witnessed_lo());
+    assert_eq!(actual.snapshot().tx_basis(), expected.snapshot().tx_basis());
+    assert_eq!(actual.live().live_batch_bytes(), expected.live().live_batch_bytes());
+    assert_eq!(actual.live().batch_times(), expected.live().batch_times());
+    assert_eq!(actual.live().tables().len(), expected.live().tables().len());
+    for (name, rows) in actual.live().tables().iter() {
+        let other = expected.live().tables().get(name).unwrap();
+        assert!(rows.batches().map(|batch| batch.arrow()).eq(other.batches().map(|batch| batch.arrow())));
+    }
+    assert!(actual.live().tables().get(&table()).unwrap().batches().any(|batch| Arc::ptr_eq(batch, &inserted)));
+    let pipeline = &writer.seat.phase.serving().unwrap().pipeline;
+    assert_eq!(pipeline.in_flight(), 0);
+    assert_eq!(pipeline.durable().cut(), expected.cut());
+    assert_eq!(pipeline.meta().witnessed_lo(), expected.meta.witnessed_lo());
+}
+
+#[tokio::test]
+async fn a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_replay() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "prior")).await.unwrap();
+    let mut prefix = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, None)
+        .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly).unwrap();
+    let mut writes = [
+        stage_local(&mut writer, put(2, 2, "first")).await,
+        stage_local(&mut writer, put(3, 3, "last")).await,
+    ];
+    for write in &mut writes { write.entry.coordinates = prefix.stream; }
+    let sections = writes[0].entry.sections.clone();
+    writes[1].entry.sections = sections.clone();
+    let pipeline = &writer.seat.phase.serving().unwrap().pipeline;
+    let result = pipeline.apply_staged_group(
+        &mut prefix, &writer.db_log, writes[1].version,
+        writes.iter_mut().map(|write| (write.at, write.version, &mut write.entry, 1)),
+    ).unwrap();
+    assert!(result.is_none());
+    assert_eq!(prefix.head, writer.state().head);
+    assert_eq!(prefix.transactions.cut(), pipeline.durable().cut());
+    assert_eq!(pipeline.in_flight(), 2);
+    assert!(writes.iter().all(|write| write.entry.sections == sections));
+}
+
+#[tokio::test]
+async fn a_control_in_the_last_frame_replays_the_whole_transaction_group() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let first = stage_local(&mut writer, put(1, 1, "first")).await;
+    let mut last = stage_local(&mut writer, put(2, 2, "last")).await;
+    let inserted = staged_docs(&writer, first.version);
+    let window = Duration::from_secs(3600);
+    let control = rtdb_fold_persisted::sections::HistoryWindow { micros: window.as_micros() as u64 };
+    let mut sections = last.entry.sections.sections().to_vec();
+    sections.push(rtdb_value::schema::Framed::encode(&control).unwrap().into_untyped());
+    last.entry.sections = rtdb_history::Entry::new(sections).unwrap();
+    let epoch = writer.authority().unwrap();
+    let receipts = writer.writes().commit_group(epoch, vec![first, last]).await.unwrap();
+    assert_eq!(receipts.len(), 2);
+    assert_eq!(writer.history_window(), window);
+    let pipeline = &writer.seat.phase.serving().unwrap().pipeline;
+    assert_eq!(pipeline.in_flight(), 0);
+    assert_eq!(pipeline.meta().history_window(), window);
+    let head = writer.state().transactions.head();
+    assert!(!head.live().tables().get(&table()).unwrap().batches().any(|batch| Arc::ptr_eq(batch, &inserted)));
+}
+
 #[tokio::test]
 async fn a_batch_over_the_unpublished_budget_is_refused_with_no_log_record() {
     let cell = Cell::with_limits(Limits { unpublished_bytes: 1, l0_files_per_table: 64 });

@@ -13,7 +13,9 @@ use rtdb_fold_persisted::history::{KeptFork, Restore};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_value::coord::WriterEpoch;
-use crate::transact::{EntryBatch, Receipt, TransactState, TransactionRecord};
+use crate::transact::{EntryBatch, PreparedAppend, Receipt, ResolvedTransact, TransactState, TransactionRecord};
+use rtdb_fold_persisted::live::StagedWrite;
+use rtdb_value::coord::TimedCut;
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
     rtdb_value::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
@@ -122,6 +124,74 @@ pub struct Committed {
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
     archived_frames: BTreeMap<Lsn, bytes::BytesMut>,
+}
+
+/// An application decision bound to the exact sections it emitted, without retaining a second batch payload.
+pub struct StagedBatch {
+    tx: ResolvedTransact,
+    digest: Option<[u8; 32]>,
+}
+
+impl StagedBatch {
+    pub fn from_decision(prepared: PreparedAppend) -> Result<(Self, rtdb_history::Entry)> {
+        let entry = prepared.entry()?;
+        let TransactionRecord::Tx(tx) = prepared.into_record();
+        Ok((Self { tx, digest: Self::digest(&entry) }, entry))
+    }
+
+    pub fn transaction(&self) -> &ResolvedTransact { &self.tx }
+
+    pub fn settle_erased_staging(
+        &mut self, entry: &rtdb_history::Entry, edit: rtdb_fold_persisted::history::StagingRootEdit,
+    ) -> Result<rtdb_history::Entry> {
+        // An adapter settlement can rewrite receipt evidence after its row was staged.
+        // Only a settlement that preserves that row can renew the binding.
+        let receipt = self.tx.receipt().clone();
+        let bound = self.matches(entry);
+        self.digest = None;
+        let settled = self.tx.settle_erased_staging(entry, edit)?;
+        if bound && self.tx.receipt() == &receipt {
+            self.digest = Self::digest(&settled);
+        }
+        Ok(settled)
+    }
+
+    fn matches(&self, entry: &rtdb_history::Entry) -> bool {
+        self.digest.is_some_and(|digest| Some(digest) == Self::digest(entry))
+    }
+
+    fn digest(entry: &rtdb_history::Entry) -> Option<[u8; 32]> {
+        use rtdb_fold_persisted::{history::StagingRootEdit, sections::TxBatch};
+        use rtdb_value::schema::Schema;
+
+        // TransactionRecord emits owner sections before the batch. Bind both lengths and the exact bytes.
+        let mut hash = Sha256::new();
+        hash.update((entry.sections().len() as u64).to_le_bytes());
+        let batch = match entry.sections() {
+            [batch] => batch,
+            [edit, batch] if edit.family() == StagingRootEdit::NAME && edit.schema() == StagingRootEdit::ID => {
+                hash.update((edit.bytes().len() as u64).to_le_bytes());
+                hash.update(edit.bytes());
+                batch
+            }
+            _ => return None,
+        };
+        if batch.family() != TxBatch::NAME || batch.schema() != TxBatch::ID { return None; }
+        hash.update((batch.bytes().len() as u64).to_le_bytes());
+        hash.update(batch.bytes());
+        Some(hash.finalize().into())
+    }
+}
+
+/// A writer's staged application and the acknowledged frame it proposes to promote.
+pub struct StagedFrame<'a> {
+    pub at: Lsn,
+    pub entry: &'a mut Entry<Record>,
+    pub charge: u64,
+    pub batch: &'a StagedBatch,
+    pub write: &'a Arc<StagedWrite>,
+    pub meta: &'a Arc<DbHead>,
+    pub cut: TimedCut,
 }
 
 struct CheckedEntry {
@@ -1166,6 +1236,75 @@ impl Committed {
         self.apply_checked(lsn, entry, charge, checked, ReplayPreparation::LoadResidency, Self::read_stream).await
     }
 
+    fn fold_witnesses(&mut self, entry: &Entry<Record>) -> Result<()> {
+        for folded in &entry.witnessed {
+            let witness = folded.interval();
+            // The lower bound never falls, as the writer that folded it kept it.
+            let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
+            self.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness });
+            // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
+            // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
+            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
+        }
+        Ok(())
+    }
+
+    /// Check the entire group before consuming any sections. None leaves every frame available for ordinary replay.
+    pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
+        if frames.is_empty() || self.prepared_census.is_some() || !self.stream_fixed || self.expected_composed_birth.is_some() {
+            return Ok(None);
+        }
+        let (mut head, mut epoch) = (self.head, self.epoch);
+        let mut predecessor = self.transactions.head().snapshot().tx_basis();
+        let mut staging = self.transactions.head().meta.staging_root();
+        for frame in frames.iter() {
+            let entry = &*frame.entry;
+            let tx = frame.batch.transaction();
+            let version = frame.cut.basis.version();
+            if let Some(edit) = tx.staging_settlement() {
+                if edit.decision_time().is_some() || &edit.predecessor != staging || edit.next == edit.predecessor {
+                    return Ok(None);
+                }
+                staging = &edit.next;
+            }
+            if !next(head).is_ok_and(|next| replay_order::admits_entry(next.0, frame.at.0, epoch.0, entry.epoch.0))
+                || (self.root.is_none() && frame.at == self.log_floor)
+                || entry.fork.is_some() || entry.record != Record::Beacon
+                || require_base_entry(entry).is_err() || entry.coordinates != self.stream
+                || self.stream.check_aligned(frame.at, version).is_err() || self.rooted(version)
+                || matches!(FrameSegment::of(log, frame.at), FrameSegment::First { boundary: Some(_) })
+                || frame.write.predecessor() != predecessor || frame.meta.head() != frame.cut
+                || frame.meta.staging_root() != staging
+                || !frame.batch.matches(&entry.sections)
+                || crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx).is_err()
+            {
+                return Ok(None);
+            }
+            predecessor = Some(frame.write.tx_key());
+            (head, epoch) = (frame.at, entry.epoch);
+        }
+
+        // Only the transaction fold can fail. Keep one rollback point until every adoption succeeds.
+        let mut candidate = ApplyCandidate::new(self);
+        let mut receipts = Vec::with_capacity(frames.len());
+        for frame in frames.iter() {
+            candidate.prefix.fold_witnesses(&*frame.entry)?;
+            let transactions = &mut candidate.prefix.transactions;
+            // Each decision predates the witnesses sealed into this and earlier frames of the group.
+            let meta = match transactions.head().meta.witnessed_lo() {
+                Some(lo) if frame.meta.witnessed_lo() < Some(lo) => Arc::new(frame.meta.witnessed(lo)),
+                _ => Arc::clone(frame.meta),
+            };
+            receipts.push(transactions.adopt_staged(frame.batch.transaction(), Arc::clone(frame.write), meta, frame.cut)?);
+        }
+        candidate.previous = None;
+        for frame in frames {
+            let sections = std::mem::take(&mut frame.entry.sections);
+            candidate.prefix.advance(frame.at, frame.entry.epoch, Record::Beacon, sections, frame.charge);
+        }
+        Ok(Some(receipts))
+    }
+
     /// Applies a record at the version already authenticated and ordered by the caller's stream.
     pub async fn apply_at(
         &mut self, lsn: Lsn, version: Version, entry: Entry<Record>, charge: u64,
@@ -1212,15 +1351,7 @@ impl Committed {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH, "The prepared census belongs to another transition"));
         }
         let frame_version = resolve_version(self, lsn, &entry)?;
-        for folded in &entry.witnessed {
-            let witness = folded.interval();
-            // The lower bound never falls, as the writer that folded it kept it.
-            let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
-            self.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness });
-            // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
-            // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
-            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
-        }
+        self.fold_witnesses(&entry)?;
         let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
         // A segment that continues a sealed one opens with the boundary cut its claim appended, unless it holds a birth's
         // first record, whose birth root is the basis at its predecessor's end.

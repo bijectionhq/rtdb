@@ -209,10 +209,16 @@ Only the FIFO owner folds the completed batch's keeper witnesses and binds its a
 Row-deadline reservations stay on the writer task through settlement.
 The prepared group carries an `acknowledged::Cut` with its log number, writer epoch and expected final log position.
 The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
-For a fresh transaction group, replay validates each frame and builds the live index once.
-After installation, authority checks and any required evidence packs, the writer compares all replayed receipts with the staged prefix and checks its predecessor chain and final applied version.
+The serving writer can promote a contiguous prefix of staged application transactions directly into the committed live index.
+Each decision binds its encoded `TxBatch` and optional co-folded `StagingRootEdit` with a SHA-256 digest.
+A staging settlement renews that binding only if the staged receipt remains unchanged.
+Before promotion the writer checks every frame against that binding, the log order, epoch, stream version, receipt, cut and staged predecessor.
+An overlap, birth, segment boundary requiring a cut, prepared census, control or unmatched frame sends the entire group through ordinary replay.
+Promotion folds the signed witnesses, carries their lower bound into each staged metadata image and adopts the staged writes without opening the batches or fetching index reads again.
+Both paths retain the same records, charges, frame digests and tail evidence.
+After installation, authority checks and any required evidence packs, the writer compares all receipts with the staged prefix and checks its predecessor chain and final applied version.
 The writer restores each request-local reservation guard before comparison.
-The speculative pipeline adopts the replay fold with its catalog, shared erase obligation and applied coordinates, then propagates the keeper lower bound to the remaining suffix.
+The speculative pipeline adopts the committed fold with its catalog, shared erase obligation and applied coordinates, then propagates the keeper lower bound to the remaining suffix.
 Control records and overlapping replay still require ordered anchor processing, and records that replace the writer fold rebuild the pipeline.
 The applied watch and placement callback run after installation of the prefix and exact mirror.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
@@ -242,7 +248,8 @@ The longest staging intake is a head-of-line indicator and can include useful CP
 The `rtdb::writer::burst` tracing target emits drained batch size, average ordering and staging time per drained write in microseconds, in-flight batches with the configured pipeline depth, and time waiting for the log in microseconds.
 `completion_to_observation_us` measures the interval from a submit task's completed WAL result to the writer observing it at the front of the queue, using the seat's monotonic clock.
 This interval is already part of the observed group lifetime.
-For each successful publication, `publish_setup_us`, `publish_apply_us`, `publish_install_us`, `publish_evidence_us` and `publish_ack_us` measure validation and setup, replay, installation and notifications, expiry and evidence work, and pipeline acknowledgement on the writer's monotonic clock.
+For each successful publication, `publish_setup_us`, `publish_apply_us`, `publish_install_us`, `publish_evidence_us` and `publish_ack_us` measure validation and setup, promotion or replay, installation and notifications, expiry and evidence work, and pipeline acknowledgement on the writer's monotonic clock.
+The writer emits `publish_fast_groups = 1` on `rtdb::writer::burst` for each successful direct promotion.
 These intervals end before the burst publishes its status snapshot.
 Once a policy cut finishes, the writer freezes its queue of derived publications and processes erasure deadlines before the catalog seal.
 Each subsequent publication gives one ready write burst a turn without crossing a queued barrier, and the writer recovers interrupted appends before taking a new turn.

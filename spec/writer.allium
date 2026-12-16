@@ -444,8 +444,12 @@ rule GroupCommitQueuedWrites {
     -- Ordered append diagnostics derive applied <= quorum-confirmed <= submitted <= decided in log positions for one database and writer epoch.
     -- The stream maps the speculative decision version to a log position, and only a sent group extends the submitted tail.
     -- The exact successful oldest landing confirms its group before publication advances the applied prefix.
-    -- For a freshly applied transaction group the writer matches every replayed receipt and staged predecessor before releasing any pending key.
-    -- The durable pipeline takes the immutable replay head at exactly the acknowledged version, including its erasure obligations.
+    -- The serving writer may promote a contiguous group of fresh application batches only when every frame matches its staged decision, cut and predecessor under the acknowledged epoch.
+    -- Only keeper witnesses and the transaction's own staging release may accompany those batches.
+    -- Promotion produces the same committed head, receipts, retained charges and frame evidence as ordered replay.
+    -- If any frame fails to qualify, the whole group follows ordinary replay, including its checks for births, segment boundaries and controls.
+    -- For a freshly applied transaction group the writer matches every receipt and staged predecessor before releasing any pending key.
+    -- The durable pipeline takes the immutable committed head at exactly the acknowledged version, including its erasure obligations.
     -- The surviving speculative suffix inherits the applied keeper lower bound without changing its generation.
     -- Ordered controls and overlap with a recovered prefix retain their separate anchor and acknowledgement checks.
     -- The applied watch advances only after the committed prefix and its exact mirror are installed.
