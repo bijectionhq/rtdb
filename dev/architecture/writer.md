@@ -236,6 +236,7 @@ Control records and overlapping replay still require ordered anchor processing, 
 The applied watch and placement callback run after installation of the prefix and exact mirror.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
 The seat adapts the number of Logkeeper appends in flight beneath the configured `pipelineDepth` cap.
+While in-flight groups already fill the seat's current effective depth, the burst holds preparing and sending the next batch while still admitting arrivals into the staged queue so they coalesce instead of freezing into small unclaimed groups.
 The ordered writer uses the free resident slots and remaining turn budget to limit admission.
 Increasing append depth does not reduce the number of immediately ready writes eligible for one group.
 The staged queue is the open group until ready arrivals run out, the resident limit is reached, or a barrier, control or expiry requires a yield.

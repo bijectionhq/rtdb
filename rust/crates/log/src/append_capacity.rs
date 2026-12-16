@@ -12,6 +12,7 @@ use rtdb_effects::recent_counts::{ObservedCounts, RecentCounts};
 use tokio::sync::Notify;
 
 const WINDOW_SECONDS: usize = 60;
+const BASE_RTT_WINDOW: Duration = Duration::from_secs(10);
 pub const DEFAULT_BURST_CAPACITY: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 pub const SUBMITS_PER_BATCH_SCALE: u64 = 1_000;
 
@@ -51,11 +52,18 @@ pub struct AppendTotals {
     pub elapsed: Duration,
 }
 
+struct BaseRtt {
+    rtt: Duration,
+    observed_at: Tick,
+    /// When set, the controller is draining to depth one to re-measure unloaded round time before restoring depth.
+    probing_restore_depth: Option<usize>,
+}
+
 struct CapacityState {
     totals: AppendTotals,
     depth: usize,
     generation: u64,
-    round_time: Option<Duration>,
+    base_rtt: Option<BaseRtt>,
     buckets: [Bucket; WINDOW_SECONDS],
     demand: RecentCounts<u128>,
 }
@@ -111,7 +119,7 @@ impl AppendCapacity {
     pub fn new(cap: NonZeroUsize, clock: Arc<dyn Monotonic>) -> Self {
         let state = CapacityState {
             totals: AppendTotals::default(),
-            depth: 1, generation: 0, round_time: None, buckets: [Bucket::default(); WINDOW_SECONDS],
+            depth: 1, generation: 0, base_rtt: None, buckets: [Bucket::default(); WINDOW_SECONDS],
             demand: RecentCounts::default(),
         };
         Self { cap, burst_capacity: DEFAULT_BURST_CAPACITY, origin: clock.now(), clock, state: Mutex::new(state) }
@@ -166,6 +174,9 @@ impl AppendCapacity {
             state.depth = depth;
             // A suffix of one failed round must not keep reducing the limit, even at depth one.
             state.generation += 1;
+            if let Some(base) = &mut state.base_rtt {
+                base.probing_restore_depth = None;
+            }
         }
     }
 
@@ -200,17 +211,46 @@ impl AppendCapacity {
         if round.generation != state.generation {
             return;
         }
-        let baseline = state.round_time.unwrap_or(elapsed);
-        if elapsed >= baseline.saturating_mul(2) {
-            let depth = (state.depth / 2).max(1);
-            state.set_depth(depth);
-            state.round_time = Some(elapsed);
-        } else {
-            state.round_time = Some(baseline.saturating_sub(baseline / 8).saturating_add(elapsed / 8));
+        let current_depth = state.depth;
+        let Some(base) = &mut state.base_rtt else {
+            state.base_rtt = Some(BaseRtt { rtt: elapsed, observed_at: now, probing_restore_depth: None });
             if round.saturated {
-                let depth = (state.depth + 1).min(self.cap.get());
+                let depth = (current_depth + 1).min(self.cap.get());
                 state.set_depth(depth);
             }
+            return;
+        };
+        if let Some(restore_depth) = base.probing_restore_depth.take() {
+            base.rtt = elapsed;
+            base.observed_at = now;
+            state.set_depth(restore_depth.min(self.cap.get()));
+            return;
+        }
+        if elapsed <= base.rtt {
+            base.rtt = elapsed;
+            base.observed_at = now;
+        } else if now - base.observed_at >= BASE_RTT_WINDOW {
+            if current_depth == 1 {
+                base.rtt = elapsed;
+                base.observed_at = now;
+            } else {
+                let restore = if elapsed >= base.rtt.saturating_mul(2) {
+                    (current_depth / 2).max(1)
+                } else {
+                    current_depth
+                };
+                base.probing_restore_depth = Some(restore);
+                state.set_depth(1);
+                return;
+            }
+        }
+        let baseline = base.rtt;
+        if elapsed >= baseline.saturating_mul(2) {
+            let depth = (current_depth / 2).max(1);
+            state.set_depth(depth);
+        } else if round.saturated && elapsed.saturating_mul(2) <= baseline.saturating_mul(3) {
+            let depth = (current_depth + 1).min(self.cap.get());
+            state.set_depth(depth);
         }
     }
 
@@ -385,5 +425,159 @@ mod tests {
                 .expect("ready() must not lose Round::drop wakeup")
                 .unwrap();
         }
+    }
+
+    #[test]
+    fn serial_queueing_keeps_effective_depth_bounded_without_ratcheting_baseline() {
+        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
+        let clock = effects.effects().monotonic().clone();
+        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
+        let seat = Arc::new(PipelineOccupancy::default());
+        effects.block_on(async move {
+            let service = Duration::from_millis(10);
+            let mut max_depth = 0;
+            // Strict serial fsync queueing: each additional in-flight batch adds one full service time.
+            for _ in 0..40 {
+                let depth = capacity.effective_depth();
+                max_depth = max_depth.max(depth);
+                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat).unwrap()).collect();
+                assert!(capacity.claim(&seat).is_none());
+                for round in rounds {
+                    clock.sleep(service).await;
+                    capacity.acknowledge(&round, 1, NonZeroUsize::new(16));
+                    drop(round);
+                }
+            }
+            assert!(max_depth <= 2, "serial queueing must never ratchet depth past double buffering: {max_depth}");
+            assert!(capacity.effective_depth() <= 2);
+
+            // Moderate overlap at depth 2 (17ms vs 10ms base) holds steady at 2 even across multiple BASE_RTT_WINDOW expiries.
+            let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
+            let first = capacity.claim(&seat).unwrap();
+            clock.sleep(Duration::from_millis(10)).await;
+            capacity.acknowledge(&first, 1, NonZeroUsize::new(8));
+            drop(first);
+            assert_eq!(capacity.effective_depth(), 2);
+
+            let mut saw_probe_drain = false;
+            for _ in 0..1_500 {
+                let depth = capacity.effective_depth();
+                assert!(depth <= 2, "depth ratcheted past 2 across window expiry: {depth}");
+                if depth == 1 {
+                    saw_probe_drain = true;
+                    let probe = capacity.claim(&seat).unwrap();
+                    clock.sleep(Duration::from_millis(10)).await;
+                    capacity.acknowledge(&probe, 1, NonZeroUsize::new(8));
+                    drop(probe);
+                    assert_eq!(capacity.effective_depth(), 2);
+                } else {
+                    let a = capacity.claim(&seat).unwrap();
+                    let b = capacity.claim(&seat).unwrap();
+                    assert!(capacity.claim(&seat).is_none());
+                    clock.sleep(Duration::from_millis(17)).await;
+                    capacity.acknowledge(&a, 1, NonZeroUsize::new(8));
+                    capacity.acknowledge(&b, 1, NonZeroUsize::new(8));
+                    drop((a, b));
+                }
+            }
+            assert!(saw_probe_drain, "stale baseline must trigger a depth-one re-probe after BASE_RTT_WINDOW");
+            assert_eq!(capacity.effective_depth(), 2);
+        });
+    }
+
+    #[test]
+    fn parallel_high_bdp_pipe_expands_to_pipeline_depth_and_adapts_to_higher_rtt() {
+        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
+        let clock = effects.effects().monotonic().clone();
+        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
+        let seat = Arc::new(PipelineOccupancy::default());
+        effects.block_on(async move {
+            for expected in 1..=16 {
+                assert_eq!(capacity.effective_depth(), expected);
+                let rounds: Vec<_> = (0..expected).map(|_| capacity.claim(&seat).unwrap()).collect();
+                assert!(capacity.claim(&seat).is_none());
+                clock.sleep(Duration::from_millis(20)).await;
+                for round in rounds {
+                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
+                    drop(round);
+                }
+            }
+            assert_eq!(capacity.effective_depth(), 16);
+
+            // Permanent parallel RTT shift from 20ms -> 50ms contracts initially, then recovers to 16 after BASE_RTT_WINDOW.
+            for _ in 0..4 {
+                let depth = capacity.effective_depth();
+                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat).unwrap()).collect();
+                clock.sleep(Duration::from_millis(50)).await;
+                for round in rounds {
+                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
+                    drop(round);
+                }
+            }
+            assert_eq!(capacity.effective_depth(), 1);
+
+            clock.sleep(BASE_RTT_WINDOW).await;
+            for _ in 0..16 {
+                let depth = capacity.effective_depth();
+                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat).unwrap()).collect();
+                clock.sleep(Duration::from_millis(50)).await;
+                for round in rounds {
+                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
+                    drop(round);
+                }
+            }
+            assert_eq!(capacity.effective_depth(), 16);
+        });
+    }
+
+    #[test]
+    fn finite_bdp_knee_holds_steady_in_deadband_and_contracts_under_congestion() {
+        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
+        let clock = effects.effects().monotonic().clone();
+        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
+        let seat = Arc::new(PipelineOccupancy::default());
+        effects.block_on(async move {
+            // BDP = 4 (unloaded RTT = 20ms, service = 5ms => T(k) = max(20ms, 5ms * k)).
+            // Expands while T(k) <= 30ms (k = 1..=6 -> depth 7), then holds at depth 7 where T(7) = 35ms.
+            for _ in 0..12 {
+                let depth = capacity.effective_depth();
+                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat).unwrap()).collect();
+                let rtt = Duration::from_millis((depth as u64 * 5).max(20));
+                clock.sleep(rtt).await;
+                for round in rounds {
+                    capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
+                    drop(round);
+                }
+            }
+            assert_eq!(capacity.effective_depth(), 7);
+
+            // Congestion spike (>= 2x base_rtt = 40ms) halves depth without raising base_rtt.
+            let spike: Vec<_> = (0..7).map(|_| capacity.claim(&seat).unwrap()).collect();
+            clock.sleep(Duration::from_millis(40)).await;
+            for round in spike {
+                capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
+                drop(round);
+            }
+            assert_eq!(capacity.effective_depth(), 3);
+
+            // Unknown during a depth-one ProbeRTT cancels restoration to the prior depth.
+            clock.sleep(BASE_RTT_WINDOW).await;
+            let stale: Vec<_> = (0..3).map(|_| capacity.claim(&seat).unwrap()).collect();
+            clock.sleep(Duration::from_millis(25)).await;
+            for round in stale {
+                capacity.acknowledge(&round, 1, NonZeroUsize::new(4));
+                drop(round);
+            }
+            assert_eq!(capacity.effective_depth(), 1);
+            let probe = capacity.claim(&seat).unwrap();
+            capacity.unknown(&probe);
+            drop(probe);
+            assert_eq!(capacity.effective_depth(), 1);
+            let after = capacity.claim(&seat).unwrap();
+            clock.sleep(Duration::from_millis(20)).await;
+            capacity.acknowledge(&after, 1, NonZeroUsize::new(4));
+            drop(after);
+            assert_eq!(capacity.effective_depth(), 2);
+        });
     }
 }

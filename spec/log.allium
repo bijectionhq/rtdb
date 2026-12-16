@@ -305,8 +305,9 @@ rule AdaptiveAppendDepth {
     -- A pool node starts at depth one and uses the same current depth for admission on each of its seats.
     -- A send that would exceed the depth waits for previously claimed rounds to return, including after the depth falls.
     -- A writer can sample the effective depth to size groups, but only a successful claim occupies a slot.
-    -- A successful positive-time round that filled the current depth opens one additional slot, up to pipeline_depth.
-    -- At twice the smoothed round time or on Unknown, halve the depth, rounding down to at least one.
+    -- The controller tracks the minimum observed positive round time as its unloaded baseline and refreshes it after ten seconds without a new minimum by probing once at depth one.
+    -- A successful positive-time round that filled the current depth opens one additional slot, up to pipeline_depth, while its round time stays at most three halves of that baseline.
+    -- At twice the baseline round time or on Unknown, halve the depth, rounding down to at least one, without raising the baseline to the queued sample.
     -- Outcomes sent at a superseded depth cannot adjust the new depth.
     when: LogAppendDepthAdjusted(tier, effective_depth)
     requires: tier.open

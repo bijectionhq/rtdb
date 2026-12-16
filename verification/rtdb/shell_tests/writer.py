@@ -981,6 +981,8 @@ class WriterShellTests(ShellCase):
              "*gate = SendGate::Busy;", "*gate = SendGate::Open;"),
             ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
              "flight_len < pipeline_depth", "flight_len <= pipeline_depth"),
+            ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
+             "flight.len() < capacity.effective_depth()", "flight.len() <= capacity.effective_depth()"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "for batch in again.into_iter().rev() {", "for batch in again {"),
             ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",

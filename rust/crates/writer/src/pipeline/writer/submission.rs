@@ -402,7 +402,10 @@ async fn drive(
     let mut input_open = true;
     let mut controls_open = true;
     loop {
-        while stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|batch| batch.sent.holds)) {
+        while stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|batch| batch.sent.holds))
+            && database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+                .is_none_or(|capacity| flight.len() < capacity.effective_depth())
+        {
             if stage.is_idle() {
                 let Some(front) = staged.front() else { break };
                 match database.write_view().append_authority(front.write.entry.epoch) {
@@ -2227,5 +2230,231 @@ mod tests {
                 assert_eq!(lsn, (idx as u64) + 1, "committed LSNs must be strictly contiguous 1..=N");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn burst_coalesces_arrivals_while_effective_depth_is_occupied() {
+        use std::num::NonZeroUsize;
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::time::Duration;
+        use futures::future::BoxFuture;
+        use logkeeper_contract::{
+            BatchSeal, Checkpoint, Digest32, Next, Pending, ReadResult, Record, ResealFailed,
+            SealEnvelope, Sealed, SegmentRef, Stamps, TenureSigner, WriteResult, Writer,
+        };
+        use rtdb_fold_persisted::durable_roots::ColdImage;
+        use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
+
+        struct StepClock {
+            origin: Tick,
+            offset_ms: AtomicU64,
+        }
+
+        impl StepClock {
+            fn advance_ms(&self, ms: u64) {
+                self.offset_ms.fetch_add(ms, Ordering::AcqRel);
+            }
+        }
+
+        impl rtdb_effects::Monotonic for StepClock {
+            fn now(&self) -> Tick {
+                self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
+            }
+            fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> {
+                Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
+            }
+            fn yield_now(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> rtdb_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+        }
+
+        struct Gate {
+            armed: AtomicBool,
+            group_sizes: Mutex<Vec<usize>>,
+            releases: Mutex<VecDeque<oneshot::Sender<()>>>,
+            sent: watch::Sender<usize>,
+        }
+
+        impl Gate {
+            fn release_oldest(&self) {
+                self.releases.lock().unwrap().pop_front().expect("a pending group to release").send(()).unwrap();
+            }
+        }
+
+        struct GatedWriter {
+            inner: Box<dyn Writer>,
+            gate: Arc<Gate>,
+        }
+
+        impl Writer for GatedWriter {
+            fn segment(&self) -> &SegmentRef { self.inner.segment() }
+            fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
+            fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
+                let len = records.len();
+                let pending = self.inner.append_with_ceiling(at, records, max_wall_us)?;
+                if !self.gate.armed.load(Ordering::Acquire) {
+                    return Ok(pending);
+                }
+                let (first, last) = (pending.at(), pending.last());
+                let (release_tx, release_rx) = oneshot::channel();
+                let count = {
+                    let mut sizes = self.gate.group_sizes.lock().unwrap();
+                    sizes.push(len);
+                    self.gate.releases.lock().unwrap().push_back(release_tx);
+                    sizes.len()
+                };
+                self.gate.sent.send_replace(count);
+                Ok(Pending::new(first, last, Box::pin(async move {
+                    let _ = release_rx.await;
+                    pending.await
+                })))
+            }
+            fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
+                self.inner.checkpoint(through, root, last_masking)
+            }
+            fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
+            fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
+            fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
+            fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
+            fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
+            fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, std::result::Result<Box<dyn Writer>, ResealFailed>> {
+                self.inner.reseal(checkpoint)
+            }
+        }
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let step_clock = Arc::new(StepClock {
+            origin: cell.storage.settings().monotonic.now(),
+            offset_ms: AtomicU64::new(0),
+        });
+        let capacity = Arc::new(AppendCapacity::new(
+            NonZeroUsize::new(16).unwrap(),
+            Arc::clone(&step_clock) as Arc<dyn rtdb_effects::Monotonic>,
+        ));
+        let log = PoolLog::over(
+            Arc::new(cell.logs.handle(1)),
+            cell.logs.segment_keys(),
+            cell.logs.verifier(),
+            rtdb_log::CellLimits::TEST_DEFAULT,
+            crate::pipeline::test_support::cell_logs::CellLogs::scope(),
+        ).with_append_capacity(Arc::clone(&capacity)).database(DATABASE);
+        let current = log.head().await.unwrap();
+        let root = ColdImage::of_cold_head(&current.value).unwrap();
+        let Sealed::Hot { head, writer } = log.heads.seal(
+            SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { panic!("expected hot seal") };
+        let (sent_tx, mut sent_rx) = watch::channel(0usize);
+        let gate = Arc::new(Gate {
+            armed: AtomicBool::new(false),
+            group_sizes: Mutex::new(Vec::new()),
+            releases: Mutex::new(VecDeque::new()),
+            sent: sent_tx,
+        });
+        let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
+        let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
+        database.flush_cut = crate::pipeline::flush::FlushCut::new(
+            &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
+        );
+        database.seat_lifecycle().open_writer(crate::recovery::Won {
+            log, writer: gated, version: head.version, root, tail: Vec::new(),
+        }).await.unwrap();
+        assert_eq!(capacity.effective_depth(), 1);
+        assert_eq!(capacity.pipeline_depth().get(), 16);
+        gate.armed.store(true, Ordering::Release);
+
+        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+        let basis = database.seat.phase.writer().unwrap().pipeline.generation();
+        let (input, mut receive) = mpsc::channel(32);
+        let (_control, mut controls) = mpsc::channel(1);
+        let status = Observations {
+            status: watch::channel(WriterStatus::of(&database)).0,
+            fresh: Arc::new(Mutex::new(None)),
+            snapshot: watch::channel(None).0,
+        };
+        let mut revocations = RevocationPoll::new(database.monotonic().now());
+        let mut barrier = None;
+
+        let mut replies = Vec::new();
+        let mut items = VecDeque::new();
+        for i in 1..=9u8 {
+            let (item, reply) = work(put(i, i64::from(i), "coalesced"), epoch, basis);
+            items.push_back(item);
+            replies.push(reply);
+        }
+        let first = items.pop_front().unwrap();
+
+        let driver_gate = Arc::clone(&gate);
+        let driver_clock = Arc::clone(&step_clock);
+        let driver = async move {
+            let wait_drained = |input: &mpsc::Sender<Submission>| {
+                let input = input.clone();
+                async move {
+                    while input.capacity() < input.max_capacity() {
+                        tokio::task::yield_now().await;
+                    }
+                }
+            };
+            // Group 1 (size 1) fills effective_depth = 1.
+            sent_rx.wait_for(|count| *count >= 1).await.unwrap();
+            // Send W2..W5 individually while group 1 is in flight; they must stay in staged and coalesce.
+            for _ in 0..4 {
+                input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
+                wait_drained(&input).await;
+            }
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1]);
+            // Advance deterministic clock so effective_depth expands 1 -> 2 when group 1 lands.
+            driver_clock.advance_ms(10);
+            driver_gate.release_oldest();
+
+            // Group 2 must carry all 4 coalesced writes (W2..W5) as one single append group.
+            sent_rx.wait_for(|count| *count >= 2).await.unwrap();
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 4]);
+            assert_eq!(capacity.effective_depth(), 2);
+
+            // With effective_depth = 2 and 1 in flight, W6 immediately fills slot 2 (double buffering).
+            input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
+            sent_rx.wait_for(|count| *count >= 3).await.unwrap();
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1]);
+
+            // Now flight.len() == 2 == effective_depth (still << pipeline_depth = 16).
+            // Send W7..W9 individually; they must coalesce in staged instead of freezing W7 as a size-1 batch.
+            for _ in 0..3 {
+                input.send(Submission::Write(items.pop_front().unwrap())).await.unwrap();
+                wait_drained(&input).await;
+            }
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1]);
+
+            // Release group 2 -> group 4 must carry all 3 coalesced writes (W7..W9) in one group.
+            driver_clock.advance_ms(10);
+            driver_gate.release_oldest();
+            sent_rx.wait_for(|count| *count >= 4).await.unwrap();
+            assert_eq!(driver_gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1, 3]);
+
+            // Release remaining groups 3 and 4; drop input so burst finishes cleanly.
+            driver_gate.release_oldest();
+            driver_gate.release_oldest();
+            drop(input);
+        };
+
+        let mut pending = None;
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            async {
+                tokio::join!(
+                    burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
+                        first, Turn::Foreground(None)),
+                    driver,
+                );
+            },
+        ).await.expect("burst must complete without deadlock");
+
+        let mut prev = 0;
+        for reply in replies {
+            let pos = reply.await.unwrap().unwrap().0.basis.position();
+            assert!(pos > prev);
+            prev = pos;
+        }
+        assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1, 3]);
     }
 }
