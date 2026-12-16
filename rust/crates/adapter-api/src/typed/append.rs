@@ -12,7 +12,7 @@ use rtdb_typed::{
 };
 use tonic::Status;
 
-use super::{rows::SubmitRow, submit_rows};
+use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
 use crate::{data::v1 as proto, status::invalid_request_status};
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
@@ -436,7 +436,7 @@ pub fn measure(
     mode: AppendMode,
 ) -> Result<AppendUsage, AppendEnvelopeError> {
     let framing = framing(request, wire_bytes, mode)?;
-    let (_, bytes) = decode_rows(request, framing.bytes)?;
+    let (_, bytes) = decode_rows_columnar(request, framing.bytes)?;
     Ok(AppendUsage { bytes, ..framing })
 }
 
@@ -447,6 +447,16 @@ pub fn decode_rows(
 ) -> Result<(BTreeMap<TableName, Vec<SubmitRow>>, usize), AppendEnvelopeError> {
     let rows = submit_rows(&request.rows)?;
     let charged = charge_named_rows(request, &rows, append_bytes)?;
+    Ok((rows, charged))
+}
+
+/// Decode Arrow rows directly into zero-`BTreeMap` [`SubmitBatch`]es and charge them against the append envelope.
+pub fn decode_rows_columnar(
+    request: &proto::SubmitRequest,
+    append_bytes: usize,
+) -> Result<(BTreeMap<TableName, SubmitBatch>, usize), AppendEnvelopeError> {
+    let rows = submit_rows_columnar(&request.rows)?;
+    let charged = charge_named_rows_columnar(request, &rows, append_bytes)?;
     Ok((rows, charged))
 }
 
@@ -474,6 +484,28 @@ fn charge_named_rows(
     rows: &BTreeMap<TableName, Vec<SubmitRow>>,
     append_bytes: usize,
 ) -> Result<usize, AppendEnvelopeError> {
+    charge_named_rows_with(request, append_bytes, |table, ordinal| {
+        rows.get(table)
+            .and_then(|rows| rows.get(ordinal))
+            .map(|row| row.image().charged_bytes())
+    })
+}
+
+fn charge_named_rows_columnar(
+    request: &proto::SubmitRequest,
+    rows: &BTreeMap<TableName, SubmitBatch>,
+    append_bytes: usize,
+) -> Result<usize, AppendEnvelopeError> {
+    charge_named_rows_with(request, append_bytes, |table, ordinal| {
+        rows.get(table).and_then(|batch| batch.row_charged_bytes(ordinal))
+    })
+}
+
+fn charge_named_rows_with(
+    request: &proto::SubmitRequest,
+    append_bytes: usize,
+    row_bytes_for: impl Fn(&TableName, usize) -> Option<usize>,
+) -> Result<usize, AppendEnvelopeError> {
     use proto::mutation::Op;
 
     let envelope = SUBMIT_ENVELOPE;
@@ -494,10 +526,9 @@ fn charge_named_rows(
         let Ok(table) = super::table(put.table.as_ref()) else {
             continue;
         };
-        let Some(row) = rows.get(&table).and_then(|rows| rows.get(put.row as usize)) else {
+        let Some(row_bytes) = row_bytes_for(&table, put.row as usize) else {
             continue;
         };
-        let row_bytes = row.image().charged_bytes();
         if prost::Message::encoded_len(mutation).saturating_add(row_bytes)
             > envelope.max_bytes_per_operation as usize
         {

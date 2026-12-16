@@ -1,7 +1,7 @@
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode, binding_refs};
-use rtdb_adapter_api::typed::rows::SubmitRow;
+use rtdb_adapter_api::typed::rows::SubmitBatch;
 use rtdb_auth::{Right, RightSet};
 use rtdb_tx::publication::{Part, PartError};
 use rtdb_tx::transact::FencePremises;
@@ -407,14 +407,14 @@ pub fn lower_submit_branches(
     lower_branches(request, &rows)
 }
 
-fn bounded_rows(request: &proto::SubmitRequest, append_bytes: usize) -> Result<BTreeMap<TableName, Vec<SubmitRow>>, DataSubmitError> {
-    let (rows, _) = append::decode_rows(request, append_bytes)?;
+fn bounded_rows(request: &proto::SubmitRequest, append_bytes: usize) -> Result<BTreeMap<TableName, SubmitBatch>, DataSubmitError> {
+    let (rows, _) = append::decode_rows_columnar(request, append_bytes)?;
     Ok(rows)
 }
 
 fn lower_branches(
     request: &proto::SubmitRequest,
-    rows: &BTreeMap<TableName, Vec<SubmitRow>>,
+    rows: &BTreeMap<TableName, SubmitBatch>,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
     use proto::alternative::Condition;
 
@@ -541,14 +541,14 @@ fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
 }
 
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
-fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Result<(TableName, tx::PutRow), Status> {
+fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, SubmitBatch>) -> Result<(TableName, tx::PutRow), Status> {
     use proto::commit_term::Term;
     use rtdb_typed::model::{EXPIRES, MAX_ROW_UNITS, VALID_FROM, VALID_TO};
 
     let table = typed_wire::table(put.table.as_ref())?;
-    let row = rows.get(&table).and_then(|rows| rows.get(put.row as usize))
+    let batch = rows.get(&table)
         .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
-    let mut put_row = row.put();
+    let mut put_row = batch.put_row(put.row as usize).map_err(invalid_request_status)?;
     if put.generation_units.len() > MAX_ROW_UNITS {
         return Err(invalid_request_status("a put exceeds its generation unit cap"));
     }
@@ -635,7 +635,7 @@ fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
 
 fn lower_mutations(
     mutations: &[proto::Mutation],
-    rows: &BTreeMap<TableName, Vec<SubmitRow>>,
+    rows: &BTreeMap<TableName, SubmitBatch>,
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
     use proto::mutation::Op;
 
@@ -1090,7 +1090,8 @@ mod tests {
         assert!(duty::enroll(&address, Vec::new(), Default::default(), 10).is_err());
         let units = [b"source".to_vec()].into();
         let enrollment = duty::enroll(&address, b"opaque".to_vec(), units, 10).unwrap();
-        let rows = typed_wire::submit_rows(&[enrollment.rows]).unwrap();
+        let rows = typed_wire::submit_rows(std::slice::from_ref(&enrollment.rows)).unwrap();
+        let columnar_rows = typed_wire::submit_rows_columnar(std::slice::from_ref(&enrollment.rows)).unwrap();
         let [wake, body] = rows[&table].as_slice() else { panic!("expected both duty rows"); };
         let (wake, body) = (wake.image(), body.image());
         let guard = typed_wire::guard(&enrollment.guard).unwrap();
@@ -1100,7 +1101,7 @@ mod tests {
         assert_eq!(body.units, std::collections::BTreeSet::from([b"source".to_vec()]));
         assert_eq!(body.columns.get(PAYLOAD), Some(&Value::Binary(b"opaque".to_vec())));
         assert_eq!(wake.place, body.place);
-        let applied = lower_mutations(&enrollment.mutations, &rows).unwrap();
+        let applied = lower_mutations(&enrollment.mutations, &columnar_rows).unwrap();
         let [tx::Mutation::Put { .. }, tx::Mutation::Put { .. }, tx::Mutation::RowDeadline(deadline)] = applied.as_slice()
             else { panic!("expected two puts and an arming"); };
         assert_eq!(deadline.address.role, PURPOSE);
@@ -1110,7 +1111,7 @@ mod tests {
         assert_eq!(duty::fired_address(&fired).unwrap(), address);
         let (guard, deletes) = duty::complete(&address, wake, 13).unwrap();
         assert!(matches!(typed_wire::guard(&guard).unwrap(), tx::Guard::Unchanged { since: 13, .. }));
-        assert_eq!(lower_mutations(&deletes, &rows).unwrap(), address.row_ids().map(|id| tx::Mutation::Delete {
+        assert_eq!(lower_mutations(&deletes, &columnar_rows).unwrap(), address.row_ids().map(|id| tx::Mutation::Delete {
             table: table.clone(), place: b"custody".to_vec(), id,
         }));
     }

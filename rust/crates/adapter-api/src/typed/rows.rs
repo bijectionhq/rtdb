@@ -13,8 +13,10 @@ use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
 use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
-use rtdb_typed::submit::{Instant, PutRow, Term};
+use rtdb_typed::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
 use tonic::Status;
+
+pub use rtdb_typed::submit::ColumnarSubmitBatch as SubmitBatch;
 
 use crate::status::invalid_request_status;
 
@@ -40,7 +42,7 @@ fn point_fields() -> Fields {
     Fields::from(vec![Field::new("lon", DataType::Float64, false), Field::new("lat", DataType::Float64, false)])
 }
 
-fn field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
+pub(super) fn field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
     let field = Field::new(name, data_type(ty), nullable);
     match ty {
         ColumnType::Id => field.with_metadata([(TYPED_KEY.to_owned(), "id".to_owned())].into()),
@@ -49,7 +51,7 @@ fn field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
     }
 }
 
-fn data_type(ty: &ColumnType) -> DataType {
+pub(super) fn data_type(ty: &ColumnType) -> DataType {
     match ty {
         ColumnType::Bool => DataType::Boolean,
         ColumnType::Int64 => DataType::Int64,
@@ -96,7 +98,7 @@ pub enum ReadExtras<'a> {
     Ranked(&'a [ReadExtra]),
 }
 
-fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
+pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
     let mismatch = || invalid("a typed value does not fit its column");
     Ok(match ty {
         ColumnType::Bool => Arc::new(values.iter().map(|value| match value {
@@ -224,7 +226,7 @@ fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
     })
 }
 
-fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef {
+pub(super) fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef {
     Arc::new(TimestampMicrosecondArray::from_iter(values).with_timezone("UTC"))
 }
 
@@ -288,7 +290,7 @@ pub fn encode_batch(batch: &RecordBatch) -> Result<Bytes, Status> {
     Ok(Bytes::from(bytes))
 }
 
-fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
+pub(super) fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
     let mismatch = || invalid("a typed column does not have its declared Arrow type");
     if array.is_null(index) {
         return Ok(Value::Null);
@@ -488,6 +490,20 @@ pub(super) fn decode_submit(bytes: &[u8]) -> Result<Vec<SubmitRow>, Status> {
         .into_iter().map(|(row, valid_from)| SubmitRow { row, valid_from }).collect())
 }
 
+/// Zero-`BTreeMap` columnar submit decoder: opens the Arrow IPC stream once, validates all
+/// system and declared columns directly over Arrow arrays, and retains the native `RecordBatch`es.
+pub fn decode_submit_columnar(bytes: &[u8]) -> Result<ColumnarSubmitBatch, Status> {
+    let reader = StreamReader::try_new(Cursor::new(bytes), None)
+        .map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+    let schema = reader.schema();
+    let mut batches = Vec::new();
+    for batch in reader {
+        let batch = batch.map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
+        batches.push(batch);
+    }
+    ColumnarSubmitBatch::from_batches(schema.as_ref(), batches).map_err(invalid)
+}
+
 pub(super) fn encode_submit(layout: &TableDef, rows: Vec<SubmitRow>) -> Result<Bytes, Status> {
     let (rows, valid_from): (Vec<_>, Vec<_>) = rows.into_iter().map(|row| (row.row, row.valid_from)).unzip();
     encode_with_valid_from(layout, &rows, valid_from.into_iter(), None)
@@ -510,7 +526,7 @@ fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
     })
 }
 
-fn column_type(field: &Field) -> Result<ColumnType, Status> {
+pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
     let marked = field.metadata().get(TYPED_KEY).map(String::as_str);
     Ok(match (field.data_type(), marked) {
         (DataType::Boolean, _) => ColumnType::Bool,

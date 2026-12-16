@@ -3,6 +3,7 @@
 #![recursion_limit = "256"]
 
 pub mod attached;
+pub mod epochs;
 pub mod errors;
 pub mod feeds;
 pub mod serving;
@@ -83,6 +84,7 @@ pub struct DatabaseHandle {
     floor_in_force: FreshViewCoalescer<Option<u64>>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
+    epochs: Arc<crate::epochs::EpochTracker>,
     reader: Option<Arc<dyn ReaderScope>>,
     /// The replica this handle reads from when it follows the database rather than writing it.
     follower: Option<Followed>,
@@ -172,6 +174,7 @@ impl DatabaseHandle {
         let exact_mirror = writes.exact_mirror();
         Self {
             writes, database_id, lineage_keys, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
+            epochs: Arc::new(crate::epochs::EpochTracker::new()),
             bound: Mutex::default(),
             confirmed_heads: FreshViewCoalescer::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
@@ -180,6 +183,8 @@ impl DatabaseHandle {
     }
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
+    /// Lock-free atomic metadata epoch tracker for this database attachment.
+    pub fn epochs(&self) -> &crate::epochs::EpochTracker { &self.epochs }
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.writes.record_facts() }
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }

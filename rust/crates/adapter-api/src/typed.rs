@@ -28,6 +28,7 @@ mod retention;
 mod answer;
 mod encode;
 mod submit;
+mod wire_ipc;
 pub use answer::{DecodedAnswer, answer, answer_to_wire, columnar_answer_to_wire, sealed_answer_to_wire};
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
 pub use submit::{expect_global_from_wire, global_key, global_ref_from_wire, global_ref_to_wire, reaction_from_wire, dedicated_turn_to_wire, submit_to_wire};
@@ -642,19 +643,30 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
     if queries.len() > MAX_QUERIES {
         return Err(invalid("too many typed queries"));
     }
-    let (edits, bytes) = queries.iter().flat_map(|query| {
+    let (legacy_edits, bytes) = queries.iter().flat_map(|query| {
         let components = match &query.shape {
             Some(proto::query::Shape::Fuse(fuse)) => fuse.components.as_slice(),
             _ => &[],
         };
         query.staged.iter().chain(components.iter().filter_map(|component| component.staged.as_ref()))
-    }).fold((0, 0), |(edits, bytes), staged| {
-        (edits + staged.additions.len() + staged.retractions.len(), bytes + staged.encoded_len())
+    }).fold((0usize, 0usize), |(edits, bytes), staged| {
+        (edits.saturating_add(staged.additions.len()).saturating_add(staged.retractions.len()), bytes.saturating_add(staged.encoded_len()))
     });
-    if edits > MAX_STAGED_EDITS || bytes > MAX_STAGED_BYTES {
+    if legacy_edits > MAX_STAGED_EDITS || bytes > MAX_STAGED_BYTES {
         return Err(invalid("staged overlays exceed the read's edit or byte limit"));
     }
-    queries.iter().map(query).collect()
+    let decoded: Vec<DecodedQuery> = queries.iter().map(query).collect::<Result<_, _>>()?;
+    let total_edits: usize = decoded.iter().map(|q| {
+        let fuse_edits: usize = match &q.query.shape {
+            Shape::Fuse { components, .. } => components.iter().map(|c| c.staged.changes().count()).sum(),
+            _ => 0,
+        };
+        q.query.staged.changes().count().saturating_add(fuse_edits)
+    }).sum();
+    if total_edits > MAX_STAGED_EDITS {
+        return Err(invalid("staged overlays exceed the read's edit or byte limit"));
+    }
+    Ok(decoded)
 }
 
 pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: Option<&[u8]>) -> proto::ReadFootprint {
@@ -681,6 +693,16 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
 }
 
 fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
+    if !staged.arrow_ipc.is_empty() {
+        if !staged.additions.is_empty() || !staged.retractions.is_empty() {
+            return Err(invalid("staged overlay cannot carry both protobuf rows and arrow_ipc"));
+        }
+        let (decoded, edits) = wire_ipc::decode_staged(&staged.arrow_ipc)?;
+        if edits > MAX_STAGED_EDITS {
+            return Err(invalid("staged overlays exceed the read's edit or byte limit"));
+        }
+        return Ok(decoded);
+    }
     let additions = staged.additions.iter().map(typed_row).collect::<Result<Vec<_>, _>>()?;
     let retractions = staged.retractions.iter().map(|key| (key.place.to_vec(), key.id.to_vec())).collect();
     Staged::new(additions, retractions).map_err(invalid_request_status)
@@ -1205,6 +1227,13 @@ pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection,
 /// The rows a submit carries, by table, decoded without definitions: the judge checks each put against its table.
 pub fn submit_rows(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, Vec<rows::SubmitRow>>, Status> {
     rows.iter().map(|rows| Ok((table(rows.table.as_ref())?, self::rows::decode_submit(&rows.arrow_ipc)?))).collect()
+}
+
+/// Zero-`BTreeMap` columnar decoding of submitted `TableRows` batches by table.
+pub fn submit_rows_columnar(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, rows::SubmitBatch>, Status> {
+    rows.iter()
+        .map(|rows| Ok((table(rows.table.as_ref())?, self::rows::decode_submit_columnar(&rows.arrow_ipc)?)))
+        .collect()
 }
 
 pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {

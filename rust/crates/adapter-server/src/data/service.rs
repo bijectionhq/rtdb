@@ -41,6 +41,9 @@ use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::ReadConsistency;
+use rtdb_database::epochs::{
+    EXPECT_EPOCHS_HEADER, ExpectedEpochs, OBSERVED_EPOCHS_HEADER, ObservedEpochs,
+};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}};
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedPort};
 use crate::verbs;
@@ -401,10 +404,43 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, pool: Option<&str>)
     Ok(())
 }
 
+fn parse_expect_epochs(metadata: &MetadataMap) -> Result<Option<ExpectedEpochs>, Status> {
+    let mut values = metadata.get_all(EXPECT_EPOCHS_HEADER).iter();
+    let Some(first) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(invalid_request_status("duplicate x-rtdb-expect-epochs metadata"));
+    }
+    let raw = first
+        .to_str()
+        .map_err(|_| invalid_request_status("invalid x-rtdb-expect-epochs metadata"))?;
+    ExpectedEpochs::parse(raw)
+        .map(Some)
+        .map_err(|_| invalid_request_status("invalid x-rtdb-expect-epochs metadata"))
+}
+
+fn insert_observed_epochs(metadata: &mut MetadataMap, observed: &ObservedEpochs) {
+    if let Ok(value) = observed.to_header_value().parse() {
+        metadata.insert(OBSERVED_EPOCHS_HEADER, value);
+    }
+}
+
+fn epoch_mismatch_status(observed: &ObservedEpochs) -> Status {
+    let mut metadata = MetadataMap::new();
+    insert_observed_epochs(&mut metadata, observed);
+    crate::protocol::status::status_with_metadata(
+        tonic::Code::FailedPrecondition,
+        "Epoch expectation mismatch",
+        proto::Refusal::new(Reason::HeadMoved(proto::refusal::HeadMoved::default()), RefusalEffect::NotApplied),
+        metadata,
+    )
+}
+
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
 fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
     let mut request = Request::new(message);
-    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER] {
+    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER, EXPECT_EPOCHS_HEADER] {
         if let Some(value) = metadata.get(header) {
             request.metadata_mut().insert(header, value.clone());
         }
@@ -873,6 +909,7 @@ impl DataService {
         }
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let (request_metadata, _, mut body) = request.into_parts();
+        let expect_epochs = parse_expect_epochs(&request_metadata)?;
         body.check_bytes(body.encoded_len())?;
         let resume_bytes = body.resume_bytes();
         let query_bytes = read_request_bytes(&mut body) - resume_bytes;
@@ -909,6 +946,14 @@ impl DataService {
                 Placed::Here(reading, held) => (reading, held),
                 Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone()).await,
             }
+        };
+        let observed_epochs = if let Some(expected) = &expect_epochs {
+            match reading.attachment().epochs().check(expected) {
+                Ok(observed) => Some(observed),
+                Err(observed) => return Err(epoch_mismatch_status(&observed)),
+            }
+        } else {
+            None
         };
         let database = reading.database().clone();
         let bound = reading.database_id();
@@ -957,6 +1002,9 @@ impl DataService {
             None => (None, None),
         };
         let mut metadata = MetadataMap::new();
+        if let Some(observed) = &observed_epochs {
+            insert_observed_epochs(&mut metadata, observed);
+        }
         if let Some(cutoff) = &cutoff && admitted.routed_delivery() {
             let wire = cutoff.wire_nanos()
                 .ok_or_else(|| unavailable_status("The answer deadline cannot be routed", RefusalEffect::NotApplied))?;
@@ -1169,6 +1217,7 @@ impl DataService {
         } else {
             None
         };
+        let peer_observed_epochs = replies.metadata().get(OBSERVED_EPOCHS_HEADER).cloned();
         let mut replies = replies.into_inner();
         let fenced = wire_deadline.is_some();
         let routed = admitted.routed_delivery();
@@ -1195,6 +1244,9 @@ impl DataService {
             }
         });
         let mut response = Response::new(replies);
+        if let Some(observed) = peer_observed_epochs {
+            response.metadata_mut().insert(OBSERVED_EPOCHS_HEADER, observed);
+        }
         if routed && let Some(value) = wire_deadline {
             response.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, value.to_string().parse().map_err(|_| relay_read_deadline())?);
         }
@@ -1316,6 +1368,7 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, mut requests) = request.into_parts();
+        let expect_epochs = parse_expect_epochs(&metadata)?;
         let Some(first) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
         else {
@@ -1357,6 +1410,14 @@ impl DataService {
             None => self.attachment(&admitted, &name, None).map_err(unsettled_write_status)?,
         };
         let mut call = self.unbound(&admitted, writer_epoch).bind(database, needed).map_err(pre)?;
+        let observed_epochs = if let Some(expected) = &expect_epochs {
+            match call.attachment().epochs().check(expected) {
+                Ok(observed) => Some(observed),
+                Err(observed) => return Err(epoch_mismatch_status(&observed)),
+            }
+        } else {
+            None
+        };
         let fence_actor = self.fence_actor(&admitted);
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let binding = Ok(run(&admitted, call.bind_submit_writer(), RefusalEffect::MayHaveApplied).await?
@@ -1417,7 +1478,11 @@ impl DataService {
                 }
             }
         });
-        Ok(Response::new(replies))
+        let mut response = Response::new(replies);
+        if let Some(observed) = &observed_epochs {
+            insert_observed_epochs(response.metadata_mut(), observed);
+        }
+        Ok(response)
     }
 
     /// Relays a submit session to the writer's node: the submit read ahead first, then the rest as they arrive.
@@ -1442,6 +1507,7 @@ impl DataService {
         };
         let effect = relay_effect(Verb::Submit);
         let replies = relayed_reply(run(&admitted, client.submit(relayed(&metadata, forwarded)), effect).await, effect)?;
+        let peer_observed_epochs = replies.metadata().get(OBSERVED_EPOCHS_HEADER).cloned();
         let mut peer_replies = replies.into_inner();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _admitted = admitted;
@@ -1452,7 +1518,11 @@ impl DataService {
                 Err(error)?;
             }
         });
-        Ok(Response::new(replies))
+        let mut response = Response::new(replies);
+        if let Some(observed) = peer_observed_epochs {
+            response.metadata_mut().insert(OBSERVED_EPOCHS_HEADER, observed);
+        }
+        Ok(response)
     }
 
     async fn sealed_changes(&self, request: Request<proto::SealedChangesRequest>) -> Result<Response<proto::SealedChangesReply>, Status> {
@@ -2114,5 +2184,319 @@ mod tests {
         })) };
         assert!(!erases_only(&alternative(vec![delete])), "an alternative that writes never wakes it");
         assert!(!erases_only(&alternative(Vec::new())), "a submit with no mutation erases nothing");
+    }
+
+    #[test]
+    fn expect_epochs_header_parses_relays_and_formats_mismatch_status() {
+        let mut metadata = MetadataMap::new();
+        assert_eq!(parse_expect_epochs(&metadata).unwrap(), None);
+
+        metadata.insert(EXPECT_EPOCHS_HEADER, "c=2,p=1,e=0,g11=3".parse().unwrap());
+        let expected = parse_expect_epochs(&metadata).unwrap().unwrap();
+        assert_eq!(expected.catalog, Some(2));
+        assert_eq!(expected.program, Some(1));
+        assert_eq!(expected.erasure, Some(0));
+        assert_eq!(expected.grants, vec![(11, 3)]);
+
+        // Relayed requests carry x-rtdb-expect-epochs forward to peers.
+        let forwarded = relayed(&metadata, ());
+        assert_eq!(
+            forwarded.metadata().get(EXPECT_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            "c=2,p=1,e=0,g11=3",
+        );
+
+        // Duplicate or malformed headers refuse InvalidArgument.
+        metadata.append(EXPECT_EPOCHS_HEADER, "c=2".parse().unwrap());
+        assert_eq!(parse_expect_epochs(&metadata).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+        let mut bad = MetadataMap::new();
+        bad.insert(EXPECT_EPOCHS_HEADER, "g64=1".parse().unwrap());
+        assert_eq!(parse_expect_epochs(&bad).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+        // Mismatch status carries FAILED_PRECONDITION, NotApplied typed refusal, and x-rtdb-observed-epochs
+        // which survives `read_status` wrapping intact.
+        let observed = ObservedEpochs {
+            catalog: 3,
+            program: 1,
+            erasure: 0,
+            grants: vec![(11, 4)],
+        };
+        let status = epoch_mismatch_status(&observed);
+        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(
+            status.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            "c=3,p=1,e=0,g11=4",
+        );
+        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        let wrapped = read_status(status, &ReadReport::default());
+        assert_eq!(wrapped.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(
+            wrapped.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            "c=3,p=1,e=0,g11=4",
+        );
+    }
+
+    #[tokio::test]
+    async fn epoch_predicated_read_and_submit_hit_grant_isolation_and_mismatch_refusal() {
+        use std::{
+            collections::BTreeMap,
+            convert::Infallible,
+            future::Future,
+            net::SocketAddr,
+            pin::Pin,
+            task::{Context, Poll},
+        };
+        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
+        use rtdb_cell::seat::Seat;
+        use rtdb_cell_due::due_store::DueStore;
+        use rtdb_database::{
+            attached::{AttachmentAt, AttachmentGeneration, LocalAttachment, LocalCatalog},
+            epochs::grant_bucket,
+            serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
+        };
+        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
+        use rtdb_typed::{
+            model::{TableDef, TableName},
+            submit::{Mutation, PutRow, Submit},
+        };
+        use rtdb_value::{coord::LogId, timestamp::Timestamp};
+        use tokio_util::sync::CancellationToken;
+        use tonic::body::Body;
+        use tower::Service;
+        use uuid::Uuid;
+        use crate::cell::test_support::hosted_cell::HostedCell;
+
+        struct OneAttachment {
+            name: String,
+            generation: Arc<AttachmentGeneration>,
+            placed: HostedDatabase,
+            cancellation: CancellationToken,
+        }
+        impl LocalAttachment for OneAttachment {
+            fn name(&self) -> &str { &self.name }
+            fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
+            fn cancel(&self) { self.cancellation.cancel(); }
+        }
+        impl ServingAttachment for OneAttachment {
+            fn placed(&self) -> &HostedDatabase { &self.placed }
+        }
+
+        #[derive(Clone)]
+        struct LocalGrpcChannel {
+            router: GrpcPathRouter,
+        }
+        impl Service<http::Request<Body>> for LocalGrpcChannel {
+            type Response = http::Response<Body>;
+            type Error = Infallible;
+            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+            fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
+            }
+
+            fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
+                let mut origin = RequestOrigin::default();
+                origin.remote = Some(SocketAddr::from(([127, 0, 0, 1], 9)));
+                req.extensions_mut().insert(origin);
+                req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+                self.router.call(req)
+            }
+        }
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+        let registers = DueStore::in_memory();
+        let db_id = DatabaseId([42u8; 16]);
+        let db_uuid = Uuid::from_bytes(db_id.0);
+        cell.create(db_uuid).await;
+        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+        }));
+        let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
+        let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            .with_attachment_access(AttachmentAccess::Open);
+
+        let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
+        let generation = catalog.attachment_generation_for(
+            "orders",
+            AttachmentAt { database: db_uuid, version: 1, segment: 1 },
+        );
+        catalog
+            .insert_open(Arc::new(OneAttachment {
+                name: "orders".into(),
+                generation,
+                placed,
+                cancellation: CancellationToken::new(),
+            }))
+            .unwrap();
+
+        let service = DataService::new(
+            catalog,
+            rtdb_effects::system::monotonic(),
+            rtdb_effects::system::wall(),
+            DataRoutes::Catalog,
+            None,
+        );
+        let authenticator = Authenticator::open(
+            AuthConfig::UserList {
+                users: BTreeMap::new(),
+                rules: vec![MethodRule::any(Method::Trust)],
+                grants: [(
+                    "rtdb".to_owned(),
+                    [("orders".to_owned(), PolicyGrant::rights(RightSet::DATABASE_ALL))].into(),
+                )]
+                .into(),
+            },
+            Arc::clone(&cell.memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+        let admission = AdmissionLayer::new(
+            authenticator,
+            None,
+            &cell.memory,
+            rtdb_effects::system::wall(),
+            CancellationToken::new(),
+            16,
+        );
+        let mut router = GrpcPathRouter::default();
+        router.register_admitted(admission.admit(service));
+        let mut client = DataClient::new(LocalGrpcChannel { router });
+
+        let key_a = b"principal:alice";
+        let bucket_a = grant_bucket(key_a);
+        let key_b = (0u32..500)
+            .map(|n| format!("principal:bob-{n}").into_bytes())
+            .find(|k| grant_bucket(k) != bucket_a)
+            .unwrap();
+        let bucket_b = grant_bucket(&key_b);
+
+        let make_read_req = |expect: &str| {
+            let mut req = Request::new(proto::ReadRequest {
+                database: "orders".into(),
+                database_id: Some(to_wire(db_id)),
+                ..Default::default()
+            });
+            req.metadata_mut().insert(EXPECT_EPOCHS_HEADER, expect.parse().unwrap());
+            req
+        };
+
+        // 1. Fast-path Read hit at initial epochs (all 0): succeeds and returns x-rtdb-observed-epochs.
+        let hdr_a0 = format!("c=0,p=0,e=0,g{bucket_a}=0");
+        let resp = client.read(make_read_req(&hdr_a0)).await.expect("epoch hit read succeeds");
+        assert_eq!(
+            resp.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            hdr_a0,
+        );
+        let mut stream = resp.into_inner();
+        while stream.message().await.unwrap().is_some() {}
+
+        // 2. Fast-path Submit hit at initial epochs: commits Define(sys.grants) + Put at place=key_a,
+        // bumping catalog (0->1) and grant bucket_a (0->1) while leaving bucket_b at 0.
+        let grants_table = TableName::new("sys", "grants").unwrap();
+        let typed_submit = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(db_id).bytes(),
+            retry_key: vec![1; 16],
+            guards: vec![],
+            ops: vec![
+                Mutation::Define(TableDef {
+                    table: grants_table.clone(),
+                    columns: vec![],
+                    indexes: vec![],
+                    valid_time: false,
+                    expires: false,
+                    place_by: None,
+                }),
+                Mutation::Put {
+                    table: grants_table,
+                    row: PutRow {
+                        id: b"g1".to_vec(),
+                        place: key_a.to_vec(),
+                        units: Default::default(),
+                        valid_from: None,
+                        valid_to: None,
+                        expires: None,
+                        columns: BTreeMap::new(),
+                        bound_debits: Default::default(),
+                    },
+                },
+            ],
+            alternative: None,
+            within: None,
+        };
+        let submit_body = rtdb_adapter_api::typed::submit_to_wire(
+            &typed_submit,
+            db_id,
+            "orders",
+            None,
+            proto::SealKind::Covering,
+            None,
+        )
+        .unwrap();
+        let mut submit_req = Request::new(futures::stream::once(std::future::ready(submit_body.clone())));
+        submit_req.metadata_mut().insert(EXPECT_EPOCHS_HEADER, hdr_a0.parse().unwrap());
+        let submit_resp = client.submit(submit_req).await.expect("epoch hit submit succeeds");
+        assert_eq!(
+            submit_resp.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            hdr_a0,
+        );
+        let mut replies = submit_resp.into_inner();
+        let mut saw_applied = false;
+        while let Some(reply) = replies.message().await.unwrap() {
+            if matches!(reply.outcome, Some(proto::submit_reply::Outcome::Applied(_))) {
+                saw_applied = true;
+            }
+        }
+        assert!(saw_applied, "submit should apply");
+
+        // 3. Stale Read expecting c=0,g{bucket_a}=0 refuses immediately with FAILED_PRECONDITION and observed epochs.
+        let err = client
+            .read(make_read_req(&hdr_a0))
+            .await
+            .err()
+            .expect("stale read must refuse");
+        assert_eq!(err.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(
+            err.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            format!("c=1,p=0,e=0,g{bucket_a}=1"),
+        );
+
+        // 4. Stale Submit expecting c=0,g{bucket_a}=0 refuses immediately with FAILED_PRECONDITION and observed epochs.
+        let mut stale_submit = Request::new(futures::stream::once(std::future::ready(SubmitRequest {
+            retry_key: bytes::Bytes::from_static(&[2; 16]),
+            ..submit_body
+        })));
+        stale_submit.metadata_mut().insert(EXPECT_EPOCHS_HEADER, hdr_a0.parse().unwrap());
+        let submit_err = client
+            .submit(stale_submit)
+            .await
+            .err()
+            .expect("stale submit must refuse");
+        assert_eq!(submit_err.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(
+            submit_err.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            format!("c=1,p=0,e=0,g{bucket_a}=1"),
+        );
+
+        // 5. Targeted grant-bucket isolation: an unrelated principal on bucket_b with c=1,g{bucket_b}=0 STILL HITS!
+        let hdr_b = format!("c=1,p=0,e=0,g{bucket_b}=0");
+        let resp_b = client.read(make_read_req(&hdr_b)).await.expect("unrelated grant bucket must hit");
+        assert_eq!(
+            resp_b.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            hdr_b,
+        );
+
+        // 6. Refreshed expectation for bucket_a hits cleanly!
+        let hdr_a1 = format!("c=1,p=0,e=0,g{bucket_a}=1");
+        let resp_a1 = client.read(make_read_req(&hdr_a1)).await.expect("refreshed epoch hits");
+        assert_eq!(
+            resp_a1.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
+            hdr_a1,
+        );
+        drop(seat);
     }
 }

@@ -156,9 +156,16 @@ fn encode_answer<C, D>(
         Answer::EmptyRange { first_occupied } => Wire::EmptyRange(proto::answer::EmptyRange {
             first_occupied: first_occupied.map(|version| version.0),
         }),
-        Answer::Groups(groups) => Wire::Groups(Groups {
-            groups: groups.iter().map(typed_wire::group_to_wire).collect(),
-        }),
+        Answer::Groups(groups) => match super::wire_ipc::encode_groups(groups)? {
+            Some(arrow_ipc) => Wire::Groups(Groups {
+                groups: Vec::new(),
+                arrow_ipc,
+            }),
+            None => Wire::Groups(Groups {
+                groups: groups.iter().map(typed_wire::group_to_wire).collect(),
+                arrow_ipc: Bytes::new(),
+            }),
+        },
         Answer::SectionAggregate { fragment, resume } => {
             let fragment = match fragment {
                 AggregateFragment::Count(count) => section_page::Fragment::Count(*count),
@@ -216,17 +223,8 @@ fn encode_answer<C, D>(
         }),
         Answer::Described(answer) => Wire::Described(typed_wire::described_to_wire(answer)),
         Answer::Fused { page, served, footprints } => Wire::Fused(proto::answer::Fused {
-            hits: page.rows.iter().map(|(hit, score)| {
-                let extra = read_extra(&hit.row.1, None);
-                proto::answer::fused::Hit {
-                    table: Some(typed_wire::table_to_wire(&hit.table)),
-                    row: Some(super::encode::typed_row_to_wire(&hit.row.0)),
-                    score: score.0,
-                    ranks: hit.ranks.iter().map(|rank| proto::answer::fused::Rank { rank: *rank }).collect(),
-                    origin: extra.origin,
-                    origin_database: extra.origin_database.map_or_else(Bytes::new, |id| Bytes::copy_from_slice(&id)),
-                }
-            }).collect(),
+            hits: Vec::new(),
+            arrow_ipc: super::wire_ipc::encode_fused_hits(&page.rows)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
             components: footprints.iter().zip(served).map(|(dependency, served)| proto::answer::fused::Component {
@@ -341,18 +339,27 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         Wire::EmptyRange(range) => Answer::EmptyRange {
             first_occupied: range.first_occupied.map(rtdb_value::coord::Version),
         },
-        Wire::Groups(groups) => Answer::Groups(
-            groups
-                .groups
-                .iter()
-                .map(|group| {
-                    Ok(Group {
-                        key: values(&group.key)?,
-                        measures: values(&group.measures)?,
-                    })
-                })
-                .collect::<Result<_, Status>>()?,
-        ),
+        Wire::Groups(groups) => {
+            if !groups.arrow_ipc.is_empty() {
+                if !groups.groups.is_empty() {
+                    return Err(invalid("groups answer cannot carry both repeated groups and arrow_ipc"));
+                }
+                Answer::Groups(super::wire_ipc::decode_groups(&groups.arrow_ipc)?)
+            } else {
+                Answer::Groups(
+                    groups
+                        .groups
+                        .iter()
+                        .map(|group| {
+                            Ok(Group {
+                                key: values(&group.key)?,
+                                measures: values(&group.measures)?,
+                            })
+                        })
+                        .collect::<Result<_, Status>>()?,
+                )
+            }
+        }
         Wire::Total(total) => Answer::Total {
             count: total.count,
             sums: total
@@ -397,26 +404,33 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                 .collect::<Result<Vec<_>, _>>()?;
             let served = fused.components.iter().map(|component| component.served.as_ref().map(|served| vector_served(Some(served))).transpose())
                 .collect::<Result<_, _>>()?;
-            let rows = fused.hits.iter().map(|hit| {
-                let table = typed_wire::table(hit.table.as_ref())?;
-                let row = typed_wire::typed_row(hit.row.as_ref().ok_or_else(|| invalid("a fused hit needs a row"))?)?;
-                let ranks: Vec<_> = hit.ranks.iter().map(|rank| rank.rank).collect();
-                if ranks.len() != footprints.len() || ranks.iter().all(Option::is_none)
-                    || ranks.iter().zip(&footprints).any(|(rank, component)| rank.is_some_and(|rank|
-                        !(1..=MAX_FUSE_WINDOW).contains(&rank) || component.table != table))
-                    || !hit.score.is_finite() || hit.score < 0.0
-                {
-                    return Err(invalid("a fused hit needs a finite score and one slot per component rank"));
+            let rows = if !fused.arrow_ipc.is_empty() {
+                if !fused.hits.is_empty() {
+                    return Err(invalid("a fused answer cannot carry both repeated hits and arrow_ipc"));
                 }
-                let origin_database = if hit.origin_database.is_empty() { None } else {
-                    Some(hit.origin_database.as_ref().try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
-                };
-                if hit.origin == 0 && origin_database.is_some() {
-                    return Err(invalid("a staged read row cannot name an origin database"));
-                }
-                let origin = origin(&typed_rows::ReadExtra { origin: hit.origin, origin_database, score: None });
-                Ok((FusedHit { table, row: (row, origin), ranks }, F64(hit.score)))
-            }).collect::<Result<_, Status>>()?;
+                super::wire_ipc::decode_fused_hits(&fused.arrow_ipc, &footprints)?
+            } else {
+                fused.hits.iter().map(|hit| {
+                    let table = typed_wire::table(hit.table.as_ref())?;
+                    let row = typed_wire::typed_row(hit.row.as_ref().ok_or_else(|| invalid("a fused hit needs a row"))?)?;
+                    let ranks: Vec<_> = hit.ranks.iter().map(|rank| rank.rank).collect();
+                    if ranks.len() != footprints.len() || ranks.iter().all(Option::is_none)
+                        || ranks.iter().zip(&footprints).any(|(rank, component)| rank.is_some_and(|rank|
+                            !(1..=MAX_FUSE_WINDOW).contains(&rank) || component.table != table))
+                        || !hit.score.is_finite() || hit.score < 0.0
+                    {
+                        return Err(invalid("a fused hit needs a finite score and one slot per component rank"));
+                    }
+                    let origin_database = if hit.origin_database.is_empty() { None } else {
+                        Some(hit.origin_database.as_ref().try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
+                    };
+                    if hit.origin == 0 && origin_database.is_some() {
+                        return Err(invalid("a staged read row cannot name an origin database"));
+                    }
+                    let origin = origin(&typed_rows::ReadExtra { origin: hit.origin, origin_database, score: None });
+                    Ok((FusedHit { table, row: (row, origin), ranks }, F64(hit.score)))
+                }).collect::<Result<_, Status>>()?
+            };
             let resume = fused.resume.as_ref().map(typed_wire::ranked_cursor).transpose()?;
             if resume.as_ref().is_some_and(|cursor| !footprints.iter().any(|component|
                 Some(&component.table) == cursor.position.table.as_ref()))
@@ -462,9 +476,21 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
 }
 
 fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Status> {
+    if page.contributors.len() > count_contributors::PAGE_OCCURRENCES {
+        return Err(invalid("count contributor page exceeds its bound"));
+    }
+    let arrow_ipc = super::wire_ipc::encode_contributors(page)?;
+    let columnar = proto::CountContributorPage {
+        contributors: Vec::new(),
+        next_offset: page.next_offset,
+        arrow_ipc,
+    };
+    if columnar.encoded_len() <= count_contributors::PAGE_BYTES {
+        return Ok(columnar);
+    }
+    // Fallback to protobuf encoding if fixed Arrow IPC schema framing pushed a near-limit page over PAGE_BYTES.
     use proto::count_contributor_page as wire;
-
-    let page = proto::CountContributorPage {
+    let legacy = proto::CountContributorPage {
         contributors: page.contributors.iter().map(|contributor| wire::Contributor {
             id: Bytes::copy_from_slice(&contributor.id),
             place: Bytes::copy_from_slice(&contributor.place),
@@ -486,9 +512,10 @@ fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Stat
             }),
         }).collect(),
         next_offset: page.next_offset,
+        arrow_ipc: Bytes::new(),
     };
-    check_contributor_page(&page)?;
-    Ok(page)
+    check_contributor_page(&legacy)?;
+    Ok(legacy)
 }
 
 fn check_contributor_page(page: &proto::CountContributorPage) -> Result<(), Status> {
@@ -502,6 +529,13 @@ fn contributors_from_wire(page: &proto::CountContributorPage) -> Result<Page, St
     use rtdb_index::projection::VersionId;
 
     check_contributor_page(page)?;
+    if !page.arrow_ipc.is_empty() {
+        if !page.contributors.is_empty() {
+            return Err(invalid("count contributor page cannot carry both repeated contributors and arrow_ipc"));
+        }
+        let contributors = super::wire_ipc::decode_contributors(&page.arrow_ipc)?;
+        return Ok(Page { contributors, next_offset: page.next_offset });
+    }
     let contributors = page.contributors.iter().map(|contributor| {
         let valid = rtdb_typed::model::ValidTime::new(contributor.valid_from_micros, contributor.valid_to_micros)
             .ok_or_else(|| invalid("a contributor requires a nonempty valid interval"))?;

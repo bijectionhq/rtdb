@@ -264,7 +264,11 @@ message Answer {
     // Present on ranked answers and witnessed typed rows, including empty answers.
     ReadFootprint footprint = 4;
   }
-  message Groups { repeated Group groups = 1; }
+  message Groups {
+    repeated Group groups = 1;
+    // Columnar Arrow IPC stream of grouped keys (k0..k{K-1}) and measures (m0..m{M-1}).
+    bytes arrow_ipc = 2;
+  }
   message SectionPage {
     message Measure {
       oneof contribution {
@@ -324,6 +328,8 @@ message Answer {
     RankedCursor resume = 2;
     ReadFootprint footprint = 3;
     repeated Component components = 4;
+    // Columnar Arrow IPC stream of fused hits (table, row, score, component ranks, origin).
+    bytes arrow_ipc = 5;
   }
   oneof answer {
     Rows rows = 1;
@@ -372,6 +378,8 @@ message CountContributorPage {
   }
   repeated Contributor contributors = 1;
   optional uint64 next_offset = 2;
+  // Columnar Arrow IPC stream of contributing occurrences and their projected metadata.
+  bytes arrow_ipc = 3;
 }
 
 message SpeculativeReadHeader {

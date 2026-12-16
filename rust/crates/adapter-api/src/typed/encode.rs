@@ -231,28 +231,19 @@ fn nearness_to_wire(near: Nearness) -> proto::query::vector::Nearness {
     }
 }
 
-fn staged_to_wire(staged: &Staged) -> Option<proto::query::Staged> {
-    use proto::query::{
-        Staged as Wire,
-        staged::Key,
-    };
+fn staged_to_wire(staged: &Staged) -> Result<Option<proto::query::Staged>, Status> {
     if staged.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let mut wire = Wire::default();
-    for ((place, id), replacement) in staged.changes() {
-        let key = Key {
-            id: Bytes::copy_from_slice(id),
-            place: Bytes::copy_from_slice(place),
-        };
-        match replacement {
-            Some(row) => wire.additions.push(typed_row_to_wire(row)),
-            None => wire.retractions.push(key),
-        }
-    }
-    Some(wire)
+    let arrow_ipc = super::wire_ipc::encode_staged(staged)?;
+    Ok(Some(proto::query::Staged {
+        additions: Vec::new(),
+        retractions: Vec::new(),
+        arrow_ipc,
+    }))
 }
 
+#[cfg(test)]
 pub(super) fn typed_row_to_wire(row: &rtdb_typed::model::Row) -> proto::query::staged::Row {
     proto::query::staged::Row {
         key: Some(proto::query::staged::Key {
@@ -440,9 +431,9 @@ pub fn query_to_wire(
                         limit: component.window, nearness: near.map(nearness_to_wire), project: None, after: None,
                     }),
                 };
-                Component { table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,
-                    rank: Some(rank), weight: component.weight.0, staged: staged_to_wire(&component.staged) }
-            }).collect();
+                Ok(Component { table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,
+                    rank: Some(rank), weight: component.weight.0, staged: staged_to_wire(&component.staged)? })
+            }).collect::<Result<Vec<_>, Status>>()?;
             q::Shape::Fuse(q::Fuse { components, project: projected(project), limit: *limit,
                 after: after.as_ref().map(ranked_cursor_to_wire) })
         }
@@ -451,7 +442,7 @@ pub fn query_to_wire(
     Ok(proto::Query {
         predicate: (!matches!(query.shape, Shape::Fuse { .. })).then(|| predicate_to_wire(&query.predicate)),
         shape: Some(shape),
-        staged: staged_to_wire(&query.staged),
+        staged: staged_to_wire(&query.staged)?,
         section_after: section_after.map(SealedSectionCursor::to_wire),
     })
 }

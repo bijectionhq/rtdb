@@ -1,8 +1,11 @@
 //! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
 //! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
+pub mod columnar;
 pub mod global_changes;
 pub mod reaction;
+
+pub use columnar::ColumnarSubmitBatch;
 
 use std::borrow::Cow;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};

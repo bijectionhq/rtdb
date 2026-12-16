@@ -306,6 +306,8 @@ message Query {
     // At most 1024 edits and 1 MiB of staged messages per read.
     repeated Row additions = 1;
     repeated Key retractions = 2;
+    // Columnar Arrow IPC stream of staged additions and retractions.
+    bytes arrow_ipc = 3;
   }
   // Redeem one held Count at its exact cut. Echo its predicate, staged
   // edits and input section cursor. The recipe selects Count or CompleteCount.

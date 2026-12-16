@@ -538,9 +538,33 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
         count_contributors: Some(Page { contributors: vec![projected], next_offset: Some(1) }),
     };
     let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
+    let cc = wire.count_contributors.as_ref().unwrap();
+    assert!(!cc.arrow_ipc.is_empty(), "contributors should stream as Arrow IPC");
+    assert!(cc.contributors.is_empty());
     assert_eq!(answer(&def, &wire).unwrap(), reply);
-    wire.count_contributors.as_mut().unwrap().contributors[0].occurrence.as_mut().unwrap().version = Bytes::from_static(b"short");
+    wire.count_contributors.as_mut().unwrap().arrow_ipc = Bytes::from_static(b"not valid arrow");
     assert!(answer(&def, &wire).is_err());
+    // Legacy protobuf contributors remain accepted and validated on decode.
+    let legacy = proto::Answer {
+        count_contributors: Some(proto::CountContributorPage {
+            contributors: vec![proto::count_contributor_page::Contributor {
+                id: Bytes::from_static(b"one"),
+                place: Bytes::from_static(b"place"),
+                valid_from_micros: 4,
+                valid_to_micros: Some(9),
+                occurrence: Some(proto::count_contributor_page::Occurrence {
+                    database_id: Some(Bytes::from_static(&[2; 16])),
+                    position: 5,
+                    version: Bytes::from_static(b"short"),
+                }),
+                ..Default::default()
+            }],
+            next_offset: Some(1),
+            arrow_ipc: Bytes::new(),
+        }),
+        ..wire
+    };
+    assert!(answer(&def, &legacy).is_err());
 }
 
 #[test]
@@ -708,5 +732,275 @@ fn a_totals_bound_round_trips_through_its_declaration() {
         assert_eq!(total_wire.bound.as_ref().map(|bound| bound.max), max);
         assert_eq!(definition(&wire).unwrap().def, def);
     }
+}
+
+#[test]
+fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
+    let def = TableDef {
+        table: TableName::new("app", "all_types").unwrap(),
+        columns: vec![
+            ColumnDef { name: "b".into(), ty: ColumnType::Bool, nullable: true, backfill: None },
+            ColumnDef { name: "i".into(), ty: ColumnType::Int64, nullable: true, backfill: None },
+            ColumnDef { name: "f".into(), ty: ColumnType::Float64, nullable: true, backfill: None },
+            ColumnDef { name: "d".into(), ty: ColumnType::Decimal { precision: 18, scale: 3 }, nullable: true, backfill: None },
+            ColumnDef { name: "s".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
+            ColumnDef { name: "bin".into(), ty: ColumnType::Binary, nullable: true, backfill: None },
+            ColumnDef { name: "rid".into(), ty: ColumnType::Id, nullable: true, backfill: None },
+            ColumnDef { name: "ts".into(), ty: ColumnType::Timestamp, nullable: true, backfill: None },
+            ColumnDef { name: "vec".into(), ty: ColumnType::Vector { dims: 3 }, nullable: true, backfill: None },
+            ColumnDef { name: "pt".into(), ty: ColumnType::Point, nullable: true, backfill: None },
+            ColumnDef { name: "lst".into(), ty: ColumnType::List(Box::new(ColumnType::Int64)), nullable: true, backfill: None },
+            ColumnDef {
+                name: "st".into(),
+                ty: ColumnType::Struct(vec![
+                    FieldType { name: "a".into(), ty: ColumnType::Utf8, nullable: true },
+                    FieldType { name: "n".into(), ty: ColumnType::Int64, nullable: true },
+                ]),
+                nullable: true,
+                backfill: None,
+            },
+        ],
+        indexes: Vec::new(),
+        valid_time: true,
+        expires: true,
+        place_by: None,
+    };
+
+    let r1 = Row {
+        id: b"row-1".to_vec(),
+        place: b"tenant-a".to_vec(),
+        units: BTreeSet::from([b"unit-0001".to_vec(), b"unit-0002".to_vec()]),
+        valid: ValidTime { from: 100, to: Some(500) },
+        expires: Some(900),
+        columns: BTreeMap::from([
+            ("b".into(), Value::Bool(true)),
+            ("i".into(), Value::Int64(-42)),
+            ("f".into(), Value::Float64(F64(3.25))),
+            ("d".into(), Value::Decimal { scale: 3, unscaled: 987_654 }),
+            ("s".into(), Value::Utf8("hello".into())),
+            ("bin".into(), Value::Binary(vec![0, 1, 255])),
+            ("rid".into(), Value::Id(b"ref-42".to_vec())),
+            ("ts".into(), Value::Timestamp(123_456)),
+            ("vec".into(), Value::Vector(vec![F32(1.0), F32(-0.5), F32(0.25)])),
+            ("pt".into(), Value::Point { lon: F64(2.35), lat: F64(48.85) }),
+            ("lst".into(), Value::List(vec![Value::Int64(1), Value::Null, Value::Int64(3)])),
+            ("st".into(), Value::Struct(BTreeMap::from([
+                ("a".into(), Value::Utf8("nested".into())),
+                ("n".into(), Value::Int64(7)),
+            ]))),
+        ]),
+    };
+    let r2 = Row {
+        id: b"row-2".to_vec(),
+        place: b"tenant-b".to_vec(),
+        units: BTreeSet::new(),
+        valid: ValidTime::ALWAYS,
+        expires: None,
+        columns: BTreeMap::from([("s".into(), Value::Utf8("sparse".into()))]),
+    };
+
+    let ipc = rows::encode(&def, &[r1, r2], None).unwrap();
+    let row_decoded = rows::decode_submit(&ipc).unwrap();
+    let col_decoded = rows::decode_submit_columnar(&ipc).unwrap();
+    assert_eq!(col_decoded.len(), row_decoded.len());
+
+    for (idx, legacy) in row_decoded.iter().enumerate() {
+        assert_eq!(col_decoded.row_charged_bytes(idx).unwrap(), legacy.image().charged_bytes());
+        assert_eq!(col_decoded.put_row(idx).unwrap(), legacy.put());
+        let (img, vf) = col_decoded.row_image(idx).unwrap();
+        assert_eq!(&img, legacy.image());
+        assert_eq!(vf, legacy.valid_from);
+        assert_eq!(
+            col_decoded.row_id_and_place(idx).unwrap(),
+            (legacy.image().id.as_slice(), legacy.image().place.as_slice()),
+        );
+    }
+
+    // Malformed Arrow IPC stream is refused identically by both decoders.
+    assert!(rows::decode_submit_columnar(b"not-arrow-ipc").is_err());
+    assert!(rows::decode_submit(b"not-arrow-ipc").is_err());
+}
+
+#[test]
+fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat() {
+    use rtdb_index::projection::VersionId;
+    use rtdb_typed::count_contributors::{Contributor, Occurrence, Page};
+
+    let def = schema();
+
+    // 1. Answer.Groups streams via arrow_ipc (including nulls and heterogeneous columns)
+    // and still decodes legacy repeated Group.
+    let groups_val = vec![
+        Group {
+            key: vec![Value::Utf8("us".into()), Value::Int64(1)],
+            measures: vec![Value::Int64(100), Value::Null],
+        },
+        Group {
+            key: vec![Value::Utf8("eu".into()), Value::Null],
+            measures: vec![Value::Int64(250), Value::Null],
+        },
+    ];
+    let groups_reply = DecodedAnswer {
+        answer: Answer::Groups(groups_val.clone()),
+        section_footprint: None,
+        recorded_answer: None,
+        answer_recipe: Bytes::new(),
+        count_contributors: None,
+    };
+    let wire_groups = protobuf(answer_to_wire(&def, &groups_reply).unwrap());
+    let Some(proto::answer::Answer::Groups(g)) = &wire_groups.answer else {
+        panic!("expected Groups");
+    };
+    assert!(!g.arrow_ipc.is_empty(), "Groups must stream via arrow_ipc");
+    assert!(g.groups.is_empty(), "Groups should not duplicate protobuf rows");
+    assert_eq!(answer(&def, &wire_groups).unwrap(), groups_reply);
+
+    // Legacy repeated Group fallback decodes identically.
+    let legacy_groups = proto::Answer {
+        answer: Some(proto::answer::Answer::Groups(proto::answer::Groups {
+            groups: groups_val.iter().map(group_to_wire).collect(),
+            arrow_ipc: Bytes::new(),
+        })),
+        ..Default::default()
+    };
+    assert_eq!(answer(&def, &legacy_groups).unwrap(), groups_reply);
+
+    // 2. Answer.Fused streams via arrow_ipc across heterogeneous multi-table hits.
+    let footprint_a = ReadFootprint {
+        table: def.table.clone(),
+        places: BTreeSet::from([b"place".to_vec()]),
+        families: BTreeSet::new(),
+        derived: Some(Bytes::from_static(b"witness-a")),
+        text_statistics_partition_limit: false,
+        count_contributor_digest: None,
+        aggregate_contributor_digest: None,
+    };
+    let table_b = TableName::new("app", "other").unwrap();
+    let footprint_b = ReadFootprint { table: table_b.clone(), ..footprint_a.clone() };
+    let mut row_b = row();
+    row_b.id = b"id-b".to_vec();
+    // Same column name "name" with a DIFFERENT type across tables exercises dynamic wire_value column encoding!
+    row_b.columns.insert("name".into(), Value::Int64(777));
+    let fused_reply = DecodedAnswer {
+        answer: Answer::Fused {
+            page: RankedPage {
+                rows: vec![
+                    (
+                        FusedHit {
+                            table: def.table.clone(),
+                            row: (row(), AdapterOrigin::Committed { database: Some([3; 16]), position: 10 }),
+                            ranks: vec![Some(1), None],
+                        },
+                        F64(0.9),
+                    ),
+                    (
+                        FusedHit {
+                            table: table_b.clone(),
+                            row: (row_b, AdapterOrigin::Staged),
+                            ranks: vec![None, Some(2)],
+                        },
+                        F64(0.4),
+                    ),
+                ],
+                resume: Some(fused_cursor(&def.table)),
+                footprint: footprint_a.clone(),
+            },
+            served: vec![None, None],
+            footprints: vec![footprint_a, footprint_b],
+        },
+        section_footprint: None,
+        recorded_answer: None,
+        answer_recipe: Bytes::new(),
+        count_contributors: None,
+    };
+    let wire_fused = protobuf(answer_to_wire(&def, &fused_reply).unwrap());
+    let Some(proto::answer::Answer::Fused(f)) = &wire_fused.answer else {
+        panic!("expected Fused");
+    };
+    assert!(!f.arrow_ipc.is_empty(), "Fused must stream via arrow_ipc");
+    assert!(f.hits.is_empty(), "Fused should not duplicate protobuf hits");
+    assert_eq!(answer(&def, &wire_fused).unwrap(), fused_reply);
+
+    // 3. Query.Staged streams via arrow_ipc (additions + retractions) and preserves legacy fallback.
+    let staged_overlay = Staged::new(
+        vec![row()],
+        vec![(b"place".to_vec(), b"retracted-id".to_vec())],
+    )
+    .unwrap();
+    let staged_query = Query {
+        predicate: selection_predicate(),
+        shape: Shape::Count,
+        staged: staged_overlay.clone(),
+        section_after: None,
+    };
+    let wire_q = protobuf(query_to_wire(&staged_query, None).unwrap());
+    let wire_staged = wire_q.staged.as_ref().unwrap();
+    assert!(!wire_staged.arrow_ipc.is_empty(), "Staged must stream via arrow_ipc");
+    assert!(wire_staged.additions.is_empty());
+    assert!(wire_staged.retractions.is_empty());
+    assert_eq!(query(&wire_q).unwrap().query, staged_query);
+
+    // Legacy Query.Staged protobuf fallback still decodes identically.
+    let mut legacy_q = wire_q.clone();
+    legacy_q.staged = Some(proto::query::Staged {
+        additions: vec![encode::typed_row_to_wire(&row())],
+        retractions: vec![proto::query::staged::Key {
+            id: Bytes::from_static(b"retracted-id"),
+            place: Bytes::from_static(b"place"),
+        }],
+        arrow_ipc: Bytes::new(),
+    });
+    assert_eq!(query(&legacy_q).unwrap().query, staged_query);
+
+    // 4. CountContributorPage streams via arrow_ipc (with empty page staying Default).
+    let empty_cc_reply = DecodedAnswer {
+        answer: Answer::Count(0),
+        section_footprint: None,
+        recorded_answer: None,
+        answer_recipe: Bytes::new(),
+        count_contributors: Some(Page { contributors: Vec::new(), next_offset: None }),
+    };
+    let wire_empty_cc = protobuf(answer_to_wire(&def, &empty_cc_reply).unwrap());
+    assert_eq!(wire_empty_cc.count_contributors, Some(proto::CountContributorPage::default()));
+    assert_eq!(answer(&def, &wire_empty_cc).unwrap(), empty_cc_reply);
+
+    let full_cc_reply = DecodedAnswer {
+        answer: Answer::Count(2),
+        section_footprint: None,
+        recorded_answer: None,
+        answer_recipe: Bytes::new(),
+        count_contributors: Some(Page {
+            contributors: vec![
+                Contributor {
+                    id: b"c1".to_vec(),
+                    place: b"p1".to_vec(),
+                    label: Some(b"lbl".to_vec()),
+                    units: BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]),
+                    valid: ValidTime::new(10, Some(20)).unwrap(),
+                    columns: BTreeMap::from([("name".into(), Value::Utf8("alice".into()))]),
+                    occurrence: Some(Occurrence {
+                        version: VersionId { iid: [5; 16], system_from: 10, version: 12, ordinal: 1 },
+                        database: Some([6; 16]),
+                        position: 12,
+                    }),
+                },
+                Contributor {
+                    id: b"c2".to_vec(),
+                    place: b"p2".to_vec(),
+                    label: None,
+                    units: BTreeSet::new(),
+                    valid: ValidTime::ALWAYS,
+                    columns: BTreeMap::new(),
+                    occurrence: None,
+                },
+            ],
+            next_offset: Some(2),
+        }),
+    };
+    let wire_full_cc = protobuf(answer_to_wire(&def, &full_cc_reply).unwrap());
+    let cc = wire_full_cc.count_contributors.as_ref().unwrap();
+    assert!(!cc.arrow_ipc.is_empty());
+    assert!(cc.contributors.is_empty());
+    assert_eq!(answer(&def, &wire_full_cc).unwrap(), full_cc_reply);
 }
 
