@@ -16,10 +16,24 @@ pub struct Endpoint {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServiceEndpoints {
     pub pgwire: Endpoint,
+    pub pgwire_tls: Option<PgwireTls>,
     /// Only a local deployment or fixture can serve plaintext gRPC on a separate loopback socket.
     pub local_grpc: Option<std::net::SocketAddr>,
     pub database: String,
     pub username: String,
+}
+
+/// Trust and credentials scoped to one private pgwire fixture.
+#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct PgwireTls {
+    pub(crate) certificate: Vec<u8>,
+    pub(crate) password: String,
+}
+
+impl std::fmt::Debug for PgwireTls {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("PgwireTls").finish_non_exhaustive()
+    }
 }
 
 /// Passive command invocation built for one client driver program.
@@ -251,6 +265,7 @@ mod tests {
     fn endpoints() -> ServiceEndpoints {
         ServiceEndpoints {
             pgwire: Endpoint { host: "127.0.0.1".to_owned(), port: 15432 },
+            pgwire_tls: None,
             local_grpc: Some("[::1]:13000".parse().unwrap()),
             database: "rtdb".to_owned(),
             username: "rtdb".to_owned(),

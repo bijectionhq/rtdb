@@ -251,8 +251,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tier: sql, packages: -p rtdb-acceptance, launch: --fixture target/debug/examples/acceptance_pgwire }
-          - { tier: bitemporal-history, packages: -p rtdb-acceptance, launch: --fixture target/debug/examples/acceptance_pgwire }
+          - { tier: sql, packages: -p rtdb-acceptance, launch: --fixture target/debug/examples/acceptance_pgwire --fixture-tls }
+          - { tier: bitemporal-history, packages: -p rtdb-acceptance, launch: --fixture target/debug/examples/acceptance_pgwire --fixture-tls }
           - { tier: recovery-lifecycle, packages: -p rtdb-acceptance -p rtdb-cli, launch: --rtdb target/debug/rtdb }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5

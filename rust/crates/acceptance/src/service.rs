@@ -14,7 +14,7 @@ use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::process::ChildStdin;
 use tokio::sync::watch;
 
-use crate::clients::{Endpoint, ServiceEndpoints};
+use crate::clients::{Endpoint, PgwireTls, ServiceEndpoints};
 
 /// How often a launch polls for the ready file.
 const READY_POLL: Duration = Duration::from_millis(50);
@@ -32,6 +32,8 @@ pub enum ReadyProtocol {
     /// An `rtdb-host` acceptance fixture (`acceptance_pgwire`): `BINARY READY ISOLATED`, whose ready file holds the
     /// pgwire port on loopback once it serves the `rtdb` database and `ISOLATED` more named `rtdb_case_<n>`.
     FixturePort { isolated_databases: u32 },
+    /// A password-protected fixture launched with `--tls`, which reports its private TLS identity in the ready file.
+    FixtureTls { isolated_databases: u32 },
     /// The `rtdb` binary: `rtdb run --config CONFIG --ready-file READY --parent-stdin`, whose ready file holds the local
     /// process receipt naming its `localPgwire` and `localGrpc` addresses.
     LocalProcess { config: PathBuf },
@@ -64,6 +66,9 @@ impl ServiceProcess {
         match &launch.protocol {
             ReadyProtocol::FixturePort { isolated_databases } => {
                 command.arg(&ready).arg(isolated_databases.to_string()).stdin(Stdio::null());
+            }
+            ReadyProtocol::FixtureTls { isolated_databases } => {
+                command.arg(&ready).arg(isolated_databases.to_string()).arg("--tls").stdin(Stdio::null());
             }
             ReadyProtocol::LocalProcess { config } => {
                 command
@@ -194,10 +199,30 @@ fn read_ready(protocol: &ReadyProtocol, ready: &Path) -> Result<Option<ServiceEn
     match protocol {
         ReadyProtocol::FixturePort { .. } => Ok(contents.trim().parse::<u16>().ok().map(|port| ServiceEndpoints {
             pgwire: Endpoint { host: "127.0.0.1".to_owned(), port },
+            pgwire_tls: None,
             local_grpc: None,
             database: DATABASE.to_owned(),
             username: USERNAME.to_owned(),
         })),
+        ReadyProtocol::FixtureTls { .. } => {
+            #[derive(serde::Deserialize)]
+            struct Ready {
+                port: u16,
+                tls: PgwireTls,
+            }
+            if !contents.ends_with('\n') {
+                return Ok(None);
+            }
+            let receipt: Ready = serde_json::from_str(&contents)
+                .map_err(|error| format!("malformed TLS fixture receipt {}: {error}", ready.display()))?;
+            Ok(Some(ServiceEndpoints {
+                pgwire: Endpoint { host: "127.0.0.1".to_owned(), port: receipt.port },
+                pgwire_tls: Some(receipt.tls),
+                local_grpc: None,
+                database: DATABASE.to_owned(),
+                username: USERNAME.to_owned(),
+            }))
+        }
         ReadyProtocol::LocalProcess { .. } => {
             if !contents.ends_with('\n') {
                 return Ok(None);
@@ -223,6 +248,7 @@ fn read_ready(protocol: &ReadyProtocol, ready: &Path) -> Result<Option<ServiceEn
                 .ok_or_else(|| format!("ready receipt {} names no local pgwire address", ready.display()))?;
             Ok(Some(ServiceEndpoints {
                 pgwire: Endpoint { host: pgwire.ip().to_string(), port: pgwire.port() },
+                pgwire_tls: None,
                 local_grpc: address("localGrpc")?,
                 database: DATABASE.to_owned(),
                 username: USERNAME.to_owned(),

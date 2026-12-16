@@ -21,8 +21,9 @@ TIER is one of sql, client-drivers, bitemporal-history, recovery-lifecycle; ID i
 
 Served cases (SQL, client drivers, bitemporal history) run against:
   --fixture PATH             an rtdb-host acceptance fixture (target/debug/examples/acceptance_pgwire) launched afresh
-                             for every case, serving --isolated-databases N more databases (default 0); or else
-  the running service at PG_HOST:PG_PORT (default 127.0.0.1:5432), database PG_DATABASE and user PG_USER (default
+                             for every case, serving --isolated-databases N more databases (default 0)
+  --fixture-tls              use TLS and a proved account for SQL and history cases with --fixture
+  Without --fixture, use the running service at PG_HOST:PG_PORT (default 127.0.0.1:5432), database PG_DATABASE and user PG_USER (default
   rtdb). Flight SQL uses that same address over TLS with ALPN h2. Set RTDB_CLIENT_CA, RTDB_CLIENT_CERT and
   RTDB_CLIENT_KEY to PEM file paths. Only local plaintext fixtures set RTDB_LOCAL_GRPC to a loopback socket.
 Recovery cases launch, SIGKILL and restart `rtdb run` from --rtdb PATH (default target/debug/rtdb).
@@ -42,6 +43,7 @@ struct Invocation {
     corpus_dir: PathBuf,
     repo_root: PathBuf,
     fixture: Option<PathBuf>,
+    fixture_tls: bool,
     isolated_databases: u32,
     rtdb_binary: PathBuf,
     case_timeout: Duration,
@@ -57,6 +59,7 @@ impl Invocation {
             corpus_dir: PathBuf::from("rust/crates/acceptance/corpus"),
             repo_root: PathBuf::from("."),
             fixture: None,
+            fixture_tls: false,
             isolated_databases: 0,
             rtdb_binary: PathBuf::from("target/debug/rtdb"),
             case_timeout: Duration::from_secs(600),
@@ -76,6 +79,7 @@ impl Invocation {
                 "--corpus" => invocation.corpus_dir = PathBuf::from(value("--corpus")?),
                 "--repo-root" => invocation.repo_root = PathBuf::from(value("--repo-root")?),
                 "--fixture" => invocation.fixture = Some(PathBuf::from(value("--fixture")?)),
+                "--fixture-tls" => invocation.fixture_tls = true,
                 "--isolated-databases" => invocation.isolated_databases = number(&value("--isolated-databases")?)?,
                 "--rtdb" => invocation.rtdb_binary = PathBuf::from(value("--rtdb")?),
                 "--case-timeout" => invocation.case_timeout = Duration::from_secs(number(&value("--case-timeout")?)?),
@@ -90,6 +94,9 @@ impl Invocation {
         if invocation.fixture.is_none() && invocation.isolated_databases != 0 {
             return Err("--isolated-databases applies to a --fixture launch".to_owned());
         }
+        if invocation.fixture_tls && invocation.fixture.is_none() {
+            return Err("--fixture-tls applies to a --fixture launch".to_owned());
+        }
         Ok(invocation)
     }
 
@@ -97,7 +104,11 @@ impl Invocation {
         if let Some(binary) = &self.fixture {
             return Ok(ServiceLaunch::PerCase(Launch {
                 binary: binary.clone(),
-                protocol: ReadyProtocol::FixturePort { isolated_databases: self.isolated_databases },
+                protocol: if self.fixture_tls {
+                    ReadyProtocol::FixtureTls { isolated_databases: self.isolated_databases }
+                } else {
+                    ReadyProtocol::FixturePort { isolated_databases: self.isolated_databases }
+                },
                 ready_timeout: self.ready_timeout,
             }));
         }
@@ -109,6 +120,7 @@ impl Invocation {
         }).transpose()?;
         Ok(ServiceLaunch::External(ServiceEndpoints {
             pgwire: Endpoint { host: read("PG_HOST", "127.0.0.1"), port: port("PG_PORT", read("PG_PORT", "5432"))? },
+            pgwire_tls: None,
             local_grpc,
             database: read("PG_DATABASE", "rtdb"),
             username: read("PG_USER", "rtdb"),
@@ -165,6 +177,10 @@ async fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    if invocation.fixture_tls && cases.iter().any(|case| case.tier() == AcceptanceTier::ClientDrivers) {
+        eprintln!("--fixture-tls is for the built-in pgwire client used by SQL and history cases");
+        return ExitCode::FAILURE;
+    }
     let service = match invocation.service() {
         Ok(service) => service,
         Err(error) => {

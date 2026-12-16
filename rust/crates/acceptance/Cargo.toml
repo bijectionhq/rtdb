@@ -10,7 +10,11 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 md-5 = "0.11"
+rtdb-effects.workspace = true
+rtdb-net.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustix = { version = "1", features = ["process"] }
+serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["process"] }

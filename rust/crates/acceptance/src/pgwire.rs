@@ -4,7 +4,10 @@
 //! OIDs the server described, which the SLT comparator needs to render values the way the RTDB-owned expectations
 //! state them.
 
-use std::fmt;
+use std::{fmt, sync::Arc, time::Duration};
+
+use rtdb_net::NetStream;
+use rustls::{ClientConfig, RootCertStore, pki_types::{CertificateDer, ServerName}};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -54,9 +57,9 @@ impl fmt::Display for QueryError {
 
 impl std::error::Error for QueryError {}
 
-/// Passive: one authenticated pgwire session over plain TCP.
+/// Passive: one pgwire session and its authenticated transport.
 pub struct PgSession {
-    stream: BufReader<TcpStream>,
+    stream: BufReader<NetStream>,
 }
 
 impl PgSession {
@@ -68,12 +71,27 @@ impl PgSession {
             .await
             .map_err(|error| connection(format!("connect {}:{}: {error}", endpoints.pgwire.host, endpoints.pgwire.port)))?;
         stream.set_nodelay(true).map_err(|error| connection(error.to_string()))?;
+        let peer = stream.peer_addr().map_err(|error| connection(error.to_string()))?;
+        let stream = NetStream::plain(stream, peer.into(), rtdb_effects::system::monotonic());
+        let (stream, password) = if let Some(tls) = &endpoints.pgwire_tls {
+            let mut roots = RootCertStore::empty();
+            roots.add(CertificateDer::from(tls.certificate.clone())).map_err(|error| connection(error.to_string()))?;
+            let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+                .with_safe_default_protocol_versions().map_err(|error| connection(error.to_string()))?
+                .with_root_certificates(roots).with_no_client_auth();
+            let name = ServerName::from(peer.ip());
+            let stream = stream.secure_client(name, Arc::new(config), Duration::from_secs(5)).await
+                .map_err(|error| connection(error.to_string()))?;
+            (stream, Some(tls.password.as_str()))
+        } else {
+            (stream, None)
+        };
         let mut session = Self { stream: BufReader::new(stream) };
-        session.startup(&endpoints.username, &endpoints.database).await?;
+        session.startup(&endpoints.username, &endpoints.database, password).await?;
         Ok(session)
     }
 
-    async fn startup(&mut self, user: &str, database: &str) -> Result<(), QueryError> {
+    async fn startup(&mut self, user: &str, database: &str, mut password: Option<&str>) -> Result<(), QueryError> {
         let mut body = PROTOCOL_VERSION.to_be_bytes().to_vec();
         for (key, value) in [("user", user), ("database", database), ("client_encoding", "UTF8")] {
             push_cstring(&mut body, key);
@@ -89,6 +107,14 @@ impl PgSession {
             match tag {
                 b'R' => match Payload::new(&payload).i32()? {
                     0 => {}
+                    3 => {
+                        let password = password.take()
+                            .ok_or_else(|| connection("the server requested a password without a TLS fixture credential".to_owned()))?;
+                        let mut message = vec![b'p'];
+                        message.extend_from_slice(&frame_length(password.len() + 1)?);
+                        push_cstring(&mut message, password);
+                        self.write(&message).await?;
+                    }
                     method => return Err(connection(format!("the server requested authentication method {method}"))),
                 },
                 b'E' => return Err(connection(format!("startup refused: {}", server_error(&payload)?))),

@@ -23,7 +23,7 @@ pub use case::{
     AcceptanceCase, AcceptanceTier, CaseInput, CaseResult, ClientExecutor, RecoveryScenario, RunSummary, ServedInput,
     TestOutcome,
 };
-pub use clients::{ClientCommand, Endpoint, ServiceEndpoints, build_command, parse_report, run_client};
+pub use clients::{ClientCommand, Endpoint, PgwireTls, ServiceEndpoints, build_command, parse_report, run_client};
 pub use execute::{BlackBoxExecutor, run_history, run_slt_script};
 pub use pgwire::{Column, PgSession, QueryError, ResultSet};
 pub use runner::{AcceptanceRun, BinaryConfig, CaseExecutor, RunError, ServiceLaunch};

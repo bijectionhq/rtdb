@@ -99,6 +99,7 @@ prost.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+bcrypt = "=0.19.3"
 rtdb-index = { workspace = true, features = ["token-sealing"] }
 rtdb-host = { path = ".", features = ["test-support"] }
 rtdb-text-epochs.workspace = true

@@ -24,6 +24,7 @@ rtdb-acceptance	rust/crates/acceptance/src/clients.rs	fn parse_report	Builds cli
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	fn run_client	Runs a client fixture and reads its test report.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct ClientCommand	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct Endpoint	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
+rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct PgwireTls	Carries the private pgwire fixture identity for the acceptance client.
 rtdb-acceptance	rust/crates/acceptance/src/clients.rs	struct ServiceEndpoints	Builds client-driver commands and parses per-toolchain reports for AcceptanceRun.
 rtdb-acceptance	rust/crates/acceptance/src/execute.rs	fn run_history	Executes black-box SLT, history, client-driver, and recovery acceptance cases.
 rtdb-acceptance	rust/crates/acceptance/src/execute.rs	fn run_slt_script	Executes black-box SLT, history, client-driver, and recovery acceptance cases.
@@ -39,6 +40,7 @@ rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::ServedInput	Re-expor
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use case::TestOutcome	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::ClientCommand	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::Endpoint	Re-exports the public rtdb-acceptance harness API.
+rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::PgwireTls	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::ServiceEndpoints	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::build_command	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::parse_report	Re-exports the public rtdb-acceptance harness API.
