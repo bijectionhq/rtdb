@@ -1112,7 +1112,11 @@ class WriterShellTests(ShellCase):
     def test_writer_preparation_reentry(self):
         for law, original, replacement in (
             ("caller and refresh use the same authority and read budget",
-             "let authority = self.origin.transaction().authority();", "let authority = None;"),
+             "let mut admission = Admission::read(memory)?;\n        let authority = self.origin.transaction().authority();", "let authority = None;"),
+            ("refresh binds repair to the snapshot and validates the receipt key",
+             "if p.mark == snapshot.mark", "if true"),
+            ("refresh binds repair to the snapshot and validates the receipt key",
+             "set.cut() == snapshot.acknowledged_cut() && set.contains(&key)", "set.cut() == snapshot.acknowledged_cut()"),
             ("refresh preserves the displaced barrier and bounds reentry",
              "let following = barrier.take();", "let following = None;"),
             ("refresh preserves the displaced barrier and bounds reentry",

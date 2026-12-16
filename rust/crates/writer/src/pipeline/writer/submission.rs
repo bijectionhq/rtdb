@@ -959,6 +959,12 @@ mod tests {
         let time = writer.seat.phase.serving().unwrap().keeper_time.consume(stamp).unwrap();
         assert_eq!(time.lower(), Timestamp(20_000));
         stage_batch(&mut writer, &mut staged, &mut joined, resumed, &mut barrier).await;
+        assert_eq!(staged.len(), 1);
+        Refresh::ready(&mut barrier).await;
+        let tail = Refresh::pop(&mut barrier).unwrap();
+        assert!(tail.preparation == Preparation::Pinned);
+        assert!(tail.prefetched.as_ref().unwrap().witness.is_some());
+        stage_batch(&mut writer, &mut staged, &mut joined, vec![tail], &mut barrier).await;
         assert_eq!(staged.len(), 2);
         assert!(barrier.is_none());
     }
