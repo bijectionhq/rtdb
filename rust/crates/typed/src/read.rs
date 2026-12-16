@@ -43,7 +43,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
 use crate::recorded_answer::AnswerErasure;
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialPosting, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialPosting, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
 
 mod empty_range;
 mod minimum;
@@ -2195,10 +2195,10 @@ async fn text_page<S: RankedPageSource>(
         hits.extend(scored);
     }
     let stored_hits = work.as_ref().map(|_| hits.len());
-    let ranked = text.finish(corpus, hits);
+    let scored = text.finish(corpus, hits);
     if let Some((work, stored_hits)) = work.as_deref_mut().zip(stored_hits) {
-        work.ranked_candidates = ranked.hits.len() as u64;
-        work.examined(ranked.hits.len().saturating_sub(stored_hits) as u64, false);
+        work.ranked_candidates = scored.candidates().len() as u64;
+        work.examined(scored.candidates().len().saturating_sub(stored_hits) as u64, false);
     }
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.generation\0");
     if !sources.is_empty() {
@@ -2207,13 +2207,15 @@ async fn text_page<S: RankedPageSource>(
     }
     let mut window = match boundary {
         RankBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(),
-            ranking_digest(&ranked.hits, defined.def.valid_time && !matches!(valid, ValidSelect::At(_))))?,
+            scored.ranking_digest(defined.def.valid_time && !matches!(valid, ValidSelect::At(_))))?,
         RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
     };
-    let start = ranked.hits.partition_point(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
-    let mut certified_prefix = start;
-    for candidates in ranked.hits[start..].chunks(128) {
-        let first = &candidates[0];
+    // Order only the hits before the continuation and, chunk by chunk, those the page reaches.
+    let mut ranked = scored.rank(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
+    let mut certified_prefix = ranked.resumed();
+    loop {
+        let candidates = ranked.ranked(certified_prefix, 128);
+        let Some(first) = candidates.first() else { break; };
         if window.beyond_page(first.score, &first.id, &first.place) { break; }
         certified_prefix += candidates.len();
         let candidates: Vec<_> = candidates.iter()
@@ -2255,36 +2257,6 @@ async fn text_page<S: RankedPageSource>(
 
 fn visible_rank_slice(defined: &Defined, row: &Row) -> Option<rtdb_index::section::ValidSlice> {
     defined.def.valid_time.then(|| ValidSelect::Overlaps(row.valid).section_window())
-}
-
-/// Bind the cursor to candidate order and scores after erasure, visibility and staged edits.
-fn ranking_digest(ranked: &[Hit<'_>], slices: bool) -> [u8; 32] {
-    let mut digest = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.ranking\0");
-    if slices { digest.update(b"valid-slices\0"); }
-    for hit in ranked {
-        for key in [&hit.id, &hit.place] {
-            digest.update((key.len() as u64).to_be_bytes());
-            digest.update(key);
-        }
-        match hit.document {
-            Document::Stored { version, slice, .. } => {
-                digest.update([0]);
-                digest.update(version.system_from.to_be_bytes());
-                digest.update(version.version.to_be_bytes());
-                digest.update(version.ordinal.to_be_bytes());
-                if slices {
-                    digest.update(slice.from.to_be_bytes());
-                    digest.update(slice.to.to_be_bytes());
-                }
-            }
-            Document::Staged(row) => {
-                digest.update([1]);
-                digest.update(row.valid.from.to_be_bytes());
-            }
-        }
-        digest.update(hit.score.0.to_bits().to_be_bytes());
-    }
-    digest.finalize().into()
 }
 
 async fn total_answer<S: SectionSource>(

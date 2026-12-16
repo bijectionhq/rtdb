@@ -1,7 +1,8 @@
 //! A typed text read over the signed document and posting ranges of a pinned cut.
 
 use crate::summary_witness::SummaryWitness;
-use std::collections::{BTreeMap, BTreeSet};
+use sha2::{Digest, Sha256};
+use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{SignedEntry, ValidSlice, WideSummary}};
 use rtdb_index_witness::footprint::Footprint;
@@ -47,17 +48,124 @@ pub struct TextCorpus<'r> {
     added: Vec<StagedDocument<'r>>,
 }
 
-pub struct RankedText<'r> {
-    pub hits: Vec<Hit<'r>>,
+/// Every scored candidate in enumeration order, with the corpus that scored them.
+pub struct ScoredText<'r> {
+    hits: Vec<Hit<'r>>,
     statistics: TextStatistics,
 }
 
-impl RankedText<'_> {
+impl<'r> ScoredText<'r> {
+    /// The candidates in enumeration order, which carries no rank order.
+    pub fn candidates(&self) -> &[Hit<'r>] { &self.hits }
+
+    /// Every candidate in rank order.
+    pub fn into_ordered(self) -> Vec<Hit<'r>> {
+        let mut hits = self.hits;
+        hits.sort_unstable_by(rank_order);
+        hits
+    }
+
+    /// Bind a cursor to the candidate multiset with its scores and coordinates after erasure, visibility and staged edits.
+    /// The rank comparator totally orders those fields, so the multiset fixes the rank order without ordering it.
+    /// Each candidate's hash is summed modulo 2^256, then the sum and count are hashed once.
+    pub fn ranking_digest(&self, slices: bool) -> [u8; 32] {
+        let mut sum = [0u64; 4];
+        for hit in &self.hits {
+            let mut element = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.candidate\0");
+            for key in [&hit.id, &hit.place] {
+                element.update((key.len() as u64).to_be_bytes());
+                element.update(key);
+            }
+            match hit.document {
+                Document::Stored { version, slice, .. } => {
+                    element.update([0]);
+                    element.update(version.system_from.to_be_bytes());
+                    element.update(version.version.to_be_bytes());
+                    element.update(version.ordinal.to_be_bytes());
+                    if slices {
+                        element.update(slice.from.to_be_bytes());
+                        element.update(slice.to.to_be_bytes());
+                    }
+                }
+                Document::Staged(row) => {
+                    element.update([1]);
+                    element.update(row.valid.from.to_be_bytes());
+                }
+            }
+            element.update(hit.score.0.to_bits().to_be_bytes());
+            let element: [u8; 32] = element.finalize().into();
+            let mut carry = false;
+            for (limb, bytes) in sum.iter_mut().zip(element.rchunks_exact(8)) {
+                let (value, first) = limb.overflowing_add(u64::from_be_bytes(bytes.try_into().expect("an eight-byte limb")));
+                let (value, second) = value.overflowing_add(u64::from(carry));
+                *limb = value;
+                carry = first || second;
+            }
+        }
+        let mut digest = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.ranking.v2\0");
+        if slices { digest.update(b"valid-slices\0"); }
+        digest.update((self.hits.len() as u64).to_be_bytes());
+        for limb in sum.iter().rev() { digest.update(limb.to_be_bytes()); }
+        digest.finalize().into()
+    }
+
+    /// Order only the candidates that rank before a continuation.
+    /// `before` must hold for exactly a rank prefix of the candidates, as a cursor boundary does.
+    pub fn rank(self, mut before: impl FnMut(&Hit<'r>) -> bool) -> RankedText<'r> {
+        let Self { mut hits, statistics } = self;
+        let mut resumed = 0;
+        for index in 0..hits.len() {
+            if before(&hits[index]) {
+                hits.swap(resumed, index);
+                resumed += 1;
+            }
+        }
+        hits[..resumed].sort_unstable_by(rank_order);
+        RankedText { hits, ordered: resumed, resumed, statistics }
+    }
+}
+
+/// Candidates whose rank prefix is ordered on demand. Exact BM25 still scores every candidate,
+/// but only the positions through the consumed page and its lookahead are ordered.
+pub struct RankedText<'r> {
+    /// `hits[..ordered]` is in rank order and ranks before every later hit, which stays unordered.
+    hits: Vec<Hit<'r>>,
+    ordered: usize,
+    /// The number of hits that rank before the continuation.
+    resumed: usize,
+    statistics: TextStatistics,
+}
+
+impl<'r> RankedText<'r> {
+    /// The number of hits ranked before the continuation, where a page starts.
+    pub fn resumed(&self) -> usize { self.resumed }
+
+    /// The hits at rank positions `from..from + count`, clamped to the candidates.
+    /// Every position before the returned end is in rank order afterwards.
+    /// The ordered prefix grows at least geometrically past the continuation, so a page whose residual checks
+    /// reject many candidates selects O(log n) times and sorts only the positions it can reach.
+    pub fn ranked(&mut self, from: usize, count: usize) -> &[Hit<'r>] {
+        let end = from.saturating_add(count).min(self.hits.len());
+        if end > self.ordered {
+            let reach = self.ordered + (self.ordered - self.resumed).max(end - self.ordered);
+            let take = reach.min(self.hits.len()) - self.ordered;
+            let tail = &mut self.hits[self.ordered..];
+            if take < tail.len() {
+                tail.select_nth_unstable_by(take - 1, rank_order);
+            }
+            tail[..take].sort_unstable_by(rank_order);
+            self.ordered += take;
+        }
+        &self.hits[from.min(end)..end]
+    }
+
     /// Certify the order through the lookahead, including any candidates skipped by a residual row check.
+    /// `prefix` is the rank prefix the page consumed, which `ranked` has already ordered.
     pub fn footprint<'a>(
         self, partitions: impl Iterator<Item = (&'a SectionKey, TextRanges<'a>)>, prefix: usize,
         epochs: Option<epochs::TextEpochs>,
     ) -> DerivedFootprint<SummaryWitness> {
+        assert!(prefix <= self.ordered, "the stability witness retains only an ordered rank prefix");
         let mut candidates = Vec::new();
         let mut documents = Vec::new();
         let mut terms = vec![Vec::new(); self.statistics.frequencies.len()];
@@ -394,8 +502,8 @@ impl<'a> TextRead<'a> {
         }).collect())
     }
 
-    /// Add scored staged documents once and order all hits for paging and the stability witness.
-    pub fn finish<'r>(&self, corpus: TextCorpus<'r>, mut hits: Vec<Hit<'r>>) -> RankedText<'r> {
+    /// Add scored staged documents once. Paging orders only the rank prefix it reaches.
+    pub fn finish<'r>(&self, corpus: TextCorpus<'r>, mut hits: Vec<Hit<'r>>) -> ScoredText<'r> {
         let has_documents = corpus.statistics.documents > 0;
         hits.extend(corpus.added.into_iter().filter_map(|StagedDocument { row, length, mut terms, matched }| {
             if !matched || !self.covered.matches_row(row) { return None; }
@@ -410,13 +518,17 @@ impl<'a> TextRead<'a> {
                 candidate: TextCandidate { length, frequencies: terms },
             })
         }));
-        hits.sort_unstable_by(|left, right| {
-            right.score.cmp(&left.score).then_with(|| left.id.cmp(&right.id)).then_with(|| left.place.cmp(&right.place))
-                .then_with(|| left.document.slice_order().cmp(&right.document.slice_order()))
-        });
-        RankedText { hits, statistics: corpus.statistics }
+        ScoredText { hits, statistics: corpus.statistics }
     }
 
+}
+
+/// Descending score, then ascending ID, place, valid start, originating version and ordinal.
+/// Stored candidates are distinct by ID, place, version and slice, and staged edits remove stored candidates at
+/// their keys, so this is a total order over one read's candidates.
+fn rank_order(left: &Hit<'_>, right: &Hit<'_>) -> Ordering {
+    right.score.cmp(&left.score).then_with(|| left.id.cmp(&right.id)).then_with(|| left.place.cmp(&right.place))
+        .then_with(|| left.document.slice_order().cmp(&right.document.slice_order()))
 }
 
 #[cfg(test)]
@@ -424,7 +536,7 @@ impl TextRead<'_> {
     pub(crate) fn rank<'r>(
         &self, partitions: &[(&TextRanges<'_>, IndexRead<'_>)], staged: &Staged,
         additions: impl Iterator<Item = &'r Row>, column: &str,
-    ) -> Result<RankedText<'r>> {
+    ) -> Result<ScoredText<'r>> {
         use rtdb_index::ranked_sections::RankedSectionsAtPlace;
 
         let sources: Vec<_> = partitions.iter().enumerate().flat_map(|(partition, (ranges, sections))| {
@@ -545,5 +657,154 @@ mod tests {
         assert_eq!(all.statistics, TextStatistics { documents: 3, length: 8, frequencies: vec![2] });
         let hit_in_all = all.hits.iter().find(|candidate| candidate.id == hit.row.id).unwrap();
         assert_ne!(hit_in_all.score.0.to_be_bytes(), after.hits[0].score.0.to_be_bytes());
+    }
+
+    type Ranked = (Vec<u8>, Vec<u8>, u64);
+
+    fn ranked_key(hit: &Hit<'_>) -> Ranked { (hit.id.clone(), hit.place.clone(), hit.score.0.to_bits()) }
+
+    /// The descending text comparator over (score, id, place), as a cursor boundary applies it.
+    fn precedes(hit: &Hit<'_>, cursor: &Ranked) -> bool {
+        F64(f64::from_bits(cursor.2)).cmp(&hit.score)
+            .then_with(|| (hit.id.as_slice(), hit.place.as_slice()).cmp(&(cursor.0.as_slice(), cursor.1.as_slice())))
+            .is_lt()
+    }
+
+    #[test]
+    fn bounded_rank_prefixes_and_continuations_match_an_exact_full_order_without_hidden_documents() {
+        const PATTERNS: [&str; 6] =
+            ["report", "report filler", "report report filler filler", "audit filler", "report audit", "filler filler"];
+        const HIDDEN: &str = "report report report audit audit filler";
+        let analyzer = TextAnalyzer::default();
+        let target = IndexTarget::new(TableRef::new("public", "docs"), 0, Projection {
+            kind: Kind::Text { column: "body".into(), analyzer: analyzer.0 },
+            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), typed_recipe: None,
+        }, &[]);
+        let document = |place: &[u8], id: u16, body: &str| {
+            let mut iid = [0; 16];
+            iid[..2].copy_from_slice(&id.to_be_bytes());
+            iid[2] = place[0];
+            Image {
+                version: VersionId { iid, system_from: 1, version: 1, ordinal: u64::from(id) },
+                row: Row {
+                    id: id.to_be_bytes().to_vec(), place: place.to_vec(), units: Default::default(),
+                    valid: ValidTime::ALWAYS, expires: None, columns: [("body".into(), Value::Utf8(body.into()))].into(),
+                },
+            }
+        };
+        // Equal bodies tie on score across IDs, and each ID repeats at both places so ties also break on place.
+        let mut visible = Vec::new();
+        let mut hidden = Vec::new();
+        for id in 0..120u16 {
+            for place in [b"one".as_slice(), b"two".as_slice()] {
+                if id % 7 == 0 {
+                    hidden.push(document(place, id, HIDDEN));
+                } else {
+                    visible.push(document(place, id, PATTERNS[usize::from(id) % PATTERNS.len()]));
+                }
+            }
+        }
+        let sections = |documents: &[&Image]| {
+            let mut entries = Vec::new();
+            for document in documents {
+                signed(&target, (1, 1), *document, Sign::Plus, &[(0, i64::MAX)], true, &mut entries);
+            }
+            [Section::new(entries)]
+        };
+        let with_hidden = sections(&visible.iter().chain(&hidden).collect::<Vec<_>>());
+        let without_hidden = sections(&visible.iter().collect::<Vec<_>>());
+        let admitted: BTreeSet<_> = visible.iter().map(|document| document.version).collect();
+        let places = BTreeSet::from([b"one".to_vec(), b"two".to_vec()]);
+        let text = TextRead::new(analyzer, "report OR audit", &ValidSelect::At(2), 2).unwrap();
+        let ranges = text.ranges(&places);
+        let staged = Staged::default();
+        let mask = EraseMask::default();
+        let scored = |sections: &[Section], admitted| text.rank(
+            &[(&ranges, IndexRead::new(sections, 2, &mask).with_admitted_versions(admitted))],
+            &staged, std::iter::empty(), "body",
+        ).unwrap();
+        let caller = || scored(&with_hidden[..], Some(&admitted));
+
+        // Hidden documents change neither the corpus, the scores, the candidate set nor the cursor digest.
+        let hidden_free = scored(&without_hidden[..], None);
+        assert_eq!(caller().statistics, hidden_free.statistics);
+        let digest = caller().ranking_digest(false);
+        assert_eq!(digest, hidden_free.ranking_digest(false));
+        let reference: Vec<_> = hidden_free.into_ordered().iter().map(ranked_key).collect();
+        assert_eq!(caller().into_ordered().iter().map(ranked_key).collect::<Vec<_>>(), reference);
+
+        // An independent BM25 over the visible corpus fixes the reference order.
+        fn tokens(body: &str) -> Vec<&str> { body.split(' ').collect() }
+        let documents = visible.len() as f64;
+        let average = visible.iter().map(|document| {
+            let Value::Utf8(body) = &document.row.columns["body"] else { unreachable!() };
+            tokens(body).len()
+        }).sum::<usize>() as f64 / documents;
+        let frequency = |term| visible.iter().filter(|document| {
+            let Value::Utf8(body) = &document.row.columns["body"] else { unreachable!() };
+            tokens(body).contains(&term)
+        }).count() as f64;
+        let idf = |term| (1.0 + (documents - frequency(term) + 0.5) / (frequency(term) + 0.5)).ln();
+        let mut expected: Vec<_> = visible.iter().filter_map(|document| {
+            let Value::Utf8(body) = &document.row.columns["body"] else { unreachable!() };
+            let words = tokens(body);
+            let length = words.len() as f64;
+            let score = ["report", "audit"].into_iter().map(|term| {
+                let tf = words.iter().filter(|word| **word == term).count() as f64;
+                idf(term) * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length / average))
+            }).sum::<f64>();
+            (words.contains(&"report") || words.contains(&"audit"))
+                .then(|| (document.row.id.clone(), document.row.place.clone(), score))
+        }).collect();
+        expected.sort_by(|left, right| right.2.total_cmp(&left.2).then_with(|| (&left.0, &left.1).cmp(&(&right.0, &right.1))));
+        assert_eq!(expected.len(), reference.len());
+        for ((id, place, score), (ranked_id, ranked_place, bits)) in expected.iter().zip(&reference) {
+            assert_eq!((id, place), (ranked_id, ranked_place));
+            assert!((score - f64::from_bits(*bits)).abs() < 1e-12);
+        }
+
+        for resume in 0..=reference.len() {
+            let cursor = resume.checked_sub(1).map(|last| &reference[last]);
+            let rank = || caller().rank(|hit| cursor.is_some_and(|cursor| precedes(hit, cursor)));
+            let start = resume.saturating_sub(1);
+
+            // One small chunk orders exactly the reference prefix the stability witness retains.
+            let mut ranked = rank();
+            assert_eq!(ranked.resumed(), start);
+            let first: Vec<_> = ranked.ranked(start, 7).iter().map(ranked_key).collect();
+            assert_eq!(first, reference[start..(start + 7).min(reference.len())]);
+            let consumed = start + first.len();
+            assert!(consumed <= ranked.ordered);
+            assert_eq!(ranked.hits[..consumed].iter().map(ranked_key).collect::<Vec<_>>(), reference[..consumed]);
+            let mut outsiders: Vec<_> = ranked.hits[consumed..].iter().map(ranked_key).collect();
+            outsiders.sort_by(|left, right| f64::from_bits(right.2).total_cmp(&f64::from_bits(left.2))
+                .then_with(|| (&left.0, &left.1).cmp(&(&right.0, &right.1))));
+            assert_eq!(outsiders, reference[consumed..]);
+
+            for size in [1, 7, 128] {
+                if size != 128 && ![0, 1, reference.len() / 2, reference.len()].contains(&resume) { continue; }
+                let mut ranked = rank();
+                let mut from = ranked.resumed();
+                let mut paged = Vec::new();
+                loop {
+                    let chunk = ranked.ranked(from, size);
+                    if chunk.is_empty() { break; }
+                    paged.extend(chunk.iter().map(ranked_key));
+                    from += chunk.len();
+                }
+                assert_eq!(paged, reference[start..], "resume {resume} in chunks of {size}");
+                assert_eq!(ranked.ordered, reference.len());
+            }
+        }
+
+        // The digest binds the candidate multiset, not the enumeration order.
+        let mut reversed = caller();
+        reversed.hits.reverse();
+        assert_eq!(reversed.ranking_digest(false), digest);
+        assert_ne!(caller().ranking_digest(true), digest);
+        let mut dropped = caller();
+        dropped.hits.pop();
+        assert_ne!(dropped.ranking_digest(false), digest);
+        assert_ne!(scored(&with_hidden[..], None).ranking_digest(false), digest);
     }
 }

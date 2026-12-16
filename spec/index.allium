@@ -324,6 +324,9 @@ rule RankTextAtCut {
     -- Requests carry the probe and selection without document, token or term counts.
     -- A page includes at most 128 hits.
     -- A continuation uses the same cut, generation and candidate ranking, ordered by score descending and id, place, version and valid-time start ascending.
+    -- Exact BM25 scores every candidate, but the read orders only the hits before the continuation and the rank positions its page reaches.
+    -- The ordered prefix grows at least geometrically past the continuation, and the remaining candidates enter the stability witness as unordered outsiders.
+    -- The candidate ranking digest binds the multiset of candidates with their scores and coordinates, which the total rank order fixes, independent of enumeration order.
     when: TextRanked(state, selected_corpus, statistics_corpus, hit_versions)
 
     ensures:

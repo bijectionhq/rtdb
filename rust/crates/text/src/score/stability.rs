@@ -68,7 +68,7 @@ struct TextBounds {
 }
 
 impl TextStability {
-    /// `candidates` is in current rank order, with the retained prefix first and every outsider afterwards.
+    /// `candidates` holds the retained prefix first, in current rank order, then every outsider in any order.
     /// Equal scoring inputs preserve their tie order across the box. A prefix member and a distinct
     /// scoring input must have strictly separated score intervals wherever their order matters.
     pub fn centered(center: TextStatistics, candidates: &[TextCandidate], prefix: usize) -> Self {
