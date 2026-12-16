@@ -3547,12 +3547,12 @@ async fn profile_commits_with_compaction() {
         &["temporal_compare.py", "LOOPBACK", "--clients", "1", "4", "8", "--writes", "80"][..],
         &["commit_profile.py", "LOOPBACK", "--rounds", "4", "--writes", "192", "--samples", "24"][..],
     ] {
-        run_profile(&running, args).await;
+        run_profile(&running, args, Duration::from_secs(600)).await;
     }
     running.stop().await;
 }
 
-async fn run_profile(running: &Running, args: &[&str]) {
+async fn run_profile(running: &Running, args: &[&str], timeout: Duration) {
     use tokio::io::AsyncBufReadExt;
     let phases = std::env::var_os("RTDB_PROFILE_PHASES").map(|_| commit_metrics::CommitMetrics::install());
     let address = running.server.address().as_tcp().unwrap();
@@ -3608,7 +3608,7 @@ async fn run_profile(running: &Running, args: &[&str]) {
         client.wait().await.unwrap()
     };
     tokio::pin!(reports);
-    let status = tokio::time::timeout(Duration::from_secs(600), async {
+    let status = tokio::time::timeout(timeout, async {
         loop {
             tokio::select! {
                 result = &mut reports => break result,
@@ -3647,19 +3647,23 @@ async fn profile_fixed_table_saturation() {
 }
 
 async fn fixed_table_profile(config: ServerConfig, rounds: &str, writes: &str, clients: &[&str]) {
+    let mut args = vec![
+        "commit_profile.py", "LOOPBACK", "--fixed-table", "--rounds", rounds, "--writes", writes, "--samples", "24", "--clients",
+    ];
+    args.extend_from_slice(clients);
+    run_fixed_table(config, &args, Duration::from_secs(600)).await;
+}
+
+async fn run_fixed_table(config: ServerConfig, args: &[&str], timeout: Duration) {
     let clock = rtdb_effects::system::wall();
     let cell = fixtures::hosted_cell::HostedCell::placed(Arc::clone(&clock));
     let running = Running::start_on(
         clock, cell, config, support::Front::Plain, AuthConfig::InsecureLocalRoot, None, |_| {}, 0,
     ).await;
-    let mut args = vec![
-        "commit_profile.py", "LOOPBACK", "--fixed-table", "--rounds", rounds, "--writes", writes, "--samples", "24", "--clients",
-    ];
-    args.extend_from_slice(clients);
     let start = rtdb_effects::system::wall().now().as_micros();
     let elapsed = tokio::time::Instant::now();
     tokio::select! {
-        () = run_profile(&running, &args) => {}
+        () = run_profile(&running, args, timeout) => {}
         () = async {
             loop {
                 tokio::time::sleep(Duration::from_millis(100)).await;
