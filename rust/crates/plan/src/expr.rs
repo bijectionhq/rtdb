@@ -663,6 +663,13 @@ fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalTyp
                     continue;
                 }
             }
+            if let (LogicalType::Scalar(a), LogicalType::Scalar(b)) = (&left, &right)
+                && (rtdb_lang::types::is_float_scalar(a) || rtdb_lang::types::is_float_scalar(b))
+                && let Some(promoted) = rtdb_lang::types::promote_scalar(a, b)
+            {
+                results.push(LogicalType::Scalar(promoted));
+                continue;
+            }
             let decimal_parts = |ty: &LogicalType| match ty {
                 LogicalType::Scalar(ScalarType::Decimal { precision, scale, .. }) => Some((*precision, *scale)),
                 LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => Some((32, 0)),

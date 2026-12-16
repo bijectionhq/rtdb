@@ -11,7 +11,7 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     instant_text::Instant,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
-    numeric::{integer, number},
+    numeric::{floating_value, integer, number},
     order::{Direction, OrderKey},
     temporal_text::{interval_parts, nanos},
     value::Value,
@@ -69,7 +69,12 @@ fn binary_num(
     let (Some(fa), Some(fb)) = (number(a), number(b)) else {
         return Err(type_mismatch("Arithmetic requires numeric operands"));
     };
-    Ok(Value::F64(flt_op(fa, fb)?))
+    let (LogicalType::Scalar(left), LogicalType::Scalar(right)) = (a.logical_type(), b.logical_type()) else {
+        return Err(type_mismatch("Arithmetic requires numeric operands"));
+    };
+    let result = crate::types::promote_scalar(&left, &right)
+        .ok_or_else(|| type_mismatch("Arithmetic requires compatible numeric operands"))?;
+    Ok(floating_value(flt_op(fa, fb)?, &result))
 }
 
 fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -326,6 +331,7 @@ fn division_column(
     len: usize,
     ctx: &EvalContext<'_>,
     modulo: bool,
+    result_type: &LogicalType,
 ) -> Result<ChargedColumn> {
     let (integers, floats, fallback): (_, _, RowFn) = if modulo {
         (integer_mod as fn(_, _) -> _, float_mod as fn(_, _) -> _, eval_mod)
@@ -355,19 +361,23 @@ fn division_column(
                 Ok(evaluate(row)?.map(|value| value as i32))
             });
         }
-        return primitive_column::<Float64Type>(len, ctx, |row| {
-            a.get(row).zip(b.get(row)).map(|(a, b)| floats(a, b)).transpose()
-        });
+        let evaluate = |row| a.get(row).zip(b.get(row)).map(|(a, b)| floats(a, b)).transpose();
+        if scalar_operand(result_type) == Some(ScalarType::F32) {
+            return primitive_column::<Float32Type>(len, ctx, |row| {
+                Ok(evaluate(row)?.map(|value| value as f32))
+            });
+        }
+        return primitive_column::<Float64Type>(len, ctx, evaluate);
     }
     crate::lift::lift_elementwise_column(fallback, args, len, &LogicalType::Nothing, ctx)
 }
 
-fn div_column(args: &[Operand<'_>], len: usize, _: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
-    division_column(args, len, ctx, false)
+fn div_column(args: &[Operand<'_>], len: usize, result_type: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    division_column(args, len, ctx, false, result_type)
 }
 
-fn mod_column(args: &[Operand<'_>], len: usize, _: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
-    division_column(args, len, ctx, true)
+fn mod_column(args: &[Operand<'_>], len: usize, result_type: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    division_column(args, len, ctx, true, result_type)
 }
 
 fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

@@ -950,6 +950,39 @@ fn bound_operator_keeps_nullable_union_legs_and_deferred_parameter_types() {
 }
 
 #[test]
+fn real_arithmetic_matches_the_promoted_type_in_rows_and_columns() {
+    let effects = DeterministicEffects::new(Seed(21), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::F32).maybe();
+    let schema = Schema::new(vec![Field { data_type: ty.clone(), ..int_field(0, "x") }]).unwrap();
+    let rows = [Value::F32(7.5), Value::Null];
+    let batch = typed_batch(&[(&ty, &rows)], &budget);
+    let params = BoundParameters::empty();
+    for (op, rhs, expected) in [
+        (BinaryOp::Add, Value::I32(2), Value::F32(9.5)),
+        (BinaryOp::Subtract, Value::F32(2.0), Value::F32(5.5)),
+        (BinaryOp::Multiply, Value::I32(2), Value::F32(15.0)),
+        (BinaryOp::Divide, Value::I32(2), Value::F32(3.75)),
+        (BinaryOp::Modulo, Value::F32(2.0), Value::F32(1.5)),
+        (BinaryOp::Divide, Value::I64(2), Value::F64(3.75)),
+        (BinaryOp::Add, Value::F64(2.0), Value::F64(9.5)),
+    ] {
+        let expr = Expr::binary(op, Expr::column(ColumnId(0), ty.clone()), Expr::Literal(rhs));
+        assert_eq!(expr.data_type(), expected.logical_type().maybe(), "{op:?}");
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let (column, _charge) = run.eval_column(&batch, &ctx).unwrap();
+        for (index, expected) in [expected, Value::Null].into_iter().enumerate() {
+            let row = ExpressionRow::Values(std::slice::from_ref(&rows[index]));
+            assert_eq!(run.eval_row(row, &ctx).unwrap(), expected, "{op:?}");
+            assert_eq!(column.value(index).unwrap(), expected, "{op:?}");
+        }
+    }
+}
+
+#[test]
 fn arrow_integer_division_preserves_row_widening_and_skips_null_pairs() {
     let effects = DeterministicEffects::new(Seed(20), FaultPlan::empty())
         .unwrap()
