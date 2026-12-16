@@ -1,310 +1,310 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab0(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-INSERT INTO tab0 VALUES(0,344,171.98,'nwowg',833,149.54,'wjiif')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (0, CAST(0 AS INTEGER), CAST(344 AS INTEGER), CAST(171.98 AS FLOAT), 'nwowg', CAST(833 AS INTEGER), CAST(149.54 AS FLOAT), 'wjiif')
 
 statement ok
-INSERT INTO tab0 VALUES(1,353,589.18,'femmh',44,621.85,'qedct')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (1, CAST(1 AS INTEGER), CAST(353 AS INTEGER), CAST(589.18 AS FLOAT), 'femmh', CAST(44 AS INTEGER), CAST(621.85 AS FLOAT), 'qedct')
 
 statement ok
-INSERT INTO tab0 VALUES(2,595,854.70,'vgloa',766,810.75,'xjfsl')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (2, CAST(2 AS INTEGER), CAST(595 AS INTEGER), CAST(854.70 AS FLOAT), 'vgloa', CAST(766 AS INTEGER), CAST(810.75 AS FLOAT), 'xjfsl')
 
 statement ok
-INSERT INTO tab0 VALUES(3,29,998.71,'bwnmx',342,597.89,'wslgn')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (3, CAST(3 AS INTEGER), CAST(29 AS INTEGER), CAST(998.71 AS FLOAT), 'bwnmx', CAST(342 AS INTEGER), CAST(597.89 AS FLOAT), 'wslgn')
 
 statement ok
-INSERT INTO tab0 VALUES(4,37,780.24,'abxoq',849,651.54,'wturw')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (4, CAST(4 AS INTEGER), CAST(37 AS INTEGER), CAST(780.24 AS FLOAT), 'abxoq', CAST(849 AS INTEGER), CAST(651.54 AS FLOAT), 'wturw')
 
 statement ok
-INSERT INTO tab0 VALUES(5,50,813.71,'mywtc',728,560.22,'mejjc')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (5, CAST(5 AS INTEGER), CAST(50 AS INTEGER), CAST(813.71 AS FLOAT), 'mywtc', CAST(728 AS INTEGER), CAST(560.22 AS FLOAT), 'mejjc')
 
 statement ok
-INSERT INTO tab0 VALUES(6,173,690.64,'eczem',404,950.33,'srrqt')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (6, CAST(6 AS INTEGER), CAST(173 AS INTEGER), CAST(690.64 AS FLOAT), 'eczem', CAST(404 AS INTEGER), CAST(950.33 AS FLOAT), 'srrqt')
 
 statement ok
-INSERT INTO tab0 VALUES(7,809,104.22,'qjdvl',916,617.76,'alqnj')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (7, CAST(7 AS INTEGER), CAST(809 AS INTEGER), CAST(104.22 AS FLOAT), 'qjdvl', CAST(916 AS INTEGER), CAST(617.76 AS FLOAT), 'alqnj')
 
 statement ok
-INSERT INTO tab0 VALUES(8,286,980.95,'lktff',537,645.54,'lsrjt')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (8, CAST(8 AS INTEGER), CAST(286 AS INTEGER), CAST(980.95 AS FLOAT), 'lktff', CAST(537 AS INTEGER), CAST(645.54 AS FLOAT), 'lsrjt')
 
 statement ok
-INSERT INTO tab0 VALUES(9,481,595.30,'lhywu',402,534.46,'uobkv')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (9, CAST(9 AS INTEGER), CAST(481 AS INTEGER), CAST(595.30 AS FLOAT), 'lhywu', CAST(402 AS INTEGER), CAST(534.46 AS FLOAT), 'uobkv')
 
 statement ok
-INSERT INTO tab0 VALUES(10,443,704.27,'ugocz',132,326.67,'untia')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (10, CAST(10 AS INTEGER), CAST(443 AS INTEGER), CAST(704.27 AS FLOAT), 'ugocz', CAST(132 AS INTEGER), CAST(326.67 AS FLOAT), 'untia')
 
 statement ok
-INSERT INTO tab0 VALUES(11,22,667.8,'yegmn',462,730.33,'datbf')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (11, CAST(11 AS INTEGER), CAST(22 AS INTEGER), CAST(667.8 AS FLOAT), 'yegmn', CAST(462 AS INTEGER), CAST(730.33 AS FLOAT), 'datbf')
 
 statement ok
-INSERT INTO tab0 VALUES(12,491,571.72,'bhurh',859,243.21,'ofaia')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (12, CAST(12 AS INTEGER), CAST(491 AS INTEGER), CAST(571.72 AS FLOAT), 'bhurh', CAST(859 AS INTEGER), CAST(243.21 AS FLOAT), 'ofaia')
 
 statement ok
-INSERT INTO tab0 VALUES(13,171,358.68,'xuawj',154,281.37,'emvgt')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (13, CAST(13 AS INTEGER), CAST(171 AS INTEGER), CAST(358.68 AS FLOAT), 'xuawj', CAST(154 AS INTEGER), CAST(281.37 AS FLOAT), 'emvgt')
 
 statement ok
-INSERT INTO tab0 VALUES(14,57,946.45,'bjclc',165,299.70,'kcsxr')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (14, CAST(14 AS INTEGER), CAST(57 AS INTEGER), CAST(946.45 AS FLOAT), 'bjclc', CAST(165 AS INTEGER), CAST(299.70 AS FLOAT), 'kcsxr')
 
 statement ok
-INSERT INTO tab0 VALUES(15,445,360.27,'bcmrk',318,920.64,'cxsdb')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (15, CAST(15 AS INTEGER), CAST(445 AS INTEGER), CAST(360.27 AS FLOAT), 'bcmrk', CAST(318 AS INTEGER), CAST(920.64 AS FLOAT), 'cxsdb')
 
 statement ok
-INSERT INTO tab0 VALUES(16,552,852.65,'mreit',279,56.71,'uuiai')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (16, CAST(16 AS INTEGER), CAST(552 AS INTEGER), CAST(852.65 AS FLOAT), 'mreit', CAST(279 AS INTEGER), CAST(56.71 AS FLOAT), 'uuiai')
 
 statement ok
-INSERT INTO tab0 VALUES(17,145,25.6,'clxfg',573,36.22,'unvnd')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (17, CAST(17 AS INTEGER), CAST(145 AS INTEGER), CAST(25.6 AS FLOAT), 'clxfg', CAST(573 AS INTEGER), CAST(36.22 AS FLOAT), 'unvnd')
 
 statement ok
-INSERT INTO tab0 VALUES(18,165,965.53,'yrawy',213,731.83,'gejdr')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (18, CAST(18 AS INTEGER), CAST(165 AS INTEGER), CAST(965.53 AS FLOAT), 'yrawy', CAST(213 AS INTEGER), CAST(731.83 AS FLOAT), 'gejdr')
 
 statement ok
-INSERT INTO tab0 VALUES(19,352,359.28,'okweu',322,674.23,'gxxpl')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (19, CAST(19 AS INTEGER), CAST(352 AS INTEGER), CAST(359.28 AS FLOAT), 'okweu', CAST(322 AS INTEGER), CAST(674.23 AS FLOAT), 'gxxpl')
 
 statement ok
-INSERT INTO tab0 VALUES(20,869,621.34,'zarbw',759,196.71,'clpjv')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (20, CAST(20 AS INTEGER), CAST(869 AS INTEGER), CAST(621.34 AS FLOAT), 'zarbw', CAST(759 AS INTEGER), CAST(196.71 AS FLOAT), 'clpjv')
 
 statement ok
-INSERT INTO tab0 VALUES(21,928,22.19,'xvzyl',747,536.81,'gvsgv')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (21, CAST(21 AS INTEGER), CAST(928 AS INTEGER), CAST(22.19 AS FLOAT), 'xvzyl', CAST(747 AS INTEGER), CAST(536.81 AS FLOAT), 'gvsgv')
 
 statement ok
-INSERT INTO tab0 VALUES(22,416,809.36,'ytjmc',491,981.98,'qzxfj')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (22, CAST(22 AS INTEGER), CAST(416 AS INTEGER), CAST(809.36 AS FLOAT), 'ytjmc', CAST(491 AS INTEGER), CAST(981.98 AS FLOAT), 'qzxfj')
 
 statement ok
-INSERT INTO tab0 VALUES(23,518,334.8,'nxagx',811,980.15,'nkgul')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (23, CAST(23 AS INTEGER), CAST(518 AS INTEGER), CAST(334.8 AS FLOAT), 'nxagx', CAST(811 AS INTEGER), CAST(980.15 AS FLOAT), 'nkgul')
 
 statement ok
-INSERT INTO tab0 VALUES(24,343,177.89,'efmgo',763,273.36,'zpjuf')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (24, CAST(24 AS INTEGER), CAST(343 AS INTEGER), CAST(177.89 AS FLOAT), 'efmgo', CAST(763 AS INTEGER), CAST(273.36 AS FLOAT), 'zpjuf')
 
 statement ok
-INSERT INTO tab0 VALUES(25,547,271.28,'qaaok',262,18.44,'szpba')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (25, CAST(25 AS INTEGER), CAST(547 AS INTEGER), CAST(271.28 AS FLOAT), 'qaaok', CAST(262 AS INTEGER), CAST(18.44 AS FLOAT), 'szpba')
 
 statement ok
-INSERT INTO tab0 VALUES(26,963,27.29,'xxozr',711,913.57,'ghdur')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (26, CAST(26 AS INTEGER), CAST(963 AS INTEGER), CAST(27.29 AS FLOAT), 'xxozr', CAST(711 AS INTEGER), CAST(913.57 AS FLOAT), 'ghdur')
 
 statement ok
-INSERT INTO tab0 VALUES(27,220,462.15,'myarm',625,322.93,'hgcmo')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (27, CAST(27 AS INTEGER), CAST(220 AS INTEGER), CAST(462.15 AS FLOAT), 'myarm', CAST(625 AS INTEGER), CAST(322.93 AS FLOAT), 'hgcmo')
 
 statement ok
-INSERT INTO tab0 VALUES(28,374,319.91,'hrhud',253,400.35,'liqip')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (28, CAST(28 AS INTEGER), CAST(374 AS INTEGER), CAST(319.91 AS FLOAT), 'hrhud', CAST(253 AS INTEGER), CAST(400.35 AS FLOAT), 'liqip')
 
 statement ok
-INSERT INTO tab0 VALUES(29,526,196.7,'cpjbd',207,217.89,'sdezn')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (29, CAST(29 AS INTEGER), CAST(526 AS INTEGER), CAST(196.7 AS FLOAT), 'cpjbd', CAST(207 AS INTEGER), CAST(217.89 AS FLOAT), 'sdezn')
 
 statement ok
-INSERT INTO tab0 VALUES(30,454,668.17,'jsnlf',87,887.50,'lhjcb')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (30, CAST(30 AS INTEGER), CAST(454 AS INTEGER), CAST(668.17 AS FLOAT), 'jsnlf', CAST(87 AS INTEGER), CAST(887.50 AS FLOAT), 'lhjcb')
 
 statement ok
-INSERT INTO tab0 VALUES(31,233,416.47,'nhlrs',99,687.62,'jwjav')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (31, CAST(31 AS INTEGER), CAST(233 AS INTEGER), CAST(416.47 AS FLOAT), 'nhlrs', CAST(99 AS INTEGER), CAST(687.62 AS FLOAT), 'jwjav')
 
 statement ok
-INSERT INTO tab0 VALUES(32,863,346.51,'akhcm',692,187.83,'abziq')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (32, CAST(32 AS INTEGER), CAST(863 AS INTEGER), CAST(346.51 AS FLOAT), 'akhcm', CAST(692 AS INTEGER), CAST(187.83 AS FLOAT), 'abziq')
 
 statement ok
-INSERT INTO tab0 VALUES(33,891,721.79,'powab',171,371.46,'mxnpr')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (33, CAST(33 AS INTEGER), CAST(891 AS INTEGER), CAST(721.79 AS FLOAT), 'powab', CAST(171 AS INTEGER), CAST(371.46 AS FLOAT), 'mxnpr')
 
 statement ok
-INSERT INTO tab0 VALUES(34,41,281.37,'ektnw',330,765.20,'wuhvj')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (34, CAST(34 AS INTEGER), CAST(41 AS INTEGER), CAST(281.37 AS FLOAT), 'ektnw', CAST(330 AS INTEGER), CAST(765.20 AS FLOAT), 'wuhvj')
 
 statement ok
-INSERT INTO tab0 VALUES(35,832,369.51,'egjbi',74,563.76,'fbmft')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (35, CAST(35 AS INTEGER), CAST(832 AS INTEGER), CAST(369.51 AS FLOAT), 'egjbi', CAST(74 AS INTEGER), CAST(563.76 AS FLOAT), 'fbmft')
 
 statement ok
-INSERT INTO tab0 VALUES(36,210,57.28,'otfzw',43,746.48,'qvivo')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (36, CAST(36 AS INTEGER), CAST(210 AS INTEGER), CAST(57.28 AS FLOAT), 'otfzw', CAST(43 AS INTEGER), CAST(746.48 AS FLOAT), 'qvivo')
 
 statement ok
-INSERT INTO tab0 VALUES(37,168,272.16,'ymvje',240,214.93,'pkize')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (37, CAST(37 AS INTEGER), CAST(168 AS INTEGER), CAST(272.16 AS FLOAT), 'ymvje', CAST(240 AS INTEGER), CAST(214.93 AS FLOAT), 'pkize')
 
 statement ok
-INSERT INTO tab0 VALUES(38,373,915.74,'vrdig',654,908.58,'vzfda')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (38, CAST(38 AS INTEGER), CAST(373 AS INTEGER), CAST(915.74 AS FLOAT), 'vrdig', CAST(654 AS INTEGER), CAST(908.58 AS FLOAT), 'vzfda')
 
 statement ok
-INSERT INTO tab0 VALUES(39,792,996.27,'nrjao',885,934.39,'qgglk')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (39, CAST(39 AS INTEGER), CAST(792 AS INTEGER), CAST(996.27 AS FLOAT), 'nrjao', CAST(885 AS INTEGER), CAST(934.39 AS FLOAT), 'qgglk')
 
 statement ok
-INSERT INTO tab0 VALUES(40,315,750.32,'osfxf',769,688.45,'wdgey')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (40, CAST(40 AS INTEGER), CAST(315 AS INTEGER), CAST(750.32 AS FLOAT), 'osfxf', CAST(769 AS INTEGER), CAST(688.45 AS FLOAT), 'wdgey')
 
 statement ok
-INSERT INTO tab0 VALUES(41,381,768.42,'mldqy',3,984.60,'egssj')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (41, CAST(41 AS INTEGER), CAST(381 AS INTEGER), CAST(768.42 AS FLOAT), 'mldqy', CAST(3 AS INTEGER), CAST(984.60 AS FLOAT), 'egssj')
 
 statement ok
-INSERT INTO tab0 VALUES(42,601,117.62,'frfoj',772,177.6,'cpxux')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (42, CAST(42 AS INTEGER), CAST(601 AS INTEGER), CAST(117.62 AS FLOAT), 'frfoj', CAST(772 AS INTEGER), CAST(177.6 AS FLOAT), 'cpxux')
 
 statement ok
-INSERT INTO tab0 VALUES(43,389,470.21,'evnjd',372,287.4,'bheli')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (43, CAST(43 AS INTEGER), CAST(389 AS INTEGER), CAST(470.21 AS FLOAT), 'evnjd', CAST(372 AS INTEGER), CAST(287.4 AS FLOAT), 'bheli')
 
 statement ok
-INSERT INTO tab0 VALUES(44,579,225.25,'frbsu',832,125.41,'syukz')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (44, CAST(44 AS INTEGER), CAST(579 AS INTEGER), CAST(225.25 AS FLOAT), 'frbsu', CAST(832 AS INTEGER), CAST(125.41 AS FLOAT), 'syukz')
 
 statement ok
-INSERT INTO tab0 VALUES(45,56,637.28,'zabwi',548,417.25,'xoiva')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (45, CAST(45 AS INTEGER), CAST(56 AS INTEGER), CAST(637.28 AS FLOAT), 'zabwi', CAST(548 AS INTEGER), CAST(417.25 AS FLOAT), 'xoiva')
 
 statement ok
-INSERT INTO tab0 VALUES(46,377,939.88,'vcxhx',897,935.55,'wzqyn')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (46, CAST(46 AS INTEGER), CAST(377 AS INTEGER), CAST(939.88 AS FLOAT), 'vcxhx', CAST(897 AS INTEGER), CAST(935.55 AS FLOAT), 'wzqyn')
 
 statement ok
-INSERT INTO tab0 VALUES(47,399,465.31,'dnkif',871,609.77,'inapn')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (47, CAST(47 AS INTEGER), CAST(399 AS INTEGER), CAST(465.31 AS FLOAT), 'dnkif', CAST(871 AS INTEGER), CAST(609.77 AS FLOAT), 'inapn')
 
 statement ok
-INSERT INTO tab0 VALUES(48,903,781.17,'gpyun',697,667.53,'pukxi')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (48, CAST(48 AS INTEGER), CAST(903 AS INTEGER), CAST(781.17 AS FLOAT), 'gpyun', CAST(697 AS INTEGER), CAST(667.53 AS FLOAT), 'pukxi')
 
 statement ok
-INSERT INTO tab0 VALUES(49,218,802.99,'uelnv',463,750.19,'vyizk')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (49, CAST(49 AS INTEGER), CAST(218 AS INTEGER), CAST(802.99 AS FLOAT), 'uelnv', CAST(463 AS INTEGER), CAST(750.19 AS FLOAT), 'vyizk')
 
 statement ok
-INSERT INTO tab0 VALUES(50,848,927.86,'pdqex',742,40.47,'xteir')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (50, CAST(50 AS INTEGER), CAST(848 AS INTEGER), CAST(927.86 AS FLOAT), 'pdqex', CAST(742 AS INTEGER), CAST(40.47 AS FLOAT), 'xteir')
 
 statement ok
-INSERT INTO tab0 VALUES(51,96,155.5,'zbdsp',222,386.11,'vwhso')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (51, CAST(51 AS INTEGER), CAST(96 AS INTEGER), CAST(155.5 AS FLOAT), 'zbdsp', CAST(222 AS INTEGER), CAST(386.11 AS FLOAT), 'vwhso')
 
 statement ok
-INSERT INTO tab0 VALUES(52,686,214.68,'wxoas',325,427.48,'qpdrd')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (52, CAST(52 AS INTEGER), CAST(686 AS INTEGER), CAST(214.68 AS FLOAT), 'wxoas', CAST(325 AS INTEGER), CAST(427.48 AS FLOAT), 'qpdrd')
 
 statement ok
-INSERT INTO tab0 VALUES(53,393,686.26,'soqqk',834,718.19,'poidh')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (53, CAST(53 AS INTEGER), CAST(393 AS INTEGER), CAST(686.26 AS FLOAT), 'soqqk', CAST(834 AS INTEGER), CAST(718.19 AS FLOAT), 'poidh')
 
 statement ok
-INSERT INTO tab0 VALUES(54,668,131.41,'ylkja',519,856.73,'mgtcu')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (54, CAST(54 AS INTEGER), CAST(668 AS INTEGER), CAST(131.41 AS FLOAT), 'ylkja', CAST(519 AS INTEGER), CAST(856.73 AS FLOAT), 'mgtcu')
 
 statement ok
-INSERT INTO tab0 VALUES(55,256,213.42,'vhgsm',761,604.10,'lqvck')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (55, CAST(55 AS INTEGER), CAST(256 AS INTEGER), CAST(213.42 AS FLOAT), 'vhgsm', CAST(761 AS INTEGER), CAST(604.10 AS FLOAT), 'lqvck')
 
 statement ok
-INSERT INTO tab0 VALUES(56,829,825.88,'rocug',179,15.42,'fyndc')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (56, CAST(56 AS INTEGER), CAST(829 AS INTEGER), CAST(825.88 AS FLOAT), 'rocug', CAST(179 AS INTEGER), CAST(15.42 AS FLOAT), 'fyndc')
 
 statement ok
-INSERT INTO tab0 VALUES(57,607,215.34,'beltm',250,558.56,'kzmya')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (57, CAST(57 AS INTEGER), CAST(607 AS INTEGER), CAST(215.34 AS FLOAT), 'beltm', CAST(250 AS INTEGER), CAST(558.56 AS FLOAT), 'kzmya')
 
 statement ok
-INSERT INTO tab0 VALUES(58,985,100.90,'vgqlh',941,244.76,'jeeyv')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (58, CAST(58 AS INTEGER), CAST(985 AS INTEGER), CAST(100.90 AS FLOAT), 'vgqlh', CAST(941 AS INTEGER), CAST(244.76 AS FLOAT), 'jeeyv')
 
 statement ok
-INSERT INTO tab0 VALUES(59,154,815.88,'emvdo',328,751.29,'ntapr')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (59, CAST(59 AS INTEGER), CAST(154 AS INTEGER), CAST(815.88 AS FLOAT), 'emvdo', CAST(328 AS INTEGER), CAST(751.29 AS FLOAT), 'ntapr')
 
 statement ok
-INSERT INTO tab0 VALUES(60,732,414.37,'yxgzk',223,542.2,'ltofh')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (60, CAST(60 AS INTEGER), CAST(732 AS INTEGER), CAST(414.37 AS FLOAT), 'yxgzk', CAST(223 AS INTEGER), CAST(542.2 AS FLOAT), 'ltofh')
 
 statement ok
-INSERT INTO tab0 VALUES(61,384,807.93,'rqfvc',801,6.7,'ujlmi')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (61, CAST(61 AS INTEGER), CAST(384 AS INTEGER), CAST(807.93 AS FLOAT), 'rqfvc', CAST(801 AS INTEGER), CAST(6.7 AS FLOAT), 'ujlmi')
 
 statement ok
-INSERT INTO tab0 VALUES(62,449,882.18,'qeiph',224,565.47,'utrde')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (62, CAST(62 AS INTEGER), CAST(449 AS INTEGER), CAST(882.18 AS FLOAT), 'qeiph', CAST(224 AS INTEGER), CAST(565.47 AS FLOAT), 'utrde')
 
 statement ok
-INSERT INTO tab0 VALUES(63,566,632.42,'clngb',258,809.71,'aouni')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (63, CAST(63 AS INTEGER), CAST(566 AS INTEGER), CAST(632.42 AS FLOAT), 'clngb', CAST(258 AS INTEGER), CAST(809.71 AS FLOAT), 'aouni')
 
 statement ok
-INSERT INTO tab0 VALUES(64,296,278.27,'izhab',919,622.44,'sotkm')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (64, CAST(64 AS INTEGER), CAST(296 AS INTEGER), CAST(278.27 AS FLOAT), 'izhab', CAST(919 AS INTEGER), CAST(622.44 AS FLOAT), 'sotkm')
 
 statement ok
-INSERT INTO tab0 VALUES(65,750,392.29,'vyujs',72,300.3,'yiigm')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (65, CAST(65 AS INTEGER), CAST(750 AS INTEGER), CAST(392.29 AS FLOAT), 'vyujs', CAST(72 AS INTEGER), CAST(300.3 AS FLOAT), 'yiigm')
 
 statement ok
-INSERT INTO tab0 VALUES(66,213,28.60,'jmwmf',75,680.27,'muchs')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (66, CAST(66 AS INTEGER), CAST(213 AS INTEGER), CAST(28.60 AS FLOAT), 'jmwmf', CAST(75 AS INTEGER), CAST(680.27 AS FLOAT), 'muchs')
 
 statement ok
-INSERT INTO tab0 VALUES(67,768,840.51,'emhtt',392,269.91,'fxmsy')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (67, CAST(67 AS INTEGER), CAST(768 AS INTEGER), CAST(840.51 AS FLOAT), 'emhtt', CAST(392 AS INTEGER), CAST(269.91 AS FLOAT), 'fxmsy')
 
 statement ok
-INSERT INTO tab0 VALUES(68,922,216.17,'adwtp',230,363.34,'didpt')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (68, CAST(68 AS INTEGER), CAST(922 AS INTEGER), CAST(216.17 AS FLOAT), 'adwtp', CAST(230 AS INTEGER), CAST(363.34 AS FLOAT), 'didpt')
 
 statement ok
-INSERT INTO tab0 VALUES(69,231,391.12,'jqmlg',152,172.23,'lyvki')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (69, CAST(69 AS INTEGER), CAST(231 AS INTEGER), CAST(391.12 AS FLOAT), 'jqmlg', CAST(152 AS INTEGER), CAST(172.23 AS FLOAT), 'lyvki')
 
 statement ok
-INSERT INTO tab0 VALUES(70,925,583.1,'ltgdo',710,951.8,'slpqw')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (70, CAST(70 AS INTEGER), CAST(925 AS INTEGER), CAST(583.1 AS FLOAT), 'ltgdo', CAST(710 AS INTEGER), CAST(951.8 AS FLOAT), 'slpqw')
 
 statement ok
-INSERT INTO tab0 VALUES(71,534,112.15,'mkvzu',66,116.92,'bfblo')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (71, CAST(71 AS INTEGER), CAST(534 AS INTEGER), CAST(112.15 AS FLOAT), 'mkvzu', CAST(66 AS INTEGER), CAST(116.92 AS FLOAT), 'bfblo')
 
 statement ok
-INSERT INTO tab0 VALUES(72,508,527.17,'sifou',619,378.91,'dpght')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (72, CAST(72 AS INTEGER), CAST(508 AS INTEGER), CAST(527.17 AS FLOAT), 'sifou', CAST(619 AS INTEGER), CAST(378.91 AS FLOAT), 'dpght')
 
 statement ok
-INSERT INTO tab0 VALUES(73,851,729.67,'owcnf',629,863.95,'lwalc')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (73, CAST(73 AS INTEGER), CAST(851 AS INTEGER), CAST(729.67 AS FLOAT), 'owcnf', CAST(629 AS INTEGER), CAST(863.95 AS FLOAT), 'lwalc')
 
 statement ok
-INSERT INTO tab0 VALUES(74,737,101.76,'ugyhm',842,238.31,'goawo')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (74, CAST(74 AS INTEGER), CAST(737 AS INTEGER), CAST(101.76 AS FLOAT), 'ugyhm', CAST(842 AS INTEGER), CAST(238.31 AS FLOAT), 'goawo')
 
 statement ok
-INSERT INTO tab0 VALUES(75,140,622.79,'ondqx',118,835.29,'whvpr')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (75, CAST(75 AS INTEGER), CAST(140 AS INTEGER), CAST(622.79 AS FLOAT), 'ondqx', CAST(118 AS INTEGER), CAST(835.29 AS FLOAT), 'whvpr')
 
 statement ok
-INSERT INTO tab0 VALUES(76,457,10.89,'pazib',49,778.79,'tibjs')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (76, CAST(76 AS INTEGER), CAST(457 AS INTEGER), CAST(10.89 AS FLOAT), 'pazib', CAST(49 AS INTEGER), CAST(778.79 AS FLOAT), 'tibjs')
 
 statement ok
-INSERT INTO tab0 VALUES(77,137,829.65,'hczpp',590,108.98,'ofqno')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (77, CAST(77 AS INTEGER), CAST(137 AS INTEGER), CAST(829.65 AS FLOAT), 'hczpp', CAST(590 AS INTEGER), CAST(108.98 AS FLOAT), 'ofqno')
 
 statement ok
-INSERT INTO tab0 VALUES(78,298,625.72,'wpxan',685,904.89,'ihqfe')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (78, CAST(78 AS INTEGER), CAST(298 AS INTEGER), CAST(625.72 AS FLOAT), 'wpxan', CAST(685 AS INTEGER), CAST(904.89 AS FLOAT), 'ihqfe')
 
 statement ok
-INSERT INTO tab0 VALUES(79,361,44.42,'mqvaj',886,414.6,'potlj')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (79, CAST(79 AS INTEGER), CAST(361 AS INTEGER), CAST(44.42 AS FLOAT), 'mqvaj', CAST(886 AS INTEGER), CAST(414.6 AS FLOAT), 'potlj')
 
 statement ok
-INSERT INTO tab0 VALUES(80,669,964.42,'icllf',982,175.17,'madjf')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (80, CAST(80 AS INTEGER), CAST(669 AS INTEGER), CAST(964.42 AS FLOAT), 'icllf', CAST(982 AS INTEGER), CAST(175.17 AS FLOAT), 'madjf')
 
 statement ok
-INSERT INTO tab0 VALUES(81,113,616.30,'vkafv',626,142.62,'ypscb')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (81, CAST(81 AS INTEGER), CAST(113 AS INTEGER), CAST(616.30 AS FLOAT), 'vkafv', CAST(626 AS INTEGER), CAST(142.62 AS FLOAT), 'ypscb')
 
 statement ok
-INSERT INTO tab0 VALUES(82,759,707.22,'paoav',951,811.22,'sleip')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (82, CAST(82 AS INTEGER), CAST(759 AS INTEGER), CAST(707.22 AS FLOAT), 'paoav', CAST(951 AS INTEGER), CAST(811.22 AS FLOAT), 'sleip')
 
 statement ok
-INSERT INTO tab0 VALUES(83,473,551.53,'vbaww',208,338.77,'ovevc')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (83, CAST(83 AS INTEGER), CAST(473 AS INTEGER), CAST(551.53 AS FLOAT), 'vbaww', CAST(208 AS INTEGER), CAST(338.77 AS FLOAT), 'ovevc')
 
 statement ok
-INSERT INTO tab0 VALUES(84,542,188.37,'eahup',383,679.69,'irmem')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (84, CAST(84 AS INTEGER), CAST(542 AS INTEGER), CAST(188.37 AS FLOAT), 'eahup', CAST(383 AS INTEGER), CAST(679.69 AS FLOAT), 'irmem')
 
 statement ok
-INSERT INTO tab0 VALUES(85,305,512.35,'zkmjw',820,702.66,'fdzji')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (85, CAST(85 AS INTEGER), CAST(305 AS INTEGER), CAST(512.35 AS FLOAT), 'zkmjw', CAST(820 AS INTEGER), CAST(702.66 AS FLOAT), 'fdzji')
 
 statement ok
-INSERT INTO tab0 VALUES(86,771,397.14,'lewjz',852,315.23,'qfyli')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (86, CAST(86 AS INTEGER), CAST(771 AS INTEGER), CAST(397.14 AS FLOAT), 'lewjz', CAST(852 AS INTEGER), CAST(315.23 AS FLOAT), 'qfyli')
 
 statement ok
-INSERT INTO tab0 VALUES(87,251,818.8,'qpflp',423,594.46,'qobbz')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (87, CAST(87 AS INTEGER), CAST(251 AS INTEGER), CAST(818.8 AS FLOAT), 'qpflp', CAST(423 AS INTEGER), CAST(594.46 AS FLOAT), 'qobbz')
 
 statement ok
-INSERT INTO tab0 VALUES(88,979,981.84,'tsrua',713,903.54,'uupgc')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (88, CAST(88 AS INTEGER), CAST(979 AS INTEGER), CAST(981.84 AS FLOAT), 'tsrua', CAST(713 AS INTEGER), CAST(903.54 AS FLOAT), 'uupgc')
 
 statement ok
-INSERT INTO tab0 VALUES(89,738,442.3,'cceog',764,25.39,'llnvs')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (89, CAST(89 AS INTEGER), CAST(738 AS INTEGER), CAST(442.3 AS FLOAT), 'cceog', CAST(764 AS INTEGER), CAST(25.39 AS FLOAT), 'llnvs')
 
 statement ok
-INSERT INTO tab0 VALUES(90,483,241.82,'ighsc',101,284.33,'wkqfe')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (90, CAST(90 AS INTEGER), CAST(483 AS INTEGER), CAST(241.82 AS FLOAT), 'ighsc', CAST(101 AS INTEGER), CAST(284.33 AS FLOAT), 'wkqfe')
 
 statement ok
-INSERT INTO tab0 VALUES(91,971,18.56,'nonni',367,668.68,'fnszn')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (91, CAST(91 AS INTEGER), CAST(971 AS INTEGER), CAST(18.56 AS FLOAT), 'nonni', CAST(367 AS INTEGER), CAST(668.68 AS FLOAT), 'fnszn')
 
 statement ok
-INSERT INTO tab0 VALUES(92,380,140.44,'hqjhx',935,957.37,'vimnh')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (92, CAST(92 AS INTEGER), CAST(380 AS INTEGER), CAST(140.44 AS FLOAT), 'hqjhx', CAST(935 AS INTEGER), CAST(957.37 AS FLOAT), 'vimnh')
 
 statement ok
-INSERT INTO tab0 VALUES(93,938,830.6,'yanux',543,847.60,'iraox')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (93, CAST(93 AS INTEGER), CAST(938 AS INTEGER), CAST(830.6 AS FLOAT), 'yanux', CAST(543 AS INTEGER), CAST(847.60 AS FLOAT), 'iraox')
 
 statement ok
-INSERT INTO tab0 VALUES(94,548,290.11,'ryues',912,76.43,'qfpwp')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (94, CAST(94 AS INTEGER), CAST(548 AS INTEGER), CAST(290.11 AS FLOAT), 'ryues', CAST(912 AS INTEGER), CAST(76.43 AS FLOAT), 'qfpwp')
 
 statement ok
-INSERT INTO tab0 VALUES(95,408,824.95,'ltoig',379,547.45,'edbys')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (95, CAST(95 AS INTEGER), CAST(408 AS INTEGER), CAST(824.95 AS FLOAT), 'ltoig', CAST(379 AS INTEGER), CAST(547.45 AS FLOAT), 'edbys')
 
 statement ok
-INSERT INTO tab0 VALUES(96,644,966.26,'lqorb',513,453.35,'avsmr')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (96, CAST(96 AS INTEGER), CAST(644 AS INTEGER), CAST(966.26 AS FLOAT), 'lqorb', CAST(513 AS INTEGER), CAST(453.35 AS FLOAT), 'avsmr')
 
 statement ok
-INSERT INTO tab0 VALUES(97,930,600.67,'xhgqh',746,405.57,'zkpdg')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (97, CAST(97 AS INTEGER), CAST(930 AS INTEGER), CAST(600.67 AS FLOAT), 'xhgqh', CAST(746 AS INTEGER), CAST(405.57 AS FLOAT), 'zkpdg')
 
 statement ok
-INSERT INTO tab0 VALUES(98,112,92.36,'lkvly',998,553.96,'sjpcn')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (98, CAST(98 AS INTEGER), CAST(112 AS INTEGER), CAST(92.36 AS FLOAT), 'lkvly', CAST(998 AS INTEGER), CAST(553.96 AS FLOAT), 'sjpcn')
 
 statement ok
-INSERT INTO tab0 VALUES(99,837,412.71,'cmjrc',296,716.33,'xgnrd')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (99, CAST(99 AS INTEGER), CAST(837 AS INTEGER), CAST(412.71 AS FLOAT), 'cmjrc', CAST(296 AS INTEGER), CAST(716.33 AS FLOAT), 'xgnrd')
 
 statement ok
-CREATE TABLE tab1(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab1(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
 CREATE INDEX idx_tab1_0 on tab1 (col0)
@@ -319,13 +319,13 @@ statement ok
 CREATE INDEX idx_tab1_4 on tab1 (col4)
 
 statement ok
-INSERT INTO tab1 SELECT * FROM tab0
+INSERT INTO tab1 (_id, pk, col0, col1, col2, col3, col4, col5) SELECT _id, pk, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab2(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab2(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab2_0 ON tab2 (col1 DESC,col4 DESC)
+CREATE INDEX idx_tab2_0 ON tab2 (col1,col4)
 
 statement ok
 CREATE INDEX idx_tab2_1 ON tab2 (col1,col0)
@@ -334,40 +334,708 @@ statement ok
 CREATE INDEX idx_tab2_2 ON tab2 (col4,col0)
 
 statement ok
-CREATE INDEX idx_tab2_3 ON tab2 (col3 DESC)
+CREATE INDEX idx_tab2_3 ON tab2 (col3)
 
 statement ok
-INSERT INTO tab2 SELECT * FROM tab0
+INSERT INTO tab2 (_id, pk, col0, col1, col2, col3, col4, col5) SELECT _id, pk, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab3(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab3(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-CREATE INDEX idx_tab3_0 ON tab3 (col0,col3 DESC)
+CREATE INDEX idx_tab3_0 ON tab3 (col0,col3)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab3_1 ON tab3 (col1 DESC,col4 DESC)
+CREATE INDEX idx_tab3_1 ON tab3 (col1,col4)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab3_3 ON tab3 (col0 DESC,col1,col3)
+CREATE INDEX idx_tab3_3 ON tab3 (col0,col1,col3)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab3_4 ON tab3 (col4)
+CREATE INDEX idx_tab3_4 ON tab3 (col4)
 
 statement ok
-INSERT INTO tab3 SELECT * FROM tab0
+INSERT INTO tab3 (_id, pk, col0, col1, col2, col3, col4, col5) SELECT _id, pk, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab4(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab4(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab4_0 ON tab4 (col3 DESC,col1)
+CREATE INDEX idx_tab4_0 ON tab4 (col3,col1)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab4_1 ON tab4 (col1)
+CREATE INDEX idx_tab4_1 ON tab4 (col1)
 
 statement ok
-INSERT INTO tab4 SELECT * FROM tab0
+INSERT INTO tab4 (_id, pk, col0, col1, col2, col3, col4, col5) SELECT _id, pk, col0, col1, col2, col3, col4, col5 FROM tab0
+
+query I nosort
+SELECT COUNT(*) FROM tab0 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab1 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab2 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab2 GROUP BY col1,col4 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT pk FROM tab2 ORDER BY col1 DESC,col4 DESC, pk
+----
+3
+39
+88
+8
+96
+18
+80
+14
+46
+50
+38
+62
+2
+16
+67
+93
+77
+56
+95
+87
+59
+5
+22
+61
+49
+48
+4
+41
+40
+73
+33
+82
+10
+6
+53
+30
+11
+45
+63
+78
+75
+20
+81
+97
+9
+1
+70
+12
+83
+72
+85
+43
+47
+27
+89
+31
+60
+99
+86
+65
+69
+35
+15
+19
+13
+32
+23
+28
+94
+34
+64
+37
+25
+90
+44
+68
+57
+52
+55
+29
+84
+24
+0
+51
+92
+54
+42
+71
+7
+74
+58
+98
+36
+79
+66
+26
+17
+21
+91
+76
+
+query I nosort
+SELECT pk FROM tab2 ORDER BY col3 DESC, pk
+----
+98
+80
+82
+58
+92
+64
+7
+94
+46
+79
+39
+47
+12
+86
+4
+74
+53
+0
+44
+85
+23
+61
+42
+40
+2
+89
+24
+55
+20
+21
+97
+50
+5
+88
+26
+70
+48
+32
+78
+38
+73
+81
+27
+72
+77
+17
+45
+93
+8
+54
+96
+22
+49
+11
+87
+6
+9
+67
+84
+95
+43
+91
+3
+34
+59
+52
+19
+15
+99
+16
+25
+63
+28
+57
+37
+68
+62
+60
+51
+18
+83
+29
+56
+33
+14
+13
+69
+10
+75
+90
+31
+30
+66
+35
+65
+71
+76
+1
+36
+41
+
+query I nosort
+SELECT pk FROM tab3 ORDER BY col0,col3 DESC, pk
+----
+11
+3
+4
+34
+5
+45
+14
+51
+98
+81
+77
+75
+17
+59
+18
+37
+13
+6
+36
+66
+49
+27
+69
+31
+87
+55
+8
+64
+78
+85
+40
+24
+0
+19
+1
+79
+38
+28
+46
+92
+41
+61
+43
+53
+47
+95
+22
+10
+15
+62
+30
+76
+83
+9
+90
+12
+72
+23
+29
+71
+84
+25
+94
+16
+63
+44
+2
+42
+57
+96
+54
+80
+52
+60
+74
+89
+65
+82
+67
+86
+39
+7
+56
+35
+99
+50
+73
+32
+20
+33
+48
+68
+70
+21
+97
+93
+26
+91
+88
+58
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY col1,col4 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT pk FROM tab3 ORDER BY col1 DESC,col4 DESC, pk
+----
+3
+39
+88
+8
+96
+18
+80
+14
+46
+50
+38
+62
+2
+16
+67
+93
+77
+56
+95
+87
+59
+5
+22
+61
+49
+48
+4
+41
+40
+73
+33
+82
+10
+6
+53
+30
+11
+45
+63
+78
+75
+20
+81
+97
+9
+1
+70
+12
+83
+72
+85
+43
+47
+27
+89
+31
+60
+99
+86
+65
+69
+35
+15
+19
+13
+32
+23
+28
+94
+34
+64
+37
+25
+90
+44
+68
+57
+52
+55
+29
+84
+24
+0
+51
+92
+54
+42
+71
+7
+74
+58
+98
+36
+79
+66
+26
+17
+21
+91
+76
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY col0,col1,col3 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT pk FROM tab3 ORDER BY col0 DESC,col1,col3, pk
+----
+58
+88
+91
+26
+93
+97
+21
+70
+68
+48
+33
+20
+32
+73
+50
+99
+35
+56
+7
+39
+86
+67
+82
+65
+89
+74
+60
+52
+80
+54
+96
+57
+42
+2
+44
+63
+16
+94
+25
+84
+71
+29
+23
+72
+12
+90
+9
+83
+76
+30
+62
+15
+10
+22
+95
+47
+53
+43
+61
+41
+92
+46
+28
+38
+79
+1
+19
+0
+24
+40
+85
+78
+64
+8
+55
+87
+31
+69
+27
+49
+66
+36
+6
+13
+37
+18
+59
+17
+75
+77
+81
+98
+51
+14
+45
+5
+34
+4
+3
+11
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY col4 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY col3,col1 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT pk FROM tab4 ORDER BY col3 DESC,col1, pk
+----
+98
+80
+82
+58
+92
+64
+7
+94
+46
+79
+39
+47
+12
+86
+4
+74
+53
+0
+44
+85
+23
+61
+42
+40
+2
+89
+24
+55
+20
+21
+97
+50
+5
+88
+26
+70
+48
+32
+78
+38
+73
+81
+27
+72
+77
+17
+45
+93
+8
+54
+96
+22
+49
+11
+87
+6
+9
+67
+84
+95
+43
+91
+3
+34
+59
+52
+19
+15
+99
+16
+25
+63
+28
+57
+37
+68
+62
+60
+51
+18
+83
+29
+56
+33
+14
+13
+69
+10
+75
+90
+31
+30
+66
+35
+65
+71
+76
+1
+36
+41
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY col1 HAVING COUNT(*) > 1
+----
 
 query I rowsort label-0
 SELECT pk FROM tab0 WHERE (col0 IS NULL OR col0 >= 153 AND (col3 < 128) OR (col3 IN (207,967) AND col3 < 355 AND (col0 <= 803 OR col4 > 268.72 OR ((col4 < 247.61)) AND (col1 >= 39.8 AND col3 < 788 AND ((col1 > 764.2))))) AND col0 < 794 AND (col3 > 708 OR ((col0 > 236))) AND ((col4 >= 171.69) AND (((col3 > 892 OR col3 IS NULL OR col1 < 444.24 OR col0 IS NULL OR (col0 >= 570) OR ((col3 = 850)) AND ((col1 >= 427.84)) AND (col0 < 310) AND col0 <= 857 OR ((col3 = 176)) OR col3 = 357 OR col0 IS NULL OR col1 > 98.73 OR col1 < 409.72 AND (col3 IN (145)) AND col0 < 574 AND col3 < 795 OR ((col3 > 177 AND col3 > 906 OR col4 > 488.8) AND (col0 < 533)) AND col0 >= 647 OR col3 >= 674 AND (col0 < 319) AND col0 = 671 AND col1 < 875.97 OR col0 > 141 OR (col0 IN (806,586,212)) OR col0 > 60)) AND (col1 > 674.18)) AND (col1 < 347.51)) AND (col0 <= 15) AND (col0 IN (465,75,80)) AND col3 >= 796 AND col3 < 38 OR ((col3 >= 76)) OR (col3 = 489) OR col4 < 854.45 AND ((col0 > 726 OR col3 >= 201 OR (((((((col0 <= 417))))))) AND col3 > 524 AND (col3 < 180 OR (col3 <= 374)) AND col3 = 866 AND col4 IN (17.26,538.17,294.98,34.51,972.77,345.55) OR col0 < 728 OR (((col3 = 58) OR col1 BETWEEN 727.45 AND 618.70 OR ((((((col0 = 649 AND (((col1 >= 421.21 AND col4 >= 234.63 OR col3 = 640 AND ((col3 >= 488 AND (col0 < 675 AND col3 = 662) OR col0 > 811 AND ((((col0 < 649)))))) OR (col3 < 45 OR (col0 <= 1 OR col0 > 593 AND col3 < 854 AND col0 <= 986)) AND col1 <= 38.54 OR (col3 > 424 OR col0 <= 170) AND col3 > 594 OR col0 >= 156 OR (col3 = 157) AND col4 > 704.56)))) AND col3 <= 528 OR (col1 IS NULL OR col0 > 409)) AND col3 > 317 AND col0 > 24 OR (col4 > 961.93)))))) AND col4 < 418.48 OR col1 > 450.24 OR (col4 IN (654.43)) OR col1 >= 443.79 OR ((col3 <= 721 AND ((((col3 <= 833 AND col0 < 471) AND col4 IN (104.36,191.90,692.20)))) OR col3 IN (447) AND col3 > 226 AND col1 < 315.61))) OR (col0 >= 982))) AND col0 >= 939 OR (col3 < 108) AND col1 IN (943.34,471.93,394.44,148.25) OR col3 >= 414 AND col4 IN (894.5,200.92,594.66,876.85,767.24) AND col3 > 664 AND col3 = 216)
