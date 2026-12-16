@@ -82,18 +82,15 @@ pub fn bitemporal_history_cases() -> Vec<AcceptanceCase> {
             id: "history/as-of-system-time-cut".to_owned(),
             input: CaseInput::Served(ServedInput::HistoryScenario {
                 statements: vec![
-                    "BEGIN READ WRITE WITH (SYSTEM_TIME = TIMESTAMP '2024-01-01T00:00:00Z'); \
-                     INSERT INTO accounts (_id, balance) VALUES (1, 100); COMMIT;"
-                        .to_owned(),
-                    "BEGIN READ WRITE WITH (SYSTEM_TIME = TIMESTAMP '2024-01-02T00:00:00Z'); \
-                     UPDATE accounts SET balance = 250 WHERE _id = 1; COMMIT;"
-                        .to_owned(),
+                    "INSERT INTO accounts (_id, balance) VALUES (1, 100)".to_owned(),
+                    "UPDATE accounts SET balance = 250 WHERE _id = 1".to_owned(),
                 ],
-                query: "SELECT _id, balance FROM accounts \
-                        FOR SYSTEM_TIME AS OF TIMESTAMP '2024-01-01T12:00:00Z' \
-                        ORDER BY _id"
+                query: "SELECT historical._id, historical.balance AS historical_balance, latest.balance AS current_balance \
+                        FROM accounts FOR SYSTEM_TIME AS OF $1 AS historical \
+                        JOIN accounts AS latest ON historical._id = latest._id ORDER BY historical._id"
                     .to_owned(),
-                expected_rows: vec![vec!["1".to_owned(), "100".to_owned()]],
+                system_time_from: Some("SELECT MIN(_system_from) FROM accounts FOR ALL SYSTEM_TIME".to_owned()),
+                expected_rows: vec![vec!["1".to_owned(), "100".to_owned(), "250".to_owned()]],
             }),
         },
         AcceptanceCase {
@@ -107,6 +104,7 @@ pub fn bitemporal_history_cases() -> Vec<AcceptanceCase> {
                 query: "SELECT _id, secret FROM sensitive \
                         FOR ALL VALID_TIME FOR ALL SYSTEM_TIME ORDER BY _id"
                     .to_owned(),
+                system_time_from: None,
                 expected_rows: vec![vec!["2".to_owned(), "keep".to_owned()]],
             }),
         },
@@ -124,6 +122,7 @@ pub fn bitemporal_history_cases() -> Vec<AcceptanceCase> {
                 query: "SELECT _id, amount FROM prices \
                         FOR VALID_TIME AS OF TIMESTAMP '2024-03-01T00:00:00Z'"
                     .to_owned(),
+                system_time_from: None,
                 expected_rows: vec![vec!["1".to_owned(), "10".to_owned()]],
             }),
         },

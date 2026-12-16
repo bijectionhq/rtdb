@@ -207,6 +207,7 @@ mod tests {
             input: CaseInput::Served(ServedInput::HistoryScenario {
                 statements: vec!["INSERT INTO t (_id) VALUES (1)".to_owned()],
                 query: id.to_owned(),
+                system_time_from: None,
                 expected_rows: vec![vec!["1".to_owned()]],
             }),
         }

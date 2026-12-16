@@ -79,7 +79,13 @@ pub enum ServedInput {
     /// A client driver program under the repository root; every assertion it reports must pass.
     ClientProgram { executor: ClientExecutor, working_dir: String, entry: String },
     /// Statements applied in order, then a query whose rows must equal `expected_rows` in order.
-    HistoryScenario { statements: Vec<String>, query: String, expected_rows: Vec<Vec<String>> },
+    HistoryScenario {
+        statements: Vec<String>,
+        query: String,
+        /// If present, read one writer-assigned timestamp and bind it as the query's first parameter.
+        system_time_from: Option<String>,
+        expected_rows: Vec<Vec<String>>,
+    },
 }
 
 /// Kill-and-restart recovery over one `Deployment::Local` document (Pass H X11).

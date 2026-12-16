@@ -49,8 +49,8 @@ impl CaseExecutor for BlackBoxExecutor {
             ServedInput::ClientProgram { executor, working_dir, entry } => {
                 run_client(build_command(*executor, &self.repo_root, working_dir, entry, endpoints), *executor).await
             }
-            ServedInput::HistoryScenario { statements, query, expected_rows } => {
-                run_history(statements, query, expected_rows, endpoints).await
+            ServedInput::HistoryScenario { statements, query, system_time_from, expected_rows } => {
+                run_history_at(statements, query, system_time_from.as_deref(), expected_rows, endpoints).await
             }
         }
     }
@@ -197,6 +197,16 @@ pub async fn run_history(
     expected: &[Vec<String>],
     endpoints: &ServiceEndpoints,
 ) -> TestOutcome {
+    run_history_at(statements, query, None, expected, endpoints).await
+}
+
+async fn run_history_at(
+    statements: &[String],
+    query: &str,
+    system_time_from: Option<&str>,
+    expected: &[Vec<String>],
+    endpoints: &ServiceEndpoints,
+) -> TestOutcome {
     let mut session = match PgSession::connect(endpoints).await {
         Ok(session) => session,
         Err(error) => return TestOutcome::Fail(error.to_string()),
@@ -206,6 +216,26 @@ pub async fn run_history(
             return TestOutcome::Fail(format!("statement '{statement}' failed: {error}"));
         }
     }
+    let ordered_query;
+    let query = if let Some(observe) = system_time_from {
+        let observed = match session.simple_query(observe).await {
+            Ok(results) => final_result(results),
+            Err(error) => return TestOutcome::Fail(format!("read the historical system time: {error}")),
+        };
+        let [row] = observed.rows.as_slice() else {
+            return TestOutcome::Fail("the historical system time query must return one row".into());
+        };
+        let [Some(timestamp)] = row.as_slice() else {
+            return TestOutcome::Fail("the historical system time query must return one timestamp".into());
+        };
+        if let Err(error) = session.simple_query(&format!("PREPARE acceptance_history AS {query}")).await {
+            return TestOutcome::Fail(format!("prepare the historical query: {error}"));
+        }
+        ordered_query = format!("EXECUTE acceptance_history (TIMESTAMP WITH TIME ZONE '{}')", timestamp.replace('\'', "''"));
+        &ordered_query
+    } else {
+        query
+    };
     let outcome = match session.simple_query(query).await {
         Ok(observed) => compare_rows(expected, &observed),
         Err(error) => TestOutcome::Fail(format!("query failed: {error}")),

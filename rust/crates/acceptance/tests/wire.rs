@@ -153,6 +153,7 @@ async fn a_history_scenario_compares_its_rows_in_order() {
         input: CaseInput::Served(ServedInput::HistoryScenario {
             statements: vec!["INSERT 1,100".to_owned(), "INSERT 2,200".to_owned()],
             query: "SELECT".to_owned(),
+            system_time_from: None,
             expected_rows: expected,
         }),
     };
