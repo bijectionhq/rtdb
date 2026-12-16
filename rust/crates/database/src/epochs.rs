@@ -3,17 +3,15 @@
 //!
 //! Clients may attach the ASCII gRPC metadata header [`EXPECT_EPOCHS_HEADER`]
 //! (`c=<u64>,p=<u64>,e=<u64>,g<bucket>=<u64>`) to `Read` or `Submit` calls. The server checks
-//! the expectations against the database's [`EpochTracker`] in nanoseconds:
+//! the expectations against the database's [`EpochTracker`] in one snapshot:
 //!
 //! - **Hit:** the RPC executes normally and attaches [`OBSERVED_EPOCHS_HEADER`] to response metadata.
 //! - **Mismatch:** the RPC refuses immediately with `FAILED_PRECONDITION` carrying the exact
 //!   current [`OBSERVED_EPOCHS_HEADER`] so the caller refreshes in 1 RTT with 0 extra catalog/grant RPCs.
 
-use std::{
-    fmt,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::{fmt, sync::Arc};
 
+use arc_swap::ArcSwap;
 use rtdb_typed::{model::TableName, submit::Mutation};
 
 /// Request gRPC ASCII metadata header carrying expected epochs (`c=<u64>,p=<u64>,e=<u64>,g<bucket>=<u64>`).
@@ -43,10 +41,15 @@ pub fn grant_bucket(key: &[u8]) -> usize {
 ///
 /// Tracks `catalog`, `program`, `erasure`, and 64-sharded `grants[64]` epochs.
 pub struct EpochTracker {
-    catalog: AtomicU64,
-    program: AtomicU64,
-    erasure: AtomicU64,
-    grants: [AtomicU64; GRANT_BUCKETS],
+    current: ArcSwap<EpochSnapshot>,
+}
+
+#[derive(Clone, Copy)]
+struct EpochSnapshot {
+    catalog: u64,
+    program: u64,
+    erasure: u64,
+    grants: [u64; GRANT_BUCKETS],
 }
 
 impl Default for EpochTracker {
@@ -57,43 +60,54 @@ impl Default for EpochTracker {
 
 impl fmt::Debug for EpochTracker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let current = self.current.load();
         f.debug_struct("EpochTracker")
-            .field("catalog", &self.catalog())
-            .field("program", &self.program())
-            .field("erasure", &self.erasure())
+            .field("catalog", &current.catalog)
+            .field("program", &current.program)
+            .field("erasure", &current.erasure)
             .finish()
     }
 }
 
 impl EpochTracker {
-    pub const fn new() -> Self {
-        const ZERO: AtomicU64 = AtomicU64::new(0);
+    pub fn new() -> Self {
         Self {
-            catalog: AtomicU64::new(0),
-            program: AtomicU64::new(0),
-            erasure: AtomicU64::new(0),
-            grants: [ZERO; GRANT_BUCKETS],
+            current: ArcSwap::from_pointee(EpochSnapshot {
+                catalog: 0,
+                program: 0,
+                erasure: 0,
+                grants: [0; GRANT_BUCKETS],
+            }),
         }
+    }
+
+    /// The edit may be retried if another writer publishes first.
+    fn update(&self, mut edit: impl FnMut(&mut EpochSnapshot)) {
+        self.current.rcu(|previous| {
+            let mut next = **previous;
+            edit(&mut next);
+            Arc::new(next)
+        });
     }
 
     #[inline]
     pub fn catalog(&self) -> u64 {
-        self.catalog.load(Ordering::Acquire)
+        self.current.load().catalog
     }
 
     #[inline]
     pub fn program(&self) -> u64 {
-        self.program.load(Ordering::Acquire)
+        self.current.load().program
     }
 
     #[inline]
     pub fn erasure(&self) -> u64 {
-        self.erasure.load(Ordering::Acquire)
+        self.current.load().erasure
     }
 
     #[inline]
     pub fn grant_at(&self, bucket: usize) -> u64 {
-        self.grants[bucket % GRANT_BUCKETS].load(Ordering::Acquire)
+        self.current.load().grants[bucket % GRANT_BUCKETS]
     }
 
     #[inline]
@@ -101,49 +115,51 @@ impl EpochTracker {
         self.grant_at(grant_bucket(key))
     }
 
-    #[inline]
+    fn bump(&self, counter: impl Fn(&mut EpochSnapshot) -> &mut u64) -> u64 {
+        let mut published = 0;
+        self.update(|next| {
+            let value = counter(next);
+            *value = value.wrapping_add(1);
+            published = *value;
+        });
+        published
+    }
+
     pub fn bump_catalog(&self) -> u64 {
-        self.catalog.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
+        self.bump(|next| &mut next.catalog)
     }
 
-    #[inline]
     pub fn bump_program(&self) -> u64 {
-        self.program.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
+        self.bump(|next| &mut next.program)
     }
 
-    #[inline]
     pub fn bump_erasure(&self) -> u64 {
-        self.erasure.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
+        self.bump(|next| &mut next.erasure)
     }
 
-    #[inline]
     pub fn bump_grant_bucket(&self, bucket: usize) -> u64 {
-        self.grants[bucket % GRANT_BUCKETS]
-            .fetch_add(1, Ordering::AcqRel)
-            .wrapping_add(1)
+        self.bump(|next| &mut next.grants[bucket % GRANT_BUCKETS])
     }
 
-    #[inline]
     pub fn bump_grant_key(&self, key: &[u8]) -> u64 {
         self.bump_grant_bucket(grant_bucket(key))
     }
 
     pub fn bump_all_grants(&self) {
-        for slot in &self.grants {
-            slot.fetch_add(1, Ordering::AcqRel);
-        }
+        EpochBumpPlan { grant_mask: u64::MAX, ..Default::default() }.apply(self);
     }
 
     /// Snapshots `catalog`, `program`, `erasure`, and the requested `grant_buckets` (sorted, deduplicated).
     pub fn observe(&self, grant_buckets: &[usize]) -> ObservedEpochs {
-        let catalog = self.catalog();
-        let program = self.program();
-        let erasure = self.erasure();
+        let current = self.current.load();
+        let catalog = current.catalog;
+        let program = current.program;
+        let erasure = current.erasure;
         let mut grants = Vec::with_capacity(grant_buckets.len());
         for &bucket in grant_buckets {
             let b = bucket % GRANT_BUCKETS;
             if !grants.iter().any(|(existing, _)| *existing == b) {
-                grants.push((b, self.grant_at(b)));
+                grants.push((b, current.grants[b]));
             }
         }
         grants.sort_unstable_by_key(|(b, _)| *b);
@@ -155,21 +171,22 @@ impl EpochTracker {
         }
     }
 
-    /// Atomically checks `expected` against the current counters in nanoseconds.
+    /// Atomically checks `expected` against one snapshot of the counters.
     ///
     /// Returns `Ok(observed)` when every specified expectation matches, or `Err(observed)`
     /// carrying the current epochs when any expectation is stale.
     pub fn check(&self, expected: &ExpectedEpochs) -> Result<ObservedEpochs, ObservedEpochs> {
-        let catalog = self.catalog();
-        let program = self.program();
-        let erasure = self.erasure();
+        let current = self.current.load();
+        let catalog = current.catalog;
+        let program = current.program;
+        let erasure = current.erasure;
         let mut matched = expected.catalog.is_none_or(|v| v == catalog)
             && expected.program.is_none_or(|v| v == program)
             && expected.erasure.is_none_or(|v| v == erasure);
 
         let mut grants = Vec::with_capacity(expected.grants.len());
         for &(bucket, want) in &expected.grants {
-            let actual = self.grant_at(bucket);
+            let actual = current.grants[bucket % GRANT_BUCKETS];
             if actual != want {
                 matched = false;
             }
@@ -272,21 +289,17 @@ impl EpochBumpPlan {
         if self.is_empty() {
             return;
         }
-        if self.catalog {
-            tracker.bump_catalog();
-        }
-        if self.program {
-            tracker.bump_program();
-        }
-        if self.erasure {
-            tracker.bump_erasure();
-        }
-        let mut mask = self.grant_mask;
-        while mask != 0 {
-            let bucket = mask.trailing_zeros() as usize;
-            tracker.bump_grant_bucket(bucket);
-            mask &= mask - 1;
-        }
+        tracker.update(|next| {
+            next.catalog = next.catalog.wrapping_add(u64::from(self.catalog));
+            next.program = next.program.wrapping_add(u64::from(self.program));
+            next.erasure = next.erasure.wrapping_add(u64::from(self.erasure));
+            let mut mask = self.grant_mask;
+            while mask != 0 {
+                let slot = &mut next.grants[mask.trailing_zeros() as usize];
+                *slot = slot.wrapping_add(1);
+                mask &= mask - 1;
+            }
+        });
     }
 }
 
@@ -479,6 +492,60 @@ mod tests {
         ] {
             assert!(ExpectedEpochs::parse(bad).is_err(), "should reject {bad:?}");
         }
+    }
+
+    #[test]
+    fn individual_bumps_return_the_published_epoch_and_preserve_other_counters() {
+        let tracker = EpochTracker::new();
+        let key = b"tenant:alpha";
+        let bucket = grant_bucket(key);
+        assert_eq!(tracker.bump_catalog(), 1);
+        assert_eq!(tracker.bump_program(), 1);
+        assert_eq!(tracker.bump_erasure(), 1);
+        assert_eq!(tracker.bump_grant_key(key), 1);
+        tracker.bump_all_grants();
+        assert_eq!(tracker.bump_grant_bucket(bucket), 3);
+        assert_eq!(tracker.grant_for_key(key), 3);
+        for slot in 0..GRANT_BUCKETS {
+            assert_eq!(tracker.grant_at(slot), if slot == bucket { 3 } else { 1 });
+        }
+        let expected = ExpectedEpochs::parse(&format!("c=1,p=1,e=1,g{bucket}=3")).unwrap();
+        assert!(tracker.check(&expected).is_ok());
+    }
+
+    #[test]
+    fn concurrent_plans_publish_whole_epoch_snapshots() {
+        let tracker = EpochTracker::new();
+        let start = std::sync::Barrier::new(3);
+        let plan = EpochBumpPlan {
+            catalog: true,
+            program: true,
+            erasure: true,
+            grant_mask: u64::MAX,
+        };
+        let expected = ExpectedEpochs::parse("c=0,p=0,e=0,g0=0,g63=0").unwrap();
+        let coherent = |snapshot: ObservedEpochs| {
+            assert_eq!(snapshot.catalog, snapshot.program);
+            assert_eq!(snapshot.catalog, snapshot.erasure);
+            assert_eq!(snapshot.grants, [(0, snapshot.catalog), (63, snapshot.catalog)]);
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..1024 {
+                        plan.apply(&tracker);
+                    }
+                });
+            }
+            start.wait();
+            for _ in 0..2048 {
+                coherent(tracker.observe(&[0, 63]));
+                coherent(tracker.check(&expected).unwrap_or_else(|observed| observed));
+            }
+        });
+        assert_eq!(tracker.catalog(), 2048);
+        coherent(tracker.observe(&[0, 63]));
     }
 
     #[test]
