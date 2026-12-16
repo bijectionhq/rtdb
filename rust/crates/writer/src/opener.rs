@@ -178,6 +178,7 @@ pub struct DatabaseOpener {
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     reclaim: Arc<dyn DomainReclaim>,
     ports: PoolPorts,
+    replication: logkeeper_contract::Replication,
 }
 
 impl DatabaseOpener {
@@ -196,7 +197,12 @@ impl DatabaseOpener {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory);
         attach_root_objects(&parent_roots, Arc::clone(&store));
-        Self { interpreters, domain, units, store, keys, settings, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports }
+        Self { interpreters, domain, units, store, keys, settings, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication: logkeeper_contract::Replication::Standard }
+    }
+
+    pub fn with_replication(mut self, replication: logkeeper_contract::Replication) -> Self {
+        self.replication = replication;
+        self
     }
 
     /// Sets the durable staging stock of every database opened by this deployment.
@@ -394,7 +400,8 @@ impl DatabaseOpener {
         };
         let protection = options.record_keys.protection(db_id, founder);
         let db_log = SegmentLog::new(db_id).with_frame_facts(self.frame_facts())
-            .with_record_facts(self.interpreters.records);
+            .with_record_facts(self.interpreters.records)
+            .with_replication(self.replication);
         WriterCore::open(options, db_log, protection)
     }
 

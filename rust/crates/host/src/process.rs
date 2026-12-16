@@ -718,6 +718,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     &settings.runtime,
                     firing,
                 )?;
+                let opener = opener.with_replication(own_log.verifier.replication());
                 // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
                 // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
                 rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
