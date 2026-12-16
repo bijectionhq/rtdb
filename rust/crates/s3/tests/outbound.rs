@@ -85,6 +85,9 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
                 ("PUT /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
                 ("DELETE /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
                 ("GET /test-bucket/registers/one", "200 OK", "etag: \"FiXture\"\r\n", "next", None),
+                ("DELETE /test-bucket/registers/one", "404 Not Found", "", "<Error><Code>AccessDenied</Code></Error>", Some("if-match: \"FiXture\"")),
+                ("PUT /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>ExpiredToken</Code></Error>", Some("if-none-match: *")),
+                ("PUT /test-bucket/registers/one", "409 Conflict", "", "<Error><Code>InvalidToken</Code></Error>", Some("if-match: \"FiXture\"")),
                 ("DELETE /test-bucket/registers/one", "204 No Content", "", "", Some("if-match: \"FiXture\"")),
                 ("DELETE /test-bucket/registers/one", "404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>", Some("if-match: \"FiXture\"")),
             ]);
@@ -149,6 +152,9 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
         let (body, current) = provider.registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap();
         assert_eq!(body, "next");
         assert_ne!(tag, current);
+        assert!(matches!(provider.registers.delete_tagged(&key, &current).await, Err(Error::PermissionDenied { .. })));
+        assert!(matches!(provider.registers.create(&key, Bytes::from_static(b"rtdb")).await, Err(Error::PermissionDenied { .. })));
+        assert!(matches!(provider.registers.replace(&key, &current, Bytes::from_static(b"rtdb")).await, Err(Error::PermissionDenied { .. })));
         assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
         assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
     };

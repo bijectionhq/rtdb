@@ -60,6 +60,8 @@
 -- Each request obtains its bearer access token from the configured absolute file and refuses unreadable, malformed or oversized credentials.
 -- Register, key and recovery media remain independent of the domain object provider.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
+-- An S3 denial by status or service code takes precedence over unchanged, occupied, conflict and retry outcomes.
+-- A denied response never establishes a missing lock configuration, an aborted upload or a settled deletion.
 -- S3 multipart completion sends each part's number, ETag and the base64 SHA-256 sent with that part.
 -- S3 staged uploads with tokens that lack part checksums can be aborted or checked for prior completion, and must be restaged to complete.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.

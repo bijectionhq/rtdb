@@ -223,7 +223,7 @@ impl S3BlobStore {
                     })?.into_bytes();
                     Ok(TaggedObject::Changed(bytes, tag))
                 }
-                Err(error) if conditional && sdk_status(&error) == Some(304) => Ok(TaggedObject::Unchanged),
+                Err(error) if conditional && condition_status(&error) == Some(304) => Ok(TaggedObject::Unchanged),
                 Err(error) => Err(map_sdk_error(&key, error)),
             }
         }).await;
@@ -376,11 +376,7 @@ async fn open_probed(
                             == Some(&ObjectLockEnabled::Enabled);
                         (enabled, if enabled { "s3:object-lock:enabled".into() } else { "s3:object-lock:disabled".into() })
                     }
-                    Err(error)
-                        if error.as_service_error().and_then(ProvideErrorMetadata::code)
-                            == Some("ObjectLockConfigurationNotFoundError")
-                            || error.raw_response().map(|r| r.status().as_u16()) == Some(404) =>
-                    {
+                    Err(error) if missing_response(&error, "ObjectLockConfigurationNotFoundError") => {
                         (false, "s3:object-lock:not-configured".into())
                     }
                     Err(error) => {
@@ -475,6 +471,23 @@ fn sdk_status<E>(error: &SdkError<E>) -> Option<u16> {
     error.raw_response().map(|response| response.status().as_u16())
 }
 
+fn sdk_denied<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
+    matches!(sdk_status(error), Some(401 | 403))
+        || matches!(error.as_service_error().and_then(ProvideErrorMetadata::code),
+            Some("AccessDenied" | "ExpiredToken" | "InvalidAccessKeyId" | "InvalidToken" | "SignatureDoesNotMatch"
+                | "TokenRefreshRequired" | "AccountProblem" | "AllAccessDisabled"))
+}
+
+// A denial cannot establish the outcome of a conditional request.
+fn condition_status<E: ProvideErrorMetadata>(error: &SdkError<E>) -> Option<u16> {
+    sdk_status(error).filter(|_| !sdk_denied(error))
+}
+
+fn missing_response<E: ProvideErrorMetadata>(error: &SdkError<E>, absent_code: &str) -> bool {
+    !sdk_denied(error) && (sdk_status(error) == Some(404)
+        || error.as_service_error().and_then(ProvideErrorMetadata::code) == Some(absent_code))
+}
+
 fn describe_sdk_error<E: ProvideErrorMetadata + std::fmt::Debug>(error: &SdkError<E>) -> String {
     let status = sdk_status(error);
     let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
@@ -516,12 +529,10 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
     if let Some(message) = saw_credentials {
         return Error::PermissionDenied { key: key.to_string(), message };
     }
+    if sdk_denied(&error) {
+        return Error::PermissionDenied { key: key.to_string(), message: describe_sdk_error(&error) };
+    }
     match (status, code) {
-        (Some(401 | 403), _)
-        | (_, Some("AccessDenied" | "ExpiredToken" | "InvalidAccessKeyId" | "InvalidToken" | "SignatureDoesNotMatch"
-            | "TokenRefreshRequired" | "AccountProblem" | "AllAccessDisabled")) => {
-            Error::PermissionDenied { key: key.to_string(), message: describe_sdk_error(&error) }
-        }
         (Some(429 | 503), _)
         | (_, Some("ConditionalRequestConflict" | "SlowDown" | "ServiceUnavailable" | "Throttling" | "ThrottlingException")) => {
             Error::IoLaneFull
@@ -667,8 +678,8 @@ impl BlobStore for S3BlobStore {
                 .if_none_match("*").body(ByteStream::from(bytes)).send().await
             {
                 Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(&key, out.e_tag())?)),
-                Err(error) if sdk_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
-                Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
+                Err(error) if condition_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
+                Err(error) if condition_status(&error) == Some(409) => Err(Error::IoLaneFull),
                 Err(error) => Err(map_sdk_error(&key, error)),
             }
         }).await
@@ -685,8 +696,8 @@ impl BlobStore for S3BlobStore {
                 .if_match(tag.0).body(ByteStream::from(bytes)).send().await
             {
                 Ok(out) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, out.e_tag())?)),
-                Err(error) if matches!(sdk_status(&error), Some(404 | 412)) => Ok(ReplaceOutcome::Conflict),
-                Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
+                Err(error) if matches!(condition_status(&error), Some(404 | 412)) => Ok(ReplaceOutcome::Conflict),
+                Err(error) if condition_status(&error) == Some(409) => Err(Error::IoLaneFull),
                 Err(error) => Err(map_sdk_error(&key, error)),
             }
         }).await
@@ -703,9 +714,9 @@ impl BlobStore for S3BlobStore {
                 .if_match(tag.0).send().await
             {
                 Ok(_) => Ok(true),
-                Err(error) if sdk_status(&error) == Some(404) => Ok(true),
-                Err(error) if sdk_status(&error) == Some(412) => Ok(false),
-                Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
+                Err(error) if condition_status(&error) == Some(404) => Ok(true),
+                Err(error) if condition_status(&error) == Some(412) => Ok(false),
+                Err(error) if condition_status(&error) == Some(409) => Err(Error::IoLaneFull),
                 Err(error) => Err(map_sdk_error(&key, error)),
             }
         }).await
@@ -1068,8 +1079,8 @@ async fn complete_multipart(
         .await
     {
         Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(key, out.e_tag())?)),
-        Err(error) if sdk_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
-        Err(error) if sdk_status(&error) == Some(409) => Err(Error::IoLaneFull),
+        Err(error) if condition_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
+        Err(error) if condition_status(&error) == Some(409) => Err(Error::IoLaneFull),
         Err(error) => Err(map_sdk_error(key, error)),
     }
 }
@@ -1119,13 +1130,7 @@ async fn abort_multipart(
         .await
     {
         Ok(_) => Ok(()),
-        Err(error)
-            if error.raw_response().map(|r| r.status().as_u16()) == Some(404)
-                || error.as_service_error().and_then(ProvideErrorMetadata::code)
-                    == Some("NoSuchUpload") =>
-        {
-            Ok(())
-        }
+        Err(error) if missing_response(&error, "NoSuchUpload") => Ok(()),
         Err(error) => Err(map_sdk_error(key, error)),
     }
 }
@@ -1287,9 +1292,7 @@ impl BlobRetirement for S3BlobStore {
                         }
                         match del.send().await {
                             Ok(_) => {}
-                            Err(error)
-                                if error.raw_response().map(|r| r.status().as_u16()) == Some(403) =>
-                            {
+                            Err(error) if sdk_status(&error) == Some(403) => {
                                 // Check whether this 403 is an active Object Lock retention hold.
                                 if let Some(vid) = &version_id {
                                     if let Ok(ret) = client
@@ -1312,8 +1315,7 @@ impl BlobRetirement for S3BlobStore {
                                 }
                                 return Err(map_sdk_error(&key_owned, error));
                             }
-                            Err(error)
-                                if error.raw_response().map(|r| r.status().as_u16()) == Some(404) => {}
+                            Err(error) if condition_status(&error) == Some(404) => {}
                             Err(error) => return Err(map_sdk_error(&key_owned, error)),
                         }
                     }
@@ -1327,7 +1329,7 @@ impl BlobRetirement for S3BlobStore {
                     // Unversioned bucket fallback: delete current key directly if present.
                     match client.delete_object().bucket(&bucket).key(physical.as_str()).send().await {
                         Ok(_) => {}
-                        Err(error) if error.raw_response().map(|r| r.status().as_u16()) == Some(404) => {}
+                        Err(error) if condition_status(&error) == Some(404) => {}
                         Err(error) => return Err(map_sdk_error(&key_owned, error)),
                     }
                 }
@@ -1504,6 +1506,28 @@ mod tests {
             .next_key_marker("directory/key").next_version_id_marker("version").build();
         let first = VersionMarkers::after(&repeated, None, &key).unwrap();
         assert!(VersionMarkers::after(&repeated, first.as_ref(), &key).is_err());
+    }
+
+    #[test]
+    fn response_statuses_cannot_turn_denials_into_absence_or_precondition_outcomes() {
+        use aws_sdk_s3::{config::http::HttpResponse, error::ErrorMetadata, operation::get_object::GetObjectError, primitives::SdkBody};
+
+        let reply = |status: u16, code: &str| {
+            let response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
+            let metadata = ErrorMetadata::builder().code(code).build();
+            SdkError::service_error(GetObjectError::generic(metadata), response)
+        };
+        let key = ObjectKey::new("one").unwrap();
+        for absent in ["NoSuchUpload", "ObjectLockConfigurationNotFoundError"] {
+            assert!(missing_response(&reply(400, absent), absent));
+            assert!(!missing_response(&reply(403, absent), absent));
+            assert!(!missing_response(&reply(404, "AccessDenied"), absent));
+        }
+        for status in [304, 404, 409, 412] {
+            let error = reply(status, "SignatureDoesNotMatch");
+            assert_eq!(condition_status(&error), None);
+            assert!(matches!(map_sdk_error(&key, error), Error::PermissionDenied { .. }));
+        }
     }
 
     #[test]
