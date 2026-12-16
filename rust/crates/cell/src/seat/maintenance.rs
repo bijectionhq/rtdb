@@ -3,7 +3,7 @@ use std::time::Duration;
 use logkeeper_contract::{Head, Lsn, Versioned};
 use rtdb_fold_persisted::HeadState;
 use rtdb_catalog::Decision;
-use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, JobRoot};
+use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_writer::due::{Disposition, DueSet, ReportPosition};
 use rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp};
 use rtdb_writer::{Drained, Narrowing, Restored};
@@ -64,15 +64,15 @@ impl DatabaseMaintenance<'_> {
         let Some(root) = self.job_root().await? else { return Ok(()) };
         let cancellation = CancellationToken::new();
         let db_id = Uuid::from_bytes(self.0.handle.database_id());
-        worker.retire_artefacts(db_id, root, self.0.writer(), &cancellation).await?;
+        let writer = self.0.writer();
+        worker.retire_artefacts(db_id, root, &writer, &cancellation).await?;
         let Some(root) = self.job_root().await? else { return Ok(()) };
-        let mut requests = worker.compaction_requests(db_id, root).await?;
-        requests.extend(worker.section_requests(db_id, root).await?.complete()?);
-        for request in requests {
-            if let Some(built) = worker.build(&request, &cancellation).await? {
-                self.accept_job(request, JobReply::Built(built)).await?;
-            }
-        }
+        let requests = worker.compaction_requests(db_id, root).await?;
+        let decisions = worker.publish_local(requests, &cancellation, writer).await?;
+        let Some(after) = self.job_root().await? else { return Ok(()) };
+        if after == root && decisions.contains(&Decision::Applied) { return Ok(()); }
+        let sections = worker.section_requests(db_id, after).await?.complete()?;
+        worker.publish_local(sections, &cancellation, writer).await?;
         Ok(())
     }
 

@@ -611,7 +611,14 @@ enum PublicationDependency {
     OrderedSections,
 }
 
+/// The submitter of a maintenance pass can prepare its own checkpoint after receiving the verdict.
+enum CheckpointOwner {
+    Writer,
+    Submitter,
+}
+
 pub(super) struct PreparedPublication {
+    checkpoint: CheckpointOwner,
     request: PublicationRequest,
     epoch: AppendAuthority,
     predecessor: PublicationPredecessor,
@@ -677,6 +684,7 @@ impl PublicationBasis {
         let keys = published_keys(&record)?;
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record))?;
         Ok(PreparedPublication {
+            checkpoint: CheckpointOwner::Writer,
             request, epoch: self.epoch, predecessor, dependency, horizon: self.horizon, decision,
             erase_basis, pages, rewrite, keys, sections, planned,
         })
@@ -684,6 +692,10 @@ impl PublicationBasis {
 }
 
 impl PreparedPublication {
+    pub(super) fn checkpoint_on_submitter(&mut self) {
+        self.checkpoint = CheckpointOwner::Submitter;
+    }
+
     pub(super) fn record(&self) -> &PublishRecord { self.request.record() }
 
     pub(super) fn rewrite(&self) -> Option<rtdb_maintenance::CapRewrite> { self.rewrite }
@@ -715,6 +727,101 @@ impl PreparedPublication {
     }
 }
 
+/// A fork scan may wait on every table page. Only its exact catalog and lineage can use the result.
+pub(super) struct ForkScan {
+    epoch: AppendAuthority,
+    head: HeadState,
+    codec: &'static dyn rtdb_fold_persisted::HeadExtension,
+    at: u64,
+}
+
+pub(super) struct MaterializedFork {
+    scan: ForkScan,
+    entry: rtdb_history::Entry,
+}
+
+impl ForkScan {
+    pub(super) async fn prepare(self) -> Result<Option<MaterializedFork>> {
+        let catalog = self.head.catalog();
+        if rtdb_maintenance::masked_files_remain(catalog)
+            || rtdb_maintenance::capped_files_remain(catalog, self.codec, self.at).await?
+            || self.head.meta.fork_edge().is_some() && rtdb_maintenance::inherited_files_remain(catalog).await?
+        {
+            return Ok(None);
+        }
+        let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
+            at: Version(self.at),
+        })?.into_untyped();
+        Ok(Some(MaterializedFork { scan: self, entry: rtdb_history::Entry::new(vec![section])? }))
+    }
+}
+
+pub(super) struct JobCheckpoint {
+    epoch: AppendAuthority,
+    checkpoint: Checkpoint,
+    dropped: bool,
+}
+
+pub(super) struct JobRootImage {
+    epoch: AppendAuthority,
+    pages: PreparedRoot,
+    dropped: bool,
+}
+
+impl JobCheckpoint {
+    pub(super) async fn prepare(self) -> Result<JobRootImage> {
+        Ok(JobRootImage { epoch: self.epoch, pages: self.checkpoint.prepare().await?, dropped: self.dropped })
+    }
+}
+
+impl FlushWriter<'_> {
+    pub(super) fn fork_scan(&self) -> Result<Option<ForkScan>> {
+        let epoch = self.database.authority()?;
+        let head = self.database.state().transactions.head();
+        let at = head.meta.fork_caps().iter().map(|cap| cap.at)
+            .chain(head.meta.fork_edge().map(|edge| edge.through.0)).max();
+        Ok(at.map(|at| ForkScan { epoch, head: head.clone(), codec: self.database.catalogs().head_codec(), at }))
+    }
+
+    pub(super) async fn materialize_fork(&mut self, prepared: MaterializedFork) -> Result<()> {
+        let MaterializedFork { scan, entry } = prepared;
+        self.database.require_authority(scan.epoch)?;
+        let current = self.database.state().transactions.head();
+        if Arc::ptr_eq(&current.meta, &scan.head.meta) && Arc::ptr_eq(current.catalog(), scan.head.catalog()) {
+            self.database.writes().append_sections(scan.epoch, entry).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn job_checkpoint(&mut self) -> Result<Option<JobCheckpoint>> {
+        let epoch = self.database.authority()?;
+        if !self.catalog_due(epoch)? { return Ok(None); }
+        let (checkpoint, dropped) = self.prepare_cut(epoch, &RootCut::Head).await?;
+        Ok(Some(JobCheckpoint { epoch, checkpoint, dropped }))
+    }
+
+    /// A concurrent group can make the image obsolete. Its next flush covers the publication.
+    pub(super) async fn install_job_root(&mut self, image: JobRootImage) -> Result<Option<(AppendAuthority, SegmentScan)>> {
+        let JobRootImage { epoch, pages, dropped } = image;
+        self.database.require_authority(epoch)?;
+        let state = self.database.state();
+        let basis = &pages.basis;
+        if state.head != basis.through || !Arc::ptr_eq(&state.transactions.head().meta, &basis.meta)
+            || !basis.matches(state)? || !self.catalog_due(epoch)?
+            || !self.root_erasure_current(Some(&basis.erase)).await?
+        {
+            return Ok(None);
+        }
+        let mark = basis.erase.clone();
+        let (publish, retires) = self.stage_prepared_root(epoch, pages).await?;
+        if self.append_root(epoch, publish, retires, Some(&mark), dropped).await?.is_some() {
+            self.database.flush_read().register_roots(epoch, None).await?;
+            return Ok(Some((epoch, self.segment_scan()?)));
+        }
+        Ok(None)
+    }
+}
+
 impl FlushWriter<'_> {
     /// Decides a worker's reply to `request` and appends it through the write pipeline when the catalog applies it.
     /// A stale job's decision (`AlreadyApplied`, `InputNotLive`) is its outcome; a job no longer offered has none, and
@@ -723,10 +830,6 @@ impl FlushWriter<'_> {
         let Some(request) = prepare_job(request, reply)? else { return Ok(None) };
         self.database.refresh().await?;
         let prepared = self.database.flush_read().publication_basis()?.prepare(request, &self.database.buffers).await?;
-        self.accept_prepared_job(prepared).await
-    }
-
-    pub(super) async fn accept_prepared_job(&mut self, prepared: PreparedPublication) -> Result<Option<Decision>> {
         let decision = match self.publish_derived(prepared).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
             decided => decided?,
@@ -1070,7 +1173,12 @@ impl FlushWriter<'_> {
     }
 
     pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(RootPublish, bool)> {
-        let PreparedRoot { basis, image, chain, retirement } = self.checkpoint(writer_epoch, cut)?.prepare().await?;
+        let pages = self.checkpoint(writer_epoch, cut)?.prepare().await?;
+        self.stage_prepared_root(writer_epoch, pages).await
+    }
+
+    async fn stage_prepared_root(&mut self, writer_epoch: AppendAuthority, pages: PreparedRoot) -> Result<(RootPublish, bool)> {
+        let PreparedRoot { basis, image, chain, retirement } = pages;
         let meta = basis.meta;
         let t_through = meta.head().system_time;
         let lane = self.database.reaction_history_after().await?;
@@ -1205,8 +1313,8 @@ impl FlushWriter<'_> {
         }
     }
 
-    /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then
-    /// publishes the catalog alone if no rows wait to flush.
+    /// Appends a builder's derived publication as the next record and reports the catalog's decision on it.
+    /// A maintenance pass prepares the catalog checkpoint on its own task after the decision.
     /// Only an `Applied` decision is appended: replay folds every `Publish` it reads, so a refused one would stop it.
     ///
     /// A job's output, `planned` against the lineage chain's erase ledgers, is refused `rtdb/publish-ledger-overtaken`
@@ -1222,7 +1330,7 @@ impl FlushWriter<'_> {
         let compaction_horizon = self.database.flush_read().compaction_horizon();
         let exact = prepared.predecessor.matches(state.transactions.head(), state.head, at);
         let resident = prepared.resident(self.database, writer_epoch, exact)?;
-        let PreparedPublication { request, keys, sections, planned, horizon, decision, .. } = prepared;
+        let PreparedPublication { request, keys, sections, planned, horizon, decision, checkpoint, .. } = prepared;
         let missing_sketches = request.record().absorbs_erase_rewrite()
             && resident.catalog().absorbed_sketches(request.record()).is_none();
         let decision = if exact && compaction_horizon == horizon {
@@ -1244,8 +1352,9 @@ impl FlushWriter<'_> {
             self.database.seat.phase.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
             self.database.erasure_work().masked_under(&planned);
-            // With no rows to flush, nothing else would name the publication in a root.
-            if let Err(error) = self.publish_catalog(writer_epoch).await {
+            if matches!(checkpoint, CheckpointOwner::Writer)
+                && let Err(error) = self.publish_catalog(writer_epoch).await
+            {
                 tracing::warn!(code = %error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
             }
         }
@@ -1318,6 +1427,14 @@ impl FlushWriter<'_> {
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
     /// past the newest root. With no write to flush, an idle database names a published rewrite only so.
     pub(super) async fn publish_catalog(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
+        if !self.catalog_due(writer_epoch)? { return Ok(None); }
+        let at = self.publish_current_root(writer_epoch).await?;
+        self.drop_covered_segments(writer_epoch).await?;
+        self.database.flush_read().register_roots(writer_epoch, None).await?;
+        Ok(Some(at))
+    }
+
+    fn catalog_due(&self, writer_epoch: AppendAuthority) -> Result<bool> {
         let state = self.database.state();
         let head = state.transactions.head();
         if !self.database.flush_read().settled_for_flush(writer_epoch)?
@@ -1325,23 +1442,20 @@ impl FlushWriter<'_> {
             || !head.live().last_writes().is_empty()
             || !head.live().batch_times().is_empty()
         {
-            return Ok(None);
+            return Ok(false);
         }
         match state.root_publishes.clone() {
             Some((_, newest)) => {
                 if !head.catalog().image_complete(newest.root_publish.frontier) || state.names_newest_root()? {
-                    return Ok(None);
+                    return Ok(false);
                 }
             }
             // A birth root names no position in this log, and a fork child's names its parent's pages, so nothing forks
             // from either: the first root is cut here, once the database has a record to root or is a fork child.
             None if state.forked.is_some() || state.head >= state.floor => {}
-            None => return Ok(None),
+            None => return Ok(false),
         }
-        let at = self.publish_current_root(writer_epoch).await?;
-        self.drop_covered_segments(writer_epoch).await?;
-        self.database.flush_read().register_roots(writer_epoch, None).await?;
-        Ok(Some(at))
+        Ok(true)
     }
 
     /// Drops each rolled segment the newest root's checkpoint covers: nothing reads the log below the newest root, since
@@ -1894,6 +2008,58 @@ mod publication_tests {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};
     use super::*;
 
+    struct Local;
+
+    #[async_trait::async_trait]
+    impl rtdb_maintenance::jobs::JobWorkers for Local {
+        async fn workers(&self, _: &rtdb_keys::StorageDomain) -> Result<Vec<rtdb_domain::names::NodeId>> {
+            Ok(Vec::new())
+        }
+
+        async fn request(
+            &self, _: rtdb_domain::names::NodeId, _: &JobRequest, _: &tokio_util::sync::CancellationToken,
+        ) -> Result<JobReply> {
+            unreachable!("no remote workers")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_checkpoint_yields_to_a_write_and_cannot_install_its_overtaken_image() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "base")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        let root = writer.flush_read().job_root().unwrap();
+        let request = cell.jobs.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+            .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table())).unwrap();
+        let token = tokio_util::sync::CancellationToken::new();
+        let dispatcher = rtdb_maintenance::jobs::JobDispatcher::new(Arc::clone(&cell.jobs), Arc::new(Local));
+        let lost = cell.jobs.build(&request, &token).await.unwrap().unwrap();
+        let gate = Arc::new(tokio::sync::Barrier::new(2));
+        writer.flush_cut.checkpoint_gate = Some(Arc::clone(&gate));
+        writer.flush_cut.policy = FlushPolicy { bytes: u64::MAX, max_age: Duration::MAX };
+        let pipeline = crate::WriterHandle::new(writer);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let publish = dispatcher.pass(DATABASE, &pipeline, &token);
+            let foreground = async {
+                gate.wait().await;
+                pipeline.transact(put(2, 2, "concurrent")).await.unwrap();
+                gate.wait().await;
+            };
+            let (replan, ()) = tokio::join!(publish, foreground);
+            assert!(replan.unwrap());
+            assert_eq!(pipeline.job_root().await.unwrap().unwrap().digest, root.digest);
+            let stale = pipeline.accept_job(request, JobReply::Built(lost)).await.unwrap();
+            assert!(stale.is_some_and(|decision| decision != Decision::Applied));
+            pipeline.transact(put(3, 3, "after refusal")).await.unwrap();
+        }).await.unwrap();
+        let mut reader = cell.reader(DATABASE).await;
+        for key in [1, 2, 3] {
+            reader.writes().tx_status(&[key; 16]).await.unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn policy_checkpoint_and_compaction_each_promote_their_pending_root() {
         let cell = Cell::new();
@@ -1923,8 +2089,9 @@ mod publication_tests {
         let request = cell.jobs.compaction_requests(DATABASE, root).await.unwrap().into_iter()
             .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table())).unwrap();
         let built = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
-        assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(Decision::Applied));
-        let compacted = writer.flush_read().job_root().unwrap();
+        let pipeline = crate::WriterHandle::new(writer);
+        assert_eq!(pipeline.accept_job(request, JobReply::Built(built)).await.unwrap(), Some(Decision::Applied));
+        let compacted = pipeline.job_root().await.unwrap().unwrap();
         assert!(compacted.through > through);
         registered(&compacted).await;
     }

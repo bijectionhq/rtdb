@@ -24,6 +24,7 @@ use {
 };
 
 use super::*;
+use super::super::flush::{ForkScan, JobCheckpoint, JobRootImage, MaterializedFork, SegmentScan};
 use crate::{
     ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, ReadTo, RecordedHeadRestore, RecordedRestore, Restored,
     Roll, SeatGrant, SegmentReading,
@@ -194,7 +195,11 @@ pub(super) enum AfterCutControl {
     RetainedRoot { at: Option<u64>, reply: Reply<(u64, [u8; 32])> },
     ForkAt { child: DatabaseId, at: u64, reply: Reply<(u64, [u8; 32])> },
     RestoreTo { time: Timestamp, keep_undone: Option<String>, reply: Reply<Restored> },
-    AcceptJob { prepared: Box<PreparedPublication>, reply: Reply<Option<Decision>> },
+    ForkScan(Reply<Option<ForkScan>>),
+    MaterializeFork(Box<MaterializedFork>, Reply<()>),
+    JobCheckpoint(Reply<Option<JobCheckpoint>>),
+    InstallJobRoot(Box<JobRootImage>, Reply<Option<(AppendAuthority, SegmentScan)>>),
+    DropJobSegments(AppendAuthority, Box<SegmentEvidence>, Reply<()>),
 }
 
 fn finish<T>(db: &WriterCore, status: &Observations, reply: Reply<T>, result: Result<T>) {
@@ -638,12 +643,23 @@ impl AfterCutControl {
                 let result = db.forks().restore_to(time, keep_undone).await;
                 finish(db, status, reply, result);
             }
-            Self::AcceptJob { prepared, reply } => {
-                let clock = db.monotonic();
-                let start = clock.now();
-                let result = db.flush_writer().accept_prepared_job(*prepared).await;
-                tracing::debug!(target: "rtdb::writer::commit",
-                    accept_job_us = clock.now().saturating_duration_since(start).as_micros() as u64);
+            Self::ForkScan(reply) => {
+                let _ = reply.send(db.flush_writer().fork_scan());
+            }
+            Self::MaterializeFork(prepared, reply) => {
+                let result = db.flush_writer().materialize_fork(*prepared).await;
+                finish(db, status, reply, result);
+            }
+            Self::JobCheckpoint(reply) => {
+                let result = db.flush_writer().job_checkpoint().await;
+                finish(db, status, reply, result);
+            }
+            Self::DropJobSegments(epoch, evidence, reply) => {
+                let result = db.flush_writer().drop_prepared_segments(epoch, *evidence).await;
+                finish(db, status, reply, result);
+            }
+            Self::InstallJobRoot(image, reply) => {
+                let result = db.flush_writer().install_job_root(*image).await;
                 finish(db, status, reply, result);
             }
         }
@@ -1033,9 +1049,47 @@ impl WriterHandle {
 
     pub async fn accept_job(&self, request: JobRequest, reply_job: JobReply) -> Result<Option<Decision>> {
         let Some(request) = super::super::flush::prepare_job(&request, reply_job)? else { return Ok(None) };
-        self.offer_publication(request, |prepared, reply| {
-            Submission::AfterCut(Box::new(AfterCutControl::AcceptJob { prepared, reply }))
-        }).await
+        match self.publish_maintenance(request).await {
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
+            decided => decided.map(Some),
+        }
+    }
+
+    async fn publish_maintenance(&self, request: PublicationRequest) -> Result<Decision> {
+        let decision = self.offer_publication(request, |mut prepared, reply| {
+            prepared.checkpoint_on_submitter();
+            Submission::Publication(prepared, reply)
+        }).await?;
+        if decision == Decision::Applied {
+            if let Err(error) = self.settle_job_fork().await {
+                tracing::warn!(code = %error.code.name, "Reclamation will retry fork materialization");
+            }
+            if let Err(error) = self.checkpoint_job().await {
+                tracing::warn!(code = %error.code.name, "Reclamation will retry the catalog checkpoint");
+            }
+        }
+        Ok(decision)
+    }
+
+    async fn settle_job_fork(&self) -> Result<()> {
+        if let Some(scan) = self.call_after_cut(AfterCutControl::ForkScan).await?
+            && let Some(prepared) = scan.prepare().await?
+        {
+            self.call_after_cut(|reply| AfterCutControl::MaterializeFork(Box::new(prepared), reply)).await?;
+        }
+        Ok(())
+    }
+
+    async fn checkpoint_job(&self) -> Result<()> {
+        if let Some(checkpoint) = self.call_after_cut(AfterCutControl::JobCheckpoint).await? {
+            let image = checkpoint.prepare().await?;
+            let installed = self.call_after_cut(|reply| AfterCutControl::InstallJobRoot(Box::new(image), reply)).await?;
+            if let Some((epoch, scan)) = installed {
+                let evidence = scan.prepare().await?;
+                self.call_after_cut(|reply| AfterCutControl::DropJobSegments(epoch, Box::new(evidence), reply)).await?;
+            }
+        }
+        Ok(())
     }
 
     pub async fn open_writer(&self, won: Won) -> Result<Version> {
@@ -1170,5 +1224,28 @@ impl WriterHandle {
 
     pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
         self.call_control(|reply| WriterControl::ErasuresOnlySince { after, reply }).await
+    }
+}
+
+/// A pass borrows the writer through completion of its checkpoint and fork scan.
+/// Keep the publication in the priority queue shared with other derived work.
+#[async_trait::async_trait]
+impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
+    async fn job_root(&self) -> Result<Option<JobRoot>> {
+        WriterHandle::job_root(self).await
+    }
+
+    async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
+        rtdb_maintenance::jobs::JobWriter::retirement_owners(*self).await
+    }
+
+    async fn publish_job(
+        &self, _root: &JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
+    ) -> Result<Decision> {
+        self.publish_maintenance(PublicationRequest::prepare(record, planned)?).await
+    }
+
+    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {
+        rtdb_maintenance::jobs::JobWriter::maintain_routers(*self, cancellation).await
     }
 }

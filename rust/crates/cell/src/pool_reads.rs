@@ -15,7 +15,9 @@ use rtdb_writer::DatabaseOpener;
 use std::sync::Arc;
 
 use rtdb_database::{DatabaseHandle, ReplicaRead};
-use crate::followers::{Followers, open_pool_follower};
+use crate::followers::{Followers, StandingScope, open_pool_follower};
+use crate::fresh::FreshProbes;
+use rtdb_database::read_capture::CapturedHead;
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_records::records::NameRecord;
@@ -43,13 +45,15 @@ pub struct PoolReads {
     registers: DueStore,
     log: PoolLog,
     opener: DatabaseOpener,
-    followers: Followers,
+    followers: Followers<logkeeper_contract::HeadVersion>,
+    probes: FreshProbes,
 }
 
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
         let PoolReadsParts { cell, pool, registers, log, opener, max_followed } = parts;
-        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed) }
+        let probes = FreshProbes::new(log.clone());
+        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed), probes }
     }
 
     pub fn pool(&self) -> &Pool { &self.pool }
@@ -91,11 +95,54 @@ impl PoolReads {
     /// by every read of it here, which follows the database's log for as long as reads keep it among this member's
     /// followed databases.
     pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {
-        let handle = self.followers.follow(db_id, || {
+        self.follow(db_id).await.map(|pair| pair.0)
+    }
+
+    async fn follow(&self, db_id: DatabaseId) -> Result<(Arc<DatabaseHandle>, logkeeper_contract::HeadVersion)> {
+        let (handle, version) = self.followers.follow_with(db_id, || {
             open_pool_follower(&self.pool, &self.log, &self.opener, db_id)
         }).await?;
-        handle.ensure_follower_runtime()?;
-        Ok(handle)
+        if let Err(error) = handle.ensure_follower_runtime() {
+            self.followers.discard(db_id, &handle);
+            return Err(error);
+        }
+        Ok((handle, version))
+    }
+
+    /// The number of live replicas retained for reuse, after releasing ended replicas.
+    pub fn active_followers(&self) -> usize { self.followers.active() }
+
+    /// Releases the cached replica without interrupting reads that already hold it.
+    pub fn forget_follower(&self, db_id: DatabaseId) { self.followers.forget(db_id); }
+
+    /// Captures a scoped head from the pool's log without a writer read index.
+    /// The replica's progress round can return its old prefix on a fence.
+    /// A later successful round on the same segment rules that out, even before a successor seals.
+    pub async fn fresh_head(&self, db_id: DatabaseId, writer_epoch: u64, pool: &str) -> Result<CapturedHead> {
+        use logkeeper_contract::Head;
+        use rtdb_log::FreshCut;
+
+        let scope = StandingScope { pool: self.pool.clone(), log: self.log.database(db_id.uuid()) };
+        scope.require_pool(Some(pool))?;
+        let probe = self.probes.of(Db(db_id.uuid()));
+        for _ in 0..2 {
+            let (handle, opened) = self.follow(db_id).await?;
+            handle.follower_progress().await?;
+            let captured = handle.follower_head()?;
+            let fresh = probe.cut().await?;
+            let checked = scope.checked_head(writer_epoch).await?;
+            let current = checked.version == opened && match (checked.value, fresh) {
+                (Head::Hot { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => segment == confirmed,
+                (Head::Cold(image), FreshCut::Cold { through, .. }) => image.cut.through == through,
+                _ => false,
+            };
+            if current {
+                let admission = handle.admit_replica_read(Some(captured.cut().basis.position())).await?;
+                return Ok(admission.admit_owner(&captured));
+            }
+            self.followers.discard(db_id, &handle);
+        }
+        Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The followed head changed during the read"))
     }
 
     /// Principal grants apply only while the published database is placed in this pool.
@@ -165,6 +212,105 @@ mod tests {
     use super::*;
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
+    use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
+    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+
+    fn pool_reads(cell: &HostedCell) -> PoolReads {
+        let scope = CellLogs::scope();
+        PoolReads::new(PoolReadsParts {
+            cell: Cell::new(scope.cell.as_str()), pool: Pool::new(scope.pool.name.as_str()),
+            registers: DueStore::in_memory(), log: cell.logs().observer_pool(),
+            opener: cell.storage().clone(), max_followed: 2,
+        })
+    }
+
+    fn put(key: u8, table: &str) -> GuardedWrite {
+        let row = Row {
+            id: EntityId::Integer(i64::from(key)), valid: None,
+            cells: [("text".into(), TxCell::Value(Value::Utf8(table.into())))].into(),
+        };
+        GuardedWrite {
+            adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
+            write_admission: None, anchor: Default::default(), key: vec![key; 16],
+            require: vec![], window: Window::default(), guards: vec![], otherwise: Effects::default(), requires: vec![],
+            then: RowEffect::Put { table: TableRef::new("public", table), rows: vec![row], if_absent: false }.into(),
+        }
+    }
+
+    async fn epoch(cell: &HostedCell, id: Uuid) -> u64 {
+        cell.logs().observer(id).observe_head().await.unwrap().writer_epoch
+    }
+
+    #[tokio::test]
+    async fn fresh_pool_capture_sees_a_later_commit_after_the_writer_shuts_down() {
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(31);
+        let db = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let reads = pool_reads(&cell);
+        let (reader, _) = reads.follow(db).await.unwrap();
+        assert_eq!(reader.local_writer_epoch().await, None);
+        let table = TableRef::new("public", "later");
+        assert!(!reader.follower_head().unwrap().contains_table(&table));
+        let committed = writer.transact(put(1, "later")).await.unwrap();
+        writer.shutdown().await.unwrap();
+        drop(writer);
+
+        let current = epoch(&cell, id).await;
+        let pool = reads.pool().as_str();
+        let head = reads.fresh_head(db, current, pool).await.unwrap();
+        assert!(head.cut().basis.position() >= committed.basis.position());
+        assert!(head.read(head.cut(), std::slice::from_ref(&table)).await.unwrap().contains_table(&table));
+        assert!(Arc::ptr_eq(&reader, &reads.follow(db).await.unwrap().0));
+        assert_eq!(reads.fresh_head(db, current + 1, pool).await.unwrap_err().code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+        assert_eq!(reads.fresh_head(db, current, "other").await.unwrap_err().code, rtdb_writer::errors::WORKLOAD_GRANT);
+    }
+
+    #[tokio::test]
+    async fn a_parked_parent_wakes_and_advances_independently_of_its_shared_fork_root() {
+        use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let (parent, child) = (Uuid::from_u128(32), Uuid::from_u128(33));
+        let (db, fork) = (DatabaseId::from(parent), DatabaseId::from(child));
+        cell.create(parent).await;
+        let writer = cell.writer(parent, 1).await;
+        writer.transact(put(1, "inherited")).await.unwrap();
+        let (at, root) = writer.retained_root(None).await.unwrap();
+        assert_eq!(writer.fork_at(fork, at).await.unwrap(), (at, root));
+        cell.logs().bear_fork(child, parent, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
+
+        let reads = pool_reads(&cell);
+        let pool = reads.pool().as_str();
+        let (old, _) = reads.follow(db).await.unwrap();
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap();
+        drop(writer);
+        let inherited = TableRef::new("public", "inherited");
+        let cold = reads.fresh_head(db, epoch(&cell, parent).await, pool).await.unwrap();
+        assert!(cold.contains_table(&inherited));
+        assert_eq!(reads.active_followers(), 0);
+
+        let awake = cell.writer(parent, 2).await;
+        let (new, _) = reads.follow(db).await.unwrap();
+        assert!(!Arc::ptr_eq(&old, &new));
+        let commit = awake.transact(put(2, "parent_only")).await.unwrap();
+        let head = reads.fresh_head(db, epoch(&cell, parent).await, pool).await.unwrap();
+        let added = TableRef::new("public", "parent_only");
+        assert!(head.cut().basis.position() >= commit.basis.position());
+        assert!(head.contains_table(&added));
+        let _child_writer = cell.writer(child, 1).await;
+        let branch = reads.fresh_head(fork, epoch(&cell, child).await, pool).await.unwrap();
+        let read = branch.read(branch.cut(), std::slice::from_ref(&inherited)).await.unwrap();
+        assert!(read.contains_table(&inherited));
+        assert!(!branch.contains_table(&added));
+        assert_eq!(reads.active_followers(), 2);
+        reads.forget_follower(db);
+        assert_eq!(reads.active_followers(), 1);
+        assert!(new.follower_head().unwrap().contains_table(&added));
+    }
+
     #[tokio::test]
     async fn pool_admission_hides_absent_unprovisioned_and_unauthorized_databases_equally() {
         use rtdb_cell_records::records::NamedRecord;
@@ -231,7 +377,7 @@ mod tests {
         cell.create(id).await;
         let pool = Pool::new(CellLogs::scope().pool.to_string());
         let log = cell.logs().observer_pool();
-        let reader = open_pool_follower(&pool, &log, cell.storage(), DatabaseId::from(id)).await.unwrap();
+        let (reader, _) = open_pool_follower(&pool, &log, cell.storage(), DatabaseId::from(id)).await.unwrap();
         assert!(reader.follows());
         assert_eq!(
             reader.adapter_scope(1, Some("another-pool")).await.unwrap_err().code,

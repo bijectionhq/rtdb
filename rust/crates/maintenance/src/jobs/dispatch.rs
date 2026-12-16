@@ -56,10 +56,10 @@ impl JobDispatcher {
     }
 
     /// One pass over the newest Home catalog and its router maintenance.
-    pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<bool> {
+    pub async fn pass(&self, db_id: Uuid, db_writer: impl JobWriter, cancellation: &CancellationToken) -> Result<bool> {
         let mut replan = false;
         if let Some(root) = db_writer.job_root().await? {
-            replan = self.pass_at(db_id, db_writer, root, cancellation).await?;
+            replan = self.pass_at(db_id, &db_writer, root, cancellation).await?;
         }
         if cancellation.is_cancelled() { return Ok(true); }
         let router_work = db_writer.maintain_routers(cancellation).await?;
@@ -68,14 +68,14 @@ impl JobDispatcher {
 
     /// Settles the detached sections where each catalog is written.
     pub async fn retire_index_stage(
-        &self, db_id: Uuid, writer: &dyn JobWriter, table: &rtdb_value::id::TableRef,
+        &self, db_id: Uuid, writer: impl JobWriter, table: &rtdb_value::id::TableRef,
         cancellation: &CancellationToken,
     ) -> Result<bool> {
         let mut owed = false;
         for owner in writer.retirement_owners().await? {
             if cancellation.is_cancelled() { return Ok(true); }
             let result = match owner {
-                RetirementOwner::Local(root) => self.jobs.retire_stage_sections(db_id, root, table, writer).await,
+                RetirementOwner::Local(root) => self.jobs.retire_stage_sections(db_id, root, table, &writer).await,
                 RetirementOwner::Unavailable(shard) => {
                     tracing::debug!(%db_id, shard, "A catalog owner or root is not available for retirement");
                     Ok(true)
@@ -130,10 +130,10 @@ impl JobDispatcher {
     }
 
     /// Drives the complete-table rewrites owed by an explicit floor raise.
-    pub async fn prune_history(&self, db_id: Uuid, writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<()> {
+    pub async fn prune_history(&self, db_id: Uuid, writer: impl JobWriter, cancellation: &CancellationToken) -> Result<()> {
         let Some(root) = writer.job_root().await? else { return Ok(()) };
         let requests = self.jobs.pruning_requests(db_id, root).await?;
-        self.publish_requests(writer, requests, cancellation).await?;
+        self.publish_requests(&writer, requests, cancellation).await?;
         Ok(())
     }
 
@@ -172,6 +172,23 @@ impl JobDispatcher {
                 Ok(None)
             }
         }
+    }
+}
+
+impl DomainJobs {
+    /// Local passes hold the same per-table slot through build, preparation and ordered publication as remote passes.
+    pub async fn publish_local(
+        &self, requests: Vec<JobRequest>, cancellation: &CancellationToken, writer: impl JobWriter,
+    ) -> Result<Vec<Decision>> {
+        let writer = &writer;
+        run_requests(requests, cancellation, move |request, token| async move {
+            let Some(record) = self.build(&request, &token).await? else { return Ok(None) };
+            if token.is_cancelled() { return Ok(None); }
+            match writer.publish_job(&request.root, record, request.ledger).await {
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
+                decided => decided.map(Some),
+            }
+        }).await
     }
 }
 
@@ -299,6 +316,34 @@ mod tests {
         assert_eq!(&*started.lock().unwrap(), &["first", "independent", "second"]);
         independent.add_permits(1);
         assert_eq!(dispatch.await.unwrap(), vec![Decision::Applied; 3]);
+    }
+
+    #[tokio::test]
+    async fn a_full_pass_admits_no_more_tables_until_publication_finishes() {
+        let requests = (0..=TABLE_CONCURRENCY).map(|id| JobRequest {
+            database_id: [1; 16],
+            root: JobRoot::covering(1, 1, [0; 32], rtdb_value::timestamp::Timestamp::MIN, 1),
+            ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
+            job: JobKind::Compaction {
+                table: rtdb_value::id::TableRef::new("public", format!("table_{id}")),
+                output: id.to_string(),
+            },
+        }).collect();
+        let cancellation = CancellationToken::new();
+        let started = tokio::sync::Semaphore::new(0);
+        let release = tokio::sync::Semaphore::new(0);
+        let mut pass = Box::pin(run_requests(requests, &cancellation, |_, _| async {
+            started.add_permits(1);
+            release.acquire().await.unwrap().forget();
+            Ok(Some(Decision::Applied))
+        }));
+        assert!(futures::poll!(pass.as_mut()).is_pending());
+        assert_eq!(started.available_permits(), TABLE_CONCURRENCY);
+        release.add_permits(1);
+        assert!(futures::poll!(pass.as_mut()).is_pending());
+        assert_eq!(started.available_permits(), TABLE_CONCURRENCY + 1);
+        release.add_permits(TABLE_CONCURRENCY);
+        assert_eq!(pass.await.unwrap(), vec![Decision::Applied; TABLE_CONCURRENCY + 1]);
     }
 
     #[tokio::test]
