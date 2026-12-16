@@ -1,40 +1,40 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab0(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab1(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab1(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab2(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab2(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-INSERT INTO tab0 VALUES(83,0,38)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (1, CAST(83 AS INTEGER), CAST(0 AS INTEGER), CAST(38 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(26,0,79)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (2, CAST(26 AS INTEGER), CAST(0 AS INTEGER), CAST(79 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(43,81,24)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (3, CAST(43 AS INTEGER), CAST(81 AS INTEGER), CAST(24 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(22,6,8)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (1, CAST(22 AS INTEGER), CAST(6 AS INTEGER), CAST(8 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(28,57,45)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (2, CAST(28 AS INTEGER), CAST(57 AS INTEGER), CAST(45 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(82,44,71)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (3, CAST(82 AS INTEGER), CAST(44 AS INTEGER), CAST(71 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(15,61,87)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (1, CAST(15 AS INTEGER), CAST(61 AS INTEGER), CAST(87 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(91,59,79)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (2, CAST(91 AS INTEGER), CAST(59 AS INTEGER), CAST(79 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(92,41,58)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (3, CAST(92 AS INTEGER), CAST(41 AS INTEGER), CAST(58 AS INTEGER))
 
 query I rowsort
 SELECT DISTINCT col0 * - cor0.col0 + cor0.col0 AS col0 FROM tab0 AS cor0 GROUP BY cor0.col0
@@ -580,7 +580,7 @@ SELECT - + COALESCE ( 37, + tab2.col1, - 38 * - tab2.col2 + - 41 * tab2.col0 ) D
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-66
-SELECT - + COALESCE ( 37, + tab2.col1, - 38 * - tab2.col2 + - 41 * tab2.col0 ) / 45 FROM tab2 GROUP BY col0
+SELECT - + COALESCE ( 37, + MIN ( tab2.col1 ), - 38 * - MIN ( tab2.col2 ) + - 41 * tab2.col0 ) / 45 FROM tab2 GROUP BY col0
 ----
 0
 0
@@ -1603,7 +1603,7 @@ SELECT + 33 FROM tab0 AS cor0 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT COALESCE ( - 30, - col1 * cor0.col2 + - 56 ) AS col1 FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col0
+SELECT DISTINCT COALESCE ( - 30, - MIN ( col1 ) * MIN ( cor0.col2 ) + - 56 ) AS col1 FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col0
 ----
 -30
 
@@ -4371,7 +4371,7 @@ SELECT + cor0.col1 / + cor0.col1 AS col2 FROM tab1 AS cor0 GROUP BY cor0.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( + 82, - cor0.col0 * col1 ) AS col0 FROM tab2 AS cor0 GROUP BY cor0.col1
+SELECT + COALESCE ( + 82, - MIN ( cor0.col0 ) * col1 ) AS col0 FROM tab2 AS cor0 GROUP BY cor0.col1
 ----
 82
 82
@@ -6621,7 +6621,7 @@ SELECT DISTINCT cor0.col1 / + 7 AS col0 FROM tab1 AS cor0 GROUP BY cor0.col1, co
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL COALESCE ( - 8, + col2, + col0 ) AS col1 FROM tab0 cor0 GROUP BY cor0.col0
+SELECT ALL COALESCE ( - 8, + MIN ( col2 ), + col0 ) AS col1 FROM tab0 cor0 GROUP BY cor0.col0
 ----
 -8
 -8
@@ -7560,7 +7560,7 @@ SELECT + 94 AS col0 FROM tab1 cor0 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( - 62, cor0.col1, - 51, - 15 * + cor0.col1 ) FROM tab1 AS cor0 GROUP BY cor0.col2
+SELECT COALESCE ( - 62, MIN ( cor0.col1 ), - 51, - 15 * + MIN ( cor0.col1 ) ) FROM tab1 AS cor0 GROUP BY cor0.col2
 ----
 -62
 -62
@@ -7634,7 +7634,7 @@ SELECT DISTINCT col1 AS col1 FROM tab2 AS cor0 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT + COALESCE ( + 35, + col2, NULLIF ( cor0.col0, - cor0.col0 ) + cor0.col1 * + cor0.col1 ) FROM tab0 AS cor0 GROUP BY cor0.col0
+SELECT DISTINCT + COALESCE ( + 35, + MIN ( col2 ), NULLIF ( cor0.col0, - cor0.col0 ) + MIN ( cor0.col1 ) * + MIN ( cor0.col1 ) ) FROM tab0 AS cor0 GROUP BY cor0.col0
 ----
 35
 
@@ -8113,7 +8113,7 @@ SELECT ALL col2 * + 94 FROM tab0 AS cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT COALESCE ( 35, - tab0.col2, + tab0.col1 ) FROM tab0 GROUP BY tab0.col0
+SELECT DISTINCT COALESCE ( 35, - MIN ( tab0.col2 ), + MIN ( tab0.col1 ) ) FROM tab0 GROUP BY tab0.col0
 ----
 35
 
@@ -8370,7 +8370,7 @@ SELECT COALESCE ( 30, col1 ) + cor0.col0 DIV - cor0.col0 FROM tab1 AS cor0 GROUP
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-1123
-SELECT COALESCE ( 30, col1 ) + cor0.col0 / - cor0.col0 FROM tab1 AS cor0 GROUP BY col2, cor0.col0
+SELECT COALESCE ( 30, MIN ( col1 ) ) + cor0.col0 / - cor0.col0 FROM tab1 AS cor0 GROUP BY col2, cor0.col0
 ----
 29
 29
@@ -8998,7 +8998,7 @@ SELECT + ( 94 ) * - tab1.col2 FROM tab1 GROUP BY col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + - COALESCE ( + 25, tab2.col2 + + tab2.col1, tab2.col1 * tab2.col0 ) AS col0 FROM tab2 GROUP BY col1
+SELECT ALL + - COALESCE ( + 25, MIN ( tab2.col2 ) + + tab2.col1, tab2.col1 * MIN ( tab2.col0 ) ) AS col0 FROM tab2 GROUP BY col1
 ----
 -25
 -25
@@ -9006,7 +9006,7 @@ SELECT ALL + - COALESCE ( + 25, tab2.col2 + + tab2.col1, tab2.col1 * tab2.col0 )
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + CASE - 35 WHEN + tab2.col0 + - tab2.col0 THEN NULL WHEN - 76 THEN - tab2.col2 ELSE + 3 END FROM tab2 GROUP BY tab2.col0
+SELECT + CASE - 35 WHEN + tab2.col0 + - tab2.col0 THEN NULL WHEN - 76 THEN - MIN ( tab2.col2 ) ELSE + 3 END FROM tab2 GROUP BY tab2.col0
 ----
 3
 3
@@ -11867,7 +11867,7 @@ SELECT DISTINCT cor0.col1 DIV COALESCE ( + 80, cor0.col1 * cor0.col0 ) + 54 FROM
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-1597
-SELECT DISTINCT cor0.col1 / COALESCE ( + 80, cor0.col1 * cor0.col0 ) + 54 FROM tab1 cor0 GROUP BY cor0.col1
+SELECT DISTINCT cor0.col1 / COALESCE ( + 80, cor0.col1 * MIN ( cor0.col0 ) ) + 54 FROM tab1 cor0 GROUP BY cor0.col1
 ----
 54
 
@@ -12226,7 +12226,7 @@ SELECT DISTINCT + 89 + + tab0.col2 AS col0 FROM tab0 GROUP BY col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL CASE + 71 WHEN + 85 THEN col0 * cor0.col1 ELSE NULL END + 43 AS col0 FROM tab2 AS cor0 GROUP BY cor0.col1
+SELECT ALL CASE + 71 WHEN + 85 THEN MIN ( col0 ) * cor0.col1 ELSE NULL END + 43 AS col0 FROM tab2 AS cor0 GROUP BY cor0.col1
 ----
 NULL
 NULL
@@ -12847,7 +12847,7 @@ SELECT ALL + 21 * cor0.col2 col2 FROM tab0 AS cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( - 41, cor0.col2, cor0.col1 ) + cor0.col0 FROM tab1 cor0 GROUP BY col0
+SELECT COALESCE ( - 41, MIN ( cor0.col2 ), MIN ( cor0.col1 ) ) + cor0.col0 FROM tab1 cor0 GROUP BY col0
 ----
 -13
 -19
@@ -14883,7 +14883,7 @@ SELECT DISTINCT - 11 / col0 AS col1 FROM tab2 AS cor0 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - tab2.col0 + COALESCE ( - 87, - tab2.col2 + - tab2.col1 * + COALESCE ( + tab2.col1, tab2.col0 ) ) FROM tab2 GROUP BY tab2.col0
+SELECT - tab2.col0 + COALESCE ( - 87, - MIN ( tab2.col2 ) + - MIN ( tab2.col1 ) * + COALESCE ( + MIN ( tab2.col1 ), tab2.col0 ) ) FROM tab2 GROUP BY tab2.col0
 ----
 -102
 -178
@@ -16409,7 +16409,7 @@ SELECT 52 AS col0 FROM tab0 AS cor0 GROUP BY cor0.col2
 52
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 cor0 GROUP BY cor0.col2, cor0.col0, col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 cor0 GROUP BY cor0.col2, cor0.col0, col1
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -17532,7 +17532,7 @@ SELECT - 28 / + col1 AS col1 FROM tab1 cor0 GROUP BY cor0.col1
 0
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -18981,7 +18981,7 @@ SELECT - 45 FROM tab1 AS cor0 GROUP BY cor0.col1
 -45
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -19614,7 +19614,7 @@ SELECT + cor0.col1 / + cor0.col1 AS col2 FROM tab2 AS cor0 GROUP BY cor0.col1
 1
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 GROUP BY cor0.col1, cor0.col0, col2
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY cor0.col1, cor0.col0, col2
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -20108,7 +20108,7 @@ SELECT cor0.col1 * cor0.col0 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col0, col1
 3608
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -20187,7 +20187,7 @@ SELECT ALL + 43 FROM tab2, tab1 AS cor0 GROUP BY cor0.col1
 43
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -20219,7 +20219,7 @@ SELECT - cor0.col0 + - col0 AS col2 FROM tab1 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + cor0.col2 * - cor0.col2 + cor0.col2 AS col0 FROM tab2 AS cor0 GROUP BY cor0.col2 HAVING NULL <= - col0
+SELECT ALL + cor0.col2 * - cor0.col2 + cor0.col2 AS col0 FROM tab2 AS cor0 GROUP BY cor0.col2 HAVING NULL <= - ( + cor0.col2 * - cor0.col2 + cor0.col2 )
 ----
 
 onlyif mysql # DIV for integer division: 
@@ -20965,7 +20965,7 @@ SELECT 44 AS col0 FROM tab2 AS cor0 GROUP BY cor0.col1, cor0.col1
 44
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2, col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2, col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -21692,7 +21692,7 @@ SELECT ALL - tab2.col1 AS col2 FROM tab2 GROUP BY tab2.col1
 -61
 
 query III rowsort
-SELECT * FROM tab2 cor0 GROUP BY cor0.col2, cor0.col1, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab2 cor0 GROUP BY cor0.col2, cor0.col1, cor0.col0
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -21886,7 +21886,7 @@ SELECT ALL + 73 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col1
 73
 
 query III rowsort
-SELECT * FROM tab0 cor0 GROUP BY cor0.col0, cor0.col2, col1
+SELECT * EXCLUDE (_id) FROM tab0 cor0 GROUP BY cor0.col0, cor0.col2, col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -24958,7 +24958,7 @@ SELECT DISTINCT + cor0.col0 FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col0
 92
 
 query III rowsort
-SELECT * FROM tab1 cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
+SELECT * EXCLUDE (_id) FROM tab1 cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -27318,7 +27318,7 @@ SELECT ALL col0 + + ( cor0.col1 ) FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col
 83
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 GROUP BY col2, cor0.col0, cor0.col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY col2, cor0.col0, cor0.col1
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -28222,7 +28222,7 @@ SELECT DISTINCT cor0.col0 / cor0.col0 AS col1 FROM tab2 AS cor0 GROUP BY cor0.co
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + cor0.col0 AS col2 FROM tab2 AS cor0 GROUP BY cor0.col0 HAVING NULL NOT IN ( - cor0.col0 * - col2 )
+SELECT ALL + cor0.col0 AS col2 FROM tab2 AS cor0 GROUP BY cor0.col0 HAVING NULL NOT IN ( - cor0.col0 * - ( + cor0.col0 ) )
 ----
 
 query I rowsort
@@ -28380,7 +28380,7 @@ SELECT ALL + cor0.col2 FROM tab2 cor0 GROUP BY col2
 87
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col1, cor0.col0, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col1, cor0.col0, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -29326,7 +29326,7 @@ SELECT cor0.col0 * - cor0.col1 col2 FROM tab0 AS cor0 GROUP BY col1, cor0.col0
 0
 
 query III rowsort
-SELECT * FROM tab2 cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
+SELECT * EXCLUDE (_id) FROM tab2 cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -32656,7 +32656,7 @@ SELECT cor0.col0 FROM tab0 AS cor0 GROUP BY col0, cor0.col0
 83
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 GROUP BY cor0.col1, col0, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, col0, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -33088,7 +33088,7 @@ SELECT - - 91 AS col0 FROM tab2, tab0 AS cor0 GROUP BY cor0.col0
 91
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 cor0 GROUP BY col1, col2, cor0.col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 cor0 GROUP BY col1, col2, cor0.col0
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -33544,7 +33544,7 @@ SELECT DISTINCT cor0.col0 * - cor0.col0 AS col2 FROM tab1 AS cor0 GROUP BY cor0.
 -784
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col2, col1, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col2, col1, cor0.col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -34403,7 +34403,7 @@ SELECT cor0.col1 col1 FROM tab1 AS cor0 GROUP BY cor0.col1
 6
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -34658,7 +34658,7 @@ SELECT ALL + col0 FROM tab1 AS cor0 GROUP BY cor0.col0, cor0.col1
 82
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 GROUP BY cor0.col0, col2, cor0.col1
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col0, col2, cor0.col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -35270,7 +35270,7 @@ SELECT DISTINCT + 23 * cor0.col2 FROM tab0 AS cor0 GROUP BY cor0.col2
 874
 
 query III rowsort
-SELECT ALL * FROM tab0 cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
+SELECT ALL * EXCLUDE (_id) FROM tab0 cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -37149,7 +37149,7 @@ SELECT DISTINCT col0 AS col2 FROM tab2 cor0 GROUP BY col0, cor0.col2
 92
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 GROUP BY cor0.col2, cor0.col1, col0
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col2, cor0.col1, col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -37863,7 +37863,7 @@ SELECT DISTINCT tab1.col1 col1 FROM tab1 GROUP BY tab1.col1
 6
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 GROUP BY cor0.col0, col2, cor0.col1
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col0, col2, cor0.col1
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -39469,7 +39469,7 @@ SELECT DISTINCT ( cor0.col1 ) AS col0 FROM tab2 AS cor0 GROUP BY cor0.col0, cor0
 61
 
 query III rowsort
-SELECT * FROM tab1 cor0 GROUP BY cor0.col2, cor0.col0, col1
+SELECT * EXCLUDE (_id) FROM tab1 cor0 GROUP BY cor0.col2, cor0.col0, col1
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -40073,7 +40073,7 @@ SELECT ALL - cor0.col0 FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col0
 -82
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -41239,7 +41239,7 @@ SELECT 69 FROM tab1 AS cor0 GROUP BY col1
 69
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2, col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2, col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -41264,7 +41264,7 @@ SELECT cor0.col1 * - col1 FROM tab1 AS cor0 GROUP BY col1, col2
 -36
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 AS cor0 GROUP BY col0, cor0.col1, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY col0, cor0.col1, cor0.col2
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -42404,7 +42404,7 @@ SELECT - ( cor0.col0 ) FROM tab1 AS cor0 GROUP BY cor0.col0
 -82
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col1, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col1, cor0.col0
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -43067,12 +43067,12 @@ SELECT + cor0.col1 * + col1 FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2
 6561
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
 query III rowsort
-SELECT ALL * FROM tab0 cor0 GROUP BY cor0.col0, col2, cor0.col1
+SELECT ALL * EXCLUDE (_id) FROM tab0 cor0 GROUP BY cor0.col0, col2, cor0.col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -43721,7 +43721,7 @@ SELECT ALL cor0.col0 * - 87 + 44 FROM tab2 AS cor0 GROUP BY col0
 -7960
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -43860,7 +43860,7 @@ SELECT ALL 34 FROM tab2, tab2 AS cor0 GROUP BY cor0.col0
 34
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0, cor0.col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -46390,7 +46390,7 @@ SELECT + 5 + tab2.col0 FROM tab2 GROUP BY col0
 97
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -47461,7 +47461,7 @@ SELECT ALL + cor0.col1 AS col0 FROM tab0 cor0 GROUP BY cor0.col2, col1
 81
 
 query III rowsort
-SELECT ALL * FROM tab1 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1, cor0.col0
+SELECT ALL * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1, cor0.col0
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -48136,7 +48136,7 @@ SELECT ALL cor0.col0 / cor0.col0 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col0
 1
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 GROUP BY col1, cor0.col0, cor0.col2
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY col1, cor0.col0, cor0.col2
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -49819,7 +49819,7 @@ SELECT ALL col0 FROM tab1 cor0 GROUP BY cor0.col0
 82
 
 query III rowsort
-SELECT ALL * FROM tab1 AS cor0 GROUP BY cor0.col0, col2, cor0.col1
+SELECT ALL * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col0, col2, cor0.col1
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -50408,7 +50408,7 @@ SELECT + 57 AS col2 FROM tab1 GROUP BY tab1.col1
 57
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 AS cor0 GROUP BY cor0.col1, col0, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col1, col0, cor0.col2
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -51414,7 +51414,7 @@ SELECT + 11 FROM tab2 AS cor0 GROUP BY col1, col0
 11
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 GROUP BY col2, cor0.col0, cor0.col1
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY col2, cor0.col0, cor0.col1
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -51548,7 +51548,7 @@ SELECT ALL cor0.col1 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col1
 6
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY col2, cor0.col0, col1
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY col2, cor0.col0, col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -52184,7 +52184,7 @@ SELECT + col2 * cor0.col2 FROM tab2 AS cor0 GROUP BY cor0.col2
 7569
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 GROUP BY col1, cor0.col2, col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY col1, cor0.col2, col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -53456,7 +53456,7 @@ SELECT - CAST ( + cor0.col1 AS INTEGER ) col2 FROM tab0 AS cor0 GROUP BY cor0.co
 0
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 GROUP BY cor0.col2, col1, col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col2, col1, col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -54581,7 +54581,7 @@ SELECT cor0.col2 + ( cor0.col1 ) col0 FROM tab0 cor0 GROUP BY cor0.col1, col2
 79
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col0, col2
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col0, col2
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -54824,7 +54824,7 @@ SELECT DISTINCT 48 AS col2 FROM tab0 AS cor0 GROUP BY col2
 48
 
 query III rowsort
-SELECT * FROM tab0 cor0 GROUP BY col2, cor0.col1, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab0 cor0 GROUP BY col2, cor0.col1, cor0.col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -56352,7 +56352,7 @@ SELECT col0 * - tab2.col0 * - tab2.col0 AS col0 FROM tab2 GROUP BY col0
 778688
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -57777,7 +57777,7 @@ SELECT ALL cor0.col2 FROM tab2 AS cor0 GROUP BY cor0.col2, cor0.col2
 87
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col1, col0
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col1, col0
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -57884,7 +57884,7 @@ SELECT ALL 40 FROM tab0 cor0 GROUP BY cor0.col1
 40
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -58237,7 +58237,7 @@ SELECT 47 AS col0 FROM tab2 AS cor0 GROUP BY cor0.col2
 47
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 GROUP BY col2, cor0.col1, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY col2, cor0.col1, cor0.col0
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -58298,7 +58298,7 @@ SELECT DISTINCT ( 11 ) AS col1 FROM tab1 AS cor0 GROUP BY cor0.col1
 11
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 GROUP BY cor0.col1, col0, col2
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY cor0.col1, col0, col2
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -60033,7 +60033,7 @@ SELECT - 97 + cor0.col0 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col0
 -75
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col1, col0, cor0.col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, col0, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -60301,7 +60301,7 @@ SELECT ALL + 90 FROM tab0 AS cor0 GROUP BY cor0.col1
 90
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 GROUP BY cor0.col1, col2, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY cor0.col1, col2, cor0.col0
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -60487,7 +60487,7 @@ SELECT ALL - 49 * - cor0.col0 + - cor0.col0 FROM tab2 AS cor0 GROUP BY cor0.col0
 720
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -60558,7 +60558,7 @@ SELECT DISTINCT cor0.col2 + - col2 AS col1 FROM tab2 AS cor0 GROUP BY col2, cor0
 0
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col0, cor0.col1
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -60981,7 +60981,7 @@ SELECT DISTINCT - 64 AS col1 FROM tab2 AS cor0 GROUP BY col0
 -64
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col0, col1, cor0.col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col0, col1, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -61537,7 +61537,7 @@ SELECT ALL + col2 + cor0.col2 col2 FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.co
 90
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -62509,7 +62509,7 @@ SELECT - cor0.col1 col2 FROM tab1 AS cor0 GROUP BY col1
 -6
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 AS cor0 GROUP BY cor0.col2, col0, cor0.col1
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col2, col0, cor0.col1
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -63784,12 +63784,12 @@ SELECT ALL tab2.col2 + 5 * + col2 AS col0 FROM tab2 GROUP BY col2
 522
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 cor0 GROUP BY cor0.col0, cor0.col1, cor0.col2
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -64294,7 +64294,7 @@ SELECT DISTINCT + cor0.col1 + cor0.col1 AS col2 FROM tab1 cor0 GROUP BY cor0.col
 88
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -64471,7 +64471,7 @@ SELECT - col1 - - 30 col2 FROM tab1 AS cor0 GROUP BY cor0.col1
 24
 
 query III rowsort
-SELECT * FROM tab1 cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab1 cor0 GROUP BY cor0.col1, cor0.col2, cor0.col0
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -67344,7 +67344,7 @@ SELECT ALL 97 - - cor0.col2 FROM tab1 AS cor0 GROUP BY col2
 168
 
 query III rowsort
-SELECT ALL * FROM tab1 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1
+SELECT ALL * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col0, cor0.col2, cor0.col1
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -67808,7 +67808,7 @@ SELECT DISTINCT + - ( + col0 ) AS col0 FROM tab0 GROUP BY col0
 -83
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY col0, cor0.col2, col1
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY col0, cor0.col2, col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -67966,7 +67966,7 @@ SELECT DISTINCT + cor0.col0 * - cor0.col0 FROM tab0 AS cor0 GROUP BY cor0.col0
 -6889
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 GROUP BY cor0.col2, col0, cor0.col1
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col2, col0, cor0.col1
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
@@ -68629,7 +68629,7 @@ SELECT DISTINCT + 78 FROM tab1 AS cor0 GROUP BY cor0.col0
 78
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col2, cor0.col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col2, cor0.col0
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -69022,7 +69022,7 @@ SELECT DISTINCT 56 FROM tab0 AS cor0 GROUP BY cor0.col1
 56
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 GROUP BY cor0.col1, col0, cor0.col2
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col1, col0, cor0.col2
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -69376,7 +69376,7 @@ SELECT + 30 col1 FROM tab1, tab2 AS cor0 GROUP BY cor0.col1
 30
 
 query III rowsort
-SELECT * FROM tab1 cor0 GROUP BY cor0.col0, cor0.col1, col2
+SELECT * EXCLUDE (_id) FROM tab1 cor0 GROUP BY cor0.col0, cor0.col1, col2
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -70125,7 +70125,7 @@ SELECT cor0.col2 * + 92 FROM tab0 AS cor0 GROUP BY cor0.col2
 7268
 
 query III rowsort
-SELECT ALL * FROM tab1 AS cor0 GROUP BY cor0.col1, col0, col1, cor0.col2
+SELECT ALL * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col1, col0, col1, cor0.col2
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -72895,12 +72895,12 @@ SELECT ALL cor0.col2 AS col2 FROM tab0 AS cor0 GROUP BY cor0.col2, cor0.col2
 79
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col2, cor0.col0
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col2, cor0.col2, cor0.col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 GROUP BY col2, col1, cor0.col0
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 GROUP BY col2, col1, cor0.col0
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -73900,7 +73900,7 @@ SELECT col2 * 18 FROM tab0 AS cor0 GROUP BY cor0.col2
 684
 
 query III rowsort
-SELECT ALL * FROM tab2 cor0 GROUP BY cor0.col1, cor0.col0, cor0.col0, cor0.col2
+SELECT ALL * EXCLUDE (_id) FROM tab2 cor0 GROUP BY cor0.col1, cor0.col0, cor0.col0, cor0.col2
 ----
 9 values hashing to 8cac454cf7c3f07ac90f79daddc839ae
 
@@ -74935,7 +74935,7 @@ SELECT ALL + cor0.col2 + 38 col0 FROM tab2 AS cor0 GROUP BY cor0.col2, col2
 96
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 GROUP BY cor0.col1, col2, cor0.col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 GROUP BY cor0.col1, col2, cor0.col0
 ----
 9 values hashing to 8ad40ad40eb1e471572580fddc8d2aaf
 
