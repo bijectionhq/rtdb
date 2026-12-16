@@ -31,6 +31,7 @@ impl Resolution {
 }
 
 pub(super) struct DecisionInput<'a> {
+    pub append_witness: bool,
     pub request: &'a GuardedWrite,
     pub prefetched: &'a mut Option<Prefetched>,
     pub order: TransactionOrder<'a>,
@@ -364,7 +365,7 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_time = None;
-        for DecisionInput { request, prefetched, order, basis, preparation, claims } in requests {
+        for DecisionInput { append_witness, request, prefetched, order, basis, preparation, claims } in requests {
             if preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
@@ -395,9 +396,19 @@ impl Writes<'_> {
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
-                let (witnessed, census_moment) =
-                    GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch, prefetched.as_mut()).await?;
-                let now = witnessed.lower();
+                let (now, census_moment) = if append_witness {
+                    let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+                    let local = self.database.options.wall.now().as_micros();
+                    let proposed = Timestamp(seat.writer.propose_witness_ceiling(local));
+                    let lower = self.database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
+                    let census = self.database.census_moment_at(proposed.max(lower)).await?;
+                    if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
+                    (lower, census)
+                } else {
+                    let (witnessed, census) =
+                        GroupTime::acquire(&mut group_time, self.database, request, writer_epoch.epoch, prefetched.as_mut()).await?;
+                    (witnessed.lower(), census.max(witnessed.upper()))
+                };
                 let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
                 let stream = self.database.state().stream;
                 let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
@@ -405,10 +416,12 @@ impl Writes<'_> {
                 let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));
                 let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
                 let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
-                let census_moment = census_moment.max(witnessed.upper());
-                let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
+                let grant = writer.grant_at_floor(stream, census_moment.max(now), rtdb_tx::time_window::TimeWindow::of(request))?;
+                let ceiling = if append_witness {
+                    Some(grant.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?.0)
+                } else { None };
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
-                let frame = grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment);
+                let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
                 let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                     .with_counter_epoch(writer_epoch.epoch);
                 if checked.is_none() && let Some(prepared) = prefetched.as_mut()
@@ -429,7 +442,7 @@ impl Writes<'_> {
                         let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
                             writer_epoch, stream, family_mask_read.clone())?;
                         tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
-                        return Ok(Some(planned.holding(admission)));
+                        return Ok(Some(planned.with_ceiling(ceiling).holding(admission)));
                     }
                 }
                 let reads = first_reads(&writer.pipeline, &head, keys, prefetched.take(), &mut admission)?;
@@ -466,7 +479,7 @@ impl Writes<'_> {
                     }
                 };
                 let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
-                Ok(Some(planned.holding(admission)))
+                Ok(Some(planned.with_ceiling(ceiling).holding(admission)))
             }.await;
             match decision.transpose() {
                 Some(result) => decisions.push(GroupDecision::Decided(result)),
@@ -981,11 +994,11 @@ mod tests {
         let namespace = scope.namespace;
         let work = Work {
             request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope, oneshot::channel().0),
-            prefetched: None, offered: None, preparation: Preparation::Initial,
+            prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Initial,
         };
         let request = &work.request;
         let prepared = handle.prefetch(&work).await.unwrap().unwrap();
-        assert!(prepared.witness.is_some());
+        assert!(prepared.witness.is_none());
         for reads in [&prepared.durable, &prepared.reads] {
             assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(namespace), request.anchor)));
             assert!(!reads.contains(&TransactState::anchored_receipt_read_key(&request.key, None, request.anchor)));
@@ -1028,10 +1041,12 @@ mod tests {
         let next = database.seat.phase.writer().unwrap().next;
         let decisions = database.writes().decide_group(vec![
             DecisionInput {
+                append_witness: false,
                 request: &first, prefetched: &mut Some(ended), order: TransactionOrder::Local,
                 basis: None, preparation: Preparation::Pinned, claims: &claims,
             },
             DecisionInput {
+                append_witness: false,
                 request: &second, prefetched: &mut Some(incomplete), order: TransactionOrder::Local,
                 basis: None, preparation: Preparation::Pinned, claims: &claims,
             },

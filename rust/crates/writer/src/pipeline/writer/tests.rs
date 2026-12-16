@@ -12,7 +12,7 @@ impl WriterHandle {
             assert!(request.claims().next().is_none());
             let work = Work {
                 request, origin, claims: VerifiedClaims::default(), prefetched: None,
-                offered: Some(self.monotonic.now()), preparation: Preparation::Pinned,
+                offered: Some(self.monotonic.now()), force_stamped: false, preparation: Preparation::Pinned,
             };
             assert!(work.batchable());
             assert!(self.input.try_send(Submission::Write(work)).is_ok(), "the fixture writes fit in the actor's queue");
@@ -22,8 +22,77 @@ impl WriterHandle {
 
 fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims, prefetched: &'a mut Option<Prefetched>) -> decisions::DecisionInput<'a> {
     decisions::DecisionInput {
+        append_witness: false,
         request, prefetched, order: TransactionOrder::Local, basis: None, preparation: Preparation::Pinned, claims,
     }
+}
+
+#[tokio::test]
+async fn open_write_uses_only_append_stamps_and_advances_keeper_time() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let database = cell.writer(DATABASE, 1).await;
+    let seat = database.db_log.seat().unwrap().clone();
+    let clock = database.seat.phase.writer().unwrap().keeper_time.clone();
+    let writer = WriterHandle::new(database);
+    cell.at(10_000);
+    let rounds = seat.stamp_rounds();
+    let before = clock.lower();
+    let receipt = writer.transact(put(1, 1, "plain")).await.unwrap();
+    let witness = seat.witnessed.latest().unwrap();
+    assert_eq!(seat.stamp_rounds(), rounds);
+    assert_eq!(witness.lo, 10_000);
+    assert!(clock.lower() > before);
+    assert_eq!(clock.lower(), Timestamp(witness.lo));
+    assert!(receipt.system_time >= Timestamp(witness.hi));
+}
+
+#[tokio::test]
+async fn wall_ahead_redecides_with_a_stamp_then_uses_the_learned_offset() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let database = cell.writer(DATABASE, 1).await;
+    let seat = database.db_log.seat().unwrap().clone();
+    let writer = WriterHandle::new(database);
+    cell.at(1_000);
+    cell.set_keeper_interval(20_000, 20_000);
+    assert!(seat.writer.propose_witness_ceiling(1_000) < 20_000);
+    let before = seat.stamp_rounds();
+    let first = writer.transact(put(1, 1, "retry")).await.unwrap();
+    assert!(first.system_time >= Timestamp(20_000));
+    assert!(seat.writer.propose_witness_ceiling(1_000) > 20_000);
+    let rounds = seat.stamp_rounds();
+    assert!(rounds > before);
+    cell.set_keeper_interval(21_000, 21_000);
+    let next = writer.transact(put(2, 2, "learned")).await.unwrap();
+    assert_eq!(seat.stamp_rounds(), rounds);
+    assert!(next.system_time > first.system_time);
+    assert!(next.system_time >= Timestamp(21_000));
+}
+
+#[tokio::test]
+async fn bounded_writes_still_stamp_before_append() {
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let database = cell.writer(DATABASE, 1).await;
+    let seat = database.db_log.seat().unwrap().clone();
+    let writer = WriterHandle::new(database);
+    cell.at(10_000);
+    let rounds = seat.stamp_rounds();
+    let mut lower = put(1, 1, "lower");
+    lower.window.not_before = Some(Timestamp(9_000));
+    writer.transact(lower).await.unwrap();
+    assert_eq!(seat.stamp_rounds(), rounds + 1);
+    let mut upper = put(2, 2, "upper");
+    upper.window.not_after = Some(Timestamp(20_000));
+    writer.transact(upper).await.unwrap();
+    assert_eq!(seat.stamp_rounds(), rounds + 2);
 }
 
 #[test]
@@ -1176,7 +1245,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, offered: None, preparation: Preparation::Pinned }, answer)
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Pinned }, answer)
     };
     let (original, mut original_answer) = work(put(1, 1, "original"));
     let (retry, mut retry_answer) = work(put(1, 1, "original"));
@@ -1231,7 +1300,7 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     };
     let work = |request| {
         let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None, offered: None, preparation: Preparation::Pinned }, answer)
+        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Pinned }, answer)
     };
     let visible = labelled(3, 2, 1, "visible");
     let different = labelled(3, 2, 1, "different");

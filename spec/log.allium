@@ -27,6 +27,12 @@
 -- A sealed frame cannot be resent into a successor segment.
 -- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
+-- Every physical group of a bounded append carries the same inclusive keeper wall ceiling, including deferred groups.
+-- Only a nonempty signed quorum whose greatest at_us is at most that ceiling can acknowledge the group.
+-- Empty or over-ceiling evidence yields Unknown(Corrupted) and cannot advance witnessed time.
+-- Definite WallAhead reports the greatest refusing wall reading when no member stored the batch.
+-- Partial acceptance, a lost reply or a refusal after a committed prefix cannot establish definite absence.
+-- A seat retains a nonnegative proposal offset across rolls, independently of the verified keeper lower bound.
 -- Each append group folds its own signed positions and the batch reports the final group's stamps.
 -- A split append drives the seat's claimed groups concurrently and delivers outcomes and witnesses in position order.
 -- Completing a claimed batch releases the seat slots as its physical appends return.
@@ -277,7 +283,8 @@ rule SeatWriterAppendsFrame {
     -- A roll first wins the head CAS, then obtains the registrar's durable acknowledgement before offering the new append capability.
     -- A refused roll registration withdraws the capability.
     -- The rolling append may resend only after a definite Expired refusal, whether returned by send or by the pending outcome.
-    -- Once the seat rolls, it resends the same batch at the original position once and returns the resend's outcome.
+    -- Only unframed records can be resent after that roll.
+    -- A definite WallAhead requires a new writer decision before sealing any replacement frame.
     when: AppendRequested(seat, frame, seal)
     requires: not seat.fenced
         and not seat.log.terminal_sealed

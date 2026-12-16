@@ -97,7 +97,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
             return Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries"));
         }
         Refusal::JudgeRefused { code, detail } => return judge_anomaly(code, detail.clone()),
-        Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
+        Refusal::WallAhead { .. } | Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
         | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict => crate::errors::REFUSED_CONFLICT,
         Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
         Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
@@ -152,7 +152,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::RootBeyondTail { .. } => Anomaly::from_code(crate::errors::ROOT_BEYOND_TAIL, "A root claims positions the log does not hold"),
         Refusal::StaleRoot { .. } => Anomaly::from_code(crate::errors::STALE_ROOT, "A re-root does not move past the parked root"),
         Refusal::ChainMismatch { .. } => Anomaly::from_code(crate::errors::CHAIN_MISMATCH, "A park names a log chain digest other than the one its fence recovered"),
-        Refusal::PastEnd { .. } => crate::log_error(error),
+        Refusal::WallAhead { .. } | Refusal::PastEnd { .. } => crate::log_error(error),
         Refusal::EndMismatch { .. } => Anomaly::from_code(crate::errors::END_MISMATCH, "The log recovered an end other than the one the terminal seal expected"),
         Refusal::InvalidFence | Refusal::InvalidBasis => Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "A fence certificate or root basis does not admit the recorded end and chain"),
         Refusal::ForkParent => Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),

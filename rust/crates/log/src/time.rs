@@ -207,8 +207,15 @@ impl crate::segment_log::SeatedLog {
         Ok(PreparedWitness::new(&stand, time))
     }
 
+    #[cfg(feature = "test-fixtures")]
+    pub fn stamp_rounds(&self) -> i64 {
+        self.writer.stamp_rounds.load(Ordering::Relaxed)
+    }
+
     async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<TimeWitness> {
         debug_assert!(members > 0);
+        #[cfg(feature = "test-fixtures")]
+        self.writer.stamp_rounds.fetch_add(1, Ordering::Relaxed);
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
         Ok(TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us)))
     }
@@ -226,7 +233,7 @@ impl PreparedWitness {
 #[derive(Clone)]
 pub struct KeeperTime {
     log: crate::DatabaseLog,
-    seat: Option<Arc<crate::seat::Seat>>,
+    seat: Option<Arc<crate::segment_log::SeatedLog>>,
     lower: Arc<AtomicI64>,
 }
 
@@ -236,7 +243,21 @@ impl KeeperTime {
     }
 
     pub fn seated(seat: &crate::segment_log::SeatedLog) -> Self {
-        Self { seat: Some(Arc::clone(&seat.writer)), ..Self::new(&seat.log) }
+        Self { seat: Some(Arc::new(seat.clone())), ..Self::new(&seat.log) }
+    }
+
+    pub fn lower(&self) -> Timestamp {
+        Timestamp(self.lower.load(Ordering::Relaxed))
+    }
+
+    /// Called by the FIFO owner after observing a verified ceiling append.
+    /// A lagging quorum cannot lower the retained clock or invalidate a committed append.
+    pub fn observe_append(&self, local_wall_us: i64) {
+        if let Some(seat) = &self.seat && let Some(time) = seat.witnessed.latest() {
+            // An older append can finish behind a newer Stamp. Keep its lower bound only.
+            let _ = self.advance(time.lo, time.hi);
+            seat.writer.observe_append_witness(local_wall_us, time);
+        }
     }
 
     pub fn cell(&self) -> &logkeeper_contract::CellId { &self.log.db.cell }
@@ -254,8 +275,7 @@ impl KeeperTime {
     /// Joins a fresh, unsent round through the shared Logkeeper client.
     pub async fn witness(&self) -> Result<Witnessed> {
         let Some(seat) = &self.seat else { return self.witness_scope().await };
-        let stamps = self.log.fresh_stamps(&seat.segment()).await?;
-        let time = TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us));
+        let time = seat.stamp_round(&seat.stand(), 1).await?;
         self.advance(time.lo, time.hi)
     }
 

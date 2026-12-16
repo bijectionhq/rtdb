@@ -12,6 +12,23 @@ fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Res
 }
 
 impl Writes<'_> {
+    /// All claims after the acknowledged prefix have drained with definite refusals.
+    /// Logkeeper breaks the capability on WallAhead, so renew it before sealing fresh frames.
+    pub(super) async fn rewind_wall_ahead(&mut self, first: Version, wall_us: i64) -> Result<()> {
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        seat.writer.observe_wall_ahead(self.database.options.wall.now().as_micros(), wall_us);
+        let stream = self.database.state().stream;
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
+        writer.pipeline.end_generation_and_withdraw_from(first.0);
+        let (decided, next_lsn) = resume_position(stream, writer.acknowledged, Version(writer.pipeline.decided_through()))?;
+        writer.sequencer.resume(decided);
+        writer.next = next_lsn;
+        match Box::pin(self.database.seat_lifecycle().roll()).await? {
+            crate::Roll::InPlace(_) | crate::Roll::NotDue => Ok(()),
+            crate::Roll::Fenced | crate::Roll::Lost => Err(no_writer()),
+        }
+    }
+
     pub(super) async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
         if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent }) = error {
             let incident = WriterEquivocation { database: self.database.options.database, held, sent };

@@ -141,7 +141,16 @@ The hosted Submit adapter retains the admitted first frame when it classifies a 
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
 `pipeline/writer/decisions.rs` owns serial and grouped admission and predecessor decisions.
 The writer checks a pending reservation against the candidate effects before it takes the assigned position.
-An eligible caller closes intake for its own request after a receipt miss and joins an unsent Stamp round alongside speculative reads.
+A batchable open-window write with a prepared receipt miss can obtain its time evidence in the append quorum round.
+Preparation and side refresh skip Stamp for these writes.
+Explicit grants, time bounds including retry expiry, publication and fence checks, erasures, validation, generation leases, reaction edits and reservation tickets exclude this path.
+The sequencer takes the maximum of the seat proposal, the retained keeper lower bound, the census floor and the predecessor time plus one microsecond.
+Both the ordinary judge and the pre-resolved judge use that grant and the retained verified lower bound as `now`.
+Each proposed frame supplies its assigned time as a ceiling and the batch takes the minimum of those ceilings.
+The FIFO owner folds the verified append interval into `KeeperTime` and updates the seat offset before publication.
+The burst counters `one_rtt_groups` and `one_rtt_writes` count successful bounded groups and their writes.
+
+A caller needing prior evidence can join an unsent Stamp round alongside speculative reads after a receipt miss.
 Only that request may consume the result.
 Without usable evidence the ordered writer obtains a fresh sample after closing group intake and may share that sample with the remaining members.
 Time windows, explicit grants and publication checks stay on the ordered path.
@@ -158,7 +167,7 @@ A decision borrows its preparation slot and consumes the transaction reads only 
 On a miss the worker replaces residual keys at the identical predecessor using a private read admission.
 Unvisited requests keep their read sets, original snapshot marks and memory reservations.
 A changed generation requires new reads, and every decision still validates the full interval up to its own predecessor.
-The refresh worker discards all old time evidence and lazily asks for one fresh round for the fixed intake.
+The refresh worker discards old time evidence and requests a fresh round only if a member needs prior evidence.
 The first eligible member starts the request and all eligible members draw at most one interval each.
 The worker owns the finite subscription set until the deferred intake drains or is cancelled.
 An acknowledgement can advance a prepared receipt through the retained interval from its durable basis to the current durable position.
@@ -204,7 +213,7 @@ Refusals for unreadable protected rows carry no counters.
 The adapter advertises this behavior as `typed.refusal-submit-work`.
 Both come from one `SealedFrame` (`rtdb-log` `sealed_frame`), the frame and its path under its batch's original seal: `WriteView::cut_evidence` reads it from the log (`frame_batch`) or the seal archive (`Archive::cut`), so a submit's reply, its retries and a read at its cut carry the same evidence.
 A write whose order fails at its decision is refused before deciding and takes no position.
-A burst keeps several batches in flight (Logkeeper API-v1 §5.4): `Authority::prepare` encodes and checks a batch without claiming, `Authority::send` claims and sends it through `SegmentLog::send`, and the burst holds each `Sent` in a FIFO, publishing the oldest as it lands.
+A burst keeps several batches in flight (Logkeeper API-v1 §5.4): `Authority::prepare` encodes and checks a batch without claiming, `Authority::send` claims and sends it through `SegmentLog::send_shared_with_ceiling`, and the burst holds each `Sent` in a FIFO, publishing the oldest as it lands.
 Each claimed submit starts one child task to drive the batch while the writer works on other decisions or publications.
 The FIFO owns the task handle, the prepared writes and their admissions until ordered observation.
 Dropping the handle aborts the task, and a failed join yields an unknown outcome.
@@ -273,7 +282,13 @@ Deadline arms and cancellations join the same contiguous groups as their neighbo
 A group that edits deadlines waits for older groups before it reserves a head, then holds later sends until settlement.
 The writer folds each keeper packet's changes over its previous staged roots and settles the packet before reserving the next, so a failed suffix cannot change the roots of an acknowledged prefix.
 A group whose later appends wait for a segment roll also holds later sends.
-When a batch fails, the burst drains every later batch in flight: if all failed definitely it sends them again, as prepared, once per burst; otherwise later writes are withdrawn (definite) or unknown, and the writer recovers once.
+After a failure the burst drains every later batch in flight before deciding whether it can retry.
+A wholly definite suffix containing `WallAhead` increments `one_rtt_wall_ahead_retries` and raises the seat offset.
+The writer ends the generation, drops all affected seals and admissions, restores the sequencer at the acknowledged prefix and discards the append authority.
+Logkeeper marks the refusing capability broken, so the writer rolls in place and completes the owed boundary before re-deciding the requests in order.
+Each affected request keeps its original authority and basis checks, drops its stale reads and requires a fresh Stamp even on subsequent attempts.
+Other wholly definite failures allow one resend of the prepared suffix per burst.
+Any uncertain outcome requires recovery before further appends.
 A discarded speculative submit with a definitively absent append returns `Refusal.withdrawn` with `EFFECT_NOT_APPLIED` and no recorded cut.
 A submit whose append may have landed returns `EFFECT_MAY_HAVE_APPLIED` and the caller resolves its retry key before re-executing.
 A submission carries an admitted time window, never an instant: home's sequencer assigns the instant at grant and judges it against the window once (`time_window.rs`, `Grant::fit`), and the decision fills every acceptance-relative term from the granted instant (SHARD-v2 §6, R55).

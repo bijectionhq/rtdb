@@ -249,11 +249,16 @@ impl Speculation {
         &self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed, census_moment: Timestamp,
         window: rtdb_tx::time_window::TimeWindow,
     ) -> Result<Grant> {
+        self.grant_at_floor(stream, census_moment.max(witnessed.upper()).max(witnessed.lower()), window)
+    }
+
+    fn grant_at_floor(
+        &self, stream: FrameCoordinates, floor: Timestamp, window: rtdb_tx::time_window::TimeWindow,
+    ) -> Result<Grant> {
         if stream.version(self.next)? <= self.sequencer.last() {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A witnessed decision must follow earlier reservations"));
         }
         let after = Predecessor { next_lsn: self.next, time: self.pipeline.grant_predecessor_time() };
-        let floor = census_moment.max(witnessed.upper()).max(witnessed.lower());
         let request = GrantRequest { window, ..GrantRequest::observed(floor, false) };
         self.sequencer.grant(stream, after, &[request])?.pop()
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))

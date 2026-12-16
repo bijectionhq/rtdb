@@ -5,7 +5,7 @@ use std::{
     num::NonZeroUsize,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
     },
     time::{Duration, Instant as MonotonicInstant},
 };
@@ -74,6 +74,9 @@ pub const CLOCK_RATE_DRIFT_PPM: u64 = 1_000;
 /// A fenced reseal never rolls in place. Fenced means another writer may hold authority, so the writer tears down and
 /// re-wakes through the fenced path; only a roll whose segment is unfenced ([`Seat::unfenced`]) keeps the seat.
 pub struct Seat {
+    clock_offset_us: AtomicI64,
+    #[cfg(feature = "test-fixtures")]
+    pub(crate) stamp_rounds: AtomicI64,
     held: Arc<RwLock<Option<Box<dyn Writer>>>>,
     /// Replaced whole, and by a roll only while it holds `held` for writing.
     stand: Mutex<Arc<Stand>>,
@@ -145,7 +148,24 @@ impl Stand {
     }
 }
 
+const DEFAULT_WITNESS_MARGIN_US: i64 = 2_000;
+
 impl Seat {
+    /// A proposal for an inclusive append bound. Only signed replies establish time.
+    pub fn propose_witness_ceiling(&self, local_wall_us: i64) -> i64 {
+        local_wall_us.saturating_add(self.clock_offset_us.load(Ordering::Relaxed).max(0))
+            .saturating_add(DEFAULT_WITNESS_MARGIN_US)
+    }
+
+    pub fn observe_append_witness(&self, local_wall_us: i64, witness: logkeeper_contract::TimeWitness) {
+        self.clock_offset_us.fetch_max(witness.hi.saturating_sub(local_wall_us), Ordering::Relaxed);
+    }
+
+    pub fn observe_wall_ahead(&self, local_wall_us: i64, wall_us: i64) {
+        let offset = wall_us.saturating_sub(local_wall_us).max(0).saturating_add(DEFAULT_WITNESS_MARGIN_US);
+        self.clock_offset_us.fetch_max(offset, Ordering::Relaxed);
+    }
+
     /// Acquires a `Hot` seal for `log` at `expected`.
     ///
     /// Before seating a loss-born database, the predecessor's checked `End` must name this child
@@ -208,6 +228,9 @@ impl Seat {
             registration: None,
             cell_write_fence: None,
             rolled_without_capability: Mutex::default(),
+            clock_offset_us: AtomicI64::new(0),
+            #[cfg(feature = "test-fixtures")]
+            stamp_rounds: AtomicI64::new(0),
         }
     }
 
@@ -335,14 +358,26 @@ impl Seat {
     /// - `Fenced` once the capability was withdrawn, and every other pre-send refusal of `Writer::send`.
     pub async fn send(&self, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Pending> {
         let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
-        self.send_on(held, at, records, kind).await
+        self.send_on(held, at, records, kind, None).await
+    }
+
+    pub async fn send_shared_with_ceiling(
+        &self, records: Arc<Vec<(Lsn, Record)>>, kind: AppendKind, max_wall_us: Option<i64>,
+    ) -> WriteResult<Pending> {
+        self.send_group(&records, kind, max_wall_us).await
     }
 
     /// One nonempty range checked by append_group_ranges.
-    pub(crate) async fn send_group(&self, group: &[(Lsn, Record)], kind: AppendKind) -> WriteResult<Pending> {
+    pub async fn send_group(&self, group: &[(Lsn, Record)], kind: AppendKind, max_wall_us: Option<i64>) -> WriteResult<Pending> {
         let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
-        let records = group.iter().map(|(_, record)| record.clone()).collect();
-        self.send_on(held, group[0].0, records, kind).await
+        let at = group.first().ok_or(WriteError::Definite(Refusal::Malformed))?.0;
+        let records = group.iter().enumerate().map(|(index, (position, record))| {
+            if at.0.checked_add(index as u64) != Some(position.0) {
+                return Err(WriteError::Definite(Refusal::Malformed));
+            }
+            Ok(record.clone())
+        }).collect::<WriteResult<Vec<_>>>()?;
+        self.send_on(held, at, records, kind, max_wall_us).await
     }
 
     /// Resolves once [`Self::send`] would not refuse `Busy`: no roll or withdrawal holds the capability and its pipeline
@@ -380,7 +415,13 @@ impl Seat {
     /// A sealed RTDB frame requires a new decision and a new seal.
     /// An unknown outcome is settled by the recovered end and the caller's keyed retry.
     pub async fn append(&self, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Appended> {
-        let (segment, outcome) = self.send_waiting(at, &records, kind).await;
+        self.append_with_ceiling(at, records, kind, None).await
+    }
+
+    pub(crate) async fn append_with_ceiling(
+        &self, at: Lsn, records: Vec<Record>, kind: AppendKind, max_wall_us: Option<i64>,
+    ) -> WriteResult<Appended> {
+        let (segment, outcome) = self.send_waiting(at, &records, kind, max_wall_us).await;
         let outcome = match outcome {
             Ok(pending) => pending.await,
             Err(error) => Err(error),
@@ -393,16 +434,16 @@ impl Seat {
         if self.roll(segment, None).await.is_err() {
             return Err(WriteError::Definite(Refusal::Expired));
         }
-        self.send_waiting(at, &records, kind).await.1?.await
+        self.send_waiting(at, &records, kind, max_wall_us).await.1?.await
     }
 
-    async fn send_waiting(&self, at: Lsn, records: &[Record], kind: AppendKind) -> (SegmentId, WriteResult<Pending>) {
+    async fn send_waiting(&self, at: Lsn, records: &[Record], kind: AppendKind, max_wall_us: Option<i64>) -> (SegmentId, WriteResult<Pending>) {
         loop {
             let held = Arc::clone(&self.held).read_owned().await;
             let segment = self.stand().segment.id;
             let Some(writer) = held.as_ref() else { return (segment, Err(WriteError::Definite(Refusal::Fenced))) };
             self.wait_for_pipeline_room(writer.as_ref()).await;
-            match self.send_on(held, at, records.to_vec(), kind).await {
+            match self.send_on(held, at, records.to_vec(), kind, max_wall_us).await {
                 Err(WriteError::Definite(Refusal::Busy)) => {}
                 outcome => return (segment, outcome),
             }
@@ -410,7 +451,7 @@ impl Seat {
     }
 
     /// Sends on the capability `held` shares; the [`Pending`] keeps it shared until the outcome returns.
-    async fn send_on(&self, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Pending> {
+    async fn send_on(&self, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, at: Lsn, records: Vec<Record>, kind: AppendKind, max_wall_us: Option<i64>) -> WriteResult<Pending> {
         let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
         for record in &records {
             if let Some(segment) = crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes) {
@@ -446,7 +487,7 @@ impl Seat {
         let database = self.demand_database(&stand);
         let sent = (self.runtime_now)();
         let nonempty = !records.is_empty();
-        let outcome = observed(&stand, writer.send(at, records));
+        let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));
         if nonempty && let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
             capacity.unknown(round);
         }
@@ -934,6 +975,26 @@ mod tests {
             log.segments = stamps.clone();
             let writer = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
             (SeatedLog { log, writer, epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default() }, stamps)
+        }
+
+        #[tokio::test]
+        async fn append_ceiling_refuses_before_storage_and_allows_the_same_position() {
+            use crate::segment_log::{AppendFailure, Claim, SegmentLog, SegmentLogError};
+
+            let (seat, clock) = fixture(0).await;
+            let at = seat.segment().genesis.base;
+            let wall = seat.segment().genesis.time_floor.max(1);
+            clock.world.lock().unwrap().set_time(wall);
+            let log = SegmentLog::new(uuid::Uuid::from_u128(seat.log.db.db.0)).seated(seat);
+            let records = Arc::new(vec![(at, record().pop().unwrap())]);
+            let send = |ceiling| log.send_shared_with_ceiling(Arc::clone(&records), AppendKind::Submits, Some(ceiling));
+            let Claim::Sent(refused) = send(wall - 1).await.unwrap() else { panic!("idle seat") };
+            assert_eq!(refused.await, Err(AppendFailure::Definite(SegmentLogError::WallAhead { wall_us: wall })));
+            assert_eq!(log.head().await.unwrap(), Lsn(at.0 - 1));
+            let Claim::Sent(accepted) = send(wall).await.unwrap() else { panic!("released position") };
+            let (end, stamps) = accepted.await.unwrap();
+            assert_eq!(end, at);
+            assert_eq!(stamps.unwrap().time_floor(), Some(wall));
         }
 
         #[tokio::test]

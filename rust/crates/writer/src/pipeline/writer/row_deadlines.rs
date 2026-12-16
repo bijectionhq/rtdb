@@ -644,7 +644,7 @@ impl DeadlineWriter {
     /// Each keeper append is atomic. Settle its roots before preparing the next, so a failed multi-append group
     /// leaves the deadlines of precisely the committed prefix.
     pub async fn append(
-        &self, edits: &DeadlineBatch, records: &[(Lsn, KeeperRecord)], kind: AppendKind,
+        &self, edits: &DeadlineBatch, records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
     ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
         let groups = append_group_ranges(records)
             .map_err(|error| DeadlineAppendFailure::Unsent(AttemptError::SegmentLog(error)))?;
@@ -652,7 +652,7 @@ impl DeadlineWriter {
         for group in groups {
             let frame_edits = &edits.0[group.clone()];
             let frames = &records[group];
-            let (at, upper) = self.append_group(frame_edits, frames, kind).await
+            let (at, upper) = self.append_group(frame_edits, frames, kind, max_wall_us).await
                 .map_err(|error| if landed.is_some() { error.after_prefix() } else { error })?;
             landed = Some((at, upper));
         }
@@ -660,7 +660,7 @@ impl DeadlineWriter {
     }
 
     async fn append_group(
-        &self, edits: &[Option<DeadlineEdits>], records: &[(Lsn, KeeperRecord)], kind: AppendKind,
+        &self, edits: &[Option<DeadlineEdits>], records: &[(Lsn, KeeperRecord)], kind: AppendKind, max_wall_us: Option<i64>,
     ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
         let at = records[0].0;
         let expected = records[records.len() - 1].0;
@@ -670,14 +670,17 @@ impl DeadlineWriter {
             let reserved = self.reserve(
                 edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
             ).await?;
-            let packet = records.iter().map(|(_, record)| record.clone()).collect();
-            let outcome = match self.seat.writer.send(at, packet, kind).await {
+            let outcome = match self.seat.writer.send_group(records, kind, max_wall_us).await {
                 Ok(pending) => pending.await,
                 Err(error) => Err(error),
             };
             match outcome {
                 Ok(ack) => {
                     self.seat.witnessed.committed(at, ack.end);
+                    let quorum = self.seat.log.verifier.replication().quorum();
+                    if !rtdb_log::segment_log::valid_append(&ack, quorum, max_wall_us) {
+                        return Err(DeadlineAppendFailure::Unknown(AttemptError::SegmentLog(SegmentLogError::Corrupted)));
+                    }
                     let upper = ack.stamps.time_floor().map_or(Timestamp::MAX, Timestamp);
                     self.seat.witnessed.witnessed(ack.end, ack.stamps);
                     if ack.end != expected {

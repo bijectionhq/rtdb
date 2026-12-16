@@ -120,7 +120,8 @@ impl Visit for Observation<'_> {
                         | "deferred_writes" | "retained_preparations" | "repaired_preparations" | "full_preparations"
                         | "encoded_group_bytes" | "effective_depth" | "pending_groups" | "ready_at_seal" | "staged_at_seal"
                         | "occ_bypasses" | "side_refresh_deferred" | "publish_fast_groups"
-                        | "stamp_rounds" | "stamp_subscribers") { return; }
+                        | "one_rtt_groups" | "one_rtt_writes" | "one_rtt_wall_ahead_retries"
+                        | "judge_fast_hits" | "encode_offloaded_frames" | "stamp_rounds" | "stamp_subscribers") { return; }
             }
         }
         self.fields.add(name, value);

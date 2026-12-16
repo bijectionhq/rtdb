@@ -4,6 +4,15 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 
 ## Scope and invariants
 
+A seat proposes an inclusive append ceiling from the local wall clock plus a learned nonnegative offset and a two-millisecond margin.
+The offset survives an in-place roll and rises to cover observed keeper lead, with an extra margin after a definite `WallAhead`.
+Neither the host clock nor a refusal establishes witnessed time.
+`SegmentLog::send_shared_with_ceiling` passes the same ceiling through every immediate, deferred and rolling send.
+Logkeeper verifies the signed positions and RTDB checks quorum size, chain coverage and the greatest signed time for every physical group.
+An empty or over-ceiling quorum gives `Unknown(Corrupted)`.
+Only a wholly refused batch can report definite `WallAhead` with the greatest reported keeper time.
+Possible acceptance or a committed prefix keeps the outcome unknown.
+
 A seated log can prepare a verified interval without advancing the shared keeper clock.
 Each stand owns a witness monitor that runs on the callers’ tasks.
 An idle caller takes the round mutex immediately and challenges for itself.

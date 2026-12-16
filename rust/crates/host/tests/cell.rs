@@ -2109,7 +2109,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
         let at = Lsn(state.accepted.0 + 1);
         let record = Record::plain(&b"foreign"[..], [0; 32]);
         let requests = [
-            SegRequest::Append { segment, at, records: vec![record.clone()], seal: tip },
+            SegRequest::Append { segment, at, records: vec![record.clone()], seal: tip, max_wall_us: None },
             SegRequest::Beacon { segment, seal: tip },
             SegRequest::Trim { segment, through: state.accepted },
         ];

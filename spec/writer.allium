@@ -73,8 +73,14 @@
 -- The writer samples the seated segment with a fresh Stamp round when processing idle demand.
 -- The Beacon carries the signed round and the unfolded append groups, with the maximum of their minimum keeper times.
 -- The writer appends a Beacon when its sample advances the folded HeadWitness and the current line time, and the certificate verifies the signed groups.
--- A positioned grant joins only a fresh unsent Stamp round of its segment, and an unseated caller uses the coalesced Witness verb.
--- A grant's logical commit instant is at least the maximum timestamp of its seed round and therefore at least that round's not_durable_before of the grant's position, when the bound exists.
+-- An eligible open-window decision skips Stamp during preparation, refresh and ordered admission.
+-- Eligibility requires a durable receipt miss, a batchable order without an explicit grant and no time, publication, fence, erasure, generation lease, reaction edit or ticket guard.
+-- The sequencer covers the proposed ceiling, retained verified lower bound and census floor and steps strictly past the predecessor.
+-- The decision sees the retained lower bound as now even when reusing a pre-resolved candidate.
+-- The minimum assigned instant among proposals bounds every physical append in the group.
+-- The FIFO owner advances the retained lower bound from verified append stamps before publishing the group.
+-- A grant requiring prior evidence joins a fresh unsent Stamp round of its segment, and an unseated caller uses the coalesced Witness verb.
+-- A stamped grant's logical commit instant is at least the maximum timestamp of its seed round and therefore at least that round's not_durable_before of the grant's position, when the bound exists.
 -- A decision takes its time floor from its grant and the committed predecessor.
 -- No decision judges durable_by, Appended stamps, or any other quantity obtained after the append.
 -- Decisions and grants never order a logical commit instant against a keeper reading from another round.
@@ -82,7 +88,7 @@
 -- A caller may close intake for one eligible request and join an unsent Stamp round while preparing reads.
 -- Only this request may consume its prepared evidence.
 -- On missing or invalid evidence the ordered writer may share a fresh round started after group intake closes.
--- A fresh decision waits for its own preparation and the verified response, in either completion order.
+-- A stamped decision waits for its own preparation and the verified response, in either completion order.
 -- A receipt-only group requires no stamp and may discard speculative evidence.
 -- A deferred suffix, refresh or later intake gets a new subscription and cannot inherit an outstanding or completed response.
 -- Every member retains its own time window, authority check, predecessor and grant.
@@ -481,7 +487,10 @@ rule GroupCommitQueuedWrites {
     -- A failed flush reports a pending boundary root only when the retained prefix still names the boundary cut.
     -- Reporting a failure after withdrawal requires no recovered prefix and cannot reoccupy the seat.
     -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
-    -- If every failed batch failed definitely (nothing of it was sent), they are sent again as prepared, once per burst, from the first one's position, where the log rewound its claims.
+    -- When every failure is definite and one reports WallAhead, the seat learns the offset and ends the speculative generation.
+    -- The writer discards the entire absent suffix including staged and unclaimed frames, restores the sequencer and renews the capability when required.
+    -- The original requests retain their authority and basis checks and retry in order with fresh Stamp evidence and no proposal.
+    -- Other wholly definite failures permit one resend of the prepared suffix per burst.
     -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once, resealing at the end the log settled every batch at, and appends again after it.
     -- After replay the next decision sees the settled prefix's receipts and controls, including control frames beyond the last transaction.
     -- The next grant follows both the settled head's version and every durable decision.
@@ -522,7 +531,7 @@ rule GroupCommitQueuedWrites {
     -- Only deferred requests discard their prepared witnesses, and each repair remains associated with its originating request.
     -- Refresh can replace missing keys of a deferred member only at the identical predecessor and generation.
     -- Only read credit accompanies a repair and a changed generation discards the old reads.
-    -- A refresh worker fixes membership before issuing one fresh Stamp request for eligible members.
+    -- A refresh worker fixes membership before issuing a shared Stamp only for members needing prior evidence.
     -- The ready prefix can append and settle while a single owned side-refresh worker prepares deferred requests in parallel at a new immutable snapshot.
     -- A yield drops provisional grants and admissions without staging a candidate, reserving a key, notifying Decided or changing the generation.
     -- A failed adoption keeps the affected decision and its retry identity together until recovery withdraws the suffix.
@@ -680,8 +689,25 @@ rule AdmitDerivationWork {
         writer.derivation_in_flight = writer.derivation_in_flight + 1
 }
 
+entity AppendWitnessGrant {
+    -- An acknowledged proposal has a signed ceiling proof for every physical group.
+    predecessor_micros: Integer
+    retained_lower_micros: Integer
+    proposed_micros: Integer
+    census_floor_micros: Integer
+    assigned_micros: Integer
+    batch_ceiling_micros: Integer
+    signed_upper_micros: Integer
+
+    invariant AppendProvesGrant {
+        assigned_micros > predecessor_micros and assigned_micros >= retained_lower_micros
+            and assigned_micros >= proposed_micros and assigned_micros >= census_floor_micros
+            and signed_upper_micros <= batch_ceiling_micros and batch_ceiling_micros <= assigned_micros
+    }
+}
+
 entity ClosedIntakeGrant {
-    -- One fresh grant for a member of the closed intake.
+    -- One pre-stamped grant for a member of the closed intake.
     -- Event numbers identify occurrences in writer order independently of keeper timestamps.
     arrived: Integer
     intake_closed: Integer

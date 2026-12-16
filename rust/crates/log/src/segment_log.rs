@@ -127,6 +127,8 @@ pub enum SegmentLogError {
     /// Definite: the segment reached its lifetime and nothing of the batch was appended. The writer rolls onto a fresh
     /// segment before it appends again, and is never withdrawn.
     Expired,
+    /// No keeper accepted the proposed ceiling.
+    WallAhead { wall_us: i64 },
     Conflict { head: Lsn },
     /// Below what the log retains: the first readable position is `base`.
     Trimmed { base: Lsn },
@@ -1005,6 +1007,12 @@ impl SegmentLog {
     /// Retains the caller's exact batch across retries. Only the Logkeeper port needs
     /// owned record descriptors, whose Bytes share the sealed payloads.
     pub async fn send_shared(&self, records: Arc<Vec<(Lsn, KeeperRecord)>>, kind: AppendKind) -> SegmentLogResult<Claim> {
+        self.send_shared_with_ceiling(records, kind, None).await
+    }
+
+    pub async fn send_shared_with_ceiling(
+        &self, records: Arc<Vec<(Lsn, KeeperRecord)>>, kind: AppendKind, max_wall_us: Option<i64>,
+    ) -> SegmentLogResult<Claim> {
         let seat = self.seated_on()?;
         let mut groups = append_group_ranges(&records)?.into_iter();
         let last = records.last().ok_or(SegmentLogError::Unavailable)?.0;
@@ -1014,7 +1022,7 @@ impl SegmentLog {
         while let Some(range) = groups.next() {
             let group = &records[range.clone()];
             let at = group[0].0;
-            match seat.writer.send_group(group, kind).await {
+            match seat.writer.send_group(group, kind, max_wall_us).await {
                 Ok(pending) => sent.push((at, Lsn(at.0 + (group.len() as u64 - 1)), pending)),
                 Err(WriteError::Definite(Refusal::Busy)) if sent.is_empty() => return Ok(Claim::Busy),
                 Err(WriteError::Definite(Refusal::Expired | Refusal::Busy)) => {
@@ -1032,7 +1040,7 @@ impl SegmentLog {
         let (writer, witnessed) = (Arc::clone(&seat.writer), Arc::clone(&seat.witnessed));
         let quorum = seat.log.verifier.replication().quorum();
         let outcome = async move {
-            let mut landed = Landed::default();
+            let mut landed = Landed { max_wall_us, ..Default::default() };
             let result = async {
                 if sent.len() == 1 && !holds && refused.is_none() {
                     let (at, expected, pending) = sent.pop().expect("one sent group");
@@ -1058,7 +1066,7 @@ impl SegmentLog {
                     let expected = Lsn(at.0 + (group.len() as u64 - 1));
                     if commitment::StoredFrame::bound_segment(&group[0].1.bytes).is_some() {
                         loop {
-                            match writer.send_group(group, kind).await {
+                            match writer.send_group(group, kind, max_wall_us).await {
                                 Ok(pending) => inflight.push_back(delivery(at, expected, pending)),
                                 Err(WriteError::Definite(Refusal::Busy)) => {
                                     if let Some((first, last, outcome)) = inflight.next().await {
@@ -1079,7 +1087,7 @@ impl SegmentLog {
                     }
                     landed.drain(quorum, &mut inflight).await?;
                     let packet = group.iter().map(|(_, record)| record.clone()).collect();
-                    landed.group(quorum, at, expected, writer.append(at, packet, kind).await)?;
+                    landed.group(quorum, at, expected, writer.append_with_ceiling(at, packet, kind, max_wall_us).await)?;
                 }
                 landed.drain(quorum, &mut inflight).await
             }.await;
@@ -1201,8 +1209,19 @@ struct CommittedGroup {
 /// Keep the common single group inline. Only split batches need storage for a prefix.
 #[derive(Default)]
 struct Landed {
+    max_wall_us: Option<i64>,
     prefix: Vec<CommittedGroup>,
     last: Option<CommittedGroup>,
+}
+
+/// Check every physical group, including those sent under a row-deadline reservation.
+pub fn valid_append(ack: &logkeeper_contract::Appended, quorum: usize, max_wall_us: Option<i64>) -> bool {
+    let stamps = &ack.stamps;
+    !stamps.stamps.is_empty() && stamps.keepers() >= quorum
+        && stamps.stamps.iter().all(|stamp| stamp.accepted > ack.end || stamp.accepted == ack.end && stamp.chain == ack.chain)
+        && max_wall_us.is_none_or(|ceiling| {
+            logkeeper_contract::TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us)).hi <= ceiling
+        })
 }
 
 impl Landed {
@@ -1228,9 +1247,7 @@ impl Landed {
         if let Some(previous) = self.last.take() {
             self.prefix.push(previous);
         }
-        if appended.stamps.stamps.iter().any(|stamp| stamp.accepted < through || stamp.accepted == through && stamp.chain != appended.chain)
-            || appended.stamps.keepers() < quorum
-        {
+        if !valid_append(&appended, quorum, self.max_wall_us) {
             self.last = Some(CommittedGroup { at, through, stamps: None });
             return Err(AppendFailure::Unknown(SegmentLogError::Corrupted));
         }
@@ -1286,6 +1303,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
     match error {
         Refusal::Fenced => SegmentLogError::Fenced,
         Refusal::Expired => SegmentLogError::Expired,
+        Refusal::WallAhead { wall_us } => SegmentLogError::WallAhead { wall_us },
         Refusal::Gap { accepted } => SegmentLogError::Conflict { head: accepted },
         Refusal::NotWriter => SegmentLogError::Unauthorized,
         Refusal::NotInScope => SegmentLogError::NotInScope,
@@ -1491,7 +1509,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::StorageDenied { operation, object } => {
             return crate::log_error(Refusal::StorageDenied { operation, object });
         }
-        SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
+        SegmentLogError::WallAhead { .. } | SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
         SegmentLogError::Ended { split: false, .. } => crate::errors::DATABASE_ENDED,
@@ -1721,6 +1739,20 @@ mod tests {
         assert_eq!(landed.observe(&time, result),
             Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
         assert_eq!(time.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
+    }
+
+    #[test]
+    fn an_empty_or_over_ceiling_quorum_never_acknowledges() {
+        for empty in [true, false] {
+            let time = crate::WitnessedTime::new();
+            let mut landed = Landed { max_wall_us: Some(19), ..Default::default() };
+            let mut stamps = crate::signed_time::test_stamps(Lsn(1), 10, 20);
+            if empty { stamps.stamps.clear(); }
+            let ack = logkeeper_contract::Appended { end: Lsn(1), chain: [7; 32], stamps };
+            let result = landed.group(2, Lsn(1), Lsn(1), Ok(ack));
+            assert_eq!(landed.observe(&time, result), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+            assert_eq!(time.latest(), None);
+        }
     }
 
     #[test]

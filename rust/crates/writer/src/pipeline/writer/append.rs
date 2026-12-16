@@ -5,6 +5,7 @@ use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
 
 pub(in crate::pipeline) struct Append {
+    pub(super) witness_ceiling: Option<i64>,
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
     pub(super) idle_time: Option<rtdb_log::segment_log::IdleTimeSample>,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
@@ -268,7 +269,8 @@ impl Authority {
         ).map_err(AttemptError::BeforeAppend)?;
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;
-        Ok(Prepared { records: Arc::new(records), row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
+        let witness_ceiling = writes.iter().filter_map(|write| write.witness_ceiling).min();
+        Ok(Prepared { witness_ceiling, records: Arc::new(records), row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
     }
 
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
@@ -296,7 +298,7 @@ impl Authority {
             };
             let landed = async move {
                 let deadlines = batch.row_deadlines.as_ref().expect("checked deadline group");
-                match writer.append(deadlines, &batch.records, kind).await {
+                match writer.append(deadlines, &batch.records, kind, batch.witness_ceiling).await {
                     Ok((head, upper)) => {
                         drop(ticket);
                         batch.acknowledge(head, upper)
@@ -310,11 +312,19 @@ impl Authority {
             };
             return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
         }
-        let pending = match self.db_log.send_shared(Arc::clone(&batch.records), kind).await {
+        let pending = match self.db_log.send_shared_with_ceiling(Arc::clone(&batch.records), kind, batch.witness_ceiling).await {
             Ok(Claim::Sent(pending)) => pending,
             Ok(Claim::Busy) => {
                 if let Some(ticket) = ticket { ticket.unsent(); }
                 return Sending::Busy(batch);
+            }
+            Err(error @ SegmentLogError::WallAhead { .. }) => {
+                if let Some(ticket) = ticket { ticket.unsent(); }
+                // Order an immediate refusal behind any earlier claims, just like a pending refusal.
+                let landed = async move {
+                    Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) })
+                };
+                return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
             }
             Err(error) => {
                 if matches!(error, SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::TooLarge { .. } | SegmentLogError::Full) {
@@ -367,6 +377,7 @@ fn drive_claim<T: Send + 'static>(
 
 /// A batch encoded and checked for the log by [`Authority::prepare`], not yet claimed.
 pub(in crate::pipeline) struct Prepared {
+    pub(super) witness_ceiling: Option<i64>,
     pub(super) records: Arc<Vec<(Lsn, logkeeper_contract::Record)>>,
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
     pub(super) cut: acknowledged::Cut,
@@ -414,7 +425,7 @@ impl std::future::Future for Sent {
 
 /// How a sent batch failed (Logkeeper API-v1 §5.4).
 pub(in crate::pipeline) enum AppendFailed {
-    /// No member holds any of it: it may be sent again, as prepared, from its first position.
+    /// No member holds any of it. WallAhead requires re-decision before retry.
     Definite { error: AttemptError, batch: Box<Prepared> },
     /// It, or part of it, may be held, or it landed and what follows its append failed: only the writer's recovery
     /// settles it. Unknown on any member of a batch is unknown for the whole batch.
@@ -459,6 +470,11 @@ impl Writes<'_> {
         }
         if !acknowledged::belongs_to(&cut, self.database.db_log.number(), writer_epoch.epoch.0) {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
+        }
+        if writes.iter().any(|write| write.witness_ceiling.is_some()) {
+            let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
+            writer.keeper_time.observe_append(self.database.options.wall.now().as_micros());
+            tracing::debug!(target: "rtdb::writer::burst", one_rtt_groups = 1u64, one_rtt_writes = writes.len() as u64);
         }
         let through = Lsn(cut.through);
         let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;

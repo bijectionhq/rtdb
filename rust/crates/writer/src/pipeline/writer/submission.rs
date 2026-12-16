@@ -364,10 +364,14 @@ async fn drive(
                 } else {
                     FrontierEvent::Unknown.report(database, claimed);
                 }
-                if !resent && stopped.is_none() && definite {
-                    // No member holds any of them: send them again, as prepared, from the first one's position.
+                let wall_ahead = failures.iter().filter_map(|(_, failure)| match failure {
+                    AppendFailed::Definite {
+                        error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch,
+                    } if batch.witness_ceiling.is_some() => Some(*wall_us),
+                    _ => None,
+                }).max();
+                if definite && (wall_ahead.is_some() || !resent && stopped.is_none()) {
                     gate = SendGate::Open;
-                    resent = true;
                     // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
                     // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
                     // republished keeps its higher extent, which only delays a settle.
@@ -381,6 +385,35 @@ async fn drive(
                         AppendFailed::Definite { batch, .. } => Some((waiters, *batch)),
                         AppendFailed::Unknown(_) => None,
                     }).collect();
+                    if let Some(wall_us) = wall_ahead {
+                        status.snapshot.send_replace(None);
+                        authority = None;
+                        let first = again[0].1.writes[0].version;
+
+                        // Drop every seal and admission before reserving room again, in original order.
+                        let retry = again.into_iter().chain(unclaimed.drain(..))
+                            .flat_map(|(waiters, _)| waiters)
+                            .chain(stopped.take().into_iter().flat_map(|(waiters, _)| waiters))
+                            .chain(staged.drain(..).map(|item| item.work))
+                            .map(|mut work| {
+                                work.force_stamped = true;
+                                work.prefetched = None;
+                                work.preparation = Preparation::Pinned;
+                                work
+                            }).collect();
+                        tracing::debug!(target: "rtdb::writer::burst", one_rtt_wall_ahead_retries = 1u64);
+                        if let Err(error) = database.writes().rewind_wall_ahead(first, wall_us).await {
+                            side.withdraw().await;
+                            fail(database, status, &mut staged, &mut joined, retry, AttemptError::BeforeAppend(error)).await;
+                            return;
+                        }
+                        status.publish(database);
+                        stage_batch(database, &mut staged, &mut joined, retry, &mut side).await;
+                        publish_decided(database, status, &mut staged);
+                        FrontierEvent::Decided.report(database, None);
+                        continue;
+                    }
+                    resent = true;
                     for batch in again.into_iter().rev() {
                         unclaimed.push_front(batch);
                     }
@@ -795,6 +828,7 @@ async fn stage_distinct_batch(
     }
     let requests = queued.iter_mut()
         .map(|work| decisions::DecisionInput {
+            append_witness: work.prefetched.as_ref().is_some_and(|p| p.witness.is_none() && work.can_use_append_witness(&p.durable)),
             request: &work.request,
             prefetched: &mut work.prefetched,
             order: work.origin.transaction(),
@@ -923,7 +957,34 @@ mod tests {
             options: AdapterSubmitOptions { basis_generation: Some(basis), ..Default::default() },
             reply,
         };
-        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, offered: None, preparation: Preparation::Pinned }, result)
+        (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, offered: None, force_stamped: false, preparation: Preparation::Pinned }, result)
+    }
+
+    #[tokio::test]
+    async fn a_refused_group_redecides_in_order_and_keeps_joined_waiters() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let database = cell.writer(DATABASE, 1).await;
+        let seat = database.db_log.seat().unwrap().clone();
+        let writer = WriterHandle::new(database);
+        cell.at(1_000);
+        cell.set_keeper_interval(20_000, 20_000);
+        let (first, original) = oneshot::channel();
+        let (second, later) = oneshot::channel();
+        let (retry, duplicate) = oneshot::channel();
+        let request = put(1, 1, "first");
+        writer.enqueue_ready_writes([
+            (request.clone(), Origin::Local(first)),
+            (put(2, 2, "second"), Origin::Local(second)),
+            (request, Origin::Local(retry)),
+        ]).await;
+        let original = original.await.unwrap().unwrap();
+        let later = later.await.unwrap().unwrap();
+        let duplicate = duplicate.await.unwrap().unwrap();
+        assert!(seat.writer.propose_witness_ceiling(1_000) > 20_000);
+        assert!(original.system_time < later.system_time);
+        assert_eq!(later.basis.position(), original.basis.position() + 1);
+        assert_eq!(duplicate, Receipt { replayed: true, ..original });
     }
 
     #[tokio::test]
@@ -1113,6 +1174,7 @@ mod tests {
             cell.at(at);
             item.preparation = Preparation::Initial;
             let mut reads = writer.writes().prefetch_at_snapshot(&item.request, &item.claims).await.unwrap();
+            item.force_stamped = true;
             reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
             item.prefetched = Some(reads);
         }
