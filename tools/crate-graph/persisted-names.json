@@ -290,7 +290,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:efe069f2e2795118c34ef1dcbc54e567a7fb851d8ee413056dadc2c38ed0177b",
+   "schema_id": "proto:09c2e782a1d468497750a3f01b1fedd18d5b884d87d63be80ab81171c4e6fcbc",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
