@@ -22790,7 +22790,7 @@ SELECT DISTINCT + col2 * + col2 * - col2 * col2 * + col2 DIV + col2 + col0 AS co
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL does not promote INTEGER (32-bit) results
 query I rowsort label-2475
-SELECT DISTINCT + CAST ( col2 AS BIGINT ) * + col2 * - col2 * col2 * + col2 / + col2 + col0 AS col2 FROM tab0
+SELECT DISTINCT + col2 * + col2 * - col2 * col2 * + col2 / + col2 + col0 AS col2 FROM tab0
 ----
 -4879666
 -96059504

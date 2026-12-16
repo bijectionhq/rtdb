@@ -33888,7 +33888,7 @@ SELECT col2 * + + col0 * col2 * col0 * + - col2 DIV - + col2 AS col0 FROM tab0 A
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL does not promote INTEGER (32-bit) results
 query I rowsort label-3738
-SELECT CAST ( col2 AS BIGINT ) * + + col0 * col2 * col0 * + - col2 / - + col2 AS col0 FROM tab0 AS cor0
+SELECT col2 * + + col0 * col2 * col0 * + - col2 / - + col2 AS col0 FROM tab0 AS cor0
 ----
 497025
 756900
