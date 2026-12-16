@@ -191,13 +191,262 @@ pub struct StreamRule {
     pub fault: StreamFault,
 }
 
+/// Matches a port boundary by process, domain, operation, and optional detail.
+/// `None` in any field acts as a wildcard matching all values for that dimension.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SiteFilter {
+    pub process: Option<ProcessIdentity>,
+    pub domain: Option<String>,
+    pub operation: Option<String>,
+    pub detail: Option<String>,
+}
+
+impl SiteFilter {
+    pub fn any() -> Self {
+        Self::default()
+    }
+
+    pub fn for_domain(domain: impl Into<String>) -> Self {
+        Self {
+            domain: Some(domain.into()),
+            ..Self::default()
+        }
+    }
+
+    pub fn for_call(process: ProcessIdentity, site: &CallSite) -> Self {
+        Self {
+            process: Some(process),
+            domain: Some(site.domain().to_owned()),
+            operation: Some(site.operation().to_owned()),
+            detail: Some(site.detail().to_owned()),
+        }
+    }
+
+    pub fn for_stream(process: ProcessIdentity, site: &StreamSite) -> Self {
+        Self {
+            process: Some(process),
+            domain: Some(site.domain().to_owned()),
+            operation: Some(site.operation().to_owned()),
+            detail: Some(site.detail().to_owned()),
+        }
+    }
+
+    pub fn with_process(mut self, process: ProcessIdentity) -> Self {
+        self.process = Some(process);
+        self
+    }
+
+    pub fn with_operation(mut self, operation: impl Into<String>) -> Self {
+        self.operation = Some(operation.into());
+        self
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    fn matches(&self, process: &ProcessIdentity, domain: &str, operation: &str, detail: &str) -> bool {
+        self.process.as_ref().is_none_or(|p| p == process)
+            && self.domain.as_deref().is_none_or(|d| d == domain)
+            && self.operation.as_deref().is_none_or(|op| op == operation)
+            && self.detail.as_deref().is_none_or(|dt| dt == detail)
+    }
+}
+
+/// Scale for parts-per-million fault probabilities (`1_000_000` = 100%).
+pub const PPM_SCALE: u32 = 1_000_000;
+
+/// Probabilistic fault policy evaluated against matching request/reply [`CallSite`]s using the scheduler's PRNG.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallPolicy {
+    pub filter: SiteFilter,
+    pub delay_ppm: u32,
+    pub delay_min: Duration,
+    pub delay_max: Duration,
+    pub refuse_ppm: u32,
+    pub refuse_anomaly: Option<Anomaly>,
+    pub lose_ack_ppm: u32,
+}
+
+impl CallPolicy {
+    pub fn new(filter: SiteFilter) -> Self {
+        Self {
+            filter,
+            delay_ppm: 0,
+            delay_min: Duration::ZERO,
+            delay_max: Duration::ZERO,
+            refuse_ppm: 0,
+            refuse_anomaly: None,
+            lose_ack_ppm: 0,
+        }
+    }
+
+    pub fn with_delay(mut self, rate_ppm: u32, min: Duration, max: Duration) -> Self {
+        self.delay_ppm = rate_ppm;
+        self.delay_min = min;
+        self.delay_max = max.max(min);
+        self
+    }
+
+    pub fn with_refuse(mut self, rate_ppm: u32, anomaly: Anomaly) -> Self {
+        self.refuse_ppm = rate_ppm;
+        self.refuse_anomaly = Some(anomaly);
+        self
+    }
+
+    pub fn with_lose_ack(mut self, rate_ppm: u32) -> Self {
+        self.lose_ack_ppm = rate_ppm;
+        self
+    }
+
+    fn sample(&self, rng: &mut FaultRng) -> CallDecision {
+        let roll = (rng.next_u64() % u64::from(PPM_SCALE)) as u32;
+        let refuse_end = if self.refuse_anomaly.is_some() { self.refuse_ppm } else { 0 };
+        if roll < refuse_end {
+            if let Some(anomaly) = &self.refuse_anomaly {
+                return CallDecision::Refuse(anomaly.clone());
+            }
+        }
+        let lose_end = refuse_end.saturating_add(self.lose_ack_ppm);
+        if roll < lose_end {
+            return CallDecision::LoseAck;
+        }
+        let delay_end = lose_end.saturating_add(self.delay_ppm);
+        if roll < delay_end {
+            return CallDecision::Delay(rng.duration_in(self.delay_min, self.delay_max));
+        }
+        CallDecision::Proceed
+    }
+}
+
+/// Probabilistic fault policy evaluated against matching [`StreamSite`]s using the scheduler's PRNG.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamPolicy {
+    pub filter: SiteFilter,
+    pub delay_ppm: u32,
+    pub delay_min: Duration,
+    pub delay_max: Duration,
+    pub sever_ppm: u32,
+}
+
+impl StreamPolicy {
+    pub fn new(filter: SiteFilter) -> Self {
+        Self {
+            filter,
+            delay_ppm: 0,
+            delay_min: Duration::ZERO,
+            delay_max: Duration::ZERO,
+            sever_ppm: 0,
+        }
+    }
+
+    pub fn with_delay(mut self, rate_ppm: u32, min: Duration, max: Duration) -> Self {
+        self.delay_ppm = rate_ppm;
+        self.delay_min = min;
+        self.delay_max = max.max(min);
+        self
+    }
+
+    pub fn with_sever(mut self, rate_ppm: u32) -> Self {
+        self.sever_ppm = rate_ppm;
+        self
+    }
+
+    fn sample(&self, rng: &mut FaultRng) -> StreamDecision {
+        let roll = (rng.next_u64() % u64::from(PPM_SCALE)) as u32;
+        if roll < self.sever_ppm {
+            return StreamDecision::Sever;
+        }
+        let delay_end = self.sever_ppm.saturating_add(self.delay_ppm);
+        if roll < delay_end {
+            return StreamDecision::Delay(rng.duration_in(self.delay_min, self.delay_max));
+        }
+        StreamDecision::Proceed
+    }
+}
+
+/// Virtual-time partition/fault window `[start, end)` for matching [`CallSite`]s.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallWindow {
+    pub filter: SiteFilter,
+    pub start: Duration,
+    pub end: Duration,
+    pub fault: CallFault,
+}
+
+impl CallWindow {
+    fn active_at(&self, tick_micros: u128) -> bool {
+        tick_micros >= self.start.as_micros() && tick_micros < self.end.as_micros()
+    }
+}
+
+/// Virtual-time partition/fault window `[start, end)` for matching [`StreamSite`]s.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamWindow {
+    pub filter: SiteFilter,
+    pub start: Duration,
+    pub end: Duration,
+    pub fault: StreamFault,
+}
+
+impl StreamWindow {
+    fn active_at(&self, tick_micros: u128) -> bool {
+        tick_micros >= self.start.as_micros() && tick_micros < self.end.as_micros()
+    }
+}
+
+/// Dynamic seeded fault configuration: probabilistic policies and virtual-time partition/heal windows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DynamicFaults {
+    call_policies: Vec<CallPolicy>,
+    stream_policies: Vec<StreamPolicy>,
+    call_windows: Vec<CallWindow>,
+    stream_windows: Vec<StreamWindow>,
+}
+
+impl DynamicFaults {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    pub fn with_call_policy(mut self, policy: CallPolicy) -> Self {
+        self.call_policies.push(policy);
+        self
+    }
+
+    pub fn with_stream_policy(mut self, policy: StreamPolicy) -> Self {
+        self.stream_policies.push(policy);
+        self
+    }
+
+    pub fn with_call_window(mut self, window: CallWindow) -> Self {
+        self.call_windows.push(window);
+        self
+    }
+
+    pub fn with_stream_window(mut self, window: StreamWindow) -> Self {
+        self.stream_windows.push(window);
+        self
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.call_policies.is_empty()
+            && self.stream_policies.is_empty()
+            && self.call_windows.is_empty()
+            && self.stream_windows.is_empty()
+    }
+}
+
 /// Fault plan handed to [`DeterministicEffects`] at construction.
 ///
-/// Separates call rules from stream rules so an inapplicable fault cannot be written into a plan.
+/// Separates call rules from stream rules so an inapplicable fault cannot be written into a plan,
+/// and optionally attaches seeded [`DynamicFaults`] (probabilistic policies and virtual-time windows).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FaultPlan {
     call_rules: Vec<CallRule>,
     stream_rules: Vec<StreamRule>,
+    dynamic: DynamicFaults,
 }
 
 impl FaultPlan {
@@ -215,8 +464,80 @@ impl FaultPlan {
         self
     }
 
+    pub fn with_dynamic_faults(mut self, dynamic: DynamicFaults) -> Self {
+        self.dynamic = dynamic;
+        self
+    }
+
+    pub fn with_call_policy(mut self, policy: CallPolicy) -> Self {
+        self.dynamic.call_policies.push(policy);
+        self
+    }
+
+    pub fn with_stream_policy(mut self, policy: StreamPolicy) -> Self {
+        self.dynamic.stream_policies.push(policy);
+        self
+    }
+
+    pub fn with_call_window(mut self, window: CallWindow) -> Self {
+        self.dynamic.call_windows.push(window);
+        self
+    }
+
+    pub fn with_stream_window(mut self, window: StreamWindow) -> Self {
+        self.dynamic.stream_windows.push(window);
+        self
+    }
+
+    /// Reconstructs an explicit static [`FaultPlan`] from recorded [`TraceEntry`] verdicts so any
+    /// dynamic failure can be replayed deterministically and shrunk with [`replay::reduce`].
+    pub fn from_trace(
+        entries: &[TraceEntry],
+        mut refuse_anomaly: impl FnMut(&str) -> Anomaly,
+    ) -> Self {
+        let mut plan = Self::empty();
+        for entry in entries {
+            match entry.kind {
+                TraceKind::Call => {
+                    let fault = match &entry.outcome {
+                        TraceOutcome::Proceed => continue,
+                        TraceOutcome::Delay(d) => CallFault::Delay(*d),
+                        TraceOutcome::Refuse(code) => CallFault::Refuse(refuse_anomaly(code)),
+                        TraceOutcome::LoseAck => CallFault::LoseAck,
+                        TraceOutcome::Sever => continue,
+                    };
+                    plan.call_rules.push(CallRule {
+                        process: Some(entry.process.clone()),
+                        domain: entry.domain.to_owned(),
+                        operation: Some(entry.operation.to_owned()),
+                        detail: Some(entry.detail.clone()),
+                        occurrence: Occurrence::At(entry.occurrence),
+                        fault,
+                    });
+                }
+                TraceKind::Stream => {
+                    let fault = match &entry.outcome {
+                        TraceOutcome::Proceed => continue,
+                        TraceOutcome::Delay(d) => StreamFault::Delay(*d),
+                        TraceOutcome::Sever => StreamFault::Sever,
+                        TraceOutcome::Refuse(_) | TraceOutcome::LoseAck => continue,
+                    };
+                    plan.stream_rules.push(StreamRule {
+                        process: Some(entry.process.clone()),
+                        domain: entry.domain.to_owned(),
+                        operation: Some(entry.operation.to_owned()),
+                        detail: Some(entry.detail.clone()),
+                        occurrence: Occurrence::At(entry.occurrence),
+                        fault,
+                    });
+                }
+            }
+        }
+        plan
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.call_rules.is_empty() && self.stream_rules.is_empty()
+        self.call_rules.is_empty() && self.stream_rules.is_empty() && self.dynamic.is_empty()
     }
 }
 
@@ -258,20 +579,171 @@ struct OccurrenceKey {
     operation: &'static str,
 }
 
+#[cfg(any(test, feature = "deterministic"))]
+/// Domain-separation component index for the scheduler's dynamic fault PRNG, keeping
+/// fault sampling independent from application [`Entropy`].
+const FAULT_RNG_COMPONENT: u64 = 0xFA01_7000_0000_0001;
+
+/// Deterministic SplitMix64 PRNG owned by [`SchedulerState`] for seeded dynamic fault selection.
+struct FaultRng {
+    state: u64,
+}
+
+impl FaultRng {
+    #[cfg(any(test, feature = "deterministic"))]
+    fn new(seed: Seed) -> Self {
+        Self {
+            state: seed.component(FAULT_RNG_COMPONENT).0,
+        }
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn duration_in(&mut self, min: Duration, max: Duration) -> Duration {
+        let lo = min.as_micros();
+        let hi = max.as_micros().max(lo);
+        let span = hi - lo;
+        if span == 0 {
+            return min;
+        }
+        let offset = u128::from(self.next_u64()) % (span + 1);
+        Duration::from_micros((lo + offset).min(u128::from(u64::MAX)) as u64)
+    }
+}
+
 struct SchedulerState {
     plan: FaultPlan,
+    rng: FaultRng,
+    dynamic_enabled: bool,
+    call_partitions: Vec<(SiteFilter, CallFault)>,
+    stream_partitions: Vec<(SiteFilter, StreamFault)>,
     counts: HashMap<OccurrenceKey, usize>,
     trace: Vec<TraceEntry>,
 }
 
 impl SchedulerState {
     #[cfg(any(test, feature = "deterministic"))]
-    fn new(plan: FaultPlan) -> Self {
+    fn new(seed: Seed, plan: FaultPlan) -> Self {
         Self {
             plan,
+            rng: FaultRng::new(seed),
+            dynamic_enabled: true,
+            call_partitions: Vec::new(),
+            stream_partitions: Vec::new(),
             counts: HashMap::new(),
             trace: Vec::new(),
         }
+    }
+
+    fn call_fault_decision(fault: &CallFault) -> CallDecision {
+        match fault {
+            CallFault::Refuse(anomaly) => CallDecision::Refuse(anomaly.clone()),
+            CallFault::Delay(duration) => CallDecision::Delay(*duration),
+            CallFault::LoseAck => CallDecision::LoseAck,
+        }
+    }
+
+    fn stream_fault_decision(fault: &StreamFault) -> StreamDecision {
+        match fault {
+            StreamFault::Delay(duration) => StreamDecision::Delay(*duration),
+            StreamFault::Sever => StreamDecision::Sever,
+        }
+    }
+
+    fn decide_call(
+        &mut self,
+        tick_micros: u128,
+        process: &ProcessIdentity,
+        site: &CallSite,
+        occurrence: usize,
+    ) -> CallDecision {
+        for rule in &self.plan.call_rules {
+            let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
+            let domain_ok = rule.domain == site.domain();
+            let op_ok = rule
+                .operation
+                .as_deref()
+                .is_none_or(|op| op == site.operation());
+            let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
+            if process_ok && domain_ok && op_ok && detail_ok && rule.occurrence.matches(occurrence) {
+                return Self::call_fault_decision(&rule.fault);
+            }
+        }
+        for (filter, fault) in &self.call_partitions {
+            if filter.matches(process, site.domain(), site.operation(), site.detail()) {
+                return Self::call_fault_decision(fault);
+            }
+        }
+        if !self.dynamic_enabled {
+            return CallDecision::Proceed;
+        }
+        for window in &self.plan.dynamic.call_windows {
+            if window.active_at(tick_micros)
+                && window.filter.matches(process, site.domain(), site.operation(), site.detail())
+            {
+                return Self::call_fault_decision(&window.fault);
+            }
+        }
+        for policy in &self.plan.dynamic.call_policies {
+            if policy.filter.matches(process, site.domain(), site.operation(), site.detail()) {
+                let sampled = policy.sample(&mut self.rng);
+                if sampled != CallDecision::Proceed {
+                    return sampled;
+                }
+            }
+        }
+        CallDecision::Proceed
+    }
+
+    fn decide_stream(
+        &mut self,
+        tick_micros: u128,
+        process: &ProcessIdentity,
+        site: &StreamSite,
+        occurrence: usize,
+    ) -> StreamDecision {
+        for rule in &self.plan.stream_rules {
+            let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
+            let domain_ok = rule.domain == site.domain();
+            let op_ok = rule
+                .operation
+                .as_deref()
+                .is_none_or(|op| op == site.operation());
+            let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
+            if process_ok && domain_ok && op_ok && detail_ok && rule.occurrence.matches(occurrence) {
+                return Self::stream_fault_decision(&rule.fault);
+            }
+        }
+        for (filter, fault) in &self.stream_partitions {
+            if filter.matches(process, site.domain(), site.operation(), site.detail()) {
+                return Self::stream_fault_decision(fault);
+            }
+        }
+        if !self.dynamic_enabled {
+            return StreamDecision::Proceed;
+        }
+        for window in &self.plan.dynamic.stream_windows {
+            if window.active_at(tick_micros)
+                && window.filter.matches(process, site.domain(), site.operation(), site.detail())
+            {
+                return Self::stream_fault_decision(&window.fault);
+            }
+        }
+        for policy in &self.plan.dynamic.stream_policies {
+            if policy.filter.matches(process, site.domain(), site.operation(), site.detail()) {
+                let sampled = policy.sample(&mut self.rng);
+                if sampled != StreamDecision::Proceed {
+                    return sampled;
+                }
+            }
+        }
+        StreamDecision::Proceed
     }
 
     fn next_occurrence(
@@ -306,6 +778,72 @@ pub struct Consultation {
 }
 
 impl Consultation {
+    /// Installs or replaces a runtime call partition for all sites matching `filter`.
+    pub fn partition_call(&self, filter: SiteFilter, fault: CallFault) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, existing)) = state.call_partitions.iter_mut().find(|(f, _)| f == &filter) {
+            *existing = fault;
+        } else {
+            state.call_partitions.push((filter, fault));
+        }
+    }
+
+    /// Removes a runtime call partition matching `filter`; returns `true` if one was active.
+    pub fn heal_call(&self, filter: &SiteFilter) -> bool {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = state.call_partitions.len();
+        state.call_partitions.retain(|(f, _)| f != filter);
+        state.call_partitions.len() != before
+    }
+
+    /// Installs or replaces a runtime stream partition for all sites matching `filter`.
+    pub fn partition_stream(&self, filter: SiteFilter, fault: StreamFault) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, existing)) = state.stream_partitions.iter_mut().find(|(f, _)| f == &filter) {
+            *existing = fault;
+        } else {
+            state.stream_partitions.push((filter, fault));
+        }
+    }
+
+    /// Removes a runtime stream partition matching `filter`; returns `true` if one was active.
+    pub fn heal_stream(&self, filter: &SiteFilter) -> bool {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = state.stream_partitions.len();
+        state.stream_partitions.retain(|(f, _)| f != filter);
+        state.stream_partitions.len() != before
+    }
+
+    /// Clears all active runtime call and stream partitions.
+    pub fn heal_all(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.call_partitions.clear();
+        state.stream_partitions.clear();
+    }
+
+    /// Enables or pauses dynamic probabilistic policies and time windows without dropping trace history.
+    pub fn set_dynamic_enabled(&self, enabled: bool) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .dynamic_enabled = enabled;
+    }
+
     /// Synchronously consults the fault plan for a port call site, increments its occurrence count,
     /// and appends the decision to the replay trace.
     pub fn consult_call(&self, process: &ProcessIdentity, site: &CallSite) -> CallDecision {
@@ -316,24 +854,7 @@ impl Consultation {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let occurrence =
             state.next_occurrence(TraceKind::Call, process, site.domain(), site.operation());
-        let mut decision = CallDecision::Proceed;
-        for rule in &state.plan.call_rules {
-            let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
-            let domain_ok = rule.domain == site.domain();
-            let op_ok = rule
-                .operation
-                .as_deref()
-                .is_none_or(|op| op == site.operation());
-            let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
-            if process_ok && domain_ok && op_ok && detail_ok && rule.occurrence.matches(occurrence) {
-                decision = match &rule.fault {
-                    CallFault::Refuse(anomaly) => CallDecision::Refuse(anomaly.clone()),
-                    CallFault::Delay(duration) => CallDecision::Delay(*duration),
-                    CallFault::LoseAck => CallDecision::LoseAck,
-                };
-                break;
-            }
-        }
+        let decision = state.decide_call(tick_micros, process, site, occurrence);
         let outcome = match &decision {
             CallDecision::Proceed => TraceOutcome::Proceed,
             CallDecision::Delay(d) => TraceOutcome::Delay(*d),
@@ -382,23 +903,7 @@ impl Consultation {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let occurrence =
             state.next_occurrence(TraceKind::Stream, process, site.domain(), site.operation());
-        let mut decision = StreamDecision::Proceed;
-        for rule in &state.plan.stream_rules {
-            let process_ok = rule.process.as_ref().is_none_or(|p| p == process);
-            let domain_ok = rule.domain == site.domain();
-            let op_ok = rule
-                .operation
-                .as_deref()
-                .is_none_or(|op| op == site.operation());
-            let detail_ok = rule.detail.as_deref().is_none_or(|detail| detail == site.detail());
-            if process_ok && domain_ok && op_ok && detail_ok && rule.occurrence.matches(occurrence) {
-                decision = match &rule.fault {
-                    StreamFault::Delay(duration) => StreamDecision::Delay(*duration),
-                    StreamFault::Sever => StreamDecision::Sever,
-                };
-                break;
-            }
-        }
+        let decision = state.decide_stream(tick_micros, process, site, occurrence);
         let outcome = match &decision {
             StreamDecision::Proceed => TraceOutcome::Proceed,
             StreamDecision::Delay(d) => TraceOutcome::Delay(*d),
@@ -622,7 +1127,7 @@ impl DeterministicEffects {
             runtime,
             seed,
             origin,
-            state: Arc::new(Mutex::new(SchedulerState::new(faults))),
+            state: Arc::new(Mutex::new(SchedulerState::new(seed, faults))),
             effects,
         })
     }
@@ -860,5 +1365,181 @@ mod tests {
             );
         });
         assert!(parks.load(Ordering::Relaxed) >= 1);
+    }
+
+    #[test]
+    fn dynamic_fault_policies_are_seeded_reproducible_and_logged_to_trace() {
+        let fault = Anomaly::from_code(
+            rtdb_value::error::Code::new(
+                "rtdb.test/dynamic-refuse",
+                rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable),
+            ),
+            "dynamic refuse",
+        );
+        let plan = FaultPlan::empty()
+            .with_call_policy(
+                CallPolicy::new(SiteFilter::for_domain("keeper"))
+                    .with_refuse(250_000, fault.clone())
+                    .with_lose_ack(250_000)
+                    .with_delay(250_000, Duration::from_millis(2), Duration::from_millis(10)),
+            )
+            .with_stream_policy(
+                StreamPolicy::new(SiteFilter::for_domain("network"))
+                    .with_sever(300_000)
+                    .with_delay(300_000, Duration::from_millis(1), Duration::from_millis(5)),
+            );
+
+        let run = |seed: Seed| {
+            let det = DeterministicEffects::new(seed, plan.clone()).unwrap();
+            let c = det.consultation();
+            let p = ProcessIdentity::new("node-1");
+            det.block_on(async move {
+                for i in 0..40 {
+                    let _ = c.consult_call(&p, &CallSite::new("keeper", "append", format!("k/{i}")));
+                    let _ = c.consult_stream(&p, &StreamSite::new("network", "write", format!("p/{i}")));
+                }
+            });
+            det.trace()
+        };
+
+        let trace_a = run(Seed(12345));
+        let trace_b = run(Seed(12345));
+        let trace_c = run(Seed(99999));
+
+        assert_eq!(trace_a, trace_b);
+        assert_ne!(trace_a, trace_c);
+        assert_eq!(trace_a.len(), 80);
+        assert!(trace_a.iter().any(|e| matches!(e.outcome, TraceOutcome::Refuse(_))));
+        assert!(trace_a.iter().any(|e| e.outcome == TraceOutcome::LoseAck));
+        assert!(trace_a.iter().any(|e| matches!(e.outcome, TraceOutcome::Delay(_))));
+        assert!(trace_a.iter().any(|e| e.outcome == TraceOutcome::Sever));
+        assert!(trace_a.iter().any(|e| e.outcome == TraceOutcome::Proceed));
+    }
+
+    #[test]
+    fn runtime_and_time_window_partitions_fire_heal_and_log_every_verdict() {
+        let fault = Anomaly::from_code(
+            rtdb_value::error::Code::new(
+                "rtdb.test/partitioned",
+                rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable),
+            ),
+            "partitioned",
+        );
+        let node = ProcessIdentity::new("node-1");
+        let site = CallSite::new("keeper", "append", "keeper/1");
+        let stream_site = StreamSite::new("network", "write", "peer/2");
+
+        let plan = FaultPlan::empty()
+            .with_call_window(CallWindow {
+                filter: SiteFilter::for_call(node.clone(), &site),
+                start: Duration::from_millis(10),
+                end: Duration::from_millis(30),
+                fault: CallFault::Refuse(fault.clone()),
+            })
+            .with_stream_window(StreamWindow {
+                filter: SiteFilter::for_stream(node.clone(), &stream_site),
+                start: Duration::from_millis(10),
+                end: Duration::from_millis(30),
+                fault: StreamFault::Sever,
+            });
+
+        let det = DeterministicEffects::new(Seed(7), plan).unwrap();
+        let c = det.consultation();
+        let effects = det.effects();
+        det.block_on(async move {
+            // t = 0ms: before window
+            assert_eq!(c.consult_call(&node, &site), CallDecision::Proceed);
+            assert_eq!(c.consult_stream(&node, &stream_site), StreamDecision::Proceed);
+
+            // t = 15ms: inside window
+            effects.monotonic().sleep(Duration::from_millis(15)).await;
+            assert_eq!(c.consult_call(&node, &site), CallDecision::Refuse(fault.clone()));
+            assert_eq!(c.consult_stream(&node, &stream_site), StreamDecision::Sever);
+
+            // t = 35ms: after window healed
+            effects.monotonic().sleep(Duration::from_millis(20)).await;
+            assert_eq!(c.consult_call(&node, &site), CallDecision::Proceed);
+            assert_eq!(c.consult_stream(&node, &stream_site), StreamDecision::Proceed);
+
+            // Runtime partition + heal
+            let call_filter = SiteFilter::for_call(node.clone(), &site);
+            let stream_filter = SiteFilter::for_stream(node.clone(), &stream_site);
+            c.partition_call(call_filter.clone(), CallFault::LoseAck);
+            c.partition_stream(stream_filter.clone(), StreamFault::Sever);
+            assert_eq!(c.consult_call(&node, &site), CallDecision::LoseAck);
+            assert_eq!(c.consult_stream(&node, &stream_site), StreamDecision::Sever);
+
+            assert!(c.heal_call(&call_filter));
+            assert!(c.heal_stream(&stream_filter));
+            assert_eq!(c.consult_call(&node, &site), CallDecision::Proceed);
+            assert_eq!(c.consult_stream(&node, &stream_site), StreamDecision::Proceed);
+        });
+
+        let trace = det.trace();
+        assert_eq!(trace.len(), 10);
+        assert_eq!(trace[2].outcome, TraceOutcome::Refuse("rtdb.test/partitioned".into()));
+        assert_eq!(trace[3].outcome, TraceOutcome::Sever);
+        assert_eq!(trace[6].outcome, TraceOutcome::LoseAck);
+        assert_eq!(trace[7].outcome, TraceOutcome::Sever);
+        assert_eq!(trace[8].outcome, TraceOutcome::Proceed);
+        assert_eq!(trace[9].outcome, TraceOutcome::Proceed);
+    }
+
+    #[test]
+    fn dynamic_trace_replays_as_static_plan_and_shrinks_via_replay_reduce() {
+        let fault = Anomaly::from_code(
+            rtdb_value::error::Code::new(
+                "rtdb.test/shrink-refuse",
+                rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable),
+            ),
+            "injected refusal",
+        );
+        let dynamic_plan = FaultPlan::empty().with_call_policy(
+            CallPolicy::new(SiteFilter::for_domain("keeper"))
+                .with_refuse(350_000, fault.clone())
+                .with_lose_ack(350_000),
+        );
+
+        let scenario = |plan: FaultPlan| -> (Vec<TraceEntry>, Option<&'static str>) {
+            let det = DeterministicEffects::new(Seed(42), plan).unwrap();
+            let c = det.consultation();
+            let p = ProcessIdentity::new("writer-1");
+            let mut saw_refuse = false;
+            let mut saw_lose_ack = false;
+            for i in 0..20 {
+                match c.consult_call(&p, &CallSite::new("keeper", "append", format!("seg-{i}"))) {
+                    CallDecision::Refuse(_) => saw_refuse = true,
+                    CallDecision::LoseAck => saw_lose_ack = true,
+                    CallDecision::Proceed | CallDecision::Delay(_) => {}
+                }
+            }
+            let failure = (saw_refuse && saw_lose_ack).then_some("double-fault");
+            (det.trace(), failure)
+        };
+
+        let (trace, failure) = scenario(dynamic_plan);
+        assert_eq!(failure, Some("double-fault"));
+
+        // Extract non-Proceed trace entries and replay them as a static plan.
+        let injected: Vec<TraceEntry> = trace
+            .into_iter()
+            .filter(|e| e.outcome != TraceOutcome::Proceed)
+            .collect();
+        assert!(injected.len() > 2);
+
+        let static_plan = FaultPlan::from_trace(&injected, |_| fault.clone());
+        let (_, replayed) = scenario(static_plan);
+        assert_eq!(replayed, Some("double-fault"));
+
+        // Shrink down to the minimal 2-fault reproducer via replay::reduce.
+        let reduced = replay::reduce(injected, &"double-fault", |subset| {
+            let plan = FaultPlan::from_trace(subset, |_| fault.clone());
+            Ok::<_, std::convert::Infallible>(scenario(plan).1)
+        })
+        .unwrap();
+
+        assert_eq!(reduced.len(), 2);
+        assert!(reduced.iter().any(|e| matches!(e.outcome, TraceOutcome::Refuse(_))));
+        assert!(reduced.iter().any(|e| e.outcome == TraceOutcome::LoseAck));
     }
 }
