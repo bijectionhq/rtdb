@@ -118,7 +118,27 @@ pub struct PreparedWitness {
     hi: i64,
 }
 
+/// A finite set of single-use intervals. Membership closes before sending the challenge.
+pub struct PreparedCohort {
+    sample: PreparedWitness,
+    remaining: usize,
+}
+
+impl Iterator for PreparedCohort {
+    type Item = PreparedWitness;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.remaining = self.remaining.checked_sub(1)?;
+        Some(PreparedWitness { stand: self.sample.stand.clone(), lo: self.sample.lo, hi: self.sample.hi })
+    }
+}
+
 impl crate::segment_log::SeatedLog {
+    /// Issue no more subscriptions than the number of already admitted members.
+    pub async fn prepare_cohort(&self, members: std::num::NonZeroUsize) -> Result<PreparedCohort> {
+        Ok(PreparedCohort { sample: self.prepare_witness().await?, remaining: members.get() })
+    }
+
     /// Collect evidence without changing the ordered clock on a preparation task.
     pub async fn prepare_witness(&self) -> Result<PreparedWitness> {
         let stand = self.stand();

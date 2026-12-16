@@ -3,9 +3,36 @@
 use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
+/// Only the stopped member owns this read round. No verdict or grant crosses the yield.
+pub(super) struct Repair {
+    pub(super) mark: SnapshotMark,
+    pub(super) reads: ReadSet,
+    pub(super) missing: BTreeSet<ReadKey>,
+    pub(super) admission: Admission,
+}
+
+pub(super) struct DecisionBatch {
+    pub(super) decisions: Vec<Result<Planned>>,
+    pub(super) repair: Option<Repair>,
+}
+
+enum Resolution {
+    Complete(SpeculationDecision, Admission),
+    Incomplete(ReadRound, Admission),
+}
+
+impl Resolution {
+    fn pinned(self) -> Result<(SpeculationDecision, Admission)> {
+        match self {
+            Self::Complete(decision, admission) => Ok((decision, admission)),
+            Self::Incomplete(..) => Err(order_error("A pinned read yielded an incomplete decision")),
+        }
+    }
+}
+
 pub(super) struct DecisionInput<'a> {
     pub request: &'a GuardedWrite,
-    pub prefetched: Option<Prefetched>,
+    pub prefetched: &'a mut Option<Prefetched>,
     pub order: TransactionOrder<'a>,
     pub basis: Option<SpeculativeGeneration>,
     pub preparation: Preparation,
@@ -262,7 +289,7 @@ impl Writes<'_> {
                 context,
                 None,
                 Preparation::Pinned,
-            ).await?.0 {
+            ).await?.pinned()?.0 {
                 SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(receipt)),
                 SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
                 SpeculationDecision::Append(_) | SpeculationDecision::NeedReads(_) | SpeculationDecision::Publication(_) => {
@@ -304,7 +331,7 @@ impl Writes<'_> {
             context,
             None,
             Preparation::Pinned,
-        ).await?;
+        ).await?.pinned()?;
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
         if let Planned::Append(write) = &mut planned {
             write.reaction_edits = reaction_edits;
@@ -329,14 +356,15 @@ impl Writes<'_> {
     pub(super) async fn decide_group(
         &mut self,
         requests: Vec<DecisionInput<'_>>,
-    ) -> Vec<Result<Planned>> {
+    ) -> DecisionBatch {
+        let mut repair = None;
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_time = None;
-        for DecisionInput { request, mut prefetched, order, basis, preparation, claims } in requests {
+        for DecisionInput { request, prefetched, order, basis, preparation, claims } in requests {
             if preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
@@ -348,6 +376,7 @@ impl Writes<'_> {
                         || !prepared.durable.contains(&key)
                 })
             {
+                tracing::debug!(target: "rtdb::writer::commit", receipt_refreshes = 1u64);
                 break;
             }
             let decision = async {
@@ -372,7 +401,7 @@ impl Writes<'_> {
                 let census_moment = census_moment.max(witnessed.upper());
                 let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
-                let reads = first_reads(&writer.pipeline, &head, keys, prefetched, &mut admission)?;
+                let reads = first_reads(&writer.pipeline, &head, keys, prefetched.take(), &mut admission)?;
                 let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
                 let context = rtdb_tx::decide::DecisionContext::for_write(
                     grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment),
@@ -380,7 +409,7 @@ impl Writes<'_> {
                     rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                         .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),
                 );
-                let (decision, admission) = resolve_reads(
+                let resolution = resolve_reads(
                     &writer.pipeline,
                     head,
                     &buffers,
@@ -393,16 +422,30 @@ impl Writes<'_> {
                     None,
                     preparation,
                 ).await?;
-                if matches!(decision, SpeculationDecision::NeedReads(_)) {
-                    return Ok(None);
-                }
+                let (decision, admission) = match resolution {
+                    Resolution::Complete(decision, admission) => (decision, admission),
+                    Resolution::Incomplete(ReadRound { reads, missing }, charge) => {
+                        tracing::debug!(target: "rtdb::writer::commit",
+                            deferred_after_witness = 1u64, missing_read_keys = missing.len() as u64);
+                        let mark = SnapshotMark {
+                            generation: writer.pipeline.generation(), position: writer.pipeline.predecessor().basis.position(),
+                        };
+                        // Never carry unpublished-write credit into the preparation task.
+                        if let Ok(mut admission) = Admission::read(&self.database.options.memory)
+                            && admission.charge(charge.charged().max(reads.bytes() as u64)).is_ok()
+                        {
+                            repair = Some(Repair { mark, reads, missing, admission });
+                        }
+                        return Ok(None);
+                    }
+                };
                 let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
                 Ok(Some(planned.holding(admission)))
             }.await;
             let Some(decision) = decision.transpose() else { break };
             decisions.push(decision);
         }
-        decisions
+        DecisionBatch { decisions, repair }
     }
 }
 
@@ -418,7 +461,7 @@ pub(super) async fn resolve_prefetched(
     resident: Option<&HeadState>,
 ) -> Result<(SpeculationDecision, Admission)> {
     let reads = ReadRound::missing(&head, keys);
-    resolve_reads(pipeline, head, buffers, reads, admission, None, None, kernel, context, resident, Preparation::Pinned).await
+    resolve_reads(pipeline, head, buffers, reads, admission, None, None, kernel, context, resident, Preparation::Pinned).await?.pinned()
 }
 
 /// A child owns only its immutable input and private read budget.
@@ -486,7 +529,7 @@ async fn resolve_reads(
     context: rtdb_tx::decide::DecisionContext<'_>,
     resident: Option<&HeadState>,
     preparation: Preparation,
-) -> Result<(SpeculationDecision, Admission)> {
+) -> Result<Resolution> {
     let cut = head.cut();
     let ReadRound { mut reads, mut missing } = round;
     let mut replay: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>> = None;
@@ -499,7 +542,7 @@ async fn resolve_reads(
             || deadlines.as_ref().map(|reader| reader.needed(&head, &reads)).transpose()?.unwrap_or(false)
         {
             if preparation != Preparation::Pinned {
-                return Ok((SpeculationDecision::NeedReads(missing), admission));
+                return Ok(Resolution::Incomplete(ReadRound { reads, missing }, admission));
             }
             let base = head.clone();
             let storage = Arc::clone(buffers);
@@ -526,9 +569,9 @@ async fn resolve_reads(
                     order_local_candidate(&candidate, check, &reads, &head, buffers).await?;
                 }
                 admission.hold_staged(candidate.write().retained_batch_bytes())?;
-                return Ok((SpeculationDecision::Append(candidate), admission));
+                return Ok(Resolution::Complete(SpeculationDecision::Append(candidate), admission));
             }
-            decided => return Ok((decided, admission)),
+            decided => return Ok(Resolution::Complete(decided, admission)),
         }
     }
 }
@@ -952,15 +995,15 @@ mod tests {
         let next = database.seat.phase.writer().unwrap().next;
         let decisions = database.writes().decide_group(vec![
             DecisionInput {
-                request: &first, prefetched: Some(ended), order: TransactionOrder::Local,
+                request: &first, prefetched: &mut Some(ended), order: TransactionOrder::Local,
                 basis: None, preparation: Preparation::Pinned, claims: &claims,
             },
             DecisionInput {
-                request: &second, prefetched: Some(incomplete), order: TransactionOrder::Local,
+                request: &second, prefetched: &mut Some(incomplete), order: TransactionOrder::Local,
                 basis: None, preparation: Preparation::Pinned, claims: &claims,
             },
         ]).await;
-        let mut decisions = decisions.into_iter();
+        let mut decisions = decisions.decisions.into_iter();
         for offset in 0..2 {
             let Planned::Append(write) = decisions.next().unwrap().unwrap() else { panic!("expected an append") };
             assert_eq!(write.at, Lsn(next.0 + offset));

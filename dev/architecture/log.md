@@ -5,6 +5,8 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 ## Scope and invariants
 
 A seated log can prepare a verified interval without advancing the shared keeper clock.
+A closed group can request a fixed number of subscriptions with one challenge.
+The finite iterator yields a separate non-cloneable interval for each subscriber and cannot be extended.
 The interval holds a weak reference to its issuing stand and can be consumed only once.
 Consumption checks stand identity, fencing and uncertainty before advancing the monotone lower bound.
 An interval that no longer covers the lower bound is discarded.

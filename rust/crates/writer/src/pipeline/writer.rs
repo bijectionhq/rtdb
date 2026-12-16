@@ -323,6 +323,32 @@ pub(super) struct Prefetched {
     admission: Admission,
 }
 
+/// A single, closed refresh intake. Only this worker's fixed input can draw subscriptions.
+/// OnceCell lets independent reads finish in either order without issuing another challenge.
+struct RefreshCohort {
+    seat: Option<rtdb_log::segment_log::SeatedLog>,
+    members: std::num::NonZeroUsize,
+    round: tokio::sync::OnceCell<Option<std::sync::Mutex<rtdb_log::time::PreparedCohort>>>,
+}
+
+impl RefreshCohort {
+    fn new(seat: Option<rtdb_log::segment_log::SeatedLog>, members: usize) -> Self {
+        Self {
+            seat, members: std::num::NonZeroUsize::new(members).expect("a deferred prefix has a first member"),
+            round: tokio::sync::OnceCell::new(),
+        }
+    }
+
+    async fn witness(&self) -> Option<rtdb_log::time::PreparedWitness> {
+        let seat = self.seat.as_ref()?;
+        let round = self.round.get_or_init(|| async {
+            tracing::debug!(target: "rtdb::writer::commit", refresh_stamp_requests = 1u64);
+            seat.prepare_cohort(self.members).await.ok().map(std::sync::Mutex::new)
+        }).await;
+        round.as_ref()?.lock().expect("refresh stamp iterator").next()
+    }
+}
+
 impl Work {
     fn can_prepare_time(&self, durable: &ReadSet) -> bool {
         use rtdb_tx::time_window::TimeWindow;
@@ -353,10 +379,50 @@ impl Work {
             witness
         };
         let (reads, witness) = tokio::join!(
-            snapshot.prefetch(&self.request, features, &self.claims, authority, self.origin.visibility(), buffers, &mut admission),
+            snapshot.prefetch(&self.request, features, &self.claims, authority, self.origin.visibility(), buffers, &mut admission, None),
             stamp,
         );
         Ok(Prefetched { mark: snapshot.mark, durable, reads: reads?, admission, witness })
+    }
+
+    /// Reuse only facts. The stopped member replaces its residual keys at the exact
+    /// predecessor. Untouched members retain their original marks for first_reads.
+    async fn refresh(
+        &mut self, snapshot: &DecisionSnapshot, cohort: &RefreshCohort, partial: Option<decisions::Repair>,
+        features: &'static [&'static str], buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Prefetched> {
+        let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
+        let authority = self.origin.transaction().authority();
+        let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
+        let namespace = self.request.receipt_namespace(authority.map(|scope| scope.receipt_namespace));
+        let key = TransactState::anchored_receipt_read_key(&self.request.key, namespace, self.request.anchor);
+        let (mut admission, prior, retained, repair) = match (retained, partial) {
+            (Some(p), _) => (p.admission, Some(p.durable), Some((p.mark, p.reads)), None),
+            (None, Some(p)) if p.mark == snapshot.mark => (p.admission, None, None, Some((p.reads, p.missing))),
+            (None, _) => (Admission::read(memory)?, None, None, None),
+        };
+        let durable = match prior {
+            Some(set) if set.cut() == snapshot.acknowledged_cut() && set.contains(&key) => set,
+            _ => snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?,
+        };
+        let stamp = async {
+            if !self.can_prepare_time(&durable) { return None; }
+            let witness = cohort.witness().await;
+            tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
+            witness
+        };
+        let refresh = async {
+            if let Some((mark, reads)) = retained {
+                tracing::debug!(target: "rtdb::writer::commit", retained_preparations = 1u64);
+                return Ok((mark, reads));
+            }
+            let reads = snapshot.prefetch(&self.request, features, &self.claims, authority,
+                self.origin.visibility(), buffers, &mut admission, repair).await?;
+            Ok::<_, Anomaly>((snapshot.mark, reads))
+        };
+        let (prepared, witness) = tokio::join!(refresh, stamp);
+        let (mark, reads) = prepared?;
+        Ok(Prefetched { mark, durable, reads, admission, witness })
     }
 
     fn observe_queue(&mut self, now: Tick) {
@@ -2611,7 +2677,7 @@ impl Writes<'_> {
         let mut admission = Admission::read(&self.database.options.memory)?;
         let features = self.database.write_view().write_features();
         let durable = snapshot.receipt_reads(request, None, &self.database.buffers, &mut admission).await?;
-        let reads = snapshot.prefetch(request, features, claims, None, None, &self.database.buffers, &mut admission).await?;
+        let reads = snapshot.prefetch(request, features, claims, None, None, &self.database.buffers, &mut admission, None).await?;
         Ok(Prefetched { mark: snapshot.mark, durable, reads, admission, witness: None })
     }
 }

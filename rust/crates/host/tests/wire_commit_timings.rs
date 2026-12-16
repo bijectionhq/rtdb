@@ -45,6 +45,8 @@ fn fixed_table_weights_bursts_by_elapsed_time_and_counts_each_landing_once() {
         tracing::debug!(target: "rtdb::writer::commit", refresh_block_us = 17u64);
         tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = 1u64);
         tracing::debug!(target: "rtdb::writer::commit", consumed_witnesses = 1u64);
+        tracing::debug!(target: "rtdb::writer::commit", deferred_writes = 4u64, repaired_preparations = 1u64,
+            retained_preparations = 3u64, refresh_stamp_requests = 1u64, missing_read_keys = 2u64);
         let first = metrics.take();
         round.merge(&first);
         assert_eq!(first.report()["writer"]["writes_per_group"], 4.0);
@@ -62,6 +64,11 @@ fn fixed_table_weights_bursts_by_elapsed_time_and_counts_each_landing_once() {
     assert_eq!(fields["admitted"]["sum"], 12.0);
     assert_eq!(fields["prepared_witnesses"]["sum"], 1.0);
     assert_eq!(fields["consumed_witnesses"]["sum"], 1.0);
+    assert_eq!(fields["deferred_writes"]["sum"], 4.0);
+    assert_eq!(fields["retained_preparations"]["sum"], 3.0);
+    assert_eq!(fields["repaired_preparations"]["sum"], 1.0);
+    assert_eq!(fields["refresh_stamp_requests"]["sum"], 1.0);
+    assert_eq!(fields["missing_read_keys"]["sum"], 2.0);
     assert!(fields.get("secret").is_none());
     assert_eq!(report["writer"], serde_json::json!({
         "writes_per_group": 2.5, "mean_in_flight": 1.75, "pipeline_occupancy": 0.5,

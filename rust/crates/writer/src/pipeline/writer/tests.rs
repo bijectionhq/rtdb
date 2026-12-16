@@ -20,9 +20,9 @@ impl WriterHandle {
     }
 }
 
-fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims) -> decisions::DecisionInput<'a> {
+fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims, prefetched: &'a mut Option<Prefetched>) -> decisions::DecisionInput<'a> {
     decisions::DecisionInput {
-        request, prefetched: None, order: TransactionOrder::Local, basis: None, preparation: Preparation::Pinned, claims,
+        request, prefetched, order: TransactionOrder::Local, basis: None, preparation: Preparation::Pinned, claims,
     }
 }
 
@@ -1043,9 +1043,9 @@ async fn row_retries_need_an_available_durable_prefix() {
     let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, None).await;
     assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
     let group = writer.writes().decide_group(vec![
-        pinned_input(&request, &claims),
-        pinned_input(&put(2, 2, "unavailable"), &claims),
-    ]).await;
+        pinned_input(&request, &claims, &mut None),
+        pinned_input(&put(2, 2, "unavailable"), &claims, &mut None),
+    ]).await.decisions;
     assert_eq!(group.len(), 2);
     assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code.name == "rtdb/no-writer")));
 }
@@ -1067,9 +1067,10 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     let stream = writer.state().stream;
     let writes = [put(2, 2, "first"), put(3, 3, "second")];
     let claims = VerifiedClaims::default();
-    let requests = writes.iter().map(|request| pinned_input(request, &claims)).collect();
+    let mut prepared = [None, None];
+    let requests = writes.iter().zip(&mut prepared).map(|(request, slot)| pinned_input(request, &claims, slot)).collect();
 
-    let decisions = writer.writes().decide_group(requests).await;
+    let decisions = writer.writes().decide_group(requests).await.decisions;
     assert_eq!(decisions.len(), 2);
     let expected = [(first, time), (Lsn(first.0 + 1), time.next().unwrap())];
     for (decision, (position, time)) in decisions.into_iter().zip(expected) {
@@ -1128,9 +1129,9 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     let sibling = submission(3, vec![Mutation::Define(definition)]);
     let claims = VerifiedClaims::default();
     let decisions = writer.writes().decide_group(vec![
-        pinned_input(&blocked, &claims),
-        pinned_input(&sibling, &claims),
-    ]).await;
+        pinned_input(&blocked, &claims, &mut None),
+        pinned_input(&sibling, &claims, &mut None),
+    ]).await.decisions;
     let [blocked, sibling]: [_; 2] = decisions.try_into().ok().unwrap();
     assert!(matches!(blocked, Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED));
     let Planned::Append(write) = sibling.unwrap() else { panic!("the unrelated submission must append") };
@@ -1157,9 +1158,9 @@ async fn a_durable_row_retry_is_answered_before_parking_refuses_admission() {
 
     let claims = VerifiedClaims::default();
     let mut decisions = writer.writes().decide_group(vec![
-        pinned_input(&put(1, 2, "changed"), &claims),
-        pinned_input(&put(2, 2, "new"), &claims),
-    ]).await.into_iter();
+        pinned_input(&put(1, 2, "changed"), &claims, &mut None),
+        pinned_input(&put(2, 2, "new"), &claims, &mut None),
+    ]).await.decisions.into_iter();
     assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/idempotency-key"));
     assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/parking"));
     assert_eq!(writer.db_log.head().await.unwrap(), before);

@@ -35,6 +35,8 @@
 -- Before a rolling unframed append or reporting a later refusal it drains earlier sends in order.
 -- Failure after any committed prefix leaves the batch outcome unknown.
 -- A prepared interval is single-use and bound to the exact live writer stand that requested it.
+-- A closed refresh intake can subscribe once for its fixed member count.
+-- It can draw at most that many single-use intervals from the verified round.
 -- Preparation leaves the retained lower bound unchanged until ordered consumption.
 -- A fenced, uncertain or replaced stand or an interval below the retained lower bound requires fresh evidence.
 -- The writer's latest witnessed interval never lowers its lower bound and never stores an upper bound below its lower bound.

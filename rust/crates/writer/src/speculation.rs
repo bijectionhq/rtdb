@@ -85,6 +85,8 @@ pub(crate) struct DecisionSnapshot {
 impl DecisionSnapshot {
     pub(crate) fn head(&self) -> &HeadState { &self.head }
 
+    pub(crate) fn acknowledged_cut(&self) -> Cut { self.durable.cut() }
+
     pub(crate) fn is_live(&self) -> bool { self.live.strong_count() != 0 }
 
     pub(crate) async fn receipt_reads(
@@ -101,12 +103,23 @@ impl DecisionSnapshot {
     pub(crate) async fn prefetch(
         &self, request: &GuardedWrite, features: &[&str], claims: &(dyn ClaimVerifier + Sync),
         authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_value::labels::DecisionVisibility>, buffers: &Arc<BufferPool>,
-        admission: &mut Admission,
+        admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
     ) -> Result<ReadSet> {
         let kernel = Request::Write(Box::new(request.clone()));
         let cut = self.head.cut();
         let keys = dispatch_read_keys(&self.head, &kernel, authority)?;
-        let mut reads = prefetch(&self.head, buffers, &keys, cut, admission).await?;
+        let mut reads = match repair {
+            Some((prior, mut missing)) => {
+                missing.extend(keys.into_iter().filter(|key| !prior.contains(key)));
+                let fresh = prefetch(&self.head, buffers, &missing, cut, admission).await?;
+                tracing::debug!(target: "rtdb::writer::commit", repaired_preparations = 1u64);
+                prior.rebase(cut, fresh)?
+            }
+            None => {
+                tracing::debug!(target: "rtdb::writer::commit", full_preparations = 1u64);
+                prefetch(&self.head, buffers, &keys, cut, admission).await?
+            }
+        };
         let mut replay_admission = Admission::read(&self.memory)?;
         let replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.memory);
         loop {

@@ -1084,6 +1084,15 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("window-pending", law, original, (replacement,))
 
+    def test_deferred_reads_end_the_stamp_subscription_and_repair_only_the_head(self):
+        for original, replacement in (
+            ("prepared.witness = None;", ""),
+            ("let partial = repair.take();", "let partial = None;"),
+            ("work.refresh(snapshot, cohort, partial, features, buffers, memory).await.ok()", "None"),
+        ):
+            self.check_rejected_replacements("group-commit",
+                "refresh preserves the displaced barrier and bounds reentry", original, (replacement,))
+
     def test_writer_preparation_reentry(self):
         for law, original, replacement in (
             ("caller and refresh use the same authority and read budget",

@@ -448,13 +448,15 @@ rule GroupCommitQueuedWrites {
     -- A failed publication supplies no applied observation, and recovery supplies the next serving prefix independently.
     -- The sum of observed group lifetimes integrates outstanding groups, counting resends independently of admitted work.
     -- A burst holds at most burst_capacity writes (64 by default) across its queued decisions, joined retries and pending batches.
-    -- With multiple configured slots, each intake targets the resident capacity divided by the current effective depth rounded up, reserving room for at least two groups where capacity permits.
+    -- Each intake can consume the unused resident slots up to the remaining turn budget, independently of append depth.
+    -- The log still splits encoded records at physical byte and record limits.
     -- Only a successfully published new write frees a resident slot during the turn.
     -- An ordinary turn admits at most the initial target depth in resident windows, capped by the number of resident slots.
     -- A turn before a waiting publication admits at most one window.
     -- Refusals, replays and joined retries consume one admission and do not renew it.
     -- A ready checkpoint or due flush policy closes foreground refill, and a ready oldest outcome takes precedence over intake.
-    -- Each intake may collect ready arrivals once more after its first decision round, within its original limit and without waiting for more writes.
+    -- Each intake collects immediately ready arrivals until its original limit, an empty channel, a barrier, a waiting control or due expiry.
+    -- An intake never sleeps to gather a larger group.
     -- Neither pass crosses an ordered barrier, and a pending control or due row expiry prevents the extra pass.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
     -- A send the seat refuses Busy claims nothing and is sent again, first, once a batch in flight returned or the seat is ready.
@@ -499,6 +501,11 @@ rule GroupCommitQueuedWrites {
     -- A changed cut discards deadline settlements, reaction layouts and coverage, and refreshed counts replace all corresponding clearance evidence.
     -- A reader outside the writer task resolves residuals, missing keys, deadline evidence, signed answer replays and reservation occupancy against the pinned predecessor.
     -- A batchable order with missing or stale receipt evidence, residual keys, unsettled deadlines or a further read round can yield before taking a position.
+    -- Each decision borrows its own preparation slot and consumes transaction reads only when it reaches the first read round.
+    -- An unvisited suffix retains its reads and admission, but every deferred member discards old temporal evidence.
+    -- Refresh can replace missing keys of the first member only at the identical predecessor and generation.
+    -- Only read credit accompanies a repair and a changed generation discards the old reads.
+    -- A refresh worker fixes membership before issuing one fresh Stamp request for eligible members.
     -- The ready prefix can append and settle while a single owned worker prepares the unassigned suffix in parallel at a new immutable snapshot.
     -- A yield drops provisional grants and admissions without staging a candidate, reserving a key, notifying Decided or changing the generation.
     -- A failed adoption keeps the affected decision and its retry identity together until recovery withdraws the suffix.

@@ -142,7 +142,14 @@ Each member gets its own grant strictly after the latest predecessor, including 
 The grant covers both the verified upper bound and the current census floor.
 A plain write still checks `not_before` against the original lower bound, even if the census advanced during preparation.
 A batchable write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
-The caller and refresh worker share `Work::prepare`, including scoped features, request-local claims, visibility and the separate anchored receipt read at the acknowledged cut.
+Caller preparation and refresh use the same scoped features, request-local claims, visibility and separate anchored receipt read at the acknowledged cut.
+A decision borrows its preparation slot and consumes the transaction reads only at the first read round.
+On a miss the worker replaces residual keys at the identical predecessor using a private read admission.
+Unvisited requests keep their read sets, original snapshot marks and memory reservations.
+A changed generation requires new reads, and every decision still validates the full interval up to its own predecessor.
+The refresh worker discards all old time evidence and lazily asks for one fresh round for the fixed intake.
+The first eligible member starts the request and all eligible members draw at most one interval each.
+The worker owns the finite subscription set until the deferred intake drains or is cancelled.
 An acknowledgement can advance a prepared receipt through the retained interval from its durable basis to the current durable position.
 The writer checks consecutive positions only through the acknowledged cut for receipts and through the speculative predecessor for decision reads.
 A gap in the unacknowledged tail can therefore invalidate decision reads while leaving the durable receipt usable.
@@ -188,7 +195,13 @@ The prepared group carries an `acknowledged::Cut` with its log number, writer ep
 The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
 The seat adapts the number of Logkeeper appends in flight beneath the configured `pipelineDepth` cap.
-The writer divides resident capacity by the current adaptive depth, rounding up and planning for at least two groups if the tier supports pipelining.
+The ordered writer uses the free resident slots and remaining turn budget to limit admission.
+Increasing append depth does not reduce the number of immediately ready writes eligible for one group.
+The staged queue is the open group until ready arrivals run out, the resident limit is reached, or a barrier, control or expiry requires a yield.
+No batching timer delays a lone write.
+Only contiguous positions leave the queue together and the log enforces encoded byte and record limits.
+The commit stream reports the seal reason, queued and staged counts, encoded bytes, effective depth and pending groups.
+It also counts receipt misses needing refresh, requests deferred after obtaining time, residual keys, retained preparations, incremental repairs and full worker preparations.
 The first target depth, capped at the resident capacity, also bounds the number of resident windows admitted in the turn.
 After a successful publication the ordered writer can refill its freed slots while other groups remain outstanding.
 Replays, refusals and joined retries retain their admission charge through the end of the turn.

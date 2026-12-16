@@ -115,7 +115,10 @@ impl Visit for Observation<'_> {
             Sample::Landing if matches!(name, "group_size" | "batches_in_flight" | "pipeline_depth") => {}
             Sample::Phase | Sample::Landing => {
                 if !name.ends_with("_us") && !name.starts_with("decide_us_")
-                    && !matches!(name, "resident_tables" | "drained_batch_size" | "prepared_witnesses" | "consumed_witnesses") { return; }
+                    && !matches!(name, "resident_tables" | "drained_batch_size" | "prepared_witnesses" | "consumed_witnesses"
+                        | "refresh_stamp_requests" | "receipt_refreshes" | "deferred_after_witness" | "missing_read_keys"
+                        | "deferred_writes" | "retained_preparations" | "repaired_preparations" | "full_preparations"
+                        | "encoded_group_bytes" | "effective_depth" | "pending_groups" | "ready_at_seal" | "staged_at_seal") { return; }
             }
         }
         self.fields.add(name, value);
