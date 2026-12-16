@@ -392,8 +392,14 @@ entity TypedRead {
     -- Single-log approximate vector and fused observations over explicit places and without valid-time slices can record their scored pages.
     -- Ordered replay uses the predecessor's signed flat or calibrated rank, its committed router inputs and the original logical cursor.
     -- A fused comparison includes each component rank and the vector serving evidence.
-    -- A label-scoped approximate query uses the exact flat candidate path at capture and ordering.
-    -- Its recorded answer retains the logical continuation, requested recall, served distance bound and examined count.
+    -- A learned router, its calibration and its cell bounds derive from every row of its place, so a vector query ranks only places the reader admits whole.
+    -- An unrestricted reader admits every selected place whole.
+    -- A scope on the place label admits the selected places among its nonempty read labels and drops the rest before any router, section or row is read.
+    -- A dropped place contributes no candidate, router, calibration, examined count, distance bound or signed range, so its writes stay unobservable.
+    -- Over admitted places an approximate query routes and certifies recall as an unrestricted query over those places would.
+    -- A label-scoped query with no active router at any admitted place ranks those places exactly on the flat candidate path.
+    -- A scope on any other label column uses the exact flat candidate path at capture and ordering, admitting each candidate version before statistics and scoring.
+    -- A label-scoped approximate query's recorded answer retains the logical continuation, requested recall, served distance bound and examined count.
     -- Ordering reruns the exact scorer if the signed dependency reaches that observation.
     -- A section aggregate page over explicit places can record its exact fragment and logical next prefix under a single ordering authority.
     -- The signed range includes the next prefix because its presence can determine the continuation.

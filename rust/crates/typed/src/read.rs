@@ -1818,9 +1818,11 @@ async fn vector_page<S: RankedPageSource>(
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No vector projection"))?;
+    let whole = whole_place_eligibility(access, captured.visibility_column(&table), places);
+    let places = whole.as_ref().unwrap_or(places);
     let mut ranges: Vec<_> = places.iter().map(|place| rtdb_index::projection::vector_flat_range(place)).collect();
     ranges.sort_unstable();
-    if access == RowAccess::All && !places.is_empty() && !matches!(near, Some(Nearness::Exact)) {
+    if whole.is_some() && !places.is_empty() && !matches!(near, Some(Nearness::Exact)) {
         let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;
@@ -1847,6 +1849,7 @@ async fn vector_page<S: RankedPageSource>(
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
     let (plan, mut ranking) = boundary.vector_rank(query, &defined.def, generation)?;
+    // Without an active router at any admitted place, a scoped read keeps exact flat ranking rather than the small-population refusal.
     if captured.vector_routing() == VectorRouting::Exact || matches!(access, RowAccess::Labels(_)) { ranking = ranking.without_router(); }
     if let Some(work) = &mut work { work.path(AccessPath::VectorExact, Some(name)); }
     for row in additions {
@@ -1858,7 +1861,7 @@ async fn vector_page<S: RankedPageSource>(
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), places, &[], budget).await?;
         let mut sources = sections.sources(places);
-        let admitted = if matches!(access, RowAccess::Labels(_)) {
+        let admitted = if matches!(access, RowAccess::Labels(_)) && whole.is_none() {
             let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
                 .collect::<Result<BTreeSet<_>>>()?;
             let rows = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
@@ -1883,6 +1886,22 @@ async fn vector_page<S: RankedPageSource>(
         work.section(work.index_entries > previous_entries);
     }
     Ok(Answer::Nearest { page, served })
+}
+
+/// The selected places whose entire vector population the reader may rank, or `None` when row labels can hide part of a place.
+///
+/// A learned router, its calibration and its cell bounds are derived from every row of its place. Ranking through them is
+/// noninterferent only when the reader sees all of those rows, so eligibility is decided per place before any router,
+/// section or row is read. A scope on the place label admits a place wholly or not at all: an inadmissible place holds no
+/// row the reader can rank, and leaves the routing, the reported bound, the work counters and the footprint untouched.
+/// Any other label column can hide rows inside an admitted place, which leaves only the exact route.
+fn whole_place_eligibility(access: RowAccess<'_>, visibility: Option<&str>, places: &BTreeSet<Vec<u8>>) -> Option<BTreeSet<Vec<u8>>> {
+    match access {
+        RowAccess::All => Some(places.clone()),
+        RowAccess::Labels(labels) if visibility == Some(crate::model::PLACE) =>
+            Some(places.iter().filter(|place| RowAccess::Labels(labels).admits(Some(place.as_slice()))).cloned().collect()),
+        RowAccess::Labels(_) | RowAccess::Hidden => None,
+    }
 }
 
 async fn vector_ann_answer<S: RankedPageSource>(
@@ -2560,5 +2579,25 @@ mod point_keys_tests {
     fn exact_row_footprint_windows_deduplicate_the_last_cell() {
         let row = RowCell { place: b"a".to_vec(), id: b"x".to_vec(), cell: u64::MAX };
         assert_eq!(RowCell::windows(&[row.clone(), row]), vec![CellRange { start: u64::MAX, end: None }]);
+    }
+}
+
+#[cfg(test)]
+mod vector_eligibility_tests {
+    use super::*;
+
+    #[test]
+    fn learned_routing_admits_only_places_the_reader_sees_whole() {
+        let places: BTreeSet<Vec<u8>> = [b"one".to_vec(), b"two".to_vec(), Vec::new()].into();
+        let labels: BTreeSet<Vec<u8>> = [b"one".to_vec(), b"three".to_vec(), Vec::new()].into();
+        assert_eq!(whole_place_eligibility(RowAccess::All, None, &places), Some(places.clone()));
+        assert_eq!(
+            whole_place_eligibility(RowAccess::Labels(&labels), Some(crate::model::PLACE), &places),
+            Some([b"one".to_vec()].into()),
+        );
+        let revoked = BTreeSet::new();
+        assert_eq!(whole_place_eligibility(RowAccess::Labels(&revoked), Some(crate::model::PLACE), &places), Some(BTreeSet::new()));
+        assert_eq!(whole_place_eligibility(RowAccess::Labels(&labels), Some("label"), &places), None);
+        assert_eq!(whole_place_eligibility(RowAccess::Hidden, Some(crate::model::PLACE), &places), None);
     }
 }

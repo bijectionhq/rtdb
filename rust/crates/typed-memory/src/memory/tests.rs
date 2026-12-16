@@ -2250,6 +2250,158 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
     assert_eq!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
 }
 
+fn scoped_vector_table(visibility: &str) -> Mutation {
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.extend([
+        ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None },
+        ColumnDef { name: "kind".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+        ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+    ]);
+    def.indexes = vec![IndexDef {
+        name: "by_vector".into(),
+        kind: IndexKind::Vector { column: "vector".into(), filter_fields: vec!["kind".into()], model: None, recall: None, router: Default::default() },
+    }];
+    Mutation::DefineGoverned { def, visibility: Visibility { column: visibility.into() } }
+}
+
+fn scoped_vector(place: &[u8], id: u8, (x, y): (f32, f32), kind: &str, label: &[u8]) -> rtdb_typed::model::Row {
+    use rtdb_typed::model::{F32, Row, ValidTime};
+
+    Row {
+        id: vec![id], place: place.to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        units: BTreeSet::from([b"unit/subject".to_vec()]),
+        columns: BTreeMap::from([
+            ("body".into(), Value::Utf8(format!("row {id}"))),
+            ("vector".into(), Value::Vector(vec![F32(x), F32(y)])),
+            ("kind".into(), Value::Utf8(kind.into())),
+            ("label".into(), Value::Binary(label.to_vec())),
+        ]),
+    }
+}
+
+fn put_scoped_vector(row: rtdb_typed::model::Row) -> Mutation {
+    Mutation::Put { table: table(), row: PutRow {
+        bound_debits: Default::default(),
+        id: row.id, place: row.place, units: row.units,
+        valid_from: None, valid_to: None, expires: None,
+        columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
+    } }
+}
+
+fn scoped_vector_query(places: &[&[u8]], staged: rtdb_typed::query::Staged) -> Query {
+    use rtdb_typed::{filter::{Column, Compare, Filter}, model::{F32, F64}, query::Nearness};
+
+    let mut query = Query {
+        shape: Shape::Vector {
+            index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)],
+            near: Some(Nearness::Approximate { recall: F64(0.9) }),
+            project: Projection::All, limit: 2, after: None,
+        },
+        staged,
+        ..text()
+    };
+    query.predicate.places = places.iter().map(|place| place.to_vec()).collect();
+    query.predicate.filter = Some(Filter::Compare { column: Column::Field("kind".into()), op: Compare::Eq, value: Value::Utf8("keep".into()) });
+    query
+}
+
+/// Every page of a nearest read, as row ids with scores, and the service report of each page.
+fn scoped_vector_pages(
+    db: &MemoryDatabase, mut query: Query, at: u64, scope: &ReaderScope,
+) -> Vec<(Vec<(Vec<u8>, rtdb_typed::model::F64)>, rtdb_typed::query::VectorServed)> {
+    let mut pages = Vec::new();
+    loop {
+        let read = complete(db.read(&[query.clone()], Some(at), scope, 1 << 20, Timestamp(9), None)).unwrap();
+        let Answer::Nearest { page, served } = &read.result.answers[0].answer else { panic!("expected a nearest page") };
+        pages.push((page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect(), *served));
+        let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
+        match &page.resume {
+            Some(resume) => *after = Some(resume.clone()),
+            None => return pages,
+        }
+    }
+}
+
+#[test]
+fn a_place_scoped_nearest_read_ranks_only_admitted_places_like_its_exact_reference() {
+    use rtdb_typed::query::Staged;
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed::model::PLACE)]);
+    apply(&mut db, 2, [
+        scoped_vector(b"one", 1, (1.0, 0.0), "keep", b""),
+        scoped_vector(b"one", 2, (2.0, 0.0), "keep", b""),
+        scoped_vector(b"one", 3, (1.0, 0.0), "drop", b""),
+        scoped_vector(b"one", 4, (0.0, 1.0), "keep", b""),
+        scoped_vector(b"one", 7, (0.5, 0.5), "keep", b""),
+        scoped_vector(b"two", 5, (1.0, 0.0), "keep", b""),
+        scoped_vector(b"two", 8, (1.0, 0.01), "keep", b""),
+    ].into_iter().map(put_scoped_vector).collect());
+    let staged = |hidden: bool| {
+        let mut additions = vec![scoped_vector(b"one", 4, (1.0, 0.05), "keep", b"")];
+        if hidden { additions.push(scoped_vector(b"two", 6, (1.0, 0.0), "keep", b"")); }
+        Staged::new(additions, vec![(b"one".to_vec(), vec![7])]).unwrap()
+    };
+    let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"one".to_vec()]), write: BTreeSet::new() });
+    let at = db.cut().basis.position();
+    let scoped = scoped_vector_pages(&db, scoped_vector_query(&[b"one", b"two"], staged(true)), at, &scope);
+    let reference = scoped_vector_pages(&db, scoped_vector_query(&[b"one"], staged(false)), at, &ReaderScope::Unrestricted);
+    assert_eq!(scoped, reference);
+    let ids: Vec<_> = scoped.iter().flat_map(|(rows, _)| rows.iter().map(|(id, _)| id[0])).collect();
+    assert_eq!(ids, vec![1, 2, 4]);
+    assert_eq!(scoped[0].0[0].1, scoped[0].0[1].1);
+    assert!(scoped.iter().all(|(_, served)| served.exact && served.examined == 3));
+
+    apply(&mut db, 3, [
+        scoped_vector(b"two", 9, (1.0, 0.0), "keep", b""),
+        scoped_vector(b"two", 10, (0.9, 0.0), "drop", b""),
+    ].into_iter().map(put_scoped_vector).chain([Mutation::Delete { table: table(), place: b"two".to_vec(), id: vec![8] }]).collect());
+    let later = db.cut().basis.position();
+    assert_eq!(scoped_vector_pages(&db, scoped_vector_query(&[b"one", b"two"], staged(true)), later, &scope), scoped);
+
+    let revoked = ReaderScope::scoped(LabelScope { read: BTreeSet::new(), write: BTreeSet::new() });
+    let pages = scoped_vector_pages(&db, scoped_vector_query(&[b"one", b"two"], staged(true)), later, &revoked);
+    assert_eq!(pages.len(), 1);
+    assert!(pages[0].0.is_empty());
+    assert_eq!(pages[0].1.examined, 0);
+}
+
+#[test]
+fn a_sparse_label_nearest_read_falls_back_to_exact_ranking_with_hidden_rows_unobservable() {
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![scoped_vector_table("label")]);
+    apply(&mut db, 2, [
+        scoped_vector(b"one", 1, (1.0, 0.1), "keep", b"seen"),
+        scoped_vector(b"one", 2, (1.0, 0.0), "keep", b"secret"),
+        scoped_vector(b"one", 3, (1.0, 0.1), "keep", b"seen"),
+        scoped_vector(b"one", 4, (1.0, 0.0), "drop", b"seen"),
+        scoped_vector(b"one", 5, (0.0, 1.0), "keep", b"seen"),
+    ].into_iter().map(put_scoped_vector).collect());
+    let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"seen".to_vec()]), write: BTreeSet::new() });
+    let query = || scoped_vector_query(&[b"one"], Default::default());
+    let at = db.cut().basis.position();
+    let pages = scoped_vector_pages(&db, query(), at, &scope);
+    let ids: Vec<_> = pages.iter().flat_map(|(rows, _)| rows.iter().map(|(id, _)| id[0])).collect();
+    assert_eq!(ids, vec![1, 3, 5]);
+    assert!(pages.iter().all(|(_, served)| served.exact && served.examined == 3));
+
+    apply(&mut db, 3, [
+        scoped_vector(b"one", 6, (1.0, 0.0), "keep", b"secret"),
+        scoped_vector(b"one", 7, (1.0, 0.05), "keep", b"secret"),
+        scoped_vector(b"one", 2, (0.0, 1.0), "keep", b"secret"),
+    ].into_iter().map(put_scoped_vector).collect());
+    assert_eq!(scoped_vector_pages(&db, query(), db.cut().basis.position(), &scope), pages);
+
+    apply(&mut db, 4, vec![put_scoped_vector(scoped_vector(b"one", 3, (1.0, 0.1), "keep", b"secret"))]);
+    let revoked = scoped_vector_pages(&db, query(), db.cut().basis.position(), &scope);
+    let ids: Vec<_> = revoked.iter().flat_map(|(rows, _)| rows.iter().map(|(id, _)| id[0])).collect();
+    assert_eq!(ids, vec![1, 5]);
+    assert!(revoked.iter().all(|(_, served)| served.exact && served.examined == 2));
+}
+
 #[test]
 fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
