@@ -3,7 +3,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicI64, Ordering},
     },
     time::Duration,
@@ -15,6 +15,9 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex, MutexGuard, OnceCell};
+
+use crate::seat::Stand;
 
 /// A keeper-witnessed `[lower, upper]` interval in microseconds since the Unix epoch.
 /// Its constructor is private to `rtdb-log` and reachable only by verifying a keeper answer.
@@ -113,7 +116,7 @@ pub enum Due {
 /// A single-use stamp round for a request already present when the round began.
 /// An old segment cannot keep a writer alive or authorize its successor.
 pub struct PreparedWitness {
-    stand: std::sync::Weak<crate::seat::Stand>,
+    stand: Weak<Stand>,
     lo: i64,
     hi: i64,
 }
@@ -133,18 +136,87 @@ impl Iterator for PreparedCohort {
     }
 }
 
+type WaitingRoom = OnceCell<Result<TimeWitness>>;
+
+/// One monitor per stand. Only waiting callers own the room, one strong reference each.
+/// The async mutex guard hands off the physical round on both completion and cancellation.
+#[derive(Debug, Default)]
+pub(crate) struct WitnessRounds {
+    flight: Mutex<()>,
+    next: parking_lot::Mutex<Weak<WaitingRoom>>,
+}
+
+// Trimming the tail publishes a distinct stand even though its segment is unchanged.
+impl Clone for WitnessRounds {
+    fn clone(&self) -> Self { Self::default() }
+}
+
+enum Admission<'a> {
+    Lead(MutexGuard<'a, ()>),
+    Wait(Arc<WaitingRoom>),
+}
+
+impl WitnessRounds {
+    fn enter(&self) -> Admission<'_> {
+        let mut next = self.next.lock();
+        if let Some(room) = next.upgrade() {
+            return Admission::Wait(room);
+        }
+        if let Ok(guard) = self.flight.try_lock() {
+            return Admission::Lead(guard);
+        }
+        let room = Arc::new(OnceCell::new());
+        *next = Arc::downgrade(&room);
+        Admission::Wait(room)
+    }
+
+    async fn collect<F: Future<Output = Result<TimeWitness>>>(
+        &self, challenge: impl FnOnce(usize) -> F,
+    ) -> Result<TimeWitness> {
+        match self.enter() {
+            Admission::Lead(_guard) => challenge(1).await,
+            Admission::Wait(room) => room.get_or_init(|| async {
+                let _guard = self.flight.lock().await;
+                let members = {
+                    let mut next = self.next.lock();
+                    // OnceCell elects another initializer if the leader is dropped.
+                    // A retry of a closed room must leave a newer waiting room intact.
+                    if next.ptr_eq(&Arc::downgrade(&room)) {
+                        *next = Weak::new();
+                    }
+                    Arc::strong_count(&room)
+                };
+                challenge(members).await
+            }).await.clone(),
+        }
+    }
+}
+
 impl crate::segment_log::SeatedLog {
     /// Issue no more subscriptions than the number of already admitted members.
     pub async fn prepare_cohort(&self, members: std::num::NonZeroUsize) -> Result<PreparedCohort> {
-        Ok(PreparedCohort { sample: self.prepare_witness().await?, remaining: members.get() })
+        let stand = self.stand();
+        let time = self.stamp_round(&stand, members.get()).await?;
+        Ok(PreparedCohort { sample: PreparedWitness::new(&stand, time), remaining: members.get() })
     }
 
     /// Collect evidence without changing the ordered clock on a preparation task.
     pub async fn prepare_witness(&self) -> Result<PreparedWitness> {
         let stand = self.stand();
+        let time = stand.witnesses.collect(|members| self.stamp_round(&stand, members)).await?;
+        Ok(PreparedWitness::new(&stand, time))
+    }
+
+    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<TimeWitness> {
+        debug_assert!(members > 0);
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
-        let time = TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us));
-        Ok(PreparedWitness { stand: Arc::downgrade(&stand), lo: time.lo, hi: time.hi })
+        Ok(TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us)))
+    }
+}
+
+impl PreparedWitness {
+    fn new(stand: &Arc<Stand>, time: TimeWitness) -> Self {
+        Self { stand: Arc::downgrade(stand), lo: time.lo, hi: time.hi }
     }
 }
 
@@ -237,6 +309,32 @@ impl crate::DatabaseLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_live_subscribers_count_when_membership_closes() {
+        use futures::{FutureExt, poll};
+
+        let rounds = WitnessRounds::default();
+        let mut first = Box::pin(rounds.collect(|members| {
+            assert_eq!(members, 1);
+            std::future::pending()
+        }));
+        assert!(poll!(&mut first).is_pending());
+        let subscribe = || rounds.collect(|members| async move {
+            assert_eq!(members, 2);
+            Ok(TimeWitness { lo: 10, hi: 20 })
+        });
+        let mut cancelled = Box::pin(subscribe());
+        let mut leader = Box::pin(subscribe());
+        let mut follower = Box::pin(subscribe());
+        assert!(poll!(&mut cancelled).is_pending());
+        assert!(poll!(&mut leader).is_pending());
+        assert!(poll!(&mut follower).is_pending());
+        drop(cancelled);
+        drop(first);
+        let time = leader.now_or_never().unwrap().unwrap();
+        assert_eq!(follower.now_or_never().unwrap().unwrap(), time);
+    }
 
     #[test]
     fn witnessed_deadline_judges_past_not_yet_and_undetermined() {

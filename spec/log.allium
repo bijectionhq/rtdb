@@ -38,6 +38,13 @@
 -- Before a rolling unframed append or reporting a later refusal it drains earlier sends in order.
 -- Failure after any committed prefix leaves the batch outcome unknown.
 -- A prepared interval is single-use and bound to the exact live writer stand that requested it.
+-- An idle stand starts a challenge immediately for the first caller alone.
+-- Callers arriving during a challenge wait for the next round on that stand.
+-- Before sending its challenge the next leader closes membership and counts the waiting callers.
+-- Each member receives its own single-use interval from that round or the same failure.
+-- Cancellation releases leadership to waiting callers and surviving members of a cancelled round retry with a fresh challenge.
+-- No subsequent caller can join a closed round or inherit its failure.
+-- Replacing the stand starts an independent round sequence even when only the retained tail changes.
 -- A closed refresh intake can subscribe once for its fixed member count.
 -- It can draw at most that many single-use intervals from the verified round.
 -- Preparation leaves the retained lower bound unchanged until ordered consumption.

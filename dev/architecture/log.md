@@ -5,7 +5,16 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 ## Scope and invariants
 
 A seated log can prepare a verified interval without advancing the shared keeper clock.
-A closed group can request a fixed number of subscriptions with one challenge.
+Each stand owns a witness monitor that runs on the callers’ tasks.
+An idle caller takes the round mutex immediately and challenges for itself.
+During a round, each arriving caller holds one strong reference to a shared waiting room.
+The monitor holds only a weak reference, so cancellation before closure removes that subscription.
+The room’s `OnceCell` elects one caller to acquire the round mutex, detach the room under the admission lock and count its members before challenging.
+Only those members can read the verified bounds or error, and each successful caller constructs its own interval.
+Dropping the round guard releases the mutex, and cancellation during initialization lets another member retry without reopening the closed room.
+A roll or tail trim publishes a fresh monitor, and withdrawal fences the issuing stand.
+
+A closed refresh group requests its fixed number of subscriptions directly with one challenge.
 The finite iterator yields a separate non-cloneable interval for each subscriber and cannot be extended.
 The interval holds a weak reference to its issuing stand and can be consumed only once.
 Consumption checks stand identity, fencing and uncertainty before advancing the monotone lower bound.

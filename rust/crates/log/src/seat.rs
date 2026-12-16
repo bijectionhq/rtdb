@@ -103,6 +103,7 @@ pub struct Stand {
     /// The fenced segments that hold the records between the root the writer opened from and `segment`, oldest first.
     pub tail: Vec<SegmentRef>,
     installed: std::time::Instant,
+    pub(crate) witnesses: crate::time::WitnessRounds,
     /// A loss of authority on this segment.
     fence_seen: Arc<AtomicBool>,
     /// An append whose outcome requires a fence and recovery of this segment's final end.
@@ -113,7 +114,10 @@ pub struct Stand {
 impl Stand {
     /// A stand seated now: its writer rolls one `roll_lead` before `lifetime` from here.
     fn seated(segment: SegmentRef, tail: Vec<SegmentRef>, installed: std::time::Instant) -> Self {
-        Self { segment, tail, installed, fence_seen: Arc::default(), unknown_seen: Arc::default(), acknowledged_send: Arc::default() }
+        Self {
+            segment, tail, installed, witnesses: Default::default(),
+            fence_seen: Arc::default(), unknown_seen: Arc::default(), acknowledged_send: Arc::default(),
+        }
     }
 
     /// An observation that rules out using this segment's local lease, including a foreign head.
@@ -837,6 +841,223 @@ mod tests {
         match log.seal(logkeeper_contract::SealEnvelope::new(&db, born.version, logkeeper_contract::Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { writer, .. } => (world, log, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
+        }
+    }
+
+    mod witness_rounds {
+        use std::sync::atomic::AtomicI64;
+
+        use futures::{FutureExt, poll};
+        use logkeeper_contract::{Member, Page, PlainBatch, Query, QuorumFenceOutcome, RecoveryBound, Scope, Stamps};
+        use tokio::sync::Semaphore;
+
+        use super::*;
+        use crate::{KeeperTime, segment_log::SeatedLog};
+
+        struct ControlledStamps {
+            inner: Arc<dyn SegmentReads>,
+            world: Arc<Mutex<MemoryLogWorld>>,
+            base: i64,
+            rounds: AtomicI64,
+            release: Semaphore,
+            fail: i64,
+        }
+
+        impl SegmentReads for ControlledStamps {
+            fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> {
+                self.inner.query(segment)
+            }
+            fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
+                self.inner.read(segment, from, max)
+            }
+            fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Page>> {
+                self.inner.read_sealed(segment, sealed, from, max)
+            }
+            fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
+                self.inner.predecessor(segment)
+            }
+            fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, ReadResult<SegmentRef>> {
+                self.inner.genesis(segment, members)
+            }
+            fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<BatchSeal>>> {
+                self.inner.latest_seal(segment)
+            }
+            fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Vec<BatchSeal>>> {
+                self.inner.seals_after(segment, after, max)
+            }
+            fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<BatchSeal>> {
+                self.inner.seal_holding(segment, at)
+            }
+            fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<PlainBatch>> {
+                self.inner.plain_batch(segment, at)
+            }
+            fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal) -> BoxFuture<'a, ReadResult<RecoveryBound>> {
+                self.inner.recovery_bound(segment, held)
+            }
+            fn stamp<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Stamps>> {
+                Box::pin(async move {
+                    let round = self.rounds.fetch_add(1, Ordering::SeqCst) + 1;
+                    self.world.lock().unwrap().set_time(self.base + round);
+                    let stamps = self.inner.stamp(segment).await?;
+                    self.release.acquire().await.unwrap().forget();
+                    if round == self.fail {
+                        return Err(Refusal::Unreachable);
+                    }
+                    Ok(stamps)
+                })
+            }
+            fn quorum_fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<QuorumFenceOutcome>> {
+                self.inner.quorum_fence(segment)
+            }
+        }
+
+        async fn fixture(fail: i64) -> (SeatedLog, Arc<ControlledStamps>) {
+            let (world, handle, capability) = hot_writer().await;
+            let db = capability.segment().db();
+            let scope = Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+            let mut log = {
+                let state = world.lock().unwrap();
+                crate::PoolLog::over(Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                    .database(uuid::Uuid::from_u128(db.db.0))
+            };
+            let stamps = Arc::new(ControlledStamps {
+                inner: log.segments.clone(), world, base: capability.segment().genesis.time_floor.max(1_800_000_000_000_000),
+                rounds: AtomicI64::new(0), release: Semaphore::new(0), fail,
+            });
+            log.segments = stamps.clone();
+            let writer = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
+            (SeatedLog { log, writer, epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default() }, stamps)
+        }
+
+        #[tokio::test]
+        async fn idle_caller_starts_one_round_on_first_poll() {
+            let (seat, stamps) = fixture(0).await;
+            stamps.release.add_permits(1);
+            let sample = seat.prepare_witness().now_or_never().unwrap().unwrap();
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 1);
+            assert_eq!(KeeperTime::seated(&seat).consume(sample).unwrap().lower().0, stamps.base + 1);
+        }
+
+        #[tokio::test]
+        async fn a_closed_refresh_group_draws_only_its_declared_subscriptions() {
+            let (seat, stamps) = fixture(0).await;
+            let clock = KeeperTime::seated(&seat);
+            stamps.release.add_permits(1);
+            let mut group = seat.prepare_cohort(NonZeroUsize::new(2).unwrap()).await.unwrap();
+            for _ in 0..2 {
+                assert_eq!(clock.consume(group.next().unwrap()).unwrap().lower().0, stamps.base + 1);
+            }
+            assert!(group.next().is_none());
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 1);
+        }
+
+        #[tokio::test]
+        async fn arrivals_during_a_challenge_share_only_the_next_round() {
+            let (seat, stamps) = fixture(0).await;
+            let clock = KeeperTime::seated(&seat);
+            let mut first = Box::pin(seat.prepare_witness());
+            assert!(poll!(&mut first).is_pending());
+            let mut callers = Vec::new();
+            for _ in 0..8 {
+                let mut caller = Box::pin(seat.prepare_witness());
+                assert!(poll!(&mut caller).is_pending());
+                callers.push(caller);
+            }
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 1);
+            stamps.release.add_permits(1);
+            assert_eq!(clock.consume(first.await.unwrap()).unwrap().upper().0, stamps.base + 1);
+            assert!(poll!(&mut callers[0]).is_pending());
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 2);
+            let mut late = Box::pin(seat.prepare_witness());
+            assert!(poll!(&mut late).is_pending());
+            stamps.release.add_permits(1);
+            for caller in callers {
+                let sample = caller.now_or_never().unwrap().unwrap();
+                assert_eq!(clock.consume(sample).unwrap().lower().0, stamps.base + 2);
+            }
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 2);
+            stamps.release.add_permits(1);
+            assert_eq!(clock.consume(late.await.unwrap()).unwrap().lower().0, stamps.base + 3);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn dropping_the_first_leader_wakes_the_waiting_room() {
+            let (seat, stamps) = fixture(0).await;
+            let mut first = Box::pin(seat.prepare_witness());
+            assert!(poll!(&mut first).is_pending());
+            let queued = futures::future::join(seat.prepare_witness(), seat.prepare_witness());
+            let cancel = async {
+                drop(first);
+                stamps.release.add_permits(1);
+            };
+            let finish = futures::future::join(queued, cancel);
+            let ((a, b), ()) = tokio::time::timeout(Duration::from_secs(1), finish).await.unwrap();
+            let clock = KeeperTime::seated(&seat);
+            assert_eq!(clock.consume(a.unwrap()).unwrap().lower().0, stamps.base + 2);
+            assert_eq!(clock.consume(b.unwrap()).unwrap().lower().0, stamps.base + 2);
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 2);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn cancelled_leaders_release_the_gate_and_the_closed_room() {
+            let (seat, stamps) = fixture(0).await;
+            let mut first = Box::pin(seat.prepare_witness());
+            let mut second = Box::pin(seat.prepare_witness());
+            let mut follower = Box::pin(seat.prepare_witness());
+            assert!(poll!(&mut first).is_pending());
+            assert!(poll!(&mut second).is_pending());
+            assert!(poll!(&mut follower).is_pending());
+            drop(first);
+            assert!(poll!(&mut second).is_pending());
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 2);
+            let mut next = Box::pin(seat.prepare_witness());
+            assert!(poll!(&mut next).is_pending());
+            drop(second);
+            stamps.release.add_permits(2);
+            let both = async { tokio::join!(follower, next) };
+            let (a, b) = tokio::time::timeout(Duration::from_secs(1), both).await.unwrap();
+            assert!(a.is_ok() && b.is_ok());
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 4);
+        }
+
+        #[tokio::test]
+        async fn a_failed_round_reaches_its_members_and_leaves_the_stand_ready() {
+            let (seat, stamps) = fixture(2).await;
+            let mut first = Box::pin(seat.prepare_witness());
+            let mut second = Box::pin(seat.prepare_witness());
+            let mut follower = Box::pin(seat.prepare_witness());
+            assert!(poll!(&mut first).is_pending());
+            assert!(poll!(&mut second).is_pending());
+            assert!(poll!(&mut follower).is_pending());
+            stamps.release.add_permits(3);
+            first.await.unwrap();
+            for caller in [second, follower] {
+                assert_eq!(caller.now_or_never().unwrap().err().unwrap().code, crate::errors::UNWITNESSED);
+            }
+            seat.prepare_witness().now_or_never().unwrap().unwrap();
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 3);
+        }
+
+        #[tokio::test]
+        async fn a_republished_stand_starts_independently_and_withdrawal_invalidates_its_witness() {
+            let (seat, stamps) = fixture(0).await;
+            let clock = KeeperTime::seated(&seat);
+            let old = seat.segment().id;
+            seat.writer.roll(old, None).await.unwrap();
+            let retained = seat.stand();
+            let mut first = Box::pin(seat.prepare_witness());
+            assert!(poll!(&mut first).is_pending());
+            seat.writer.forget(&[old]);
+            let mut fresh = Box::pin(seat.prepare_witness());
+            assert!(poll!(&mut fresh).is_pending());
+            assert_eq!(stamps.rounds.load(Ordering::SeqCst), 2);
+            stamps.release.add_permits(3);
+            assert!(clock.consume(first.await.unwrap()).is_none());
+            assert!(!retained.fence_seen());
+            assert!(clock.consume(fresh.await.unwrap()).is_some());
+            let sample = seat.prepare_witness().await.unwrap();
+            drop(seat.writer.withdraw().await);
+            assert!(clock.consume(sample).is_none());
         }
     }
 
