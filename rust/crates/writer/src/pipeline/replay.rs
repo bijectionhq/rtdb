@@ -149,4 +149,94 @@ impl WriterCore {
         self.clear_exact_mirror();
         error
     }
+
+    /// Compact Schema-ID WAL batch codec backed by the active prefix's schema registry.
+    pub fn wal_batch_codec(&self) -> Option<rtdb_tx::log_entry::WalBatchCodec> {
+        self.seat.phase.prefix().map(Committed::wal_batch_codec)
+    }
+}
+
+#[cfg(test)]
+mod compact_wal_replay_tests {
+    use std::{collections::HashSet, sync::Arc};
+
+    use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
+    use bytes::Bytes;
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_tx::log_entry::WalBatchCodec;
+
+    use crate::pipeline::tests::put;
+    use crate::test_support::{Cell, DATABASE};
+
+    fn make_oltp_record(id: i64, note: &str) -> RecordBatch {
+        RecordBatch::try_from_iter([
+            ("_id", Arc::new(Int64Array::from(vec![id])) as ArrayRef),
+            ("tenant", Arc::new(StringArray::from(vec!["cell-primary"])) as ArrayRef),
+            ("note", Arc::new(StringArray::from(vec![note])) as ArrayRef),
+            ("email", Arc::new(StringArray::from(vec!["ops@rtdb.example"])) as ArrayRef),
+            ("amount_cents", Arc::new(Int64Array::from(vec![42_000])) as ArrayRef),
+            ("active", Arc::new(BooleanArray::from(vec![true])) as ArrayRef),
+            ("created_at", Arc::new(TimestampMicrosecondArray::from(vec![1_700_000_000_000_000]).with_timezone("UTC")) as ArrayRef),
+            ("region", Arc::new(StringArray::from(vec!["us-east-1"])) as ArrayRef),
+        ]).unwrap()
+    }
+
+    #[tokio::test]
+    async fn compact_schema_id_wal_batches_round_trip_across_writer_recovery_and_follower_replay() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "first-commit")).await.unwrap();
+        writer.apply_transaction(&put(2, 2, "second-commit")).await.unwrap();
+
+        let memory = MemoryBudget::new(8 << 20);
+        let row1 = make_oltp_record(1, "first-commit");
+        let row2 = make_oltp_record(2, "second-commit");
+
+        let epoch = writer.authority().unwrap();
+        let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let codec = authority.wal_batch_codec();
+        assert!(Arc::ptr_eq(codec.registry(), writer.wal_batch_codec().unwrap().registry()));
+
+        let legacy = WalBatchCodec::encode_record_batch_legacy(&row1, &memory).unwrap();
+        let compact1 = codec.encode_record_batch(10, 1, &row1, &memory).unwrap();
+        let compact2 = codec.encode_record_batch(10, 1, &row2, &memory).unwrap();
+        assert!(compact1.as_slice().len() * 3 < legacy.as_slice().len(),
+            "legacy={}, compact={}", legacy.as_slice().len(), compact1.as_slice().len());
+        assert!(legacy.as_slice().len() - compact1.as_slice().len() > 1_000,
+            "legacy={}, compact={}", legacy.as_slice().len(), compact1.as_slice().len());
+
+        let mut emitted = HashSet::new();
+        let (def_frame, _) = codec.encode_record_batch_stream(&row1, &mut emitted, &memory).unwrap();
+        let (ref_frame, _) = codec.encode_record_batch_stream(&row2, &mut emitted, &memory).unwrap();
+        let mut self_contained = def_frame.into_bytes();
+        self_contained.extend_from_slice(ref_frame.as_slice());
+        drop(ref_frame);
+
+        // Crash recovery onto a fresh writer instance.
+        let mut recovered = cell.writer(DATABASE, 2).await;
+        recovered.refresh().await.unwrap();
+        let recovered_codec = recovered.wal_batch_codec().unwrap();
+
+        // Unregistered compact REF frame fails closed on a fresh recovered writer until its schema is registered.
+        let err = recovered_codec.decode_record_batches(Bytes::copy_from_slice(compact1.as_slice()), &memory).unwrap_err();
+        assert_eq!(err.code.name, "rtdb.query/fragment-decode");
+
+        // Legacy self-describing Arrow IPC frames and self-contained DEF+REF streams replay cleanly with zero prior state.
+        let legacy_batches = recovered_codec.decode_record_batches(Bytes::from_owner(legacy), &memory).unwrap();
+        assert_eq!(legacy_batches, vec![row1.clone()]);
+        let stream_batches = recovered_codec.decode_record_batches(Bytes::from(self_contained), &memory).unwrap();
+        assert_eq!(stream_batches, vec![row1.clone(), row2.clone()]);
+
+        // Once the schema is registered in the recovered writer's registry, compact REF frames decode identically.
+        let schema = codec.resolve_table_schema(10, 1).unwrap();
+        recovered_codec.register_table_schema(10, 1, schema.wire_schema()).unwrap();
+        let ref1 = recovered_codec.decode_record_batches(Bytes::from_owner(compact1), &memory).unwrap();
+        let ref2 = recovered_codec.decode_record_batches(Bytes::from_owner(compact2), &memory).unwrap();
+        assert_eq!(ref1, vec![row1]);
+        assert_eq!(ref2, vec![row2]);
+
+        drop((legacy_batches, stream_batches, ref1, ref2));
+        assert_eq!(memory.used_bytes(), 0);
+    }
 }

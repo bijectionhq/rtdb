@@ -2394,6 +2394,7 @@ impl WriteView<'_> {
             next: next(writer.acknowledged)?,
             stream: self.database.state().stream,
             budget: self.log_budget(),
+            wal_schemas: Arc::clone(self.database.state().wal_schemas()),
         })
     }
 }

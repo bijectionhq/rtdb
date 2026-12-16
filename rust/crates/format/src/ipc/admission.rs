@@ -156,6 +156,14 @@ impl<'a> StreamAdmission<'a> {
             pages: 0, dictionaries: 0, bufferless_fields: None }
     }
 
+    pub(super) fn new_with_schema(memory: &Arc<MemoryBudget>, schema: &Schema) -> Self {
+        let bufferless_fields = schema.fields().iter()
+            .all(|field| matches!(field.data_type(), DataType::Null))
+            .then_some(schema.fields().len());
+        Self { frames: memory.reserve(0).map(|grant| (Vec::new(), grant)), storage: 0, scratch: 0,
+            pages: 0, dictionaries: 0, bufferless_fields }
+    }
+
     pub(super) fn push(&mut self, source: StreamSource<'a>, frame: StreamFrame<'a>) -> Result<()> {
         let body = &source.bytes()[frame.body.clone()];
         let message = &frame.message;
@@ -221,6 +229,25 @@ impl<'a> StreamAdmission<'a> {
         Arc::get_mut(&mut schema_charge).expect("IPC schema owns its grant").shrink_to(retained_stream_schema_bound(&schema)?)?;
         let body_storage = self.storage - first.storage;
         let bound = allocation_add(allocation_add(body_storage, self.scratch)?, inventory)?;
+        let mut charge = memory.reserve(bound)?;
+        let grant = Arc::get_mut(&mut charge).expect("IPC stream owns its grant");
+        let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
+        let mut dictionaries = StreamDictionaries::new();
+        let mut pages = Vec::with_capacity(self.pages);
+        for frame in frames {
+            let frame_charge = grant.split_off(frame.storage)?;
+            if let Some(page) = frame.decode(&schema, &schema_charge, dense_unions, &mut dictionaries, frame_charge, memory)? {
+                pages.push(page);
+            }
+        }
+        Ok(OwnedStream { schema, pages, _schema_reservation: schema_charge })
+    }
+
+    pub(super) fn decode_with_schema(self, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
+        let inventory = allocation_mul(self.dictionaries, 256)?;
+        let (frames, _frame_charge) = self.frames?;
+        let schema_charge = memory.reserve(retained_stream_schema_bound(&schema)?)?;
+        let bound = allocation_add(allocation_add(self.storage, self.scratch)?, inventory)?;
         let mut charge = memory.reserve(bound)?;
         let grant = Arc::get_mut(&mut charge).expect("IPC stream owns its grant");
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));

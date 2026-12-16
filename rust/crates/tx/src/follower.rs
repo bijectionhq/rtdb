@@ -102,6 +102,11 @@ impl Follower {
         self.committed.as_ref()
     }
 
+    /// Compact WAL batch codec backed by the follower's replayed schema registry, if loaded.
+    pub fn wal_batch_codec(&self) -> Option<crate::log_entry::WalBatchCodec> {
+        self.committed.as_ref().map(Committed::wal_batch_codec)
+    }
+
     pub fn set_recorded_cut(&mut self, cut: Option<rtdb_log::scoped_head::RecordedCut>) {
         if let Some(state) = self.committed.as_mut() {
             state.set_recorded_cut(cut);

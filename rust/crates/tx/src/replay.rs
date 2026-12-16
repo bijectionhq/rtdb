@@ -82,6 +82,7 @@ pub struct Committed {
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
+    wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
     prepared_census: Option<PreparedCensus>,
     erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     erase_ledger_bytes: u64,
@@ -476,6 +477,16 @@ impl Committed {
         self
     }
 
+    /// Compact Schema-ID registry retained across WAL replay, recovery, and follower catch-up.
+    pub fn wal_schemas(&self) -> &Arc<rtdb_format::batch_ipc::SchemaRegistry> {
+        &self.wal_schemas
+    }
+
+    /// Returns a passive WAL batch codec backed by this state's compact schema registry.
+    pub fn wal_batch_codec(&self) -> crate::log_entry::WalBatchCodec {
+        crate::log_entry::WalBatchCodec::with_registry(Arc::clone(&self.wal_schemas))
+    }
+
     /// Folds a Store hold change into the head's fold metadata, where a root carries it.
     /// The replayable upper bound for a publication's horizon.
     /// The serving writer also checks the leases in its epoch before appending.
@@ -535,6 +546,7 @@ impl Committed {
             frame_facts: &rtdb_history::frame_facts::AlignedFacts,
             head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?,
+            wal_schemas: Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
             prepared_census: None,
             erase_reader: Arc::clone(&catalogs.erase_reader),
             erase_ledger_bytes: catalogs.erase_ledger_bytes,

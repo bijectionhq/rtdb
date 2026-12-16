@@ -980,6 +980,38 @@ impl OwnedStream {
         admission.decode(memory)
     }
 
+    /// Reads a schema-less IPC stream (`[DictionaryBatch*][RecordBatch*][EOS]`) against a pre-resolved `schema`.
+    /// The input must end with an IPC end marker. Its allocation belongs to the caller.
+    pub fn read_with_schema(bytes: &[u8], schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous_with_schema(StreamSource::Borrowed(bytes), schema, memory)
+    }
+
+    /// Requires a complete schema-less IPC stream whose input bytes own their allocation charge.
+    pub fn read_bytes_with_schema(bytes: Bytes, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous_with_schema(StreamSource::Bytes(&bytes), schema, memory)
+    }
+
+    /// Reads a schema-less IPC stream (`[DictionaryBatch*][RecordBatch*][EOS]`) against a pre-resolved `schema`.
+    /// Decoded arrays can retain the input allocation, so carry its existing charge in the buffer owner.
+    pub fn read_buffer_with_schema(bytes: Buffer, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::read_contiguous_with_schema(StreamSource::Buffer(&bytes), schema, memory)
+    }
+
+    fn read_contiguous_with_schema(source: StreamSource<'_>, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let schema = decoded_schema::adapt(&schema)?;
+        let mut admission = StreamAdmission::new_with_schema(memory, &schema);
+        visit_stream_frames(source.bytes(), true, |frame| {
+            if !matches!(
+                frame.message.header_type(),
+                arrow_ipc::MessageHeader::RecordBatch | arrow_ipc::MessageHeader::DictionaryBatch
+            ) {
+                return Err(invalid("Schema-less Arrow stream requires RecordBatch or DictionaryBatch messages"));
+            }
+            admission.push(source, frame)
+        })?;
+        admission.decode_with_schema(schema, memory)
+    }
+
     /// Reads a complete IPC stream with each message held in a separate funded buffer.
     pub fn read_frames(frames: &[Buffer], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let (end, frames) = frames.split_last().ok_or_else(|| invalid("Arrow stream has no end marker"))?;

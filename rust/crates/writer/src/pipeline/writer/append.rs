@@ -43,6 +43,7 @@ pub(in crate::pipeline) struct Authority {
     /// The writer's stream map, which places each frame it appends on the version line.
     pub(super) stream: FrameCoordinates,
     pub(super) budget: LogBudget,
+    pub(super) wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
 }
 
 pub(in crate::pipeline) struct Appended {
@@ -122,6 +123,11 @@ impl Authority {
         self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
     }
 
+    /// Compact Schema-ID WAL batch codec sharing this writer's schema registry.
+    pub(in crate::pipeline) fn wal_batch_codec(&self) -> rtdb_tx::log_entry::WalBatchCodec {
+        rtdb_tx::log_entry::WalBatchCodec::with_registry(Arc::clone(&self.wal_schemas))
+    }
+
     /// One batch with nothing of this authority's in flight: [`Self::prepare`], [`Self::send`] (waiting for room while
     /// the seat is full), then its outcome: the clock bound after the append and the digest of the last record's bytes.
     pub(in crate::pipeline) async fn append(
@@ -161,6 +167,7 @@ impl Authority {
         self.next = next(writer.acknowledged)?;
         self.stream = view.database.state().stream;
         self.budget = view.log_budget();
+        self.wal_schemas = Arc::clone(view.database.state().wal_schemas());
         if self.owner_reactions.is_none() {
             self.reaction_head = Some(view.database.head());
         }
