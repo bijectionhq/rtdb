@@ -1,40 +1,40 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab0(_id BIGINT, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-INSERT INTO tab0 VALUES(0,698,169.42,'apdbu',431,316.15,'sqvis')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(0 AS BIGINT), CAST(698 AS INTEGER), CAST(169.42 AS FLOAT), 'apdbu', CAST(431 AS INTEGER), CAST(316.15 AS FLOAT), 'sqvis')
 
 statement ok
-INSERT INTO tab0 VALUES(1,538,676.36,'fuqeu',514,685.97,'bgwrq')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(1 AS BIGINT), CAST(538 AS INTEGER), CAST(676.36 AS FLOAT), 'fuqeu', CAST(514 AS INTEGER), CAST(685.97 AS FLOAT), 'bgwrq')
 
 statement ok
-INSERT INTO tab0 VALUES(2,90,205.26,'yrrzx',123,836.88,'kpuhc')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(2 AS BIGINT), CAST(90 AS INTEGER), CAST(205.26 AS FLOAT), 'yrrzx', CAST(123 AS INTEGER), CAST(836.88 AS FLOAT), 'kpuhc')
 
 statement ok
-INSERT INTO tab0 VALUES(3,620,864.8,'myrdv',877,820.98,'oxkuv')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(3 AS BIGINT), CAST(620 AS INTEGER), CAST(864.8 AS FLOAT), 'myrdv', CAST(877 AS INTEGER), CAST(820.98 AS FLOAT), 'oxkuv')
 
 statement ok
-INSERT INTO tab0 VALUES(4,754,677.3,'iofrg',67,665.49,'bzqba')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(4 AS BIGINT), CAST(754 AS INTEGER), CAST(677.3 AS FLOAT), 'iofrg', CAST(67 AS INTEGER), CAST(665.49 AS FLOAT), 'bzqba')
 
 statement ok
-INSERT INTO tab0 VALUES(5,107,710.19,'lhfro',286,504.28,'kwwsg')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(5 AS BIGINT), CAST(107 AS INTEGER), CAST(710.19 AS FLOAT), 'lhfro', CAST(286 AS INTEGER), CAST(504.28 AS FLOAT), 'kwwsg')
 
 statement ok
-INSERT INTO tab0 VALUES(6,904,193.16,'eozui',48,698.55,'ejyzs')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(6 AS BIGINT), CAST(904 AS INTEGER), CAST(193.16 AS FLOAT), 'eozui', CAST(48 AS INTEGER), CAST(698.55 AS FLOAT), 'ejyzs')
 
 statement ok
-INSERT INTO tab0 VALUES(7,606,650.64,'ovmce',417,962.43,'dvkbh')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(7 AS BIGINT), CAST(606 AS INTEGER), CAST(650.64 AS FLOAT), 'ovmce', CAST(417 AS INTEGER), CAST(962.43 AS FLOAT), 'dvkbh')
 
 statement ok
-INSERT INTO tab0 VALUES(8,535,18.11,'ijika',630,489.63,'hpnyu')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(8 AS BIGINT), CAST(535 AS INTEGER), CAST(18.11 AS FLOAT), 'ijika', CAST(630 AS INTEGER), CAST(489.63 AS FLOAT), 'hpnyu')
 
 statement ok
-INSERT INTO tab0 VALUES(9,501,776.40,'cvygg',725,75.5,'etlyv')
+INSERT INTO tab0 (_id, col0, col1, col2, col3, col4, col5) VALUES (CAST(9 AS BIGINT), CAST(501 AS INTEGER), CAST(776.40 AS FLOAT), 'cvygg', CAST(725 AS INTEGER), CAST(75.5 AS FLOAT), 'etlyv')
 
 statement ok
-CREATE TABLE tab1(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab1(_id BIGINT, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
 CREATE INDEX idx_tab1_0 on tab1 (col0)
@@ -49,52 +49,168 @@ statement ok
 CREATE INDEX idx_tab1_4 on tab1 (col4)
 
 statement ok
-INSERT INTO tab1 SELECT * FROM tab0
+INSERT INTO tab1 (_id, col0, col1, col2, col3, col4, col5) SELECT _id, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab2(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab2(_id BIGINT, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-CREATE INDEX idx_tab2_0 ON tab2 (col0,col1 DESC)
+CREATE INDEX idx_tab2_0 ON tab2 (col0,col1)
 
 statement ok
-CREATE INDEX idx_tab2_1 ON tab2 (col4 DESC,col1)
+CREATE INDEX idx_tab2_1 ON tab2 (col4,col1)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab2_2 ON tab2 (col1 DESC)
+CREATE INDEX idx_tab2_2 ON tab2 (col1)
 
 statement ok
-INSERT INTO tab2 SELECT * FROM tab0
+INSERT INTO tab2 (_id, col0, col1, col2, col3, col4, col5) SELECT _id, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab3(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab3(_id BIGINT, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-CREATE INDEX idx_tab3_0 ON tab3 (col0 DESC,col1 DESC,col3)
+CREATE INDEX idx_tab3_0 ON tab3 (col0,col1,col3)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab3_1 ON tab3 (col0,col4,col3 DESC)
+CREATE INDEX idx_tab3_1 ON tab3 (col0,col4,col3)
 
 statement ok
 CREATE INDEX idx_tab3_2 ON tab3 (col3)
 
 statement ok
-INSERT INTO tab3 SELECT * FROM tab0
+INSERT INTO tab3 (_id, col0, col1, col2, col3, col4, col5) SELECT _id, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab4(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab4(_id BIGINT, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
 CREATE INDEX idx_tab4_0 ON tab4 (col3)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab4_1 ON tab4 (col1 DESC)
+CREATE INDEX idx_tab4_1 ON tab4 (col1)
 
 statement ok
 CREATE INDEX idx_tab4_3 ON tab4 (col0)
 
 statement ok
-INSERT INTO tab4 SELECT * FROM tab0
+INSERT INTO tab4 (_id, col0, col1, col2, col3, col4, col5) SELECT _id, col0, col1, col2, col3, col4, col5 FROM tab0
+
+query I nosort
+SELECT COUNT(*) FROM tab0 GROUP BY _id HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab1 GROUP BY _id HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab2 GROUP BY _id HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY _id HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY _id HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT _id FROM tab2 ORDER BY col0,col1 DESC, _id
+----
+2
+5
+9
+8
+1
+7
+3
+0
+4
+6
+
+query I nosort
+SELECT _id FROM tab2 ORDER BY col4 DESC,col1, _id
+----
+7
+2
+3
+6
+1
+4
+5
+8
+0
+9
+
+query I nosort
+SELECT COUNT(*) FROM tab2 GROUP BY col1 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT _id FROM tab2 ORDER BY col1 DESC, _id
+----
+3
+9
+5
+4
+1
+7
+2
+6
+0
+8
+
+query I nosort
+SELECT _id FROM tab3 ORDER BY col0 DESC,col1 DESC,col3, _id
+----
+6
+4
+0
+3
+7
+1
+8
+9
+5
+2
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY col0,col4,col3 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT _id FROM tab3 ORDER BY col0,col4,col3 DESC, _id
+----
+2
+5
+9
+8
+1
+7
+3
+0
+4
+6
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY col1 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT _id FROM tab4 ORDER BY col1 DESC, _id
+----
+3
+9
+5
+4
+1
+7
+2
+6
+0
+8
 
 query I rowsort label-0
 SELECT col4 FROM tab0 cor0 WHERE NOT NULL IS NULL
@@ -266,30 +382,30 @@ query I rowsort label-35
 SELECT + col2 col2 FROM tab4 AS cor0 WHERE NOT - col3 IS NOT NULL OR col0 IS NULL
 ----
 
-query I rowsort label-40
+query T rowsort label-40
 SELECT + col2 FROM tab0 AS cor0 WHERE col3 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-40
+query T rowsort label-40
 SELECT + col2 FROM tab1 AS cor0 WHERE col3 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-40
+query T rowsort label-40
 SELECT + col2 FROM tab2 AS cor0 WHERE col3 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-40
+query T rowsort label-40
 SELECT + col2 FROM tab3 AS cor0 WHERE col3 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-40
+query T rowsort label-40
 SELECT + col2 FROM tab4 AS cor0 WHERE col3 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 onlyif mysql # aggregate syntax: 
 query I rowsort label-45
@@ -2506,30 +2622,30 @@ query IIIIIII rowsort label-410
 SELECT * FROM tab4 AS cor0 WHERE NOT - col0 + 43 IS NOT NULL
 ----
 
-query I rowsort label-415
+query T rowsort label-415
 SELECT ALL col2 FROM tab0 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-415
+query T rowsort label-415
 SELECT ALL col2 FROM tab1 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-415
+query T rowsort label-415
 SELECT ALL col2 FROM tab2 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-415
+query T rowsort label-415
 SELECT ALL col2 FROM tab3 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-415
+query T rowsort label-415
 SELECT ALL col2 FROM tab4 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 query IIIIIII rowsort label-420
 SELECT ALL * FROM tab0 WHERE NULL BETWEEN + col4 AND NULL
@@ -3401,30 +3517,30 @@ query I rowsort label-565
 SELECT ALL - - col3 AS col3 FROM tab4 WHERE NOT NULL NOT BETWEEN + col0 AND - 95
 ----
 
-query I rowsort label-570
+query T rowsort label-570
 SELECT ALL col2 FROM tab0 WHERE - 78 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-570
+query T rowsort label-570
 SELECT ALL col2 FROM tab1 WHERE - 78 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-570
+query T rowsort label-570
 SELECT ALL col2 FROM tab2 WHERE - 78 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-570
+query T rowsort label-570
 SELECT ALL col2 FROM tab3 WHERE - 78 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-570
+query T rowsort label-570
 SELECT ALL col2 FROM tab4 WHERE - 78 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort label-575
@@ -4116,30 +4232,30 @@ query I rowsort label-685
 SELECT CAST ( NULL AS REAL ) + + col1 col5 FROM tab4 AS cor0 WHERE - col1 NOT IN ( - CAST ( NULL AS INTEGER ) )
 ----
 
-query I rowsort label-690
+query T rowsort label-690
 SELECT + col5 FROM tab0 cor0 WHERE NOT + ( - + 23 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-690
+query T rowsort label-690
 SELECT + col5 FROM tab1 cor0 WHERE NOT + ( - + 23 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-690
+query T rowsort label-690
 SELECT + col5 FROM tab2 cor0 WHERE NOT + ( - + 23 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-690
+query T rowsort label-690
 SELECT + col5 FROM tab3 cor0 WHERE NOT + ( - + 23 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-690
+query T rowsort label-690
 SELECT + col5 FROM tab4 cor0 WHERE NOT + ( - + 23 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 onlyif mysql # aggregate syntax: 
 query I rowsort label-695
@@ -7386,30 +7502,30 @@ query IIIIIII rowsort label-1260
 SELECT * FROM tab4 WHERE ( col1 ) <> NULL
 ----
 
-query I rowsort label-1265
+query T rowsort label-1265
 SELECT col2 AS col4 FROM tab0 WHERE - col1 > - 75
 ----
-0
+ijika
 
-query I rowsort label-1265
+query T rowsort label-1265
 SELECT col2 AS col4 FROM tab1 WHERE - col1 > - 75
 ----
-0
+ijika
 
-query I rowsort label-1265
+query T rowsort label-1265
 SELECT col2 AS col4 FROM tab2 WHERE - col1 > - 75
 ----
-0
+ijika
 
-query I rowsort label-1265
+query T rowsort label-1265
 SELECT col2 AS col4 FROM tab3 WHERE - col1 > - 75
 ----
-0
+ijika
 
-query I rowsort label-1265
+query T rowsort label-1265
 SELECT col2 AS col4 FROM tab4 WHERE - col1 > - 75
 ----
-0
+ijika
 
 query I rowsort label-1270
 SELECT 43 AS col2 FROM tab0 WHERE NOT + col4 >= NULL
@@ -11071,30 +11187,30 @@ query IIIIIII rowsort label-1960
 SELECT ALL * FROM tab4 WHERE - 93 >= NULL
 ----
 
-query I rowsort label-1965
+query T rowsort label-1965
 SELECT ALL col5 AS col2 FROM tab0 cor0 WHERE ( + - col1 ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-1965
+query T rowsort label-1965
 SELECT ALL col5 AS col2 FROM tab1 cor0 WHERE ( + - col1 ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-1965
+query T rowsort label-1965
 SELECT ALL col5 AS col2 FROM tab2 cor0 WHERE ( + - col1 ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-1965
+query T rowsort label-1965
 SELECT ALL col5 AS col2 FROM tab3 cor0 WHERE ( + - col1 ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-1965
+query T rowsort label-1965
 SELECT ALL col5 AS col2 FROM tab4 cor0 WHERE ( + - col1 ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 query IIIIIII rowsort label-1970
 SELECT * FROM tab0 WHERE NOT ( NULL = + 38 )
@@ -12971,30 +13087,30 @@ query I rowsort label-2310
 SELECT ALL col3 * col3 + col3 FROM tab4 AS cor0 WHERE NULL BETWEEN ( NULL ) AND + 51
 ----
 
-query I rowsort label-2315
+query T rowsort label-2315
 SELECT col5 AS col5 FROM tab0 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-2315
+query T rowsort label-2315
 SELECT col5 AS col5 FROM tab1 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-2315
+query T rowsort label-2315
 SELECT col5 AS col5 FROM tab2 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-2315
+query T rowsort label-2315
 SELECT col5 AS col5 FROM tab3 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-2315
+query T rowsort label-2315
 SELECT col5 AS col5 FROM tab4 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort label-2320
@@ -14217,23 +14333,23 @@ SELECT + col1 * + ( + - col3 ) AS col0 FROM tab4 AS cor0 WHERE col0 IS NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-2545
-SELECT ALL * FROM tab0 cor0 CROSS JOIN tab0 AS cor1 WHERE NULL IS NOT NULL
+SELECT ALL * RENAME (cor1._id AS rhs0, cor1.col0 AS rhs1, cor1.col1 AS rhs2, cor1.col2 AS rhs3, cor1.col3 AS rhs4, cor1.col4 AS rhs5, cor1.col5 AS rhs6) FROM tab0 cor0 CROSS JOIN tab0 AS cor1 WHERE NULL IS NOT NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-2545
-SELECT ALL * FROM tab1 cor0 CROSS JOIN tab1 AS cor1 WHERE NULL IS NOT NULL
+SELECT ALL * RENAME (cor1._id AS rhs0, cor1.col0 AS rhs1, cor1.col1 AS rhs2, cor1.col2 AS rhs3, cor1.col3 AS rhs4, cor1.col4 AS rhs5, cor1.col5 AS rhs6) FROM tab1 cor0 CROSS JOIN tab1 AS cor1 WHERE NULL IS NOT NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-2545
-SELECT ALL * FROM tab2 cor0 CROSS JOIN tab2 AS cor1 WHERE NULL IS NOT NULL
+SELECT ALL * RENAME (cor1._id AS rhs0, cor1.col0 AS rhs1, cor1.col1 AS rhs2, cor1.col2 AS rhs3, cor1.col3 AS rhs4, cor1.col4 AS rhs5, cor1.col5 AS rhs6) FROM tab2 cor0 CROSS JOIN tab2 AS cor1 WHERE NULL IS NOT NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-2545
-SELECT ALL * FROM tab3 cor0 CROSS JOIN tab3 AS cor1 WHERE NULL IS NOT NULL
+SELECT ALL * RENAME (cor1._id AS rhs0, cor1.col0 AS rhs1, cor1.col1 AS rhs2, cor1.col2 AS rhs3, cor1.col3 AS rhs4, cor1.col4 AS rhs5, cor1.col5 AS rhs6) FROM tab3 cor0 CROSS JOIN tab3 AS cor1 WHERE NULL IS NOT NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-2545
-SELECT ALL * FROM tab4 cor0 CROSS JOIN tab4 AS cor1 WHERE NULL IS NOT NULL
+SELECT ALL * RENAME (cor1._id AS rhs0, cor1.col0 AS rhs1, cor1.col1 AS rhs2, cor1.col2 AS rhs3, cor1.col3 AS rhs4, cor1.col4 AS rhs5, cor1.col5 AS rhs6) FROM tab4 cor0 CROSS JOIN tab4 AS cor1 WHERE NULL IS NOT NULL
 ----
 
 query I rowsort label-2550
@@ -16536,30 +16652,30 @@ query IIIIIII rowsort label-2955
 SELECT * FROM tab4 cor0 WHERE - CAST ( NULL AS INTEGER ) + col4 + - + 93 >= col3
 ----
 
-query III rowsort label-2960
-SELECT col5 AS col2, 13 AS col0, - - col3 AS col0 FROM tab0 AS cor0 WHERE + col4 > + 12
+query TII rowsort label-2960
+SELECT col5 AS col2, 13 AS col0, - - col3 AS second_col0 FROM tab0 AS cor0 WHERE + col4 > + 12
 ----
-30 values hashing to 5f81150a056dd7191789a1ad7f86171e
+30 values hashing to cae379c3ded1cd7f779bbb0c74609981
 
-query III rowsort label-2960
-SELECT col5 AS col2, 13 AS col0, - - col3 AS col0 FROM tab1 AS cor0 WHERE + col4 > + 12
+query TII rowsort label-2960
+SELECT col5 AS col2, 13 AS col0, - - col3 AS second_col0 FROM tab1 AS cor0 WHERE + col4 > + 12
 ----
-30 values hashing to 5f81150a056dd7191789a1ad7f86171e
+30 values hashing to cae379c3ded1cd7f779bbb0c74609981
 
-query III rowsort label-2960
-SELECT col5 AS col2, 13 AS col0, - - col3 AS col0 FROM tab2 AS cor0 WHERE + col4 > + 12
+query TII rowsort label-2960
+SELECT col5 AS col2, 13 AS col0, - - col3 AS second_col0 FROM tab2 AS cor0 WHERE + col4 > + 12
 ----
-30 values hashing to 5f81150a056dd7191789a1ad7f86171e
+30 values hashing to cae379c3ded1cd7f779bbb0c74609981
 
-query III rowsort label-2960
-SELECT col5 AS col2, 13 AS col0, - - col3 AS col0 FROM tab3 AS cor0 WHERE + col4 > + 12
+query TII rowsort label-2960
+SELECT col5 AS col2, 13 AS col0, - - col3 AS second_col0 FROM tab3 AS cor0 WHERE + col4 > + 12
 ----
-30 values hashing to 5f81150a056dd7191789a1ad7f86171e
+30 values hashing to cae379c3ded1cd7f779bbb0c74609981
 
-query III rowsort label-2960
-SELECT col5 AS col2, 13 AS col0, - - col3 AS col0 FROM tab4 AS cor0 WHERE + col4 > + 12
+query TII rowsort label-2960
+SELECT col5 AS col2, 13 AS col0, - - col3 AS second_col0 FROM tab4 AS cor0 WHERE + col4 > + 12
 ----
-30 values hashing to 5f81150a056dd7191789a1ad7f86171e
+30 values hashing to cae379c3ded1cd7f779bbb0c74609981
 
 query IIIIIII rowsort label-2965
 SELECT * FROM tab0 AS cor0 WHERE NULL >= + ( + col4 )
@@ -21166,30 +21282,30 @@ SELECT ALL - col3 FROM tab4 AS cor0 WHERE - col0 <> + - 48
 ----
 10 values hashing to 2a743f81dd11ecdc68fd9045947753df
 
-query I rowsort label-3775
+query T rowsort label-3775
 SELECT + col2 FROM tab0 AS cor0 WHERE 47 * - 19 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-3775
+query T rowsort label-3775
 SELECT + col2 FROM tab1 AS cor0 WHERE 47 * - 19 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-3775
+query T rowsort label-3775
 SELECT + col2 FROM tab2 AS cor0 WHERE 47 * - 19 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-3775
+query T rowsort label-3775
 SELECT + col2 FROM tab3 AS cor0 WHERE 47 * - 19 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-3775
+query T rowsort label-3775
 SELECT + col2 FROM tab4 AS cor0 WHERE 47 * - 19 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 onlyif mysql # aggregate syntax: 
 query I rowsort label-3780
@@ -22341,30 +22457,30 @@ query IIIIIII rowsort label-3985
 SELECT * FROM tab4 WHERE NOT + - col0 NOT BETWEEN ( NULL ) AND + 77 + - + col1
 ----
 
-query I rowsort label-3990
+query T rowsort label-3990
 SELECT col2 FROM tab0 AS cor0 WHERE NULL IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-3990
+query T rowsort label-3990
 SELECT col2 FROM tab1 AS cor0 WHERE NULL IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-3990
+query T rowsort label-3990
 SELECT col2 FROM tab2 AS cor0 WHERE NULL IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-3990
+query T rowsort label-3990
 SELECT col2 FROM tab3 AS cor0 WHERE NULL IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-3990
+query T rowsort label-3990
 SELECT col2 FROM tab4 AS cor0 WHERE NULL IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 query IIIIIII rowsort label-3995
 SELECT ALL * FROM tab0 WHERE NOT - - 68 * + ( col4 ) * - col3 * + - 12 + - col4 IS NOT NULL
@@ -23051,30 +23167,30 @@ query IIIIIII rowsort label-4115
 SELECT ALL * FROM tab4 AS cor0 WHERE NOT 13 + - col3 IS NOT NULL
 ----
 
-query I rowsort label-4120
+query T rowsort label-4120
 SELECT ALL + col5 FROM tab0 cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4120
+query T rowsort label-4120
 SELECT ALL + col5 FROM tab1 cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4120
+query T rowsort label-4120
 SELECT ALL + col5 FROM tab2 cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4120
+query T rowsort label-4120
 SELECT ALL + col5 FROM tab3 cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4120
+query T rowsort label-4120
 SELECT ALL + col5 FROM tab4 cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 query IIIIIII rowsort label-4125
 SELECT * FROM tab0 WHERE NOT - 88 IS NOT NULL
@@ -24657,23 +24773,23 @@ SELECT * FROM tab4 AS cor0 WHERE ( col1 * - col3 ) IS NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-4400
-SELECT ALL * FROM tab0, tab0 AS cor0 WHERE NULL <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab0, tab0 AS cor0 WHERE NULL <> NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-4400
-SELECT ALL * FROM tab1, tab1 AS cor0 WHERE NULL <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab1, tab1 AS cor0 WHERE NULL <> NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-4400
-SELECT ALL * FROM tab2, tab2 AS cor0 WHERE NULL <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab2, tab2 AS cor0 WHERE NULL <> NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-4400
-SELECT ALL * FROM tab3, tab3 AS cor0 WHERE NULL <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab3, tab3 AS cor0 WHERE NULL <> NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-4400
-SELECT ALL * FROM tab4, tab4 AS cor0 WHERE NULL <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab4, tab4 AS cor0 WHERE NULL <> NULL
 ----
 
 query IIIIIII rowsort label-4405
@@ -25992,34 +26108,34 @@ SELECT * FROM tab4 WHERE NOT ( NOT ( NULL ) IS NOT NULL )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query I rowsort label-4615
+query T rowsort label-4615
 SELECT ALL + + col2 col5 FROM tab0 AS cor0 WHERE NOT ( NULL ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query I rowsort label-4615
+query T rowsort label-4615
 SELECT ALL + + col2 col5 FROM tab1 AS cor0 WHERE NOT ( NULL ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query I rowsort label-4615
+query T rowsort label-4615
 SELECT ALL + + col2 col5 FROM tab2 AS cor0 WHERE NOT ( NULL ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query I rowsort label-4615
+query T rowsort label-4615
 SELECT ALL + + col2 col5 FROM tab3 AS cor0 WHERE NOT ( NULL ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query I rowsort label-4615
+query T rowsort label-4615
 SELECT ALL + + col2 col5 FROM tab4 AS cor0 WHERE NOT ( NULL ) IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 query I rowsort label-4620
 SELECT ALL - col3 FROM tab0 cor0 WHERE NOT ( NULL ) IS NOT NULL
@@ -26266,30 +26382,30 @@ SELECT COUNT ( * ) AS col4 FROM tab4 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
 10
 
-query I rowsort label-4670
+query T rowsort label-4670
 SELECT col5 FROM tab0 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4670
+query T rowsort label-4670
 SELECT col5 FROM tab1 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4670
+query T rowsort label-4670
 SELECT col5 FROM tab2 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4670
+query T rowsort label-4670
 SELECT col5 FROM tab3 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4670
+query T rowsort label-4670
 SELECT col5 FROM tab4 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 query I rowsort label-4675
 SELECT ALL + ( - + col3 ) FROM tab0 AS cor0 WHERE + col3 * - col4 - - + col3 IS NOT NULL
@@ -27546,30 +27662,30 @@ query I rowsort label-4885
 SELECT + col2 AS col5 FROM tab4 AS cor0 WHERE NOT col0 > NULL
 ----
 
-query I rowsort label-4890
+query T rowsort label-4890
 SELECT + col5 AS col0 FROM tab0 WHERE NOT col4 + + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4890
+query T rowsort label-4890
 SELECT + col5 AS col0 FROM tab1 WHERE NOT col4 + + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4890
+query T rowsort label-4890
 SELECT + col5 AS col0 FROM tab2 WHERE NOT col4 + + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4890
+query T rowsort label-4890
 SELECT + col5 AS col0 FROM tab3 WHERE NOT col4 + + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-4890
+query T rowsort label-4890
 SELECT + col5 AS col0 FROM tab4 WHERE NOT col4 + + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 onlyif mysql # CAST syntax: SIGNED type: 
 query I rowsort label-4895
@@ -29012,23 +29128,23 @@ SELECT + 15 FROM tab4 AS cor0 WHERE NOT NULL IS NOT NULL
 10 values hashing to f16f7876558d4bacfdad4993a413a74c
 
 query IIIIIIIIIIIIII rowsort label-5120
-SELECT * FROM tab0, tab0 cor0 WHERE 99 IS NULL
+SELECT * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab0, tab0 cor0 WHERE 99 IS NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-5120
-SELECT * FROM tab1, tab1 cor0 WHERE 99 IS NULL
+SELECT * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab1, tab1 cor0 WHERE 99 IS NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-5120
-SELECT * FROM tab2, tab2 cor0 WHERE 99 IS NULL
+SELECT * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab2, tab2 cor0 WHERE 99 IS NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-5120
-SELECT * FROM tab3, tab3 cor0 WHERE 99 IS NULL
+SELECT * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab3, tab3 cor0 WHERE 99 IS NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-5120
-SELECT * FROM tab4, tab4 cor0 WHERE 99 IS NULL
+SELECT * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab4, tab4 cor0 WHERE 99 IS NULL
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -31852,23 +31968,23 @@ SELECT * FROM tab4 WHERE - 29 IS NULL
 ----
 
 query II rowsort label-5635
-SELECT DISTINCT - col0 AS col2, + 53 AS col2 FROM tab0 WHERE + 88 * col0 <= NULL
+SELECT DISTINCT - col0 AS col2, + 53 AS second_col2 FROM tab0 WHERE + 88 * col0 <= NULL
 ----
 
 query II rowsort label-5635
-SELECT DISTINCT - col0 AS col2, + 53 AS col2 FROM tab1 WHERE + 88 * col0 <= NULL
+SELECT DISTINCT - col0 AS col2, + 53 AS second_col2 FROM tab1 WHERE + 88 * col0 <= NULL
 ----
 
 query II rowsort label-5635
-SELECT DISTINCT - col0 AS col2, + 53 AS col2 FROM tab2 WHERE + 88 * col0 <= NULL
+SELECT DISTINCT - col0 AS col2, + 53 AS second_col2 FROM tab2 WHERE + 88 * col0 <= NULL
 ----
 
 query II rowsort label-5635
-SELECT DISTINCT - col0 AS col2, + 53 AS col2 FROM tab3 WHERE + 88 * col0 <= NULL
+SELECT DISTINCT - col0 AS col2, + 53 AS second_col2 FROM tab3 WHERE + 88 * col0 <= NULL
 ----
 
 query II rowsort label-5635
-SELECT DISTINCT - col0 AS col2, + 53 AS col2 FROM tab4 WHERE + 88 * col0 <= NULL
+SELECT DISTINCT - col0 AS col2, + 53 AS second_col2 FROM tab4 WHERE + 88 * col0 <= NULL
 ----
 
 query I rowsort label-5640
@@ -32017,23 +32133,23 @@ SELECT DISTINCT + col1 * - col0 * 73 AS col2 FROM tab4 cor0 WHERE NOT ( NULL ) I
 ----
 
 query IIIIIIIIIIIIII rowsort label-5675
-SELECT ALL * FROM tab0, tab0 AS cor0 WHERE - 89 <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab0, tab0 AS cor0 WHERE - 89 <> NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-5675
-SELECT ALL * FROM tab1, tab1 AS cor0 WHERE - 89 <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab1, tab1 AS cor0 WHERE - 89 <> NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-5675
-SELECT ALL * FROM tab2, tab2 AS cor0 WHERE - 89 <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab2, tab2 AS cor0 WHERE - 89 <> NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-5675
-SELECT ALL * FROM tab3, tab3 AS cor0 WHERE - 89 <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab3, tab3 AS cor0 WHERE - 89 <> NULL
 ----
 
 query IIIIIIIIIIIIII rowsort label-5675
-SELECT ALL * FROM tab4, tab4 AS cor0 WHERE - 89 <> NULL
+SELECT ALL * RENAME (cor0._id AS rhs0, cor0.col0 AS rhs1, cor0.col1 AS rhs2, cor0.col2 AS rhs3, cor0.col3 AS rhs4, cor0.col4 AS rhs5, cor0.col5 AS rhs6) FROM tab4, tab4 AS cor0 WHERE - 89 <> NULL
 ----
 
 query I rowsort label-5680
@@ -32677,23 +32793,23 @@ SELECT * FROM tab4 WHERE NOT + CAST ( NULL AS INTEGER ) IS NULL
 ----
 
 query II rowsort label-5775
-SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS col4 FROM tab0 AS cor0 WHERE NULL IS NOT NULL
+SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS second_col4 FROM tab0 AS cor0 WHERE NULL IS NOT NULL
 ----
 
 query II rowsort label-5775
-SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS col4 FROM tab1 AS cor0 WHERE NULL IS NOT NULL
+SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS second_col4 FROM tab1 AS cor0 WHERE NULL IS NOT NULL
 ----
 
 query II rowsort label-5775
-SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS col4 FROM tab2 AS cor0 WHERE NULL IS NOT NULL
+SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS second_col4 FROM tab2 AS cor0 WHERE NULL IS NOT NULL
 ----
 
 query II rowsort label-5775
-SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS col4 FROM tab3 AS cor0 WHERE NULL IS NOT NULL
+SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS second_col4 FROM tab3 AS cor0 WHERE NULL IS NOT NULL
 ----
 
 query II rowsort label-5775
-SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS col4 FROM tab4 AS cor0 WHERE NULL IS NOT NULL
+SELECT col4, 15 * + - 17 + + 78 + - - col1 + col4 AS second_col4 FROM tab4 AS cor0 WHERE NULL IS NOT NULL
 ----
 
 query I rowsort label-5780
@@ -33562,27 +33678,27 @@ SELECT - + col3 FROM tab4 AS cor0 WHERE NOT + col4 IS NOT NULL
 ----
 
 query II rowsort label-5925
-SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS col5 FROM tab0 AS cor0 WHERE NOT NULL IS NOT NULL
+SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS second_col5 FROM tab0 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
 20 values hashing to 6a9e76a1a58a455ff0a67da846d2df3d
 
 query II rowsort label-5925
-SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS col5 FROM tab1 AS cor0 WHERE NOT NULL IS NOT NULL
+SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS second_col5 FROM tab1 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
 20 values hashing to 6a9e76a1a58a455ff0a67da846d2df3d
 
 query II rowsort label-5925
-SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS col5 FROM tab2 AS cor0 WHERE NOT NULL IS NOT NULL
+SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS second_col5 FROM tab2 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
 20 values hashing to 6a9e76a1a58a455ff0a67da846d2df3d
 
 query II rowsort label-5925
-SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS col5 FROM tab3 AS cor0 WHERE NOT NULL IS NOT NULL
+SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS second_col5 FROM tab3 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
 20 values hashing to 6a9e76a1a58a455ff0a67da846d2df3d
 
 query II rowsort label-5925
-SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS col5 FROM tab4 AS cor0 WHERE NOT NULL IS NOT NULL
+SELECT - 8 AS col5, + 0 * - col0 * 57 - + col3 AS second_col5 FROM tab4 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
 20 values hashing to 6a9e76a1a58a455ff0a67da846d2df3d
 
@@ -36261,30 +36377,30 @@ query I rowsort label-6385
 SELECT col1 + - col0 * col4 FROM tab4 WHERE NOT col3 IS NOT NULL
 ----
 
-query I rowsort label-6390
+query T rowsort label-6390
 SELECT col5 AS col0 FROM tab0 WHERE NOT col2 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-6390
+query T rowsort label-6390
 SELECT col5 AS col0 FROM tab1 WHERE NOT col2 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-6390
+query T rowsort label-6390
 SELECT col5 AS col0 FROM tab2 WHERE NOT col2 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-6390
+query T rowsort label-6390
 SELECT col5 AS col0 FROM tab3 WHERE NOT col2 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-6390
+query T rowsort label-6390
 SELECT col5 AS col0 FROM tab4 WHERE NOT col2 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort label-6395
@@ -37522,23 +37638,23 @@ SELECT - CAST ( NULL AS INTEGER ) * - 28 * - COUNT ( * ) AS col0 FROM tab4 AS co
 NULL
 
 query II rowsort label-6605
-SELECT ALL col3 AS col3, 91 + - 25 AS col3 FROM tab0 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
+SELECT ALL col3 AS col3, 91 + - 25 AS second_col3 FROM tab0 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
 ----
 
 query II rowsort label-6605
-SELECT ALL col3 AS col3, 91 + - 25 AS col3 FROM tab1 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
+SELECT ALL col3 AS col3, 91 + - 25 AS second_col3 FROM tab1 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
 ----
 
 query II rowsort label-6605
-SELECT ALL col3 AS col3, 91 + - 25 AS col3 FROM tab2 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
+SELECT ALL col3 AS col3, 91 + - 25 AS second_col3 FROM tab2 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
 ----
 
 query II rowsort label-6605
-SELECT ALL col3 AS col3, 91 + - 25 AS col3 FROM tab3 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
+SELECT ALL col3 AS col3, 91 + - 25 AS second_col3 FROM tab3 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
 ----
 
 query II rowsort label-6605
-SELECT ALL col3 AS col3, 91 + - 25 AS col3 FROM tab4 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
+SELECT ALL col3 AS col3, 91 + - 25 AS second_col3 FROM tab4 cor0 WHERE col3 BETWEEN ( + col0 / 25 ) AND NULL
 ----
 
 query IIIIIII rowsort label-6610
@@ -42366,30 +42482,30 @@ SELECT 19 + + SUM ( ALL col0 ) AS col2 FROM tab4 WHERE NOT ( ( 93 ) ) IS NOT NUL
 ----
 NULL
 
-query I rowsort label-7445
+query T rowsort label-7445
 SELECT + col5 AS col3 FROM tab0 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-7445
+query T rowsort label-7445
 SELECT + col5 AS col3 FROM tab1 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-7445
+query T rowsort label-7445
 SELECT + col5 AS col3 FROM tab2 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-7445
+query T rowsort label-7445
 SELECT + col5 AS col3 FROM tab3 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-7445
+query T rowsort label-7445
 SELECT + col5 AS col3 FROM tab4 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 query IIIIIII rowsort label-7450
 SELECT * FROM tab0 WHERE NOT ( - col4 ) <= col3
@@ -45066,30 +45182,30 @@ query IIIIIII rowsort label-7925
 SELECT ALL * FROM tab4 WHERE + col3 <= NULL
 ----
 
-query I rowsort label-7930
+query T rowsort label-7930
 SELECT + + col2 AS col0 FROM tab0 WHERE NOT col0 * col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-7930
+query T rowsort label-7930
 SELECT + + col2 AS col0 FROM tab1 WHERE NOT col0 * col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-7930
+query T rowsort label-7930
 SELECT + + col2 AS col0 FROM tab2 WHERE NOT col0 * col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-7930
+query T rowsort label-7930
 SELECT + + col2 AS col0 FROM tab3 WHERE NOT col0 * col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-7930
+query T rowsort label-7930
 SELECT + + col2 AS col0 FROM tab4 WHERE NOT col0 * col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 onlyif mysql # CAST syntax: SIGNED type: 
 query II rowsort label-7935
@@ -45147,23 +45263,23 @@ SELECT DISTINCT - CAST ( NULL AS INTEGER ) + col3 col5, 26 * 3 FROM tab4 AS cor0
 ----
 
 query II rowsort label-7940
-SELECT + col4, col4 AS col4 FROM tab0 WHERE NOT ( NULL ) IS NULL
+SELECT + col4, col4 AS second_col4 FROM tab0 WHERE NOT ( NULL ) IS NULL
 ----
 
 query II rowsort label-7940
-SELECT + col4, col4 AS col4 FROM tab1 WHERE NOT ( NULL ) IS NULL
+SELECT + col4, col4 AS second_col4 FROM tab1 WHERE NOT ( NULL ) IS NULL
 ----
 
 query II rowsort label-7940
-SELECT + col4, col4 AS col4 FROM tab2 WHERE NOT ( NULL ) IS NULL
+SELECT + col4, col4 AS second_col4 FROM tab2 WHERE NOT ( NULL ) IS NULL
 ----
 
 query II rowsort label-7940
-SELECT + col4, col4 AS col4 FROM tab3 WHERE NOT ( NULL ) IS NULL
+SELECT + col4, col4 AS second_col4 FROM tab3 WHERE NOT ( NULL ) IS NULL
 ----
 
 query II rowsort label-7940
-SELECT + col4, col4 AS col4 FROM tab4 WHERE NOT ( NULL ) IS NULL
+SELECT + col4, col4 AS second_col4 FROM tab4 WHERE NOT ( NULL ) IS NULL
 ----
 
 query I rowsort label-7945
@@ -45541,30 +45657,30 @@ query IIIIIII rowsort label-8020
 SELECT * FROM tab4 WHERE + - 72 IS NULL
 ----
 
-query I rowsort label-8025
+query T rowsort label-8025
 SELECT ALL + col2 AS col2 FROM tab0 AS cor0 WHERE - col1 >= - col1
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8025
+query T rowsort label-8025
 SELECT ALL + col2 AS col2 FROM tab1 AS cor0 WHERE - col1 >= - col1
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8025
+query T rowsort label-8025
 SELECT ALL + col2 AS col2 FROM tab2 AS cor0 WHERE - col1 >= - col1
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8025
+query T rowsort label-8025
 SELECT ALL + col2 AS col2 FROM tab3 AS cor0 WHERE - col1 >= - col1
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8025
+query T rowsort label-8025
 SELECT ALL + col2 AS col2 FROM tab4 AS cor0 WHERE - col1 >= - col1
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 query I rowsort label-8030
 SELECT + - col0 FROM tab0 AS cor0 WHERE NOT ( NULL < NULL )
@@ -46896,30 +47012,30 @@ query II rowsort label-8300
 SELECT ALL col1 AS col1, col5 AS col2 FROM tab4 AS cor0 WHERE NULL < NULL
 ----
 
-query I rowsort label-8305
+query T rowsort label-8305
 SELECT ALL + + col2 FROM tab0 AS cor0 WHERE ( NULL ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8305
+query T rowsort label-8305
 SELECT ALL + + col2 FROM tab1 AS cor0 WHERE ( NULL ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8305
+query T rowsort label-8305
 SELECT ALL + + col2 FROM tab2 AS cor0 WHERE ( NULL ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8305
+query T rowsort label-8305
 SELECT ALL + + col2 FROM tab3 AS cor0 WHERE ( NULL ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8305
+query T rowsort label-8305
 SELECT ALL + + col2 FROM tab4 AS cor0 WHERE ( NULL ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 query IIIIIII rowsort label-8310
 SELECT * FROM tab0 AS cor0 WHERE ( 64 + - 18 ) IS NULL
@@ -47341,30 +47457,30 @@ query I rowsort label-8385
 SELECT ALL col3 * 63 FROM tab4 WHERE NOT NULL IS NULL
 ----
 
-query I rowsort label-8390
+query T rowsort label-8390
 SELECT col5 FROM tab0 WHERE NOT 48 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-8390
+query T rowsort label-8390
 SELECT col5 FROM tab1 WHERE NOT 48 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-8390
+query T rowsort label-8390
 SELECT col5 FROM tab2 WHERE NOT 48 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-8390
+query T rowsort label-8390
 SELECT col5 FROM tab3 WHERE NOT 48 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
-query I rowsort label-8390
+query T rowsort label-8390
 SELECT col5 FROM tab4 WHERE NOT 48 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to dca4e74bf2fdae443e55331861dd5bda
 
 query I rowsort label-8395
 SELECT ALL - 16 * col0 FROM tab0 WHERE ( NULL ) IS NULL
@@ -47441,30 +47557,30 @@ SELECT col3 FROM tab4 WHERE NOT ( 90 * + col0 ) IS NULL
 ----
 10 values hashing to ade4dbf8c8e368bc81070b209d303a1c
 
-query I rowsort label-8410
+query T rowsort label-8410
 SELECT + col2 FROM tab0 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8410
+query T rowsort label-8410
 SELECT + col2 FROM tab1 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8410
+query T rowsort label-8410
 SELECT + col2 FROM tab2 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8410
+query T rowsort label-8410
 SELECT + col2 FROM tab3 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-8410
+query T rowsort label-8410
 SELECT + col2 FROM tab4 WHERE NOT ( col5 ) IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 query IIIIIII rowsort label-8415
 SELECT * FROM tab0 WHERE - col1 + - col4 IS NULL
@@ -51446,30 +51562,30 @@ SELECT DISTINCT - COUNT ( * ) col1 FROM tab4 AS cor0 WHERE NULL = ( NULL )
 ----
 0
 
-query I rowsort label-9080
+query T rowsort label-9080
 SELECT + col2 AS col4 FROM tab0 WHERE ( NOT + col1 IS NULL )
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9080
+query T rowsort label-9080
 SELECT + col2 AS col4 FROM tab1 WHERE ( NOT + col1 IS NULL )
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9080
+query T rowsort label-9080
 SELECT + col2 AS col4 FROM tab2 WHERE ( NOT + col1 IS NULL )
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9080
+query T rowsort label-9080
 SELECT + col2 AS col4 FROM tab3 WHERE ( NOT + col1 IS NULL )
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9080
+query T rowsort label-9080
 SELECT + col2 AS col4 FROM tab4 WHERE ( NOT + col1 IS NULL )
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 query I rowsort label-9085
 SELECT - 77 AS col1 FROM tab0 WHERE 8 IS NULL
@@ -51911,30 +52027,30 @@ query IIIIIII rowsort label-9155
 SELECT * FROM tab4 WHERE NOT - + CAST ( NULL AS INTEGER ) IS NULL
 ----
 
-query I rowsort label-9160
+query T rowsort label-9160
 SELECT + col2 AS col5 FROM tab0 WHERE NOT 63 + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9160
+query T rowsort label-9160
 SELECT + col2 AS col5 FROM tab1 WHERE NOT 63 + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9160
+query T rowsort label-9160
 SELECT + col2 AS col5 FROM tab2 WHERE NOT 63 + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9160
+query T rowsort label-9160
 SELECT + col2 AS col5 FROM tab3 WHERE NOT 63 + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9160
+query T rowsort label-9160
 SELECT + col2 AS col5 FROM tab4 WHERE NOT 63 + col0 IS NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 onlyif mysql # CAST syntax: SIGNED type: 
 query I rowsort label-9165
@@ -53171,30 +53287,30 @@ SELECT 90 FROM tab4 AS cor0 WHERE NOT NULL IS NOT NULL
 ----
 10 values hashing to a052f909fa3f362d0c0826598ff8a30b
 
-query II rowsort label-9325
+query IT rowsort label-9325
 SELECT ALL - col0, col2 AS col0 FROM tab0 WHERE - 64 NOT BETWEEN NULL AND - - col0 * + - 25 + + 96
 ----
-20 values hashing to 6421a13148e6048469c22185022f09e7
+20 values hashing to e20b4255d13b9bc8e71912a84fc49be9
 
-query II rowsort label-9325
+query IT rowsort label-9325
 SELECT ALL - col0, col2 AS col0 FROM tab1 WHERE - 64 NOT BETWEEN NULL AND - - col0 * + - 25 + + 96
 ----
-20 values hashing to 6421a13148e6048469c22185022f09e7
+20 values hashing to e20b4255d13b9bc8e71912a84fc49be9
 
-query II rowsort label-9325
+query IT rowsort label-9325
 SELECT ALL - col0, col2 AS col0 FROM tab2 WHERE - 64 NOT BETWEEN NULL AND - - col0 * + - 25 + + 96
 ----
-20 values hashing to 6421a13148e6048469c22185022f09e7
+20 values hashing to e20b4255d13b9bc8e71912a84fc49be9
 
-query II rowsort label-9325
+query IT rowsort label-9325
 SELECT ALL - col0, col2 AS col0 FROM tab3 WHERE - 64 NOT BETWEEN NULL AND - - col0 * + - 25 + + 96
 ----
-20 values hashing to 6421a13148e6048469c22185022f09e7
+20 values hashing to e20b4255d13b9bc8e71912a84fc49be9
 
-query II rowsort label-9325
+query IT rowsort label-9325
 SELECT ALL - col0, col2 AS col0 FROM tab4 WHERE - 64 NOT BETWEEN NULL AND - - col0 * + - 25 + + 96
 ----
-20 values hashing to 6421a13148e6048469c22185022f09e7
+20 values hashing to e20b4255d13b9bc8e71912a84fc49be9
 
 onlyif mysql # aggregate syntax: 
 query I rowsort label-9330
@@ -54531,30 +54647,30 @@ query I rowsort label-9530
 SELECT ALL col0 FROM tab4 WHERE + col3 IS NULL
 ----
 
-query I rowsort label-9535
+query T rowsort label-9535
 SELECT col2 FROM tab0 WHERE + 79 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9535
+query T rowsort label-9535
 SELECT col2 FROM tab1 WHERE + 79 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9535
+query T rowsort label-9535
 SELECT col2 FROM tab2 WHERE + 79 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9535
+query T rowsort label-9535
 SELECT col2 FROM tab3 WHERE + 79 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9535
+query T rowsort label-9535
 SELECT col2 FROM tab4 WHERE + 79 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 onlyif mysql # CAST syntax: SIGNED type: 
 query I rowsort label-9540
@@ -55827,34 +55943,34 @@ SELECT ALL col3 col4 FROM tab4 AS cor0 WHERE ( + - 85 + - col0 - + col4 * - ( + 
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query II rowsort label-9745
+query IT rowsort label-9745
 SELECT - col3 col2, col5 FROM tab0 AS cor0 WHERE NOT ( NOT col5 IS NOT NULL )
 ----
-20 values hashing to eaadc6b200991b97d45ee78f7a4d159e
+20 values hashing to 3c39195dda52bc23104312a2bdc92c72
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query II rowsort label-9745
+query IT rowsort label-9745
 SELECT - col3 col2, col5 FROM tab1 AS cor0 WHERE NOT ( NOT col5 IS NOT NULL )
 ----
-20 values hashing to eaadc6b200991b97d45ee78f7a4d159e
+20 values hashing to 3c39195dda52bc23104312a2bdc92c72
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query II rowsort label-9745
+query IT rowsort label-9745
 SELECT - col3 col2, col5 FROM tab2 AS cor0 WHERE NOT ( NOT col5 IS NOT NULL )
 ----
-20 values hashing to eaadc6b200991b97d45ee78f7a4d159e
+20 values hashing to 3c39195dda52bc23104312a2bdc92c72
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query II rowsort label-9745
+query IT rowsort label-9745
 SELECT - col3 col2, col5 FROM tab3 AS cor0 WHERE NOT ( NOT col5 IS NOT NULL )
 ----
-20 values hashing to eaadc6b200991b97d45ee78f7a4d159e
+20 values hashing to 3c39195dda52bc23104312a2bdc92c72
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
-query II rowsort label-9745
+query IT rowsort label-9745
 SELECT - col3 col2, col5 FROM tab4 AS cor0 WHERE NOT ( NOT col5 IS NOT NULL )
 ----
-20 values hashing to eaadc6b200991b97d45ee78f7a4d159e
+20 values hashing to 3c39195dda52bc23104312a2bdc92c72
 
 query IIIIIII rowsort label-9750
 SELECT ALL * FROM tab0 WHERE NULL >= - + 17
@@ -56651,30 +56767,30 @@ query IIIIIII rowsort label-9900
 SELECT ALL * FROM tab4 AS cor0 WHERE NULL = - CAST ( NULL AS INTEGER )
 ----
 
-query I rowsort label-9905
+query T rowsort label-9905
 SELECT + col2 AS col2 FROM tab0 AS cor0 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9905
+query T rowsort label-9905
 SELECT + col2 AS col2 FROM tab1 AS cor0 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9905
+query T rowsort label-9905
 SELECT + col2 AS col2 FROM tab2 AS cor0 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9905
+query T rowsort label-9905
 SELECT + col2 AS col2 FROM tab3 AS cor0 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
-query I rowsort label-9905
+query T rowsort label-9905
 SELECT + col2 AS col2 FROM tab4 AS cor0 WHERE + col0 IS NOT NULL
 ----
-10 values hashing to b833e3a3ba082b2c0028b4cd08f0834d
+10 values hashing to acd660ea38eb7bbbfe2092fff4e4f274
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort label-9910
