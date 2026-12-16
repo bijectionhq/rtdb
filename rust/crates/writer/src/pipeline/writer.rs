@@ -950,23 +950,6 @@ impl WriterHandle {
         result.await.unwrap()
     }
 
-    /// Prepares fixture writes before placing them together in the actor's FIFO.
-    #[cfg(test)]
-    pub(super) async fn enqueue_ready_writes(&self, writes: impl IntoIterator<Item = (GuardedWrite, Origin)>) {
-        let mut ready = Vec::new();
-        for (request, origin) in writes {
-            let claims = self.verify_claims(&request, None).await;
-            let mut work = Work { request, claims, origin, prefetched: None, offered: None, preparation: Preparation::Initial };
-            assert!(work.batchable());
-            work.prefetched = self.prefetch(&work).await.unwrap();
-            work.offered = Some(self.monotonic.now());
-            ready.push(work);
-        }
-        for work in ready {
-            assert!(self.input.try_send(Submission::Write(work)).is_ok(), "the fixture writes fit in the actor's queue");
-        }
-    }
-
     async fn request<T>(&self, submission: impl FnOnce(Reply<T>) -> Submission) -> Result<T> {
         let (reply, result) = oneshot::channel();
         self.input.send(submission(reply)).await.map_err(|_| pipeline_closed())?;

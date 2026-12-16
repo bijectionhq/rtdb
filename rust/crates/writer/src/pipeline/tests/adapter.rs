@@ -1889,7 +1889,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
 
     let pipeline = crate::WriterHandle::new(writer);
     let (queued, reply) = queued_submit(epoch, first.clone(), adapter::SubmitSeal::Exact);
-    pipeline.enqueue_ready_writes([queued]).await;
+    pipeline.enqueue_pinned_writes([queued]);
     drop(reply);
     pipeline.inspect(|_| ()).await;
 
@@ -2388,7 +2388,7 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
 
     let (first, first_reply) = queued_submit(epoch, first, adapter::SubmitSeal::Exact);
     let (second, second_reply) = queued_submit(epoch, second, adapter::SubmitSeal::Exact);
-    pipeline.enqueue_ready_writes([first, second]).await;
+    pipeline.enqueue_pinned_writes([first, second]);
     let (first, first_seal) = first_reply.await.unwrap().unwrap();
     let (second, second_seal) = second_reply.await.unwrap().unwrap();
     assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && matches!(second.adapter, Some(Evidence::Applied { .. })));
@@ -2413,7 +2413,7 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
 
     let (creates, created) = queued_submit(epoch, creates, adapter::SubmitSeal::ReceiptOnly);
     let (races, raced) = queued_submit(epoch, races, adapter::SubmitSeal::ReceiptOnly);
-    pipeline.enqueue_ready_writes([creates, races]).await;
+    pipeline.enqueue_pinned_writes([creates, races]);
     let (created, _) = created.await.unwrap().unwrap();
     let (raced, _) = raced.await.unwrap().unwrap();
     assert!(matches!(created.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "the first in arrival order wins: {created:?}");
@@ -2570,7 +2570,7 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
     let (reply, plain) = tokio::sync::oneshot::channel();
     let local = (crate::pipeline::tests::put(9, 1, "plain"), crate::pipeline::writer::Origin::Local(reply));
     let (submit, typed) = queued_submit(epoch, typed, adapter::SubmitSeal::Exact);
-    pipeline.enqueue_ready_writes([local, submit]).await;
+    pipeline.enqueue_pinned_writes([local, submit]);
     let plain = plain.await.unwrap().unwrap();
     let (typed, seal) = typed.await.unwrap().unwrap();
     assert_eq!(typed.basis.position(), plain.basis.position() + 1, "the typed submit follows the write queued before it");

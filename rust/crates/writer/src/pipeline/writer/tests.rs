@@ -5,6 +5,21 @@ use super::*;
 use super::publication::StagingRootInstall;
 use super::transact_kind_tests::{add, erase, table};
 
+impl WriterHandle {
+    /// Queues a group whose required reads hold the ordered turn through completion.
+    pub(in crate::pipeline) fn enqueue_pinned_writes(&self, writes: impl IntoIterator<Item = (GuardedWrite, Origin)>) {
+        for (request, origin) in writes {
+            assert!(request.claims().next().is_none());
+            let work = Work {
+                request, origin, claims: VerifiedClaims::default(), prefetched: None,
+                offered: Some(self.monotonic.now()), preparation: Preparation::Pinned,
+            };
+            assert!(work.batchable());
+            assert!(self.input.try_send(Submission::Write(work)).is_ok(), "the fixture writes fit in the actor's queue");
+        }
+    }
+}
+
 fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims) -> decisions::DecisionInput<'a> {
     decisions::DecisionInput {
         request, prefetched: None, order: TransactionOrder::Local, basis: None, preparation: Preparation::Pinned, claims,
