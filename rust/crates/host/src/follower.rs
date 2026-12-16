@@ -76,7 +76,8 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?))
+        let attachment = followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?;
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica { attachment, hold: None })
     }
 
     async fn writer(

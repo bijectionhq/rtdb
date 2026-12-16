@@ -152,7 +152,8 @@ pub struct FollowerFanout {
 /// Where a bounded read runs.
 pub enum ReaderTarget {
     /// On this member, from the followed replica of the database.
-    Replica(Arc<HostedDatabase>),
+    /// Keep any local admission charge through delivery of the reply stream.
+    Replica { attachment: Arc<HostedDatabase>, hold: Option<Box<dyn Send + Sync>> },
     /// On the follower the pool placed the database's reads on, over the peer relay.
     Peer(rtdb_identity::network_caps::CellChannel),
 }

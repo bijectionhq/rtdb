@@ -1078,6 +1078,7 @@ entity FollowedRead {
     -- One bounded read of a database a process follows rather than writes: its replica folds the database's log as the
     -- log grows, driven by no reader.
     -- A replica admits a caller's bounded read or a head read bounded by its writer's certified cut.
+    -- A local replica retains any ingress admission charge until the reply stream completes or is dropped.
     -- The adapter decodes each live read's database, selected cut, evidence and queries once and uses that selection for local routing and reply checks.
     -- Read and SealedRead admit at most 4 MiB of encoded protobuf apart from admitted cursor fields, including every explicit place and family selector.
     -- R83: the cursor allowance admits a maximum sealed section token and its framing alongside a full query budget.

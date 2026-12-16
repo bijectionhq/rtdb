@@ -656,9 +656,10 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_database::serving::HostedDatabase::new(
+        let attachment = Arc::new(rtdb_database::serving::HostedDatabase::new(
             rtdb_database::DatabaseHandle::open(std::sync::Arc::new(reader)), Arc::clone(&self.readers.memory),
-        ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open))))
+        ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
+        Ok(ReaderTarget::Replica { attachment, hold: None })
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
@@ -871,6 +872,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
 /// A follower's pool ingress: it serves every read from a followed handle of the cell's database and refuses writes.
 struct FollowerRoute {
     readers: Arc<crate::fixtures::hosted_cell::HostedCell>,
+    qos: Arc<rtdb_budget::qos::SharedQosGovernor>,
 }
 
 impl std::fmt::Debug for FollowerRoute {
@@ -894,7 +896,11 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
             [name.strip_prefix("db-").unwrap().parse::<u8>().unwrap(); 16]
         };
         let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes(id)).await)).await?;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_database::serving::HostedDatabase::new(followed, Arc::clone(&self.readers.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open))))
+        let attachment = Arc::new(rtdb_database::serving::HostedDatabase::new(
+            followed, Arc::clone(&self.readers.memory),
+        ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
+        let lease = self.qos.admit_request(DatabaseId(id))?;
+        Ok(ReaderTarget::Replica { attachment, hold: Some(Box::new(lease)) })
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
@@ -905,6 +911,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
         &self, name: &str, database: DatabaseId, _: &rtdb_auth::Principal,
     ) -> rtdb_value::error::Result<()> {
         assert_eq!(database.0, super::support::database_id(name));
+        assert_eq!(self.qos.stats(database).unwrap().usage.active_requests, 1);
         Ok(())
     }
 }
@@ -943,7 +950,10 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     ).await;
     writer.cell.create(uuid::Uuid::from_bytes([4; 16])).await;
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
-        ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell) }),
+        ingress: Arc::new(FollowerRoute {
+            readers: Arc::clone(&writer.cell),
+            qos: rtdb_budget::qos::SharedQosGovernor::new(Default::default()),
+        }),
         heads: unread_heads(None),
         successor: None,
     }), &[]).await;
@@ -1053,8 +1063,10 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     let mut sql = Client::connect_with_database(&writer.server, Some("rtdb:secret"), Some("tenant")).await;
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let committed = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
+    let qos = rtdb_budget::qos::SharedQosGovernor::new(Default::default());
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
-        ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell) }), heads: unread_heads(None), successor: None,
+        ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell), qos: Arc::clone(&qos) }),
+        heads: unread_heads(None), successor: None,
     }), &[]).await;
     let ingress = Arc::new(CertifiedRoute { writer: Some(writer.server.clone()), follower: Some(follower.server.clone()), advance: Some(seat.clone()), ..Default::default() });
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
@@ -1073,6 +1085,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     drop((client, sql));
     node.stop().await;
     follower.stop().await;
+    assert_eq!(qos.stats(DatabaseId(super::support::database_id("tenant"))).unwrap().usage.active_requests, 0);
     writer.stop().await;
 }
 

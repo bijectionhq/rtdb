@@ -1025,6 +1025,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Queued databases tied for the lowest weighted dominant share accrue weighted credit together and spend it in queue order before another round begins.
 -- Scheduling skips empty rounds, discards leftover credit when a queue drains, and leaves queues unchanged for non-finite costs.
 -- Deregistration retires the database's outstanding resource charges.
+-- A pool node serving a bounded read locally counts the request through reply delivery, including cancellation.
 -- Even at maximum representable capacity, admission respects remaining capacity and protected sibling shares.
 -- A lease survives policy updates on its registration but cannot release a later registration's charges for the same database.
 

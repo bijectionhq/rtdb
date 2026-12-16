@@ -383,13 +383,17 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
-        let _qos_lease = self.qos.admit_request(db_id)?;
+        let qos_lease = self.qos.admit_request(db_id)?;
         if self.demand.place(&origin, db_id, self.monotonic.now()) == ReadPlace::Pool
             && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
         {
             return Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Peer(follower));
         }
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?))
+        let attachment = followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?;
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica {
+            attachment,
+            hold: Some(Box::new(qos_lease)),
+        })
     }
 
     async fn writer(

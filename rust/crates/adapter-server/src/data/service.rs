@@ -183,7 +183,7 @@ impl AdmittedRoutes for DataService {
     }
 }
 
-/// Holds a pool writer in place for the call.
+/// Retains the pool writer or local replica admission for the call.
 struct Held {
     _ingress: Option<Box<dyn Send + Sync>>,
 }
@@ -754,13 +754,13 @@ impl DataService {
         let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
         let read = rtdb_database::ReplicaRead::from_read_index(basis);
         let target = ingress.reader(&request.name, admitted.principal(), admitted.origin(), read).await.map_err(pre)?;
-        let ReaderTarget::Replica(attachment) = target else {
+        let ReaderTarget::Replica { attachment, hold } = target else {
             return Err(unavailable_status("The certified follower did not admit the read", RefusalEffect::NotApplied));
         };
         crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;
         let binding = Reading::Replica { attachment, read, name: request.name.clone(), covering_seal };
         let call = self.unbound(admitted, request.writer_epoch).bind(binding, Right::Read).map_err(pre)?;
-        Ok((call, Held { _ingress: None }))
+        Ok((call, Held { _ingress: hold }))
     }
 
     /// The call, not yet bound to a database, under the admitted principal and the request's writer epoch.
@@ -843,8 +843,8 @@ impl DataService {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)? {
-                ReaderTarget::Replica(attachment) => (
-                    Reading::Replica { attachment, read, name: name.clone(), covering_seal: None }, Held { _ingress: None },
+                ReaderTarget::Replica { attachment, hold } => (
+                    Reading::Replica { attachment, read, name: name.clone(), covering_seal: None }, Held { _ingress: hold },
                 ),
                 ReaderTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
             },
