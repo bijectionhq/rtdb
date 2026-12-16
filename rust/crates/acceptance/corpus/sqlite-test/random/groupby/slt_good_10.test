@@ -1,40 +1,40 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab0(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab1(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab1(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab2(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab2(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-INSERT INTO tab0 VALUES(83,0,38)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (1, CAST(83 AS INTEGER), CAST(0 AS INTEGER), CAST(38 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(26,0,79)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (2, CAST(26 AS INTEGER), CAST(0 AS INTEGER), CAST(79 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(43,81,24)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (3, CAST(43 AS INTEGER), CAST(81 AS INTEGER), CAST(24 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(22,6,8)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (1, CAST(22 AS INTEGER), CAST(6 AS INTEGER), CAST(8 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(28,57,45)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (2, CAST(28 AS INTEGER), CAST(57 AS INTEGER), CAST(45 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(82,44,71)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (3, CAST(82 AS INTEGER), CAST(44 AS INTEGER), CAST(71 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(15,61,87)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (1, CAST(15 AS INTEGER), CAST(61 AS INTEGER), CAST(87 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(91,59,79)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (2, CAST(91 AS INTEGER), CAST(59 AS INTEGER), CAST(79 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(92,41,58)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (3, CAST(92 AS INTEGER), CAST(41 AS INTEGER), CAST(58 AS INTEGER))
 
 query I rowsort
 SELECT - + col1 * - + col1 FROM tab2 cor0 GROUP BY col1
@@ -104,7 +104,7 @@ SELECT - col2 * + + col2 AS col1 FROM tab1 GROUP BY col2, col2 HAVING NOT - col2
 -64
 
 query II rowsort
-SELECT DISTINCT col0 AS col2, + col0 + - col1 AS col2 FROM tab0 GROUP BY col1, col0
+SELECT DISTINCT col0 AS col2, + col0 + - col1 AS col2_out1 FROM tab0 GROUP BY col1, col0
 ----
 26
 26
@@ -319,7 +319,7 @@ SELECT col0 AS col1 FROM tab2 WHERE NOT NULL BETWEEN NULL AND NULL GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - col2 AS col1 FROM tab1 GROUP BY col2 HAVING NOT NULL BETWEEN + col2 AND AVG ( ALL col1 ) + - col1
+SELECT - col2 AS col1 FROM tab1 GROUP BY col2 HAVING NOT NULL BETWEEN + col2 AND AVG ( ALL col1 ) + - ( - col2 )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -605,7 +605,7 @@ SELECT ALL - - col0 AS col2 FROM tab1 AS cor0 GROUP BY col0, col0
 82
 
 query II rowsort
-SELECT DISTINCT col2 AS col2, + col2 FROM tab2 AS cor0 GROUP BY col2
+SELECT DISTINCT col2 AS col2, + col2 AS col2_out1 FROM tab2 AS cor0 GROUP BY col2
 ----
 58
 58
@@ -662,7 +662,7 @@ SELECT col2 * - + col2 FROM tab2 GROUP BY col2
 -7569
 
 query I rowsort
-SELECT DISTINCT col2 FROM tab0 GROUP BY col2, col1 HAVING NOT NULL NOT IN ( AVG ( ALL + col1 ) )
+SELECT DISTINCT col2 FROM tab0 GROUP BY col2, col1 HAVING NOT NULL <> ( AVG ( ALL + col1 ) )
 ----
 
 query I rowsort
@@ -1140,7 +1140,7 @@ SELECT ALL - col1 col1 FROM tab2 GROUP BY col1
 -61
 
 query II rowsort
-SELECT ALL + col0 AS col0, col0 AS col0 FROM tab1 GROUP BY col0
+SELECT ALL + col0 AS col0, col0 AS col0_out1 FROM tab1 GROUP BY col0
 ----
 22
 22
@@ -1183,7 +1183,7 @@ SELECT ALL col1 + + col1 AS col0 FROM tab1 GROUP BY col1 HAVING NULL IS NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT ALL col0 col0, col0 FROM tab2 GROUP BY col1, col0
+SELECT ALL col0 col0, col0 AS col0_out1 FROM tab2 GROUP BY col1, col0
 ----
 15
 15
@@ -1256,7 +1256,7 @@ SELECT DISTINCT + + col0 AS col1 FROM tab0 AS cor0 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL col1 AS col2 FROM tab1 GROUP BY col1 HAVING NULL NOT BETWEEN ( + col1 + + col1 ) AND ( + col2 )
+SELECT ALL col1 AS col2 FROM tab1 GROUP BY col1 HAVING NULL NOT BETWEEN ( + col1 + + col1 ) AND ( + ( col1 ) )
 ----
 
 query II rowsort
@@ -1414,7 +1414,7 @@ SELECT DISTINCT col2 FROM tab1 GROUP BY col2, col2 HAVING NULL IS NOT NULL
 ----
 
 query II rowsort
-SELECT - - col2 AS col2, + col2 FROM tab1 AS cor0 GROUP BY col2
+SELECT - - col2 AS col2, + col2 AS col2_out1 FROM tab1 AS cor0 GROUP BY col2
 ----
 45
 45
@@ -1565,7 +1565,7 @@ SELECT + col2 col1 FROM tab1 AS cor0 GROUP BY col2, col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING NULL BETWEEN + col2 AND NULL
+SELECT DISTINCT col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING NULL BETWEEN + ( col1 ) AND NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -1642,7 +1642,7 @@ SELECT DISTINCT col1 FROM tab1 AS cor0 GROUP BY col1, col1
 6
 
 query II rowsort
-SELECT col2, + col2 FROM tab1 GROUP BY col2, col0
+SELECT col2, + col2 AS col2_out1 FROM tab1 GROUP BY col2, col0
 ----
 45
 45
@@ -1795,7 +1795,7 @@ SELECT ALL - + col1 + + - col1 FROM tab2 AS cor0 GROUP BY col1, col1
 -82
 
 query II rowsort
-SELECT DISTINCT + col0, + col0 FROM tab0 GROUP BY col0 HAVING NOT NULL IS NOT NULL
+SELECT DISTINCT + col0, + col0 AS col0_out1 FROM tab0 GROUP BY col0 HAVING NOT NULL IS NOT NULL
 ----
 26
 26
@@ -2159,7 +2159,7 @@ SELECT ALL + - col0 AS col2 FROM tab2 AS cor0 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL col2 AS col0 FROM tab2 cor0 GROUP BY col2 HAVING NULL < - col0
+SELECT ALL col2 AS col0 FROM tab2 cor0 GROUP BY col2 HAVING NULL < - ( col2 )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -2379,7 +2379,7 @@ SELECT - col2 AS col1 FROM tab1 cor0 GROUP BY col2
 -8
 
 query II rowsort
-SELECT ALL col2 + - col2 AS col1, col2 AS col1 FROM tab2 AS cor0 GROUP BY col2
+SELECT ALL col2 + - col2 AS col1, col2 AS col1_out1 FROM tab2 AS cor0 GROUP BY col2
 ----
 0
 58
@@ -2438,7 +2438,7 @@ SELECT ALL col0 FROM tab0 cor0 WHERE NOT NULL IS NOT NULL GROUP BY col0
 83
 
 query II rowsort
-SELECT col1, col1 FROM tab0 GROUP BY col1, col1
+SELECT col1, col1 AS col1_out1 FROM tab0 GROUP BY col1, col1
 ----
 0
 0
@@ -2670,7 +2670,7 @@ SELECT - - col2 FROM tab0 AS cor0 GROUP BY col1, col2, col2 HAVING NOT ( NULL IS
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT - col1 AS col2, + col1 col2 FROM tab1 AS cor0 GROUP BY col1
+SELECT - col1 AS col2, + col1 col2_out1 FROM tab1 AS cor0 GROUP BY col1
 ----
 -44
 44
@@ -2953,7 +2953,7 @@ SELECT ALL - + col2 col2 FROM tab0 AS cor0 GROUP BY col2, col1
 -79
 
 query II rowsort
-SELECT ALL col1, col1 FROM tab0 AS cor0 GROUP BY col1
+SELECT ALL col1, col1 AS col1_out1 FROM tab0 AS cor0 GROUP BY col1
 ----
 0
 0
@@ -3039,7 +3039,7 @@ SELECT + col2 * col2 FROM tab2 GROUP BY col1, col2
 7569
 
 query II rowsort
-SELECT col2, + col2 FROM tab2 GROUP BY col2
+SELECT col2, + col2 AS col2_out1 FROM tab2 GROUP BY col2
 ----
 58
 58
@@ -3467,7 +3467,7 @@ SELECT col0 AS col0 FROM tab2 GROUP BY col2, col1, col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT + col2 + + col2 col2, col2 FROM tab2 AS cor0 GROUP BY col2
+SELECT + col2 + + col2 col2, col2 AS col2_out1 FROM tab2 AS cor0 GROUP BY col2
 ----
 116
 58
@@ -3696,7 +3696,7 @@ SELECT ALL + col2 AS col0 FROM tab2 GROUP BY col2 HAVING NOT NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + - col2 AS col0 FROM tab0 cor0 GROUP BY col2, col2 HAVING NOT NULL NOT BETWEEN - col0 AND NULL
+SELECT + - col2 AS col0 FROM tab0 cor0 GROUP BY col2, col2 HAVING NOT NULL NOT BETWEEN - ( + - col2 ) AND NULL
 ----
 
 query I rowsort
@@ -4013,7 +4013,7 @@ SELECT DISTINCT + col2 FROM tab0 cor0 GROUP BY col2, col2
 79
 
 query II rowsort
-SELECT ALL + col1 AS col2, col1 AS col2 FROM tab2 cor0 GROUP BY col1
+SELECT ALL + col1 AS col2, col1 AS col2_out1 FROM tab2 cor0 GROUP BY col1
 ----
 41
 41
@@ -4614,7 +4614,7 @@ SELECT + - col1 col2 FROM tab0 cor0 GROUP BY col1 HAVING NULL > NULL
 ----
 
 query II rowsort
-SELECT DISTINCT col2, col2 FROM tab0 AS cor0 WHERE col0 * col1 IS NULL GROUP BY col2
+SELECT DISTINCT col2, col2 AS col2_out1 FROM tab0 AS cor0 WHERE col0 * col1 IS NULL GROUP BY col2
 ----
 
 query I rowsort
@@ -4795,7 +4795,7 @@ SELECT ALL - - col1 AS col0 FROM tab1 AS cor0 GROUP BY col1, col0 HAVING ( NULL 
 6
 
 query II rowsort
-SELECT col1, + col1 FROM tab2 GROUP BY col1
+SELECT col1, + col1 AS col1_out1 FROM tab2 GROUP BY col1
 ----
 41
 41
@@ -4826,7 +4826,7 @@ SELECT DISTINCT - col0 AS col1 FROM tab1 AS cor0 GROUP BY col0, col2 HAVING NOT 
 ----
 
 query II rowsort
-SELECT DISTINCT col2, col2 FROM tab2 AS cor0 GROUP BY col2, col2
+SELECT DISTINCT col2, col2 AS col2_out1 FROM tab2 AS cor0 GROUP BY col2, col2
 ----
 58
 58
@@ -4965,7 +4965,7 @@ SELECT + col1 * - col2 FROM tab1 AS cor0 GROUP BY col2, col1
 -48
 
 query II rowsort
-SELECT DISTINCT col0, col0 FROM tab2 AS cor0 GROUP BY col0, col1, col1
+SELECT DISTINCT col0, col0 AS col0_out1 FROM tab2 AS cor0 GROUP BY col0, col1, col1
 ----
 15
 15
@@ -5965,7 +5965,7 @@ SELECT - col0 * col2 FROM tab0 AS cor0 GROUP BY col2, col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT col2 col1 FROM tab2 AS cor0 GROUP BY col2 HAVING ( NULL ) IN ( col1 )
+SELECT col2 col1 FROM tab2 AS cor0 GROUP BY col2 HAVING ( NULL ) IN ( ( col2 ) )
 ----
 
 query I rowsort
@@ -6025,7 +6025,7 @@ SELECT ALL + col1 AS col1 FROM tab2 cor0 GROUP BY col1
 61
 
 query II rowsort
-SELECT + col1 AS col0, + col1 * + col1 AS col0 FROM tab2 GROUP BY col1, col1 HAVING NULL IS NOT NULL
+SELECT + col1 AS col0, + col1 * + col1 AS col0_out1 FROM tab2 GROUP BY col1, col1 HAVING NULL IS NOT NULL
 ----
 
 query I rowsort
@@ -6470,7 +6470,7 @@ SELECT DISTINCT AVG ( DISTINCT col0 ) + + col0 FROM tab2 GROUP BY col0 HAVING NO
 ----
 
 query II rowsort
-SELECT + col0 AS col0, col2 - + col0 AS col0 FROM tab2 AS cor0 GROUP BY col2, col0
+SELECT + col0 AS col0, col2 - + col0 AS col0_out1 FROM tab2 AS cor0 GROUP BY col2, col0
 ----
 15
 72
@@ -6786,7 +6786,7 @@ SELECT + col2 - - col2 + - col1 FROM tab1 GROUP BY col2, col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT col2 AS col1 FROM tab1 AS cor0 GROUP BY col0, col2, col0 HAVING NOT NULL BETWEEN NULL AND + col0 - col1
+SELECT DISTINCT col2 AS col1 FROM tab1 AS cor0 GROUP BY col0, col2, col0 HAVING NOT NULL BETWEEN NULL AND + col0 - ( col2 )
 ----
 
 query I rowsort
@@ -6906,7 +6906,7 @@ SELECT - col0 FROM tab2 WHERE NULL IS NOT NULL GROUP BY col0
 ----
 
 query II rowsort
-SELECT - col0 AS col0, col0 FROM tab1 AS cor0 GROUP BY col0
+SELECT - col0 AS col0, col0 AS col0_out1 FROM tab1 AS cor0 GROUP BY col0
 ----
 -22
 22
@@ -7316,7 +7316,7 @@ SELECT ALL - col0 * col0 FROM tab0 AS cor0 GROUP BY col0
 -6889
 
 query II rowsort
-SELECT col2 AS col2, col2 AS col2 FROM tab1 GROUP BY col2 HAVING NULL <= NULL
+SELECT col2 AS col2, col2 AS col2_out1 FROM tab1 GROUP BY col2 HAVING NULL <= NULL
 ----
 
 query I rowsort
@@ -7594,7 +7594,7 @@ SELECT col1 AS col2 FROM tab2 GROUP BY col0, col1
 61
 
 query II rowsort
-SELECT DISTINCT col0, col0 FROM tab2 GROUP BY col0
+SELECT DISTINCT col0, col0 AS col0_out1 FROM tab2 GROUP BY col0
 ----
 15
 15
@@ -7625,7 +7625,7 @@ SELECT - col1 * + - col1 + + col1 FROM tab2 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT col2 AS col1 FROM tab1 GROUP BY col2 HAVING + col1 > NULL
+SELECT DISTINCT col2 AS col1 FROM tab1 GROUP BY col2 HAVING + ( col2 ) > NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -8158,7 +8158,7 @@ SELECT DISTINCT col2 - - + col2 FROM tab0 GROUP BY col2, col0
 76
 
 query II rowsort
-SELECT ALL col0, + col0 FROM tab1 cor0 GROUP BY col0, col0
+SELECT ALL col0, + col0 AS col0_out1 FROM tab1 cor0 GROUP BY col0, col0
 ----
 22
 22
@@ -8508,7 +8508,7 @@ SELECT ALL col2 * - col2 AS col2 FROM tab1 GROUP BY col2
 -64
 
 query II rowsort
-SELECT ALL + col2 AS col2, col2 FROM tab0 AS cor0 GROUP BY col2
+SELECT ALL + col2 AS col2, col2 AS col2_out1 FROM tab0 AS cor0 GROUP BY col2
 ----
 24
 24
@@ -8990,7 +8990,7 @@ SELECT - - col1 col1 FROM tab1 cor0 GROUP BY col1
 6
 
 query II rowsort
-SELECT + col1 AS col2, - col1 AS col2 FROM tab0 AS cor0 WHERE col0 IS NOT NULL GROUP BY col1
+SELECT + col1 AS col2, - col1 AS col2_out1 FROM tab0 AS cor0 WHERE col0 IS NOT NULL GROUP BY col1
 ----
 0
 0
@@ -9110,7 +9110,7 @@ SELECT + col1 AS col1 FROM tab0 cor0 WHERE ( NOT NULL <> NULL ) OR ( NULL ) > NU
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - col2 AS col0 FROM tab2 GROUP BY col2 HAVING + - col0 < NULL
+SELECT DISTINCT - col2 AS col0 FROM tab2 GROUP BY col2 HAVING + - ( - col2 ) < NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -9523,7 +9523,7 @@ SELECT DISTINCT + col2 AS col1 FROM tab0 GROUP BY col2, col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT col2 col0, + col2 col0 FROM tab1 AS cor0 GROUP BY col2, col2 HAVING NOT ( NULL ) IS NOT NULL
+SELECT col2 col0, + col2 col0_out1 FROM tab1 AS cor0 GROUP BY col2, col2 HAVING NOT ( NULL ) IS NOT NULL
 ----
 45
 45
@@ -9764,7 +9764,7 @@ SELECT - col1 * - + col1 AS col0 FROM tab2 GROUP BY col1
 3721
 
 query II rowsort
-SELECT DISTINCT + - col0 AS col2, col0 AS col2 FROM tab2 AS cor0 GROUP BY col0, col1
+SELECT DISTINCT + - col0 AS col2, col0 AS col2_out1 FROM tab2 AS cor0 GROUP BY col0, col1
 ----
 -15
 15
@@ -9774,7 +9774,7 @@ SELECT DISTINCT + - col0 AS col2, col0 AS col2 FROM tab2 AS cor0 GROUP BY col0, 
 92
 
 query II rowsort
-SELECT + - col0 AS col0, col0 AS col0 FROM tab0 AS cor0 GROUP BY col0, col0
+SELECT + - col0 AS col0, col0 AS col0_out1 FROM tab0 AS cor0 GROUP BY col0, col0
 ----
 -26
 26
@@ -9904,7 +9904,7 @@ SELECT + col0 * + - col0 * - col0 AS col2 FROM tab2 AS cor0 GROUP BY col0
 778688
 
 query II rowsort
-SELECT AVG ( col2 ) AS col0, - col1 AS col0 FROM tab0 AS cor0 GROUP BY col1, col2 HAVING + col2 IS NOT NULL
+SELECT AVG ( col2 ) AS col0, - col1 AS col0_out1 FROM tab0 AS cor0 GROUP BY col1, col2 HAVING + col2 IS NOT NULL
 ----
 24
 -81
@@ -10765,7 +10765,7 @@ SELECT col0 FROM tab2 GROUP BY col0, col2 HAVING NOT NULL IS NOT NULL
 92
 
 query II rowsort
-SELECT + col2 AS col0, - col2 AS col0 FROM tab2 AS cor0 GROUP BY col2
+SELECT + col2 AS col0, - col2 AS col0_out1 FROM tab2 AS cor0 GROUP BY col2
 ----
 58
 -58
@@ -11158,7 +11158,7 @@ SELECT col0 AS col1 FROM tab0 AS cor0 WHERE NOT + col1 IS NULL GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL - col0 AS col2 FROM tab1 GROUP BY col0 HAVING NOT + - col2 <> NULL
+SELECT ALL - col0 AS col2 FROM tab1 GROUP BY col0 HAVING NOT + - ( - col0 ) <> NULL
 ----
 
 query I rowsort
@@ -11212,7 +11212,7 @@ SELECT col0 AS col0 FROM tab2 AS cor0 WHERE NOT NULL IS NULL GROUP BY col0
 ----
 
 query II rowsort
-SELECT - col0 AS col2, col0 - - col0 AS col2 FROM tab1 GROUP BY col0
+SELECT - col0 AS col2, col0 - - col0 AS col2_out1 FROM tab1 GROUP BY col0
 ----
 -22
 44
@@ -11320,7 +11320,7 @@ SELECT DISTINCT + + col2 FROM tab0 cor0 GROUP BY col2
 79
 
 query II rowsort
-SELECT col0 AS col0, + col0 FROM tab0 AS cor0 GROUP BY col0
+SELECT col0 AS col0, + col0 AS col0_out1 FROM tab0 AS cor0 GROUP BY col0
 ----
 26
 26
@@ -11404,7 +11404,7 @@ SELECT DISTINCT col0 AS col2 FROM tab1 cor0 GROUP BY col0 HAVING NULL IS NOT NUL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT col0, col0 col0 FROM tab1 GROUP BY col0 HAVING AVG ( col0 ) IS NOT NULL
+SELECT col0, col0 col0_out1 FROM tab1 GROUP BY col0 HAVING AVG ( col0 ) IS NOT NULL
 ----
 22
 22
@@ -11587,7 +11587,7 @@ SELECT ALL - col1 FROM tab2 GROUP BY col1 HAVING NOT + col1 IS NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT col2 AS col2, - col2 col2 FROM tab2 GROUP BY col2 HAVING NOT AVG ( col0 ) IS NOT NULL
+SELECT col2 AS col2, - col2 col2_out1 FROM tab2 GROUP BY col2 HAVING NOT AVG ( col0 ) IS NOT NULL
 ----
 
 query I rowsort
@@ -11917,7 +11917,7 @@ SELECT DISTINCT + col0 FROM tab0 AS cor0 GROUP BY col0, col1
 83
 
 query II rowsort
-SELECT DISTINCT col1, col1 FROM tab1 GROUP BY col1, col1
+SELECT DISTINCT col1, col1 AS col1_out1 FROM tab1 GROUP BY col1, col1
 ----
 44
 44
@@ -11955,7 +11955,7 @@ SELECT DISTINCT - - col0 * - col0 FROM tab1 AS cor0 GROUP BY col2, col0, col0
 -784
 
 query II rowsort
-SELECT ALL col1 AS col1, + col1 FROM tab2 AS cor0 GROUP BY col1, col1
+SELECT ALL col1 AS col1, + col1 AS col1_out1 FROM tab2 AS cor0 GROUP BY col1, col1
 ----
 41
 41
@@ -12066,7 +12066,7 @@ SELECT + col0 * col0 FROM tab1 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + + col2 AS col1 FROM tab2 WHERE - + col1 IS NOT NULL GROUP BY col2 HAVING ( NULL ) <> col1
+SELECT + + col2 AS col1 FROM tab2 WHERE - + col1 IS NOT NULL GROUP BY col2 HAVING ( NULL ) <> ( + + col2 )
 ----
 
 query II rowsort
@@ -12337,7 +12337,7 @@ SELECT + + col0 FROM tab2 AS cor0 GROUP BY col0, col1, col0
 92
 
 query II rowsort
-SELECT ALL + col0, col0 FROM tab2 cor0 GROUP BY col0 HAVING NULL IS NOT NULL
+SELECT ALL + col0, col0 AS col0_out1 FROM tab2 cor0 GROUP BY col0 HAVING NULL IS NOT NULL
 ----
 
 query I rowsort
@@ -12559,7 +12559,7 @@ SELECT ALL + - col0 AS col2 FROM tab1 AS cor0 GROUP BY col1, col0
 -82
 
 query II rowsort
-SELECT col2 AS col2, col2 FROM tab0 GROUP BY col2
+SELECT col2 AS col2, col2 AS col2_out1 FROM tab0 GROUP BY col2
 ----
 24
 24
@@ -13211,7 +13211,7 @@ SELECT ALL col0 * + col0 FROM tab1 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + + col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING NOT + col2 < NULL
+SELECT + + col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING NOT + ( + + col1 ) < NULL
 ----
 
 query I rowsort
@@ -13234,7 +13234,7 @@ SELECT col0 FROM tab1 GROUP BY col1, col1, col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT DISTINCT col0 col0, + col0 FROM tab0 GROUP BY col0 HAVING NULL IS NOT NULL
+SELECT DISTINCT col0 col0, + col0 AS col0_out1 FROM tab0 GROUP BY col0 HAVING NULL IS NOT NULL
 ----
 
 query II rowsort
@@ -13505,7 +13505,7 @@ SELECT DISTINCT col0 * col0 col0 FROM tab0 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT col0 AS col1 FROM tab2 GROUP BY col0 HAVING NOT ( ( NOT NULL <> + col1 ) )
+SELECT col0 AS col1 FROM tab2 GROUP BY col0 HAVING NOT ( ( NOT NULL <> + ( col0 ) ) )
 ----
 
 query I rowsort
@@ -13904,11 +13904,11 @@ SELECT DISTINCT - col0 FROM tab2 GROUP BY col0 HAVING NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT + col2 - + col2 * - col2 col0 FROM tab0 GROUP BY col2 HAVING NOT ( NULL ) NOT IN ( col0 )
+SELECT DISTINCT + col2 - + col2 * - col2 col0 FROM tab0 GROUP BY col2 HAVING NOT ( NULL ) NOT IN ( ( + col2 - + col2 * - col2 ) )
 ----
 
 query II rowsort
-SELECT DISTINCT col1, col1 FROM tab2 WHERE NULL IS NOT NULL GROUP BY col1 HAVING NOT - AVG ( ALL col2 ) IS NOT NULL
+SELECT DISTINCT col1, col1 AS col1_out1 FROM tab2 WHERE NULL IS NOT NULL GROUP BY col1 HAVING NOT - AVG ( ALL col2 ) IS NOT NULL
 ----
 
 query I rowsort
@@ -13952,7 +13952,7 @@ SELECT ALL - col1 AS col2 FROM tab1 GROUP BY col2, col1, col1
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT ALL + col2 col1 FROM tab1 GROUP BY col2 HAVING col1 = NULL
+SELECT ALL + col2 col1 FROM tab1 GROUP BY col2 HAVING ( + col2 ) = NULL
 ----
 
 query I rowsort
@@ -14261,7 +14261,7 @@ SELECT col2 FROM tab1 AS cor0 WHERE NULL IS NULL GROUP BY col2
 8
 
 query II rowsort
-SELECT col2, - col2 AS col2 FROM tab0 AS cor0 GROUP BY col2
+SELECT col2, - col2 AS col2_out1 FROM tab0 AS cor0 GROUP BY col2
 ----
 24
 -24
@@ -14472,7 +14472,7 @@ SELECT ALL - col1 FROM tab0 GROUP BY col1 HAVING NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - col1 AS col0 FROM tab0 GROUP BY col1 HAVING NOT ( NOT col0 BETWEEN NULL AND NULL )
+SELECT - col1 AS col0 FROM tab0 GROUP BY col1 HAVING NOT ( NOT ( - col1 ) BETWEEN NULL AND NULL )
 ----
 
 query I rowsort
@@ -14495,7 +14495,7 @@ SELECT + col0 - - col0 FROM tab0 AS cor0 GROUP BY col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT ALL + col2 col0 FROM tab2 AS cor0 WHERE col1 < NULL GROUP BY col2 HAVING NULL > - col0
+SELECT ALL + col2 col0 FROM tab2 AS cor0 WHERE col1 < NULL GROUP BY col2 HAVING NULL > - ( + col2 )
 ----
 
 query I rowsort
@@ -14897,7 +14897,7 @@ SELECT ALL + col1 * col2 FROM tab2 AS cor0 GROUP BY col1, col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query II rowsort
-SELECT + col1 AS col1, col1 AS col2 FROM tab1 GROUP BY col1 HAVING ( NULL ) = col2
+SELECT + col1 AS col1, col1 AS col2 FROM tab1 GROUP BY col1 HAVING ( NULL ) = ( col1 )
 ----
 
 query I rowsort
@@ -15017,7 +15017,7 @@ SELECT DISTINCT col0 FROM tab1 cor0 GROUP BY col1, col0
 82
 
 query II rowsort
-SELECT + col2 AS col2, col2 FROM tab1 cor0 GROUP BY col2
+SELECT + col2 AS col2, col2 AS col2_out1 FROM tab1 cor0 GROUP BY col2
 ----
 45
 45
@@ -15594,7 +15594,7 @@ SELECT col2 AS col0 FROM tab2 GROUP BY col0, col2 HAVING NOT NULL IS NULL
 ----
 
 query II rowsort
-SELECT - col2 AS col1, col2 + col2 AS col1 FROM tab1 GROUP BY col2
+SELECT - col2 AS col1, col2 + col2 AS col1_out1 FROM tab1 GROUP BY col2
 ----
 -45
 90
@@ -16232,7 +16232,7 @@ SELECT ALL - col0 * + - col0 * col0 FROM tab2 AS cor0 GROUP BY col0, col0
 778688
 
 query II rowsort
-SELECT ALL col0, - col0 AS col0 FROM tab0 AS cor0 GROUP BY col0
+SELECT ALL col0, - col0 AS col0_out1 FROM tab0 AS cor0 GROUP BY col0
 ----
 26
 -26
@@ -16732,7 +16732,7 @@ SELECT - col0 FROM tab2 GROUP BY col2, col0, col0
 -92
 
 query II rowsort
-SELECT ALL - col2 AS col0, + col2 AS col0 FROM tab0 AS cor0 GROUP BY col2 HAVING NULL IS NOT NULL
+SELECT ALL - col2 AS col0, + col2 AS col0_out1 FROM tab0 AS cor0 GROUP BY col2 HAVING NULL IS NOT NULL
 ----
 
 query I rowsort
@@ -16987,7 +16987,7 @@ SELECT DISTINCT - - col1 FROM tab0 AS cor0 GROUP BY col1 HAVING NOT NULL >= NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT + + col2, col2 col2 FROM tab1 AS cor0 GROUP BY col2
+SELECT + + col2, col2 col2_out1 FROM tab1 AS cor0 GROUP BY col2
 ----
 45
 45
@@ -17961,7 +17961,7 @@ SELECT col0 FROM tab2 AS cor0 GROUP BY col1, col0, col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - col1 AS col0 FROM tab1 GROUP BY col1 HAVING - col0 <= NULL
+SELECT DISTINCT - col1 AS col0 FROM tab1 GROUP BY col1 HAVING - ( - col1 ) <= NULL
 ----
 
 query I rowsort
@@ -18059,7 +18059,7 @@ SELECT ALL col2 AS col1 FROM tab2 AS cor0 GROUP BY col2, col2, col0
 87
 
 query II rowsort
-SELECT col2 AS col1, + col2 AS col1 FROM tab1 AS cor0 GROUP BY col2, col2
+SELECT col2 AS col1, + col2 AS col1_out1 FROM tab1 AS cor0 GROUP BY col2, col2
 ----
 45
 45
@@ -18916,7 +18916,7 @@ SELECT + col1 DIV + col0 AS col0, col1 DIV - col0 AS col0 FROM tab1 GROUP BY col
 
 skipif mysql # not compatible
 query II rowsort label-2907
-SELECT + col1 / + col0 AS col0, col1 / - col0 AS col0 FROM tab1 GROUP BY col1, col0
+SELECT + col1 / + col0 AS col0, col1 / - col0 AS col0_out1 FROM tab1 GROUP BY col1, col0
 ----
 0
 0
@@ -18937,7 +18937,7 @@ SELECT ALL + col0 AS col2 FROM tab1 GROUP BY col1, col0
 82
 
 query II rowsort
-SELECT DISTINCT col0, + col0 FROM tab1 GROUP BY col0, col0
+SELECT DISTINCT col0, + col0 AS col0_out1 FROM tab1 GROUP BY col0, col0
 ----
 22
 22
@@ -19154,7 +19154,7 @@ SELECT - col1 FROM tab1 GROUP BY col1, col0, col1 HAVING NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT + col2 AS col0, AVG ( ALL + col2 ) col0 FROM tab1 AS cor0 GROUP BY col2 HAVING NOT NULL IS NULL
+SELECT + col2 AS col0, AVG ( ALL + col2 ) col0_out1 FROM tab1 AS cor0 GROUP BY col2 HAVING NOT NULL IS NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -19224,7 +19224,7 @@ SELECT col2 * col2 FROM tab1 AS cor0 GROUP BY col2
 64
 
 query II rowsort
-SELECT + col2, col2 FROM tab0 GROUP BY col1, col1, col2
+SELECT + col2, col2 AS col2_out1 FROM tab0 GROUP BY col1, col1, col2
 ----
 24
 24
@@ -19316,7 +19316,7 @@ SELECT DISTINCT - col0 FROM tab0 AS cor0 GROUP BY col0, col0 HAVING NOT NULL IS 
 -83
 
 query II rowsort
-SELECT + col2, + col2 FROM tab2 GROUP BY col2
+SELECT + col2, + col2 AS col2_out1 FROM tab2 GROUP BY col2
 ----
 58
 58
@@ -19604,7 +19604,7 @@ SELECT DISTINCT + col1 / - col2 FROM tab2 AS cor0 GROUP BY col2, col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT + col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING NOT col2 < NULL
+SELECT DISTINCT + col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING NOT ( + col1 ) < NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -20267,7 +20267,7 @@ SELECT DISTINCT - col2 * col2 FROM tab2 AS cor0 GROUP BY col2, col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + col0 AS col2 FROM tab0 WHERE NULL IS NOT NULL GROUP BY col0 HAVING NULL > + col2
+SELECT ALL + col0 AS col2 FROM tab0 WHERE NULL IS NOT NULL GROUP BY col0 HAVING NULL > + ( + col0 )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -20819,7 +20819,7 @@ SELECT ALL - + col1 AS col1 FROM tab2 AS cor0 GROUP BY col1, col1
 -61
 
 query II rowsort
-SELECT ALL + col0, + col0 FROM tab1 AS cor0 GROUP BY col0
+SELECT ALL + col0, + col0 AS col0_out1 FROM tab1 AS cor0 GROUP BY col0
 ----
 22
 22
@@ -21006,7 +21006,7 @@ SELECT DISTINCT - col2 AS col1 FROM tab2 GROUP BY col1, col2, col1
 -87
 
 query II rowsort
-SELECT DISTINCT col1 AS col1, col1 FROM tab1 GROUP BY col1, col2
+SELECT DISTINCT col1 AS col1, col1 AS col1_out1 FROM tab1 GROUP BY col1, col2
 ----
 44
 44
@@ -21099,7 +21099,7 @@ SELECT - col1 AS col1 FROM tab2 AS cor0 WHERE NOT NULL IS NOT NULL GROUP BY col1
 -61
 
 query II rowsort
-SELECT col0 AS col0, + col0 AS col0 FROM tab0 GROUP BY col0
+SELECT col0 AS col0, + col0 AS col0_out1 FROM tab0 GROUP BY col0
 ----
 26
 26
@@ -21567,7 +21567,7 @@ SELECT - col2 * + - col2 FROM tab0 GROUP BY col2, col2
 6241
 
 query II rowsort
-SELECT - + col1 AS col1, + col1 FROM tab0 AS cor0 GROUP BY col1, col1 HAVING NULL IS NOT NULL
+SELECT - + col1 AS col1, + col1 AS col1_out1 FROM tab0 AS cor0 GROUP BY col1, col1 HAVING NULL IS NOT NULL
 ----
 
 query I rowsort
@@ -21714,7 +21714,7 @@ SELECT - col0 AS col2 FROM tab2 GROUP BY col0, col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - col2 * + - col1 AS col0 FROM tab0 GROUP BY col2, col1 HAVING NULL NOT BETWEEN col0 AND - col0
+SELECT - col2 * + - col1 AS col0 FROM tab0 GROUP BY col2, col1 HAVING NULL NOT BETWEEN ( - col2 * + - col1 ) AND - ( - col2 * + - col1 )
 ----
 
 query I rowsort
@@ -22874,7 +22874,7 @@ SELECT - - col0 FROM tab0 AS cor0 GROUP BY col1, col0 HAVING - - col0 >= NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT col2 + - col2 col0 FROM tab2 AS cor0 GROUP BY col2, col2 HAVING NOT NULL NOT IN ( col0 )
+SELECT DISTINCT col2 + - col2 col0 FROM tab2 AS cor0 GROUP BY col2, col2 HAVING NOT NULL NOT IN ( ( col2 + - col2 ) )
 ----
 
 query I rowsort
@@ -23008,7 +23008,7 @@ SELECT ALL - - col2 AS col2 FROM tab1 AS cor0 GROUP BY col2, col2, col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT col1 AS col0 FROM tab1 AS cor0 GROUP BY col1, col1 HAVING + col0 = NULL
+SELECT DISTINCT col1 AS col0 FROM tab1 AS cor0 GROUP BY col1, col1 HAVING + ( col1 ) = NULL
 ----
 
 query I rowsort
@@ -23964,7 +23964,7 @@ SELECT + - col0 AS col2, col0 FROM tab1 AS cor0 GROUP BY col0
 82
 
 query II rowsort
-SELECT ALL - col2 AS col1, + col2 AS col1 FROM tab0 AS cor0 GROUP BY col2
+SELECT ALL - col2 AS col1, + col2 AS col1_out1 FROM tab0 AS cor0 GROUP BY col2
 ----
 -24
 24
@@ -24965,7 +24965,7 @@ SELECT ALL col0 / + col0 AS col1 FROM tab1 GROUP BY col0
 1
 
 query II rowsort
-SELECT DISTINCT col0 * - col0 AS col2, + col0 AS col2 FROM tab0 GROUP BY col0
+SELECT DISTINCT col0 * - col0 AS col2, + col0 AS col2_out1 FROM tab0 GROUP BY col0
 ----
 -1849
 43
@@ -25001,7 +25001,7 @@ SELECT col1 col0, col1 AS col1, + col1 col2 FROM tab0 AS cor0 GROUP BY col1
 81
 
 query I rowsort
-SELECT col0 FROM tab0 AS cor0 GROUP BY col0 HAVING ( NULL ) IN ( AVG ( + - col0 ) )
+SELECT col0 FROM tab0 AS cor0 GROUP BY col0 HAVING ( NULL ) = ( AVG ( + - col0 ) )
 ----
 
 query I rowsort
@@ -25068,7 +25068,7 @@ SELECT - - col2 FROM tab1 AS cor0 GROUP BY col2, col0, col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT + col2 * - col2 * + + col2 - - col2 col1 FROM tab0 AS cor0 GROUP BY col2 HAVING NOT - + col1 < NULL
+SELECT DISTINCT + col2 * - col2 * + + col2 - - col2 col1 FROM tab0 AS cor0 GROUP BY col2 HAVING NOT - + ( + col2 * - col2 * + + col2 - - col2 ) < NULL
 ----
 
 query I rowsort
@@ -25081,7 +25081,7 @@ SELECT DISTINCT - + col2 FROM tab0 AS cor0 GROUP BY col2 HAVING NOT AVG ( col0 )
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL col0 AS col1 FROM tab1 GROUP BY col0 HAVING NULL BETWEEN ( - + col0 ) AND + col1
+SELECT ALL col0 AS col1 FROM tab1 GROUP BY col0 HAVING NULL BETWEEN ( - + col0 ) AND + ( col0 )
 ----
 
 query I rowsort
@@ -25413,7 +25413,7 @@ SELECT ALL + col2 FROM tab0 GROUP BY col2 HAVING NOT NULL BETWEEN NULL AND ( col
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT col0 AS col2 FROM tab2 GROUP BY col0, col0 HAVING NOT NULL < col2 + col0
+SELECT DISTINCT col0 AS col2 FROM tab2 GROUP BY col0, col0 HAVING NOT NULL < ( col0 ) + col0
 ----
 
 query I rowsort
@@ -25584,7 +25584,7 @@ SELECT ALL + col2 FROM tab2 AS cor0 WHERE NOT NULL = ( NULL ) GROUP BY col2, col
 ----
 
 query II rowsort
-SELECT DISTINCT - col1 AS col0, - col1 AS col0 FROM tab1 GROUP BY col1, col1
+SELECT DISTINCT - col1 AS col0, - col1 AS col0_out1 FROM tab1 GROUP BY col1, col1
 ----
 -44
 -44
@@ -25721,7 +25721,7 @@ SELECT - col2 FROM tab2 GROUP BY col2, col2, col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT ALL + col0 AS col1, - col0 col1 FROM tab0 AS cor0 GROUP BY col0
+SELECT ALL + col0 AS col1, - col0 col1_out1 FROM tab0 AS cor0 GROUP BY col0
 ----
 26
 -26
@@ -25775,7 +25775,7 @@ SELECT ALL + col0 AS col0 FROM tab1 cor0 GROUP BY col0, col0
 82
 
 query II rowsort
-SELECT col1, + col1 AS col1 FROM tab0 GROUP BY col1
+SELECT col1, + col1 AS col1_out1 FROM tab0 GROUP BY col1
 ----
 0
 0
@@ -25895,7 +25895,7 @@ SELECT DISTINCT AVG ( col2 ) AS col1 FROM tab0 AS cor0 WHERE NOT col1 <= ( NULL 
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT col2 AS col0 FROM tab1 GROUP BY col2 HAVING NULL <= - col0
+SELECT col2 AS col0 FROM tab1 GROUP BY col2 HAVING NULL <= - ( col2 )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -26341,7 +26341,7 @@ SELECT - col0 FROM tab1 AS cor0 GROUP BY col0, col1
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT ALL col0 col1 FROM tab1 AS cor0 GROUP BY col0, col2 HAVING NOT NULL NOT IN ( col1, col1 - - col1 )
+SELECT ALL col0 col1 FROM tab1 AS cor0 GROUP BY col0, col2 HAVING NOT NULL NOT IN ( ( col0 ), ( col0 ) - - ( col0 ) )
 ----
 
 query I rowsort
@@ -26965,7 +26965,7 @@ SELECT col0 FROM tab0 GROUP BY col0, col0 HAVING NULL IS NOT NULL
 ----
 
 query II rowsort
-SELECT DISTINCT col1 * + col2 AS col0, col2 AS col0 FROM tab0 AS cor0 GROUP BY col2, col1
+SELECT DISTINCT col1 * + col2 AS col0, col2 AS col0_out1 FROM tab0 AS cor0 GROUP BY col2, col1
 ----
 0
 38
@@ -27103,7 +27103,7 @@ SELECT + col2 AS col2 FROM tab0 AS cor0 WHERE ( NULL ) IS NULL GROUP BY col2 HAV
 79
 
 query II rowsort
-SELECT DISTINCT col1, + col1 FROM tab2 AS cor0 GROUP BY col1
+SELECT DISTINCT col1, + col1 AS col1_out1 FROM tab2 AS cor0 GROUP BY col1
 ----
 41
 41
@@ -27518,7 +27518,7 @@ SELECT + col0 FROM tab1 WHERE NOT ( NULL ) IS NULL GROUP BY col0
 ----
 
 query III rowsort
-SELECT DISTINCT col0 AS col1, col0, col0 AS col1 FROM tab0 cor0 GROUP BY col0
+SELECT DISTINCT col0 AS col1, col0, col0 AS col1_out2 FROM tab0 cor0 GROUP BY col0
 ----
 9 values hashing to 559da8f454c4e5599b87319641a4f49a
 
@@ -27722,7 +27722,7 @@ SELECT + col1 - col1 FROM tab1 AS cor0 GROUP BY col1
 0
 
 query II rowsort
-SELECT col2, col2 FROM tab2 GROUP BY col2
+SELECT col2, col2 AS col2_out1 FROM tab2 GROUP BY col2
 ----
 58
 58
@@ -27753,7 +27753,7 @@ SELECT DISTINCT - col0 FROM tab1 AS cor0 WHERE - col0 IS NULL GROUP BY col0
 ----
 
 query II rowsort
-SELECT col2 AS col0, col2 AS col0 FROM tab2 GROUP BY col1, col2 HAVING NOT col1 > NULL
+SELECT col2 AS col0, col2 AS col0_out1 FROM tab2 GROUP BY col1, col2 HAVING NOT col1 > NULL
 ----
 
 onlyif mysql # DIV for integer division: 
@@ -28134,7 +28134,7 @@ SELECT - + col0 AS col0 FROM tab1 AS cor0 GROUP BY col2, col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT DISTINCT col0 AS col2, col0 col2 FROM tab0 GROUP BY col0
+SELECT DISTINCT col0 AS col2, col0 col2_out1 FROM tab0 GROUP BY col0
 ----
 26
 26
@@ -28263,7 +28263,7 @@ SELECT col2 FROM tab2 GROUP BY col2, col0, col2
 87
 
 query II rowsort
-SELECT + col0, + col0 AS col0 FROM tab0 GROUP BY col0
+SELECT + col0, + col0 AS col0_out1 FROM tab0 GROUP BY col0
 ----
 26
 26
@@ -28984,7 +28984,7 @@ SELECT ALL - col2 AS col0 FROM tab0 WHERE NOT NULL IS NOT NULL GROUP BY col0, co
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT col2 AS col0 FROM tab1 GROUP BY col2 HAVING NOT NULL BETWEEN ( - col2 ) AND ( col0 )
+SELECT col2 AS col0 FROM tab1 GROUP BY col2 HAVING NOT NULL BETWEEN ( - col2 ) AND ( ( col2 ) )
 ----
 
 query I rowsort
@@ -29022,7 +29022,7 @@ SELECT DISTINCT - col2 FROM tab0 cor0 WHERE col2 IS NULL GROUP BY col2
 ----
 
 query II rowsort
-SELECT col1 AS col1, - col0 AS col1 FROM tab1 AS cor0 WHERE NOT NULL < ( NULL ) GROUP BY col1, col0
+SELECT col1 AS col1, - col0 AS col1_out1 FROM tab1 AS cor0 WHERE NOT NULL < ( NULL ) GROUP BY col1, col0
 ----
 
 query I rowsort
@@ -29129,7 +29129,7 @@ SELECT ALL - col1 * - col1 AS col2 FROM tab1 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT col0 AS col2 FROM tab0 GROUP BY col0 HAVING NULL >= col2
+SELECT DISTINCT col0 AS col2 FROM tab0 GROUP BY col0 HAVING NULL >= ( col0 )
 ----
 
 query I rowsort
@@ -29961,7 +29961,7 @@ SELECT - col0 AS col0 FROM tab2 GROUP BY col0, col2, col0
 -92
 
 query II rowsort
-SELECT + + col1 AS col0, col1 - - col1 AS col0 FROM tab2 AS cor0 GROUP BY col1 HAVING ( NOT col1 IS NULL )
+SELECT + + col1 AS col0, col1 - - col1 AS col0_out1 FROM tab2 AS cor0 GROUP BY col1 HAVING ( NOT col1 IS NULL )
 ----
 41
 82
@@ -30118,7 +30118,7 @@ SELECT ALL - col1 AS col1 FROM tab2 AS cor0 GROUP BY col1 HAVING NOT NULL IS NUL
 ----
 
 query II rowsort
-SELECT + col0, + col0 FROM tab2 GROUP BY col0
+SELECT + col0, + col0 AS col0_out1 FROM tab2 GROUP BY col0
 ----
 15
 15
@@ -30180,7 +30180,7 @@ SELECT DISTINCT - col2 AS col1 FROM tab2 GROUP BY col2 HAVING NOT NULL >= NULL
 ----
 
 query II rowsort
-SELECT col0, + col0 FROM tab0 GROUP BY col0, col0 HAVING NOT NULL >= ( NULL )
+SELECT col0, + col0 AS col0_out1 FROM tab0 GROUP BY col0, col0 HAVING NOT NULL >= ( NULL )
 ----
 
 query I rowsort
@@ -30319,7 +30319,7 @@ SELECT DISTINCT + col0 + - + col0 AS col0 FROM tab2 AS cor0 GROUP BY col0
 0
 
 query II rowsort
-SELECT + col1, + col1 AS col1 FROM tab0 cor0 GROUP BY col1
+SELECT + col1, + col1 AS col1_out1 FROM tab0 cor0 GROUP BY col1
 ----
 0
 0
@@ -30402,7 +30402,7 @@ SELECT ALL col0 * col2 FROM tab0 GROUP BY col1, col2, col0
 3154
 
 query II rowsort
-SELECT + col2, col2 FROM tab2 AS cor0 GROUP BY col2
+SELECT + col2, col2 AS col2_out1 FROM tab2 AS cor0 GROUP BY col2
 ----
 58
 58
@@ -30530,7 +30530,7 @@ SELECT DISTINCT - col1 FROM tab1 AS cor0 GROUP BY col1, col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT col2 col1 FROM tab2 GROUP BY col2 HAVING NOT ( NULL NOT IN ( col1 ) )
+SELECT col2 col1 FROM tab2 GROUP BY col2 HAVING NOT ( NULL NOT IN ( ( col2 ) ) )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -30890,7 +30890,7 @@ SELECT - - col0 FROM tab1 AS cor0 GROUP BY col0 HAVING NOT NULL IS NULL
 ----
 
 query II rowsort
-SELECT ALL col0, col0 FROM tab1 GROUP BY col1, col0
+SELECT ALL col0, col0 AS col0_out1 FROM tab1 GROUP BY col1, col0
 ----
 22
 22
@@ -30983,7 +30983,7 @@ SELECT ALL + col0 FROM tab1 AS cor0 WHERE NOT NULL IS NOT NULL GROUP BY col0 HAV
 ----
 
 query II rowsort
-SELECT col1 AS col1, col1 FROM tab0 GROUP BY col1, col1
+SELECT col1 AS col1, col1 AS col1_out1 FROM tab0 GROUP BY col1, col1
 ----
 0
 0
@@ -31775,7 +31775,7 @@ SELECT ALL + col1 FROM tab2 GROUP BY col0, col1 HAVING + + col0 = NULL
 ----
 
 query II rowsort
-SELECT ALL + col0 AS col0, - col0 * - col0 AS col0 FROM tab2 AS cor0 GROUP BY col0
+SELECT ALL + col0 AS col0, - col0 * - col0 AS col0_out1 FROM tab2 AS cor0 GROUP BY col0
 ----
 15
 225
@@ -32646,7 +32646,7 @@ SELECT DISTINCT - + col2 AS col1 FROM tab1 AS cor0 GROUP BY col0, col2 HAVING NU
 ----
 
 query II rowsort
-SELECT - col2 AS col2, col2 FROM tab2 AS cor0 GROUP BY col2
+SELECT - col2 AS col2, col2 AS col2_out1 FROM tab2 AS cor0 GROUP BY col2
 ----
 -58
 58
@@ -34214,7 +34214,7 @@ SELECT ALL AVG ( DISTINCT + col1 ) FROM tab2 AS cor0 GROUP BY col2, col2, col1 H
 ----
 
 query II rowsort
-SELECT - col0 AS col2, col0 AS col2 FROM tab0 AS cor0 WHERE NULL = ( NULL ) GROUP BY col0 HAVING NOT NULL > ( NULL )
+SELECT - col0 AS col2, col0 AS col2_out1 FROM tab0 AS cor0 WHERE NULL = ( NULL ) GROUP BY col0 HAVING NOT NULL > ( NULL )
 ----
 
 query I rowsort
@@ -34841,7 +34841,7 @@ SELECT ALL - col0 - col0 FROM tab2 AS cor0 GROUP BY col0
 -30
 
 query II rowsort
-SELECT ALL col0, + col0 FROM tab0 GROUP BY col0 HAVING NOT NULL IS NULL
+SELECT ALL col0, + col0 AS col0_out1 FROM tab0 GROUP BY col0 HAVING NOT NULL IS NULL
 ----
 
 query I rowsort
@@ -34956,7 +34956,7 @@ SELECT ALL - col2 col2 FROM tab0 AS cor0 GROUP BY col2, col1
 -79
 
 query II rowsort
-SELECT col0, col0 FROM tab1 AS cor0 GROUP BY col0 HAVING NULL >= NULL
+SELECT col0, col0 AS col0_out1 FROM tab1 AS cor0 GROUP BY col0 HAVING NULL >= NULL
 ----
 
 query I rowsort
@@ -35667,7 +35667,7 @@ SELECT - col1 FROM tab2 AS cor0 GROUP BY col1 HAVING NOT NULL = NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT ALL col2 col0 FROM tab2 AS cor0 GROUP BY col2, col1 HAVING NULL < + + col0 - col2
+SELECT ALL col2 col0 FROM tab2 AS cor0 GROUP BY col2, col1 HAVING NULL < + + ( col2 ) - col2
 ----
 
 query I rowsort
@@ -36342,7 +36342,7 @@ SELECT ALL + + col0 FROM tab0 AS cor0 GROUP BY col0, col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL AVG ( ALL - col2 ) AS col0 FROM tab0 WHERE NOT ( - col2 ) BETWEEN ( NULL ) AND NULL GROUP BY col2 HAVING NULL BETWEEN + col0 AND ( NULL )
+SELECT ALL AVG ( ALL - col2 ) AS col0 FROM tab0 WHERE NOT ( - col2 ) BETWEEN ( NULL ) AND NULL GROUP BY col2 HAVING NULL BETWEEN + ( AVG ( ALL - col2 ) ) AND ( NULL )
 ----
 
 query I rowsort
@@ -36581,7 +36581,7 @@ SELECT col1 FROM tab2 AS cor0 GROUP BY col1, col2, col1 HAVING NOT + col2 IS NOT
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL - col2 AS col0 FROM tab1 AS cor0 GROUP BY col1, col2 HAVING NOT NULL <= - - col0
+SELECT ALL - col2 AS col0 FROM tab1 AS cor0 GROUP BY col1, col2 HAVING NOT NULL <= - - ( - col2 )
 ----
 
 query I rowsort
@@ -36645,7 +36645,7 @@ SELECT col1 AS col2 FROM tab1 AS cor0 WHERE NULL <= - col1 GROUP BY col1
 ----
 
 query II rowsort
-SELECT + + col1 AS col1, + col1 FROM tab2 cor0 GROUP BY col1
+SELECT + + col1 AS col1, + col1 AS col1_out1 FROM tab2 cor0 GROUP BY col1
 ----
 41
 41
@@ -37193,7 +37193,7 @@ SELECT - + col2 AS col0 FROM tab2 AS cor0 WHERE ( NULL ) IS NOT NULL GROUP BY co
 ----
 
 query II rowsort
-SELECT ALL col1 AS col1, col1 FROM tab2 GROUP BY col1
+SELECT ALL col1 AS col1, col1 AS col1_out1 FROM tab2 GROUP BY col1
 ----
 41
 41
@@ -37967,7 +37967,7 @@ SELECT ALL col1 FROM tab0 GROUP BY col2, col1, col0 HAVING NOT col0 * col2 IS NO
 ----
 
 query II rowsort
-SELECT + - col0 AS col0, col0 FROM tab1 AS cor0 GROUP BY col0
+SELECT + - col0 AS col0, col0 AS col0_out1 FROM tab1 AS cor0 GROUP BY col0
 ----
 -22
 22
@@ -38197,7 +38197,7 @@ SELECT DISTINCT col0 FROM tab0 AS cor0 WHERE NOT ( NULL ) IS NOT NULL GROUP BY c
 83
 
 query II rowsort
-SELECT + col2, col2 FROM tab2 cor0 GROUP BY col2, col2
+SELECT + col2, col2 AS col2_out1 FROM tab2 cor0 GROUP BY col2, col2
 ----
 58
 58
@@ -38871,7 +38871,7 @@ SELECT DISTINCT + col0 FROM tab1 AS cor0 GROUP BY col2, col0, col0
 82
 
 query I rowsort
-SELECT ALL + col1 FROM tab2 AS cor0 GROUP BY col1 HAVING NOT ( NULL IN ( + AVG ( DISTINCT col2 ) ) )
+SELECT ALL + col1 FROM tab2 AS cor0 GROUP BY col1 HAVING NOT ( NULL = ( + AVG ( DISTINCT col2 ) ) )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -39018,7 +39018,7 @@ SELECT col2 FROM tab0 GROUP BY col2 HAVING NOT ( + col2 IS NULL )
 79
 
 query II rowsort
-SELECT col2 AS col1, - col2 AS col1 FROM tab1 AS cor0 GROUP BY col2 HAVING NULL IS NOT NULL
+SELECT col2 AS col1, - col2 AS col1_out1 FROM tab1 AS cor0 GROUP BY col2 HAVING NULL IS NOT NULL
 ----
 
 query I rowsort
@@ -39123,7 +39123,7 @@ SELECT DISTINCT - col2 col2 FROM tab1 AS cor0 GROUP BY col2
 -8
 
 query II rowsort
-SELECT + col0 AS col0, + col0 FROM tab2 GROUP BY col0
+SELECT + col0 AS col0, + col0 AS col0_out1 FROM tab2 GROUP BY col0
 ----
 15
 15
@@ -39169,7 +39169,7 @@ SELECT ALL col2 col0 FROM tab2 cor0 GROUP BY col2 HAVING NULL IS NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT col2 col2, col2 AS col2 FROM tab2 GROUP BY col2
+SELECT col2 col2, col2 AS col2_out1 FROM tab2 GROUP BY col2
 ----
 58
 58
@@ -39316,7 +39316,7 @@ SELECT DISTINCT - - col0 AS col1 FROM tab1 cor0 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT col0 AS col2 FROM tab2 cor0 GROUP BY col0 HAVING NULL <> ( + col2 )
+SELECT col0 AS col2 FROM tab2 cor0 GROUP BY col0 HAVING NULL <> ( + ( col0 ) )
 ----
 
 query I rowsort
@@ -39556,7 +39556,7 @@ SELECT col2 AS col1 FROM tab0 AS cor0 GROUP BY col2, col2 HAVING NOT NULL <= NUL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT + col2 * + col2 col1 FROM tab2 GROUP BY col2, col2 HAVING NOT NULL IN ( - col1 )
+SELECT + col2 * + col2 col1 FROM tab2 GROUP BY col2, col2 HAVING NOT NULL IN ( - ( + col2 * + col2 ) )
 ----
 
 query I rowsort
@@ -39600,7 +39600,7 @@ SELECT + + col0 FROM tab1 AS cor0 GROUP BY col0 HAVING NOT + + col0 IS NULL
 82
 
 query II rowsort
-SELECT col2, col0 * + col2 AS col2 FROM tab1 GROUP BY col2, col0
+SELECT col2, col0 * + col2 AS col2_out1 FROM tab1 GROUP BY col2, col0
 ----
 45
 1260
@@ -39933,7 +39933,7 @@ SELECT DISTINCT + col2 / - + col1 AS col1 FROM tab1 GROUP BY col2, col1 HAVING N
 0
 
 query II rowsort
-SELECT + + col2, col2 FROM tab0 AS cor0 GROUP BY col2
+SELECT + + col2, col2 AS col2_out1 FROM tab0 AS cor0 GROUP BY col2
 ----
 24
 24
@@ -40579,7 +40579,7 @@ SELECT DISTINCT col0 AS col2 FROM tab2 GROUP BY col2, col0 HAVING NOT + col2 IS 
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT DISTINCT - col1 AS col1, col1 col1 FROM tab1 cor0 GROUP BY col1
+SELECT DISTINCT - col1 AS col1, col1 col1_out1 FROM tab1 cor0 GROUP BY col1
 ----
 -44
 44
@@ -40997,7 +40997,7 @@ SELECT ALL col2 col2 FROM tab2 AS cor0 GROUP BY col2 HAVING NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT col1 col0 FROM tab0 GROUP BY col1 HAVING - col0 NOT BETWEEN NULL AND NULL
+SELECT DISTINCT col1 col0 FROM tab0 GROUP BY col1 HAVING - ( col1 ) NOT BETWEEN NULL AND NULL
 ----
 
 query I rowsort
@@ -41188,7 +41188,7 @@ SELECT ALL - col0 * - - col0 AS col2 FROM tab1 GROUP BY col0
 -784
 
 query II rowsort
-SELECT + col0, col0 FROM tab0 GROUP BY col0
+SELECT + col0, col0 AS col0_out1 FROM tab0 GROUP BY col0
 ----
 26
 26
@@ -41787,7 +41787,7 @@ SELECT DISTINCT - col1, col1 AS col0 FROM tab0 AS cor0 GROUP BY col1
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT DISTINCT AVG ( + col1 ) * AVG ( + + col1 ) col2, - col0 col2 FROM tab2 AS cor0 GROUP BY col1, col0
+SELECT DISTINCT AVG ( + col1 ) * AVG ( + + col1 ) col2, - col0 col2_out1 FROM tab2 AS cor0 GROUP BY col1, col0
 ----
 1681
 -92
@@ -41931,7 +41931,7 @@ SELECT DISTINCT - col2 AS col2 FROM tab1 GROUP BY col2 HAVING NULL IS NOT NULL
 ----
 
 query II rowsort
-SELECT DISTINCT - - col1 AS col1, - col1 * + col1 AS col1 FROM tab2 cor0 GROUP BY col1, col1
+SELECT DISTINCT - - col1 AS col1, - col1 * + col1 AS col1_out1 FROM tab2 cor0 GROUP BY col1, col1
 ----
 41
 -1681
@@ -41991,7 +41991,7 @@ SELECT col1 AS col2 FROM tab1 GROUP BY col1, col2, col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - col0 AS col2 FROM tab2 AS cor0 GROUP BY col0, col0 HAVING NOT - col2 <= NULL
+SELECT - col0 AS col2 FROM tab2 AS cor0 GROUP BY col0, col0 HAVING NOT - ( - col0 ) <= NULL
 ----
 
 query I rowsort
@@ -42099,7 +42099,7 @@ SELECT - col0 AS col2 FROM tab2 GROUP BY col0, col1 HAVING NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT + col2 col1, col2 AS col1 FROM tab2 AS cor0 GROUP BY col0, col2
+SELECT + col2 col1, col2 AS col1_out1 FROM tab2 AS cor0 GROUP BY col0, col2
 ----
 58
 58
@@ -42148,11 +42148,11 @@ SELECT DISTINCT - col1 * - col1 + - col1 * - - col1 AS col0 FROM tab1 AS cor0 GR
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING + col2 > NULL
+SELECT + col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING + ( + col1 ) > NULL
 ----
 
 query I rowsort
-SELECT ALL col2 FROM tab1 AS cor0 GROUP BY col2 HAVING NULL NOT IN ( - AVG ( - col2 ) )
+SELECT ALL col2 FROM tab1 AS cor0 GROUP BY col2 HAVING NULL <> ( - AVG ( - col2 ) )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -42169,7 +42169,7 @@ SELECT - col2 FROM tab2 GROUP BY col0, col2 HAVING NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + - col0 AS col1 FROM tab2 AS cor0 GROUP BY col0, col0 HAVING NULL > ( col1 )
+SELECT ALL + - col0 AS col1 FROM tab2 AS cor0 GROUP BY col0, col0 HAVING NULL > ( ( + - col0 ) )
 ----
 
 query I rowsort
@@ -42318,7 +42318,7 @@ SELECT DISTINCT + col0 AS col0 FROM tab2 AS cor0 GROUP BY col2, col0
 92
 
 query II rowsort
-SELECT col0, col0 FROM tab0 GROUP BY col0
+SELECT col0, col0 AS col0_out1 FROM tab0 GROUP BY col0
 ----
 26
 26
@@ -42578,7 +42578,7 @@ SELECT DISTINCT col1 - col1 - col1 FROM tab0 AS cor0 GROUP BY col1, col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL col0 AS col2 FROM tab0 AS cor0 GROUP BY col0 HAVING NOT col2 / - col2 + + col0 <> NULL
+SELECT ALL col0 AS col2 FROM tab0 AS cor0 GROUP BY col0 HAVING NOT ( col0 ) / - ( col0 ) + + col0 <> NULL
 ----
 
 query I rowsort
@@ -42658,7 +42658,7 @@ SELECT col2 AS col2 FROM tab2 GROUP BY col1, col0, col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL - AVG ( ALL col2 ) AS col1 FROM tab1 GROUP BY col2, col2 HAVING ( NULL ) BETWEEN NULL AND ( col1 )
+SELECT ALL - AVG ( ALL col2 ) AS col1 FROM tab1 GROUP BY col2, col2 HAVING ( NULL ) BETWEEN NULL AND ( ( - AVG ( ALL col2 ) ) )
 ----
 
 query I rowsort
@@ -42801,7 +42801,7 @@ SELECT DISTINCT + col0, col0 * col0 / + col0 FROM tab1 AS cor0 GROUP BY col0, co
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT + col1 * col2 + - - col1 + - + col2 AS col0 FROM tab2 AS cor0 GROUP BY col1, col2 HAVING - + col0 <> NULL
+SELECT DISTINCT + col1 * col2 + - - col1 + - + col2 AS col0 FROM tab2 AS cor0 GROUP BY col1, col2 HAVING - + ( + col1 * col2 + - - col1 + - + col2 ) <> NULL
 ----
 
 query I rowsort
@@ -42999,7 +42999,7 @@ SELECT ALL + col0 AS col2 FROM tab1 GROUP BY col0 HAVING NULL IS NOT NULL
 ----
 
 query II rowsort
-SELECT + col1 AS col1, + col1 AS col1 FROM tab1 AS cor0 GROUP BY col1
+SELECT + col1 AS col1, + col1 AS col1_out1 FROM tab1 AS cor0 GROUP BY col1
 ----
 44
 44
@@ -43212,7 +43212,7 @@ SELECT - col1 AS col1, col1 * - col1 col2 FROM tab1 GROUP BY col1
 -36
 
 query II rowsort
-SELECT col0 AS col0, col0 FROM tab0 GROUP BY col0, col0 HAVING + col0 IS NULL
+SELECT col0 AS col0, col0 AS col0_out1 FROM tab0 GROUP BY col0, col0 HAVING + col0 IS NULL
 ----
 
 query I rowsort
@@ -43526,7 +43526,7 @@ SELECT ALL col2 + - - col2 AS col1 FROM tab0 GROUP BY col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT col2 col1 FROM tab1 cor0 WHERE NOT NULL IS NOT NULL GROUP BY col2 HAVING col1 > NULL
+SELECT col2 col1 FROM tab1 cor0 WHERE NOT NULL IS NOT NULL GROUP BY col2 HAVING ( col2 ) > NULL
 ----
 
 query I rowsort
@@ -43592,7 +43592,7 @@ SELECT col0 AS col1 FROM tab2 cor0 GROUP BY col0, col1
 92
 
 query II rowsort
-SELECT col1, col1 + col1 AS col1 FROM tab1 GROUP BY col1
+SELECT col1, col1 + col1 AS col1_out1 FROM tab1 GROUP BY col1
 ----
 44
 88
@@ -43621,7 +43621,7 @@ SELECT ALL - col0 * - + col0 AS col0 FROM tab2 AS cor0 WHERE NOT NULL <= - col0 
 ----
 
 query II rowsort
-SELECT DISTINCT + col2 AS col2, col2 FROM tab0 GROUP BY col2
+SELECT DISTINCT + col2 AS col2, col2 AS col2_out1 FROM tab0 GROUP BY col2
 ----
 24
 24
@@ -43708,7 +43708,7 @@ SELECT - col2 FROM tab0 AS cor0 WHERE NOT NULL IS NOT NULL GROUP BY col2, col1 H
 -79
 
 query II rowsort
-SELECT col2, col2 AS col2 FROM tab1 GROUP BY col2, col2
+SELECT col2, col2 AS col2_out1 FROM tab1 GROUP BY col2, col2
 ----
 45
 45
@@ -44080,7 +44080,7 @@ SELECT - col1 + + - col1 FROM tab0 cor0 GROUP BY col1, col0
 0
 
 query II rowsort
-SELECT col1 AS col1, col1 FROM tab0 AS cor0 GROUP BY col1, col1
+SELECT col1 AS col1, col1 AS col1_out1 FROM tab0 AS cor0 GROUP BY col1, col1
 ----
 0
 0
@@ -44204,7 +44204,7 @@ SELECT - col0 AS col2 FROM tab2 AS cor0 WHERE NOT + col1 IS NOT NULL GROUP BY co
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + AVG ( - + col0 ) * col0 AS col1 FROM tab2 GROUP BY col0 HAVING NOT NULL = - - col1 + - AVG ( ALL col0 )
+SELECT + AVG ( - + col0 ) * col0 AS col1 FROM tab2 GROUP BY col0 HAVING NOT NULL = - - ( + AVG ( - + col0 ) * col0 ) + - AVG ( ALL col0 )
 ----
 
 query II rowsort
@@ -44414,7 +44414,7 @@ SELECT ALL col0 AS col1 FROM tab1 cor0 GROUP BY col0, col0, col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT col0 AS col1 FROM tab0 AS cor0 GROUP BY col0, col0 HAVING - col1 * col1 * - col0 = NULL
+SELECT DISTINCT col0 AS col1 FROM tab0 AS cor0 GROUP BY col0, col0 HAVING - ( col0 ) * ( col0 ) * - col0 = NULL
 ----
 
 query I rowsort
@@ -45072,7 +45072,7 @@ SELECT ALL col1 + + col1 FROM tab2 GROUP BY col1
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT col1 col0 FROM tab2 AS cor0 WHERE NOT NULL IS NULL GROUP BY col1, col2 HAVING ( NULL ) NOT BETWEEN col0 AND NULL
+SELECT DISTINCT col1 col0 FROM tab2 AS cor0 WHERE NOT NULL IS NULL GROUP BY col1, col2 HAVING ( NULL ) NOT BETWEEN ( col1 ) AND NULL
 ----
 
 query I rowsort
@@ -45575,7 +45575,7 @@ SELECT DISTINCT - - col1 FROM tab0 AS cor0 GROUP BY col1, col2
 81
 
 query II rowsort
-SELECT DISTINCT + + col0, col0 AS col0 FROM tab2 AS cor0 GROUP BY col0 HAVING NOT NULL IS NOT NULL
+SELECT DISTINCT + + col0, col0 AS col0_out1 FROM tab2 AS cor0 GROUP BY col0 HAVING NOT NULL IS NOT NULL
 ----
 15
 15
@@ -45596,7 +45596,7 @@ SELECT + + col1 * + - col1 FROM tab0 AS cor0 GROUP BY col1
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT ALL col1, col1 col1 FROM tab2 GROUP BY col1
+SELECT ALL col1, col1 col1_out1 FROM tab2 GROUP BY col1
 ----
 41
 41
@@ -45731,7 +45731,7 @@ SELECT DISTINCT col1 + + col1 FROM tab0 cor0 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + col1 AS col0 FROM tab1 AS cor0 GROUP BY col1 HAVING NOT col0 <= NULL
+SELECT ALL + col1 AS col0 FROM tab1 AS cor0 GROUP BY col1 HAVING NOT ( + col1 ) <= NULL
 ----
 
 query I rowsort
@@ -46267,7 +46267,7 @@ SELECT - + AVG ( col1 ) AS col0 FROM tab0 AS cor0 GROUP BY col1 HAVING NOT NULL 
 ----
 
 query II rowsort
-SELECT + col0, + col0 AS col0 FROM tab2 GROUP BY col1, col0
+SELECT + col0, + col0 AS col0_out1 FROM tab2 GROUP BY col1, col0
 ----
 15
 15
@@ -46555,7 +46555,7 @@ SELECT ALL - + col2 FROM tab2 cor0 GROUP BY col0, col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL col2 AS col1 FROM tab2 GROUP BY col2, col0 HAVING NULL NOT BETWEEN NULL AND + col1
+SELECT ALL col2 AS col1 FROM tab2 GROUP BY col2, col0 HAVING NULL NOT BETWEEN NULL AND + ( col2 )
 ----
 
 query I rowsort
@@ -46751,7 +46751,7 @@ SELECT ALL col1 * + col1 * + col1 AS col0 FROM tab1 GROUP BY col1
 85184
 
 query II rowsort
-SELECT col2, col2 FROM tab2 GROUP BY col2, col2, col2
+SELECT col2, col2 AS col2_out1 FROM tab2 GROUP BY col2, col2, col2
 ----
 58
 58
@@ -47179,7 +47179,7 @@ SELECT DISTINCT + col1 FROM tab2 GROUP BY col1 HAVING NULL IS NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT ALL col2 col2, + col2 * + + col2 AS col0 FROM tab1 AS cor0 GROUP BY col2, col2 HAVING + col0 < NULL
+SELECT ALL col2 col2, + col2 * + + col2 AS col0 FROM tab1 AS cor0 GROUP BY col2, col2 HAVING + ( + col2 * + + col2 ) < NULL
 ----
 
 query I rowsort
@@ -47190,7 +47190,7 @@ SELECT ALL + col2 * + col0 AS col0 FROM tab1 GROUP BY col0, col2
 5822
 
 query II rowsort
-SELECT + + col2 AS col2, col2 FROM tab0 AS cor0 GROUP BY col2, col0
+SELECT + + col2 AS col2, col2 AS col2_out1 FROM tab0 AS cor0 GROUP BY col2, col0
 ----
 24
 24
@@ -47544,7 +47544,7 @@ SELECT ALL + col2 * + col2 FROM tab0 AS cor0 GROUP BY col2
 6241
 
 query II rowsort
-SELECT + col0 AS col0, col0 FROM tab0 AS cor0 GROUP BY col0
+SELECT + col0 AS col0, col0 AS col0_out1 FROM tab0 AS cor0 GROUP BY col0
 ----
 26
 26
@@ -47941,7 +47941,7 @@ SELECT + col2 + + col2 * - col2 AS col1 FROM tab2 GROUP BY col2
 -7482
 
 query II rowsort
-SELECT - col1 AS col2, + col0 AS col2 FROM tab0 AS cor0 GROUP BY col0, col1
+SELECT - col1 AS col2, + col0 AS col2_out1 FROM tab0 AS cor0 GROUP BY col0, col1
 ----
 -81
 43
@@ -48061,7 +48061,7 @@ SELECT - col0 FROM tab1 GROUP BY col2, col0 HAVING NOT NULL IS NOT NULL
 -82
 
 query II rowsort
-SELECT ALL col2, col2 FROM tab0 AS cor0 GROUP BY col1, col2
+SELECT ALL col2, col2 AS col2_out1 FROM tab0 AS cor0 GROUP BY col1, col2
 ----
 24
 24
@@ -48313,7 +48313,7 @@ SELECT DISTINCT col1 FROM tab1 WHERE NOT NULL <= NULL GROUP BY col1
 ----
 
 query II rowsort
-SELECT ALL + col2 AS col2, col2 AS col2 FROM tab1 cor0 GROUP BY col2
+SELECT ALL + col2 AS col2, col2 AS col2_out1 FROM tab1 cor0 GROUP BY col2
 ----
 45
 45
@@ -48464,7 +48464,7 @@ SELECT - - col1 AS col0 FROM tab2 AS cor0 WHERE col1 NOT BETWEEN NULL AND NULL G
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT col2 col2, col2 AS col2 FROM tab2 AS cor0 GROUP BY col2, col1
+SELECT col2 col2, col2 AS col2_out1 FROM tab2 AS cor0 GROUP BY col2, col1
 ----
 58
 58
@@ -49332,7 +49332,7 @@ SELECT col0 FROM tab2 GROUP BY col0, col0 HAVING ( NULL ) IS NULL OR NOT ( col0 
 92
 
 query II rowsort
-SELECT DISTINCT + col0, + col0 FROM tab0 WHERE NULL >= ( NULL ) GROUP BY col0, col0
+SELECT DISTINCT + col0, + col0 AS col0_out1 FROM tab0 WHERE NULL >= ( NULL ) GROUP BY col0, col0
 ----
 
 query I rowsort
@@ -50153,7 +50153,7 @@ SELECT - col0 - - col0 FROM tab2 GROUP BY col0 HAVING NOT NULL <= NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT col1 col2, - col1 AS col2 FROM tab0 AS cor0 GROUP BY col1
+SELECT col1 col2, - col1 AS col2_out1 FROM tab0 AS cor0 GROUP BY col1
 ----
 0
 0
@@ -50166,7 +50166,7 @@ SELECT - col2 FROM tab0 AS cor0 GROUP BY col2, col2 HAVING NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT AVG ( ALL + col0 ) * - AVG ( DISTINCT col0 ) AS col1 FROM tab1 GROUP BY col0 HAVING ( col1 ) <> NULL
+SELECT DISTINCT AVG ( ALL + col0 ) * - AVG ( DISTINCT col0 ) AS col1 FROM tab1 GROUP BY col0 HAVING ( ( AVG ( ALL + col0 ) * - AVG ( DISTINCT col0 ) ) ) <> NULL
 ----
 
 query I rowsort
@@ -50356,7 +50356,7 @@ SELECT - col1 FROM tab0 GROUP BY col1, col1 HAVING NULL IS NOT NULL
 ----
 
 query II rowsort
-SELECT ALL col1 AS col0, col1 AS col0 FROM tab0 AS cor0 GROUP BY col2, col1, col2
+SELECT ALL col1 AS col0, col1 AS col0_out1 FROM tab0 AS cor0 GROUP BY col2, col1, col2
 ----
 0
 0
@@ -50391,7 +50391,7 @@ SELECT ALL + col0 FROM tab1 GROUP BY col0, col0, col2 HAVING NOT NULL IS NULL
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - col2 - col2 * - col0 AS col1 FROM tab2 AS cor0 GROUP BY col2, col0 HAVING NOT + + col1 >= NULL
+SELECT - col2 - col2 * - col0 AS col1 FROM tab2 AS cor0 GROUP BY col2, col0 HAVING NOT + + ( - col2 - col2 * - col0 ) >= NULL
 ----
 
 query I rowsort
@@ -50406,7 +50406,7 @@ SELECT ALL + col1 AS col2 FROM tab1 AS cor0 GROUP BY col2, col1
 6
 
 query II rowsort
-SELECT col1, - col2 AS col1 FROM tab2 AS cor0 GROUP BY col2, col1
+SELECT col1, - col2 AS col1_out1 FROM tab2 AS cor0 GROUP BY col2, col1
 ----
 41
 -58
@@ -50668,7 +50668,7 @@ SELECT DISTINCT col1 AS col2 FROM tab0 GROUP BY col1 HAVING NOT NULL > + AVG ( A
 ----
 
 query II rowsort
-SELECT col1, + col1 FROM tab2 GROUP BY col2, col2, col1 HAVING NOT col2 IS NOT NULL
+SELECT col1, + col1 AS col1_out1 FROM tab2 GROUP BY col2, col2, col1 HAVING NOT col2 IS NOT NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -51372,7 +51372,7 @@ SELECT DISTINCT - col1 AS col2 FROM tab1 GROUP BY col1 HAVING NOT NULL IS NOT NU
 -6
 
 query II rowsort
-SELECT DISTINCT + col0 AS col2, col1 AS col2 FROM tab1 GROUP BY col0, col1, col0
+SELECT DISTINCT + col0 AS col2, col1 AS col2_out1 FROM tab1 GROUP BY col0, col1, col0
 ----
 22
 6
@@ -51394,7 +51394,7 @@ SELECT DISTINCT + col0 FROM tab0 GROUP BY col2, col0 HAVING NOT ( - col2 * col0 
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT DISTINCT col0, - col0 col0 FROM tab1 GROUP BY col0
+SELECT DISTINCT col0, - col0 col0_out1 FROM tab1 GROUP BY col0
 ----
 22
 -22
@@ -51405,7 +51405,7 @@ SELECT DISTINCT col0, - col0 col0 FROM tab1 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - + col2 AS col1 FROM tab2 AS cor0 GROUP BY col2 HAVING NULL >= - col1
+SELECT DISTINCT - + col2 AS col1 FROM tab2 AS cor0 GROUP BY col2 HAVING NULL >= - ( - + col2 )
 ----
 
 query I rowsort
@@ -51489,7 +51489,7 @@ SELECT + col1 col0 FROM tab1 GROUP BY col2, col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + col2 AS col0 FROM tab0 GROUP BY col2, col2, col2 HAVING NULL < col0
+SELECT + col2 AS col0 FROM tab0 GROUP BY col2, col2, col2 HAVING NULL < ( + col2 )
 ----
 
 query I rowsort
@@ -51755,7 +51755,7 @@ SELECT DISTINCT - col0 * + col0 col1 FROM tab0 AS cor0 GROUP BY col0
 -6889
 
 query II rowsort
-SELECT ALL col1, col1 FROM tab0 GROUP BY col1
+SELECT ALL col1, col1 AS col1_out1 FROM tab0 GROUP BY col1
 ----
 0
 0
@@ -51805,7 +51805,7 @@ SELECT - + col2 col1 FROM tab1 AS cor0 GROUP BY col2 HAVING NOT NULL <> NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT col0 col1, col0 AS col1 FROM tab2 AS cor0 GROUP BY col0
+SELECT col0 col1, col0 AS col1_out1 FROM tab2 AS cor0 GROUP BY col0
 ----
 15
 15
@@ -53354,7 +53354,7 @@ SELECT ALL col2 + - + col2 FROM tab1 GROUP BY col2
 0
 
 query II rowsort
-SELECT + col1, + col1 FROM tab1 AS cor0 GROUP BY col1
+SELECT + col1, + col1 AS col1_out1 FROM tab1 AS cor0 GROUP BY col1
 ----
 44
 44
@@ -53551,7 +53551,7 @@ SELECT DISTINCT - col1 FROM tab0 AS cor0 GROUP BY col0, col1 HAVING NULL IS NOT 
 ----
 
 query II rowsort
-SELECT DISTINCT - col2 AS col2, col2 FROM tab1 AS cor0 GROUP BY col2 HAVING NULL IS NULL
+SELECT DISTINCT - col2 AS col2, col2 AS col2_out1 FROM tab1 AS cor0 GROUP BY col2 HAVING NULL IS NULL
 ----
 -45
 45
@@ -53596,7 +53596,7 @@ SELECT ALL - col0 col0 FROM tab2 GROUP BY col2, col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT col1 AS col2 FROM tab1 cor0 GROUP BY col1, col1 HAVING - col2 < NULL
+SELECT col1 AS col2 FROM tab1 cor0 GROUP BY col1, col1 HAVING - ( col1 ) < NULL
 ----
 
 query I rowsort
@@ -54146,7 +54146,7 @@ SELECT - col2 AS col0 FROM tab2 AS cor0 WHERE NULL = NULL GROUP BY col2
 ----
 
 query II rowsort
-SELECT DISTINCT - AVG ( col2 ) * - col0 AS col1, - col2 AS col1 FROM tab1 AS cor0 GROUP BY col2, col0
+SELECT DISTINCT - AVG ( col2 ) * - col0 AS col1, - col2 AS col1_out1 FROM tab1 AS cor0 GROUP BY col2, col0
 ----
 1260
 -45
@@ -54186,7 +54186,7 @@ SELECT DISTINCT + col0 col0 FROM tab1 AS cor0 WHERE - col2 IS NOT NULL GROUP BY 
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - col2 AS col1 FROM tab0 GROUP BY col2, col2 HAVING NOT NULL BETWEEN NULL AND - - col2 / - col1
+SELECT - col2 AS col1 FROM tab0 GROUP BY col2, col2 HAVING NOT NULL BETWEEN NULL AND - - col2 / - ( - col2 )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -55100,7 +55100,7 @@ SELECT ALL col0 / + col0 AS col0 FROM tab2 GROUP BY col2, col0 HAVING NOT NULL I
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query II rowsort
-SELECT ALL + col0 AS col1, col0 AS col2 FROM tab1 GROUP BY col0 HAVING NOT + col2 BETWEEN NULL AND NULL
+SELECT ALL + col0 AS col1, col0 AS col2 FROM tab1 GROUP BY col0 HAVING NOT + ( col0 ) BETWEEN NULL AND NULL
 ----
 
 query I rowsort
@@ -55250,7 +55250,7 @@ SELECT ALL + col2 - - + col2 + - - col2 FROM tab2 AS cor0 GROUP BY col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + col1 AS col2 FROM tab1 GROUP BY col1 HAVING NOT NULL <> - col2
+SELECT + col1 AS col2 FROM tab1 GROUP BY col1 HAVING NOT NULL <> - ( + col1 )
 ----
 
 query I rowsort
@@ -55655,7 +55655,7 @@ SELECT col0 + + col0 + + + col0 AS col1 FROM tab0 GROUP BY col0
 78
 
 query II rowsort
-SELECT col0, + col0 AS col0 FROM tab2 AS cor0 GROUP BY col0
+SELECT col0, + col0 AS col0_out1 FROM tab2 AS cor0 GROUP BY col0
 ----
 15
 15
@@ -55775,7 +55775,7 @@ SELECT ALL - col2 col2 FROM tab2 WHERE ( NULL ) NOT IN ( col1 ) GROUP BY col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query III rowsort
-SELECT - col2 col2, col2, col2 AS col1 FROM tab2 GROUP BY col2
+SELECT - col2 col2, col2 AS col2_out1, col2 AS col1 FROM tab2 GROUP BY col2
 ----
 9 values hashing to 0b557cf9945bfac98ef8ff910306a370
 
@@ -56188,7 +56188,7 @@ SELECT - col0 FROM tab1 GROUP BY col0, col0 HAVING NOT NULL = NULL
 ----
 
 query II rowsort
-SELECT DISTINCT + col0 AS col1, col0 AS col1 FROM tab2 AS cor0 GROUP BY col0
+SELECT DISTINCT + col0 AS col1, col0 AS col1_out1 FROM tab2 AS cor0 GROUP BY col0
 ----
 15
 15
@@ -56497,7 +56497,7 @@ SELECT DISTINCT - + col1 FROM tab1 AS cor0 GROUP BY col1 HAVING NULL IS NOT NULL
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + col0 AS col2 FROM tab0 AS cor0 WHERE - col2 >= + col0 GROUP BY col0 HAVING + col2 > NULL
+SELECT + col0 AS col2 FROM tab0 AS cor0 WHERE - col2 >= + col0 GROUP BY col0 HAVING + ( + col0 ) > NULL
 ----
 
 query I rowsort
@@ -56637,7 +56637,7 @@ SELECT col2 + col2 AS col0 FROM tab1 GROUP BY col1, col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT AVG ( + - col0 ) AS col1 FROM tab0 cor0 GROUP BY col2, col0 HAVING + col1 + col2 BETWEEN NULL AND NULL
+SELECT AVG ( + - col0 ) AS col1 FROM tab0 cor0 GROUP BY col2, col0 HAVING + ( AVG ( + - col0 ) ) + col2 BETWEEN NULL AND NULL
 ----
 
 query I rowsort
@@ -57689,7 +57689,7 @@ SELECT - col1 FROM tab0 AS cor0 GROUP BY col1 HAVING NULL = NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT - col0 col2 FROM tab1 GROUP BY col0 HAVING ( + col0 - + + col2 ) = NULL
+SELECT DISTINCT - col0 col2 FROM tab1 GROUP BY col0 HAVING ( + col0 - + + ( - col0 ) ) = NULL
 ----
 
 query I rowsort
@@ -57959,7 +57959,7 @@ SELECT - col1 - - + col0 FROM tab1 GROUP BY col1, col0
 38
 
 query II rowsort
-SELECT col1 + col1 AS col1, col1 FROM tab0 AS cor0 GROUP BY col1
+SELECT col1 + col1 AS col1, col1 AS col1_out1 FROM tab0 AS cor0 GROUP BY col1
 ----
 0
 0
@@ -58337,7 +58337,7 @@ SELECT ALL - + AVG ( + col1 ) AS col0 FROM tab2 AS cor0 GROUP BY col1 HAVING NOT
 ----
 
 query II rowsort
-SELECT + col1, + col1 FROM tab2 WHERE + + col2 IS NULL GROUP BY col1
+SELECT + col1, + col1 AS col1_out1 FROM tab2 WHERE + + col2 IS NULL GROUP BY col1
 ----
 
 query I rowsort
@@ -58402,7 +58402,7 @@ SELECT ALL - - col2 + - + col2 FROM tab1 AS cor0 GROUP BY col2
 0
 
 query II rowsort
-SELECT - - col2 AS col0, + col2 AS col0 FROM tab1 AS cor0 GROUP BY col2
+SELECT - - col2 AS col0, + col2 AS col0_out1 FROM tab1 AS cor0 GROUP BY col2
 ----
 45
 45
@@ -58637,7 +58637,7 @@ SELECT ALL + col0 AS col0 FROM tab1 GROUP BY col0 HAVING NULL IS NULL
 82
 
 query III rowsort
-SELECT DISTINCT col2 AS col2, + col2, + - col2 FROM tab2 GROUP BY col2
+SELECT DISTINCT col2 AS col2, + col2 AS col2_out1, + - col2 FROM tab2 GROUP BY col2
 ----
 9 values hashing to 2c52b02bd20d527053aa739535a682aa
 
@@ -58714,7 +58714,7 @@ SELECT + col2 FROM tab0 GROUP BY col2, col0, col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT - + col2 + + - col2 col1 FROM tab0 AS cor0 GROUP BY col2 HAVING NULL IS NULL OR NOT AVG ( DISTINCT col1 ) * - col1 IS NOT NULL
+SELECT DISTINCT - + col2 + + - col2 col1 FROM tab0 AS cor0 GROUP BY col2 HAVING NULL IS NULL OR NOT AVG ( DISTINCT col1 ) * - ( - + col2 + + - col2 ) IS NOT NULL
 ----
 -158
 -48
@@ -58908,7 +58908,7 @@ SELECT DISTINCT col0 FROM tab0 AS cor0 GROUP BY col2, col0, col1
 83
 
 query II rowsort
-SELECT ALL + col1 * - + col1 AS col1, + col1 AS col1 FROM tab1 AS cor0 GROUP BY col1
+SELECT ALL + col1 * - + col1 AS col1, + col1 AS col1_out1 FROM tab1 AS cor0 GROUP BY col1
 ----
 -1936
 44
@@ -58940,7 +58940,7 @@ SELECT ALL + - col1 - - + col1 AS col0 FROM tab2 AS cor0 GROUP BY col1 HAVING ( 
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - col0 AS col2 FROM tab1 AS cor0 GROUP BY col0 HAVING col2 * col0 <> ( NULL )
+SELECT DISTINCT - col0 AS col2 FROM tab1 AS cor0 GROUP BY col0 HAVING ( - col0 ) * col0 <> ( NULL )
 ----
 
 query I rowsort
@@ -59042,7 +59042,7 @@ SELECT DISTINCT + - col1 FROM tab2 WHERE NULL IS NULL GROUP BY col1, col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT col1 AS col2 FROM tab2 GROUP BY col1 HAVING NOT ( col2 ) BETWEEN NULL AND NULL
+SELECT col1 AS col2 FROM tab2 GROUP BY col1 HAVING NOT ( ( col1 ) ) BETWEEN NULL AND NULL
 ----
 
 query I rowsort
@@ -59586,7 +59586,7 @@ SELECT ALL col2 FROM tab2 WHERE NULL <> col0 GROUP BY col2
 ----
 
 query II rowsort
-SELECT DISTINCT col1, + col1 FROM tab0 GROUP BY col1
+SELECT DISTINCT col1, + col1 AS col1_out1 FROM tab0 GROUP BY col1
 ----
 0
 0
@@ -59766,7 +59766,7 @@ SELECT col1 AS col1 FROM tab0 GROUP BY col1 HAVING AVG ( - col2 ) <> NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT + col0 col2 FROM tab2 GROUP BY col0 HAVING NULL NOT IN ( + col2 )
+SELECT DISTINCT + col0 col2 FROM tab2 GROUP BY col0 HAVING NULL NOT IN ( + ( + col0 ) )
 ----
 
 query I rowsort
@@ -60482,7 +60482,7 @@ SELECT ALL + col1 AS col1 FROM tab1 GROUP BY col1, col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT ALL + col2 col0 FROM tab0 GROUP BY col1, col2 HAVING NOT col0 <= NULL
+SELECT ALL + col2 col0 FROM tab0 GROUP BY col1, col2 HAVING NOT ( + col2 ) <= NULL
 ----
 
 query I rowsort
@@ -61035,7 +61035,7 @@ SELECT col1 AS col2 FROM tab1 AS cor0 GROUP BY col1 HAVING - col1 = NULL
 ----
 
 query II rowsort
-SELECT + col1, col1 FROM tab0 GROUP BY col1 HAVING NULL IS NOT NULL
+SELECT + col1, col1 AS col1_out1 FROM tab0 GROUP BY col1 HAVING NULL IS NOT NULL
 ----
 
 query I rowsort
@@ -61085,7 +61085,7 @@ SELECT + col2 AS col0 FROM tab2 AS cor0 GROUP BY col2 HAVING NOT NULL IS NULL
 ----
 
 query II rowsort
-SELECT ALL col2, col2 AS col2 FROM tab0 GROUP BY col2
+SELECT ALL col2, col2 AS col2_out1 FROM tab0 GROUP BY col2
 ----
 24
 24
@@ -61194,7 +61194,7 @@ SELECT - col1 + col0 AS col1 FROM tab0 GROUP BY col0, col1 HAVING NOT NULL IS NU
 ----
 
 query II rowsort
-SELECT ALL + col2 AS col2, + col2 FROM tab0 AS cor0 GROUP BY col2
+SELECT ALL + col2 AS col2, + col2 AS col2_out1 FROM tab0 AS cor0 GROUP BY col2
 ----
 24
 24
@@ -61676,7 +61676,7 @@ SELECT - - col1 AS col0 FROM tab1 AS cor0 GROUP BY col1, col1
 6
 
 query II rowsort
-SELECT ALL col1, col1 AS col1 FROM tab2 GROUP BY col1
+SELECT ALL col1, col1 AS col1_out1 FROM tab2 GROUP BY col1
 ----
 41
 41
@@ -61768,7 +61768,7 @@ SELECT - col0 - col0 FROM tab1 AS cor0 GROUP BY col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT - col2 col1, col2 AS col1 FROM tab2 GROUP BY col2
+SELECT - col2 col1, col2 AS col1_out1 FROM tab2 GROUP BY col2
 ----
 -58
 58
@@ -62056,7 +62056,7 @@ SELECT + col2 FROM tab2 cor0 WHERE NULL <> col2 GROUP BY col2
 ----
 
 query II rowsort
-SELECT DISTINCT col0, col0 FROM tab2 AS cor0 GROUP BY col0, col0
+SELECT DISTINCT col0, col0 AS col0_out1 FROM tab2 AS cor0 GROUP BY col0, col0
 ----
 15
 15
@@ -62295,7 +62295,7 @@ SELECT - - col2 * + - col2 col0 FROM tab1 AS cor0 GROUP BY col2
 -64
 
 query II rowsort
-SELECT col0, col0 AS col0 FROM tab1 GROUP BY col0
+SELECT col0, col0 AS col0_out1 FROM tab1 GROUP BY col0
 ----
 22
 22
@@ -62372,7 +62372,7 @@ SELECT ALL col2 AS col0 FROM tab1 AS cor0 GROUP BY col2, col0
 8
 
 query II rowsort
-SELECT DISTINCT col2, col2 AS col2 FROM tab2 GROUP BY col2, col1
+SELECT DISTINCT col2, col2 AS col2_out1 FROM tab2 GROUP BY col2, col1
 ----
 58
 58
@@ -62978,7 +62978,7 @@ SELECT col0 col0 FROM tab0 cor0 GROUP BY col0, col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT col1 AS col2 FROM tab2 GROUP BY col1 HAVING NULL >= + col2 + + - col1
+SELECT col1 AS col2 FROM tab2 GROUP BY col1 HAVING NULL >= + ( col1 ) + + - col1
 ----
 
 query I rowsort
@@ -63380,7 +63380,7 @@ SELECT DISTINCT + col0 AS col0 FROM tab1 AS cor0 GROUP BY col1, col0
 82
 
 query II rowsort
-SELECT col1, col1 FROM tab1 AS cor0 GROUP BY col1
+SELECT col1, col1 AS col1_out1 FROM tab1 AS cor0 GROUP BY col1
 ----
 44
 44
@@ -63608,7 +63608,7 @@ SELECT col1 AS col0 FROM tab2 cor0 GROUP BY col1 HAVING NULL > NULL
 ----
 
 query II rowsort
-SELECT DISTINCT + + col2, col2 FROM tab1 AS cor0 GROUP BY col2
+SELECT DISTINCT + + col2, col2 AS col2_out1 FROM tab1 AS cor0 GROUP BY col2
 ----
 45
 45
@@ -63637,7 +63637,7 @@ SELECT ALL col1 FROM tab2 AS cor0 GROUP BY col1, col2 HAVING NOT NULL IS NULL
 ----
 
 query II rowsort
-SELECT - col0 AS col0, col0 * col1 AS col0 FROM tab1 cor0 GROUP BY col1, col0 HAVING NULL IS NULL
+SELECT - col0 AS col0, col0 * col1 AS col0_out1 FROM tab1 cor0 GROUP BY col1, col0 HAVING NULL IS NULL
 ----
 -22
 132
@@ -63716,7 +63716,7 @@ SELECT DISTINCT col1 AS col1 FROM tab1 WHERE NOT NULL < + col1 GROUP BY col1, co
 ----
 
 query II rowsort
-SELECT col2, col2 AS col2 FROM tab0 AS cor0 GROUP BY col2
+SELECT col2, col2 AS col2_out1 FROM tab0 AS cor0 GROUP BY col2
 ----
 24
 24
@@ -64340,7 +64340,7 @@ SELECT DISTINCT - col2 col2 FROM tab2 cor0 GROUP BY col0, col2
 -87
 
 query II rowsort
-SELECT col2 AS col1, + col2 AS col1 FROM tab0 AS cor0 GROUP BY col2
+SELECT col2 AS col1, + col2 AS col1_out1 FROM tab0 AS cor0 GROUP BY col2
 ----
 24
 24
@@ -64582,7 +64582,7 @@ SELECT DISTINCT col0 FROM tab1 cor0 WHERE NOT ( col0 ) <= NULL GROUP BY col2, co
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL col2 AS col0 FROM tab0 AS cor0 GROUP BY col2 HAVING NOT + col0 < NULL
+SELECT ALL col2 AS col0 FROM tab0 AS cor0 GROUP BY col2 HAVING NOT + ( col2 ) < NULL
 ----
 
 query II rowsort
