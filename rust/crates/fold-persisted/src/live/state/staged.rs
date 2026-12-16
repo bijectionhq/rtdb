@@ -81,56 +81,87 @@ impl StagedWrite {
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
-    /// Only a single application event and its receipt have a bounded order patch.
+    /// Only a single-table application batch (all puts or all deletes) and its receipt have a bounded order patch.
     /// The caller checks the request, table definition and transaction sections.
     pub fn can_rebind_order(&self, table: &TableRef) -> bool {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-        self.tables.len() == 2 && *table != receipts && self.labels.is_empty() && self.renewed.is_empty()
-            && self.index_changes.is_empty() && self.index.is_empty() && self.automatic_expiries.is_empty()
-            && [table, &receipts].into_iter().enumerate().all(|(ordinal, name)| {
-                let Some(write) = self.tables.get(name) else { return false };
-                let Some(batch) = write.batch() else { return false };
-                let [header] = batch.headers() else { return false };
-                write.placement.is_home() && write.declared_columns.is_empty() && !batch.view().has_origin_column()
+        if self.tables.len() != 2 || *table == receipts || !self.labels.is_empty() || !self.renewed.is_empty()
+            || !self.index_changes.is_empty() || !self.index.is_empty() || !self.automatic_expiries.is_empty()
+        {
+            return false;
+        }
+        let (Some(user), Some(ledger)) = (self.tables.get(table), self.tables.get(&receipts)) else { return false };
+        let (Some(user_batch), Some(receipt_batch)) = (user.batch(), ledger.batch()) else { return false };
+        let user_headers = user_batch.headers();
+        let Some(first) = user_headers.first() else { return false };
+        let [receipt_header] = receipt_batch.headers() else { return false };
+        let user_op = first.op;
+        if user_op != EventOp::Put && user_op != EventOp::Delete {
+            return false;
+        }
+        user.placement.is_home() && user.declared_columns.is_empty() && !user_batch.view().has_origin_column()
+            && user_headers.iter().enumerate().all(|(ordinal, header)| {
+                header.op == user_op
                     && header.position == Some(EventPosition { transaction: self.tx_key.tx_id, ordinal: ordinal as u64 })
-                    && (header.op == EventOp::Put || (ordinal == 0 && header.op == EventOp::Delete))
+            })
+            && ledger.placement.is_home() && ledger.declared_columns.is_empty() && !receipt_batch.view().has_origin_column()
+            && receipt_header.op == EventOp::Put
+            && receipt_header.position == Some(EventPosition {
+                transaction: self.tx_key.tx_id,
+                ordinal: user_headers.len() as u64,
             })
     }
 
-    /// Keep the application payload buffers. The receipt body is variable length and must be encoded anew.
+    /// Rebind order headers and basis/receipt cells in place, sharing every unchanged Arrow payload buffer.
     #[allow(clippy::too_many_arguments)]
     pub fn rebind_order(
         mut self, table: &TableRef, tx_key: TransactionKey, predecessor: Option<TransactionKey>,
-        valid_time: Option<Interval>, receipt: StructFields<Value>, basis: Option<&Value>, memory: &Arc<MemoryBudget>,
+        valid_times: Option<&[Interval]>, receipt_encoded: &[u8], basis_bytes: Option<&[u8]>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
-        use arrow_array::{TimestampMicrosecondArray, builder::FixedSizeBinaryBuilder};
-        use rtdb_fold_core::temporal::time_map::{receipts_columns, receipts_table};
+        use arrow_array::{TimestampMicrosecondArray, builder::{BinaryBuilder, FixedSizeBinaryBuilder}};
+        use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, receipts_table};
+        use rtdb_value::logical::ScalarType;
 
         if !self.can_rebind_order(table) { return Ok(None); }
         let Some(row) = self.tables.get_mut(table) else { return Ok(None) };
         let Some(batch) = row.batch() else { return Ok(None) };
-        let mut header = batch.header(0)?;
-        header.system_from = tx_key.system_time;
-        let position = EventPosition { transaction: tx_key.tx_id, ordinal: 0 };
-        header.position = Some(position);
+        let row_count = batch.len();
+        if valid_times.is_some_and(|valids| valids.len() != row_count) { return Ok(None); }
+        let mut headers = batch.headers().to_vec();
+        let op_kind = headers[0].op;
+        for (ordinal, header) in headers.iter_mut().enumerate() {
+            header.system_from = tx_key.system_time;
+            header.position = Some(EventPosition { transaction: tx_key.tx_id, ordinal: ordinal as u64 });
+            if let Some(valids) = valid_times {
+                header.valid_time = valids[ordinal];
+            }
+        }
         let schema = batch.arrow().schema();
         let mut columns = batch.arrow().columns().to_vec();
-        // Both event header columns have fixed width. Adopt the same transport charge as the original layout.
+        // Fixed-width header columns and same-width basis bytes keep the original transport charge.
         let charge = memory.reserve(batch.funded().retained_bytes())?;
-        let mut positions = FixedSizeBinaryBuilder::with_capacity(1, EventPosition::WIDTH);
-        positions.append_value(position.to_bytes()).map_err(invalid)?;
+        let mut positions = FixedSizeBinaryBuilder::with_capacity(row_count, EventPosition::WIDTH);
+        for ordinal in 0..row_count {
+            positions.append_value(EventPosition { transaction: tx_key.tx_id, ordinal: ordinal as u64 }.to_bytes())
+                .map_err(invalid)?;
+        }
         columns[schema.index_of(rtdb_format::event::EVENT_POSITION_FIELD).map_err(invalid)?] = Arc::new(positions.finish());
         columns[schema.index_of("_system_from").map_err(invalid)?] =
-            Arc::new(TimestampMicrosecondArray::from(vec![tx_key.system_time.0]).with_timezone("UTC"));
-        if let Some(valid) = valid_time {
-            header.valid_time = valid;
+            Arc::new(TimestampMicrosecondArray::from(vec![tx_key.system_time.0; row_count]).with_timezone("UTC"));
+        if let Some(valids) = valid_times {
+            let mut from = Vec::with_capacity(row_count);
+            let mut to = Vec::with_capacity(row_count);
+            for valid in valids {
+                from.push(valid.lower().0);
+                to.push(valid.upper().0);
+            }
             columns[schema.index_of("_valid_from").map_err(invalid)?] =
-                Arc::new(TimestampMicrosecondArray::from(vec![valid.lower().0]).with_timezone("UTC"));
+                Arc::new(TimestampMicrosecondArray::from(from).with_timezone("UTC"));
             columns[schema.index_of("_valid_to").map_err(invalid)?] =
-                Arc::new(TimestampMicrosecondArray::from(vec![valid.upper().0]).with_timezone("UTC"));
+                Arc::new(TimestampMicrosecondArray::from(to).with_timezone("UTC"));
         }
-        if header.op == EventOp::Put {
-            let Some(basis) = basis else { return Ok(None) };
+        if op_kind == EventOp::Put {
+            let Some(basis_bytes) = basis_bytes else { return Ok(None) };
             let op = schema.index_of("op").map_err(invalid)?;
             let Some(union) = columns[op].as_any().downcast_ref::<UnionArray>() else { return Ok(None) };
             let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return Ok(None) };
@@ -141,26 +172,67 @@ impl StagedWrite {
             let Some(slot) = put.fields().iter().position(|field| field.name() == name) else { return Ok(None) };
             let Some(ty) = batch.put_types().get(name) else { return Ok(None) };
             let mut cells = put.columns().to_vec();
-            cells[slot] = Arc::clone(rtdb_columnar::copy_funded_column_refs(ty, &[basis], memory)?.array());
+            cells[slot] = if *ty == LogicalType::Scalar(ScalarType::Binary) {
+                let mut builder = BinaryBuilder::with_capacity(row_count, row_count.saturating_mul(basis_bytes.len()));
+                for _ in 0..row_count {
+                    builder.append_value(basis_bytes);
+                }
+                Arc::new(builder.finish())
+            } else {
+                let value = Value::Binary(basis_bytes.to_vec());
+                let refs = vec![&value; row_count];
+                Arc::clone(rtdb_columnar::copy_funded_column_refs(ty, &refs, memory)?.array())
+            };
             let mut children = fields.iter().map(|(id, _)| Arc::clone(union.child(id))).collect::<Vec<_>>();
             children[index] = Arc::new(StructArray::try_new(put.fields().clone(), cells, put.nulls().cloned()).map_err(invalid)?);
             columns[op] = Arc::new(UnionArray::try_new(fields.clone(), union.type_ids().clone(), union.offsets().cloned(), children)
                 .map_err(invalid)?);
-        } else if basis.is_some() {
+        } else if basis_bytes.is_some() {
             return Ok(None);
         }
         let arrow = RecordBatch::try_new(schema, columns).map_err(invalid)?;
         let funded = FundedBatch::admit_transport(arrow, charge, None)?;
-        row.batch = Some(IndexBatch::from_written_headers(funded, vec![header], memory)?);
+        row.batch = Some(IndexBatch::from_written_headers(funded, headers, memory)?);
 
+        // Patch only the receipt's order headers and encoded receipt body; _id, key and namespace stay shared.
         let Some(ledger) = self.tables.get_mut(&receipts_table()) else { return Ok(None) };
         let Some(original) = ledger.batch() else { return Ok(None) };
-        let event = StoredEvent {
-            iid: original.header(0)?.iid, position: Some(EventPosition { transaction: tx_key.tx_id, ordinal: 1 }),
-            system_from: tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Put(receipt),
-            admission: None, origin: None, entity_key: None, commit_position: 0, recency: None,
-        };
-        ledger.batch = Some(IndexBatch::copy_events(&[event], &receipts_columns(), memory)?);
+        let mut receipt_header = original.header(0)?;
+        let receipt_position = EventPosition { transaction: tx_key.tx_id, ordinal: row_count as u64 };
+        receipt_header.system_from = tx_key.system_time;
+        receipt_header.position = Some(receipt_position);
+        let receipt_schema = original.arrow().schema();
+        let mut receipt_columns = original.arrow().columns().to_vec();
+        let receipt_charge = memory.reserve(original.funded().retained_bytes())?;
+        let mut receipt_positions = FixedSizeBinaryBuilder::with_capacity(1, EventPosition::WIDTH);
+        receipt_positions.append_value(receipt_position.to_bytes()).map_err(invalid)?;
+        receipt_columns[receipt_schema.index_of(rtdb_format::event::EVENT_POSITION_FIELD).map_err(invalid)?] =
+            Arc::new(receipt_positions.finish());
+        receipt_columns[receipt_schema.index_of("_system_from").map_err(invalid)?] =
+            Arc::new(TimestampMicrosecondArray::from(vec![tx_key.system_time.0]).with_timezone("UTC"));
+        let receipt_op = receipt_schema.index_of("op").map_err(invalid)?;
+        let Some(union) = receipt_columns[receipt_op].as_any().downcast_ref::<UnionArray>() else { return Ok(None) };
+        let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return Ok(None) };
+        let Some((index, (tag, _))) = fields.iter().enumerate().find(|(_, (_, field))| field.name() == "put")
+            else { return Ok(None) };
+        let Some(put) = union.child(tag).as_any().downcast_ref::<StructArray>() else { return Ok(None) };
+        let Some(slot) = put.fields().iter().position(|field| field.name() == RECEIPT_BODY) else { return Ok(None) };
+        if *put.fields()[slot].data_type() != DataType::Binary { return Ok(None); }
+        let mut receipt_cells = put.columns().to_vec();
+        let mut receipt_body = BinaryBuilder::with_capacity(1, receipt_encoded.len());
+        receipt_body.append_value(receipt_encoded);
+        receipt_cells[slot] = Arc::new(receipt_body.finish());
+        let mut receipt_children = fields.iter().map(|(id, _)| Arc::clone(union.child(id))).collect::<Vec<_>>();
+        receipt_children[index] = Arc::new(
+            StructArray::try_new(put.fields().clone(), receipt_cells, put.nulls().cloned()).map_err(invalid)?,
+        );
+        receipt_columns[receipt_op] = Arc::new(
+            UnionArray::try_new(fields.clone(), union.type_ids().clone(), union.offsets().cloned(), receipt_children)
+                .map_err(invalid)?,
+        );
+        let receipt_arrow = RecordBatch::try_new(receipt_schema, receipt_columns).map_err(invalid)?;
+        let receipt_funded = FundedBatch::admit_transport(receipt_arrow, receipt_charge, None)?;
+        ledger.batch = Some(IndexBatch::from_written_headers(receipt_funded, vec![receipt_header], memory)?);
         // Construction also discards any segments cached under the provisional order.
         Self::new(tx_key, predecessor, self.tables).map(Some)
     }

@@ -72,8 +72,17 @@ pub(crate) struct SnapshotMark {
 /// Only plain decisions made without replay or deadline evidence can construct this value.
 pub(crate) struct PreResolved {
     pub(crate) mark: SnapshotMark,
+    keys: BTreeSet<ReadKey>,
     context: ResolverContext,
     append: Box<rtdb_tx::transact::RebindableAppend>,
+}
+
+impl PreResolved {
+    pub(crate) fn table(&self) -> &rtdb_value::id::TableRef { self.append.table() }
+
+    pub(crate) fn admission_bytes(&self, request: &GuardedWrite) -> Option<u64> {
+        self.append.admission_bytes(request)
+    }
 }
 
 struct ResolverContext {
@@ -139,7 +148,7 @@ impl DecisionSnapshot {
         let keys = dispatch_read_keys(&self.head, &kernel, authority)?;
         let mut reads = match repair {
             Some((prior, mut missing)) => {
-                missing.extend(keys.into_iter().filter(|key| !prior.contains(key)));
+                missing.extend(keys.iter().filter(|key| !prior.contains(key)).cloned());
                 let fresh = prefetch(&self.head, buffers, &missing, cut, admission).await?;
                 tracing::debug!(target: "rtdb::writer::commit", repaired_preparations = 1u64);
                 prior.rebase(cut, fresh)?
@@ -175,7 +184,7 @@ impl DecisionSnapshot {
                         && let Some(append) = prepared.into_rebindable(staged, request, &self.head)?
                     {
                         Some(PreResolved {
-                            mark: self.mark, append: Box::new(append),
+                            mark: self.mark, keys, append: Box::new(append),
                             context: ResolverContext {
                                 features, epoch, visibility: visibility.cloned(),
                                 authority: authority.map(|scope| (scope.receipt_namespace, scope.labels.cloned())),
@@ -509,17 +518,27 @@ impl SpeculativeHead {
         Ok((head, keys))
     }
 
+    /// The transaction key of the newest staged write, or the durable head's while nothing is staged.
+    fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
+        self.in_flight.back().map(|last| last.write.tx_key())
+            .or_else(|| self.durable.head().snapshot().tx_basis())
+    }
+
     /// Validate every dependency against the retained suffix before consuming the provisional append.
     /// The caller has already checked the acknowledged retry ledger and excluded local turns.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn judge_preresolved(
-        &self, resolved: PreResolved, reads: &mut ReadSet, keys: &BTreeSet<ReadKey>, head: &HeadState,
-        request: &Request, context: DecisionContext<'_>, epoch: rtdb_value::coord::WriterEpoch, admission: &mut Admission, staging_room: u64,
+        &self, resolved: PreResolved, reads: &mut ReadSet, request: &GuardedWrite,
+        context: DecisionContext<'_>, epoch: rtdb_value::coord::WriterEpoch, admission: &mut Admission, staging_room: u64,
     ) -> Result<Option<UnpublishedDecision>> {
-        let Request::Write(request) = request else { return Ok(None) };
-        let PreResolved { mark, context: original, append } = resolved;
-        if !original.matches(context.write, epoch, &self.durable) || head.cut() != self.predecessor()
-            || reads.cut().basis.position() != mark.position || keys.iter().any(|key| !reads.contains(key))
+        let PreResolved { mark, keys, context: original, append } = resolved;
+        let predecessor = self.predecessor();
+        let meta = self.meta();
+        if !original.matches(context.write, epoch, &self.durable)
+            || reads.cut().basis.position() != mark.position
+            || meta.placed() || !append.catalog_matches(meta)
+            || !self.durable.head().snapshot().placement(append.table()).is_home()
+            || keys.iter().any(|key| !reads.contains(key))
             || append.write().retained_batch_bytes() > staging_room
             || request.adapter.is_some() || request.window.not_before.is_some()
             || rtdb_tx::time_window::TimeWindow::of(request) != rtdb_tx::time_window::TimeWindow::OPEN
@@ -528,7 +547,12 @@ impl SpeculativeHead {
             return Ok(None);
         }
         let Some((written, staged)) = self.staged_since(mark) else { return Ok(None) };
-        if written.is_empty() && reads.cut() != head.cut() { return Ok(None); }
+        if written.is_empty() && reads.cut() != predecessor { return Ok(None); }
+        if staged.iter().any(|write| {
+            write.tables().get(append.table()).is_some_and(|table| !table.placement().is_home())
+        }) {
+            return Ok(None);
+        }
         let namespace = request.receipt_namespace(context.write.authority.map(|scope| scope.receipt_namespace));
         let identity = TxKey { namespace, key: request.key.clone() };
         if self.is_deciding(&identity) { return Ok(None); }
@@ -547,7 +571,7 @@ impl SpeculativeHead {
             })) {
                 return Ok(None);
             }
-            let residual = reads.bring_forward(touched, &[], head.cut(), head.snapshot().lineage_erasures(), admission)?;
+            let residual = reads.bring_forward(touched, &[], predecessor, &self.erasures, admission)?;
             if !residual.is_empty() || reads.receipt(request.anchor, namespace.as_ref(), &request.key)?.is_some() {
                 return Ok(None);
             }
@@ -555,8 +579,8 @@ impl SpeculativeHead {
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
         let Some((prepared, write)) = append.rebind_order(
-            request, reads, context.frame, context.now, head, context.write.claims,
-            self.durable.record_facts(), self.durable.memory(),
+            request, reads, context.frame, context.now, predecessor, meta, self.tx_basis(),
+            context.write.claims, self.durable.memory(),
         )?
             else { return Ok(None) };
         if write.retained_batch_bytes() > staging_room { return Ok(None); }
@@ -1031,11 +1055,11 @@ mod tests {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
         let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 4).await?;
+        let context = judge_context();
+        let fast = pipeline.judge_preresolved(resolved, &mut reads, &request, context, EPOCH, &mut admission, u64::MAX)?
+            .expect("disjoint write");
         let kernel = Request::Write(Box::new(request));
         let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
-        let context = judge_context();
-        let fast = pipeline.judge_preresolved(resolved, &mut reads, &keys, &head, &kernel, context, EPOCH, &mut admission, u64::MAX)?
-            .expect("disjoint write");
         let fresh = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
         let SpeculationDecision::Append(slow) = pipeline.decide_kernel(&kernel, &fresh, context, None, u64::MAX)?
             else { panic!("fresh write must append") };
@@ -1068,6 +1092,88 @@ mod tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn multi_row_put(key: u8, start_id: i64, count: usize, relative_valid: bool, extra_col_every_other: bool) -> GuardedWrite {
+        use rtdb_tx::transact::{Cell, Row};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+
+        let valid = if relative_valid {
+            Some(rtdb_tx::valid_time::ValidTime::new(
+                rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
+                rtdb_tx::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
+            ).unwrap())
+        } else {
+            Some(Interval::ALL.into())
+        };
+        let rows = (0..count).map(|offset| {
+            let id = start_id + offset as i64;
+            let mut cells = StructFields::from([("v".into(), Cell::Value(Value::I64(i64::from(key) * 100 + offset as i64)))]);
+            if extra_col_every_other && offset % 2 == 0 {
+                cells.insert("note".into(), Cell::Value(Value::Utf8(format!("row-{id}"))));
+            }
+            Row { id: EntityId::Integer(id), valid, cells }
+        }).collect();
+        GuardedWrite {
+            then: Effects::rows(vec![RowEffect::Put {
+                table: TableRef::new("public", "docs"), if_absent: false, rows,
+            }]),
+            ..delete(&[key; 16])
+        }
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_matches_fresh_dispatch_for_multi_row_puts() -> Result<()> {
+        compare_rebound(multi_row_put(3, 100, 8, false, false)).await?;
+        let mut sql_8 = multi_row_put(4, 200, 8, true, false);
+        sql_8.window.not_after = Some(Timestamp(30_000_000));
+        compare_rebound(sql_8).await?;
+
+        let mut sql_32 = multi_row_put(5, 300, 32, true, false);
+        sql_32.window.not_after = Some(Timestamp(30_000_000));
+        compare_rebound(sql_32).await?;
+
+        let mut multi_delete = delete(&[6; 16]);
+        multi_delete.then = Effects::rows(vec![RowEffect::Delete {
+            table: TableRef::new("public", "docs"),
+            ids: vec![EntityId::Integer(0), EntityId::Integer(50), EntityId::Integer(51)],
+            valid: None,
+        }]);
+        compare_rebound(multi_delete).await
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_declines_multi_row_put_when_any_row_is_touched() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut pipeline = speculative(&store);
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(pipeline.durable().memory())?;
+        let request = multi_row_put(3, 10, 8, true, false);
+        // Intervening write hits row 5 (id = 15) inside the 8-row batch.
+        let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 15).await?;
+        let context = judge_context();
+        assert!(pipeline.judge_preresolved(resolved, &mut reads, &request, context, EPOCH, &mut admission, u64::MAX)?.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_excludes_multi_row_put_with_clock_cell() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut pipeline = speculative(&store);
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(pipeline.durable().memory())?;
+        decide_at(&mut pipeline, &store, Frame::at(Version(1)), &literal_put(1, 0)).await?;
+        pipeline.acknowledge(1)?;
+        let snapshot = pipeline.decision_snapshot()?;
+        let mut clock_batch = multi_row_put(3, 10, 8, true, false);
+        let RowEffect::Put { rows, .. } = &mut clock_batch.then.rows[0] else { unreachable!() };
+        rows[7].cells.insert("v".into(), rtdb_tx::transact::Cell::TxTime);
+        let (_, resolved) = snapshot.prefetch(&clock_batch, &[], &NoClaims, None, None, Some(EPOCH),
+            &buffers, &mut admission, None).await?;
+        assert!(resolved.is_none());
         Ok(())
     }
 
@@ -1107,10 +1213,10 @@ mod tests {
         let request = guarded_insert();
         let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 1).await?;
         let mark = resolved.mark;
-        let kernel = Request::Write(Box::new(request));
-        let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
         let context = judge_context();
-        assert!(pipeline.judge_preresolved(resolved, &mut reads, &keys, &head, &kernel, context, EPOCH, &mut admission, u64::MAX)?.is_none());
+        assert!(pipeline.judge_preresolved(resolved, &mut reads, &request, context, EPOCH, &mut admission, u64::MAX)?.is_none());
+        let kernel = Request::Write(Box::new(request));
+        let (head, _) = pipeline.read_keys_for(&kernel, None)?;
         let (written, staged) = pipeline.staged_since(mark).unwrap();
         let touched = reads.touched(mark.position, &written);
         assert!(touched.iter().any(|key| matches!(key, ReadKey::Point { .. })));

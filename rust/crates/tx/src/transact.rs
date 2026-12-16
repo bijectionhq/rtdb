@@ -981,16 +981,19 @@ impl GuardedWrite {
         Ok(request)
     }
 
+    pub(crate) fn client_admission_payload_bytes(&self) -> usize {
+        match &self.client_admission_tag {
+            Some(ClientAdmission::Payload(tag)) => tag.payload().len(),
+            _ => 0,
+        }
+    }
+
     /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.
     pub fn admission_bytes(&self) -> Result<u64> {
         if let Some((_, submit)) = self.adapter_submit() {
             submit.validate_unit_ids()?;
         }
-        let payload_bytes = match &self.client_admission_tag {
-            Some(ClientAdmission::Payload(tag)) => tag.payload().len(),
-            _ => 0,
-        };
-        let bytes = self.canonical_request()?.as_bytes().len().saturating_add(payload_bytes);
+        let bytes = self.canonical_request()?.as_bytes().len().saturating_add(self.client_admission_payload_bytes());
         Ok(u64::try_from(bytes).unwrap_or(u64::MAX))
     }
 
@@ -1406,7 +1409,7 @@ pub struct ResolvedTransact {
 }
 
 impl ResolvedTransact {
-    /// A single-row ordinary write whose effects can be rebound to a later position and system time.
+    /// A single-table ordinary put or delete batch whose effects can be rebound to a later position and system time.
     /// Keep all reads bounded so the judge can validate conflicts purely in memory.
     fn order_independent_row<'a>(&self, request: &'a GuardedWrite) -> Option<&'a TableRef> {
         let receipt = &self.receipt;
@@ -1423,19 +1426,34 @@ impl ResolvedTransact {
         {
             return None;
         }
-        let table = match (request.then.rows.as_slice(), self.effects.as_slice()) {
-            ([RowEffect::Put { table, rows, if_absent: false }], [Effect::Put { table: target, cells, .. }])
-                if table == target && cells.contains_key(SystemColumn::WrittenBasis.name()) => {
-                let [row] = rows.as_slice() else { return None };
-                if row.cells.contains_key(rtdb_typed::model::UNITS)
-                    || row.cells.values().any(|cell| !matches!(cell, Cell::Value(_)))
-                {
+        let table = match request.then.rows.as_slice() {
+            [RowEffect::Put { table, rows, if_absent: false }]
+                if !rows.is_empty()
+                    && self.effects.len() == rows.len()
+                    && self.effects.iter().all(|effect| matches!(
+                        effect,
+                        Effect::Put { table: target, cells, .. }
+                            if target == table && cells.contains_key(SystemColumn::WrittenBasis.name())
+                    )) =>
+            {
+                if rows.iter().any(|row| {
+                    row.cells.contains_key(rtdb_typed::model::UNITS)
+                        || row.cells.values().any(|cell| !matches!(cell, Cell::Value(_)))
+                }) {
                     return None;
                 }
                 table
             }
-            ([RowEffect::Delete { table, ids, .. }], [Effect::Delete { table: target, .. }])
-                if table == target && ids.len() == 1 => table,
+            [RowEffect::Delete { table, ids, .. }]
+                if !ids.is_empty()
+                    && self.effects.len() == ids.len()
+                    && self.effects.iter().all(|effect| matches!(
+                        effect,
+                        Effect::Delete { table: target, .. } if target == table
+                    )) =>
+            {
+                table
+            }
             _ => return None,
         };
         if db_writer::application_event_table(&self.effects[0]).is_none() || db_writer::typed_data_table(table) {
@@ -1451,20 +1469,29 @@ impl ResolvedTransact {
         (guards_ok && requires_ok).then_some(table)
     }
 
-    fn rebind_order(&mut self, cut: rtdb_value::coord::TimedCut, now: Timestamp, census_moment: Timestamp, valid_time: Option<Interval>) {
+    fn rebind_order(
+        &mut self, cut: rtdb_value::coord::TimedCut, now: Timestamp, census_moment: Timestamp,
+        valid_times: Option<&[Interval]>,
+    ) {
         self.receipt.basis = cut.basis;
         self.receipt.system_time = cut.system_time;
         self.admitted_at = now;
         self.census_moment = census_moment;
-        match self.effects.as_mut_slice() {
-            [Effect::Put { valid, cells, .. }] => {
-                if let Some(updated) = valid_time { *valid = updated; }
-                cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+        let basis_value = matches!(self.effects.first(), Some(Effect::Put { .. }))
+            .then(|| Value::Binary(cut.basis.to_bytes().to_vec()));
+        for (index, effect) in self.effects.iter_mut().enumerate() {
+            match effect {
+                Effect::Put { valid, cells, .. } => {
+                    if let Some(updated) = valid_times { *valid = updated[index]; }
+                    if let Some(value) = basis_value.as_ref() {
+                        cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
+                    }
+                }
+                Effect::Delete { valid, .. } => {
+                    if let Some(updated) = valid_times { *valid = updated[index]; }
+                }
+                _ => {}
             }
-            [Effect::Delete { valid, .. }] => {
-                if let Some(updated) = valid_time { *valid = updated; }
-            }
-            _ => {}
         }
     }
 

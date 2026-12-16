@@ -96,6 +96,17 @@ impl WriteView<'_> {
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
     }
 
+    pub(super) fn admit_prepared(&self, request: &GuardedWrite, prepared: Option<&Prefetched>) -> Result<Admission> {
+        self.database.require_admitted(transact_kind(request))?;
+        self.require_available_for_admission()?;
+        if let Some(resolved) = prepared.and_then(|prepared| prepared.resolved.as_ref())
+            && let Some(bytes) = resolved.admission_bytes(request)
+        {
+            return self.reserve_unpublished(std::iter::once(resolved.table()), bytes, Throttle::unless_erasing(request));
+        }
+        self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
+    }
+
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
     /// before it publishes its files.
     pub(super) fn admit_resolution(&self) -> Result<Admission> {
@@ -365,6 +376,7 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_time = None;
+        let mut group_census_fence: Option<(WriterEpoch, Timestamp)> = None;
         for DecisionInput { append_witness, request, prefetched, order, basis, preparation, claims } in requests {
             if preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
@@ -379,6 +391,7 @@ impl Writes<'_> {
             {
                 tracing::debug!(target: "rtdb::writer::commit", receipt_refreshes = 1u64);
                 group_time = None;
+                group_census_fence = None;
                 decisions.push(GroupDecision::Missed(None));
                 missed = true;
                 continue;
@@ -394,7 +407,7 @@ impl Writes<'_> {
                 closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
                 let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
-                let mut admission = self.database.write_view().admit(request)?;
+                let mut admission = self.database.write_view().admit_prepared(request, prefetched.as_ref())?;
                 let writer_epoch = self.database.authority()?;
                 let stream = self.database.state().stream;
                 let mut decided_wall_us = None;
@@ -404,10 +417,17 @@ impl Writes<'_> {
                     let local = self.database.options.wall.now().as_micros();
                     let proposed = Timestamp(seat.writer.propose_witness_ceiling(local));
                     let lower = self.database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
-                    let census = self.database.census_moment_at(proposed.max(lower)).await?;
-                    if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
+                    let fence = match group_census_fence {
+                        Some((epoch, fence)) if epoch == writer_epoch.epoch => fence,
+                        _ => {
+                            let fence = self.database.read_census_fence().await?;
+                            if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
+                            group_census_fence = Some((writer_epoch.epoch, fence));
+                            fence
+                        }
+                    };
                     let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-                    let census_moment = census.max(writer.pipeline.meta().census_fold().moment_time());
+                    let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_fold().moment_time());
                     let fits_not_after = match request.window.not_after {
                         None => true,
                         Some(horizon) => {
@@ -435,29 +455,32 @@ impl Writes<'_> {
                     (witnessed.lower(), census.max(witnessed.upper()))
                 };
                 let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
-                let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
-                let head = self.database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
-                let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));
+                let kernel = if request.adapter.is_some() {
+                    let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
+                    let head = self.database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
+                    Some(Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?)))
+                } else {
+                    None
+                };
                 let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
                 let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
                 let grant = writer.grant_at_floor(stream, census_moment.max(now), rtdb_tx::time_window::TimeWindow::of(request))?;
                 let ceiling = if use_append_witness {
                     Some(grant.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?.0)
                 } else { None };
-                let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
                 let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
                 let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                     .with_counter_epoch(writer_epoch.epoch);
-                if checked.is_none() && let Some(prepared) = prefetched.as_mut()
+                if checked.is_none() && kernel.is_none() && let Some(prepared) = prefetched.as_mut()
                     && let Some(resolved) = prepared.resolved.take()
                     && resolved.mark == prepared.mark
                 {
                     let charge = (prepared.reads.bytes() as u64).saturating_add(
-                        if prepared.reads.cut() == head.cut() { prepared.admission.charged() } else { 0 },
+                        if prepared.reads.cut() == writer.pipeline.predecessor() { prepared.admission.charged() } else { 0 },
                     );
                     let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write);
                     if let Some(candidate) = writer.pipeline.judge_preresolved(
-                        resolved, &mut prepared.reads, &keys, &head, &kernel, context, writer_epoch.epoch, &mut prepared.admission,
+                        resolved, &mut prepared.reads, request, context, writer_epoch.epoch, &mut prepared.admission,
                         admission.staging_room().saturating_sub(charge),
                     )? {
                         drop(prefetched.take());
@@ -469,6 +492,8 @@ impl Writes<'_> {
                         return Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
                     }
                 }
+                let kernel = kernel.unwrap_or_else(|| Request::Write(Box::new(request.clone())));
+                let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
                 let reads = first_reads(&writer.pipeline, &head, keys, prefetched.take(), &mut admission)?;
                 let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
                 let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write.with_answer_replays(&answer_replays));
@@ -510,6 +535,7 @@ impl Writes<'_> {
                 None => {
                     // A provisional ordered sample must not mask a later request's own witness.
                     group_time = None;
+                    group_census_fence = None;
                     decisions.push(GroupDecision::Missed(repair));
                     missed = true;
                 }
@@ -1184,5 +1210,120 @@ mod tests {
         let unadmitted = put(5, 5, "unadmitted");
         database.apply_transaction(&unadmitted).await.unwrap();
         assert_eq!(database.writes().tx_status(&unadmitted.key).await.unwrap().admission, None);
+    }
+
+    #[tokio::test]
+    async fn decide_group_hoists_census_fence_and_rebinds_multi_row_batches_identically_to_fresh_dispatch() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingFence {
+            reads: Arc<AtomicUsize>,
+            value: i64,
+        }
+
+        #[async_trait::async_trait]
+        impl crate::opener::CensusFenceReader for CountingFence {
+            async fn read(
+                &self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db,
+            ) -> Result<Option<i64>> {
+                self.reads.fetch_add(1, Ordering::SeqCst);
+                Ok(Some(self.value))
+            }
+        }
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        cell.at(10_000);
+        // Seed the table so column types exist before pre-resolution.
+        let seed = put(1, 1, "seed");
+        database.apply_transaction(&seed).await.unwrap();
+        let fence_reads = Arc::new(AtomicUsize::new(0));
+        database.options.census_fence_reader = Some(Arc::new(CountingFence {
+            reads: Arc::clone(&fence_reads), value: 15_000,
+        }));
+        let claims = VerifiedClaims::default();
+
+        // Build 16 disjoint requests mixing 1-row and 8-row SQL-style puts, all prefetched at the same snapshot.
+        let mut batch_requests = Vec::new();
+        for i in 0..16u8 {
+            let mut req = put(10 + i, 100 + i64::from(i) * 16, "v0");
+            if i % 2 == 1 {
+                let rows = (0..8i64).map(|offset| rtdb_tx::transact::Row {
+                    id: rtdb_value::id::EntityId::Integer(100 + i64::from(i) * 16 + offset),
+                    valid: Some(rtdb_tx::valid_time::ValidTime::new(
+                        rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
+                        rtdb_tx::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
+                    ).unwrap()),
+                    cells: rtdb_value::ordered::StructFields::from([(
+                        "text".into(),
+                        rtdb_tx::transact::Cell::Value(rtdb_value::value::Value::Utf8(format!("batch-{i}-{offset}"))),
+                    )]),
+                }).collect();
+                req.then = rtdb_tx::transact::Effects::rows(vec![rtdb_tx::transact::RowEffect::Put {
+                    table: crate::pipeline::tests::table(), if_absent: false, rows,
+                }]);
+            }
+            let prefetched = database.writes().prefetch_at_snapshot(&req, &claims).await.unwrap();
+            assert!(prefetched.resolved.is_some(), "request {i} must pre-resolve");
+            batch_requests.push((req, Some(prefetched)));
+        }
+
+        cell.at(20_000);
+        let next_lsn = database.seat.phase.writer().unwrap().next;
+        let inputs = batch_requests.iter_mut().map(|(request, prefetched)| DecisionInput {
+            append_witness: true,
+            request,
+            prefetched,
+            order: TransactionOrder::Local,
+            basis: None,
+            preparation: Preparation::Initial,
+            claims: &claims,
+        }).collect();
+        let decisions = database.writes().decide_group(inputs).await;
+        assert_eq!(fence_reads.load(Ordering::SeqCst), 1, "census fence must be read once per group");
+        assert_eq!(decisions.len(), 16);
+        let mut fast_entries = Vec::new();
+        for (offset, decision) in decisions.into_iter().enumerate() {
+            let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else {
+                panic!("expected fast-path append at {offset}");
+            };
+            assert_eq!(write.at, Lsn(next_lsn.0 + offset as u64));
+            assert!(write.witness_ceiling.is_some());
+            fast_entries.push(write.entry.sections);
+        }
+        assert_eq!(database.seat.phase.writer().unwrap().pipeline.in_flight(), 16);
+
+        // Compare against fresh non-preresolved dispatch on an identical writer state.
+        let fresh_cell = Cell::new();
+        fresh_cell.create(DATABASE).await;
+        let mut fresh_db = fresh_cell.writer(DATABASE, 1).await;
+        fresh_cell.at(10_000);
+        fresh_db.apply_transaction(&seed).await.unwrap();
+        fresh_db.options.census_fence_reader = Some(Arc::new(CountingFence {
+            reads: Arc::new(AtomicUsize::new(0)), value: 15_000,
+        }));
+        fresh_cell.at(20_000);
+        let mut slow_none: Vec<Option<Prefetched>> = (0..16).map(|_| None).collect();
+        let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
+            append_witness: true,
+            request,
+            prefetched,
+            order: TransactionOrder::Local,
+            basis: None,
+            preparation: Preparation::Pinned,
+            claims: &claims,
+        }).collect();
+        let slow_decisions = fresh_db.writes().decide_group(slow_inputs).await;
+        for (offset, (fast_entry, slow)) in fast_entries.into_iter().zip(slow_decisions).enumerate() {
+            let GroupDecision::Decided(Ok(Planned::Append(write))) = slow else {
+                panic!("expected slow-path append at {offset}");
+            };
+            assert_eq!(fast_entry, write.entry.sections, "entry mismatch at group index {offset}");
+        }
+        assert_eq!(
+            database.seat.phase.writer().unwrap().pipeline.meta().snapshots().unwrap(),
+            fresh_db.seat.phase.writer().unwrap().pipeline.meta().snapshots().unwrap(),
+        );
     }
 }

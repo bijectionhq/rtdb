@@ -44,17 +44,99 @@ pub struct PreparedAppend {
     pub(super) cut: Cut,
 }
 
-/// A resolver-certified single row and its ledger entry. No decision or catalog lookup is
-/// needed to apply the captured census event to a later compatible head.
+/// A resolver-certified single-table put/delete batch and its ledger entry. No decision or catalog lookup is
+/// needed to apply the captured census events to a later compatible head.
 pub struct RebindableAppend {
     prepared: PreparedAppend,
     write: Arc<StagedWrite>,
     table: TableRef,
     table_id: rtdb_value::id::Iid,
     definition: Option<BranchTable>,
-    event: rtdb_format::event::StoredEvent,
+    events: Vec<rtdb_format::event::StoredEvent>,
     snapshot_cut: Cut,
+    original_request: Box<GuardedWrite>,
+    canonical_len: usize,
     _payload: Arc<rtdb_budget::memory::MemoryReservation>,
+}
+
+fn same_value_bits(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
+        (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
+        (Value::Struct(a), Value::Struct(b)) => {
+            a.len() == b.len()
+                && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && same_value_bits(va, vb))
+        }
+        (Value::Set(a), Value::Set(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(va, vb)| same_value_bits(va, vb))
+        }
+        (
+            Value::Map { entries: a, sorted: sa },
+            Value::Map { entries: b, sorted: sb },
+        ) => {
+            sa == sb
+                && a.len() == b.len()
+                && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| same_value_bits(ka, kb) && same_value_bits(va, vb))
+        }
+        // Fall back to canonical_request() for list values to avoid float-encoding subtleties in Arrow buffers.
+        (Value::List(_) | Value::FixedSizeList(_), _) | (_, Value::List(_) | Value::FixedSizeList(_)) => false,
+        _ => left == right,
+    }
+}
+
+fn same_guard(left: &Guard, right: &Guard) -> bool {
+    match (left, right) {
+        (Guard::Unchanged(a), Guard::Unchanged(b)) => a == b,
+        (
+            Guard::Version { table: t1, id: i1, valid_at: v1, expect: e1 },
+            Guard::Version { table: t2, id: i2, valid_at: v2, expect: e2 },
+        ) => t1 == t2 && i1 == i2 && v1 == v2 && e1 == e2,
+        _ => false,
+    }
+}
+
+fn same_row(left: &Row, right: &Row) -> bool {
+    left.id == right.id
+        && left.valid == right.valid
+        && left.cells.len() == right.cells.len()
+        && left.cells.iter().zip(right.cells.iter()).all(|((ka, ca), (kb, cb))| {
+            ka == kb && match (ca, cb) {
+                (Cell::Value(a), Cell::Value(b)) => same_value_bits(a, b),
+                (Cell::TxTime, Cell::TxTime) | (Cell::TxBasis, Cell::TxBasis) => true,
+                _ => false,
+            }
+        })
+}
+
+fn same_rebindable_request(left: &GuardedWrite, right: &GuardedWrite) -> bool {
+    if left.key != right.key
+        || left.require != right.require
+        || left.window != right.window
+        || left.anchor != right.anchor
+        || left.request_digest != right.request_digest
+        || left.write_admission != right.write_admission
+        || left.client_admission_digest() != right.client_admission_digest()
+        || left.adapter.is_some() || right.adapter.is_some()
+        || !left.otherwise.is_empty() || !right.otherwise.is_empty()
+        || !left.then.catalog.is_empty() || !right.then.catalog.is_empty()
+        || left.guards.len() != right.guards.len()
+        || left.requires.len() != right.requires.len()
+        || !left.guards.iter().zip(&right.guards).all(|(a, b)| same_guard(a, b))
+        || !left.requires.iter().zip(&right.requires).all(|(a, b)| same_guard(a, b))
+    {
+        return false;
+    }
+    match (left.then.rows.as_slice(), right.then.rows.as_slice()) {
+        (
+            [RowEffect::Put { table: t1, rows: r1, if_absent: false }],
+            [RowEffect::Put { table: t2, rows: r2, if_absent: false }],
+        ) => t1 == t2 && r1.len() == r2.len() && r1.iter().zip(r2).all(|(a, b)| same_row(a, b)),
+        (
+            [RowEffect::Delete { table: t1, ids: i1, valid: v1 }],
+            [RowEffect::Delete { table: t2, ids: i2, valid: v2 }],
+        ) => t1 == t2 && v1 == v2 && i1 == i2,
+        _ => false,
+    }
 }
 
 impl PreparedAppend {
@@ -74,6 +156,7 @@ impl PreparedAppend {
             return Ok(None);
         }
         let Some(batch) = write.tables()[table].batch() else { return Ok(None) };
+        if batch.is_empty() || batch.len() != tx.effects.len() { return Ok(None); }
         if !batch.put_types().is_empty() {
             let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
             if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old.join(ty) != *old)) {
@@ -81,16 +164,22 @@ impl PreparedAppend {
             }
         }
         let Some(canonical) = tx.canonical_request() else { return Ok(None) };
-        let mut bytes = canonical.as_bytes().len().saturating_add(tx.receipt.key.len());
-        if let [Effect::Put { cells, .. }] = tx.effects.as_slice() {
-            bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
+        let canonical_len = canonical.as_bytes().len();
+        let mut bytes = canonical_len.saturating_add(tx.receipt.key.len());
+        for effect in &tx.effects {
+            if let Effect::Put { cells, .. } = effect {
+                bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
+            }
         }
         let Some(payload) = batch.arrow_reservation().budget().try_reserve(bytes) else { return Ok(None) };
-        let event = batch.view().read_event(0)?;
+        let mut events = Vec::with_capacity(batch.len());
+        for row in 0..batch.len() {
+            events.push(batch.view().read_event(row)?);
+        }
         let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), table);
         Ok(Some(RebindableAppend {
-            prepared: self, write, table: table.clone(), table_id, definition: definition.cloned(), event,
-            snapshot_cut: head.cut(), _payload: payload,
+            prepared: self, write, table: table.clone(), table_id, definition: definition.cloned(), events,
+            snapshot_cut: head.cut(), original_request: Box::new(request.clone()), canonical_len, _payload: payload,
         }))
     }
 }
@@ -98,22 +187,43 @@ impl PreparedAppend {
 impl RebindableAppend {
     pub fn write(&self) -> &StagedWrite { &self.write }
 
+    pub fn table(&self) -> &TableRef { &self.table }
+
+    pub fn catalog_matches(&self, meta: &DbHead) -> bool {
+        meta.changed_catalog() == self.prepared.meta.changed_catalog()
+            && meta.admitted_schemas() == self.prepared.meta.admitted_schemas()
+    }
+
+    pub fn matches_request(&self, request: &GuardedWrite) -> bool {
+        same_rebindable_request(request, &self.original_request)
+    }
+
+    /// Exact admission bytes when `request` matches the pre-resolved request, avoiding a duplicate protobuf encode.
+    pub fn admission_bytes(&self, request: &GuardedWrite) -> Option<u64> {
+        self.matches_request(request).then(|| {
+            let bytes = self.canonical_len.saturating_add(request.client_admission_payload_bytes());
+            u64::try_from(bytes).unwrap_or(u64::MAX)
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn rebind_order(
-        self, request: &GuardedWrite, reads: &ReadSet, frame: Frame, now: Timestamp, head: &HeadState,
-        claims: &dyn ClaimVerifier, record_facts: &dyn rtdb_format::log_record::RecordFacts, memory: &Arc<MemoryBudget>,
+        self, request: &GuardedWrite, reads: &ReadSet, frame: Frame, now: Timestamp,
+        predecessor: Cut, meta: &DbHead, tx_basis: Option<rtdb_value::position::TransactionKey>,
+        claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<(PreparedAppend, Arc<StagedWrite>)>> {
         use crate::system_time::TimeReq;
         use rtdb_format::event::StoredOperation;
         use rtdb_value::claim::ClaimRegion;
 
-        let Self { mut prepared, write, table, table_id, definition, mut event, snapshot_cut, _payload } = self;
+        let Self {
+            mut prepared, write, table, table_id, definition, events, snapshot_cut, original_request, ..
+        } = self;
         let TransactionRecord::Tx(tx) = &mut prepared.record;
-        let predecessor = head.cut();
-        if frame.position.0 <= predecessor.basis.position() || head.meta.placed() || frame.witnessed_lower != Some(now)
+        if frame.position.0 <= predecessor.basis.position() || meta.placed() || frame.witnessed_lower != Some(now)
             || prepared.cut.basis.database_id() != predecessor.basis.database_id()
-            || head.meta.changed_catalog() != prepared.meta.changed_catalog()
-            || head.meta.admitted_schemas() != prepared.meta.admitted_schemas()
+            || meta.changed_catalog() != prepared.meta.changed_catalog()
+            || meta.admitted_schemas() != prepared.meta.admitted_schemas()
             || request.adapter.is_some() || request.write_admission != tx.write_admission
             || request.key != tx.receipt.key || request.anchor != tx.anchor()
             || request.window.not_after != tx.receipt.not_after
@@ -123,15 +233,17 @@ impl RebindableAppend {
         if let Some(not_after) = request.window.not_after {
             let max_window = crate::ledger::effective_max_window(
                 crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
-                head.meta.history_window(),
+                meta.history_window(),
             );
             if crate::ledger::check_not_after(now, not_after, max_window).is_err() {
                 return Ok(None);
             }
         }
-        let canonical = request.canonical_request()?;
-        if tx.request.as_ref() != Some(&canonical) || request.retry_fingerprint(&canonical) != tx.fingerprint {
-            return Ok(None);
+        if !same_rebindable_request(request, &original_request) {
+            let canonical = request.canonical_request()?;
+            if tx.request.as_ref() != Some(&canonical) || request.retry_fingerprint(&canonical) != tx.fingerprint {
+                return Ok(None);
+            }
         }
         let Some(time) = frame.time else { return Ok(None) };
         if !matches!(time.request, TimeReq::Observed(_)) { return Ok(None); }
@@ -143,7 +255,6 @@ impl RebindableAppend {
         if cut.system_time < snapshot_cut.system_time { return Ok(None); }
         if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
             if reads.across().is_some() { return Ok(None); }
-            let reads_view = Reads::new(reads, head, record_facts);
             for guard in &request.guards {
                 let Guard::Unchanged(token) = guard else { continue };
                 let Ok(claim) = claims.verify(token) else { return Ok(None) };
@@ -151,53 +262,85 @@ impl RebindableAppend {
                 let Some(regions) = claim.footprint.regions() else { return Ok(None) };
                 for region in regions {
                     let ClaimRegion::Row { table, iid } = region else { return Ok(None) };
-                    if head.meta.defined_at(table).is_some_and(|at| at > claim.basis) { return Ok(None); }
-                    let history = current_generation(&head.meta, table, reads_view.history_iid(table, *iid)?);
-                    if history.iter().any(|version| {
-                        (snapshot_cut.system_time < version.valid.lower() && version.valid.lower() <= cut.system_time)
-                            || (snapshot_cut.system_time < version.valid.upper() && version.valid.upper() <= cut.system_time)
-                    }) {
+                    if meta.defined_at(table).is_some_and(|at| at > claim.basis) { return Ok(None); }
+                    if !reads.contains(&ReadKey::Point { table: table.clone(), iid: *iid }) {
                         return Ok(None);
+                    }
+                    let generation = meta.table(table).map_or(0, |definition| definition.generation);
+                    for event in reads.point(table, *iid)? {
+                        if matches!(event.operation, StoredOperation::Erase) { break; }
+                        if generation > 0
+                            && let StoredOperation::Put(cells) = &event.operation
+                        {
+                            let written = cells.get(SystemColumn::WrittenBasis.name())
+                                .and_then(|value| match value {
+                                    Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
+                                    _ => None,
+                                });
+                            if !written.is_some_and(|basis| basis.position() >= generation) {
+                                continue;
+                            }
+                        }
+                        if (snapshot_cut.system_time < event.valid_time.lower() && event.valid_time.lower() <= cut.system_time)
+                            || (snapshot_cut.system_time < event.valid_time.upper() && event.valid_time.upper() <= cut.system_time)
+                        {
+                            return Ok(None);
+                        }
                     }
                 }
             }
-            if !reads_view.misses().is_empty() { return Ok(None); }
         }
-        let requested_valid = match request.then.rows.as_slice() {
-            [RowEffect::Put { rows, .. }] => {
-                let [row] = rows.as_slice() else { return Ok(None) };
-                row.valid
+        let resolve_valid = |requested: Option<ValidTime>| -> Option<Interval> {
+            let resolved = match requested {
+                None => Interval::new(cut.system_time, Timestamp::MAX),
+                Some(valid) => valid.resolve(cut.system_time),
+            }.ok()?;
+            (!resolved.is_empty()).then_some(resolved)
+        };
+        let resolved_valids = match request.then.rows.as_slice() {
+            [RowEffect::Put { rows, .. }] if rows.len() == events.len() => {
+                let mut valids = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let Some(valid) = resolve_valid(row.valid) else { return Ok(None) };
+                    valids.push(valid);
+                }
+                valids
             }
-            [RowEffect::Delete { valid, .. }] => *valid,
+            [RowEffect::Delete { ids, valid, .. }] if ids.len() == events.len() => {
+                let Some(resolved) = resolve_valid(*valid) else { return Ok(None) };
+                vec![resolved; ids.len()]
+            }
             _ => return Ok(None),
         };
-        let resolved_valid = match requested_valid {
-            None => Interval::new(cut.system_time, Timestamp::MAX),
-            Some(valid) => valid.resolve(cut.system_time),
-        };
-        let Ok(resolved_valid) = resolved_valid else { return Ok(None) };
-        if resolved_valid.is_empty() { return Ok(None); }
-        let updated_valid = (resolved_valid != event.valid_time).then_some(resolved_valid);
-        tx.rebind_order(cut, now, census_moment, updated_valid);
-        let receipt = StoredReceipt::new(tx.receipt.clone(), tx, None).row(tx.receipt_namespace)?;
-        let basis = match tx.effects.as_slice() {
-            [Effect::Put { cells, .. }] => cells.get(SystemColumn::WrittenBasis.name()),
-            [Effect::Delete { .. }] => None,
+        let any_valid_changed = resolved_valids.iter().zip(&events)
+            .any(|(resolved, event)| *resolved != event.valid_time);
+        let updated_valids = any_valid_changed.then_some(resolved_valids.as_slice());
+        tx.rebind_order(cut, now, census_moment, updated_valids);
+        let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
+        let is_put = match tx.effects.first() {
+            Some(Effect::Put { .. }) => true,
+            Some(Effect::Delete { .. }) => false,
             _ => return Ok(None),
         };
+        let basis_bytes = cut.basis.to_bytes();
+        let basis_opt = is_put.then_some(basis_bytes.as_slice());
         let key = db_writer::tx_key(cut)?;
         let Some(write) = Arc::unwrap_or_clone(write).rebind_order(
-            &table, key, head.snapshot().tx_basis(), updated_valid, receipt.cells(), basis, memory,
+            &table, key, tx_basis, updated_valids, &receipt_encoded, basis_opt, memory,
         )? else { return Ok(None) };
-        event.system_from = cut.system_time;
-        event.valid_time = resolved_valid;
-        event.position = Some(rtdb_value::time::EventPosition { transaction: key.tx_id, ordinal: 0 });
-        if let (StoredOperation::Put(cells), Some(value)) = (&mut event.operation, basis) {
-            cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
+        let mut next_meta = meta.advance_at(cut, census_moment)?;
+        let basis_value = is_put.then(|| Value::Binary(basis_bytes.to_vec()));
+        let census = next_meta.census_fold_mut();
+        for (ordinal, (mut event, valid_time)) in events.into_iter().zip(resolved_valids).enumerate() {
+            event.system_from = cut.system_time;
+            event.valid_time = valid_time;
+            event.position = Some(rtdb_value::time::EventPosition { transaction: key.tx_id, ordinal: ordinal as u64 });
+            if let (StoredOperation::Put(cells), Some(value)) = (&mut event.operation, basis_value.as_ref()) {
+                cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
+            }
+            census.apply_event(&table, definition.as_ref(), table_id, cut.system_time, event)?;
         }
-        let mut meta = head.meta.advance_at(cut, census_moment)?;
-        meta.census_fold_mut().apply_event(&table, definition.as_ref(), table_id, cut.system_time, event)?;
-        prepared.meta = Arc::new(meta);
+        prepared.meta = Arc::new(next_meta);
         prepared.cut = cut;
         prepared.position = frame.position.0;
         Ok(Some((prepared, Arc::new(write))))
