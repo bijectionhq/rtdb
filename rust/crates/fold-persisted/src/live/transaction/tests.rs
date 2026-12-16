@@ -733,6 +733,46 @@ mod chunk_tests {
     }
 
     #[test]
+    fn grouped_binary_keys_charge_the_batch_that_introduces_each_key() {
+        let table = rtdb_fold_core::temporal::time_map::receipts_table();
+        let root = MemoryBudget::new(1 << 24);
+        let first = root.scope_with_limit(1 << 21);
+        let second = root.scope_with_limit(1 << 21);
+        let stage = |memory: &Arc<MemoryBudget>, id: i64, predecessor, key: u8| {
+            let system_time = Timestamp(id * 10);
+            let event = StoredEvent {
+                admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                iid: test_iid(&table, &EntityId::Binary(vec![key])),
+                system_from: system_time, valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(vec![key]))])),
+                recency: None,
+            };
+            let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
+            let tx_key = TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time };
+            StagedWrite::new(tx_key, predecessor, BTreeMap::from([
+                (table.clone(), TableWrite::new(StructFields::new(), Some(batch))),
+            ])).unwrap()
+        };
+        let a = stage(&first, 1, None, 1);
+        let b = stage(&second, 2, Some(a.tx_key()), 2);
+        let repeated = stage(&second, 2, Some(a.tx_key()), 1);
+        let live = LiveIndex::new(None, TrieConfig::default());
+        let usage = || (first.used_bytes(), second.used_bytes());
+        let baseline = usage();
+        let blocked = second.reserve(second.limit_bytes() - second.used_bytes()).unwrap();
+        assert!(live.apply_group(&[&a, &b]).is_err());
+        assert_eq!(second.refused_count(), 1);
+        assert!(live.apply_group(&[&a, &repeated]).unwrap().tables()[&table].has_binary_keys());
+        drop(blocked);
+        assert_eq!(usage(), baseline);
+        let next = live.apply_group(&[&a, &b]).unwrap();
+        assert!(first.used_bytes() > baseline.0);
+        assert!(second.used_bytes() > baseline.1);
+        drop(next);
+        assert_eq!(usage(), baseline);
+    }
+
+    #[test]
     fn live_index_apply_group_matches_sequential_apply() {
         let seq_memory = MemoryBudget::new(1 << 24);
         let grp_memory = MemoryBudget::new(1 << 24);

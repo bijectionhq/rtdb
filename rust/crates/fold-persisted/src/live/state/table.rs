@@ -35,6 +35,15 @@ impl BinaryKeys {
     }
 
     pub(super) fn append_batches(&mut self, batches: &[&IndexBatch]) -> Result<bool> {
+        for run in batches.chunk_by(|a, b| {
+            Arc::ptr_eq(a.arrow_reservation().budget(), b.arrow_reservation().budget())
+        }) {
+            if !self.append_in_budget(run)? { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    fn append_in_budget(&mut self, batches: &[&IndexBatch]) -> Result<bool> {
         use arrow_array::BinaryArray;
 
         let Some(first) = batches.first() else { return Ok(true); };
