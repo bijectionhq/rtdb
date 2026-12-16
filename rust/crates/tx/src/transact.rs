@@ -194,6 +194,8 @@ pub struct AdapterSubmission {
     pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
     pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
+    /// Request-local memo of the submit/publication/fence/custody fingerprint before client-admission binding.
+    pub(crate) cached_base_fingerprint: std::sync::OnceLock<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -489,12 +491,16 @@ impl GuardedWrite {
 
     /// Bind an admitted structured stamp to a typed decision and its canonical retries.
     pub fn with_custody_edep(mut self, cover: Option<u64>) -> Result<Self> {
-        self.adapter.as_mut().ok_or_else(invalid_record)?.custody_edep = cover;
+        let adapter = self.adapter.as_mut().ok_or_else(invalid_record)?;
+        adapter.custody_edep = cover;
+        adapter.cached_base_fingerprint = std::sync::OnceLock::new();
         Ok(self)
     }
 
     pub fn with_fence_premises(mut self, fences: FencePremises) -> Result<Self> {
-        self.adapter.as_mut().ok_or_else(invalid_record)?.fences = fences;
+        let adapter = self.adapter.as_mut().ok_or_else(invalid_record)?;
+        adapter.fences = fences;
+        adapter.cached_base_fingerprint = std::sync::OnceLock::new();
         Ok(self)
     }
 
@@ -660,6 +666,7 @@ impl GuardedWrite {
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
+                cached_base_fingerprint: std::sync::OnceLock::new(),
             }),
             request_digest: None,
             request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
@@ -959,6 +966,7 @@ impl GuardedWrite {
             if !submission.submit.fence_lineage_matches_writes() {
                 return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence write and its lineage name travel together"));
             }
+            submission.cached_base_fingerprint = std::sync::OnceLock::new();
         } else if fence_lineage.is_some() {
             return Err(invalid_record());
         }

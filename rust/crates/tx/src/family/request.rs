@@ -83,6 +83,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
+                cached_base_fingerprint: std::sync::OnceLock::new(),
             })
         }).transpose()?,
         request_digest: None,

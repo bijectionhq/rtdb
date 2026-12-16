@@ -145,7 +145,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
-    bindings: BTreeMap<(rtdb_typed::erase::binding::BindingRef, adapter::Key), rtdb_typed::erase::binding::BindingEvidence>,
+    bindings: BTreeMap<rtdb_typed::erase::binding::BindingRef, rtdb_typed::erase::binding::BindingEvidence>,
     pub(super) binding_time: rtdb_typed::erase::binding::BindingTime,
     binding_adoption: Option<std::sync::Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
@@ -258,11 +258,16 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             .filter(|version| !version.table.is_legal_hold())
             .flat_map(|version| version.row.units.iter())
             .filter(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some()).cloned();
-        for unit in submit.put_units().into_iter().chain(read_units).chain(held_generations) {
-            if !predecessor.erased.contains_key(&unit) {
-                let closed = erased_unit(view, &unit)?;
-                predecessor.erased.insert(unit, closed);
-            }
+        let unique_units: BTreeSet<Vec<u8>> = submit.put_units().into_iter().chain(read_units).chain(held_generations)
+            .filter(|unit| !predecessor.erased.contains_key(unit)).collect();
+        let closed_units = all_read(unique_units.into_iter().map(|unit| {
+            let closed = erased_unit(view, &unit)?;
+            Ok((unit, closed))
+        }))?;
+        predecessor.erased.extend(closed_units);
+        if let Some(time) = assigned {
+            let locator = crate::typed::placer::Locator::new(view.head, typed_places);
+            predecessor.preload_unit_bindings(submit, &locator, time)?;
         }
         Ok(predecessor)
     }
@@ -378,10 +383,45 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
 
-    pub(super) fn read_unit_binding(
-        &mut self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key,
-        locator: &crate::typed::placer::Locator, time: Timestamp,
+    fn preload_unit_bindings(
+        &mut self, submit: &adapter::Submit, locator: &crate::typed::placer::Locator, time: Timestamp,
     ) -> Result<()> {
+        use rtdb_typed::erase::binding;
+
+        if !self.definitions.contains_key(&binding::table()) {
+            return Ok(());
+        }
+        let table_ref = binding::table().table_ref();
+        let bindings: BTreeSet<&binding::BindingRef> = submit.all_ops()
+            .flat_map(adapter::Mutation::binding_refs)
+            .filter(|binding| {
+                !binding.place.is_empty()
+                    && binding.place.len() <= rtdb_typed::model::MAX_KEY_BYTES
+                    && !self.bindings.contains_key(*binding)
+                    && matches!(locator.cell(&table_ref, &binding.key()), rtdb_value::cell::Cell::At(_))
+            })
+            .collect();
+        if bindings.is_empty() {
+            return Ok(());
+        }
+        let loaded = all_read(bindings.into_iter().map(|binding| {
+            self.load_unit_binding(binding, locator, time).map(|entry| (binding.clone(), entry))
+        }))?;
+        for (binding, entry) in loaded {
+            self.apply_unit_binding(binding, entry);
+        }
+        Ok(())
+    }
+
+    fn load_unit_binding(
+        &self, binding: &rtdb_typed::erase::binding::BindingRef,
+        locator: &crate::typed::placer::Locator, time: Timestamp,
+    ) -> Result<(
+        Option<(TableName, Vec<u8>, Vec<typed::Row>)>,
+        Option<(TableName, Vec<u8>, Vec<typed::Row>)>,
+        Option<Vec<u8>>,
+        rtdb_typed::erase::binding::BindingEvidence,
+    )> {
         use rtdb_typed::erase::binding::{self, BindingEvidence, BindingState};
         use rtdb_value::cell::Cell;
 
@@ -393,16 +433,18 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let proposed = binding.intent.unit();
         if proposed.anchor().cell_number() != cell {
             // The common judge checks the complete proposal before it can create or use this point.
-            self.bindings.insert((binding.clone(), carrier.clone()), BindingEvidence::Vacant { point });
-            return Ok(());
+            return Ok((None, None, None, BindingEvidence::Vacant { point }));
         }
         let attachment_table = binding::attachment_table();
         let attachment = binding.intent.descendant().and_then(|_| self.definitions.get(&attachment_table))
             .map(|def| (def, binding.attachment_key()));
-        if let Some((def, key)) = attachment {
-            let rows = entity_rows(self.view, def, &key)?;
-            self.rows.insert((attachment_table, key), rows);
-        }
+        let loaded_attachment = match attachment {
+            Some((def, key)) => {
+                let rows = entity_rows(self.view, def, &key)?;
+                Some((attachment_table, key, rows))
+            }
+            None => None,
+        };
         let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
         let rows = entity_rows(self.view, def, &key)?;
         let state = unit_binding_state(self.view, &rows, time, Some(point))?;
@@ -421,12 +463,39 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         } else {
             current
         };
-        if matches!(evidence, BindingEvidence::Live { .. } | BindingEvidence::Vacant { .. }) {
-            self.erased.insert(proposed.bytes(), false);
-        }
+        let open_unit = matches!(evidence, BindingEvidence::Live { .. } | BindingEvidence::Vacant { .. })
+            .then(|| proposed.bytes());
         let rows = if state == BindingState::Vacant { Vec::new() } else { rows };
-        self.rows.insert((table, key), rows);
-        self.bindings.insert((binding.clone(), carrier.clone()), evidence);
+        Ok((loaded_attachment, Some((table, key, rows)), open_unit, evidence))
+    }
+
+    fn apply_unit_binding(
+        &mut self, binding: rtdb_typed::erase::binding::BindingRef,
+        (attachment, binding_rows, open_unit, evidence): (
+            Option<(TableName, Vec<u8>, Vec<typed::Row>)>,
+            Option<(TableName, Vec<u8>, Vec<typed::Row>)>,
+            Option<Vec<u8>>,
+            rtdb_typed::erase::binding::BindingEvidence,
+        ),
+    ) {
+        if let Some((table, key, rows)) = attachment {
+            self.rows.insert((table, key), rows);
+        }
+        if let Some(unit) = open_unit {
+            self.erased.insert(unit, false);
+        }
+        if let Some((table, key, rows)) = binding_rows {
+            self.rows.insert((table, key), rows);
+        }
+        self.bindings.insert(binding, evidence);
+    }
+
+    pub(super) fn read_unit_binding(
+        &mut self, binding: &rtdb_typed::erase::binding::BindingRef, _carrier: &adapter::Key,
+        locator: &crate::typed::placer::Locator, time: Timestamp,
+    ) -> Result<()> {
+        let entry = self.load_unit_binding(binding, locator, time)?;
+        self.apply_unit_binding(binding.clone(), entry);
         Ok(())
     }
 
@@ -510,8 +579,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key)
         -> std::result::Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>
     {
-        let key = (binding.clone(), carrier.clone());
-        self.bindings.get(&key).copied().ok_or(Refusal::BindingUnread { binding: key.0, carrier: key.1 })
+        self.bindings.get(binding).copied().ok_or_else(|| Refusal::BindingUnread {
+            binding: binding.clone(),
+            carrier: carrier.clone(),
+        })
     }
 
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
