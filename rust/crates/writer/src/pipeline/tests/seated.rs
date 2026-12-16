@@ -2937,12 +2937,18 @@ async fn a_burst_batch_refused_before_anything_was_sent_is_sent_again_at_its_pos
     let handle = crate::WriterHandle::new(writer);
 
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
-    let (first, second) = tokio::join!(handle.transact(put(1, 1, "first")), handle.transact(put(2, 2, "second")));
-    let (first, second) = (first.unwrap(), second.unwrap());
+    let (first_reply, first) = tokio::sync::oneshot::channel();
+    let (second_reply, second) = tokio::sync::oneshot::channel();
+    use crate::pipeline::writer::Origin;
+    handle.enqueue_pinned_writes([
+        (put(1, 1, "first"), Origin::Local(first_reply)),
+        (put(2, 2, "second"), Origin::Local(second_reply)),
+    ]);
+    let first = first.await.unwrap().unwrap();
+    let second = second.await.unwrap().unwrap();
     assert_eq!(faults.pending(LogCall::Append), 0, "the refusal was taken");
-    let mut positions = vec![first.basis.position(), second.basis.position()];
-    positions.sort_unstable();
-    assert_eq!(positions, vec![head.0 + 1, head.0 + 2], "the resend keeps the positions the batch claimed");
+    assert_eq!([first.basis.position(), second.basis.position()], [head.0 + 1, head.0 + 2],
+        "the resend keeps the positions the batch claimed");
 }
 
 #[tokio::test]
