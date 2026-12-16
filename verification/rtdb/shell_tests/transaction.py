@@ -2308,8 +2308,13 @@ class TransactionShellTests(ShellCase):
             ),
         )
         for original, mutant in (
-            ("submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
-             "submission_fingerprint(submit, None, submission.publication_intent)"),
+            ("if std::ptr::eq(submit, &submission.submit)", "if true"),
+            ("let computed = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
+             "let computed = submission_fingerprint(submit, None, submission.publication_intent)"),
+            ("let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
+             "let base = submission_fingerprint(submit, None, submission.publication_intent)"),
+            ("return Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep, tag));",
+             "return Ok(base);"),
             ("bind_fence_fingerprint(base, fences), custody_edep", "base, custody_edep"),
             ("bind_custody_edep_fingerprint(bind_fence_fingerprint(base, fences), custody_edep)", "bind_fence_fingerprint(base, fences)"),
         ):
