@@ -92,7 +92,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
 async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_versions_but_not_a_later_one() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let before_the_later_version = child.applied_head().await.unwrap().cut();
-    cell.at(4_000);
+    cell.advance_by(1_000);
     child.transact(put(5, 1, "written after the erase")).await.unwrap();
     child.retained_root(None).await.unwrap();
 
@@ -168,7 +168,7 @@ async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() 
     assert!(first[&position].reached.contains(&CHILD), "{first:?}");
     assert_eq!(applied().await, issued);
 
-    cell.at(4_000);
+    cell.advance_by(1_000);
     child.transact(put(5, 3, "flushed after the first pass")).await.unwrap();
     child.retained_root(None).await.unwrap();
     let second = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
@@ -190,7 +190,7 @@ async fn a_live_writer_transacts_through_the_successor_of_a_file_an_erase_pass_p
     let (cell, mut parent, _child) = erased_in_a_family().await;
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "the pass punctured a file the writer's view names: {outcome:?}");
-    cell.at(5_000);
+    cell.advance_by(2_000);
     parent.transact(put(7, 2, "overwrites the kept row")).await.expect("the writer reads row 2 through the successor");
     assert_eq!(visible_docs(&parent).await, 1, "row 2 is read once, through its successor, and the erased row not at all");
 }
@@ -384,7 +384,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     assert_eq!(prefix.live().tables().get(&table()).unwrap().row_count(), 2);
     assert_eq!(visible_docs(&child).await, 3, "the inherited row, the child's kept row and its unflushed subject");
 
-    cell.at(3_000);
+    cell.reach(prefix.cut().system_time.0 + 1);
     parent.transact(request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     cell.past_lease();
     child.refresh().await.unwrap();
@@ -412,7 +412,7 @@ async fn an_erase_issued_after_the_fork_hides_the_childs_inherited_and_own_earli
 async fn a_descendant_compaction_planned_before_a_ledger_entry_is_refused_and_planned_again() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let (cell, mut parent, mut child) = erased_in_a_family().await;
-    cell.at(5_000);
+    cell.advance_by(2_000);
     child.transact(put(5, 7, "another flush")).await.unwrap();
     child.retained_root(None).await.unwrap();
     let request = cell.jobs.compaction_requests(CHILD, child.job_root().await.unwrap().unwrap()).await.unwrap().into_iter().next()
@@ -420,7 +420,7 @@ async fn a_descendant_compaction_planned_before_a_ledger_entry_is_refused_and_pl
     let built = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the job");
 
-    cell.at(6_000);
+    cell.advance_by(1_000);
     parent.transact(erase(6, 2)).await.unwrap();
     assert_eq!(child.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), None,
         "a job planned before the parent's newer ledger entry is not decided");
@@ -440,7 +440,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let built = cell.jobs.build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     assert!(built.is_derived());
 
-    cell.at(6_000);
+    cell.advance_by(3_000);
     parent.transact(erase(6, 2)).await.unwrap();
     assert_eq!(child.accept_job(request.clone(), JobReply::Built(built)).await.unwrap(), None,
         "an artefact planned before the parent's newer ledger entry is not decided");
@@ -456,7 +456,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
 async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it_came_back() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let (cell, mut parent, mut child) = erased_in_a_family().await;
-    cell.at(5_000);
+    cell.advance_by(2_000);
     child.transact(put(5, 7, "another flush")).await.unwrap();
     child.retained_root(None).await.unwrap();
     let request = cell.jobs.compaction_requests(CHILD, child.job_root().await.unwrap().unwrap()).await.unwrap().into_iter().next()
@@ -465,7 +465,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
         .await.unwrap().map(JobReply::Built) else { panic!("the root offers the job") };
     assert!(!rtdb_erase_ledger::erase_ledger::overtaken(cell.store.as_ref(), "test", &[CHILD, DATABASE], &request.ledger).await.unwrap(), "nothing overtook it when it came back");
 
-    cell.at(6_000);
+    cell.advance_by(1_000);
     parent.transact(erase(6, 2)).await.unwrap();
     let before = child.applied_head().await.unwrap().cut();
     let refused = child.publish_job(built, request.ledger.clone()).await.unwrap_err();
@@ -573,7 +573,7 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
     child.seal_parked(parked).await.unwrap();
     drop(child);
 
-    cell.at(3_000);
+    cell.reach(before_the_drop.system_time.0 + 1);
     parent.transact(request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     parent.retained_root(None).await.unwrap();
     let parked_reader = cell.reader(CHILD).await;
@@ -757,7 +757,7 @@ async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_publis
     assert!(!sketched(&after).await, "a replica installing the root after the job reads no sketch from the punctured page");
     assert!(sketched(&child).await, "the writer goes on from the page it installed");
 
-    cell.at(4_000);
+    cell.advance_by(1_000);
     child.transact(put(6, 7, "unrelated")).await.unwrap();
     let (published, _) = child.retained_root(None).await.unwrap();
     assert!(published > previous);
@@ -776,7 +776,7 @@ async fn a_replica_replaying_the_log_from_a_punctured_root_reaches_the_writers_i
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let (mut previous, _) = child.retained_root(None).await.unwrap();
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
-    cell.at(4_000);
+    cell.advance_by(1_000);
     for key in 6..9u8 {
         child.transact(put(key, i64::from(key) + 1, "after the job")).await.unwrap();
         let (published, _) = child.retained_root(None).await.unwrap();
@@ -2421,7 +2421,7 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
     assert_eq!(reads() - read, 10, "a steady read within L_KEY reads only the child's own mark");
     assert_eq!(visible_docs(&child).await, 1);
 
-    cell.at(6_000);
+    cell.advance_by(3_000);
     parent.transact(erase(6, 2)).await.unwrap();
     parent.retained_root(None).await.unwrap();
     child.refresh().await.unwrap();

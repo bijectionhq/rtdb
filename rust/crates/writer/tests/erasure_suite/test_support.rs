@@ -472,6 +472,10 @@ impl Cell {
         self.logs.set_keeper_interval(lower, upper);
     }
 
+    pub fn advance_by(&self, micros: i64) {
+        self.at(self.time.load(Ordering::SeqCst) + micros);
+    }
+
     pub fn at(&self, micros: i64) {
         self.time.store(micros, Ordering::SeqCst);
         self.logs.set_keeper_interval(micros, micros);
