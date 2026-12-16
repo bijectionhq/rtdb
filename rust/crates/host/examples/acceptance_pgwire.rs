@@ -6,8 +6,16 @@ mod fixtures;
 #[path = "../tests/wire_support/mod.rs"]
 mod support;
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    tokio::runtime::Builder::new_multi_thread()
+        .thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES)
+        .enable_all()
+        .build()
+        .expect("start RTDB acceptance runtime")
+        .block_on(serve());
+}
+
+async fn serve() {
     let mut args = std::env::args_os().skip(1);
     let ready = args.next().expect("a path for the ready port");
     let isolated = args.next().map(|value| value.to_str().unwrap().parse::<u32>().expect("an isolated database count")).unwrap_or(0);
