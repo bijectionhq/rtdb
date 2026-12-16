@@ -34,9 +34,14 @@ struct GatedWriter {
 impl logkeeper_contract::Writer for GatedWriter {
     fn segment(&self) -> &logkeeper_contract::SegmentRef { self.inner.segment() }
 
-    fn send(&self, at: Lsn, records: Vec<Record>) -> logkeeper_contract::WriteResult<logkeeper_contract::Pending> {
+    fn append_with_ceiling(
+        &self,
+        at: Lsn,
+        records: Vec<Record>,
+        max_wall_us: Option<i64>,
+    ) -> logkeeper_contract::WriteResult<logkeeper_contract::Pending> {
         if !self.barrier.armed.swap(false, Ordering::SeqCst) {
-            return self.inner.send(at, records);
+            return self.inner.append_with_ceiling(at, records, max_wall_us);
         }
         let last = Lsn(at.0 + records.len() as u64 - 1);
         let barrier = Arc::clone(&self.barrier);
@@ -44,7 +49,7 @@ impl logkeeper_contract::Writer for GatedWriter {
         let append = tokio::spawn(async move {
             barrier.entered.notify_one();
             barrier.release.notified().await;
-            writer.send(at, records)?.await
+            writer.append_with_ceiling(at, records, max_wall_us)?.await
         });
         Ok(logkeeper_contract::Pending::new(at, last, Box::pin(async move { append.await.unwrap() })))
     }
