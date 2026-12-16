@@ -381,6 +381,10 @@ pub async fn registers(bound: &Bound<'_>) -> Result<Registers> {
     Ok(Registers::new(register_store(bound).await?))
 }
 
+fn apple_sync() -> Result<rtdb_store_fs::AppleSync> {
+    rtdb_store_fs::AppleSync::from_setting(std::env::var("RTDB_APPLE_SYNC").ok().as_deref())
+}
+
 /// The register space the cell's registers live in: a local provider leaf under the deployment's `registers/`
 /// directory, or an S3 bucket's register space with conditional puts.
 pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpace> {
@@ -391,6 +395,7 @@ pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpac
                 Anomaly::from_code(crate::errors::IO, format!("{}: {error}", dir.display()))
             })?;
             let opened = rtdb_store_fs::FsConfig::new(dir)
+                .with_apple_sync(apple_sync()?)
                 .open(rtdb_blob::IoRegion::new(), &rtdb_blob::StorageRoot::root())
                 .await?;
             Ok(opened.registers)
@@ -465,7 +470,7 @@ async fn local_objects(
         Anomaly::from_code(crate::errors::IO, format!("{}: {error}", dir.display()))
     })?;
     let io = rtdb_blob::IoRegion::new();
-    let config = rtdb_store_fs::FsConfig::new(dir);
+    let config = rtdb_store_fs::FsConfig::new(dir).with_apple_sync(apple_sync()?);
     let opened = config.open(Arc::clone(&io), root).await?;
     let retirement = if with_retirement { Some(Arc::new(config.open_retirement(io, root).await?)) } else { None };
     Ok(OpenedObjects { opened, retirement })

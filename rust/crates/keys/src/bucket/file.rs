@@ -262,7 +262,7 @@ fn write_temp(directory: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     }
     let written = options.open(&temp).and_then(|mut file| {
         file.write_all(bytes)?;
-        file.sync_all()
+        sync_file(&file)
     });
     if let Err(error) = written {
         let _ = fs::remove_file(&temp);
@@ -286,8 +286,25 @@ fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn sync_file(file: &fs::File) -> io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    {
+        if std::env::var("RTDB_APPLE_SYNC").ok().is_some_and(|v| v.trim().eq_ignore_ascii_case("fsync")) {
+            use std::os::fd::AsRawFd;
+            unsafe extern "C" {
+                fn fsync(fd: std::ffi::c_int) -> std::ffi::c_int;
+            }
+            if unsafe { fsync(file.as_raw_fd()) } == 0 {
+                return Ok(());
+            }
+            return Err(io::Error::last_os_error());
+        }
+    }
+    file.sync_all()
+}
+
 fn sync_directory(directory: &Path) -> io::Result<()> {
-    fs::File::open(directory)?.sync_all()
+    sync_file(&fs::File::open(directory)?)
 }
 
 fn parent(path: &Path) -> io::Result<&Path> {

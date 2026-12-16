@@ -238,6 +238,19 @@ pub(crate) async fn write_l0(
         .ok_or_else(|| invalid("A nonempty live table produced no pages"))?
         .finish()?;
     let directory = PageDirectory::capture(&mut file, memory)?;
+    #[cfg(target_vendor = "apple")]
+    if std::env::var("RTDB_APPLE_SYNC").ok().is_some_and(|v| v.trim().eq_ignore_ascii_case("fsync")) {
+        use std::os::fd::AsRawFd;
+        unsafe extern "C" {
+            fn fsync(fd: std::ffi::c_int) -> std::ffi::c_int;
+        }
+        if unsafe { fsync(file.as_raw_fd()) } != 0 {
+            return Err(io_error(std::io::Error::last_os_error()));
+        }
+    } else {
+        file.sync_all().map_err(io_error)?;
+    }
+    #[cfg(not(target_vendor = "apple"))]
     file.sync_all().map_err(io_error)?;
     drop(file);
     let data_name = names.next();
