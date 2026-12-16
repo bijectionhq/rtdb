@@ -28,7 +28,7 @@ use rtdb_tx::{
     request::{PublicationDecision, Request},
     transact::{
         Frame, HeadState, Lookup,
-        Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
+        PreparedAppend, Receipt, ResolvedTransact, WriteAuthority, GuardedWrite, TransactState,
     },
 };
 use rtdb_value::{
@@ -69,6 +69,33 @@ pub(crate) struct SnapshotMark {
     pub(crate) position: u64,
 }
 
+/// Only plain decisions made without replay or deadline evidence can construct this value.
+pub(crate) struct PreResolved {
+    pub(crate) mark: SnapshotMark,
+    context: ResolverContext,
+    append: Box<rtdb_tx::transact::RebindableAppend>,
+}
+
+struct ResolverContext {
+    features: &'static [&'static str],
+    authority: Option<([u8; 32], Option<rtdb_value::labels::LabelScope>)>,
+    visibility: Option<rtdb_value::labels::DecisionVisibility>,
+    epoch: rtdb_value::coord::WriterEpoch,
+    retention: std::time::Duration,
+    erasure_bound: std::time::Duration,
+}
+
+impl ResolverContext {
+    fn matches(&self, write: WriteContext<'_>, epoch: rtdb_value::coord::WriterEpoch, durable: &TransactState) -> bool {
+        self.features == write.features && self.epoch == epoch
+            && self.authority.as_ref().map(|(namespace, labels)| (*namespace, labels.as_ref()))
+                == write.authority.map(|scope| (scope.receipt_namespace, scope.labels))
+            && self.visibility.as_ref() == write.visibility
+            && self.retention == durable.adapter_receipt_retention()
+            && self.erasure_bound == durable.legal_erasure_bound()
+    }
+}
+
 /// Passive: the speculative head as the writer last published it, shared by typed reads and callers prefetching writes.
 /// Both read on the caller's task.
 pub(crate) struct DecisionSnapshot {
@@ -99,14 +126,14 @@ impl DecisionSnapshot {
         prefetch(&self.durable, buffers, &BTreeSet::from([key]), self.durable.cut(), admission).await
     }
 
-    /// Every read a decision of `request` makes at this snapshot, round by round as the pure decision asks for them,
-    /// charged to `admission`. The decision itself is discarded: the writer decides again at its own head with these
-    /// reads brought forward ([`ReadSet::touched`], [`ReadSet::rebase`]).
+    /// Resolve on the caller's task and retain the evidence even when the decision needs fresh dispatch.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn prefetch(
-        &self, request: &GuardedWrite, features: &[&str], claims: &(dyn ClaimVerifier + Sync),
-        authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_value::labels::DecisionVisibility>, buffers: &Arc<BufferPool>,
+        &self, request: &GuardedWrite, features: &'static [&'static str], claims: &(dyn ClaimVerifier + Sync),
+        authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_value::labels::DecisionVisibility>,
+        epoch: Option<rtdb_value::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
         admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
-    ) -> Result<ReadSet> {
+    ) -> Result<(ReadSet, Option<PreResolved>)> {
         let kernel = Request::Write(Box::new(request.clone()));
         let cut = self.head.cut();
         let keys = dispatch_read_keys(&self.head, &kernel, authority)?;
@@ -123,25 +150,44 @@ impl DecisionSnapshot {
             }
         };
         let mut replay_admission = Admission::read(&self.memory)?;
-        let replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.memory);
+        let replays = request.adapter.as_ref().map(|_| rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.memory));
+        let mut needed_armings = false;
         loop {
             if let Some(deadlines) = &self.deadlines {
+                if replays.is_none() { needed_armings |= !deadlines.armings(&self.head, &reads)?.is_empty(); }
                 deadlines.settle(&self.head, &mut reads, admission).await?;
             }
-            let mut write = WriteContext::new(features, claims, authority).with_visibility(visibility)
-                .with_answer_replays(&replays);
+            let mut write = WriteContext::new(features, claims, authority).with_visibility(visibility);
+            if let Some(replays) = &replays { write = write.with_answer_replays(replays); }
+            else if let Some(epoch) = epoch { write = write.with_counter_epoch(epoch); }
             write.adapter_receipt_retention = self.adapter_receipt_retention;
             write.legal_erasure_bound = self.legal_erasure_bound;
-            let frame = Frame::at(Version(self.mark.position + 1)).with_census_moment(cut.system_time);
+            let moment = cut.system_time.max(self.head.meta.census_fold().moment_time());
+            let frame = Frame::at(Version(self.mark.position + 1)).with_census_moment(moment);
             let context = DecisionContext::for_write(frame, cut.system_time, write)
                 .with_committed_fence_head(&self.durable.meta);
             let more = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context, self.record_facts)? {
                 Dispatched::NeedReads(more) => more,
-                Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Decided(..) | Dispatched::Publication(_) => {
-                    return Ok(reads);
+                Dispatched::Decided(prepared, staged) => {
+                    let resolved = if let Some(epoch) = epoch
+                        && replays.is_none() && !needed_armings
+                        && reads.reaction_keys().is_none_or(|keys| keys.is_empty())
+                        && let Some(append) = prepared.into_rebindable(staged, request, &self.head)?
+                    {
+                        Some(PreResolved {
+                            mark: self.mark, append: Box::new(append),
+                            context: ResolverContext {
+                                features, epoch, visibility: visibility.cloned(),
+                                authority: authority.map(|scope| (scope.receipt_namespace, scope.labels.cloned())),
+                                retention: self.adapter_receipt_retention, erasure_bound: self.legal_erasure_bound,
+                            },
+                        })
+                    } else { None };
+                    return Ok((reads, resolved));
                 }
+                Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Publication(_) => return Ok((reads, None)),
             };
-            replays.read_at(&self.head, buffers, &mut replay_admission).await?;
+            if let Some(replays) = &replays { replays.read_at(&self.head, buffers, &mut replay_admission).await?; }
             reads.merge(prefetch(&self.head, buffers, &more, cut, admission).await?)?;
         }
     }
@@ -463,6 +509,57 @@ impl SpeculativeHead {
         Ok((head, keys))
     }
 
+    /// Validate every dependency against the retained suffix before consuming the provisional append.
+    /// The caller has already checked the acknowledged retry ledger and excluded local turns.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn judge_preresolved(
+        &self, resolved: PreResolved, reads: &mut ReadSet, keys: &BTreeSet<ReadKey>, head: &HeadState,
+        request: &Request, context: DecisionContext<'_>, epoch: rtdb_value::coord::WriterEpoch, admission: &mut Admission, staging_room: u64,
+    ) -> Result<Option<UnpublishedDecision>> {
+        let Request::Write(request) = request else { return Ok(None) };
+        let PreResolved { mark, context: original, append } = resolved;
+        if !original.matches(context.write, epoch, &self.durable) || head.cut() != self.predecessor()
+            || reads.cut().basis.position() != mark.position || keys.iter().any(|key| !reads.contains(key))
+            || append.write().retained_batch_bytes() > staging_room
+            || request.adapter.is_some() || request.window.not_before.is_some() || request.window.not_after.is_some()
+            || rtdb_tx::time_window::TimeWindow::of(request) != rtdb_tx::time_window::TimeWindow::OPEN
+            || request.publication_live_until().is_some() || request.fence_read_count().is_some()
+        {
+            return Ok(None);
+        }
+        let Some((written, staged)) = self.staged_since(mark) else { return Ok(None) };
+        if written.is_empty() && reads.cut() != head.cut() { return Ok(None); }
+        let namespace = request.receipt_namespace(context.write.authority.map(|scope| scope.receipt_namespace));
+        let identity = TxKey { namespace, key: request.key.clone() };
+        if self.is_deciding(&identity) { return Ok(None); }
+
+        // A receipt is conservatively stale even if no write changed its iid. Exclude
+        // physical conflicts first, then advance only its visibility instant in memory.
+        let touched = reads.touched(mark.position, &written);
+        if !touched.is_empty() {
+            let receipt = TransactState::anchored_receipt_read_key(&request.key, namespace, request.anchor);
+            if touched.len() != 1 || !touched.contains(&receipt) { return Ok(None); }
+            let table = rtdb_fold_core::temporal::time_map::receipts_table();
+            let Some(batch) = append.write().tables().get(&table).and_then(|write| write.batch()) else { return Ok(None) };
+            let iid = batch.header(0)?.iid;
+            if staged.iter().any(|write| write.tables().get(&table).is_some_and(|ledger| {
+                ledger.batch().is_none_or(|batch| batch.headers().iter().any(|event| event.iid == iid))
+            })) {
+                return Ok(None);
+            }
+            let residual = reads.bring_forward(touched, &[], head.cut(), head.snapshot().lineage_erasures(), admission)?;
+            if !residual.is_empty() || reads.receipt(request.anchor, namespace.as_ref(), &request.key)?.is_some() {
+                return Ok(None);
+            }
+        }
+        self.require_append_room()?;
+        self.require_after_decided(context.frame.position.0)?;
+        let Some((prepared, write)) = append.rebind_order(request, context.frame, context.now, head, self.durable.memory())?
+            else { return Ok(None) };
+        if write.retained_batch_bytes() > staging_room { return Ok(None); }
+        Self::unpublished(identity, context.frame, prepared, write).map(Some)
+    }
+
     /// Dispatches any closed [`Request`] and prepares transaction decisions without advancing the head.
     pub(crate) fn decide_kernel(
         &self,
@@ -535,6 +632,10 @@ impl SpeculativeHead {
         if write.retained_batch_bytes() > staging_room {
             return Err(rtdb_catalog::WritePressure::UnpublishedBytes.into_anomaly());
         }
+        Self::unpublished(identity, frame, prepared, write).map(SpeculationDecision::Append)
+    }
+
+    fn unpublished(identity: TxKey, frame: Frame, prepared: PreparedAppend, write: Arc<StagedWrite>) -> Result<UnpublishedDecision> {
         let cut = prepared.cut();
         if cut.basis.position() != frame.position.0 {
             return Err(order_error("The prepared cut does not match the candidate's decision version"));
@@ -543,7 +644,7 @@ impl SpeculativeHead {
         let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
         let (batch, entry) = StagedBatch::from_decision(prepared)?;
         let pending = InFlight { position: frame.position.0, key: identity, batch, write, meta, cut };
-        Ok(SpeculationDecision::Append(UnpublishedDecision { pending, footprint, entry }))
+        Ok(UnpublishedDecision { pending, footprint, entry })
     }
 
     fn require_append_room(&self) -> Result<()> {
@@ -840,6 +941,162 @@ mod tests {
                 SpeculationDecision::Publication(_) => unreachable!("write never produces publication"),
             }
         }
+    }
+
+    fn literal_put(key: u8, id: u8) -> GuardedWrite {
+        use rtdb_tx::transact::{Cell, Row};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+
+        GuardedWrite {
+            then: Effects::rows(vec![RowEffect::Put {
+                table: TableRef::new("public", "docs"), if_absent: false,
+                rows: vec![Row {
+                    id: EntityId::Binary(vec![id]), valid: Some(Interval::ALL.into()),
+                    cells: StructFields::from([("v".into(), Cell::Value(Value::I64(i64::from(key))))]),
+                }],
+            }]),
+            ..delete(&[key; 16])
+        }
+    }
+
+    fn guarded_insert() -> GuardedWrite {
+        GuardedWrite {
+            guards: vec![rtdb_tx::transact::Guard::Version {
+                table: TableRef::new("public", "docs"), id: EntityId::Binary(vec![1]),
+                valid_at: Some(Timestamp(500)), expect: rtdb_tx::transact::Version::Absent,
+            }],
+            ..literal_put(3, 2)
+        }
+    }
+
+    const EPOCH: rtdb_value::coord::WriterEpoch = rtdb_value::coord::WriterEpoch(7);
+
+    fn judge_context() -> DecisionContext<'static> {
+        let frame = Frame::at(Version(3)).granted(rtdb_tx::transact::GrantedTime {
+            predecessor: Some(Timestamp(1_001)), request: rtdb_tx::system_time::TimeReq::Observed(20_000), lead: None,
+        }).with_witnessed_lower(Timestamp(19_000)).with_census_moment(Timestamp(21_000));
+        DecisionContext::for_write(frame, Timestamp(19_000), WriteContext::new(&[], &NoClaims, None).with_counter_epoch(EPOCH))
+    }
+
+    async fn resolve_before_intervening_put(
+        pipeline: &mut SpeculativeHead, store: &Arc<UnitStore>, buffers: &Arc<BufferPool>, admission: &mut Admission,
+        request: &GuardedWrite, intervening_id: u8,
+    ) -> Result<(ReadSet, PreResolved)> {
+        decide_at(pipeline, store, Frame::at(Version(1)), &literal_put(1, 0)).await?;
+        pipeline.acknowledge(1)?;
+        let snapshot = pipeline.decision_snapshot()?;
+        let (reads, resolved) = snapshot.prefetch(request, &[], &NoClaims, None, None, Some(EPOCH), buffers, admission, None).await?;
+        let resolved = resolved.expect("literal write on an existing table");
+        decide_at(pipeline, store, Frame::at(Version(2)), &literal_put(2, intervening_id)).await?;
+        Ok((reads, resolved))
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_matches_fresh_dispatch_after_disjoint_put() -> Result<()> {
+        compare_rebound(guarded_insert()).await?;
+        let mut removal = delete(&[3; 16]);
+        removal.then = Effects::rows(vec![RowEffect::Delete {
+            table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(vec![0])],
+            valid: Some(rtdb_value::time::Interval::ALL.into()),
+        }]);
+        compare_rebound(removal).await
+    }
+
+    async fn compare_rebound(request: GuardedWrite) -> Result<()> {
+        use rtdb_fold_persisted::sections::TxBatch;
+        use rtdb_value::schema::Schema;
+
+        let store = rtdb_unit_store::memory::writer();
+        let mut pipeline = speculative(&store);
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(pipeline.durable().memory())?;
+        let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 4).await?;
+        let kernel = Request::Write(Box::new(request));
+        let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
+        let context = judge_context();
+        let fast = pipeline.judge_preresolved(resolved, &mut reads, &keys, &head, &kernel, context, EPOCH, &mut admission, u64::MAX)?
+            .expect("disjoint write");
+        let fresh = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
+        let SpeculationDecision::Append(slow) = pipeline.decide_kernel(&kernel, &fresh, context, None, u64::MAX)?
+            else { panic!("fresh write must append") };
+        assert_eq!(fast.cut(), slow.cut());
+        assert_eq!(fast.cut().basis.position(), 3);
+        assert_eq!(fast.write().tx_key(), slow.write().tx_key());
+        assert_eq!(fast.write().predecessor(), slow.write().predecessor());
+        assert_eq!(fast.write().retained_batch_bytes(), slow.write().retained_batch_bytes());
+        assert_eq!(fast.footprint, slow.footprint);
+        assert_eq!(fast.pending.batch.transaction().receipt(), slow.pending.batch.transaction().receipt());
+        assert_eq!(fast.pending.meta.snapshots()?, slow.pending.meta.snapshots()?);
+        assert_eq!(fast.pending.meta.census_fold().moment_time(), Timestamp(21_000));
+        assert_eq!(fast.entry.section(TxBatch::NAME).unwrap().bytes(), slow.entry.section(TxBatch::NAME).unwrap().bytes());
+        assert_eq!(fast.entry, slow.entry);
+        assert_eq!(fast.write().tables().len(), slow.write().tables().len());
+        for (table, actual) in fast.write().tables() {
+            let expected = &slow.write().tables()[table];
+            assert_eq!(actual.column_types(), expected.column_types());
+            let actual = actual.batch().unwrap();
+            let expected = expected.batch().unwrap();
+            assert_eq!(actual.headers(), expected.headers());
+            assert_eq!(actual.arrow(), expected.arrow());
+            for (left, right) in actual.arrow().columns().iter().zip(expected.arrow().columns()) {
+                let mut arrays = vec![(left.to_data(), right.to_data())];
+                while let Some((a, b)) = arrays.pop() {
+                    assert_eq!(a.buffers(), b.buffers());
+                    assert_eq!(a.nulls().map(|n| n.validity()), b.nulls().map(|n| n.validity()));
+                    assert_eq!(a.child_data().len(), b.child_data().len());
+                    arrays.extend(a.child_data().iter().cloned().zip(b.child_data().iter().cloned()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_excludes_clock_dependent_rows_and_guards() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut pipeline = speculative(&store);
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(pipeline.durable().memory())?;
+        decide_at(&mut pipeline, &store, Frame::at(Version(1)), &literal_put(1, 0)).await?;
+        pipeline.acknowledge(1)?;
+        let snapshot = pipeline.decision_snapshot()?;
+        let mut clock = guarded_insert();
+        let RowEffect::Put { rows, .. } = &mut clock.then.rows[0] else { unreachable!() };
+        rows[0].cells.insert("v".into(), rtdb_tx::transact::Cell::TxTime);
+        let mut current = guarded_insert();
+        let rtdb_tx::transact::Guard::Version { valid_at, .. } = &mut current.guards[0] else { unreachable!() };
+        *valid_at = None;
+        for request in [clock, current, delete(&[3; 16])] {
+            let (_, resolved) = snapshot.prefetch(&request, &[], &NoClaims, None, None, Some(EPOCH),
+                &buffers, &mut admission, None).await?;
+            assert!(resolved.is_none());
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_declines_a_changed_guard_and_dispatch_sees_the_staged_put() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut pipeline = speculative(&store);
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(pipeline.durable().memory())?;
+        let request = guarded_insert();
+        let (mut reads, resolved) = resolve_before_intervening_put(&mut pipeline, &store, &buffers, &mut admission, &request, 1).await?;
+        let mark = resolved.mark;
+        let kernel = Request::Write(Box::new(request));
+        let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
+        let context = judge_context();
+        assert!(pipeline.judge_preresolved(resolved, &mut reads, &keys, &head, &kernel, context, EPOCH, &mut admission, u64::MAX)?.is_none());
+        let (written, staged) = pipeline.staged_since(mark).unwrap();
+        let touched = reads.touched(mark.position, &written);
+        assert!(touched.iter().any(|key| matches!(key, ReadKey::Point { .. })));
+        assert!(reads.bring_forward(touched, &staged, head.cut(), head.snapshot().lineage_erasures(), &mut admission)?.is_empty());
+        let reads = reads.rebase(head.cut(), ReadSet::empty(head.cut()))?;
+        let SpeculationDecision::Append(candidate) = pipeline.decide_kernel(&kernel, &reads, context, None, u64::MAX)?
+            else { panic!("failed guard must record the otherwise arm") };
+        assert_eq!(candidate.pending.batch.transaction().receipt().outcome,
+            rtdb_tx::transaction_api::settlement::Outcome::Otherwise { failed: vec![0] });
+        Ok(())
     }
 
     #[tokio::test]

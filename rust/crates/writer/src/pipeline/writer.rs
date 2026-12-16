@@ -65,7 +65,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind};
 use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
-use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision};
+use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision};
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
@@ -274,6 +274,7 @@ struct Work {
 /// A write's reads as its caller prefetched them on its own task at a [`DecisionSnapshot`] of the speculative head, and
 /// the read admission they are charged to until the writer decides the write.
 pub(super) struct Prefetched {
+    resolved: Option<PreResolved>,
     witness: Option<rtdb_log::time::PreparedWitness>,
     mark: SnapshotMark,
     /// Receipt comparison is always against the acknowledged ledger, even with a staged suffix.
@@ -338,14 +339,16 @@ impl Work {
             witness
         };
         let (reads, witness) = tokio::join!(
-            snapshot.prefetch(&self.request, features, &self.claims, authority, self.origin.visibility(), buffers, &mut admission, None),
+            snapshot.prefetch(&self.request, features, &self.claims, authority,
+                self.origin.visibility(), seat.map(|seat| seat.epoch), buffers, &mut admission, None),
             stamp,
         );
-        Ok(Prefetched { mark: snapshot.mark, durable, reads: reads?, admission, witness })
+        let (reads, resolved) = reads?;
+        Ok(Prefetched { mark: snapshot.mark, durable, reads, resolved, admission, witness })
     }
 
-    /// Reuse only facts. Each repair replaces residual keys only at its exact predecessor.
-    /// Retained preparations keep their original marks for first_reads.
+    /// Repairs replace residual keys only at their exact predecessor.
+    /// Retained reads and decisions keep their original mark for validation.
     async fn refresh(
         &mut self, snapshot: &DecisionSnapshot, cohort: &RefreshCohort, partial: Option<decisions::Repair>,
         features: &'static [&'static str], buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
@@ -356,7 +359,7 @@ impl Work {
         let namespace = self.request.receipt_namespace(authority.map(|scope| scope.receipt_namespace));
         let key = TransactState::anchored_receipt_read_key(&self.request.key, namespace, self.request.anchor);
         let (mut admission, prior, retained, repair) = match (retained, partial) {
-            (Some(p), _) => (p.admission, Some(p.durable), Some((p.mark, p.reads)), None),
+            (Some(p), _) => (p.admission, Some(p.durable), Some((p.mark, p.reads, p.resolved)), None),
             (None, Some(p)) if p.mark == snapshot.mark => (p.admission, None, None, Some((p.reads, p.missing))),
             (None, _) => (Admission::read(memory)?, None, None, None),
         };
@@ -371,17 +374,17 @@ impl Work {
             witness
         };
         let refresh = async {
-            if let Some((mark, reads)) = retained {
+            if let Some((mark, reads, resolved)) = retained {
                 tracing::debug!(target: "rtdb::writer::commit", retained_preparations = 1u64);
-                return Ok((mark, reads));
+                return Ok((mark, reads, resolved));
             }
-            let reads = snapshot.prefetch(&self.request, features, &self.claims, authority,
-                self.origin.visibility(), buffers, &mut admission, repair).await?;
-            Ok::<_, Anomaly>((snapshot.mark, reads))
+            let (reads, resolved) = snapshot.prefetch(&self.request, features, &self.claims, authority,
+                self.origin.visibility(), cohort.seat.as_ref().map(|seat| seat.epoch), buffers, &mut admission, repair).await?;
+            Ok::<_, Anomaly>((snapshot.mark, reads, resolved))
         };
         let (prepared, witness) = tokio::join!(refresh, stamp);
-        let (mark, reads) = prepared?;
-        Ok(Prefetched { mark, durable, reads, admission, witness })
+        let (mark, reads, resolved) = prepared?;
+        Ok(Prefetched { mark, durable, reads, resolved, admission, witness })
     }
 
     fn observe_queue(&mut self, now: Tick) {
@@ -2656,8 +2659,9 @@ impl Writes<'_> {
         let mut admission = Admission::read(&self.database.options.memory)?;
         let features = self.database.write_view().write_features();
         let durable = snapshot.receipt_reads(request, None, &self.database.buffers, &mut admission).await?;
-        let reads = snapshot.prefetch(request, features, claims, None, None, &self.database.buffers, &mut admission, None).await?;
-        Ok(Prefetched { mark: snapshot.mark, durable, reads, admission, witness: None })
+        let (reads, resolved) = snapshot.prefetch(request, features, claims, None, None,
+            Some(self.database.authority()?.epoch), &self.database.buffers, &mut admission, None).await?;
+        Ok(Prefetched { mark: snapshot.mark, durable, reads, resolved, admission, witness: None })
     }
 }
 

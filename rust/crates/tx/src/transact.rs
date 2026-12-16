@@ -69,7 +69,7 @@ pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, read_until, require_retai
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) mod state;
 pub use state::{
-    AlignedReceiptReplay, Applied, PreparedAppend, ReceiptReplay, ReceiptRoute, Resolved, TransactState, read_keys_for_write,
+    AlignedReceiptReplay, Applied, PreparedAppend, RebindableAppend, ReceiptReplay, ReceiptRoute, Resolved, TransactState, read_keys_for_write,
 };
 pub mod system_tables;
 
@@ -1406,6 +1406,56 @@ pub struct ResolvedTransact {
 }
 
 impl ResolvedTransact {
+    /// A fixed valid-time point guard is independent of the grant. Keep all reads on the
+    /// same ordinary table so the resolver can certify a single definition.
+    fn order_independent_row<'a>(&self, request: &'a GuardedWrite) -> Option<&'a TableRef> {
+        let receipt = &self.receipt;
+        if request.adapter.is_some() || request.window.not_after.is_some()
+            || crate::time_window::TimeWindow::of(request) != crate::time_window::TimeWindow::OPEN
+            || request.window.not_before.is_some() || request.anchor != Place::Home
+            || !request.otherwise.is_empty() || !request.then.catalog.is_empty()
+            || !matches!(receipt.outcome, Outcome::Then) || receipt.replayed || receipt.erasure.is_some()
+            || receipt.adapter.is_some() || receipt.reservation_guard.is_some() || receipt.extension.is_some()
+            || !receipt.cancelled_deadlines.is_empty() || receipt.not_after.is_some()
+            || !self.metadata.is_empty() || !self.dated_units.is_empty() || self.reaction_retirements.is_some()
+            || self.adapter_frame.is_some() || self.receipt_elsewhere || !self.foreign_deadlines.is_empty()
+            || self.kept_owner.is_some() || self.appended.is_some()
+        {
+            return None;
+        }
+        let table = match (request.then.rows.as_slice(), self.effects.as_slice()) {
+            ([RowEffect::Put { table, rows, if_absent: false }], [Effect::Put { table: target, cells, .. }])
+                if table == target && cells.contains_key(SystemColumn::WrittenBasis.name()) => {
+                let [row] = rows.as_slice() else { return None };
+                if !row.valid.is_some_and(ValidTime::is_literal) || row.cells.contains_key(rtdb_typed::model::UNITS)
+                    || row.cells.values().any(|cell| !matches!(cell, Cell::Value(_)))
+                {
+                    return None;
+                }
+                table
+            }
+            ([RowEffect::Delete { table, ids, valid: Some(ValidTime::Literal(_)) }], [Effect::Delete { table: target, .. }])
+                if table == target && ids.len() == 1 => table,
+            _ => return None,
+        };
+        if db_writer::application_event_table(&self.effects[0]).is_none() || db_writer::typed_data_table(table) {
+            return None;
+        }
+        request.guards.iter().chain(&request.requires).all(|guard| {
+            matches!(guard, Guard::Version { table: source, valid_at: Some(_), .. } if source == table)
+        }).then_some(table)
+    }
+
+    fn rebind_order(&mut self, cut: rtdb_value::coord::TimedCut, now: Timestamp, census_moment: Timestamp) {
+        self.receipt.basis = cut.basis;
+        self.receipt.system_time = cut.system_time;
+        self.admitted_at = now;
+        self.census_moment = census_moment;
+        if let [Effect::Put { cells, .. }] = self.effects.as_mut_slice() {
+            cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+        }
+    }
+
     /// The ordered admission uses the request key, writer clock and canonical fingerprint.
     pub fn admission(&self) -> (&[u8], Timestamp, [u8; 32]) {
         (&self.receipt.key, self.admitted_at, self.fingerprint)

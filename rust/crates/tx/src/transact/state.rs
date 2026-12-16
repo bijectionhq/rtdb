@@ -44,6 +44,112 @@ pub struct PreparedAppend {
     pub(super) cut: Cut,
 }
 
+/// A resolver-certified single row and its ledger entry. No decision or catalog lookup is
+/// needed to apply the captured census event to a later compatible head.
+pub struct RebindableAppend {
+    prepared: PreparedAppend,
+    write: Arc<StagedWrite>,
+    table: TableRef,
+    table_id: rtdb_value::id::Iid,
+    definition: Option<BranchTable>,
+    event: rtdb_format::event::StoredEvent,
+    _payload: Arc<rtdb_budget::memory::MemoryReservation>,
+}
+
+impl PreparedAppend {
+    pub fn into_rebindable(
+        self, write: Arc<StagedWrite>, request: &GuardedWrite, head: &HeadState,
+    ) -> Result<Option<RebindableAppend>> {
+        let TransactionRecord::Tx(tx) = &self.record;
+        let Some(table) = tx.order_independent_row(request) else { return Ok(None) };
+        let definition = head.meta.table(table);
+        if self.sections != MetadataSections::default() || !write.can_rebind_order(table)
+            || write.registers_tables(head.snapshot().table_catalog()) || head.meta.placed()
+            || !head.snapshot().placement(table).is_home()
+            || definition.is_some_and(|def| def.dropped || def.ttl_micros.is_some() || def.visibility.is_some()
+                || !def.indexes.is_empty() || !def.side_indexes.is_empty() || !def.staged_side_indexes.is_empty()
+                || !def.constraints.is_empty() || !def.grouped_constraints.is_empty())
+        {
+            return Ok(None);
+        }
+        let Some(batch) = write.tables()[table].batch() else { return Ok(None) };
+        if !batch.put_types().is_empty() {
+            let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
+            if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old.join(ty) != *old)) {
+                return Ok(None);
+            }
+        }
+        let Some(canonical) = tx.canonical_request() else { return Ok(None) };
+        let mut bytes = canonical.as_bytes().len().saturating_add(tx.receipt.key.len());
+        if let [Effect::Put { cells, .. }] = tx.effects.as_slice() {
+            bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
+        }
+        let Some(payload) = batch.arrow_reservation().budget().try_reserve(bytes) else { return Ok(None) };
+        let event = batch.view().read_event(0)?;
+        let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), table);
+        Ok(Some(RebindableAppend {
+            prepared: self, write, table: table.clone(), table_id, definition: definition.cloned(), event, _payload: payload,
+        }))
+    }
+}
+
+impl RebindableAppend {
+    pub fn write(&self) -> &StagedWrite { &self.write }
+
+    pub fn rebind_order(
+        self, request: &GuardedWrite, frame: Frame, now: Timestamp, head: &HeadState, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<(PreparedAppend, Arc<StagedWrite>)>> {
+        use crate::system_time::TimeReq;
+        use rtdb_format::event::StoredOperation;
+
+        let Self { mut prepared, write, table, table_id, definition, mut event, _payload } = self;
+        let TransactionRecord::Tx(tx) = &mut prepared.record;
+        let predecessor = head.cut();
+        if frame.position.0 <= predecessor.basis.position() || head.meta.placed() || frame.witnessed_lower != Some(now)
+            || prepared.cut.basis.database_id() != predecessor.basis.database_id()
+            || head.meta.changed_catalog() != prepared.meta.changed_catalog()
+            || head.meta.admitted_schemas() != prepared.meta.admitted_schemas()
+            || request.adapter.is_some() || request.write_admission != tx.write_admission
+            || request.key != tx.receipt.key || request.anchor != tx.anchor()
+        {
+            return Ok(None);
+        }
+        let canonical = request.canonical_request()?;
+        if tx.request.as_ref() != Some(&canonical) || request.retry_fingerprint(&canonical) != tx.fingerprint {
+            return Ok(None);
+        }
+        let Some(time) = frame.time else { return Ok(None) };
+        if !matches!(time.request, TimeReq::Observed(_)) { return Ok(None); }
+        let Some(census_moment) = frame.census_moment else { return Ok(None) };
+        let cut = Cut {
+            basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
+            system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
+        };
+        tx.rebind_order(cut, now, census_moment);
+        let receipt = StoredReceipt::new(tx.receipt.clone(), tx, None).row(tx.receipt_namespace)?;
+        let basis = match tx.effects.as_slice() {
+            [Effect::Put { cells, .. }] => cells.get(SystemColumn::WrittenBasis.name()),
+            [Effect::Delete { .. }] => None,
+            _ => return Ok(None),
+        };
+        let key = db_writer::tx_key(cut)?;
+        let Some(write) = Arc::unwrap_or_clone(write).rebind_order(
+            &table, key, head.snapshot().tx_basis(), receipt.cells(), basis, memory,
+        )? else { return Ok(None) };
+        event.system_from = cut.system_time;
+        event.position = Some(rtdb_value::time::EventPosition { transaction: key.tx_id, ordinal: 0 });
+        if let (StoredOperation::Put(cells), Some(value)) = (&mut event.operation, basis) {
+            cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
+        }
+        let mut meta = head.meta.advance_at(cut, census_moment)?;
+        meta.census_fold_mut().apply_event(&table, definition.as_ref(), table_id, cut.system_time, event)?;
+        prepared.meta = Arc::new(meta);
+        prepared.cut = cut;
+        prepared.position = frame.position.0;
+        Ok(Some((prepared, Arc::new(write))))
+    }
+}
+
 impl PreparedAppend {
     pub fn position(&self) -> u64 { self.position }
     pub fn record(&self) -> &TransactionRecord { &self.record }

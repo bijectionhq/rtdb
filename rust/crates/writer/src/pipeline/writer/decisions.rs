@@ -408,14 +408,33 @@ impl Writes<'_> {
                 let census_moment = census_moment.max(witnessed.upper());
                 let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;
                 let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
+                let frame = grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment);
+                let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
+                    .with_counter_epoch(writer_epoch.epoch);
+                if checked.is_none() && let Some(prepared) = prefetched.as_mut()
+                    && let Some(resolved) = prepared.resolved.take()
+                    && resolved.mark == prepared.mark
+                {
+                    let charge = (prepared.reads.bytes() as u64).saturating_add(
+                        if prepared.reads.cut() == head.cut() { prepared.admission.charged() } else { 0 },
+                    );
+                    let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write);
+                    if let Some(candidate) = writer.pipeline.judge_preresolved(
+                        resolved, &mut prepared.reads, &keys, &head, &kernel, context, writer_epoch.epoch, &mut prepared.admission,
+                        admission.staging_room().saturating_sub(charge),
+                    )? {
+                        drop(prefetched.take());
+                        admission.charge(charge)?;
+                        admission.hold_staged(candidate.write().retained_batch_bytes())?;
+                        let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
+                            writer_epoch, stream, family_mask_read.clone())?;
+                        tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
+                        return Ok(Some(planned.holding(admission)));
+                    }
+                }
                 let reads = first_reads(&writer.pipeline, &head, keys, prefetched.take(), &mut admission)?;
                 let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
-                let context = rtdb_tx::decide::DecisionContext::for_write(
-                    grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment),
-                    now,
-                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
-                        .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),
-                );
+                let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write.with_answer_replays(&answer_replays));
                 let resolution = resolve_reads(
                     &writer.pipeline,
                     head,
