@@ -353,6 +353,28 @@ pub struct PreparedFrame {
     pub restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
 }
 
+/// The seat inputs for one frame, frozen before encoding leaves the writer.
+pub struct CapturedFrame {
+    log: Arc<SegmentLog>,
+    stand: Arc<crate::seat::Stand>,
+    at: Lsn,
+    coordinates: FrameCoordinates,
+    witnessed: Vec<crate::FoldedWitness>,
+}
+
+impl CapturedFrame {
+    pub fn log(&self) -> &SegmentLog { &self.log }
+    pub fn at(&self) -> Lsn { self.at }
+    pub fn coordinates(&self) -> FrameCoordinates { self.coordinates }
+
+    pub async fn seal(
+        self, epoch: WriterEpoch, record: &[u8], masking: bool, header: HeaderInput<'_>,
+    ) -> Result<PreparedFrame> {
+        let plain = PreparedPlain::new(epoch, record, self.witnessed)?;
+        self.log.seal_plain(&self.stand, self.at, self.coordinates, plain, masking, header).await
+    }
+}
+
 /// Framed plaintext and the witnesses that the accepted record must retain.
 pub struct PreparedPlain {
     bytes: Vec<u8>,
@@ -752,7 +774,7 @@ impl SegmentLog {
             .collect::<Result<_>>()?;
         let header = HeaderInput::Idle { time: rtdb_value::timestamp::Timestamp(lo), rounds, tail };
         let plain = PreparedPlain::new(epoch, record, Vec::new())?;
-        self.seal_plain(at, coordinates, plain, false, header).await
+        self.seal_plain(&stand, at, coordinates, plain, false, header).await
     }
 
     /// The log record carrying `record`, a writer's encoded record, under `epoch` at `lsn`, with the witnesses it folds.
@@ -765,7 +787,15 @@ impl SegmentLog {
         masking: bool, header: HeaderInput<'_>,
     ) -> Result<PreparedFrame> {
         let plain = self.prepare_plain(lsn, epoch, record, fold_witness)?;
-        self.seal_plain(lsn, coordinates, plain, masking, header).await
+        let stand = self.seated_on().map_err(segment_log_error)?.stand();
+        self.seal_plain(&stand, lsn, coordinates, plain, masking, header).await
+    }
+
+    /// Every eligible frame carries outstanding witnesses until a carrying append commits.
+    pub fn capture_frame(self: &Arc<Self>, at: Lsn, coordinates: FrameCoordinates, fold_witness: bool) -> Result<CapturedFrame> {
+        let seat = self.seated_on().map_err(segment_log_error)?;
+        let witnessed = if fold_witness { seat.witnessed.unfolded(at) } else { Vec::new() };
+        Ok(CapturedFrame { log: Arc::clone(self), stand: seat.stand(), at, coordinates, witnessed })
     }
 
     /// Frames the record and folds the seat's outstanding witnesses when requested by the appender.
@@ -778,13 +808,13 @@ impl SegmentLog {
     }
 
     async fn seal_plain(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, plain: PreparedPlain, masking: bool, header: HeaderInput<'_>,
+        &self, stand: &crate::seat::Stand, lsn: Lsn, coordinates: FrameCoordinates, plain: PreparedPlain, masking: bool, header: HeaderInput<'_>,
     ) -> Result<PreparedFrame> {
         use commitment::SealHeader;
 
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
         let seat = self.seated_on().map_err(segment_log_error)?;
-        let genesis = seat.segment().genesis;
+        let genesis = &stand.segment.genesis;
         let segment = genesis.id();
         let address = coordinates.address(lsn)?;
         let (opening, ciphertext, restore_opening) = match header {
@@ -938,8 +968,9 @@ impl SegmentLog {
     pub async fn append_witnessed(
         &self, records: Vec<(Lsn, KeeperRecord)>,
     ) -> SegmentLogResult<(Lsn, Option<Stamps>)> {
+        let records = Arc::new(records);
         loop {
-            match self.send(records.clone(), AppendKind::Other).await? {
+            match self.send_shared(Arc::clone(&records), AppendKind::Other).await? {
                 Claim::Sent(pending) => return pending.await.map_err(AppendFailure::into_error),
                 Claim::Busy => self.ready().await,
             }
@@ -968,26 +999,26 @@ impl SegmentLog {
     ///
     /// [`Seat::append`]: crate::seat::Seat::append
     pub async fn send(&self, records: Vec<(Lsn, KeeperRecord)>, kind: AppendKind) -> SegmentLogResult<Claim> {
+        self.send_shared(Arc::new(records), kind).await
+    }
+
+    /// Retains the caller's exact batch across retries. Only the Logkeeper port needs
+    /// owned record descriptors, whose Bytes share the sealed payloads.
+    pub async fn send_shared(&self, records: Arc<Vec<(Lsn, KeeperRecord)>>, kind: AppendKind) -> SegmentLogResult<Claim> {
         let seat = self.seated_on()?;
-        let bounds = append_group_ranges(&records)?;
+        let mut groups = append_group_ranges(&records)?.into_iter();
         let last = records.last().ok_or(SegmentLogError::Unavailable)?.0;
-        let mut records = records.into_iter();
-        let mut groups = bounds.into_iter().map(|range| {
-            let (at, first) = records.next().expect("group is nonempty");
-            let group = std::iter::once(first)
-                .chain(records.by_ref().take(range.len() - 1).map(|(_, record)| record))
-                .collect::<Vec<_>>();
-            (at, group)
-        });
         let mut sent = Vec::new();
         let mut deferred = Vec::new();
         let mut refused = None;
-        while let Some((at, group)) = groups.next() {
-            match seat.writer.send(at, group.clone(), kind).await {
+        while let Some(range) = groups.next() {
+            let group = &records[range.clone()];
+            let at = group[0].0;
+            match seat.writer.send_group(group, kind).await {
                 Ok(pending) => sent.push((at, Lsn(at.0 + (group.len() as u64 - 1)), pending)),
                 Err(WriteError::Definite(Refusal::Busy)) if sent.is_empty() => return Ok(Claim::Busy),
                 Err(WriteError::Definite(Refusal::Expired | Refusal::Busy)) => {
-                    deferred.push((at, group));
+                    deferred.push(range);
                     deferred.extend(groups.by_ref());
                 }
                 Err(error) if sent.is_empty() => return Err(write_error(error)),
@@ -1019,13 +1050,15 @@ impl SegmentLog {
                 if holds && let Some((first, last, outcome)) = inflight.next().await {
                     landed.group(quorum, first, last, outcome)?;
                 }
-                for (at, group) in deferred {
+                for range in deferred {
+                    let group = &records[range];
+                    let at = group[0].0;
                     // A frame bound to this segment cannot roll on pending expiry. Refill the
                     // seat in order, never waiting for the capability while still holding it.
                     let expected = Lsn(at.0 + (group.len() as u64 - 1));
-                    if commitment::StoredFrame::bound_segment(&group[0].bytes).is_some() {
+                    if commitment::StoredFrame::bound_segment(&group[0].1.bytes).is_some() {
                         loop {
-                            match writer.send(at, group.clone(), kind).await {
+                            match writer.send_group(group, kind).await {
                                 Ok(pending) => inflight.push_back(delivery(at, expected, pending)),
                                 Err(WriteError::Definite(Refusal::Busy)) => {
                                     if let Some((first, last, outcome)) = inflight.next().await {
@@ -1045,7 +1078,8 @@ impl SegmentLog {
                         continue;
                     }
                     landed.drain(quorum, &mut inflight).await?;
-                    landed.group(quorum, at, expected, writer.append(at, group, kind).await)?;
+                    let packet = group.iter().map(|(_, record)| record.clone()).collect();
+                    landed.group(quorum, at, expected, writer.append(at, packet, kind).await)?;
                 }
                 landed.drain(quorum, &mut inflight).await
             }.await;

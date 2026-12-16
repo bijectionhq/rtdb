@@ -107,6 +107,11 @@ RTDB's sole write fence is `SeatWriter` over pass C's per-database `WriterEpoch`
 The adapter admits the decoded database and optional predecessor for Handoff, then checks the returned cut and the authenticated predecessor's immediate successor.
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
 Logkeeper's `NotInScope` maps to the typed `rtdb/log-scope` permission denial, and the writer withdraws its seat when an append returns that refusal.
+The writer captures each continuing frame’s position, coordinates, segment stand and outstanding witnesses in log order.
+Every eligible frame carries those witnesses until a carrying append commits.
+Blocking workers encode and seal contiguous chunks using the captured stand and the log’s record protection, which leases keys asynchronously.
+The writer joins the chunks in position order before charging the log budget or claiming an append.
+The prepared group and its pending sends share one record vector, and the seat copies only record descriptors with shared ciphertext into Logkeeper’s owned packets.
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
 A definite `Expired` may roll and retry an unframed Logkeeper record at the same position.
 A sealed RTDB frame binds its segment, so an expired frame requires a new decision and commitment.

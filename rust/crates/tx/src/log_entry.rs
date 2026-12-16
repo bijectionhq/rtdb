@@ -3,7 +3,7 @@
 
 use rtdb_value::coord::{Cut as Basis, HOME_OWNER};
 use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::ReservationRecord, TransactionPayloadRef};
-use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge}};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame, opened_charge}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
 use rtdb_value::schema::Schema;
@@ -115,19 +115,10 @@ impl RecordLog for SegmentLog {
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
         let coordinates = stream.require_aligned()?;
-        let time = match &entry.record {
-            Record::Beacon | Record::Reservation(_) => {
-                let basis = Basis::new(self.database.into_bytes(), coordinates.version(lsn)?.0);
-                sections_time(&entry.sections, self.record_facts(), basis)?
-            }
-            Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
-        };
-        let PreparedContinuing { payload, folds_witness, masks } = prepare_continuing_payload(&entry.record, &entry.sections, &AlignedRecordFacts)?;
-        let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
-            Some(fields) => HeaderInput::Restored { fields },
-            None => HeaderInput::Continuing { time },
-        };
-        let frame = self.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
+        let body = continuing_body(self, lsn, coordinates, entry)?;
+        let frame = self.frame(
+            lsn, coordinates, entry.epoch, &body.payload, folds_witness(&entry.sections), body.masks, body.header,
+        ).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
         Ok(frame)
@@ -225,6 +216,52 @@ impl RecordLog for SegmentLog {
     }
 }
 
+fn folds_witness(sections: &HistoryEntry) -> bool {
+    sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none()
+}
+
+/// Capture in LSN order, including the RootPublish exception to witness folding.
+pub fn capture_continuing(
+    log: &std::sync::Arc<SegmentLog>, at: Lsn, stream: FrameCoordinates, entry: &Entry<Record>,
+) -> Result<CapturedFrame> {
+    log.capture_frame(at, stream.require_aligned()?, folds_witness(&entry.sections))
+}
+
+/// Encode using only the captured seat inputs and this entry.
+pub async fn encode_captured(frame: CapturedFrame, entry: &mut Entry<Record>) -> Result<PreparedFrame> {
+    let coordinates = frame.coordinates();
+    let body = continuing_body(frame.log(), frame.at(), coordinates, entry)?;
+    let frame = frame.seal(entry.epoch, &body.payload, body.masks, body.header).await?;
+    entry.witnessed = frame.witnessed.clone();
+    entry.coordinates = coordinates;
+    Ok(frame)
+}
+
+struct ContinuingPayload {
+    payload: Vec<u8>,
+    masks: bool,
+    header: HeaderInput<'static>,
+}
+
+fn continuing_body(
+    log: &SegmentLog, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
+) -> Result<ContinuingPayload> {
+    let time = match &entry.record {
+        Record::Beacon | Record::Reservation(_) => {
+            let basis = Basis::new(log.database.into_bytes(), coordinates.version(at)?.0);
+            sections_time(&entry.sections, log.record_facts(), basis)?
+        }
+        Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
+    };
+    let payload = encode_continuing(&entry.record, &entry.sections)?;
+    let masks = masking(&entry.record, &AlignedRecordFacts)? || sections_masking(&entry.sections, &AlignedRecordFacts)?;
+    let header = match restored_control_fields(at, coordinates, &entry.sections)? {
+        Some(fields) => HeaderInput::Restored { fields },
+        None => HeaderInput::Continuing { time },
+    };
+    Ok(ContinuingPayload { payload, masks, header })
+}
+
 /// Encodes the singleton idle Beacon on the aligned Home stream.
 pub async fn encode_idle_beacon(
     log: &SegmentLog, at: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
@@ -256,22 +293,6 @@ fn check_idle_witness(
 
 fn invalid_idle_witness() -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "An idle Beacon must open its folded keeper lower bound")
-}
-
-/// Framing shared by all continuing records.
-pub struct PreparedContinuing {
-    pub payload: Vec<u8>,
-    pub folds_witness: bool,
-    pub masks: bool,
-}
-
-pub fn prepare_continuing_payload(
-    record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts,
-) -> Result<PreparedContinuing> {
-    let payload = encode_continuing(record, sections)?;
-    let folds_witness = sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
-    let masks = masking(record, facts)? || sections_masking(sections, facts)?;
-    Ok(PreparedContinuing { payload, folds_witness, masks })
 }
 
 pub(crate) fn sections_time(sections: &HistoryEntry, facts: &dyn RecordFacts, frame_basis: Basis) -> Result<ContinuingTime> {

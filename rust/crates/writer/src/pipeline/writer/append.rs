@@ -1,6 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
+use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
 
 pub(in crate::pipeline) struct Append {
@@ -51,6 +52,58 @@ pub(in crate::pipeline) struct Appended {
     pub(super) restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
 }
 
+/// Keep the opened bytes local to the encoder. Only the group's last frame
+/// contributes the read-back hash.
+struct Sealed {
+    write: Append,
+    record: logkeeper_contract::Record,
+    digest: [u8; 32],
+    restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
+    tail: Option<[u8; 32]>,
+}
+
+impl Sealed {
+    fn new(write: Append, frame: PreparedFrame, last: Lsn) -> Self {
+        let tail = (write.at == last).then(|| Sha256::digest(&frame.accepted).into());
+        Self { write, record: frame.record, digest: frame.digest, restore_opening: frame.restore_opening, tail }
+    }
+}
+
+/// Join contiguous chunks in submission order, even when a later seal finishes first.
+/// Record protection can await key assignment, so drive it on the existing runtime.
+async fn encode_group(
+    inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+) -> Result<Vec<Sealed>> {
+    let count = inputs.len();
+    const MAX_WORKERS: usize = 8;
+    let workers = if count < 4 {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_WORKERS))
+    };
+    let chunk_size = count.div_ceil(workers);
+    let mut inputs = inputs.into_iter();
+    let mut tasks = Vec::new();
+    while !inputs.as_slice().is_empty() {
+        let chunk = inputs.by_ref().take(chunk_size).collect::<Vec<_>>();
+        let runtime = tokio::runtime::Handle::current();
+        tasks.push(tokio::task::spawn_blocking(move || runtime.block_on(async move {
+            let mut sealed = Vec::with_capacity(chunk.len());
+            for (mut write, capture) in chunk {
+                let frame = rtdb_tx::log_entry::encode_captured(capture, &mut write.entry).await?;
+                sealed.push(Sealed::new(write, frame, last));
+            }
+            Ok::<_, Anomaly>(sealed)
+        })));
+    }
+    let mut sealed = Vec::with_capacity(count);
+    for chunk in futures::future::join_all(tasks).await {
+        sealed.extend(chunk.map_err(|_| pipeline_closed())??);
+    }
+    tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = count as u64);
+    Ok(sealed)
+}
+
 impl Authority {
     /// The newest keeper-witnessed lower bound on now: a before-T write is known late once it reaches T, with no clock
     /// of this node's read. `MIN` before anything was witnessed, which refuses nothing early.
@@ -91,47 +144,60 @@ impl Authority {
         reserve: u64,
     ) -> std::result::Result<Prepared, AttemptError> {
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
-        let mut records = Vec::with_capacity(writes.len());
-        let mut frame_digests = Vec::with_capacity(writes.len());
-        let mut restore_opening = None;
-        let mut tail = [0; 32];
-        let mut writes = writes;
         let group_size = writes.len();
         let singleton = group_size == 1;
-        for (offset, write) in writes.iter_mut().enumerate() {
+        let log = Arc::new(self.db_log.clone());
+        let mut captures = Vec::with_capacity(group_size);
+        let mut special = None;
+        for (offset, mut write) in writes.into_iter().enumerate() {
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.writer_epoch.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
             }
-            if !places_version(self.stream, write) {
+            if !places_version(self.stream, &write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
             if let Some(reporter) = &self.due_reporter {
                 crate::due::arm_index_stages(reporter.as_ref(), self.db_log.database, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
                     .await.map_err(AttemptError::Local)?;
             }
-            let frame = if let Some(sample) = write.idle_time.take() {
+            if let Some(sample) = write.idle_time.take() {
                 if !singleton || write.genesis.is_some() {
                     return Err(AttemptError::Local(order_error("An idle Beacon occupies a singleton single-log batch")));
                 }
-                rtdb_tx::log_entry::encode_idle_beacon(&self.db_log, write.at, self.stream, &mut write.entry, sample).await
+                let frame = rtdb_tx::log_entry::encode_idle_beacon(
+                    &self.db_log, write.at, self.stream, &mut write.entry, sample,
+                ).await.map_err(AttemptError::Local)?;
+                special = Some(Sealed::new(write, frame, expected));
             } else if let Some(genesis) = &write.genesis {
                 if !singleton {
                     return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));
                 }
-                self.db_log.encode_genesis(write.at, self.stream, &mut write.entry, genesis).await
+                let frame = self.db_log.encode_genesis(write.at, self.stream, &mut write.entry, genesis).await.map_err(AttemptError::Local)?;
+                special = Some(Sealed::new(write, frame, expected));
             } else {
-                self.db_log.encode(write.at, self.stream, &mut write.entry).await
-            }.map_err(AttemptError::Local)?;
+                let capture = rtdb_tx::log_entry::capture_continuing(&log, write.at, self.stream, &write.entry)
+                    .map_err(AttemptError::Local)?;
+                captures.push((write, capture));
+            }
+        }
+        let sealed = match special {
+            Some(frame) => vec![frame],
+            None => encode_group(captures, expected).await.map_err(AttemptError::Local)?,
+        };
+        let tail = sealed.last().and_then(|frame| frame.tail).expect("the last frame carries the read-back hash");
+        let mut writes = Vec::with_capacity(group_size);
+        let mut records = Vec::with_capacity(group_size);
+        let mut frame_digests = Vec::with_capacity(group_size);
+        let mut restore_opening = None;
+        for frame in sealed {
             if let Some(opening) = frame.restore_opening {
                 restore_opening = Some(opening);
             }
             frame_digests.push(frame.digest);
-            if offset + 1 == group_size {
-                tail = Sha256::digest(&frame.accepted).into();
-            }
-            records.push((write.at, frame.record));
+            records.push((frame.write.at, frame.record));
+            writes.push(frame.write);
         }
         let lower = self.witnessed_lower();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
@@ -202,7 +268,7 @@ impl Authority {
         ).map_err(AttemptError::BeforeAppend)?;
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;
-        Ok(Prepared { records, row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
+        Ok(Prepared { records: Arc::new(records), row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
     }
 
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
@@ -244,7 +310,7 @@ impl Authority {
             };
             return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
         }
-        let pending = match self.db_log.send(batch.records.clone(), kind).await {
+        let pending = match self.db_log.send_shared(Arc::clone(&batch.records), kind).await {
             Ok(Claim::Sent(pending)) => pending,
             Ok(Claim::Busy) => {
                 if let Some(ticket) = ticket { ticket.unsent(); }
@@ -301,7 +367,7 @@ fn drive_claim<T: Send + 'static>(
 
 /// A batch encoded and checked for the log by [`Authority::prepare`], not yet claimed.
 pub(in crate::pipeline) struct Prepared {
-    pub(super) records: Vec<(Lsn, logkeeper_contract::Record)>,
+    pub(super) records: Arc<Vec<(Lsn, logkeeper_contract::Record)>>,
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
     pub(super) cut: acknowledged::Cut,
     pub(super) writes: Vec<Append>,
@@ -611,6 +677,142 @@ impl Writes<'_> {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    use bytes::Bytes;
+    use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
+    use rtdb_history::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening};
+    use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
+
+    struct RecordedSeal {
+        address: FrameAddress,
+        plain: Vec<u8>,
+        opening: FrameOpening,
+        ciphertext: Bytes,
+    }
+
+    /// Production seals use fresh salts and keys. Replay one seal per LSN only
+    /// after checking all inputs, including the header built from its digest.
+    struct ReplaySeals {
+        protection: Arc<dyn RecordProtection>,
+        writer: std::thread::ThreadId,
+        seals: std::sync::Mutex<BTreeMap<Lsn, RecordedSeal>>,
+    }
+
+    #[async_trait::async_trait]
+    impl RecordProtection for ReplaySeals {
+        async fn seal(
+            &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
+        ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
+            if std::thread::current().id() == self.writer {
+                let seal = self.seals.lock().unwrap().remove(&at).unwrap();
+                assert_eq!(address, seal.address);
+                assert_eq!(plain, seal.plain.as_slice());
+                let SealHeader::Continuing(encode) = header else { panic!("expected continuing frame") };
+                assert_eq!(encode(seal.opening.header.digest())?, seal.opening.header);
+                return Ok((seal.opening, seal.ciphertext, None));
+            }
+            let (opening, ciphertext, restore) = self.protection.seal(at, address, header, plain).await?;
+            assert!(restore.is_none());
+            let seal = RecordedSeal { address, plain: plain.to_vec(), opening: opening.clone(), ciphertext: ciphertext.clone() };
+            assert!(self.seals.lock().unwrap().insert(at, seal).is_none());
+            Ok((opening, ciphertext, restore))
+        }
+
+        async fn open(
+            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts, _: OpeningPurpose,
+        ) -> Result<Option<Bytes>> { unreachable!() }
+
+        async fn open_restore_opening(
+            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts, _: OpeningPurpose,
+        ) -> Result<Option<RestoredRecordOpening>> { unreachable!() }
+
+        async fn puncture(
+            &self, _: Lsn, _: &FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts,
+        ) -> Result<()> { unreachable!() }
+
+        async fn fault(&self, _: &logkeeper_contract::SegmentRef, _: Lsn, _: logkeeper_contract::BatchSeal) { unreachable!() }
+    }
+
+    #[tokio::test]
+    async fn offloaded_group_matches_sequential_frames_and_folds_uncommitted_witnesses() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let through = first.at;
+        assert!(authority.append(vec![first], 0).await.is_ok());
+
+        let replay = Arc::new(ReplaySeals {
+            protection: authority.db_log.protection().unwrap(),
+            writer: std::thread::current().id(),
+            seals: Default::default(),
+        });
+        authority.db_log = authority.db_log.with_record_protection(replay.clone());
+        let writes = (0..8).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
+        let Ok(batch) = authority.prepare(writes, 0).await else { panic!("prepare group") };
+        assert_eq!(batch.records.len(), 8);
+        assert_eq!(batch.frame_digests.len(), 8);
+        assert_eq!(batch.writes.len(), 8);
+        for (index, write) in batch.writes.iter().enumerate() {
+            let mut entry = Entry {
+                epoch: epoch.epoch, record: Record::Beacon, fork: None, sections: Default::default(),
+                witnessed: Vec::new(), coordinates: FrameCoordinates::aligned(17),
+            };
+            let at = Lsn(through.0 + 1 + index as u64);
+            let frame = authority.db_log.encode(at, authority.stream, &mut entry).await.unwrap();
+            assert_eq!(write.at, at);
+            assert_eq!(batch.records[index], (at, frame.record));
+            assert_eq!(batch.frame_digests[index], frame.digest);
+            assert_eq!(entry.witnessed.last().unwrap().through, through);
+            assert_eq!(write.entry.witnessed, entry.witnessed);
+            assert_eq!(write.entry.coordinates, entry.coordinates);
+            if index == 7 {
+                let tail: [u8; 32] = Sha256::digest(&frame.accepted).into();
+                assert_eq!(batch.tail, tail);
+            }
+        }
+        assert!(replay.seals.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn busy_and_definite_retries_send_the_same_sealed_group() {
+        use logkeeper_contract::{Refusal, WriteError};
+        use logkeeper_testkit::{FaultLog, LogCall};
+
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+        let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        let Ok(first) = authority.prepare(vec![first], 0).await else { panic!("prepare first") };
+        let Sending::Sent(pending) = authority.send(first, AppendKind::Other).await else { panic!("claim first") };
+        let writes = (0..4).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
+        let Ok(batch) = authority.prepare(writes, 0).await else { panic!("prepare next") };
+        let records = Arc::clone(&batch.records);
+        let batch = {
+            let seat = &authority.db_log.seat().unwrap().writer;
+            let mut withdrawal = std::pin::pin!(seat.withdraw());
+            assert!(futures::poll!(&mut withdrawal).is_pending());
+            let Sending::Busy(batch) = authority.send(batch, AppendKind::Other).await else { panic!("withdrawal queued") };
+            batch
+        };
+        assert!(Arc::ptr_eq(&records, &batch.records));
+        assert!(pending.await.is_ok());
+        faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+        let Sending::Sent(failed) = authority.send(batch, AppendKind::Other).await else { panic!("claim after busy") };
+        let Err(AppendFailed::Definite { batch, .. }) = failed.await else { panic!("definite refusal") };
+        assert!(Arc::ptr_eq(&records, &batch.records));
+        let Sending::Sent(retry) = authority.send(*batch, AppendKind::Other).await else { panic!("claim retry") };
+        assert!(retry.await.is_ok());
+        assert_eq!(cell.committed(DATABASE).await, records.last().unwrap().0);
+        for (at, record) in records.iter() {
+            assert_eq!(&cell.logs.record(DATABASE, *at).await.unwrap().unwrap(), record);
+        }
+    }
 
     #[tokio::test(start_paused = true)]
     async fn claimed_work_progresses_before_the_writer_polls_either_result() {

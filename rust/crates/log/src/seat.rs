@@ -338,6 +338,13 @@ impl Seat {
         self.send_on(held, at, records, kind).await
     }
 
+    /// One nonempty range checked by append_group_ranges.
+    pub(crate) async fn send_group(&self, group: &[(Lsn, Record)], kind: AppendKind) -> WriteResult<Pending> {
+        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
+        let records = group.iter().map(|(_, record)| record.clone()).collect();
+        self.send_on(held, group[0].0, records, kind).await
+    }
+
     /// Resolves once [`Self::send`] would not refuse `Busy`: no roll or withdrawal holds the capability and its pipeline
     /// has room. A withdrawn seat is ready at once; its sends refuse `Fenced`.
     pub async fn ready(&self) {
