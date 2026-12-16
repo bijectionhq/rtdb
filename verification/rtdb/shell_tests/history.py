@@ -2459,7 +2459,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a command arriving during an append joins only if it is batchable",
-            "fill(input, barrier, &mut arrivals, limit - admitted);", ("arrivals.extend(input.try_recv());",),
+            "fill(input, barrier, &mut arrivals, limit - admitted, side);", ("arrivals.extend(input.try_recv());",),
         )
         serial = (
             "let resolved = Box::pin(database.apply_serial_transaction(\n"

@@ -4300,7 +4300,7 @@ class ControlPlaneShellTests(ShellCase):
         for shell in ("sql-pinned-capture", "database-runtime"):
             self.check_rejected_replacements(
                 shell, "The shared pool follower checks its runtime before returning the registry handle",
-                "        handle.ensure_follower_runtime()?;\n", ("",),
+                "if let Err(error) = handle.ensure_follower_runtime() {", ("if let Err(error) = Ok(()) {",),
             )
         for shell in ("answer-guard", "view-cache"):
             self.check_rejected_replacements(

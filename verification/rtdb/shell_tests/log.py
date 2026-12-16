@@ -15,7 +15,7 @@ class LogShellTests(ShellCase):
         for original, replacement in (
             ("let completed = writer.append_tick();", ""),
             ("self.prefix.push(previous);", "drop(previous);"),
-            ("stamp.chain != appended.chain", "false"),
+            ("stamp.chain == ack.chain", "true"),
             ("self.last = Some(CommittedGroup { at, through, stamps: None });", ""),
             ("self.prefix.into_iter().chain(self.last)", "self.last.into_iter().chain(self.prefix)"),
             ("time.committed(at, through);", "time.committed(through, through);"),
@@ -986,7 +986,7 @@ class LogShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, law, "Ok(pending) => pending.await,", ("Ok(pending) => return pending.await,",),
         )
-        resend = "self.send_waiting(at, &records, kind).await.1?.await"
+        resend = "self.send_waiting(at, &records, kind, max_wall_us).await.1?.await"
         self.check_rejected_replacements(
             shell, law, resend, (
                 resend.replace("at,", "Lsn(at.0 + 1),"),

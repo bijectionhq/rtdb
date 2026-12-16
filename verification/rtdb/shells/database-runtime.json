@@ -136,7 +136,7 @@
         "rust/crates/cell/src/pool_reads.rs"
       ],
       "require": {
-        "The shared pool follower checks its runtime before returning the registry handle": "pub async fn reader\\(&self, db_id: DatabaseId, _read: &ReplicaRead\\) -> Result<Arc<DatabaseHandle>> \\{\\s*let handle = self\\.followers\\.follow\\(db_id, \\|\\| \\{\\s*open_pool_follower\\(&self\\.pool, &self\\.log, &self\\.opener, db_id\\)\\s*\\}\\)\\.await\\?;\\s*handle\\.ensure_follower_runtime\\(\\)\\?;\\s*Ok\\(handle\\)"
+        "The shared pool follower checks its runtime before returning the registry handle": "pub async fn reader\\(&self, db_id: DatabaseId, _read: &ReplicaRead\\) -> Result<Arc<DatabaseHandle>> \\{\\s*self\\.follow\\(db_id\\)\\.await\\.map\\(\\|pair\\| pair\\.0\\)\\s*\\}\\s*async fn follow\\(&self, db_id: DatabaseId\\) -> Result<\\(Arc<DatabaseHandle>, logkeeper_contract::HeadVersion\\)> \\{\\s*let \\(handle, version\\) = self\\.followers\\.follow_with\\(db_id, \\|\\| \\{\\s*open_pool_follower\\(&self\\.pool, &self\\.log, &self\\.opener, db_id\\)\\s*\\}\\)\\.await\\?;\\s*if let Err\\(error\\) = handle\\.ensure_follower_runtime\\(\\) \\{\\s*self\\.followers\\.discard\\(db_id, &handle\\);\\s*return Err\\(error\\);\\s*\\}\\s*Ok\\(\\(handle, version\\)\\)\\s*\\}"
       }
     }
   ]

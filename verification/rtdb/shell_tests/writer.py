@@ -21,8 +21,8 @@ class WriterShellTests(ShellCase):
     def test_signed_position_cutover_mutants(self):
         self.check_rejected_replacements(
             "exact-before-fence", "a seated decision is seeded only by a nonce-bound round of its segment",
-            "let stamps = self.log.fresh_stamps(&seat.segment()).await?;",
-            ("let stamps = seat.last_append_stamps()?;",),
+            "let stamps = self.log.fresh_stamps(&stand.segment).await?;",
+            ("let stamps = stand.last_append_stamps()?;",),
         )
         self.check_rejected_replacements(
             "n1-idle-floor", "append lower bounds are group minima and fold monotonically",
@@ -30,8 +30,8 @@ class WriterShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
-            "let census_moment = census_moment.max(witnessed.upper());",
-            ("let census_moment = stamps.durable_by(p).map(Timestamp).unwrap_or(witnessed);",),
+            "census.max(witnessed.upper())",
+            ("stamps.durable_by(p).map(Timestamp).unwrap_or(census)",),
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
@@ -294,7 +294,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
-            "            || appended.stamps.keepers() < quorum\n", ("",),
+            " && stamps.keepers() >= quorum", ("",),
         )
         upper = ("let upper = witnessed.map_or(Timestamp::MAX, "
                  "|witness| witness.time_floor().map_or(Timestamp::MAX, Timestamp));")
@@ -408,12 +408,7 @@ class WriterShellTests(ShellCase):
             "            grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment), now,\n"
             "            write_ctx.with_counter_epoch(writer_epoch.epoch));"
         )
-        group = (
-            "                    grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(census_moment),\n"
-            "                    now,\n"
-            "                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())\n"
-            "                        .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),"
-        )
+        group = "let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);"
         for law, original, replacement in (
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
              "assign(None, predecessor,", "assign(None, None,"),
@@ -434,11 +429,13 @@ class WriterShellTests(ShellCase):
             ("a single witnessed write decides at its witnessed grant's frame",
              one, one.replace(".with_witnessed_lower(witnessed.lower())", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
+             "DecisionContext::for_write(frame, now, write);", "DecisionContext::for_write(frame, census_moment, write);"),
+            ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace(".with_census_moment(census_moment)", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             group, group.replace(".with_witnessed_lower(witnessed.lower())", "")),
+             group, group.replace(".with_witnessed_lower(now)", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "                    checked.as_ref(),\n                    &kernel,", "                    None,\n                    &kernel,"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
@@ -457,7 +454,7 @@ class WriterShellTests(ShellCase):
         decide = "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position"
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
-        group_now = "                let now = witnessed.lower();\n                let checked = self.database.check_local_turn"
+        group_now = "(witnessed.lower(), census.max(witnessed.upper()))"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(receipt)));\n                }\n"
@@ -995,14 +992,16 @@ class WriterShellTests(ShellCase):
             ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
              "if batch.row_deadlines.is_some() && !flight.is_empty() {", "if false {"),
             ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
-             "return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });",
+             "\n            return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });",
              "return Sending::Sent(Sent { holds: false, landed: Box::pin(landed) });"),
             ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
              "let holds = pending.holds();", "let holds = false;"),
+            ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
+             "filter_map(|write| write.witness_ceiling).min()", "filter_map(|write| write.witness_ceiling).max()"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "matches!(failed, AppendFailed::Definite { .. })", "matches!(failed, _)"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
-             "if !resent && stopped.is_none() && definite", "if stopped.is_none() && definite"),
+             "wall_ahead.is_some() || !resent && stopped.is_none()", "wall_ahead.is_some() || stopped.is_none()"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
              "AppendFailed::Unknown(AttemptError::SegmentLog(error)) => interrupted(super::super::segment_log_error(error)),",
              "AppendFailed::Unknown(AttemptError::SegmentLog(_)) => withdrawn(),"),
@@ -1031,7 +1030,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind).await",
+            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind, None).await",
             ("Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        drop(held);\n        self.send(at, records, kind)",),
         )
 
@@ -1204,9 +1203,13 @@ class WriterShellTests(ShellCase):
             ("every staged decision records what it wrote",
              "        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(write), bytes });\n", ""),
             ("the installed candidate follows every decided position and fits the available staging room",
-             "self.require_after_decided(context.frame.position.0)?;", ""),
+             "if write.retained_batch_bytes() > staging_room { return Ok(None); }", ""),
             ("the installed candidate follows every decided position and fits the available staging room",
-             "if write.retained_batch_bytes() > staging_room {", "if write.retained_batch_bytes() > u64::MAX {"),
+             "self.require_after_decided(context.frame.position.0)?;\n        let frame = context.frame;", "let frame = context.frame;"),
+            ("the installed candidate follows every decided position and fits the available staging room",
+             "self.require_after_decided(context.frame.position.0)?;\n        let Some((prepared, write))", "let Some((prepared, write))"),
+            ("the installed candidate follows every decided position and fits the available staging room",
+             "if write.retained_batch_bytes() > staging_room {\n", "if write.retained_batch_bytes() > u64::MAX {\n"),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
              "self.end_generation_and_withdraw_from(0)",
              "Vec::new()"),
@@ -1907,8 +1910,8 @@ class WriterShellTests(ShellCase):
              "order: work.origin.transaction(),",
              "order: TransactionOrder::Local,"),
             ("every queued write's order is checked before its decision, and a write whose order fails takes no position",
-             "for (work, decision) in queued.into_iter().zip(decisions)",
-             "for (work, decision) in queued.into_iter().zip(decisions.into_iter().rev())"),
+             "for decision in decisions {",
+             "for decision in decisions.into_iter().rev() {"),
             ("only a retained receipt miss requires the fresh transaction order (F1)",
              "None => {\n                self.require_speculative_basis(basis)?;\n                self.require_fresh_transaction_order(request, order).await?;\n                Ok(None)",
              "None => {\n                Ok(None)"),
@@ -2049,7 +2052,8 @@ class WriterShellTests(ShellCase):
         publication = "committed receipts are projected and acknowledged after successful application"
         prefix = "the applied head and every staged receipt match before retiring the ordered prefix"
         for law, original, mutant in (
-            (publication, "occupant.withdraw();", "drop(occupant);"),
+            (publication, "if let Some(occupant) = occupant { occupant.withdraw(); }", ""),
+            (publication, "\n                            occupant.withdraw();", "drop(occupant);"),
             (publication, "self.database.install_committed(state);", ""),
             (publication, "self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;", ""),
             (publication, "receipts.len() == group_size", "!receipts.is_empty()"),
@@ -2057,11 +2061,12 @@ class WriterShellTests(ShellCase):
             (publication, "writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts)",
              "Ok(receipts)"),
             (publication, "writer.pipeline.acknowledge(stream.version(through)?.0)", "Ok(Vec::new())"),
+            (prefix, "pending.position != version.0", "false"),
             (prefix, "count != receipts.len()", "count < receipts.len()"),
             (prefix, "folded.applied_version() != through", "false"),
             (prefix, "self.in_flight[count - 1].cut != folded.cut()", "false"),
             (prefix, "entry.write.predecessor() != predecessor", "false"),
-            (prefix, "entry.tx.receipt() != receipt", "false"),
+            (prefix, "decided != receipt", "false"),
             (prefix, "predecessor != folded.snapshot().tx_basis()", "false"),
             (prefix, "self.in_flight.drain(..count)", "self.in_flight.drain(..)"),
             (prefix, "entry.meta = Arc::new(entry.meta.witnessed(lo));", ""),
@@ -2686,7 +2691,7 @@ class WriterShellTests(ShellCase):
              "order_local_candidate(&candidate, check, &reads, &head, buffers).await?;",
              "let _ = order_local_candidate(&candidate, check, &reads, &head, buffers).await;"),
             ("the local order compares the candidate before taking the grant and discards a deferred candidate",
-             "admission.hold_staged(candidate.write().retained_batch_bytes())?;", ""),
+             "\n                admission.hold_staged(candidate.write().retained_batch_bytes())?;", ""),
             ("the reservation lapse is exclusive at the candidate's ordered time",
              "candidate.cut().system_time >= lapse", "candidate.cut().system_time > lapse"),
             ("the local decision checks the turn and judges the candidate before taking the grant",
