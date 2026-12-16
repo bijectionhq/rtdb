@@ -1,40 +1,40 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab0(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-INSERT INTO tab0 VALUES(0,16,71.59,'kajbt',79,7.3,'aqgew')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (0, CAST(0 AS INTEGER), CAST(16 AS INTEGER), CAST(71.59 AS FLOAT), 'kajbt', CAST(79 AS INTEGER), CAST(7.3 AS FLOAT), 'aqgew')
 
 statement ok
-INSERT INTO tab0 VALUES(1,22,7.5,'dccue',80,12.28,'eirfn')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (1, CAST(1 AS INTEGER), CAST(22 AS INTEGER), CAST(7.5 AS FLOAT), 'dccue', CAST(80 AS INTEGER), CAST(12.28 AS FLOAT), 'eirfn')
 
 statement ok
-INSERT INTO tab0 VALUES(2,23,44.84,'ebixk',7,13.84,'gipbo')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (2, CAST(2 AS INTEGER), CAST(23 AS INTEGER), CAST(44.84 AS FLOAT), 'ebixk', CAST(7 AS INTEGER), CAST(13.84 AS FLOAT), 'gipbo')
 
 statement ok
-INSERT INTO tab0 VALUES(3,104,14.5,'vyxbt',82,23.54,'kdkpl')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (3, CAST(3 AS INTEGER), CAST(104 AS INTEGER), CAST(14.5 AS FLOAT), 'vyxbt', CAST(82 AS INTEGER), CAST(23.54 AS FLOAT), 'kdkpl')
 
 statement ok
-INSERT INTO tab0 VALUES(4,105,46.63,'yixhb',97,47.84,'wdwas')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (4, CAST(4 AS INTEGER), CAST(105 AS INTEGER), CAST(46.63 AS FLOAT), 'yixhb', CAST(97 AS INTEGER), CAST(47.84 AS FLOAT), 'wdwas')
 
 statement ok
-INSERT INTO tab0 VALUES(5,106,50.1,'wdswu',85,24.53,'zhaoa')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (5, CAST(5 AS INTEGER), CAST(106 AS INTEGER), CAST(50.1 AS FLOAT), 'wdswu', CAST(85 AS INTEGER), CAST(24.53 AS FLOAT), 'zhaoa')
 
 statement ok
-INSERT INTO tab0 VALUES(6,25,51.71,'rabue',4,25.27,'jtiwl')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (6, CAST(6 AS INTEGER), CAST(25 AS INTEGER), CAST(51.71 AS FLOAT), 'rabue', CAST(4 AS INTEGER), CAST(25.27 AS FLOAT), 'jtiwl')
 
 statement ok
-INSERT INTO tab0 VALUES(7,107,52.96,'kfgih',3,52.27,'ckzwi')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (7, CAST(7 AS INTEGER), CAST(107 AS INTEGER), CAST(52.96 AS FLOAT), 'kfgih', CAST(3 AS INTEGER), CAST(52.27 AS FLOAT), 'ckzwi')
 
 statement ok
-INSERT INTO tab0 VALUES(8,43,62.34,'xahyf',86,26.90,'rqugt')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (8, CAST(8 AS INTEGER), CAST(43 AS INTEGER), CAST(62.34 AS FLOAT), 'xahyf', CAST(86 AS INTEGER), CAST(26.90 AS FLOAT), 'rqugt')
 
 statement ok
-INSERT INTO tab0 VALUES(9,108,53.41,'emxpd',5,50.30,'jvmgi')
+INSERT INTO tab0 (_id, pk, col0, col1, col2, col3, col4, col5) VALUES (9, CAST(9 AS INTEGER), CAST(108 AS INTEGER), CAST(53.41 AS FLOAT), 'emxpd', CAST(5 AS INTEGER), CAST(50.30 AS FLOAT), 'jvmgi')
 
 statement ok
-CREATE TABLE tab1(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab1(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
 CREATE INDEX idx_tab1_0 on tab1 (col0)
@@ -49,49 +49,145 @@ statement ok
 CREATE INDEX idx_tab1_4 on tab1 (col4)
 
 statement ok
-INSERT INTO tab1 SELECT * FROM tab0
+INSERT INTO tab1 (_id, pk, col0, col1, col2, col3, col4, col5) SELECT _id, pk, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab2(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab2(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
 CREATE INDEX idx_tab2_0 ON tab2 (col0)
 
 statement ok
-CREATE INDEX idx_tab2_3 ON tab2 (col4 DESC)
+CREATE INDEX idx_tab2_3 ON tab2 (col4)
 
 statement ok
-INSERT INTO tab2 SELECT * FROM tab0
+INSERT INTO tab2 (_id, pk, col0, col1, col2, col3, col4, col5) SELECT _id, pk, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab3(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab3(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab3_0 ON tab3 (col4)
+CREATE INDEX idx_tab3_0 ON tab3 (col4)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab3_1 ON tab3 (col3)
+CREATE INDEX idx_tab3_1 ON tab3 (col3)
 
 statement ok
-CREATE INDEX idx_tab3_4 ON tab3 (col1 DESC)
+CREATE INDEX idx_tab3_4 ON tab3 (col1)
 
 statement ok
-INSERT INTO tab3 SELECT * FROM tab0
+INSERT INTO tab3 (_id, pk, col0, col1, col2, col3, col4, col5) SELECT _id, pk, col0, col1, col2, col3, col4, col5 FROM tab0
 
 statement ok
-CREATE TABLE tab4(pk INTEGER PRIMARY KEY, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
+CREATE TABLE tab4(_id BIGINT, pk INTEGER, col0 INTEGER, col1 FLOAT, col2 TEXT, col3 INTEGER, col4 FLOAT, col5 TEXT)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab4_0 ON tab4 (col4)
+CREATE INDEX idx_tab4_0 ON tab4 (col4)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab4_2 ON tab4 (col1 DESC,col0)
+CREATE INDEX idx_tab4_2 ON tab4 (col1,col0)
 
 statement ok
-CREATE UNIQUE INDEX idx_tab4_3 ON tab4 (col3 DESC,col0 DESC)
+CREATE INDEX idx_tab4_3 ON tab4 (col3,col0)
 
 statement ok
-INSERT INTO tab4 SELECT * FROM tab0
+INSERT INTO tab4 (_id, pk, col0, col1, col2, col3, col4, col5) SELECT _id, pk, col0, col1, col2, col3, col4, col5 FROM tab0
+
+query I nosort
+SELECT COUNT(*) FROM tab0 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab1 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab2 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY pk HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT pk FROM tab2 ORDER BY col4 DESC, pk
+----
+7
+9
+4
+8
+6
+5
+3
+2
+1
+0
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY col4 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab3 GROUP BY col3 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT pk FROM tab3 ORDER BY col1 DESC, pk
+----
+0
+8
+9
+7
+6
+5
+4
+2
+3
+1
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY col4 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY col1,col0 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT pk FROM tab4 ORDER BY col1 DESC,col0, pk
+----
+0
+8
+9
+7
+6
+5
+4
+2
+3
+1
+
+query I nosort
+SELECT COUNT(*) FROM tab4 GROUP BY col3,col0 HAVING COUNT(*) > 1
+----
+
+query I nosort
+SELECT pk FROM tab4 ORDER BY col3 DESC,col0 DESC, pk
+----
+4
+8
+5
+3
+1
+0
+2
+9
+6
+7
 
 query I rowsort label-0
 SELECT pk FROM tab0 WHERE col1 >= 78.93 AND ((((col1 > 47.20 AND col3 >= 43 OR col0 > 44 OR col1 >= 47.73) OR ((col0 > 58)) AND col3 IS NULL AND col1 > 74.73 OR ((col3 BETWEEN 81 AND 92)) OR ((col0 <= 60 AND col0 < 90 OR col0 >= 56 AND col1 < 90.89 AND col1 < 16.45 OR col3 > 3)) OR col1 > 24.86 AND ((((col4 <= 80.9 OR col0 < 45) OR col3 > 62 AND (col0 >= 97 AND ((col0 > 91 AND col3 < 70 OR col0 >= 93 AND col4 >= 55.55) AND ((col1 <= 32.79))) AND col4 IS NULL) AND col1 < 86.27)) OR (col4 > 54.65)) OR col0 IN (95,91) OR (col4 > 96.8 AND col0 > 97 AND col0 = 36) AND col0 < 43 AND col3 >= 85 OR ((col3 > 38 AND col0 >= 68)) OR ((col1 > 63.72 AND (col0 < 82) OR (col4 BETWEEN 66.96 AND 85.15) OR col0 IN (54,0,50,36,7,58)) OR (col0 <= 42 AND col1 IS NULL) OR (((col3 = 87 OR col1 >= 94.52)) AND col1 > 30.66 AND (col3 > 13)))) AND ((col3 > 86))) AND (col1 <= 78.7 AND col3 < 29 AND ((((col3 > 98 OR col0 IS NULL)) AND col0 BETWEEN 17 AND 85) AND col0 >= 4 OR col3 IS NULL AND (col1 BETWEEN 54.1 AND 99.56 AND (col4 = 44.82 OR col3 = 18 OR col1 < 78.66) OR col0 > 88) OR col1 > 30.79 AND (col3 > 54) AND col0 = 73 OR ((((col0 < 32)) AND col0 > 26)) AND col4 > 99.33 OR ((col3 > 31 AND col0 > 84 AND (col3 < 91 OR (col0 >= 1 AND col4 >= 6.17 AND col0 >= 77) OR col3 >= 39 AND col4 > 91.1) AND col0 >= 83 AND col0 < 87 AND ((col3 = 25 AND col4 > 57.71 OR (col1 < 99.72 OR col0 > 65 OR col0 > 77))))) OR col3 >= 53 AND col0 = 74))) AND col0 < 50
