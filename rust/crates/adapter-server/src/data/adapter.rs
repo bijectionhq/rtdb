@@ -1400,6 +1400,11 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
         return Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: position.map(cut) });
     }
     let refused = || error.context.get("position").and_then(|value| value.as_u64());
+    if error.code == rtdb_writer::errors::SEAL_UNAVAILABLE
+        && let Some(position) = at.or_else(refused)
+    {
+        return Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut(position)) });
+    }
     match (&error.kind, at) {
         (Kind::NotFound(NotFoundKind::CutRetired), _) => refused().or(at)
             .map_or_else(|| refusal_of(error), |position| Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) })),

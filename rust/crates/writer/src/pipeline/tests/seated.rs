@@ -555,6 +555,9 @@ async fn a_committed_adapter_cut_can_retry_while_its_seal_is_pending() {
     faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
     assert_eq!(writer.write_view().adapter_cut_evidence(committed).await.unwrap(), None);
     assert!(writer.write_view().adapter_cut_evidence(committed).await.unwrap().is_some());
+
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
+    assert!(writer.write_view().adapter_acknowledged_cut_evidence(committed).await.unwrap().is_some());
 }
 
 #[tokio::test]

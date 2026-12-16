@@ -67,6 +67,7 @@ pub(super) enum WriterControl {
     ExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
     AdapterFrameDigest { position: u64, reply: Reply<[u8; 32]> },
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
+    AdapterAcknowledgedCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
@@ -326,6 +327,10 @@ impl WriterControl {
             }
             Self::AdapterCutEvidence { position, reply } => {
                 let result = db.write_view().adapter_cut_evidence(position).await;
+                finish(db, status, reply, result);
+            }
+            Self::AdapterAcknowledgedCutEvidence { position, reply } => {
+                let result = db.write_view().adapter_acknowledged_cut_evidence(position).await;
                 finish(db, status, reply, result);
             }
             Self::RequireScopeInPool { writer_epoch, pool, reply } => {
@@ -852,6 +857,10 @@ impl WriterHandle {
 
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
         self.call_control(|reply| WriterControl::AdapterCutEvidence { position, reply }).await
+    }
+
+    pub async fn adapter_acknowledged_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.call_control(|reply| WriterControl::AdapterAcknowledgedCutEvidence { position, reply }).await
     }
 
     pub async fn require_scope_in_pool(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {

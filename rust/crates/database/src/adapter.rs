@@ -120,6 +120,10 @@ impl DatabaseHandle {
         self.writes.adapter_cut_evidence(position).await
     }
 
+    pub async fn adapter_acknowledged_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.writes.adapter_acknowledged_cut_evidence(position).await
+    }
+
     pub async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
         match &self.reader {
             Some(reader) => reader.check(writer_epoch, pool).await,

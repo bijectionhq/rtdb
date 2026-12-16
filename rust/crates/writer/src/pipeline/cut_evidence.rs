@@ -42,6 +42,13 @@ impl WriteView<'_> {
         self.original_home_frame(cut, self.cut_lsn(cut.version())?, HomeFrameLookup::Retained).await
     }
 
+    /// Reads an already-applied cut's frame, waiting briefly for keeper commit publication before
+    /// returning `None` when the seal is still pending.
+    pub async fn adapter_acknowledged_cut_evidence(&self, position: u64) -> Result<Option<SealedFrame>> {
+        let cut = Cut::new(self.database.options.database.into_bytes(), position);
+        self.original_home_frame(cut, self.cut_lsn(cut.version())?, HomeFrameLookup::Acknowledged).await
+    }
+
     pub(super) async fn original_home_frame(&self, cut: Cut, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedFrame>> {
         let frame = self.cut_evidence(at, lookup).await?;
         if let Some(frame) = &frame {

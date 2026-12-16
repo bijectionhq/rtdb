@@ -826,8 +826,8 @@ impl HostedDatabase {
                     let mut rows = rows?;
                     let position = rows.cut.basis.position();
                     if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
-                        let exact = self.handle.adapter_cut_evidence(position).await?
-                            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The cut's Exact frame is unavailable")
+                        let exact = self.handle.adapter_acknowledged_cut_evidence(position).await?
+                            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE, "The cut's Exact frame is unavailable")
                                 .with_context("position", position.into()))?;
                         if exact.frame.opening.header.requires_extension() {
                             return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
@@ -857,7 +857,7 @@ impl HostedDatabase {
 
     /// The retained Exact anchor used by a single-log adapter reply.
     pub async fn adapter_cut_frame(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-        self.serve(self.handle.adapter_cut_evidence(position)).await
+        self.serve(self.handle.adapter_acknowledged_cut_evidence(position)).await
     }
 
     /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
