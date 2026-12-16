@@ -231,8 +231,8 @@ impl FairMemoryPool {
         let within_fair_share = next_used <= fair;
         if !within_fair_share {
             let protected_other = state.protected_other_bytes(total, tenant);
-            let required = total_used.saturating_add(bytes).saturating_add(protected_other);
-            if required > total {
+            let elastic_headroom = total.saturating_sub(total_used).saturating_sub(protected_other);
+            if bytes > elastic_headroom {
                 if let Some(entry) = state.tenants.get_mut(&tenant) {
                     entry.refused_count += 1;
                 }
@@ -336,6 +336,19 @@ mod tests {
     use super::*;
 
     fn db(n: u64) -> DatabaseId { DatabaseId::from_log_number(u128::from(n)) }
+
+    #[test]
+    fn maximum_pool_limit_preserves_sibling_headroom() {
+        let pool = FairMemoryPool::new(MemoryBudget::new(usize::MAX));
+        let tenant = pool.tenant(db(1));
+        let sibling = pool.tenant(db(2));
+        let available = tenant.available_bytes();
+        assert_eq!(available, usize::MAX - sibling.fair_share_bytes());
+        assert!(tenant.reserve(available + 1).is_err());
+        let _burst = tenant.reserve(available).unwrap();
+        let _floor = sibling.reserve(sibling.fair_share_bytes()).unwrap();
+        assert_eq!(tenant.available_bytes(), 0);
+    }
 
     #[test]
     fn noisy_neighbor_bursting_10x_cannot_starve_sibling_guaranteed_floor() {
