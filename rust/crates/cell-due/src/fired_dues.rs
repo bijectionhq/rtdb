@@ -31,7 +31,8 @@ use rtdb_cell_records::records::{ControlFamily, MoveGuard};
 const FIRED_FORMAT: u32 = 1;
 
 /// The row-key bytes a `row/` key names in order; a longer key is told apart by its body.
-pub const ROW_KEY_HEAD_BYTES: usize = 128;
+/// Bounded so `family/<purpose>/<schema>/t<table_hex>.k<head_hex>.<db>.<event>` stays within POSIX NAME_MAX (255 bytes).
+pub const ROW_KEY_HEAD_BYTES: usize = 48;
 
 /// The keys one register listing page returns.
 pub const LIST_PAGE: usize = 128;
