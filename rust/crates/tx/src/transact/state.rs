@@ -1721,10 +1721,23 @@ impl TransactState {
     /// The checks a record must pass at the committed position. A follower holds no read set,
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
+        let head = self.cut();
+        self.check_record_fields(position, tx, head, self.head.meta.census_fold().moment_time())?;
+        // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
+        super::adapter_resolve::check_record(tx, &self.head, head, self.receipt_replay)?;
+        Ok(())
+    }
+
+    fn check_record_fields(
+        &self,
+        position: u64,
+        tx: &ResolvedTransact,
+        head: Cut,
+        census_moment_floor: Timestamp,
+    ) -> Result<()> {
         tx.check_custody_edep()?;
         tx.check_owner_sections()?;
         let receipt = &tx.receipt;
-        let head = self.cut();
         let has_erase = tx.effects.iter().any(Effect::is_erase);
         // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
         // recompute and never needs to: it checks that an erase states one, no other record does, and that it lies at or after
@@ -1772,7 +1785,7 @@ impl TransactState {
             || receipt.basis.database_id() != head.basis.database_id()
             || receipt.system_time == Timestamp::MAX
             || tx.census_moment == Timestamp::MAX
-            || tx.census_moment < self.head.meta.census_fold().moment_time()
+            || tx.census_moment < census_moment_floor
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
             || (matches!(&receipt.outcome, Outcome::Refused { .. })
@@ -1781,8 +1794,6 @@ impl TransactState {
         {
             return Err(invalid_record());
         }
-        // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
-        super::adapter_resolve::check_record(tx, &self.head, head, self.receipt_replay)?;
         Ok(())
     }
 
@@ -1843,61 +1854,8 @@ impl TransactState {
         head_cut: Cut,
         census_moment_floor: Timestamp,
     ) -> Result<()> {
-        tx.check_custody_edep()?;
-        tx.check_owner_sections()?;
+        self.check_record_fields(position, tx, head_cut, census_moment_floor)?;
         let receipt = &tx.receipt;
-        let has_erase = tx.effects.iter().any(Effect::is_erase);
-        let records_erasure = tx.effects.iter().any(Effect::records_erasure);
-        let erasure_stated = match receipt.erasure {
-            Some(deadline) => records_erasure && deadline >= receipt.system_time,
-            None => !records_erasure,
-        };
-        if let Some(updates) = tx.text_writes() {
-            use rtdb_fold_persisted::sections::TextWriteUpdates;
-            use rtdb_value::schema::Schema;
-
-            if updates.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
-                || !self.head.meta.admitted_schemas().schemas()
-                    .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID)
-            {
-                return Err(invalid_record());
-            }
-        }
-        if let Some(evidence) = tx.text_erase() {
-            use rtdb_fold_persisted::sections::TextEraseCorrections;
-            use rtdb_value::schema::Schema;
-
-            let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
-                .filter_map(Effect::written_table).collect();
-            if !has_erase
-                || evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
-                || !self.head.meta.admitted_schemas().schemas()
-                    .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
-                || evidence.tables().any(|table| !tables.contains(table))
-            {
-                return Err(invalid_record());
-            }
-        }
-        if tx.row_addresses().is_some_and(|addresses| {
-            addresses.version().0 != position || addresses.database() != receipt.basis.database_id()
-        }) {
-            return Err(invalid_record());
-        }
-        if position <= head_cut.basis.position()
-            || receipt.basis.position() != position
-            || receipt.basis.database_id() != head_cut.basis.database_id()
-            || receipt.system_time == Timestamp::MAX
-            || tx.census_moment == Timestamp::MAX
-            || tx.census_moment < census_moment_floor
-            || (head_cut.basis.position() > 0 && receipt.system_time < head_cut.system_time)
-            || receipt.replayed
-            || validate_key(&receipt.key).is_err()
-            || (matches!(&receipt.outcome, Outcome::Refused { .. })
-                && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))
-            || !erasure_stated
-        {
-            return Err(invalid_record());
-        }
         if tx.adapter_frame.is_some()
             && self.head.meta.principal_revocations().is_empty()
             && !self.head.meta.placed()
