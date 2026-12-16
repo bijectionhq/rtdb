@@ -841,7 +841,7 @@ impl SeatLifecycle<'_> {
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         let mut parked_checked: Option<Option<logkeeper_contract::SegmentRef>> = None;
         let mut cold_put_done = false;
-        let (cold_birth_version, cold_cut_time) = if clean_cold {
+        let (cold_birth_version, cold_cut_time, through, ledgers_preloaded, has_ancestors) = if clean_cold {
             let db_id = self.database.options.database;
             let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
             let db_reg = rtdb_store::register::Db(db_id);
@@ -922,22 +922,7 @@ impl SeatLifecycle<'_> {
             if let Some(basis) = &named {
                 self.check_root_basis(&cold, basis).await?;
             }
-            // On a clean Cold wake `tail` is empty (so `recover_archive_prefix` has no tail segments);
-            // only replay if the segment already holds records above `opened`.
-            if through != opened {
-                self.database.catch_up(through).await?;
-            }
-            self.database.hold_birth_erases(&cold)?;
-            if ledgers_preloaded && !has_ancestors && through == opened {
-                self.database.publish_exact_mirror();
-            } else {
-                self.database.erasure_work().refresh_ledgers().await?;
-            }
-            self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
-            if self.database.state().epoch > writer_epoch.epoch {
-                return Err(rtdb_log::no_writer());
-            }
-            (cold_birth_version, cold_cut_time)
+            (cold_birth_version, cold_cut_time, through, ledgers_preloaded, has_ancestors)
         } else {
             if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
                 let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
@@ -957,16 +942,26 @@ impl SeatLifecycle<'_> {
             if let Some(basis) = &named {
                 self.check_root_basis(&cold, basis).await?;
             }
-            self.database.recover_archive_prefix(opened).await?;
-            self.database.catch_up(through).await?;
-            self.database.hold_birth_erases(&cold)?;
-            self.database.erasure_work().refresh_ledgers().await?;
-            self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
-            if self.database.state().epoch > writer_epoch.epoch {
-                return Err(rtdb_log::no_writer());
-            }
-            (cold_birth_version, cold_cut_time)
+            (cold_birth_version, cold_cut_time, through, false, true)
         };
+        if !clean_cold {
+            self.database.recover_archive_prefix(opened).await?;
+        }
+        // On a clean Cold wake `tail` is empty (so `recover_archive_prefix` has no tail segments);
+        // only replay if the segment already holds records above `opened`.
+        if !clean_cold || through != opened {
+            self.database.catch_up(through).await?;
+        }
+        self.database.hold_birth_erases(&cold)?;
+        if clean_cold && ledgers_preloaded && !has_ancestors && through == opened {
+            self.database.publish_exact_mirror();
+        } else {
+            self.database.erasure_work().refresh_ledgers().await?;
+        }
+        self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
+        if self.database.state().epoch > writer_epoch.epoch {
+            return Err(rtdb_log::no_writer());
+        }
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {

@@ -657,8 +657,9 @@ class WriterShellTests(ShellCase):
              "version: publication.frontier, time:", "version: Version(pin.root_lsn.0), time:"),
             ("restore-scales", "exact fork cuts above the last batch use the registered publication",
              "BasisHead::Applied(publish.frontier), request,", "BasisHead::Applied(Version(publish.through.0)), request,"),
-            ("restore-scales", "an as-of fork stages the exact version the opened birth inherited",
-             "let stage_cut = origin.exact;", "let stage_cut = Some((Version(fork.at), Timestamp::MIN));"),
+            ("restore-scales", "an as-of fork records the exact version in the zero-copy birth image",
+             "let fork = origin.fork(origin.cut(), window);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())",
+             "let fork = origin.fork(ForkCut::Exact { position: fork.at, time: Timestamp::MIN, cap: None, valid_time: None }, window);\n        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -710,7 +711,7 @@ class WriterShellTests(ShellCase):
              "check_filtered_cut(fork.parent, Some(Version(fork.at)), cut)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        for original in ("                        ForkCut::Exact { position, time, cap }\n",
+        for original in ("                        ForkCut::Exact { position, time, cap, valid_time: None }\n",
                          "                        let mut filter_digest = [0; 32];\n"):
             self.check_forbidden_replacements(
                 shell, "a fork root decoder cannot compare the selected version with a root LSN", original,
@@ -2906,7 +2907,7 @@ class WriterShellTests(ShellCase):
             ('read-reply-edep', 'R103 the typed refusal declares its dependency with presence',
              'repeated RegistryOwnerEvidence registry_owners = 135;', ('',)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
-             'edep_evidence,\n    })', ('edep_evidence: None,\n    })',)),
+             'edep_evidence,\n        audit,\n    })', ('edep_evidence: None,\n        audit,\n    })',)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
              'set_witness_edep(&mut wire, edep_evidence.as_ref());', ('',)),
             ('read-reply-edep', 'R103 status refusals preserve the serving peer and local maxima',
