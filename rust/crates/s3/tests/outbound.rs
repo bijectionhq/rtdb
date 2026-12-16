@@ -84,19 +84,27 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
                 ("GET /test-bucket/registers/one", "304 Not Modified", "", "", Some("if-none-match: \"fixture\"")),
                 ("PUT /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
                 ("DELETE /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
+                ("GET /test-bucket/registers/one", "200 OK", "etag: \"FiXture\"\r\n", "next", None),
+                ("DELETE /test-bucket/registers/one", "204 No Content", "", "", Some("if-match: \"FiXture\"")),
+                ("DELETE /test-bucket/registers/one", "404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>", Some("if-match: \"FiXture\"")),
             ]);
         }
         for (request, status, headers, body, condition) in replies {
             let mut head = Vec::new();
             while !head.ends_with(b"\r\n\r\n") { head.push(connection.read_u8().await.unwrap()); }
-            let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+            let original = String::from_utf8(head).unwrap();
+            let head = original.to_ascii_lowercase();
             let target = head.lines().next().unwrap().split_whitespace().take(2).collect::<Vec<_>>().join(" ");
             let (method, path) = target.split_once(' ').unwrap();
             let target = format!("{} {}", method.to_ascii_uppercase(), path.replace("/?", "?"));
             assert!(target.starts_with(request), "{target}");
             assert!(head.contains("\r\nauthorization: aws4-hmac-sha256 credential=fixture/"));
             if let Some(condition) = condition {
-                assert!(head.contains(&format!("\r\n{condition}\r\n")), "{head}");
+                let (name, expected) = condition.split_once(": ").unwrap();
+                let values = original.lines().filter_map(|line| line.split_once(':'))
+                    .filter(|(field, _)| field.eq_ignore_ascii_case(name))
+                    .map(|(_, value)| value.trim()).collect::<Vec<_>>();
+                assert_eq!(values, [expected], "{name}");
             }
             if method == "put" {
                 assert!(head.contains("\r\ncontent-length: 4\r\n"));
@@ -138,6 +146,11 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
             rtdb_blob::TaggedObject::Unchanged);
         assert_eq!(provider.registers.replace(&key, &tag, Bytes::from_static(b"rtdb")).await.unwrap(), ReplaceOutcome::Conflict);
         assert!(!provider.registers.delete_tagged(&key, &tag).await.unwrap());
+        let (body, current) = provider.registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap();
+        assert_eq!(body, "next");
+        assert_ne!(tag, current);
+        assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
+        assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }
