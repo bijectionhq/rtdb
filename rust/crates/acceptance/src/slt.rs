@@ -284,7 +284,8 @@ fn render_value(column: ColumnType, type_oid: u32, value: Option<&str>) -> Strin
     match column {
         ColumnType::Integer => match (text.parse::<i64>(), text.parse::<f64>()) {
             (Ok(integer), _) => integer.to_string(),
-            (Err(_), Ok(real)) if real.is_finite() => format!("{}", real.trunc()),
+            (Err(_), Ok(real)) if real.abs() < 1.0 => "0".to_owned(),
+            (Err(_), Ok(real)) if real.is_finite() => real.trunc().to_string(),
             _ => text.to_owned(),
         },
         ColumnType::Real => match text.parse::<f64>() {
@@ -473,6 +474,15 @@ SELECT 4
         assert!(parse_slt("query X nosort\nSELECT 1\n----\n1\n").is_err());
         assert!(parse_slt("statement maybe\nSELECT 1\n").is_err());
         assert!(parse_slt("loop i 0 10\n").is_err());
+    }
+
+    #[test]
+    fn integer_rendering_has_one_zero_after_truncation() {
+        for input in ["-0.875", "-0.0", "0.0", "0.875"] {
+            assert_eq!(render_value(ColumnType::Integer, 701, Some(input)), "0");
+        }
+        assert_eq!(render_value(ColumnType::Integer, 701, Some("-1.875")), "-1");
+        assert_eq!(render_value(ColumnType::Real, 701, Some("-0.875")), "-0.875");
     }
 
     #[test]
