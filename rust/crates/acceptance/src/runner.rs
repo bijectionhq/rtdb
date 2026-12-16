@@ -198,6 +198,22 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn scripts_without_applicable_sql_fail_before_connecting() {
+        for script in [
+            "",
+            "# comment\nhash-threshold 8\n",
+            "onlyif mysql\nstatement ok\nSELECT 1\n",
+            "halt\n\nstatement ok\nSELECT 1\n",
+        ] {
+            assert_eq!(
+                crate::run_slt_script(script, &endpoints(0)).await,
+                TestOutcome::Fail("no SLT statements or queries apply to RTDB".into()),
+                "{script:?}",
+            );
+        }
+    }
+
     fn external(timeout: Duration) -> BinaryConfig {
         BinaryConfig { service: ServiceLaunch::External(endpoints(5432)), case_timeout: timeout }
     }

@@ -1,6 +1,6 @@
 //! Passive [`BlackBoxExecutor`]: the [`CaseExecutor`] that drives every acceptance tier against RTDB over the wire.
 //!
-//! - SQL/XTQL: an SLT script's records run in order on one pgwire session; every record must pass.
+//! - SQL/XTQL: at least one statement or query must apply, and every applicable record must pass on one pgwire session.
 //! - Client drivers: the case's toolchain runs the driver program against the service's endpoints.
 //! - Bitemporal history: the scenario's statements apply in order and its query must return the expected rows.
 //! - Recovery: `rtdb run` serves a `Deployment::Local` document, takes the acknowledged writes, is killed with
@@ -148,6 +148,9 @@ pub async fn run_slt_script(script: &str, endpoints: &ServiceEndpoints) -> TestO
         Ok(records) => records,
         Err(error) => return TestOutcome::Fail(format!("invalid SLT script: {error}")),
     };
+    if matches!(records.as_slice(), [] | [SltRecord::Halt { .. }]) {
+        return TestOutcome::Fail("no SLT statements or queries apply to RTDB".into());
+    }
     let mut session = match PgSession::connect(endpoints).await {
         Ok(session) => session,
         Err(error) => return TestOutcome::Fail(error.to_string()),

@@ -1,0 +1,37 @@
+# RTDB-specific coverage in the empty upstream slot.
+statement ok
+CREATE TABLE tab0 (_id BIGINT, col0 BIGINT)
+
+statement ok
+CREATE INDEX idx_tab0_0 ON tab0 (col0)
+
+statement ok
+INSERT INTO tab0 (_id, col0) VALUES (0, 0), (1, 1), (2, 2), (3, 3), (4, NULL), (5, 5), (6, 6), (7, 7), (8, 8), (9, 9)
+
+statement error Errors parsing SQL statement
+CREATE VIEW selected_rows AS SELECT _id FROM tab0 WHERE col0 < 5
+
+query I nosort
+WITH selected_rows AS (SELECT _id FROM tab0 WHERE col0 < 5), projected AS (SELECT _id FROM selected_rows) SELECT _id FROM projected ORDER BY _id
+----
+0
+1
+2
+3
+
+query I nosort
+WITH selected_rows AS (SELECT _id FROM tab0 WHERE NOT (col0 < 5)) SELECT _id FROM selected_rows ORDER BY _id
+----
+5
+6
+7
+8
+9
+
+query I nosort
+WITH selected_rows AS (SELECT _id FROM tab0 WHERE col0 IS NULL) SELECT _id FROM selected_rows
+----
+4
+
+statement error Errors parsing SQL statement
+DROP VIEW selected_rows

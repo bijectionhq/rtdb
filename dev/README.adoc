@@ -45,6 +45,7 @@ cargo test --locked -p <crate> <test_filter>
 
 Whole-system and deterministic simulation tests run via `cargo test` in the host crate.
 The acceptance catalog lists SQL, driver, bitemporal history and recovery cases.
+Each SQL case must contain at least one statement or query that applies to RTDB before the first applicable `halt`.
 For SQL and bitemporal history, launch the PostgreSQL fixture with `--fixture-tls` as CI does.
 The plain loopback fixture lacks the proved account needed for erasure and unrestricted history reads.
 For example, run the erasure case against a fresh database with the following command.
