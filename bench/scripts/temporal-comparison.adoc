@@ -427,3 +427,117 @@ Keep each sample within the eligible intake and writer epoch and preserve per-re
 
 link:writer-qualification-2026-12-15.csv[Per-case results] include both comparisons and the short and saturation profiles.
 The control lacks witness instrumentation and the short run omits phase metrics.
+
+=== Overlapping keeper time and reads, 2026-12-16
+
+With tracing off, 64 clients sustained 188.51 commits/s against 84.40 on the control, a 2.23-fold increase.
+At 32 clients the candidate retained 84% of that throughput with about half the p95 latency.
+One client still delivered about 37 commits/s.
+
+The candidate `864c443fa9` includes request-local Stamp preparation, concurrent split-WAL delivery and writer frontier tracing.
+The control `86cbe7e8be` is the immediate parent of the changes.
+Both use Logkeeper `9e92184d`, the same fixed-table fixture, Rust 1.99.0 and psycopg 3.3.10.
+Each release binary was built separately with `CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test --locked --release -j 8 -p rtdb-host --test wire --no-run`.
+Run the resulting wire executable with the profile name and `--exact --ignored --nocapture`, setting `RTDB_PROFILE_PHASES=1` only for traced runs.
+Set `RUST_MIN_STACK=16777216` and put the Python environment on `PATH`.
+
+The four-worker pgwire host used a single ordered writer with in-process keepers, physical WAL sync, quorum durability and an advancing keeper clock.
+The runs were serial on a shared 10-core macOS machine without concurrent benchmark builds.
+Production network latency, hot-key contention and long-running maintenance pressure remain unmeasured.
+Each case used independent one-row autocommits on distinct keys in one table and verified its cumulative row count outside the timing interval.
+Rates divide total commits by total elapsed client time.
+Latency columns give the median of per-case p95 values.
+The client does not retain pooled latency samples.
+
+==== Sustained throughput
+
+Each `profile_fixed_table_sustained` run measured 1,024 commits per case, ascending from 8 to 64 clients and then descending.
+With tracing enabled, each build ran three times for 6,144 commits per client count.
+The comparison covers the complete change set and cannot isolate the split-WAL change from time preparation.
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Clients |Control commits/s |Candidate commits/s |Change |Control p95 (ms) |Candidate p95 (ms)
+|8 |42.14 |78.15 |+85.4% |262 |186
+|16 |52.39 |125.75 |+140.0% |429 |209
+|32 |59.12 |161.68 |+173.5% |731 |321
+|64 |86.86 |182.56 |+110.2% |1,022 |588
+|===
+
+Across this mix throughput rose from 56.15 to 123.42 commits/s.
+The three candidate runs at 64 clients delivered 181.36, 178.29 and 188.32 commits/s against 77.41, 89.44 and 95.78 for the control.
+Moving from 32 to 64 clients bought 12.9% more throughput at an 83% increase in median case p95.
+
+With tracing disabled, we ran the same sustained profile twice per build in opposite build orders.
+Each rate covers 4,096 commits.
+At 64 clients the candidate and control delivered 196.41 and 89.62 commits/s in the first comparison, then 181.23 and 79.75 in reverse order.
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Clients |Control commits/s |Candidate commits/s |Change |Control p95 (ms) |Candidate p95 (ms)
+|8 |43.18 |81.13 |+87.9% |263 |190
+|16 |51.27 |119.93 |+133.9% |414 |208
+|32 |56.17 |159.23 |+183.5% |755 |329
+|64 |84.40 |188.51 |+123.4% |1141 |652
+|===
+
+==== Saturation
+
+The separate `profile_fixed_table_saturation` fixture allows 256 connections.
+Each build ran three traced sweeps of 1,024 commits per case, ascending from 64 to 256 clients and descending again.
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Clients |Control commits/s |Candidate commits/s |Change |Control p95 (ms) |Candidate p95 (ms)
+|64 |78.35 |171.50 |+118.9% |1142 |601
+|128 |83.79 |112.70 |+34.5% |2025 |1594
+|256 |97.87 |130.74 |+33.6% |3176 |2572
+|===
+
+The 256-client case gave each connection only four commits.
+The total rate at 256 clients was 23.8% below 64 clients and median case p95 was more than four times as high.
+At 128 clients the candidate averaged 2.64 writes per group, down from 3.44 at 64.
+Ordered Stamp calls rose from 388 to 1,223 for the same number of commits.
+
+==== Low concurrency
+
+The untraced `profile_fixed_table_64` sweep used four rounds of 192 commits per case.
+It covers one to 64 clients, with just three commits per client at the high end.
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Clients |Control commits/s |Candidate commits/s |Change |Control p95 (ms) |Candidate p95 (ms)
+|1 |37.50 |37.28 |-0.6% |38 |41
+|2 |35.51 |39.35 |+10.8% |86 |83
+|4 |37.06 |44.45 |+19.9% |167 |148
+|8 |39.64 |76.75 |+93.6% |270 |169
+|16 |54.31 |127.80 |+135.3% |404 |217
+|32 |64.86 |145.82 |+124.8% |608 |315
+|64 |112.04 |187.86 |+67.7% |721 |476
+|===
+
+==== Where the time went
+
+Across 24,576 traced sustained commits per build, successful ordered Stamp acquisitions fell from 25,173 to 791.
+Time spent in those calls fell from 45.79% to 3.78% of elapsed client time.
+The candidate prepared 67,346 request-local intervals and consumed 31,643 of them during decision attempts.
+Refresh and repeated decisions can give one commit multiple attempts.
+These request counts do not measure physical keeper rounds because concurrent callers can share a round.
+Mean caller prefetch time rose from 1.40 to 8.46 ms while mean queue time fell from 113.47 to 34.17 ms.
+
+At 64 clients, writes per group rose from 2.22 to 3.81 and groups per second rose from 39.17 to 47.87.
+Mean physical sync time increased from 8.09 to 8.96 ms across replicas.
+The candidate spent 59.49% of writer burst time waiting with WAL work in flight and 20.42% staging decisions.
+Refresh waits can overlap WAL waits, so these timers cannot identify the cost of the storage device alone.
+Average pipeline slot occupancy was 6.28%, peak outstanding groups reached three and capacity wait was zero.
+The next experiment should measure which snapshot changes invalidate prepared reads and why ready groups remain small while a quorum is outstanding.
+Keep receipt, epoch and segment checks in place when evaluating reuse.
+
+All 18 profile invocations completed and verified a cumulative 154,880 visible rows across disposable databases, including 129,536 timed one-row commits in concurrency cases.
+The remaining rows came from the batch and read-delay cases.
+Every traced concurrency case reported one sealed group per append-bearing physical sync, zero sync failures and zero capacity wait.
+
+link:writer-qualification-2026-12-16.csv[Per-case measurements] include throughput, latency, writer timings, keeper counters and witness counts.
+Untraced cases omit phase fields.
+Fields ending in `_us` are totals in microseconds except those prefixed with `mean_`.
+The first untraced and saturation runs have no numeric suffix in the CSV.
