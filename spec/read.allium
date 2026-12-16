@@ -1094,6 +1094,8 @@ entity FollowedRead {
     -- A narrower reader receives Unsupported(row-visibility) with NotApplied before planning or replica I/O.
     -- Bounded admission reads the active head register and durable family closure before waiting for replica apply.
     -- An exact mirror can be reused only when every current masking mark still agrees with its captured ledger prefix.
+    -- A mirror captures its applied version, physical log position, lineage masks and matching ledger mark at installation.
+    -- A later probe projects those captured masks even if another head has since been installed.
     -- Signed reads check the original version's unit attachments under that prefix before either assertion or retraction contributes.
     -- A segment filter can rule out a unit match, while a positive or missing filter requires the exact attachment check.
     -- An inherited unit mask can reach versions beyond the issuer's recorded coordinates, so uncertified text epochs give way to exact masked sections.

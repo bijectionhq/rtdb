@@ -368,6 +368,13 @@ fn census_fence_advanced() -> Anomaly {
     Anomaly::from_code(crate::errors::READ_FENCE, "The census read fence advanced past the batch's commit time; retry")
 }
 
+/// What the installed replay prefix supplies to the writer after the evidence barriers.
+enum Publication {
+    Reload(SpeculativeHead),
+    Applied { transactions: TransactState, folded: HeadState, receipts: Vec<Receipt> },
+    Anchored { anchors: Vec<Anchor>, folded: HeadState },
+}
+
 impl Writes<'_> {
     pub(in crate::pipeline) async fn publish_staged(
         &mut self,
@@ -375,6 +382,10 @@ impl Writes<'_> {
         accepted: Acknowledged<Append>,
         frame_digests: Vec<[u8; 32]>,
     ) -> Result<Vec<Receipt>> {
+        let clock = tracing::event_enabled!(target: "rtdb::writer::burst", tracing::Level::DEBUG)
+            .then(|| Arc::clone(&self.database.options.monotonic));
+        let now = || clock.as_ref().map(|clock| clock.now());
+        let started = now();
         self.database.require_quarantine_clear().await?;
         let (cut, writes, charges, tail) = accepted.into_parts();
         if frame_digests.len() != writes.len() {
@@ -401,17 +412,27 @@ impl Writes<'_> {
         // both, since a partly applied entry leaves no prefix of the log.
         let (state, occupant) = self.database.seat.phase.take_prefix();
         let mut state = state.ok_or_else(no_writer)?;
+        let group_size = writes.len();
+        let mut receipts = Vec::new();
+        let applying = now();
         // Each admission drops here, once its batch is in the live index.
         for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
             if at > state.head {
                 let applied = state.apply_log(&self.database.db_log, at, entry, charge).await;
                 #[cfg(test)]
                 let applied = match self.database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
-                if let Err(error) = applied {
-                    if let Some(occupant) = occupant {
-                        occupant.withdraw();
+                match applied {
+                    Ok(Some(receipt)) => {
+                        if receipts.is_empty() { receipts.reserve_exact(group_size); }
+                        receipts.push(receipt);
                     }
-                    return Err(error);
+                    Ok(None) => {}
+                    Err(error) => {
+                        if let Some(occupant) = occupant {
+                            occupant.withdraw();
+                        }
+                        return Err(error);
+                    }
                 }
                 if at == through {
                     state.read_back(tail, exact);
@@ -420,9 +441,11 @@ impl Writes<'_> {
                 }
             }
         }
+        let installing = now();
         self.database.install_committed(state);
         self.database.seat.phase.reoccupy(occupant);
         self.database.require_authority(writer_epoch)?;
+        let evidence = now();
         if let Some(deadline) = armed_expiry {
             self.database.row_expiry.arm(deadline);
         }
@@ -434,40 +457,70 @@ impl Writes<'_> {
         if full {
             self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
         }
+        let acknowledging = now();
         let state = self.database.state();
         let stream = state.stream;
-        let folded = state.capture_basis(state.transactions.head().clone())?;
-        let reloaded = reload.then(|| self.database.write_view().new_pipeline()).transpose()?;
+        let publication = if reload {
+            Publication::Reload(self.database.write_view().new_pipeline()?)
+        } else {
+            let folded = state.capture_basis(state.transactions.head().clone())?;
+            if receipts.len() == group_size && anchors.iter().all(|anchor| matches!(anchor, Anchor::Witnessed(_))) {
+                if state.head != through {
+                    return Err(order_error("The applied transaction group must end at the acknowledged head"));
+                }
+                Publication::Applied { transactions: state.transactions.clone(), folded, receipts }
+            } else {
+                Publication::Anchored { anchors, folded }
+            }
+        };
         let writer = self.database.seat.phase
             .serving_mut()
             .filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch)
             .ok_or_else(no_writer)?;
         if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
-        if let Some(pipeline) = reloaded {
-            writer.pipeline = pipeline;
-            writer.acknowledged = through;
-            return Ok(Vec::new());
-        }
-        for anchor in anchors {
-            anchor.apply(&mut writer.pipeline)?;
-        }
-        match writer.pipeline.acknowledge(stream.version(through)?.0) {
-            Ok(receipts) => {
-                writer.acknowledged = through;
-                if !receipts.is_empty() {
-                    writer.idle_since = self.database.options.monotonic.now();
-                }
-                // Catalog records fold only through replay; the pipeline adopts the head that absorbed them.
-                if writer.pipeline.durable().cut() == folded.cut() {
-                    writer.pipeline.rebase_acknowledged(folded)?;
-                }
-                Ok(receipts)
+        let result = match publication {
+            Publication::Reload(pipeline) => {
+                writer.pipeline = pipeline;
+                Ok(Vec::new())
             }
+            Publication::Applied { transactions, folded, receipts } => {
+                writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts)
+            }
+            Publication::Anchored { anchors, folded } => {
+                for anchor in anchors {
+                    anchor.apply(&mut writer.pipeline)?;
+                }
+                // Control frames and overlap with a recovered prefix lack a complete set of fresh receipts.
+                writer.pipeline.acknowledge(stream.version(through)?.0).and_then(|receipts| {
+                    if writer.pipeline.durable().cut() == folded.cut() {
+                        writer.pipeline.rebase_acknowledged(folded)?;
+                    }
+                    Ok(receipts)
+                })
+            }
+        };
+        let receipts = match result {
+            Ok(receipts) => receipts,
             Err(error) => {
                 self.withdraw_writer();
-                Err(error)
+                return Err(error);
             }
+        };
+        writer.acknowledged = through;
+        if !receipts.is_empty() {
+            writer.idle_since = self.database.options.monotonic.now();
         }
+        if let (Some(start), Some(apply), Some(install), Some(keep), Some(ack), Some(end)) =
+            (started, applying, installing, evidence, acknowledging, now())
+        {
+            let micros = |elapsed: std::time::Duration| elapsed.as_secs_f64() * 1_000_000.0;
+            tracing::debug!(target: "rtdb::writer::burst", database = %self.database.options.database,
+                writer_epoch = writer_epoch.epoch.0, through = through.0, group_size,
+                publish_setup_us = micros(apply - start), publish_apply_us = micros(install - apply),
+                publish_install_us = micros(keep - install), publish_evidence_us = micros(ack - keep),
+                publish_ack_us = micros(end - ack));
+        }
+        Ok(receipts)
     }
 
     pub(in crate::pipeline) async fn commit_one(

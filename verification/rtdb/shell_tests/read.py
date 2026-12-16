@@ -531,6 +531,14 @@ class ReadShellTests(ShellCase):
         )
 
     def test_exact_mirror_rejects_stale_ledger_evidence(self):
+        law = "a mirror probe projects the captured masks and keeps their exact evidence"
+        for original, mutant in (
+            ("ledger().exact_masking(mark.clone())", "ledger().exact_masking(reader.mark())"),
+            ("Arc::clone(&masks.erasures)", "masks.reader.current()"),
+            ("masks.mark.clone()", "masks.reader.mark()"),
+            ("head.projected().clone()", "head.applied.clone()"),
+        ):
+            self.check_rejected_replacements("view-cache", law, original, (mutant,))
         self.check_rejected_replacements(
             "view-cache", "mirror admission rejects an advanced captured ledger",
             "return Ok(!marks.marked_past(&self.mark).await?);", ("return Ok(true);",),

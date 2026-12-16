@@ -209,6 +209,12 @@ Only the FIFO owner folds the completed batch's keeper witnesses and binds its a
 Row-deadline reservations stay on the writer task through settlement.
 The prepared group carries an `acknowledged::Cut` with its log number, writer epoch and expected final log position.
 The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
+For a fresh transaction group, replay validates each frame and builds the live index once.
+After installation, authority checks and any required evidence packs, the writer compares all replayed receipts with the staged prefix and checks its predecessor chain and final applied version.
+The writer restores each request-local reservation guard before comparison.
+The speculative pipeline adopts the replay fold with its catalog, shared erase obligation and applied coordinates, then propagates the keeper lower bound to the remaining suffix.
+Control records and overlapping replay still require ordered anchor processing, and records that replace the writer fold rebuild the pipeline.
+The applied watch and placement callback run after installation of the prefix and exact mirror.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
 The seat adapts the number of Logkeeper appends in flight beneath the configured `pipelineDepth` cap.
 The ordered writer uses the free resident slots and remaining turn budget to limit admission.
@@ -236,6 +242,8 @@ The longest staging intake is a head-of-line indicator and can include useful CP
 The `rtdb::writer::burst` tracing target emits drained batch size, average ordering and staging time per drained write in microseconds, in-flight batches with the configured pipeline depth, and time waiting for the log in microseconds.
 `completion_to_observation_us` measures the interval from a submit task's completed WAL result to the writer observing it at the front of the queue, using the seat's monotonic clock.
 This interval is already part of the observed group lifetime.
+For each successful publication, `publish_setup_us`, `publish_apply_us`, `publish_install_us`, `publish_evidence_us` and `publish_ack_us` measure validation and setup, replay, installation and notifications, expiry and evidence work, and pipeline acknowledgement on the writer's monotonic clock.
+These intervals end before the burst publishes its status snapshot.
 Once a policy cut finishes, the writer freezes its queue of derived publications and processes erasure deadlines before the catalog seal.
 Each subsequent publication gives one ready write burst a turn without crossing a queued barrier, and the writer recovers interrupted appends before taking a new turn.
 An explicit barrier finishes the frozen queue without interleaving later writes.

@@ -506,6 +506,8 @@ A client-pinned read without a writer epoch uses the caller's min cut or exact p
 Explicit bounds with a writer epoch and catalog-only calls keep the writer's existing scoped paths.
 Both `AtLeast` and `Exact` refuse below the live floor, and the admitted capture uses current durable masks.
 An exact mirror rechecks each live masking mark, including the marks of its ancestors, before reusing its captured ledger prefix.
+The writer captures the immutable masks and their ledger mark under one lock alongside the installed head and applied log position.
+The first eligible probe projects those masks after releasing the mirror lock, and later probes of that installation share the projected head.
 The captured head binds ledger subjects to its ancestry and recorded reflections before a scan or signed-section read applies them.
 An inherited exact mark matches only sources within the common fork prefix.
 A whole-subject mask on a diverged history orders a tied source before the receiving reflection.

@@ -1994,6 +1994,38 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_j
 }
 
 #[tokio::test]
+async fn publication_shares_the_applied_erase_obligation_and_preserves_control_coordinates() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    let visible = writer.apply_transaction(&put(3, 2, "visible")).await.unwrap();
+    let state = writer.state();
+    let pipeline = &writer.seat.phase.writer().unwrap().pipeline;
+    assert!(std::ptr::eq(pipeline.durable().owed_notice().unwrap(), state.transactions.owed_notice().unwrap()));
+    assert!(Arc::ptr_eq(&pipeline.durable().head().meta, &state.transactions.head().meta));
+    let mirror = writer.exact_mirror();
+    let prior = mirror.probe(visible.basis).unwrap();
+    assert_eq!(prior.committed_lsn, state.head);
+    assert_eq!(prior.head.applied_version(), visible.basis.version());
+
+    let authority = writer.authority().unwrap();
+    writer.writes().append_control(authority, Record::Beacon).await.unwrap();
+    let current = mirror.probe(visible.basis).unwrap();
+    assert_eq!(current.head.cut(), prior.head.cut());
+    assert_eq!(current.committed_lsn, writer.state().head);
+    assert!(current.committed_lsn > prior.committed_lsn);
+    assert_eq!(current.head.applied_version(), writer.state().version_at(current.committed_lsn).unwrap());
+    assert_eq!(current.head.applied_version(), writer.durable_transactions().head().applied_version());
+    assert_eq!(prior.head.applied_version(), visible.basis.version());
+    assert!(current.ledgers_unchanged().await.unwrap());
+    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    assert!(!current.ledgers_unchanged().await.unwrap());
+    assert!(!prior.ledgers_unchanged().await.unwrap());
+}
+
+#[tokio::test]
 async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

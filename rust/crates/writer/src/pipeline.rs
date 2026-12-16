@@ -546,7 +546,7 @@ impl WriterCore {
         started
     }
 
-    /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
+    /// A mirror of the committed head for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
         ExactQuorumMirror::new(self.seat.fresh.clone(), Arc::clone(&self.exact_mirror))
     }
@@ -556,13 +556,15 @@ impl WriterCore {
     }
 
     fn publish_exact_mirror(&self) {
-        let next = self.seat.phase.ready().map(|state| VerifiedExactState {
-            database_id: self.database_id(),
-            head: self.erasure().masked(self.durable_transactions().head()),
-            committed_lsn: state.head,
-            masking: self.exact_masking(),
+        let next = self.seat.phase.ready().and_then(|state| {
+            let applied = state.capture_basis(self.durable_transactions().head().clone()).ok()?;
+            Some(VerifiedExactState::capture(
+                self.database_id(), state.head, applied, &self.erasure_reader, self.options.erase_ledger_bytes,
+                || self.erase_ledger(),
+            ))
         });
-        *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
+        let previous = std::mem::replace(&mut *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()), next);
+        drop(previous);
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
@@ -709,10 +711,10 @@ impl WriterCore {
     fn install_committed(&mut self, state: Committed) {
         let state = state.with_frame_facts(self.db_log.facts());
         let head = state.head;
-        let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.seat.phase.install(state);
         self.publish_exact_mirror();
+        let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         if advanced {
             let notify = self.on_progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
             if let Some(notify) = notify {

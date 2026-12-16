@@ -581,6 +581,54 @@ impl SpeculativeHead {
         Ok(entry)
     }
 
+    /// Replay checked and applied every frame in this transaction group.
+    /// Match the complete prefix before retiring any key, retaining the request-local guard absent from the log.
+    pub(crate) fn acknowledge_applied(
+        &mut self, through: Version, mut applied: TransactState, folded: HeadState, mut receipts: Vec<Receipt>,
+    ) -> Result<Vec<Receipt>> {
+        let count = self.in_flight.partition_point(|entry| entry.position <= through.0);
+        if count == 0 || count != receipts.len() || folded.applied_version() != through
+            || folded.cut().basis.version() != through || self.in_flight[count - 1].cut != folded.cut()
+        {
+            return Err(invalid_record());
+        }
+        let mut predecessor = self.durable.head().snapshot().tx_basis();
+        for (entry, receipt) in self.in_flight.iter().zip(&mut receipts) {
+            let key = entry.write.tx_key();
+            if entry.write.predecessor() != predecessor {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::OVERLAY_ORDER,
+                    "A committed write does not follow the snapshot basis"));
+            }
+            receipt.reservation_guard.clone_from(&entry.tx.receipt().reservation_guard);
+            if entry.position != receipt.basis.position() || entry.cut != (Cut { basis: receipt.basis, system_time: receipt.system_time })
+                || entry.key.key != receipt.key || entry.key.namespace != entry.tx.receipt_namespace()
+                || u64::try_from(key.tx_id.0).ok() != Some(entry.position) || key.system_time != receipt.system_time
+                || entry.tx.receipt() != receipt
+            {
+                return Err(invalid_record());
+            }
+            predecessor = Some(key);
+        }
+        if predecessor != folded.snapshot().tx_basis() {
+            return Err(invalid_record());
+        }
+        let witnessed = folded.meta.witnessed_lo();
+        applied.rebase(folded.keeping_successors_of(self.durable.head()))?;
+        self.durable = applied.with_legal_erasure_bound(self.durable.legal_erasure_bound());
+        for entry in self.in_flight.drain(..count) {
+            self.deciding.remove(&entry.key);
+        }
+        // The applied fold already includes every keeper witness. Only later decisions still need its bound.
+        if let Some(lo) = witnessed {
+            for entry in &mut self.in_flight {
+                if entry.meta.witnessed_lo() < Some(lo) {
+                    entry.meta = Arc::new(entry.meta.witnessed(lo));
+                }
+            }
+        }
+        Ok(receipts)
+    }
+
     /// Folds every acknowledged decision through `through` into the durable state and returns
     /// their receipts in position order.
     pub fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {
@@ -780,6 +828,43 @@ mod tests {
         assert_eq!(head.in_flight(), 0);
         assert_eq!(head.predecessor(), head.durable().cut());
         assert_eq!(head.decided_through(), 5);
+    }
+
+    #[tokio::test]
+    async fn applied_group_checks_every_receipt_before_retiring_the_prefix() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let before = head.decision_snapshot()?;
+        for key in 1..=3 {
+            decide_at(&mut head, &store, Frame::at(Version(key)), &delete(&[key as u8; 16])).await?;
+        }
+        let mut applied = head.durable().clone();
+        let mut receipts = Vec::new();
+        for entry in head.in_flight.iter().take(2) {
+            receipts.push(applied.adopt_staged(&entry.tx, Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut)?);
+        }
+        applied.fold_control(|meta| Ok(meta.witnessed(Timestamp(2000))))?;
+        let folded = applied.head().clone();
+        let mut wrong = receipts.clone();
+        wrong[1].key[0] ^= 1;
+        assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), wrong).unwrap_err().code,
+            rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
+        let later = folded.clone().with_applied_version(Version(3));
+        assert!(head.acknowledge_applied(Version(2), applied.clone(), later, receipts.clone()).is_err());
+        assert_eq!(head.in_flight(), 3);
+        assert!(head.in_flight.iter().all(|entry| head.is_deciding(&entry.key)));
+        assert_eq!(head.durable().cut(), before.durable.cut());
+
+        assert_eq!(head.acknowledge_applied(Version(2), applied, folded.clone(), receipts.clone())?, receipts);
+        assert!(Arc::ptr_eq(&head.durable().head().meta, &folded.meta));
+        assert_eq!(head.in_flight(), 1);
+        assert_eq!(head.deciding.len(), 1);
+        assert!(head.is_deciding(&head.in_flight[0].key));
+        assert_eq!(head.meta().witnessed_lo(), Some(Timestamp(2000)));
+        assert_eq!(head.predecessor().basis.position(), 3);
+        assert!(before.is_live());
+        assert_eq!(head.staged_since(before.mark).unwrap().0.len(), 3);
+        Ok(())
     }
 
     #[tokio::test]

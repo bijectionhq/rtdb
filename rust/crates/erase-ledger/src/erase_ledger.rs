@@ -1020,6 +1020,14 @@ impl ErasureReader {
         })
     }
 
+    /// The immutable masks and the exact ledger prefix they cover, captured under one cache lock.
+    pub fn captured_masks(&self) -> Option<(Arc<LineageErasures>, LedgerMark)> {
+        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let masks = Arc::clone(cache.current.as_ref()?);
+        let mark = LedgerMark(cache.ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
+        Some((masks, mark))
+    }
+
     /// Reads the exact subjects of a newly reflected ancestor suffix from the captured committed prefix.
     /// The upper bound must name an entry in that prefix, even if a later refresh has advanced the capture.
     pub async fn inherited_subjects(
@@ -1658,8 +1666,10 @@ mod tests {
         marks.advance(parent, MaskingMark { erase: Some(1) }).await.unwrap();
         let reader = ErasureReader::new(store, "test".into(), child, Some(marks.clone()));
         let chain = [child, parent];
+        assert!(reader.captured_masks().is_none());
         let initial = reader.refresh(&chain, u64::MAX, AncestorMarks::Fresh).await.unwrap();
         let initial_mark = reader.mark();
+        let (original, original_mark) = reader.captured_masks().unwrap();
         let (held, mark) = reader.confirmed_masks(&chain).await.unwrap().unwrap();
         assert!(Arc::ptr_eq(&initial, &held));
         assert_eq!(initial_mark, mark);
@@ -1688,6 +1698,11 @@ mod tests {
         let (new_entry_reads, new_page_reads) = (probe.reads_under(&new_key), probe.reads_under(&new_page));
         let head_reads = probe.reads_under(&parent_head);
         let refreshed = reader.refresh(&chain, u64::MAX, AncestorMarks::Fresh).await.unwrap();
+        let (current, current_mark) = reader.captured_masks().unwrap();
+        assert!(Arc::ptr_eq(&original, &initial));
+        assert_eq!(original_mark, initial_mark);
+        assert!(Arc::ptr_eq(&current, &refreshed));
+        assert_eq!(current_mark, reader.mark());
         assert_eq!(reader.mark().newest(*parent.as_bytes()), Some(4));
         assert_eq!(reader.mark().newest(*child.as_bytes()), Some(7));
         for iid in [first, second, third] {

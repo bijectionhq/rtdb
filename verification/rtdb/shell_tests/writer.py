@@ -2030,6 +2030,29 @@ class WriterShellTests(ShellCase):
                            "self.sections.is_none_or(|sections| sections == &entry.sections)"):
             self.check_rejected_replacements(shell, law, comparison, ("true",))
 
+    def test_publication_requires_checked_application_before_receipt_release(self):
+        publication = "committed receipts are projected and acknowledged after successful application"
+        prefix = "the applied head and every staged receipt match before retiring the ordered prefix"
+        for law, original, mutant in (
+            (publication, "occupant.withdraw();", "drop(occupant);"),
+            (publication, "self.database.install_committed(state);", ""),
+            (publication, "self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;", ""),
+            (publication, "receipts.len() == group_size", "!receipts.is_empty()"),
+            (publication, "if state.head != through {", "if state.head < through {"),
+            (publication, "writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts)",
+             "Ok(receipts)"),
+            (publication, "writer.pipeline.acknowledge(stream.version(through)?.0)", "Ok(Vec::new())"),
+            (prefix, "count != receipts.len()", "count < receipts.len()"),
+            (prefix, "folded.applied_version() != through", "false"),
+            (prefix, "self.in_flight[count - 1].cut != folded.cut()", "false"),
+            (prefix, "entry.write.predecessor() != predecessor", "false"),
+            (prefix, "entry.tx.receipt() != receipt", "false"),
+            (prefix, "predecessor != folded.snapshot().tx_basis()", "false"),
+            (prefix, "self.in_flight.drain(..count)", "self.in_flight.drain(..)"),
+            (prefix, "entry.meta = Arc::new(entry.meta.witnessed(lo));", ""),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (mutant,))
+
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
         shell = "multi-replay"
         segment = "segment == won.segment().id"

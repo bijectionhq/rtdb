@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LedgerMark;
-use rtdb_erase_ledger::erase_ledger::ExactMasking;
 use rtdb_fold_persisted::{head::HeadState, history::{MaskedTextSubjects, record_masked_text_subjects}};
 use rtdb_row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
@@ -145,11 +144,6 @@ impl WriterCore {
             }
         }
         Ok(removals)
-    }
-
-    pub(super) fn exact_masking(&self) -> Option<Arc<dyn ExactMasking>> {
-        let mark = self.erasure_reader.read_mark()?;
-        Some(self.erase_ledger().exact_masking(mark))
     }
 
     /// The single writer of this database's erase ledger and masking mark.
