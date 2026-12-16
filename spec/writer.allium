@@ -920,3 +920,5 @@ entity CensusFencedAppend {
 -- A pending row deadline keeps its stable identity while an adopted head waits for its published route.
 -- A burst may prepare the next contiguous append group concurrently while earlier batches are in flight, keeping waiters on the ordering owner so cancellation settles them in submission order.
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
+-- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
+-- An expired segment retains its definite expired refusal across recovery until rolled by the caller or cell.

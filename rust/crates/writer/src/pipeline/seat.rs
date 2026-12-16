@@ -127,6 +127,14 @@ pub(super) struct SeatOpened {
     pub(super) at: Lsn,
 }
 
+/// Why a failed write entered recovery: segment expiry keeps its definite refusal until rolled by
+/// the caller or cell, whereas any other failure rolls an unfenced forced-reseal capability in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RecoveryCause {
+    Expired,
+    Other,
+}
+
 /// Whether a writer's decisions are admitted from the speculative head it holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WriterMode {
@@ -134,7 +142,7 @@ pub(super) enum WriterMode {
     Serving,
     /// A failed write left the writer's speculative head behind its log: it decides nothing until
     /// [`super::Writes::recover_writer`] rebuilds it from the fenced durable prefix.
-    Recovering,
+    Recovering(RecoveryCause),
 }
 
 /// What a writer admits while its seat is not parking.
@@ -268,7 +276,15 @@ impl SeatPhase {
 
     /// Whether a writer is on the seat and a failed write left it recovering.
     pub(super) fn recovering(&self) -> bool {
-        self.occupant().is_some_and(|occupant| occupant.mode == WriterMode::Recovering)
+        self.recovery_cause().is_some()
+    }
+
+    /// Why a recovering writer entered recovery, or `None` when not recovering.
+    pub(super) fn recovery_cause(&self) -> Option<RecoveryCause> {
+        match self.occupant()?.mode {
+            WriterMode::Serving => None,
+            WriterMode::Recovering(cause) => Some(cause),
+        }
     }
 
     /// The writer epoch of the writer on this seat, serving or recovering.

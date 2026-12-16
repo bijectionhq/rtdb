@@ -136,6 +136,8 @@ impl AppendCapacity {
     pub(crate) async fn ready(&self, occupancy: &PipelineOccupancy) {
         loop {
             let released = occupancy.released.notified();
+            tokio::pin!(released);
+            released.as_mut().enable();
             if self.has_room(occupancy) {
                 return;
             }
@@ -348,5 +350,40 @@ mod tests {
             drop((unknown, behind));
             assert!(capacity.claim(&seat).is_some());
         });
+    }
+
+    #[tokio::test]
+    async fn ready_registers_waiter_before_checking_occupancy_so_drop_wakeup_is_never_lost() {
+        use std::future::Future;
+        use std::task::Poll;
+
+        let clock = rtdb_effects::system::monotonic();
+        let capacity = Arc::new(AppendCapacity::new(NonZeroUsize::MIN, clock));
+        let occupancy = Arc::new(PipelineOccupancy::default());
+
+        let round = capacity.claim(&occupancy).expect("depth 1 slot");
+        assert!(!capacity.has_room(&occupancy));
+
+        let ready = capacity.ready(&occupancy);
+        tokio::pin!(ready);
+        let waker = futures::task::noop_waker();
+        let mut cx = std::task::Context::from_waker(&waker);
+        assert!(matches!(ready.as_mut().poll(&mut cx), Poll::Pending));
+
+        drop(round);
+        assert!(matches!(ready.as_mut().poll(&mut cx), Poll::Ready(())));
+
+        // Stress concurrent claim/drop vs ready() across multi-task interleavings.
+        for _ in 0..64 {
+            let round = capacity.claim(&occupancy).expect("slot free");
+            let cap = Arc::clone(&capacity);
+            let occ = Arc::clone(&occupancy);
+            let waiter = tokio::spawn(async move { cap.ready(&occ).await });
+            tokio::task::yield_now().await;
+            drop(round);
+            tokio::time::timeout(Duration::from_secs(2), waiter).await
+                .expect("ready() must not lose Round::drop wakeup")
+                .unwrap();
+        }
     }
 }

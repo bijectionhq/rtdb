@@ -2991,6 +2991,65 @@ async fn an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recover
     assert_ne!(before.head.value.segment().unwrap().id, after.head.value.segment().unwrap().id);
 }
 
+#[tokio::test]
+async fn a_degraded_writer_rolls_in_place_during_recovery_and_commits_the_retry() {
+    let cell = Cell::new();
+    let log = cell.logs.scoped_log(1, DATABASE);
+    let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = log.create(empty.root).await.unwrap();
+    let writer = wake(&cell, &log, cold).await;
+    let seat = writer.db_log.seat().unwrap().clone();
+    let before = log.observe_head().await.unwrap();
+    let before_segment = before.head.value.segment().unwrap().id;
+    let handle = crate::WriterHandle::new(writer);
+
+    handle.transact(put(1, 1, "before")).await.unwrap();
+    // Two keepers accept at 1_000us (<= 251_000us ceiling) while the third refuses WallAhead at 500_000us,
+    // committing the quorum while degrading Logkeeper's WriterCore without setting unknown_seen or fence_seen.
+    cell.at(1_000);
+    cell.set_keeper_interval(1_000, 500_000);
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    handle.enqueue_ready_writes([(put(2, 2, "degrades"), crate::pipeline::writer::Origin::Local(reply_tx))]).await;
+    reply_rx.await.unwrap().unwrap();
+    assert!(seat.writer.reseal_forced(), "one WallAhead member degrades the writer capability");
+    assert!(!seat.stand().unknown_seen());
+    assert!(!seat.stand().fence_seen());
+
+    cell.at(500_000);
+    cell.set_keeper_interval(500_000, 500_000);
+    let degraded_request = put(3, 3, "after-degrade");
+    let first_err = handle.transact(degraded_request.clone()).await.unwrap_err();
+    assert!(first_err.is(&Kind::Interrupted(rtdb_value::error::InterruptedKind::CompletionUnknown)), "{first_err:?}");
+
+    let landed = handle.transact(degraded_request).await.unwrap();
+    assert!(!landed.replayed);
+    let after = log.observe_head().await.unwrap();
+    assert_eq!(before.writer_epoch, after.writer_epoch);
+    assert_ne!(before_segment, after.head.value.segment().unwrap().id);
+    assert!(!seat.writer.reseal_forced());
+}
+
+#[tokio::test]
+async fn a_fenced_degraded_writer_withdraws_during_recovery_without_rolling_in_place() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    let fenced = segment(&handle).await;
+    handle.maintenance.fence(&fenced).await.unwrap();
+    assert!(writer.seat_status().needs_reseal());
+
+    let _ = writer.writes().begin_write_recovery(
+        crate::pipeline::writer::AttemptError::SegmentLog(rtdb_log::segment_log::SegmentLogError::Unavailable),
+    );
+    let err = writer.writes().recover_writer().await.unwrap_err();
+    assert_eq!(err.code.name, "rtdb/no-writer");
+    assert!(writer.seat.phase.writer().is_none());
+    assert_eq!(segment(&handle).await.id, fenced.id);
+}
+
 /// The node's shard peer front as a test sees it: what the writer opened and closed, in order.
 #[derive(Default)]
 struct FrontLog {

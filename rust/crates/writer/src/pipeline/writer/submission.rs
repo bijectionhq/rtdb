@@ -65,7 +65,7 @@ fn submitted(flight: &VecDeque<InFlight>) -> Option<(WriterEpoch, Lsn)> {
 
 /// A full seat can accept another claim after one landing. A refusal may reflect
 /// a failed predecessor, so drain the entire suffix before trying that claim again.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SendGate {
     Open,
     Busy,
@@ -77,6 +77,203 @@ impl SendGate {
         match self {
             Self::Drain if remaining > 0 => Self::Drain,
             Self::Open | Self::Busy | Self::Drain => Self::Open,
+        }
+    }
+}
+
+/// Sealed pipeline state owning `Authority` across open sends, off-actor preparation,
+/// send gating (`Busy` / `Drain`), and terminal pre-claim stop.
+/// Illegal combinations (holding `Authority` while preparing, preparing while stopped,
+/// or sending without `Authority`) are unrepresentable at compile time.
+enum BurstStage<A, P, W, E> {
+    /// No authority acquired yet, or cleared after refresh failure or wall-ahead rewind.
+    Idle,
+    /// Owns the append authority locally with its current send gate.
+    Ready { authority: A, gate: SendGate },
+    /// Authority is lent to an off-actor preparation task while earlier batches are in flight.
+    Preparing { preparing: P, gate: SendGate },
+    /// A failure occurred before claim; no further preparation or sends start until `flight` drains.
+    Stopped { waiters: Vec<W>, error: E },
+}
+
+impl<A, P, W, E> BurstStage<A, P, W, E> {
+    fn can_dispatch(&self, flight_len: usize, pipeline_depth: usize, back_holds: bool) -> bool {
+        matches!(self, Self::Idle | Self::Ready { gate: SendGate::Open, .. })
+            && (pipeline_depth == 0 || flight_len < pipeline_depth)
+            && !back_holds
+    }
+
+    fn allows_intake(&self) -> bool {
+        matches!(
+            self,
+            Self::Idle
+                | Self::Ready { gate: SendGate::Open | SendGate::Busy, .. }
+                | Self::Preparing { gate: SendGate::Open | SendGate::Busy, .. }
+        )
+    }
+
+    fn is_idle(&self) -> bool { matches!(self, Self::Idle) }
+
+    fn is_preparing(&self) -> bool { matches!(self, Self::Preparing { .. }) }
+
+    fn is_stopped(&self) -> bool { matches!(self, Self::Stopped { .. }) }
+
+    fn assert_invariants(&self, flight_len: usize, unclaimed_len: usize) {
+        match self {
+            Self::Idle => debug_assert!(flight_len == 0 && unclaimed_len == 0, "Idle stage requires empty flight and unclaimed"),
+            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => {
+                if flight_len == 0 {
+                    debug_assert_eq!(*gate, SendGate::Open, "empty flight requires Open send gate");
+                }
+            }
+            Self::Stopped { .. } => {}
+        }
+    }
+
+    fn acquire(&mut self, authority: A) {
+        debug_assert!(matches!(self, Self::Idle));
+        *self = Self::Ready { authority, gate: SendGate::Open };
+    }
+
+    fn stop(&mut self, waiters: Vec<W>, error: E) {
+        debug_assert!(!matches!(self, Self::Preparing { .. } | Self::Stopped { .. }));
+        *self = Self::Stopped { waiters, error };
+    }
+
+    fn authority(&self) -> Option<&A> {
+        match self {
+            Self::Ready { authority, .. } => Some(authority),
+            Self::Idle | Self::Preparing { .. } | Self::Stopped { .. } => None,
+        }
+    }
+
+    fn authority_mut(&mut self) -> Option<&mut A> {
+        match self {
+            Self::Ready { authority, .. } => Some(authority),
+            Self::Idle | Self::Preparing { .. } | Self::Stopped { .. } => None,
+        }
+    }
+
+    fn start_preparing(&mut self, build: impl FnOnce(A) -> P) {
+        let Self::Ready { authority, gate } = std::mem::replace(self, Self::Idle) else {
+            unreachable!("start_preparing requires Ready stage");
+        };
+        debug_assert_eq!(gate, SendGate::Open);
+        *self = Self::Preparing { preparing: build(authority), gate };
+    }
+
+    fn preparing_mut(&mut self) -> Option<&mut P> {
+        match self {
+            Self::Preparing { preparing, .. } => Some(preparing),
+            Self::Idle | Self::Ready { .. } | Self::Stopped { .. } => None,
+        }
+    }
+
+    fn take_preparing(&mut self) -> Option<(P, SendGate)> {
+        if matches!(self, Self::Preparing { .. }) {
+            let Self::Preparing { preparing, gate } = std::mem::replace(self, Self::Idle) else {
+                unreachable!("checked Preparing");
+            };
+            Some((preparing, gate))
+        } else {
+            None
+        }
+    }
+
+    fn finish_preparing<B>(
+        &mut self,
+        gate: SendGate,
+        waiters: Vec<W>,
+        outcome: std::result::Result<(A, std::result::Result<B, E>), E>,
+        unclaimed: &mut VecDeque<(Vec<W>, B)>,
+    ) {
+        debug_assert!(matches!(self, Self::Idle));
+        match outcome {
+            Ok((authority, Ok(batch))) => {
+                unclaimed.push_back((waiters, batch));
+                *self = Self::Ready { authority, gate };
+            }
+            Ok((_, Err(error))) | Err(error) => {
+                *self = Self::Stopped { waiters, error };
+            }
+        }
+    }
+
+    fn on_send_busy<B>(&mut self, waiters: Vec<W>, batch: B, flight_non_empty: bool, unclaimed: &mut VecDeque<(Vec<W>, B)>) {
+        let Self::Ready { gate, .. } = self else {
+            unreachable!("on_send_busy requires Ready stage");
+        };
+        if flight_non_empty {
+            *gate = SendGate::Busy;
+        }
+        unclaimed.push_front((waiters, batch));
+    }
+
+    fn on_send_refused<B>(
+        &mut self,
+        waiters: Vec<W>,
+        batch: B,
+        error: E,
+        flight_non_empty: bool,
+        unclaimed: &mut VecDeque<(Vec<W>, B)>,
+    ) {
+        if flight_non_empty {
+            let Self::Ready { gate, .. } = self else {
+                unreachable!("on_send_refused requires Ready stage");
+            };
+            *gate = SendGate::Drain;
+            unclaimed.push_front((waiters, batch));
+        } else {
+            *self = Self::Stopped { waiters, error };
+        }
+    }
+
+    fn on_landing(&mut self, remaining_flight: usize) {
+        match self {
+            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => {
+                *gate = gate.after_landing(remaining_flight);
+            }
+            Self::Idle | Self::Stopped { .. } => {}
+        }
+    }
+
+    fn reopen_gate(&mut self) {
+        match self {
+            Self::Ready { gate, .. } | Self::Preparing { gate, .. } => *gate = SendGate::Open,
+            Self::Idle | Self::Stopped { .. } => {}
+        }
+    }
+
+    fn clear_to_idle(&mut self) {
+        debug_assert!(matches!(self, Self::Ready { .. }));
+        *self = Self::Idle;
+    }
+
+    fn take_stopped(&mut self) -> Option<(Vec<W>, E)> {
+        if matches!(self, Self::Stopped { .. }) {
+            let Self::Stopped { waiters, error } = std::mem::replace(self, Self::Idle) else {
+                unreachable!("checked Stopped");
+            };
+            Some((waiters, error))
+        } else {
+            None
+        }
+    }
+
+    fn drain_pending_waiters(&mut self, preparing_waiters: impl FnOnce(P) -> Vec<W>) -> Vec<W> {
+        match std::mem::replace(self, Self::Idle) {
+            Self::Idle | Self::Ready { .. } => Vec::new(),
+            Self::Preparing { preparing, .. } => preparing_waiters(preparing),
+            Self::Stopped { waiters, .. } => waiters,
+        }
+    }
+
+    #[cfg(test)]
+    fn pending_waiter_count(&self, preparing_waiters: impl Fn(&P) -> usize) -> usize {
+        match self {
+            Self::Idle | Self::Ready { .. } => 0,
+            Self::Preparing { preparing, .. } => preparing_waiters(preparing),
+            Self::Stopped { waiters, .. } => waiters.len(),
         }
     }
 }
@@ -195,31 +392,23 @@ async fn drive(
     let mut admitted = stage_ready(database, &mut staged, &mut joined, input, barrier, controls, first, limit, &mut side).await;
     time.stage(clock.now() - deciding, admitted);
     publish_decided(database, status, &mut staged);
-    let mut authority: Option<Authority> = None;
+    let mut stage: BurstStage<Authority, Preparing, Work, AttemptError> = BurstStage::Idle;
     // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
     let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
-    let mut preparing: Option<Preparing> = None;
     let mut evidence = EvidenceArchiver::default();
     let mut flight: VecDeque<InFlight> = VecDeque::new();
     FrontierEvent::Decided.report(database, submitted(&flight));
-    let mut gate = SendGate::Open;
-    // A failure before any claim: nothing more is sent, and once the batches in flight return the writer recovers.
-    let mut stopped: Option<(Vec<Work>, AttemptError)> = None;
     let mut resent = false;
     let mut input_open = true;
     let mut controls_open = true;
     loop {
-        while stopped.is_none() && gate == SendGate::Open
-            && preparing.is_none()
-            && (pipeline_depth == 0 || flight.len() < pipeline_depth)
-            && !flight.back().is_some_and(|batch| batch.sent.holds)
-        {
-            if authority.is_none() {
+        while stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|batch| batch.sent.holds)) {
+            if stage.is_idle() {
                 let Some(front) = staged.front() else { break };
                 match database.write_view().append_authority(front.write.entry.epoch) {
-                    Ok(fresh) => authority = Some(fresh),
+                    Ok(fresh) => stage.acquire(fresh),
                     Err(error) => {
-                        stopped = Some((Vec::new(), AttemptError::Local(error)));
+                        stage.stop(Vec::new(), AttemptError::Local(error));
                         break;
                     }
                 }
@@ -245,15 +434,16 @@ async fn drive(
                     let through = writes.last().expect("nonempty group").at;
                     let preparing_at = clock.now();
                     if !flight.is_empty() {
-                        let mut auth = authority.take().expect("checked authority");
-                        let task = AbortOnDropHandle::new(tokio::spawn(async move {
-                            let prepared = auth.prepare(writes, 0).await;
-                            (auth, prepared)
-                        }));
-                        preparing = Some(Preparing { waiters, through, started: preparing_at, task });
+                        stage.start_preparing(|mut auth| {
+                            let task = AbortOnDropHandle::new(tokio::spawn(async move {
+                                let prepared = auth.prepare(writes, 0).await;
+                                (auth, prepared)
+                            }));
+                            Preparing { waiters, through, started: preparing_at, task }
+                        });
                         break;
                     }
-                    let auth = authority.as_mut().expect("checked authority");
+                    let auth = stage.authority_mut().expect("Ready stage holds authority");
                     let prepared = auth.prepare(writes, 0).await;
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
@@ -261,13 +451,12 @@ async fn drive(
                     match prepared {
                         Ok(batch) => (waiters, batch),
                         Err(error) => {
-                            stopped = Some((waiters, error));
+                            stage.stop(waiters, error);
                             break;
                         }
                     }
                 }
             };
-            let Some(authority) = authority.as_mut() else { break };
             if batch.row_deadlines.is_some() && !flight.is_empty() {
                 unclaimed.push_front((waiters, batch));
                 break;
@@ -280,47 +469,43 @@ async fn drive(
                 tracing::debug!(target: "rtdb::writer::commit", encoded_group_bytes = encoded_group_bytes as u64,
                     effective_depth = effective_depth as u64, pending_groups = flight.len() as u64);
             }
-            match authority.send(batch, AppendKind::Submits).await {
+            let (writer_epoch, sending) = {
+                let authority = stage.authority().expect("Ready stage holds authority");
+                (authority.writer_epoch, authority.send(batch, AppendKind::Submits).await)
+            };
+            match sending {
                 Sending::Sent(sent) => {
                     let group_size = waiters.len();
                     time.sent(group_size, flight.len() + 1);
                     let sent_at = clock.now();
-                    flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent, sent_at, through });
+                    flight.push_back(InFlight { waiters, writer_epoch, sent, sent_at, through });
                     FrontierEvent::Submitted.report(database, submitted(&flight));
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size, batches_in_flight = flight.len(), pipeline_depth);
                 }
                 Sending::Busy(batch) => {
-                    if !flight.is_empty() {
-                        gate = SendGate::Busy;
-                    }
-                    unclaimed.push_front((waiters, batch));
+                    stage.on_send_busy(waiters, batch, !flight.is_empty(), &mut unclaimed);
                     break;
                 }
                 Sending::Refused(error, batch) => {
-                    if flight.is_empty() {
-                        stopped = Some((waiters, error));
-                    } else {
-                        unclaimed.push_front((waiters, batch));
-                        gate = SendGate::Drain;
-                    }
+                    stage.on_send_refused(waiters, batch, error, !flight.is_empty(), &mut unclaimed);
                     break;
                 }
             }
         }
+        stage.assert_invariants(flight.len(), unclaimed.len());
         if flight.is_empty() {
-            if let Some((waiters, error)) = stopped.take() {
+            if let Some((waiters, error)) = stage.take_stopped() {
                 status.snapshot.send_replace(None);
-                withdraw_preparing(&mut joined, &mut preparing);
                 withdraw_unclaimed(&mut joined, &mut unclaimed);
                 side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, error).await;
                 return;
             }
-            if preparing.is_none() && unclaimed.is_empty() && staged.is_empty() && side.is_empty() {
+            if !stage.is_preparing() && unclaimed.is_empty() && staged.is_empty() && side.is_empty() {
                 return;
             }
-            if preparing.is_none() && !unclaimed.is_empty() && let Some(authority) = &authority {
+            if !unclaimed.is_empty() && let Some(authority) = stage.authority() {
                 let waiting = clock.now();
                 authority.ready().await;
                 time.capacity += clock.now() - waiting;
@@ -329,8 +514,8 @@ async fn drive(
                 continue;
             }
         }
-        let limit = if stopped.is_none() && pending.is_none() && barrier.is_none() && side.held.is_empty()
-            && gate != SendGate::Drain && !turn.yield_due(database)
+        let limit = if stage.allows_intake() && pending.is_none() && barrier.is_none() && side.held.is_empty()
+            && !turn.yield_due(database)
         {
             intake.limit(admitted)
         } else { 0 };
@@ -344,25 +529,21 @@ async fn drive(
                 }
             } => landed,
             prepared = async {
-                (&mut preparing.as_mut().expect("guarded by preparing.is_some()").task).await
-            }, if preparing.is_some() => {
+                (&mut stage.preparing_mut().expect("guarded by stage.is_preparing()").task).await
+            }, if stage.is_preparing() => {
                 time.quorum += clock.now() - waiting;
-                let Preparing { waiters, through, started, .. } = preparing.take().expect("checked preparing");
-                let (auth, prepared) = match prepared {
-                    Ok(result) => result,
-                    Err(_) => {
-                        stopped = Some((waiters, AttemptError::Local(pipeline_closed())));
-                        continue;
-                    }
+                let (Preparing { waiters, through, started, .. }, gate) = stage.take_preparing().expect("checked preparing");
+                let group_size = waiters.len();
+                let outcome = match prepared {
+                    Ok(result) => Ok(result),
+                    Err(_) => Err(AttemptError::Local(pipeline_closed())),
                 };
-                authority = Some(auth);
-                tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
-                    through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
-                    prepare_us = clock.now().duration_since(started).as_secs_f64() * 1_000_000.0);
-                match prepared {
-                    Ok(batch) => unclaimed.push_back((waiters, batch)),
-                    Err(error) => stopped = Some((waiters, error)),
+                if outcome.is_ok() {
+                    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+                        through = through.0, group_size, batches_in_flight = flight.len(), pipeline_depth,
+                        prepare_us = clock.now().duration_since(started).as_secs_f64() * 1_000_000.0);
                 }
+                stage.finish_preparing(gate, waiters, outcome, &mut unclaimed);
                 continue;
             }
             (epoch, observation) = revocations.next(database), if pending.is_none() && barrier.is_none() => {
@@ -376,7 +557,7 @@ async fn drive(
                 *pending = control;
                 continue;
             }
-            queued = side.ready(), if stopped.is_none() && gate != SendGate::Drain && !side.is_empty() => {
+            queued = side.ready(), if stage.allows_intake() && !side.is_empty() => {
                 let deciding = clock.now();
                 time.quorum += deciding - waiting;
                 if queued.is_empty() {
@@ -423,7 +604,7 @@ async fn drive(
         let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_front().expect("the batch that landed");
         time.quorum += landed_at - waiting;
         time.settled(sent_at, landed_at);
-        gate = gate.after_landing(flight.len());
+        stage.on_landing(flight.len());
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth, landed_ok = landed.is_ok(),
             send_to_land_us = landed_at.duration_since(sent_at).as_secs_f64() * 1_000_000.0,
@@ -456,28 +637,20 @@ async fn drive(
                     } if batch.witness_ceiling.is_some() => Some(*wall_us),
                     _ => None,
                 }).max();
-                if definite && (wall_ahead.is_some() || !resent && stopped.is_none()) {
-                    gate = SendGate::Open;
-                    if wall_ahead.is_none() && let Some(prep) = preparing.take() {
-                        match prep.task.await {
-                            Ok((auth, Ok(batch))) => {
-                                authority = Some(auth);
-                                unclaimed.push_back((prep.waiters, batch));
-                            }
-                            Ok((auth, Err(error))) => {
-                                authority = Some(auth);
-                                stopped = Some((prep.waiters, error));
-                            }
-                            Err(_) => {
-                                stopped = Some((prep.waiters, AttemptError::Local(pipeline_closed())));
-                            }
-                        }
+                if definite && (wall_ahead.is_some() || !resent && !stage.is_stopped()) {
+                    stage.reopen_gate();
+                    if wall_ahead.is_none() && let Some((prep, gate)) = stage.take_preparing() {
+                        let outcome = match prep.task.await {
+                            Ok(result) => Ok(result),
+                            Err(_) => Err(AttemptError::Local(pipeline_closed())),
+                        };
+                        stage.finish_preparing(gate, prep.waiters, outcome, &mut unclaimed);
                     }
                     // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
                     // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
                     // republished keeps its higher extent, which only delays a settle.
                     if let Some(writer) = database.seat.phase.writer()
-                        && let Some(gate) = authority.as_ref().and_then(|authority| authority.hold_gate.as_ref())
+                        && let Some(gate) = stage.authority().and_then(|authority| authority.hold_gate.as_ref())
                             .or(writer.hold_gate.as_ref())
                         && let Err(error) = gate.settle_recovered(writer.acknowledged).await
                     {
@@ -489,16 +662,14 @@ async fn drive(
                     }).collect();
                     if let Some(wall_us) = wall_ahead {
                         status.snapshot.send_replace(None);
-                        authority = None;
-                        let preparing_waiters = preparing.take().map(|prep| prep.waiters).unwrap_or_default();
+                        let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
                         let first = again[0].1.writes[0].version;
                         let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
 
                         // Drop every seal and admission before reserving room again, in original order.
                         let retry = again.into_iter().chain(unclaimed.drain(..))
                             .flat_map(|(waiters, _)| waiters)
-                            .chain(preparing_waiters)
-                            .chain(stopped.take().into_iter().flat_map(|(waiters, _)| waiters))
+                            .chain(pending_waiters)
                             .chain(staged.drain(..).map(|item| item.work))
                             .map(|mut work| {
                                 work.force_stamped = true;
@@ -533,12 +704,9 @@ async fn drive(
                         joined.fail(work, error.clone());
                     }
                 }
-                if let Some((waiters, _)) = stopped.take() {
-                    for work in waiters {
-                        joined.fail(work, withdrawn());
-                    }
+                for work in stage.drain_pending_waiters(|prep| prep.waiters) {
+                    joined.fail(work, withdrawn());
                 }
-                withdraw_preparing(&mut joined, &mut preparing);
                 withdraw_unclaimed(&mut joined, &mut unclaimed);
                 side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, failed.into_error()).await;
@@ -552,8 +720,8 @@ async fn drive(
             Ok((receipts, full_evidence)) => (receipts.into_iter(), full_evidence),
             Err(error) => {
                 status.snapshot.send_replace(None);
-                withdraw_preparing(&mut joined, &mut preparing);
-                abandon(&mut joined, &mut flight, &mut unclaimed, stopped.take(), time, clock.as_ref()).await;
+                let pending_waiters = stage.drain_pending_waiters(|prep| prep.waiters);
+                abandon(&mut joined, &mut flight, &mut unclaimed, pending_waiters, time, clock.as_ref()).await;
                 side.withdraw().await;
                 fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
                 return;
@@ -567,10 +735,10 @@ async fn drive(
             through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
             publish_us = clock.now().duration_since(publishing).as_secs_f64() * 1_000_000.0);
         FrontierEvent::Applied(writer_epoch.epoch).report(database, submitted(&flight));
-        if flight.is_empty() && unclaimed.is_empty() && preparing.is_none() {
+        if flight.is_empty() && unclaimed.is_empty() {
             // Nothing of this authority's is in flight: refresh against the published head while retaining cached reactions.
-            if let Some(auth) = &mut authority && auth.refresh_published(database.write_view()).is_err() {
-                authority = None;
+            if let Some(auth) = stage.authority_mut() && auth.refresh_published(database.write_view()).is_err() {
+                stage.clear_to_idle();
             }
         }
         intake.published += waiters.len();
@@ -607,15 +775,6 @@ fn withdrawn() -> Anomaly {
     )
 }
 
-/// Withdraws an in-flight async preparation task and its waiters: none of it was sent.
-fn withdraw_preparing(joined: &mut JoinedRetries, preparing: &mut Option<Preparing>) {
-    if let Some(prep) = preparing.take() {
-        for work in prep.waiters {
-            joined.fail(work, withdrawn());
-        }
-    }
-}
-
 /// Withdraws every batch prepared and not claimed: none of it was sent.
 fn withdraw_unclaimed(joined: &mut JoinedRetries, unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>) {
     for (waiters, _) in unclaimed.drain(..) {
@@ -631,7 +790,7 @@ async fn abandon(
     joined: &mut JoinedRetries,
     flight: &mut VecDeque<InFlight>,
     unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
-    stopped: Option<(Vec<Work>, AttemptError)>,
+    pending_waiters: Vec<Work>,
     time: &mut BurstTime,
     clock: &dyn rtdb_effects::Monotonic,
 ) {
@@ -648,7 +807,7 @@ async fn abandon(
             joined.fail(work, error.clone());
         }
     }
-    for work in stopped.into_iter().flat_map(|(waiters, _)| waiters) {
+    for work in pending_waiters {
         joined.fail(work, withdrawn());
     }
     withdraw_unclaimed(joined, unclaimed);
@@ -1575,7 +1734,7 @@ mod tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let interrupted = writer.seat.phase.writer().unwrap().pipeline.generation();
-        writer.seat.phase.set_mode(crate::pipeline::seat::WriterMode::Recovering);
+        writer.seat.phase.set_mode(crate::pipeline::seat::WriterMode::Recovering(crate::pipeline::seat::RecoveryCause::Other));
         assert!(writer.authority().is_err());
         let (queued, reply) = work(put(1, 1, "decided before recovery"), epoch, interrupted);
         let mut staged = VecDeque::new();
@@ -1687,7 +1846,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn withdraw_preparing_cancels_task_and_fails_waiters_withdrawn() {
+    async fn burst_stage_drain_pending_cancels_preparing_task_and_returns_waiters() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let writer = cell.writer(DATABASE, 1).await;
@@ -1696,22 +1855,377 @@ mod tests {
         let (item, reply) = work(put(1, 1, "preparing"), epoch.epoch.0, basis);
         let (started_tx, started_rx) = oneshot::channel();
         let (dropped_tx, dropped_rx) = oneshot::channel::<()>();
-        let mut preparing = Some(Preparing {
-            waiters: vec![item],
-            through: Lsn(2),
-            started: writer.monotonic().now(),
-            task: AbortOnDropHandle::new(tokio::spawn(async move {
-                let _guard = dropped_tx;
-                let _ = started_tx.send(());
-                std::future::pending::<(Authority, std::result::Result<Prepared, AttemptError>)>().await
-            })),
-        });
+        let mut stage: BurstStage<Authority, Preparing, Work, AttemptError> = BurstStage::Preparing {
+            preparing: Preparing {
+                waiters: vec![item],
+                through: Lsn(2),
+                started: writer.monotonic().now(),
+                task: AbortOnDropHandle::new(tokio::spawn(async move {
+                    let _guard = dropped_tx;
+                    let _ = started_tx.send(());
+                    std::future::pending::<(Authority, std::result::Result<Prepared, AttemptError>)>().await
+                })),
+            },
+            gate: SendGate::Open,
+        };
         started_rx.await.unwrap();
         let mut joined = JoinedRetries::default();
-        withdraw_preparing(&mut joined, &mut preparing);
-        assert!(preparing.is_none());
+        for work in stage.drain_pending_waiters(|prep| prep.waiters) {
+            joined.fail(work, withdrawn());
+        }
+        assert!(stage.is_idle());
         let error = reply.await.unwrap().unwrap_err();
         assert_eq!(error.code, withdrawn().code);
         assert!(dropped_rx.await.is_err());
+    }
+
+    #[test]
+    fn burst_stage_interleaving_simulation_preserves_waiters_order_and_liveness() {
+        use std::collections::BTreeSet;
+
+        #[derive(Clone, Copy)]
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                let mut x = self.0;
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                self.0 = x;
+                x
+            }
+            fn pick(&mut self, upper: usize) -> usize { (self.next() as usize) % upper }
+            fn chance(&mut self, num: u64, den: u64) -> bool { (self.next() % den) < num }
+        }
+
+        #[derive(Clone, Copy, Debug)]
+        struct SimAuth;
+        #[derive(Clone, Debug)]
+        struct SimBatch {
+            lsns: Vec<u64>,
+            has_ceiling: bool,
+            row_deadlines: bool,
+        }
+        #[derive(Debug)]
+        struct SimPrep {
+            waiters: Vec<usize>,
+            batch: SimBatch,
+        }
+        #[derive(Debug)]
+        struct SimFlight {
+            waiters: Vec<usize>,
+            batch: SimBatch,
+            holds: bool,
+        }
+        #[derive(Clone, Copy, Debug)]
+        enum SimErr {
+            Local,
+            Unreachable,
+            WallAhead,
+            Unknown,
+        }
+
+        fn check_accounting(
+            total_admitted: usize,
+            committed_lsn: u64,
+            stage: &BurstStage<SimAuth, SimPrep, usize, SimErr>,
+            staged: &VecDeque<(usize, u64)>,
+            unclaimed: &VecDeque<(Vec<usize>, SimBatch)>,
+            flight: &VecDeque<SimFlight>,
+            settled_ok: &[(usize, u64)],
+            settled_err: &[usize],
+        ) {
+            stage.assert_invariants(flight.len(), unclaimed.len());
+            let mut seen = BTreeSet::new();
+            let mut record = |id: usize| {
+                assert!(id < total_admitted, "waiter id {id} out of range {total_admitted}");
+                assert!(seen.insert(id), "waiter id {id} duplicated");
+            };
+            for (id, _) in staged { record(*id); }
+            for (ws, _) in unclaimed { for id in ws { record(*id); } }
+            for f in flight { for id in &f.waiters { record(*id); } }
+            match stage {
+                BurstStage::Idle | BurstStage::Ready { .. } => {}
+                BurstStage::Preparing { preparing, .. } => { for id in &preparing.waiters { record(*id); } }
+                BurstStage::Stopped { waiters, .. } => { for id in waiters { record(*id); } }
+            }
+            for (id, _) in settled_ok { record(*id); }
+            for id in settled_err { record(*id); }
+            assert_eq!(seen.len(), total_admitted, "waiter accounting leak");
+            let live_count = staged.len()
+                + unclaimed.iter().map(|(w, _)| w.len()).sum::<usize>()
+                + stage.pending_waiter_count(|p| p.waiters.len())
+                + flight.iter().map(|f| f.waiters.len()).sum::<usize>();
+            assert_eq!(live_count + settled_ok.len() + settled_err.len(), total_admitted);
+
+            // Flight + unclaimed LSNs must be contiguous starting immediately after committed_lsn.
+            let mut expected_lsn = committed_lsn + 1;
+            for f in flight {
+                for &lsn in &f.batch.lsns {
+                    assert_eq!(lsn, expected_lsn, "in-flight LSN order mismatch");
+                    expected_lsn += 1;
+                }
+            }
+            for (_, b) in unclaimed {
+                for &lsn in &b.lsns {
+                    assert_eq!(lsn, expected_lsn, "unclaimed LSN order mismatch");
+                    expected_lsn += 1;
+                }
+            }
+        }
+
+        for seed in 1u64..=256 {
+            let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).max(1));
+            let pipeline_depth = [1usize, 2, 3, 4][rng.pick(4)];
+            let group_cap = [1usize, 2, 3][rng.pick(3)];
+            let max_admitted = 4 + rng.pick(16);
+
+            let mut stage: BurstStage<SimAuth, SimPrep, usize, SimErr> = BurstStage::Idle;
+            let mut staged: VecDeque<(usize, u64)> = VecDeque::new();
+            let mut unclaimed: VecDeque<(Vec<usize>, SimBatch)> = VecDeque::new();
+            let mut flight: VecDeque<SimFlight> = VecDeque::new();
+            let mut settled_ok: Vec<(usize, u64)> = Vec::new();
+            let mut settled_err: Vec<usize> = Vec::new();
+
+            let mut committed_lsn = 0u64;
+            let mut next_lsn = 1u64;
+            let mut total_admitted = 0usize;
+            let mut resent = false;
+            let mut wall_rewinds = 0usize;
+            let mut flush_due = false;
+
+            let initial = 1 + rng.pick(4);
+            for _ in 0..initial.min(max_admitted) {
+                staged.push_back((total_admitted, next_lsn));
+                total_admitted += 1;
+                next_lsn += 1;
+            }
+
+            let mut steps = 0usize;
+            let mut terminated = false;
+            while steps < 10_000 {
+                steps += 1;
+                check_accounting(total_admitted, committed_lsn, &stage, &staged, &unclaimed, &flight, &settled_ok, &settled_err);
+
+                // Dispatch loop mirroring drive()
+                while stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|b| b.holds)) {
+                    if stage.is_idle() {
+                        if staged.is_empty() { break; }
+                        if rng.chance(1, 20) {
+                            stage.stop(Vec::new(), SimErr::Local);
+                            break;
+                        }
+                        stage.acquire(SimAuth);
+                    }
+                    let (waiters, batch) = match unclaimed.pop_front() {
+                        Some(pair) => pair,
+                        None => {
+                            if staged.is_empty() { break; }
+                            let mut waiters = Vec::new();
+                            let mut lsns = Vec::new();
+                            while waiters.len() < group_cap && !staged.is_empty() {
+                                let (id, lsn) = staged.pop_front().unwrap();
+                                waiters.push(id);
+                                lsns.push(lsn);
+                            }
+                            let batch = SimBatch {
+                                lsns,
+                                has_ceiling: rng.chance(3, 4),
+                                row_deadlines: rng.chance(1, 10),
+                            };
+                            if !flight.is_empty() {
+                                stage.start_preparing(|_auth| SimPrep { waiters, batch });
+                                break;
+                            }
+                            if rng.chance(1, 20) {
+                                stage.stop(waiters, SimErr::Local);
+                                break;
+                            }
+                            (waiters, batch)
+                        }
+                    };
+                    if batch.row_deadlines && !flight.is_empty() {
+                        unclaimed.push_front((waiters, batch));
+                        break;
+                    }
+                    // Simulate send outcome
+                    let _ = stage.authority().expect("Ready holds authority");
+                    match rng.pick(10) {
+                        0..=6 => {
+                            let holds = batch.row_deadlines || rng.chance(1, 8);
+                            flight.push_back(SimFlight { waiters, batch, holds });
+                        }
+                        7 | 8 => {
+                            stage.on_send_busy(waiters, batch, !flight.is_empty(), &mut unclaimed);
+                            break;
+                        }
+                        _ => {
+                            stage.on_send_refused(waiters, batch, SimErr::Unreachable, !flight.is_empty(), &mut unclaimed);
+                            break;
+                        }
+                    }
+                }
+
+                check_accounting(total_admitted, committed_lsn, &stage, &staged, &unclaimed, &flight, &settled_ok, &settled_err);
+
+                if flight.is_empty() {
+                    if let Some((waiters, _error)) = stage.take_stopped() {
+                        for (ws, _) in unclaimed.drain(..) { settled_err.extend(ws); }
+                        settled_err.extend(waiters);
+                        for (id, _) in staged.drain(..) { settled_err.push(id); }
+                        terminated = true;
+                        break;
+                    }
+                    if !stage.is_preparing() && unclaimed.is_empty() && staged.is_empty() {
+                        terminated = true;
+                        break;
+                    }
+                    if !unclaimed.is_empty() && stage.authority().is_some() {
+                        // authority.ready().await completes -> retry send
+                        continue;
+                    }
+                }
+
+                // Choose one enabled async event from select!
+                let can_land = !flight.is_empty();
+                let can_prep = stage.is_preparing();
+                let can_arrive = stage.allows_intake() && !flush_due && total_admitted < max_admitted;
+                let mut choices = Vec::new();
+                if can_land { choices.push(0); }
+                if can_prep { choices.push(1); }
+                if can_arrive { choices.push(2); }
+                assert!(!choices.is_empty(), "deadlock in simulation seed {seed}");
+
+                match choices[rng.pick(choices.len())] {
+                    2 => {
+                        if rng.chance(1, 5) {
+                            flush_due = true;
+                        } else {
+                            let count = 1 + rng.pick(3).min(max_admitted - total_admitted);
+                            for _ in 0..count {
+                                staged.push_back((total_admitted, next_lsn));
+                                total_admitted += 1;
+                                next_lsn += 1;
+                            }
+                        }
+                    }
+                    1 => {
+                        let (prep, gate) = stage.take_preparing().unwrap();
+                        let outcome = match rng.pick(12) {
+                            0 => Ok((SimAuth, Err(SimErr::Local))),
+                            1 => Err(SimErr::Local),
+                            _ => Ok((SimAuth, Ok(prep.batch))),
+                        };
+                        stage.finish_preparing(gate, prep.waiters, outcome, &mut unclaimed);
+                    }
+                    0 => {
+                        let landed = flight.pop_front().unwrap();
+                        stage.on_landing(flight.len());
+                        match rng.pick(12) {
+                            0..=7 => {
+                                // Ok landing -> publish
+                                if rng.chance(1, 20) {
+                                    // publish_staged_burst failed -> abandon & fail
+                                    let pending = stage.drain_pending_waiters(|p| p.waiters);
+                                    for f in flight.drain(..) { settled_err.extend(f.waiters); }
+                                    settled_err.extend(pending);
+                                    for (ws, _) in unclaimed.drain(..) { settled_err.extend(ws); }
+                                    settled_err.extend(landed.waiters);
+                                    for (id, _) in staged.drain(..) { settled_err.push(id); }
+                                    terminated = true;
+                                    break;
+                                }
+                                for (id, lsn) in landed.waiters.into_iter().zip(landed.batch.lsns) {
+                                    assert_eq!(lsn, committed_lsn + 1);
+                                    committed_lsn = lsn;
+                                    settled_ok.push((id, lsn));
+                                }
+                                if flight.is_empty() && unclaimed.is_empty() && stage.authority_mut().is_some() && rng.chance(1, 8) {
+                                    stage.clear_to_idle();
+                                }
+                            }
+                            8 | 9 => {
+                                // Definite failure (Unreachable or WallAhead)
+                                let is_wall = landed.batch.has_ceiling && wall_rewinds < 3 && rng.chance(1, 2);
+                                let mut failures = vec![(landed.waiters, landed.batch, if is_wall { SimErr::WallAhead } else { SimErr::Unreachable })];
+                                let mut all_definite = true;
+                                while let Some(later) = flight.pop_front() {
+                                    if rng.chance(1, 6) {
+                                        all_definite = false;
+                                        failures.push((later.waiters, later.batch, SimErr::Unknown));
+                                    } else {
+                                        failures.push((later.waiters, later.batch, SimErr::Unreachable));
+                                    }
+                                }
+                                let wall_ahead = all_definite && failures.iter().any(|(_, b, e)| matches!(e, SimErr::WallAhead) && b.has_ceiling);
+                                if all_definite && (wall_ahead || (!resent && !stage.is_stopped())) {
+                                    stage.reopen_gate();
+                                    if !wall_ahead && let Some((prep, gate)) = stage.take_preparing() {
+                                        let outcome = if rng.chance(1, 6) {
+                                            Ok((SimAuth, Err(SimErr::Local)))
+                                        } else {
+                                            Ok((SimAuth, Ok(prep.batch)))
+                                        };
+                                        stage.finish_preparing(gate, prep.waiters, outcome, &mut unclaimed);
+                                    }
+                                    if wall_ahead {
+                                        wall_rewinds += 1;
+                                        let pending = stage.drain_pending_waiters(|p| p.waiters);
+                                        let retry: Vec<usize> = failures.into_iter().map(|(w, _, _)| w)
+                                            .chain(unclaimed.drain(..).map(|(w, _)| w))
+                                            .flatten()
+                                            .chain(pending)
+                                            .chain(staged.drain(..).map(|(id, _)| id))
+                                            .collect();
+                                        next_lsn = committed_lsn + 1;
+                                        for id in retry {
+                                            staged.push_back((id, next_lsn));
+                                            next_lsn += 1;
+                                        }
+                                    } else {
+                                        resent = true;
+                                        for (w, b, _) in failures.into_iter().rev() {
+                                            unclaimed.push_front((w, b));
+                                        }
+                                    }
+                                } else {
+                                    let mut iter = failures.into_iter();
+                                    let (first_w, _, _) = iter.next().unwrap();
+                                    for (later_w, _, _) in iter { settled_err.extend(later_w); }
+                                    settled_err.extend(stage.drain_pending_waiters(|p| p.waiters));
+                                    for (ws, _) in unclaimed.drain(..) { settled_err.extend(ws); }
+                                    settled_err.extend(first_w);
+                                    for (id, _) in staged.drain(..) { settled_err.push(id); }
+                                    terminated = true;
+                                    break;
+                                }
+                            }
+                            _ => {
+                                // Unknown landing -> drain rest of flight and fail
+                                let mut all = vec![landed.waiters];
+                                while let Some(later) = flight.pop_front() {
+                                    all.push(later.waiters);
+                                }
+                                settled_err.extend(stage.drain_pending_waiters(|p| p.waiters));
+                                for (ws, _) in unclaimed.drain(..) { settled_err.extend(ws); }
+                                for ws in all { settled_err.extend(ws); }
+                                for (id, _) in staged.drain(..) { settled_err.push(id); }
+                                terminated = true;
+                                break;
+                            }
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+            }
+
+            assert!(terminated, "simulation did not terminate for seed {seed}");
+            check_accounting(total_admitted, committed_lsn, &stage, &staged, &unclaimed, &flight, &settled_ok, &settled_err);
+            assert!(staged.is_empty() && unclaimed.is_empty() && flight.is_empty() && !stage.is_preparing() && !stage.is_stopped());
+            assert_eq!(settled_ok.len() + settled_err.len(), total_admitted);
+            for (idx, &(_, lsn)) in settled_ok.iter().enumerate() {
+                assert_eq!(lsn, (idx as u64) + 1, "committed LSNs must be strictly contiguous 1..=N");
+            }
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 use super::*;
 use super::super::quarantine::WriterEquivocation;
-use super::super::seat::WriterMode;
+use super::super::seat::{RecoveryCause, WriterMode};
 
 /// A durable decision can reserve a slot beyond the last log frame.
 fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Result<(Version, Lsn)> {
@@ -88,7 +88,13 @@ impl Writes<'_> {
                 writer.next = next_lsn;
                 Some(())
             });
-            let mode = if resumed.is_some() { WriterMode::Serving } else { WriterMode::Recovering };
+            let mode = if resumed.is_some() {
+                WriterMode::Serving
+            } else if expired {
+                WriterMode::Recovering(RecoveryCause::Expired)
+            } else {
+                WriterMode::Recovering(RecoveryCause::Other)
+            };
             self.database.seat.phase.set_mode(mode);
         }
         if pressure || definite { anomaly } else { interrupted(anomaly) }
@@ -115,18 +121,52 @@ impl Writes<'_> {
 
     async fn recover_prefix(&mut self) -> Result<()> {
         Box::pin(async move {
-        if !self.database.seat.phase.recovering() {
+        let Some(cause) = self.database.seat.phase.recovery_cause() else {
             return Ok(());
-        }
+        };
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let writer_epoch = writer.writer_epoch;
         let acknowledged = writer.acknowledged;
         self.database.require_authority(writer_epoch)?;
-        if let Some(seat) = self.database.db_log.seat()
-            && seat.stand().unknown_seen()
-        {
-            let from = seat.stand().segment.id;
-            seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await.map_err(rtdb_log::write_error)?;
+        if let Some(seat) = self.database.db_log.seat().cloned() {
+            let stand = seat.stand();
+            if stand.unknown_seen() {
+                let from = stand.segment.id;
+                seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await.map_err(rtdb_log::write_error)?;
+            } else if cause == RecoveryCause::Other && stand.fence_seen() {
+                self.withdraw_writer();
+                return Err(no_writer());
+            } else if cause == RecoveryCause::Other && seat.writer.reseal_forced() {
+                self.database.require_locally_clear()?;
+                if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
+                    if seat.stand().fence_seen() {
+                        self.withdraw_writer();
+                        return Err(no_writer());
+                    }
+                    return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable));
+                }
+                let from = stand.segment.id;
+                let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(
+                    self.database.store.as_ref(), self.database.options.database, from,
+                ).await?;
+                match seat.writer.roll(from, checkpoint).await {
+                    Ok(_) => {}
+                    Err(logkeeper_contract::WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
+                        seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await.map_err(rtdb_log::write_error)?;
+                    }
+                    Err(_) if !seat.writer.holds().await => {
+                        self.withdraw_writer();
+                        return Err(no_writer());
+                    }
+                    Err(logkeeper_contract::WriteError::Definite(
+                        logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
+                    )) => {
+                        self.withdraw_writer();
+                        return Err(no_writer());
+                    }
+                    Err(error) => return Err(rtdb_log::write_error(error)),
+                }
+            }
         }
         // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
         let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::super::segment_log_error)? else {
