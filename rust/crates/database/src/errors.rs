@@ -77,3 +77,8 @@ pub fn incomplete_family_member(message: &'static str) -> Anomaly {
 pub fn needs_cut_certificate(error: &Anomaly) -> bool {
     error.code == rtdb_history::errors::CERTIFICATE_REQUIRED
 }
+
+/// The requested cut's exact seal is temporarily unavailable.
+pub fn seal_unavailable(error: &Anomaly) -> bool {
+    error.code == rtdb_writer::errors::SEAL_UNAVAILABLE
+}
