@@ -16,6 +16,22 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{AdmittedQuery, ServingScope, connection::Writer, statement_read::MaterializedDelivery};
 
+/// The read a session write resolves against: either quorum-confirmed linearizable, or taken from
+/// the local seated writer's committed head without a pre-write quorum round.
+pub enum WriteRead {
+    Linearizable(DatabaseRead),
+    Local(DatabaseRead),
+}
+
+impl WriteRead {
+    pub fn into_read(self) -> (DatabaseRead, bool) {
+        match self {
+            Self::Linearizable(read) => (read, true),
+            Self::Local(read) => (read, false),
+        }
+    }
+}
+
 /// A placed database with the SQL admission and write-resolution ports.
 pub struct Attachment {
     placed: Arc<HostedDatabase>,
@@ -93,6 +109,58 @@ impl Attachment {
             }).await.ok_or_else(interrupted)?
         }).await
     }
+
+    /// Optimistic write read over the local seated writer's committed head without a pre-write
+    /// quorum round, falling back to [`Self::write_read`] whenever no live local head is available.
+    async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead> {
+        let local = self.placed.serve(async {
+            cancellation.run_until_cancelled(async {
+                let start = self.placed.runtime_now();
+                let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
+                    return Ok(None);
+                };
+                let cut = self.placed.runtime_now();
+                let resident = CapturedHead::from(admitted.head().clone()).all_tables()?;
+                let read = admitted.open_read(&resident).await?;
+                tracing::debug!(target: "rtdb::session::commit", resident_tables = resident.len(), local_write_cut = true,
+                    write_cut_us = cut.saturating_duration_since(start).as_micros() as u64,
+                    residency_us = self.placed.runtime_now().saturating_duration_since(cut).as_micros() as u64);
+                Ok(Some(DatabaseRead::from(read)))
+            }).await.ok_or_else(interrupted)?
+        }).await?;
+        match local {
+            Some(read) => Ok(WriteRead::Local(read)),
+            None => self.write_read(cancellation).await.map(WriteRead::Linearizable),
+        }
+    }
+
+    /// Admits a catalog-only cut for SQL statement preparation: uses the local seated writer's
+    /// committed head when it covers `at` without a quorum round, otherwise [`Self::admit_query`].
+    async fn prepare_read(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
+        if at.is_linearizable() && at.cap.is_none() {
+            let local = self.placed.serve(async {
+                cancellation.run_until_cancelled(async {
+                    let start = self.placed.runtime_now();
+                    let Some(admitted) = self.placed.handle().admit_local_write_cut(self.placed.files()).await? else {
+                        return Ok(None);
+                    };
+                    if let Some(floor) = at.floor {
+                        let cut = admitted.cut().basis;
+                        if cut.database_id() != floor.database_id() || cut.position() < floor.position() {
+                            return Ok(None);
+                        }
+                    }
+                    tracing::debug!(target: "rtdb::session::commit", local_prepare_cut = true,
+                        query_cut_us = self.placed.runtime_now().saturating_duration_since(start).as_micros() as u64);
+                    Ok(Some(HeldRead::from(admitted)))
+                }).await.ok_or_else(interrupted)?
+            }).await?;
+            if let Some(read) = local {
+                return Ok(read);
+            }
+        }
+        self.admit_query(at, cancellation).await
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -129,6 +197,16 @@ impl QueryPort<'_> {
     /// The read a session write resolves against ([`Attachment::write_read`]).
     pub async fn write_read(&self, cancellation: &CancellationToken) -> Result<DatabaseRead> {
         self.0.write_read(cancellation).await
+    }
+
+    /// Optimistic write read over the local seated writer's committed head ([`Attachment::write_read_optimistic`]).
+    pub async fn write_read_optimistic(&self, cancellation: &CancellationToken) -> Result<WriteRead> {
+        self.0.write_read_optimistic(cancellation).await
+    }
+
+    /// Admits a catalog-only cut for SQL statement preparation ([`Attachment::prepare_read`]).
+    pub async fn prepare_read(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<HeldRead> {
+        self.0.prepare_read(at, cancellation).await
     }
 
 }

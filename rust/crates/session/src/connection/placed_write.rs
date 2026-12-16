@@ -29,6 +29,17 @@ pub struct PlacedBatchRead {
     pub claim_reads: Arc<ClaimReads>,
 }
 
+/// How a session write opens its resolution read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteReadMode {
+    /// Optimistically resolve against the local seated writer's committed head without a pre-write
+    /// quorum RTT; callers must either commit a non-empty Logkeeper append or re-resolve at
+    /// [`Self::Linearizable`] before exposing rows, empty-effect outcomes, or resolution errors.
+    Optimistic,
+    /// Confirm the head with a quorum linearizable read before resolving.
+    Linearizable,
+}
+
 /// A session's write staged on its placed database, resolving as its statements run.
 pub struct PlacedWrite {
     attachment: Weak<Database>,
@@ -38,16 +49,26 @@ pub struct PlacedWrite {
 struct Staged {
     batch: Box<dyn ResolutionBatch>,
     visibility: DecisionVisibility,
+    confirmed: bool,
 }
 
-pub async fn open_placed_write(database: &Arc<Database>, options: SubmitOptions, visibility: DecisionVisibility, now: Timestamp, cancellation: &CancellationToken) -> Result<OpenWrite> {
+pub async fn open_placed_write(
+    database: &Arc<Database>, options: SubmitOptions, visibility: DecisionVisibility,
+    now: Timestamp, mode: WriteReadMode, cancellation: &CancellationToken,
+) -> Result<OpenWrite> {
     let driver = database.serving();
     let options = SubmitOptions { user_metadata: None, ..options };
-    let staged = open_batch(database.as_ref(), driver, options, visibility, now, cancellation).await?;
+    let staged = match mode {
+        WriteReadMode::Optimistic => open_batch_optimistic(database.as_ref(), driver, options, visibility, now, cancellation).await?,
+        WriteReadMode::Linearizable => open_batch(database.as_ref(), driver, options, visibility, now, cancellation).await?,
+    };
     Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), staged }))
 }
 
 impl PlacedWrite {
+    pub(crate) fn is_confirmed(&self) -> bool {
+        self.staged.confirmed
+    }
     pub(crate) async fn apply(&mut self, operation: TxOp) -> Result<()> {
         self.staged.batch.apply(operation).await
     }
@@ -92,17 +113,72 @@ pub async fn submit_placed_write(
     let intent = WriteIntent::new(operations, SubmitOptions { user_metadata: None, ..options });
     let memory = &database.memory;
     let fingerprint = intent.fingerprint(memory)?;
+    let mut force_linearizable = open.is_some();
     let first = match open {
-        Some(open) => open.resolve_first(|staged| async move {
-            if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
-                return Err(Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was attached again during the transaction"));
-            }
-            finish(database.as_ref(), staged.staged, cancellation).await
-        }).await?,
-        None => FirstAttempt::None,
+        Some(open) => {
+            let confirmed = open.is_confirmed();
+            let resolved = open.resolve_first(|staged| async move {
+                if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
+                    return Err(Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was attached again during the transaction"));
+                }
+                finish(database.as_ref(), staged.staged, cancellation).await
+            }).await;
+            admit_first_attempt(resolved, confirmed, cancellation)?
+        }
+        None => {
+            force_linearizable = false;
+            FirstAttempt::None
+        }
     };
-    let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation };
+    let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation, force_linearizable };
     complete_write(&writer, &mut submitting, user.as_deref(), fingerprint, admitted.as_ref(), first, &mut fresh, clocks, memory, cancellation).await
+}
+
+fn admit_first_attempt(
+    resolved: Result<FirstAttempt>, confirmed: bool, cancellation: &CancellationToken,
+) -> Result<FirstAttempt> {
+    match resolved {
+        Ok(FirstAttempt::Unread(resolved) | FirstAttempt::Read(resolved)) if !confirmed && resolved.ops.is_empty() => {
+            // Empty effects take the validation (non-append) path on the writer; confirm linearizability first.
+            Ok(FirstAttempt::None)
+        }
+        Ok(first) => Ok(first),
+        Err(error)
+            if !confirmed
+                && !cancellation.is_cancelled()
+                && error.code != crate::errors::TRANSACTION_ATTACHMENT
+                && error.code != rtdb_database::errors::REQUEST_CANCELLED =>
+        {
+            // Re-resolve at a linearizable read before returning a resolution error from an unconfirmed head.
+            Ok(FirstAttempt::None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn resolve_with_fallback<FO, FL>(
+    force_linearizable: &mut bool,
+    cancellation: &CancellationToken,
+    optimistic: impl FnOnce() -> FO,
+    linearizable: impl FnOnce() -> FL,
+) -> Result<ClaimedWrite>
+where
+    FO: std::future::Future<Output = Result<(bool, Result<ClaimedWrite>)>>,
+    FL: std::future::Future<Output = Result<ClaimedWrite>>,
+{
+    let must_confirm = *force_linearizable;
+    // Any subsequent attempt (e.g. after an OCC conflict) resolves at a linearizable read so it
+    // waits for any conflicting in-flight append group to commit and confirms seat authority.
+    *force_linearizable = true;
+    if !must_confirm {
+        let (confirmed, outcome) = optimistic().await?;
+        match outcome {
+            Ok(claimed) if confirmed || !claimed.ops.is_empty() => return Ok(claimed),
+            Err(error) if confirmed || cancellation.is_cancelled() => return Err(error),
+            Ok(_) | Err(_) => {}
+        }
+    }
+    linearizable().await
 }
 
 struct FreshRead<'a, F> {
@@ -112,17 +188,46 @@ struct FreshRead<'a, F> {
     visibility: DecisionVisibility,
     now: &'a F,
     cancellation: &'a CancellationToken,
+    force_linearizable: bool,
 }
 
 #[async_trait]
 impl<F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, F> {
     async fn resolve(&mut self) -> Result<ClaimedWrite> {
-        let mut staged = open_batch(self.database.as_ref(), self.driver, self.intent.options.clone(), self.visibility.clone(), (self.now)(), self.cancellation).await?;
-        for operation in &self.intent.operations {
-            staged.batch.apply(operation.clone()).await?;
-        }
-        finish(self.database.as_ref(), staged, self.cancellation).await
+        let database = self.database.as_ref();
+        let driver = self.driver;
+        let intent = self.intent;
+        let visibility = &self.visibility;
+        let now = self.now;
+        let cancellation = self.cancellation;
+        resolve_with_fallback(
+            &mut self.force_linearizable,
+            cancellation,
+            || async {
+                let staged = open_batch_optimistic(
+                    database, driver, intent.options.clone(), visibility.clone(), (now)(), cancellation,
+                ).await?;
+                let confirmed = staged.confirmed;
+                let outcome = apply_and_finish(database, staged, &intent.operations, cancellation).await;
+                Ok((confirmed, outcome))
+            },
+            || async {
+                let staged = open_batch(
+                    database, driver, intent.options.clone(), visibility.clone(), (now)(), cancellation,
+                ).await?;
+                apply_and_finish(database, staged, &intent.operations, cancellation).await
+            },
+        ).await
     }
+}
+
+async fn apply_and_finish(
+    database: &Database, mut staged: Staged, operations: &[TxOp], cancellation: &CancellationToken,
+) -> Result<ClaimedWrite> {
+    for operation in operations {
+        staged.batch.apply(operation.clone()).await?;
+    }
+    finish(database, staged, cancellation).await
 }
 
 /// Opens the write's batch at a linearizable read.
@@ -131,16 +236,178 @@ async fn open_batch(
 ) -> Result<Staged> {
     let read = driver.query().write_read(cancellation).await?;
     let batch = database.open_batch(read, now, options, visibility.clone())?;
-    Ok(Staged { batch, visibility })
+    Ok(Staged { batch, visibility, confirmed: true })
+}
+
+/// Opens the write's batch optimistically at the local seated writer's committed head,
+/// falling back to a linearizable read whenever no live local head is available.
+async fn open_batch_optimistic(
+    database: &Database, driver: &Attachment, options: SubmitOptions, visibility: DecisionVisibility, now: Timestamp, cancellation: &CancellationToken,
+) -> Result<Staged> {
+    let (resolved_read, confirmed) = driver.query().write_read_optimistic(cancellation).await?.into_read();
+    let batch = database.open_batch(resolved_read, now, options, visibility.clone())?;
+    Ok(Staged { batch, visibility, confirmed })
 }
 
 /// Resolves the writes and seals their footprint at the cut they read.
 async fn finish(database: &Database, staged: Staged, cancellation: &CancellationToken) -> Result<ClaimedWrite> {
-    let Staged { batch, visibility } = staged;
+    let Staged { batch, visibility, .. } = staged;
     let (catalog_effects, row_effects, evidence) = database.finish_batch(batch).await?.into_parts();
     let ops = ResolvedEffects::from((catalog_effects, row_effects));
     let authority = database.serving().placed().read_tokens();
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
         .ok_or_else(|| Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled"))??;
     Ok(ClaimedWrite { ops, claim, visibility })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use rtdb_keys::claims::Claim;
+    use rtdb_tx::transact::RowEffect;
+    use rtdb_value::id::{EntityId, TableRef};
+    use super::*;
+
+    fn empty_write() -> ClaimedWrite {
+        ClaimedWrite {
+            ops: ResolvedEffects::from((Vec::new(), Vec::new())),
+            claim: Claim::from_bytes(vec![1]),
+            visibility: DecisionVisibility::unrestricted(),
+        }
+    }
+
+    fn non_empty_write() -> ClaimedWrite {
+        ClaimedWrite {
+            ops: ResolvedEffects::from((Vec::new(), vec![RowEffect::Erase {
+                table: TableRef::new("public", "docs"),
+                ids: vec![EntityId::Integer(1)],
+                permit_digest: None,
+            }])),
+            claim: Claim::from_bytes(vec![1]),
+            visibility: DecisionVisibility::unrestricted(),
+        }
+    }
+
+    fn fenced_error() -> Anomaly {
+        Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "This node no longer holds the database")
+    }
+
+    #[tokio::test]
+    async fn non_empty_optimistic_write_skips_prewrite_linearizable_read() {
+        let mut force_linearizable = false;
+        let optimistic_calls = AtomicUsize::new(0);
+        let linearizable_calls = AtomicUsize::new(0);
+        let token = CancellationToken::new();
+
+        let claimed = resolve_with_fallback(
+            &mut force_linearizable,
+            &token,
+            || async {
+                optimistic_calls.fetch_add(1, Ordering::SeqCst);
+                Ok((false, Ok(non_empty_write())))
+            },
+            || async {
+                linearizable_calls.fetch_add(1, Ordering::SeqCst);
+                Ok(non_empty_write())
+            },
+        ).await.unwrap();
+
+        assert!(!claimed.ops.is_empty());
+        assert_eq!(optimistic_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(linearizable_calls.load(Ordering::SeqCst), 0);
+        assert!(force_linearizable, "subsequent OCC retry must use a linearizable read");
+    }
+
+    #[tokio::test]
+    async fn empty_effect_dml_on_fenced_writer_confirms_linearizability_and_refuses_stale_noop() {
+        let mut force_linearizable = false;
+        let linearizable_calls = AtomicUsize::new(0);
+        let token = CancellationToken::new();
+
+        let error = resolve_with_fallback(
+            &mut force_linearizable,
+            &token,
+            || async { Ok((false, Ok(empty_write()))) },
+            || async {
+                linearizable_calls.fetch_add(1, Ordering::SeqCst);
+                Err(fenced_error())
+            },
+        ).await.err().expect("empty optimistic write on a fenced writer must not succeed");
+
+        assert_eq!(error.code, rtdb_database::errors::DATABASE_NOT_HELD);
+        assert_eq!(linearizable_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn resolution_error_on_fenced_writer_confirms_linearizability_instead_of_returning_stale_error() {
+        let mut force_linearizable = false;
+        let linearizable_calls = AtomicUsize::new(0);
+        let token = CancellationToken::new();
+        let stale_user_error = Anomaly::from_code(crate::errors::STATEMENT_KIND, "stale assertion failure");
+
+        let error = resolve_with_fallback(
+            &mut force_linearizable,
+            &token,
+            || async { Ok((false, Err(stale_user_error))) },
+            || async {
+                linearizable_calls.fetch_add(1, Ordering::SeqCst);
+                Err(fenced_error())
+            },
+        ).await.err().expect("fenced writer must return fencing error rather than stale user error");
+
+        assert_eq!(error.code, rtdb_database::errors::DATABASE_NOT_HELD);
+        assert_eq!(linearizable_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn occ_retry_resolves_at_linearizable_read_without_repeating_optimistic_path() {
+        let mut force_linearizable = true;
+        let optimistic_calls = AtomicUsize::new(0);
+        let linearizable_calls = AtomicUsize::new(0);
+        let token = CancellationToken::new();
+
+        let claimed = resolve_with_fallback(
+            &mut force_linearizable,
+            &token,
+            || async {
+                optimistic_calls.fetch_add(1, Ordering::SeqCst);
+                Ok((false, Ok(non_empty_write())))
+            },
+            || async {
+                linearizable_calls.fetch_add(1, Ordering::SeqCst);
+                Ok(non_empty_write())
+            },
+        ).await.unwrap();
+
+        assert!(!claimed.ops.is_empty());
+        assert_eq!(optimistic_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(linearizable_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn unconfirmed_staged_first_attempt_downgrades_empty_effects_and_errors_to_linearizable_re_resolution() {
+        let token = CancellationToken::new();
+
+        assert!(matches!(
+            admit_first_attempt(Ok(FirstAttempt::Unread(non_empty_write())), false, &token).unwrap(),
+            FirstAttempt::Unread(_)
+        ));
+        assert!(matches!(
+            admit_first_attempt(Ok(FirstAttempt::Unread(empty_write())), false, &token).unwrap(),
+            FirstAttempt::None
+        ));
+        assert!(matches!(
+            admit_first_attempt(Ok(FirstAttempt::Unread(empty_write())), true, &token).unwrap(),
+            FirstAttempt::Unread(_)
+        ));
+        assert!(matches!(
+            admit_first_attempt(Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "stale error")), false, &token).unwrap(),
+            FirstAttempt::None
+        ));
+        assert_eq!(
+            admit_first_attempt(Err(Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "detached")), false, &token)
+                .err().unwrap().code,
+            crate::errors::TRANSACTION_ATTACHMENT
+        );
+    }
 }

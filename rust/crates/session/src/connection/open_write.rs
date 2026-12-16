@@ -14,6 +14,9 @@ pub struct OpenWrite {
 impl OpenWrite {
     pub fn new(staged: PlacedWrite) -> Self { Self { staged, read: false } }
 
+    /// Whether this write opened against a quorum-confirmed linearizable read.
+    pub fn is_confirmed(&self) -> bool { self.staged.is_confirmed() }
+
     /// The transaction's first resolution carries whether its client has already read from it.
     pub async fn resolve_first<Resolve>(self, resolve: impl FnOnce(PlacedWrite) -> Resolve) -> Result<FirstAttempt>
     where

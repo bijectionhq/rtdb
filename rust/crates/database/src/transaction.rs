@@ -207,6 +207,11 @@ impl ResolvedEffects {
         self.2
     }
 
+    /// Whether this resolved write carries neither catalog nor row mutations.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty() && self.1.is_empty()
+    }
+
     /// The request deciding these effects under `key`, whose ledger entry the writer keeps until `not_after` and
     /// refuses at or past it (Pass E's `RetryKey` with its `not_after`), guarded by `claim`.
     pub fn guarded(self, key: Vec<u8>, not_after: Timestamp, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {

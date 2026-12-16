@@ -237,7 +237,7 @@ impl Session {
         &mut self, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
         cancellation.run_until_cancelled(async {
-            self.state.prepare_basis().await?;
+            self.state.check_usable().await?;
             self.state.service.query_admission_at_cut(self.state.database(), basis, selector, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }

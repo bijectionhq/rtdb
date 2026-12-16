@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{AnswerRelease, Principal, Right};
 use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted};
-use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture};
+use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 
 /// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding
@@ -290,14 +290,14 @@ impl Node {
     }
 
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
-    async fn open_write(&self, database: &str, mut options: SubmitOptions, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite> {
+    async fn open_write(&self, database: &str, mut options: SubmitOptions, mode: WriteReadMode, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
         self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
-        crate::connection::open_placed_write(&database, options, visibility, self.now(), cancellation).await
+        crate::connection::open_placed_write(&database, options, visibility, self.now(), mode, cancellation).await
     }
 
     fn writable_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
@@ -403,6 +403,26 @@ impl SessionPlacement {
         let Some(clock) = default_sql_clock else { return Ok((self.snapshot_basis()?, None)) };
         let (attachment, _) = self.node.admit_attached(&self.database, Right::Read, self.identity.as_ref(), Some(&Arc::downgrade(&database)), cancellation).await?;
         let capture = open_log_sql(&attachment, ReadSelector::linearizable(), clock.as_micros()?, cancellation).await?;
+        self.node.attached_database(&self.database, Some(&capture.attachment))?;
+        Ok((TimeBasis::default(), Some(QueryCapture::Log(Arc::new(capture)))))
+    }
+
+    async fn fresh_prepare_basis_once(
+        &self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, await_floor: Option<Basis>, cancellation: &CancellationToken,
+    ) -> Result<(TimeBasis, Option<QueryCapture<Database>>)> {
+        self.node.ensure_open()?;
+        let database = self.database()?;
+        let Some(clock) = default_sql_clock else { return Ok((self.snapshot_basis()?, None)) };
+        let (attachment, _) = self.node.admit_attached(&self.database, Right::Read, self.identity.as_ref(), Some(&Arc::downgrade(&database)), cancellation).await?;
+        let at = ReadSelector::linearizable().with_floor(await_floor);
+        let read = attachment.serving().query().prepare_read(at, clock.as_micros()?, cancellation).await.map_err(|error| {
+            if at.is_linearizable() && error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)) {
+                lost_placement(attachment.name())
+            } else {
+                error
+            }
+        })?;
+        let capture = LogQueryCapture { attachment: Arc::downgrade(&attachment), read };
         self.node.attached_database(&self.database, Some(&capture.attachment))?;
         Ok((TimeBasis::default(), Some(QueryCapture::Log(Arc::new(capture)))))
     }
@@ -516,6 +536,12 @@ impl SessionPlacement {
         self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await
     }
 
+    pub(crate) async fn fresh_prepare_basis(
+        &self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, await_floor: Option<Basis>, cancellation: &CancellationToken,
+    ) -> Result<(TimeBasis, Option<QueryCapture<Database>>)> {
+        self.while_placed(&self.database, || self.fresh_prepare_basis_once(default_sql_clock, await_floor, cancellation)).await
+    }
+
     /// A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
     pub(crate) fn placed_floor(&self, floor: &ReadFloor) -> Result<Option<Basis>> {
         Ok(floor.basis_for(&self.database()?.database_id()))
@@ -543,8 +569,8 @@ impl SessionPlacement {
     pub(crate) async fn submit_scheduled_async(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.submit_scheduled(database, operations, options, commit, cancellation).await
     }
-    pub(crate) async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<OpenWrite> {
-        self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+    pub(crate) async fn open_transaction(&self, database: &str, options: SubmitOptions, mode: WriteReadMode, cancellation: &CancellationToken) -> Result<OpenWrite> {
+        self.node.open_write(database, options, mode, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
 
     pub(crate) async fn admit_staged_erasure(&self, database: &str, operation: &SessionWrites<TxOp>, cancellation: &CancellationToken) -> Result<()> {

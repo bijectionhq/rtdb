@@ -80,6 +80,7 @@ pub struct DatabaseHandle {
     /// A replayed or follower head can never answer a writer confirmation.
     confirmed_heads: FreshViewCoalescer<CapturedHead>,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
+    floor_in_force: FreshViewCoalescer<Option<u64>>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
     reader: Option<Arc<dyn ReaderScope>>,
@@ -174,6 +175,7 @@ impl DatabaseHandle {
             bound: Mutex::default(),
             confirmed_heads: FreshViewCoalescer::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
+            floor_in_force: FreshViewCoalescer::default(),
         }
     }
 

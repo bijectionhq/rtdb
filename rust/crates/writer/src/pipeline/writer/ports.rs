@@ -950,6 +950,36 @@ impl WriterHandle {
         Ok(durable)
     }
 
+    /// The writer's latest locally published durable head, without a Logkeeper quorum round.
+    /// Returns `None` unless the writer is seated and healthy, has no owed erasure notice,
+    /// has not observed a fence or unknown append outcome, and its exact mirror covers
+    /// both the local restorable floor and the published acknowledged cut.
+    pub fn local_committed_head(&self) -> Option<HeadState> {
+        if self.input.is_closed() {
+            return None;
+        }
+        {
+            let status = self.status.borrow();
+            if !matches!(status.role, Role::Writer(_)) || status.failure.is_some() || status.handed_off {
+                return None;
+            }
+        }
+        let snapshot = self.snapshot.borrow().clone()?;
+        if snapshot.committed.is_none() {
+            return None;
+        }
+        let stand = snapshot.seat.stand();
+        if stand.fence_seen() || stand.unknown_seen() {
+            return None;
+        }
+        let head = self.exact_mirror().probe(Basis::new(self.database_id, 0))?.head;
+        let position = head.cut().basis.position();
+        if position < *self.restorable_floor.borrow() || position < snapshot.decision.acknowledged_cut().basis.position() {
+            return None;
+        }
+        Some(head)
+    }
+
     pub async fn observe_head(&self) -> Result<()> {
         self.call_control(WriterControl::ObserveHead).await
     }
@@ -1260,5 +1290,38 @@ impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {
         rtdb_maintenance::jobs::JobWriter::maintain_routers(*self, cancellation).await
+    }
+}
+
+#[cfg(test)]
+mod local_head_tests {
+    use super::*;
+    use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
+
+    #[tokio::test]
+    async fn local_committed_head_tracks_commits_without_quorum_round_and_clears_after_fence_or_shutdown() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let first = WriterHandle::new(cell.writer(DATABASE, 1).await);
+
+        let initial = first.local_committed_head().expect("seated live writer exposes its local committed head");
+        assert_eq!(initial.cut().basis.position(), 0);
+
+        let r1 = first.transact(put(1, 1, "one")).await.unwrap();
+        let after_r1 = first.local_committed_head().expect("committed write updates local head immediately");
+        assert_eq!(after_r1.cut().basis, r1.basis);
+
+        // Silently fence the first writer by opening a successor at epoch 2.
+        let second = WriterHandle::new(cell.writer(DATABASE, 2).await);
+        let r2 = second.transact(put(2, 2, "two")).await.unwrap();
+        assert_eq!(second.local_committed_head().unwrap().cut().basis, r2.basis);
+
+        // A fenced writer's confirm_read fails, and a write append sees the fence and clears local_committed_head.
+        assert!(first.confirm_read().await.is_err());
+        assert!(first.transact(put(3, 3, "late")).await.is_err());
+        assert!(first.local_committed_head().is_none(), "fenced writer must not expose a local committed head");
+
+        second.shutdown().await.unwrap();
+        assert!(second.local_committed_head().is_none(), "shut down writer must not expose a local committed head");
     }
 }

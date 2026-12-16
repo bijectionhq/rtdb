@@ -136,7 +136,7 @@ impl DatabaseHandle {
     /// The capture uses the member's current durable family masks, even before its replica folds them.
     /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
     pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
-        let floor = self.writes.read_floor_in_force().await?;
+        let floor = self.floor_in_force.run(false, |_| self.writes.read_floor_in_force()).await?;
         if self.follows() && floor.is_none() {
             return Err(follower_unavailable());
         }

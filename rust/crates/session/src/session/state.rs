@@ -15,7 +15,7 @@ use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
-use crate::{QueryCapture, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::{QueryCapture, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -568,7 +568,16 @@ impl SessionState {
         self.auto_commit = enabled;
         Ok(())
     }
+    pub(crate) async fn check_usable(&self) -> Result<()> {
+        self.revalidate().await?;
+        self.require_usable_transaction()
+    }
+
     async fn pin(&self, options: &ReadOptions) -> Result<QueryBasis<QueryCapture<Database>>> {
+        self.pin_mode(options, false).await
+    }
+
+    async fn pin_mode(&self, options: &ReadOptions, prepare_only: bool) -> Result<QueryBasis<QueryCapture<Database>>> {
         let floor = options.await_floor.as_ref().or(self.read_floor.as_ref()).map(|floor| &floor.value);
         let session_clock = self.clock_time();
         let await_floor = floor.map(|floor| self.service.placed_floor(floor)).transpose()?.flatten();
@@ -582,7 +591,11 @@ impl SessionState {
             Some(snapshot_token) => (TimeBasis::default(), None, Some(snapshot_token.to_string())),
             None => {
                 let default_sql_clock = (explicit_clock.is_none() && options.snapshot_time.is_none()).then_some(current_time);
-                let (basis, capture) = self.service.fresh_snapshot_basis(default_sql_clock, &self.cancellation).await?;
+                let (basis, capture) = if prepare_only {
+                    self.service.fresh_prepare_basis(default_sql_clock, await_floor, &self.cancellation).await?
+                } else {
+                    self.service.fresh_snapshot_basis(default_sql_clock, &self.cancellation).await?
+                };
                 (basis, capture, None)
             }
         };
@@ -631,13 +644,21 @@ impl SessionState {
             }
             _ => ReadOptions::default(),
         };
-        self.pin(&options).await
+        self.pin_mode(&options, true).await
     }
     pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         if matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) {
             self.read_basis().await
         } else {
-            self.prepare_basis().await
+            self.revalidate().await?;
+            self.require_usable_transaction()?;
+            if matches!(&self.txn, TxnState::Writing(WriteTxn { open: Some(_), .. })) {
+                self.ensure_writing_linearizable().await?;
+                if let TxnState::Writing(WriteTxn { open: Some(open), .. }) = &self.txn {
+                    return open.prepare_basis(self.effective_timezone().to_owned());
+                }
+            }
+            self.pin(&ReadOptions::default()).await
         }
     }
     /// Captures SHOW's basis without awaiting writes or resolving a pending transaction.
@@ -740,23 +761,53 @@ impl SessionState {
             return Err(error);
         }
         let memory = Arc::clone(self.service.memory());
-        self.open_writing().await?;
-        let TxnState::Writing(tx) = &mut self.txn else {
-            return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
+        if returning {
+            self.open_writing(WriteReadMode::Linearizable).await?;
+            if let Err(error) = self.ensure_writing_linearizable().await {
+                self.txn.fail();
+                return Err(error);
+            }
+        } else {
+            self.open_writing(WriteReadMode::Optimistic).await?;
+        }
+        let mut applied = {
+            let TxnState::Writing(tx) = &mut self.txn else {
+                return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
+            };
+            match &mut tx.open {
+                Some(open) if returning => open.apply_returning(operation.operation()).await.map(Some),
+                Some(open) => open.apply(operation.operation().clone()).await.map(|()| None),
+                None if returning => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "RETURNING requires a staged write")),
+                None => Ok(None),
+            }
         };
-        let applied = match &mut tx.open {
-            Some(open) if returning => open.apply_returning(operation.operation()).await.map(Some),
-            Some(open) => open.apply(operation.operation().clone()).await.map(|()| None),
-            None if returning => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "RETURNING requires a staged write")),
-            None => Ok(None),
-        };
-        let result = applied.and_then(|rows| tx.buffer.append(operation, &memory).map(|()| rows));
+        let needs_linearizable_retry = !returning
+            && applied.is_err()
+            && !self.cancellation.is_cancelled()
+            && matches!(&self.txn, TxnState::Writing(WriteTxn { open: Some(open), .. }) if !open.is_confirmed());
+        if needs_linearizable_retry {
+            applied = match self.reopen_writing_linearizable().await {
+                Ok(()) => match &mut self.txn {
+                    TxnState::Writing(WriteTxn { open: Some(open), .. }) => {
+                        open.apply(operation.operation().clone()).await.map(|()| None)
+                    }
+                    _ => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")),
+                },
+                Err(error) => Err(error),
+            };
+        }
+        let result = applied.and_then(|rows| {
+            let TxnState::Writing(tx) = &mut self.txn else {
+                return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
+            };
+            tx.buffer.append(operation, &memory).map(|()| rows)
+        });
         if result.is_err() { self.txn.fail(); }
         result
     }
     /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
     /// run.
-    async fn open_writing(&mut self) -> Result<()> {
+    async fn open_writing(&mut self, mode: WriteReadMode) -> Result<()> {
         let options = match &self.txn {
             TxnState::Writing(WriteTxn { buffer, options, open: None, zones, .. }) if buffer.is_empty() => SubmitOptions {
                 default_tz: zones.timezone.to_string(), system_time: options.system_time, user: self.service.user().map(str::to_owned), user_metadata: None,
@@ -765,13 +816,47 @@ impl SessionState {
         };
         self.require_live_clock()?;
         self.service.check_submission_basis(self.database(), self.effective_read_floor())?;
-        let opened = self.service.open_transaction(self.database(), options, &self.cancellation).await?;
+        let opened = self.service.open_transaction(self.database(), options, mode, &self.cancellation).await?;
         if let TxnState::Writing(tx) = &mut self.txn { tx.open = Some(opened); }
+        Ok(())
+    }
+    /// Upgrades an optimistically opened read-write transaction to a linearizable read before exposing rows or
+    /// returning a resolution error.
+    async fn ensure_writing_linearizable(&mut self) -> Result<()> {
+        if matches!(&self.txn, TxnState::Writing(WriteTxn { open: Some(open), .. }) if !open.is_confirmed()) {
+            self.reopen_writing_linearizable().await?;
+        }
+        Ok(())
+    }
+    async fn reopen_writing_linearizable(&mut self) -> Result<()> {
+        let (options, ops) = match &self.txn {
+            TxnState::Writing(WriteTxn { buffer, options, zones, .. }) => {
+                let submit_options = SubmitOptions {
+                    default_tz: zones.timezone.to_string(),
+                    system_time: options.system_time,
+                    user: self.service.user().map(str::to_owned),
+                    user_metadata: None,
+                };
+                let ops: Vec<TxOp> = buffer.operations.iter().map(|entry| entry.operation.operation().clone()).collect();
+                (submit_options, ops)
+            }
+            _ => return Ok(()),
+        };
+        self.require_live_clock()?;
+        self.service.check_submission_basis(self.database(), self.effective_read_floor())?;
+        let mut reopened = self.service.open_transaction(self.database(), options, WriteReadMode::Linearizable, &self.cancellation).await?;
+        for op in ops {
+            reopened.apply(op).await?;
+        }
+        if let TxnState::Writing(tx) = &mut self.txn {
+            tx.open = Some(reopened);
+        }
         Ok(())
     }
     /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
     async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
-        self.open_writing().await?;
+        self.open_writing(WriteReadMode::Linearizable).await?;
+        self.ensure_writing_linearizable().await?;
         let TxnState::Writing(tx) = &mut self.txn else {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"));
         };

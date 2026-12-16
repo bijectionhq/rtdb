@@ -1,6 +1,7 @@
 -- allium: 3
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
+-- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.
 -- Each caller applies its own admission, visibility and erasure checks to the captured head.
 -- An evidenced read opens the Exact frame at the admitted aligned cut.
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
@@ -62,6 +63,7 @@ use "./history.allium" as history
 -- A C ABI SQL statement prepares and reads against its creation-time default database through the session.
 -- A bound C ABI query takes one argument row and returns a columnar cursor.
 -- A protocol preparation or schema request binds over an admitted catalog without pinning a bare BEGIN.
+-- On a live seated writer whose locally published durable head covers the session's read floor, statement preparation binds against that local head without a pre-read quorum round, refreshing family erasure masks whenever the database has ancestors.
 -- Restricted readers bind governed tables from their SQL declarations, excluding row-derived names and types from result descriptions and wildcard expansion.
 -- Relation discovery for restricted readers omits governed table identities, their index declarations, and system relations that require unrestricted visibility.
 -- A restricted reader's catalog relations project exactly the relations discovery lists, each with the schema the reader's own binding gives it.

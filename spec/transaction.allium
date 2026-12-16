@@ -1,6 +1,8 @@
 -- allium: 3
 -- Session commit diagnostics measure each resolution and decision attempt separately from the outer submission.
 -- Timing events contain durations and counts without SQL, keys, values or caller identity.
+-- A session write on a live seated writer may resolve optimistically against its locally published durable head without a pre-write quorum round, refreshing family erasure masks whenever the database has ancestors.
+-- An unconfirmed optimistic session write re-resolves at a linearizable read before exposing rows, returning a resolution error, or settling an empty-effect transaction without a log append.
 -- A fence issuer is ordered by store epoch and then by lineage generation.
 -- A submit names a fence lineage exactly when either branch carries a fence write, and every fence write in it acts in the authenticated actor's lineage of that name.
 -- A retry or replay of a fence submit derives the same lineage namespace from the receipt's principal and the submitted lineage name.
