@@ -376,7 +376,7 @@ async fn open_probed(
                             == Some(&ObjectLockEnabled::Enabled);
                         (enabled, if enabled { "s3:object-lock:enabled".into() } else { "s3:object-lock:disabled".into() })
                     }
-                    Err(error) if missing_response(&error, "ObjectLockConfigurationNotFoundError") => {
+                    Err(error) if missing_response(&error, &["ObjectLockConfigurationNotFoundError"]) => {
                         (false, "s3:object-lock:not-configured".into())
                     }
                     Err(error) => {
@@ -478,14 +478,22 @@ fn sdk_denied<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
                 | "TokenRefreshRequired" | "AccountProblem" | "AllAccessDisabled"))
 }
 
-// A denial cannot establish the outcome of a conditional request.
-fn condition_status<E: ProvideErrorMetadata>(error: &SdkError<E>) -> Option<u16> {
-    sdk_status(error).filter(|_| !sdk_denied(error))
+// A bare 404 can establish absence. An explicit service code must name
+// the resource being queried, never its containing bucket.
+fn missing_response<E: ProvideErrorMetadata>(error: &SdkError<E>, absent_codes: &[&str]) -> bool {
+    match (sdk_status(error), error.as_service_error().and_then(ProvideErrorMetadata::code)) {
+        (Some(404), None | Some("NotFound")) => true,
+        (Some(400 | 404), Some(code)) => absent_codes.contains(&code),
+        _ => false,
+    }
 }
 
-fn missing_response<E: ProvideErrorMetadata>(error: &SdkError<E>, absent_code: &str) -> bool {
-    !sdk_denied(error) && (sdk_status(error) == Some(404)
-        || error.as_service_error().and_then(ProvideErrorMetadata::code) == Some(absent_code))
+fn missing_object<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
+    missing_response(error, &["NoSuchKey", "NoSuchVersion"])
+}
+
+fn condition_status<E: ProvideErrorMetadata>(error: &SdkError<E>) -> Option<u16> {
+    sdk_status(error).filter(|status| !sdk_denied(error) && (*status != 404 || missing_object(error)))
 }
 
 fn describe_sdk_error<E: ProvideErrorMetadata + std::fmt::Debug>(error: &SdkError<E>) -> String {
@@ -537,7 +545,7 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
         | (_, Some("ConditionalRequestConflict" | "SlowDown" | "ServiceUnavailable" | "Throttling" | "ThrottlingException")) => {
             Error::IoLaneFull
         }
-        (Some(404), _) | (_, Some("NoSuchKey" | "NotFound")) => Error::MissingObject(key.to_string()),
+        _ if missing_object(&error) => Error::MissingObject(key.to_string()),
         (Some(416), _) | (_, Some("InvalidRange")) => Error::InvalidRange {
             key: key.to_string(),
             start: 0,
@@ -1130,7 +1138,7 @@ async fn abort_multipart(
         .await
     {
         Ok(_) => Ok(()),
-        Err(error) if missing_response(&error, "NoSuchUpload") => Ok(()),
+        Err(error) if missing_response(&error, &["NoSuchUpload"]) => Ok(()),
         Err(error) => Err(map_sdk_error(key, error)),
     }
 }
@@ -1519,14 +1527,39 @@ mod tests {
         };
         let key = ObjectKey::new("one").unwrap();
         for absent in ["NoSuchUpload", "ObjectLockConfigurationNotFoundError"] {
-            assert!(missing_response(&reply(400, absent), absent));
-            assert!(!missing_response(&reply(403, absent), absent));
-            assert!(!missing_response(&reply(404, "AccessDenied"), absent));
+            assert!(missing_response(&reply(400, absent), &[absent]));
+            assert!(!missing_response(&reply(403, absent), &[absent]));
+            assert!(!missing_response(&reply(404, "AccessDenied"), &[absent]));
         }
         for status in [304, 404, 409, 412] {
             let error = reply(status, "SignatureDoesNotMatch");
             assert_eq!(condition_status(&error), None);
             assert!(matches!(map_sdk_error(&key, error), Error::PermissionDenied { .. }));
+        }
+    }
+
+    #[test]
+    fn absence_belongs_to_the_requested_s3_resource() {
+        use aws_sdk_s3::{config::http::HttpResponse, error::ErrorMetadata, operation::get_object::GetObjectError, primitives::SdkBody};
+
+        let reply = |status: u16, code: &str| {
+            let response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
+            let metadata = ErrorMetadata::builder().code(code).build();
+            SdkError::service_error(GetObjectError::generic(metadata), response)
+        };
+        let key = ObjectKey::new("one").unwrap();
+        let bucket = reply(404, "NoSuchBucket");
+        assert_eq!(condition_status(&bucket), None);
+        assert!(!missing_response(&bucket, &["NoSuchUpload"]));
+        assert!(!missing_response(&bucket, &["ObjectLockConfigurationNotFoundError"]));
+        assert!(matches!(map_sdk_error(&key, bucket), Error::Remote { .. }));
+        assert!(!missing_response(&reply(404, "NoSuchKey"), &["NoSuchUpload"]));
+        assert!(!missing_object(&reply(404, "NoSuchUpload")));
+        assert!(!missing_object(&reply(500, "NoSuchKey")));
+        for code in ["NoSuchKey", "NoSuchVersion", "NotFound"] {
+            let absent = reply(404, code);
+            assert_eq!(condition_status(&absent), Some(404));
+            assert!(matches!(map_sdk_error(&key, absent), Error::MissingObject(_)));
         }
     }
 
@@ -1539,6 +1572,7 @@ mod tests {
             let response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
             SdkError::<GetObjectError>::response_error("fixture error", response)
         };
+        assert!(matches!(map_sdk_error(&key, reply(404)), Error::MissingObject(_)));
         assert!(matches!(map_sdk_error(&key, reply(401)), Error::PermissionDenied { .. }));
         assert!(matches!(map_sdk_error(&key, reply(429)), Error::IoLaneFull));
     }
