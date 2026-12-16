@@ -3275,6 +3275,11 @@ class HistoryShellTests(ShellCase):
              "\n            let _ = &archive;"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+        # The required live-reader call must be the only call, on either side of dispatch.
+        self.check_forbidden_replacements(shell, "A timer cannot append an idle Beacon while nobody reads",
+            "Submission::Park(reply) => {",
+            ("Submission::Park(reply) => {\n"
+             "                    let _ = database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;",))
         self.check_forbidden_replacements(shell, "A timer cannot append an idle Beacon while nobody reads",
             "match Box::pin(database.sweep_row_expiry_page()).await {",
             ("let _ = database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;\n"

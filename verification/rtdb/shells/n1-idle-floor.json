@@ -45,7 +45,7 @@
         "The ordered reader append checkpoints the Beacon before replying": "const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs\\(1\\);[\\s\\S]*?now\\(\\) - writer\\.idle_since < IDLE_INTERVAL[\\s\\S]*?let mut write = self\\.reserve_control\\(epoch, Record::Beacon\\)\\?;[\\s\\S]*?self\\.commit_one\\(epoch, write\\)\\.await\\?;[\\s\\S]*?flush\\.publish_current_root\\(epoch\\)\\.await\\?;\\s*Ok\\(Some\\(at\\)\\)"
       },
       "forbid": {
-        "A timer cannot append an idle Beacon while nobody reads": "tokio::select!\\s*\\{(?:(?!match &submission)[\\s\\S])*?database\\.writes\\(\\)\\.advance_idle_owner_time\\("
+        "A timer cannot append an idle Beacon while nobody reads": "\\.\\s*advance_idle_owner_time\\s*\\([\\s\\S]*?\\.\\s*advance_idle_owner_time\\s*\\("
       }
     },
     {
