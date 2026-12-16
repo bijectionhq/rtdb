@@ -15,6 +15,8 @@ pub struct ReadFootprint {
 pub(super) struct TableTouch {
     /// The write may have changed any row of the table.
     pub(super) whole: bool,
+    /// The write included a put whose `_id` has no byte order, so range/seek reads may be affected while `rows` remains exact for point reads.
+    pub(super) whole_ranges: bool,
     /// Each entity written, with the `_id` key bytes its put carried.
     pub(super) rows: BTreeMap<Iid, Option<Vec<u8>>>,
 }
@@ -40,7 +42,7 @@ impl ReadFootprint {
                         Some(id) => match key_bytes(id) {
                             Some(key) => Some(key.to_vec()),
                             None => {
-                                touch.whole = true;
+                                touch.whole_ranges = true;
                                 None
                             }
                         },
@@ -83,6 +85,7 @@ impl ReadFootprint {
         };
         let within = |key: &[u8]| key >= lo && (hi.is_empty() || key < hi);
         touch.whole
+            || touch.whole_ranges
             || touch.rows.values().any(|key| key.as_deref().is_some_and(within))
             || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)))
     }
@@ -92,7 +95,7 @@ impl ReadFootprint {
         match self.table(table) {
             None => true,
             Some(None) => false,
-            Some(Some(touch)) => touch.whole || !touch.rows.is_empty(),
+            Some(Some(touch)) => touch.whole || touch.whole_ranges || !touch.rows.is_empty(),
         }
     }
 }

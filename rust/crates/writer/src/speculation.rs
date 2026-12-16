@@ -951,7 +951,7 @@ mod tests {
             then: Effects::rows(vec![RowEffect::Put {
                 table: TableRef::new("public", "docs"), if_absent: false,
                 rows: vec![Row {
-                    id: EntityId::Binary(vec![id]), valid: Some(Interval::ALL.into()),
+                    id: EntityId::Integer(i64::from(id)), valid: Some(Interval::ALL.into()),
                     cells: StructFields::from([("v".into(), Cell::Value(Value::I64(i64::from(key))))]),
                 }],
             }]),
@@ -962,7 +962,7 @@ mod tests {
     fn guarded_insert() -> GuardedWrite {
         GuardedWrite {
             guards: vec![rtdb_tx::transact::Guard::Version {
-                table: TableRef::new("public", "docs"), id: EntityId::Binary(vec![1]),
+                table: TableRef::new("public", "docs"), id: EntityId::Integer(1),
                 valid_at: Some(Timestamp(500)), expect: rtdb_tx::transact::Version::Absent,
             }],
             ..literal_put(3, 2)
@@ -996,7 +996,7 @@ mod tests {
         compare_rebound(guarded_insert()).await?;
         let mut removal = delete(&[3; 16]);
         removal.then = Effects::rows(vec![RowEffect::Delete {
-            table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(vec![0])],
+            table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(0)],
             valid: Some(rtdb_value::time::Interval::ALL.into()),
         }]);
         compare_rebound(removal).await

@@ -162,6 +162,7 @@ Each member gets its own grant strictly after the latest predecessor, including 
 The grant covers both the verified upper bound and the current census floor.
 A plain write still checks `not_before` against the original lower bound, even if the census advanced during preparation.
 A batchable write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.
+Parallel resolvers retain eligible staged decisions, and the serial writer validates their dependencies against retained speculative history before rebinding order-dependent fields or falling back to fresh dispatch.
 Caller preparation and refresh use the same scoped features, request-local claims, visibility and separate anchored receipt read at the acknowledged cut.
 A decision borrows its preparation slot and consumes the transaction reads only at the first read round.
 On a miss the worker replaces residual keys at the identical predecessor using a private read admission.

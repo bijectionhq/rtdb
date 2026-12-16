@@ -739,7 +739,7 @@ mod tests {
         ) -> Result<Option<Bytes>> { unreachable!() }
 
         async fn open_restore_opening(
-            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts, _: OpeningPurpose,
+            &self, _: Lsn, _: &FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts,
         ) -> Result<Option<RestoredRecordOpening>> { unreachable!() }
 
         async fn puncture(

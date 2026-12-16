@@ -322,7 +322,8 @@ impl Work {
         if !matches!(order, TransactionOrder::Local | TransactionOrder::Admitted(..) | TransactionOrder::Scoped(..)
             | TransactionOrder::Bound { .. } | TransactionOrder::Typed { grant: None, require_dedicated_turn: false, .. })
             || self.request.publication_live_until().is_some() || self.request.fence_read_count().is_some()
-            || self.request.window.not_before.is_some() || TimeWindow::of(&self.request) != TimeWindow::OPEN
+            || self.request.window.not_before.is_some() || self.request.window.not_after.is_some()
+            || TimeWindow::of(&self.request) != TimeWindow::OPEN
         {
             return false;
         }
