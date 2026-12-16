@@ -3,6 +3,13 @@
 use super::*;
 use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFence};
 
+fn needs_erasure_admit(request: &GuardedWrite) -> bool {
+    request.uses_erasure()
+        || request.adapter_submit().is_some_and(|(_, submit)| {
+            submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::PutBound { .. }))
+        })
+}
+
 /// Each missed request owns its own read round. No verdict or grant crosses the yield.
 pub(super) struct Repair {
     pub(super) mark: SnapshotMark,
@@ -102,7 +109,7 @@ impl WriteView<'_> {
         if let Some(resolved) = prepared.and_then(|prepared| prepared.resolved.as_ref())
             && let Some(bytes) = resolved.admission_bytes(request)
         {
-            return self.reserve_unpublished(std::iter::once(resolved.table()), bytes, Throttle::unless_erasing(request));
+            return self.reserve_unpublished(resolved.tables().iter(), bytes, Throttle::unless_erasing(request));
         }
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
     }
@@ -246,7 +253,11 @@ impl Writes<'_> {
         let buffers = Arc::clone(&self.database.buffers);
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
-        let write = self.database.erasure().admit_erase_ancestry(request).await?;
+        let write = if needs_erasure_admit(request) {
+            self.database.erasure().admit_erase_ancestry(request).await?
+        } else {
+            request.clone()
+        };
         let head = self.database.seat.phase.writer().map(|writer| writer.pipeline.meta())
             .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
         let write = if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
@@ -428,13 +439,22 @@ impl Writes<'_> {
                     };
                     let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
                     let census_moment = proposed.max(lower).max(fence).max(writer.pipeline.meta().census_fold().moment_time());
-                    let fits_not_after = match request.window.not_after {
+                    let window = rtdb_tx::time_window::TimeWindow::of(request);
+                    let fits_before = match window.before {
+                        None => window.not_before.is_none(),
+                        Some(before) if window.not_before.is_none() => {
+                            let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
+                            provisional.time.assigned().is_ok_and(|assigned| assigned < before)
+                        }
+                        Some(_) => false,
+                    };
+                    let fits_not_after = fits_before && match request.window.not_after {
                         None => true,
                         Some(horizon) => {
                             let max_window = rtdb_tx::ledger::effective_max_window(
                                 rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW, writer.pipeline.meta().history_window(),
                             );
-                            let provisional = writer.grant_at_floor(stream, census_moment.max(lower), rtdb_tx::time_window::TimeWindow::of(request))?;
+                            let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
                             let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
                             lower > Timestamp::MIN && assigned < horizon
                                 && rtdb_tx::ledger::check_not_after(lower, horizon, max_window).is_ok()
@@ -455,10 +475,21 @@ impl Writes<'_> {
                     (witnessed.lower(), census.max(witnessed.upper()))
                 };
                 let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
-                let kernel = if request.adapter.is_some() {
-                    let admitted = self.database.erasure().admit_erase_ancestry(request).await?;
-                    let head = self.database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
-                    Some(Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?)))
+                let needs_erasure = needs_erasure_admit(request);
+                let needs_fences = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
+                let kernel = if needs_erasure || needs_fences {
+                    let admitted = if needs_erasure {
+                        self.database.erasure().admit_erase_ancestry(request).await?
+                    } else {
+                        request.clone()
+                    };
+                    let admitted = if needs_fences {
+                        let head = self.database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
+                        self.database.with_local_fence_gate(admitted, head)?
+                    } else {
+                        admitted
+                    };
+                    Some(Request::Write(Box::new(admitted)))
                 } else {
                     None
                 };
@@ -1325,5 +1356,294 @@ mod tests {
             database.seat.phase.writer().unwrap().pipeline.meta().snapshots().unwrap(),
             fresh_db.seat.phase.writer().unwrap().pipeline.meta().snapshots().unwrap(),
         );
+    }
+
+    fn typed_items_table() -> rtdb_typed::model::TableName {
+        rtdb_typed::model::TableName::new("app", "items").unwrap()
+    }
+
+    fn typed_items_def() -> rtdb_typed::model::TableDef {
+        use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
+        let col = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
+        TableDef {
+            table: typed_items_table(),
+            columns: vec![col("value", ColumnType::Binary), col("count", ColumnType::Int64)],
+            indexes: vec![IndexDef { name: "by_val".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
+            valid_time: false,
+            expires: false,
+            place_by: None,
+        }
+    }
+
+    fn typed_put(place: &[u8], id: &[u8], val: &[u8], count: i64) -> rtdb_typed::submit::Mutation {
+        use rtdb_typed::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
+        Mutation::Put {
+            table: typed_items_table(),
+            row: PutRow {
+                bound_debits: Default::default(),
+                id: id.to_vec(),
+                place: place.to_vec(),
+                units: Default::default(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: [
+                    ("value".to_owned(), Term::Value(TypedValue::Binary(val.to_vec()))),
+                    ("count".to_owned(), Term::Value(TypedValue::Int64(count))),
+                ].into(),
+            },
+        }
+    }
+
+    fn typed_submit(
+        database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::Mutation>, within: Option<rtdb_typed::submit::HistoryWindow>,
+    ) -> rtdb_typed::submit::Submit {
+        rtdb_typed::submit::Submit {
+            fence_lineage: None,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
+            retry_key: vec![retry; 16],
+            guards: vec![],
+            ops,
+            alternative: None,
+            within,
+        }
+    }
+
+    #[tokio::test]
+    async fn decide_group_rebinds_typed_adapter_submits_identically_to_fresh_dispatch() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use rtdb_index::total::Overflow;
+        use rtdb_typed::submit::{BoundedAdd, HistoryWindow, Mutation};
+
+        struct CountingFence {
+            reads: Arc<AtomicUsize>,
+            value: i64,
+        }
+
+        #[async_trait::async_trait]
+        impl crate::opener::CensusFenceReader for CountingFence {
+            async fn read(&self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db) -> Result<Option<i64>> {
+                self.reads.fetch_add(1, Ordering::SeqCst);
+                Ok(Some(self.value))
+            }
+        }
+
+        async fn seed_db(cell: &Cell) -> (WriterCore, u64) {
+            cell.create(DATABASE).await;
+            let mut db = cell.writer(DATABASE, 1).await;
+            cell.at(10_000);
+            let epoch = db.writes().adapter_writer().await.unwrap().epoch;
+            let db_id = db.database_id();
+            let def_submit = typed_submit(db_id, 1, vec![Mutation::Define(typed_items_def())], None);
+            db.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionVisibility::unrestricted()).await.unwrap();
+            let seed_submit = typed_submit(
+                db_id,
+                2,
+                vec![
+                    typed_put(b"p1", b"seed", b"s0", 10),
+                    typed_put(b"p1", b"del_me", b"d0", 1),
+                    typed_put(b"p1", b"ctr", b"c0", 100),
+                ],
+                None,
+            );
+            db.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionVisibility::unrestricted()).await.unwrap();
+            (db, epoch)
+        }
+
+        let cell = Cell::new();
+        let (mut database, epoch) = seed_db(&cell).await;
+        let db_id = database.database_id();
+        let fence_reads = Arc::new(AtomicUsize::new(0));
+        database.options.census_fence_reader = Some(Arc::new(CountingFence {
+            reads: Arc::clone(&fence_reads), value: 15_000,
+        }));
+        let claims = VerifiedClaims::default();
+        let vis = DecisionVisibility::unrestricted();
+
+        // Build 12 disjoint typed adapter submits: single-row puts, multi-row puts, delete, bounded-add, and Before-bounded puts.
+        let mut batch_requests = Vec::new();
+        for i in 0..12u8 {
+            let (ops, within) = match i {
+                0 => (vec![Mutation::Delete { table: typed_items_table(), place: b"p1".to_vec(), id: b"del_me".to_vec() }], None),
+                1 => (vec![Mutation::Add(BoundedAdd {
+                    table: typed_items_table(),
+                    place: b"p1".to_vec(),
+                    id: b"ctr".to_vec(),
+                    column: "count".into(),
+                    delta: 5,
+                    min: 0,
+                    max: 1000,
+                    overflow: Overflow::Refuse,
+                    expires: None,
+                    units_on_create: Default::default(),
+                    bound_debits: Default::default(),
+                })], None),
+                n if n % 3 == 0 => (
+                    vec![
+                        typed_put(b"p1", format!("m-{n}-0").as_bytes(), b"v0", i64::from(n)),
+                        typed_put(b"p1", format!("m-{n}-1").as_bytes(), b"v1", i64::from(n) + 1),
+                        typed_put(b"p1", format!("m-{n}-2").as_bytes(), b"v2", i64::from(n) + 2),
+                    ],
+                    Some(HistoryWindow::Before(Timestamp(30_000_000))),
+                ),
+                n => (
+                    vec![typed_put(b"p1", format!("k-{n}").as_bytes(), b"val", i64::from(n))],
+                    (n % 2 == 0).then_some(HistoryWindow::Before(Timestamp(30_000_000))),
+                ),
+            };
+            let req = GuardedWrite::adapter_admitted([4; 32], typed_submit(db_id, 20 + i, ops, within), vis.clone());
+            let snap = database.seat.phase.writer().unwrap().pipeline.decision_snapshot().unwrap();
+            let seat = database.db_log.seat().unwrap();
+            let mut admission = Admission::read(&database.options.memory).unwrap();
+            let durable = snap.receipt_reads(&req, None, &database.buffers, &mut admission).await.unwrap();
+            let (reads, resolved) = snap.prefetch(
+                &req,
+                database.write_view().write_features(),
+                &claims,
+                None,
+                None,
+                Some(seat.epoch),
+                &database.buffers,
+                &mut admission,
+                None,
+            ).await.unwrap();
+            assert!(resolved.is_some(), "typed adapter submit {i} must pre-resolve");
+            let prefetched = Prefetched { mark: snap.mark, durable, reads, resolved, admission, witness: None };
+            batch_requests.push((req, Some(prefetched)));
+        }
+
+        cell.at(20_000);
+        let next_lsn = database.seat.phase.writer().unwrap().next;
+        let order = TransactionOrder::Typed {
+            epoch,
+            grant: None,
+            scope: None,
+            require_dedicated_turn: false,
+        };
+        let inputs = batch_requests.iter_mut().map(|(request, prefetched)| DecisionInput {
+            append_witness: true,
+            request,
+            prefetched,
+            order: order.clone(),
+            basis: None,
+            preparation: Preparation::Initial,
+            claims: &claims,
+        }).collect();
+        let decisions = database.writes().decide_group(inputs).await;
+        assert_eq!(fence_reads.load(Ordering::SeqCst), 1, "census fence must be read once per group");
+        assert_eq!(decisions.len(), 12);
+        let mut fast_entries = Vec::new();
+        for (offset, decision) in decisions.into_iter().enumerate() {
+            let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else {
+                panic!("expected fast-path append at {offset}");
+            };
+            assert_eq!(write.at, Lsn(next_lsn.0 + offset as u64));
+            assert!(write.witness_ceiling.is_some(), "typed adapter submit {offset} must use 1-RTT witness ceiling");
+            fast_entries.push(write.entry.sections);
+        }
+        assert_eq!(database.seat.phase.writer().unwrap().pipeline.in_flight(), 12);
+
+        // Compare bit-for-bit against fresh non-preresolved dispatch on an identical database state.
+        let fresh_cell = Cell::new();
+        let (mut fresh_db, _) = seed_db(&fresh_cell).await;
+        fresh_db.options.census_fence_reader = Some(Arc::new(CountingFence {
+            reads: Arc::new(AtomicUsize::new(0)), value: 15_000,
+        }));
+        fresh_cell.at(20_000);
+        let mut slow_none: Vec<Option<Prefetched>> = (0..12).map(|_| None).collect();
+        let slow_inputs = batch_requests.iter().zip(slow_none.iter_mut()).map(|((request, _), prefetched)| DecisionInput {
+            append_witness: true,
+            request,
+            prefetched,
+            order: order.clone(),
+            basis: None,
+            preparation: Preparation::Pinned,
+            claims: &claims,
+        }).collect();
+        let slow_decisions = fresh_db.writes().decide_group(slow_inputs).await;
+        for (offset, (fast_entry, slow)) in fast_entries.into_iter().zip(slow_decisions).enumerate() {
+            let GroupDecision::Decided(Ok(Planned::Append(write))) = slow else {
+                panic!("expected slow-path append at {offset}");
+            };
+            assert_eq!(fast_entry, write.entry.sections, "typed adapter entry mismatch at group index {offset}");
+        }
+        assert_eq!(
+            database.seat.phase.writer().unwrap().pipeline.meta().snapshots().unwrap(),
+            fresh_db.seat.phase.writer().unwrap().pipeline.meta().snapshots().unwrap(),
+        );
+    }
+
+    #[tokio::test]
+    async fn typed_adapter_open_and_before_bounded_submits_commit_in_one_rtt() {
+        use rtdb_typed::submit::{Evidence, HistoryWindow, Mutation, SubmitSeal};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        cell.at(10_000);
+        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+        let db_id = database.database_id();
+        let def_submit = typed_submit(db_id, 1, vec![Mutation::Define(typed_items_def())], None);
+        database.writes().adapter_submit(epoch, [4; 32], def_submit, DecisionVisibility::unrestricted()).await.unwrap();
+        let seed_submit = typed_submit(db_id, 2, vec![typed_put(b"p1", b"seed", b"s0", 1)], None);
+        database.writes().adapter_submit(epoch, [4; 32], seed_submit, DecisionVisibility::unrestricted()).await.unwrap();
+
+        let seat = database.db_log.seat().unwrap().clone();
+        let writer = Arc::new(WriterHandle::new(database));
+        let vis = DecisionVisibility::unrestricted();
+        let rounds = seat.stamp_rounds();
+
+        // 1. Open typed adapter submit commits in 1 RTT (0 Stamp rounds).
+        let (r1, _) = writer.adapter_submit(
+            epoch, [4; 32], typed_submit(db_id, 10, vec![typed_put(b"p1", b"open", b"v", 1)], None),
+            SubmitSeal::ReceiptOnly, None, vis.clone(),
+        ).await.unwrap();
+        assert!(matches!(r1.adapter, Some(Evidence::Applied { .. })), "{r1:?}");
+        assert_eq!(seat.stamp_rounds(), rounds, "open typed adapter submit must commit in 1 RTT");
+
+        // 2. HistoryWindow::Before(future_horizon) typed adapter submit commits in 1 RTT (0 Stamp rounds).
+        let (r2, _) = writer.adapter_submit(
+            epoch, [4; 32],
+            typed_submit(db_id, 11, vec![typed_put(b"p1", b"before_ok", b"v", 2)], Some(HistoryWindow::Before(Timestamp(30_000_000)))),
+            SubmitSeal::ReceiptOnly, None, vis.clone(),
+        ).await.unwrap();
+        assert!(matches!(r2.adapter, Some(Evidence::Applied { .. })), "{r2:?}");
+        assert_eq!(seat.stamp_rounds(), rounds, "Before-bounded typed adapter submit past ceiling must commit in 1 RTT");
+
+        // 3. 8 concurrent disjoint open + Before-bounded typed adapter submits commit in 1 RTT (0 Stamp rounds).
+        let replies = futures::future::join_all((0..8u8).map(|i| {
+            let w = Arc::clone(&writer);
+            let vis = vis.clone();
+            let within = (i % 2 == 0).then_some(HistoryWindow::Before(Timestamp(30_000_000)));
+            async move {
+                w.adapter_submit(
+                    epoch, [4; 32],
+                    typed_submit(db_id, 30 + i, vec![typed_put(b"p1", format!("c-{i}").as_bytes(), b"v", i64::from(i))], within),
+                    SubmitSeal::ReceiptOnly, None, vis,
+                ).await
+            }
+        })).await;
+        for reply in replies {
+            let (receipt, _) = reply.unwrap();
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        }
+        assert_eq!(seat.stamp_rounds(), rounds, "concurrent open/Before typed submits must commit in 1 RTT");
+
+        // 4. Tight Before(horizon <= ceiling) and NotBefore must fall back to stamped witness rounds.
+        let (r_tight, _) = writer.adapter_submit(
+            epoch, [4; 32],
+            typed_submit(db_id, 50, vec![typed_put(b"p1", b"tight", b"v", 1)], Some(HistoryWindow::Before(Timestamp(15_000)))),
+            SubmitSeal::ReceiptOnly, None, vis.clone(),
+        ).await.unwrap();
+        assert!(matches!(r_tight.adapter, Some(Evidence::Refused(_))), "{r_tight:?}");
+        assert_eq!(seat.stamp_rounds(), rounds + 1, "tight Before window must fall back to a stamp round");
+
+        let (r_nb, _) = writer.adapter_submit(
+            epoch, [4; 32],
+            typed_submit(db_id, 51, vec![typed_put(b"p1", b"nb", b"v", 1)], Some(HistoryWindow::NotBefore(Timestamp(5_000)))),
+            SubmitSeal::ReceiptOnly, None, vis,
+        ).await.unwrap();
+        assert!(matches!(r_nb.adapter, Some(Evidence::Applied { .. })), "{r_nb:?}");
+        assert_eq!(seat.stamp_rounds(), rounds + 2, "NotBefore window must stamp before append");
     }
 }

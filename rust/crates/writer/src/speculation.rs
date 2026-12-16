@@ -78,7 +78,7 @@ pub(crate) struct PreResolved {
 }
 
 impl PreResolved {
-    pub(crate) fn table(&self) -> &rtdb_value::id::TableRef { self.append.table() }
+    pub(crate) fn tables(&self) -> &[rtdb_value::id::TableRef] { self.append.tables() }
 
     pub(crate) fn admission_bytes(&self, request: &GuardedWrite) -> Option<u64> {
         self.append.admission_bytes(request)
@@ -145,7 +145,7 @@ impl DecisionSnapshot {
     ) -> Result<(ReadSet, Option<PreResolved>)> {
         let kernel = Request::Write(Box::new(request.clone()));
         let cut = self.head.cut();
-        let keys = dispatch_read_keys(&self.head, &kernel, authority)?;
+        let mut keys = dispatch_read_keys(&self.head, &kernel, authority)?;
         let mut reads = match repair {
             Some((prior, mut missing)) => {
                 missing.extend(keys.iter().filter(|key| !prior.contains(key)).cloned());
@@ -163,12 +163,12 @@ impl DecisionSnapshot {
         let mut needed_armings = false;
         loop {
             if let Some(deadlines) = &self.deadlines {
-                if replays.is_none() { needed_armings |= !deadlines.armings(&self.head, &reads)?.is_empty(); }
+                needed_armings |= !deadlines.armings(&self.head, &reads)?.is_empty();
                 deadlines.settle(&self.head, &mut reads, admission).await?;
             }
             let mut write = WriteContext::new(features, claims, authority).with_visibility(visibility);
             if let Some(replays) = &replays { write = write.with_answer_replays(replays); }
-            else if let Some(epoch) = epoch { write = write.with_counter_epoch(epoch); }
+            if let Some(epoch) = epoch { write = write.with_counter_epoch(epoch); }
             write.adapter_receipt_retention = self.adapter_receipt_retention;
             write.legal_erasure_bound = self.legal_erasure_bound;
             let moment = cut.system_time.max(self.head.meta.census_fold().moment_time());
@@ -179,9 +179,9 @@ impl DecisionSnapshot {
                 Dispatched::NeedReads(more) => more,
                 Dispatched::Decided(prepared, staged) => {
                     let resolved = if let Some(epoch) = epoch
-                        && replays.is_none() && !needed_armings
+                        && !needed_armings
                         && reads.reaction_keys().is_none_or(|keys| keys.is_empty())
-                        && let Some(append) = prepared.into_rebindable(staged, request, &self.head)?
+                        && let Some(append) = prepared.into_rebindable(staged, request, &self.head, &reads)?
                     {
                         Some(PreResolved {
                             mark: self.mark, keys, append: Box::new(append),
@@ -196,6 +196,7 @@ impl DecisionSnapshot {
                 }
                 Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Publication(_) => return Ok((reads, None)),
             };
+            keys.extend(more.iter().cloned());
             if let Some(replays) = &replays { replays.read_at(&self.head, buffers, &mut replay_admission).await?; }
             reads.merge(prefetch(&self.head, buffers, &more, cut, admission).await?)?;
         }
@@ -534,14 +535,20 @@ impl SpeculativeHead {
         let PreResolved { mark, keys, context: original, append } = resolved;
         let predecessor = self.predecessor();
         let meta = self.meta();
+        let snapshot = self.durable.head().snapshot();
+        let window = rtdb_tx::time_window::TimeWindow::of(request);
+        let window_disallowed = if request.adapter.is_some() {
+            window.not_before.is_some() || request.window.not_before.is_some() || request.window.before.is_some()
+        } else {
+            window != rtdb_tx::time_window::TimeWindow::OPEN || request.window.not_before.is_some()
+        };
         if !original.matches(context.write, epoch, &self.durable)
             || reads.cut().basis.position() != mark.position
             || meta.placed() || !append.catalog_matches(meta)
-            || !self.durable.head().snapshot().placement(append.table()).is_home()
+            || append.write().tables().keys().any(|table| !snapshot.placement(table).is_home())
             || keys.iter().any(|key| !reads.contains(key))
             || append.write().retained_batch_bytes() > staging_room
-            || request.adapter.is_some() || request.window.not_before.is_some()
-            || rtdb_tx::time_window::TimeWindow::of(request) != rtdb_tx::time_window::TimeWindow::OPEN
+            || window_disallowed || request.uses_erasure()
             || request.publication_live_until().is_some() || request.fence_read_count().is_some()
         {
             return Ok(None);
@@ -549,7 +556,9 @@ impl SpeculativeHead {
         let Some((written, staged)) = self.staged_since(mark) else { return Ok(None) };
         if written.is_empty() && reads.cut() != predecessor { return Ok(None); }
         if staged.iter().any(|write| {
-            write.tables().get(append.table()).is_some_and(|table| !table.placement().is_home())
+            append.write().tables().keys().any(|table| {
+                write.tables().get(table).is_some_and(|written| !written.placement().is_home())
+            })
         }) {
             return Ok(None);
         }
@@ -1578,5 +1587,590 @@ mod tests {
         let mark = head.decision_snapshot().unwrap().mark;
         decide_at(&mut head, &store, Frame::at(Version(mark.position + 3)), &delete(&[1; 16])).await.unwrap();
         assert!(head.staged_since(mark).is_none());
+    }
+
+    fn adapter_items_table() -> rtdb_typed::model::TableName {
+        rtdb_typed::model::TableName::new("app", "items").unwrap()
+    }
+
+    fn adapter_other_table() -> rtdb_typed::model::TableName {
+        rtdb_typed::model::TableName::new("app", "other").unwrap()
+    }
+
+    fn adapter_items_def(valid_time: bool, expires: bool) -> rtdb_typed::model::TableDef {
+        use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
+        let col = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
+        let indexes = if valid_time || expires {
+            Vec::new()
+        } else {
+            vec![
+                IndexDef { name: "by_val".into(), kind: IndexKind::Ordered { columns: vec!["val".into()] } },
+                IndexDef {
+                    name: "totals".into(),
+                    kind: IndexKind::Total {
+                        group_by: vec!["grp".into()],
+                        sums: vec!["count".into()],
+                        keeps_erased: false,
+                        overflow: Default::default(),
+                        on_expire: Default::default(),
+                        bound: None,
+                    },
+                },
+            ]
+        };
+        TableDef {
+            table: adapter_items_table(),
+            columns: vec![
+                col("val", ColumnType::Binary),
+                col("grp", ColumnType::Utf8),
+                col("count", ColumnType::Int64),
+            ],
+            indexes,
+            valid_time,
+            expires,
+            place_by: None,
+        }
+    }
+
+    fn adapter_other_def() -> rtdb_typed::model::TableDef {
+        use rtdb_typed::model::{ColumnDef, ColumnType, TableDef};
+        TableDef {
+            table: adapter_other_table(),
+            columns: vec![ColumnDef { name: "note".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+            indexes: Vec::new(),
+            valid_time: false,
+            expires: false,
+            place_by: None,
+        }
+    }
+
+    fn adapter_put_item(place: &[u8], id: &[u8], val: &[u8], grp: &str, count: i64) -> rtdb_typed::submit::Mutation {
+        use rtdb_typed::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
+        Mutation::Put {
+            table: adapter_items_table(),
+            row: PutRow {
+                bound_debits: Default::default(),
+                id: id.to_vec(),
+                place: place.to_vec(),
+                units: Default::default(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: [
+                    ("val".to_owned(), Term::Value(TypedValue::Binary(val.to_vec()))),
+                    ("grp".to_owned(), Term::Value(TypedValue::Utf8(grp.to_owned()))),
+                    ("count".to_owned(), Term::Value(TypedValue::Int64(count))),
+                ].into(),
+            },
+        }
+    }
+
+    fn adapter_put_other(place: &[u8], id: &[u8], note: &str) -> rtdb_typed::submit::Mutation {
+        use rtdb_typed::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
+        Mutation::Put {
+            table: adapter_other_table(),
+            row: PutRow {
+                bound_debits: Default::default(),
+                id: id.to_vec(),
+                place: place.to_vec(),
+                units: Default::default(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: [("note".to_owned(), Term::Value(TypedValue::Utf8(note.to_owned())))].into(),
+            },
+        }
+    }
+
+    fn adapter_write(
+        retry: u8,
+        guards: Vec<rtdb_typed::submit::Guard>,
+        ops: Vec<rtdb_typed::submit::Mutation>,
+        alternative: Option<rtdb_typed::submit::Alternative>,
+        within: Option<rtdb_typed::submit::HistoryWindow>,
+    ) -> GuardedWrite {
+        let submit = rtdb_typed::submit::Submit {
+            fence_lineage: None,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId([1; 16])).bytes(),
+            retry_key: vec![retry; 16],
+            guards,
+            ops,
+            alternative,
+            within,
+        };
+        GuardedWrite::adapter_admitted([7; 32], submit, rtdb_value::labels::DecisionVisibility::unrestricted())
+    }
+
+    async fn setup_adapter_pipeline(
+        store: &Arc<UnitStore>, valid_time: bool, expires: bool,
+    ) -> Result<(SpeculativeHead, Arc<BufferPool>, Admission)> {
+        let mut pipeline = speculative(store);
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
+        let buffers = Arc::new(BufferPool::new(Arc::clone(store), 1 << 20, rtdb_effects::system::monotonic()));
+        let admission = Admission::read(pipeline.durable().memory())?;
+        // Position 1: define app.items and app.other.
+        let define = adapter_write(
+            1,
+            vec![],
+            vec![
+                rtdb_typed::submit::Mutation::Define(adapter_items_def(valid_time, expires)),
+                rtdb_typed::submit::Mutation::Define(adapter_other_def()),
+            ],
+            None,
+            None,
+        );
+        decide_at(&mut pipeline, store, Frame::at(Version(1)), &define).await?;
+        pipeline.acknowledge(1)?;
+        // Position 2: seed rows on both tables so steady-state column types are established.
+        let seed = adapter_write(
+            2,
+            vec![],
+            vec![
+                adapter_put_item(b"p1", b"seed", b"s0", "g1", 10),
+                adapter_put_item(b"p1", b"to_del", b"d0", "g1", 5),
+                adapter_put_item(b"p1", b"counter", b"c0", "g1", 100),
+                adapter_put_other(b"p1", b"o0", "seed-other"),
+            ],
+            None,
+            None,
+        );
+        decide_at(&mut pipeline, store, Frame::at(Version(2)), &seed).await?;
+        pipeline.acknowledge(2)?;
+        Ok((pipeline, buffers, admission))
+    }
+
+    fn adapter_judge_context<'a>(
+        position: u64, predecessor_time: i64, observed: i64, witnessed_lower: i64, census: i64,
+        visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
+    ) -> DecisionContext<'a> {
+        let frame = Frame::at(Version(position)).granted(rtdb_tx::transact::GrantedTime {
+            predecessor: Some(Timestamp(predecessor_time)),
+            request: rtdb_tx::system_time::TimeReq::Observed(observed),
+            lead: None,
+        }).with_witnessed_lower(Timestamp(witnessed_lower)).with_census_moment(Timestamp(census));
+        DecisionContext::for_write(
+            frame,
+            Timestamp(witnessed_lower),
+            WriteContext::new(&[], &NoClaims, None)
+                .with_visibility(visibility)
+                .with_counter_epoch(EPOCH),
+        )
+    }
+
+    async fn compare_adapter_rebound(request: GuardedWrite) -> Result<()> {
+        use rtdb_fold_persisted::sections::TxBatch;
+        use rtdb_value::schema::Schema;
+
+        let store = rtdb_unit_store::memory::writer();
+        let (mut pipeline, buffers, mut admission) = setup_adapter_pipeline(&store, false, false).await?;
+        let snapshot = pipeline.decision_snapshot()?;
+        let (mut reads, resolved) = snapshot.prefetch(
+            &request,
+            &[],
+            &NoClaims,
+            None,
+            None,
+            Some(EPOCH),
+            &buffers,
+            &mut admission,
+            None,
+        ).await?;
+        let resolved = resolved.expect("standard typed adapter submit must pre-resolve");
+
+        // Stage a disjoint intervening typed put on the SAME table & place at position 3.
+        let intervening = adapter_write(
+            3,
+            vec![],
+            vec![adapter_put_item(b"p1", b"intervening", b"iv", "g1", 1)],
+            None,
+            None,
+        );
+        decide_at(&mut pipeline, &store, Frame::at(Version(3)), &intervening).await?;
+
+        let context = adapter_judge_context(4, 1_002, 20_000, 19_000, 21_000, None);
+        let fast = pipeline.judge_preresolved(resolved, &mut reads, &request, context, EPOCH, &mut admission, u64::MAX)?
+            .expect("disjoint typed adapter submit must hit judge_preresolved");
+        let kernel = Request::Write(Box::new(request));
+        let (head, keys) = pipeline.read_keys_for(&kernel, None)?;
+        let mut fresh = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
+        let slow = loop {
+            match pipeline.decide_kernel(&kernel, &fresh, context, None, u64::MAX)? {
+                SpeculationDecision::NeedReads(more) => {
+                    fresh.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?;
+                }
+                SpeculationDecision::Append(slow) => break slow,
+                other => panic!("fresh typed adapter dispatch must append, got variant {:?}", std::mem::discriminant(&other)),
+            }
+        };
+
+        assert_eq!(fast.cut(), slow.cut());
+        assert_eq!(fast.cut().basis.position(), 4);
+        assert_eq!(fast.write().tx_key(), slow.write().tx_key());
+        assert_eq!(fast.write().predecessor(), slow.write().predecessor());
+        assert_eq!(fast.write().retained_batch_bytes(), slow.write().retained_batch_bytes());
+        assert_eq!(fast.footprint, slow.footprint);
+        assert_eq!(fast.pending.batch.transaction().receipt(), slow.pending.batch.transaction().receipt());
+        assert_eq!(fast.pending.meta.snapshots()?, slow.pending.meta.snapshots()?);
+        assert_eq!(fast.pending.meta.census_fold().moment_time(), slow.pending.meta.census_fold().moment_time());
+        assert_eq!(fast.entry.section(TxBatch::NAME).unwrap().bytes(), slow.entry.section(TxBatch::NAME).unwrap().bytes());
+        assert_eq!(fast.entry, slow.entry);
+        assert_eq!(fast.write().index(), slow.write().index());
+        assert_eq!(fast.write().tables().len(), slow.write().tables().len());
+        for (table, actual) in fast.write().tables() {
+            let expected = &slow.write().tables()[table];
+            assert_eq!(actual.column_types(), expected.column_types(), "column types for {table}");
+            let actual = actual.batch().unwrap();
+            let expected = expected.batch().unwrap();
+            assert_eq!(actual.headers(), expected.headers(), "headers for {table}");
+            assert_eq!(actual.arrow(), expected.arrow(), "arrow for {table}");
+            for (left, right) in actual.arrow().columns().iter().zip(expected.arrow().columns()) {
+                let mut arrays = vec![(left.to_data(), right.to_data())];
+                while let Some((a, b)) = arrays.pop() {
+                    assert_eq!(a.buffers(), b.buffers(), "buffers for {table}");
+                    assert_eq!(a.nulls().map(|n| n.validity()), b.nulls().map(|n| n.validity()), "nulls for {table}");
+                    assert_eq!(a.child_data().len(), b.child_data().len());
+                    arrays.extend(a.child_data().iter().cloned().zip(b.child_data().iter().cloned()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_matches_fresh_dispatch_for_typed_adapter_submits() -> Result<()> {
+        use rtdb_index::total::Overflow;
+        use rtdb_typed::{
+            filter::{Column, Compare, Filter, Predicate, ValidSelect},
+            model::Value as TypedValue,
+            submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, Guard, HistoryWindow, Mutation},
+        };
+
+        // 1. Single-row put on an indexed typed table (Ordered + Total), same place as intervening write.
+        compare_adapter_rebound(adapter_write(10, vec![], vec![adapter_put_item(b"p1", b"r1", b"v1", "g1", 7)], None, None)).await?;
+
+        // 2. Multi-row put + mixed put & delete in one submit.
+        compare_adapter_rebound(adapter_write(
+            11,
+            vec![],
+            vec![
+                adapter_put_item(b"p1", b"m1", b"a", "g1", 1),
+                adapter_put_item(b"p1", b"m2", b"b", "g2", 2),
+                adapter_put_item(b"p1", b"m3", b"c", "g1", 3),
+                Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec() },
+            ],
+            None,
+            None,
+        )).await?;
+
+        // 3. Delete-only submit.
+        compare_adapter_rebound(adapter_write(
+            12,
+            vec![],
+            vec![Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec() }],
+            None,
+            None,
+        )).await?;
+
+        // 4. BoundedAdd submit.
+        compare_adapter_rebound(adapter_write(
+            13,
+            vec![],
+            vec![Mutation::Add(BoundedAdd {
+                table: adapter_items_table(),
+                place: b"p1".to_vec(),
+                id: b"counter".to_vec(),
+                column: "count".into(),
+                delta: 15,
+                min: 0,
+                max: 500,
+                overflow: Overflow::Refuse,
+                expires: None,
+                units_on_create: Default::default(),
+                bound_debits: Default::default(),
+            })],
+            None,
+            None,
+        )).await?;
+
+        // 5. Guarded submit: pinned Guard::Absent + Guard::Unchanged on disjoint place p2.
+        let absent_pred = Predicate {
+            table: adapter_items_table(),
+            places: [b"p1".to_vec()].into(),
+            families: Default::default(),
+            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: TypedValue::Id(b"fresh_row".to_vec()) }),
+            valid: ValidSelect::All,
+        };
+        let unchanged_pred = Predicate {
+            table: adapter_items_table(),
+            places: [b"p2".to_vec()].into(),
+            families: Default::default(),
+            filter: None,
+            valid: ValidSelect::All,
+        };
+        compare_adapter_rebound(adapter_write(
+            14,
+            vec![
+                Guard::Absent { predicate: absent_pred.clone() },
+                Guard::Unchanged { predicate: unchanged_pred, since: 2 },
+            ],
+            vec![adapter_put_item(b"p1", b"fresh_row", b"guarded", "g2", 4)],
+            None,
+            None,
+        )).await?;
+
+        // 6. Alternative submit with Condition::Guards (primary arm taken) and Condition::Adds (alternative arm taken).
+        let alt_primary = adapter_write(
+            15,
+            vec![],
+            vec![adapter_put_item(b"p1", b"fresh_row", b"primary", "g1", 3)],
+            Some(Alternative {
+                condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: absent_pred }]).unwrap()),
+                on_false: vec![adapter_put_item(b"p1", b"alt_row", b"fallback", "g1", 9)],
+            }),
+            None,
+        );
+        compare_adapter_rebound(alt_primary).await?;
+
+        let alt_adds_false = adapter_write(
+            16,
+            vec![],
+            vec![adapter_put_item(b"p1", b"primary_skipped", b"p", "g1", 1)],
+            Some(Alternative {
+                condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
+                    table: adapter_items_table(),
+                    place: b"p1".to_vec(),
+                    id: b"counter".to_vec(),
+                    column: "count".into(),
+                    delta: 900,
+                    min: 0,
+                    max: 500,
+                    overflow: Overflow::Refuse,
+                    expires: None,
+                    units_on_create: Default::default(),
+                    bound_debits: Default::default(),
+                }]).unwrap()),
+                on_false: vec![adapter_put_item(b"p1", b"alt_taken", b"fb", "g2", 2)],
+            }),
+            None,
+        );
+        compare_adapter_rebound(alt_adds_false).await?;
+
+        // 7. Multi-table typed put (app.items + app.other in one submit).
+        compare_adapter_rebound(adapter_write(
+            17,
+            vec![],
+            vec![
+                adapter_put_item(b"p1", b"mt1", b"v", "g1", 11),
+                adapter_put_other(b"p1", b"mt2", "multi-table"),
+            ],
+            None,
+            None,
+        )).await?;
+
+        // 8. Upper-bounded HistoryWindow::Before(future) within horizon.
+        compare_adapter_rebound(adapter_write(
+            18,
+            vec![],
+            vec![adapter_put_item(b"p1", b"bounded_ok", b"b", "g1", 6)],
+            None,
+            Some(HistoryWindow::Before(Timestamp(1_000_000))),
+        )).await?;
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_declines_typed_adapter_conflicts_and_expired_windows() -> Result<()> {
+        use rtdb_typed::{
+            filter::{Column, Compare, Filter, Predicate, ValidSelect},
+            model::Value as TypedValue,
+            submit::{Guard, HistoryWindow},
+        };
+
+        let store = rtdb_unit_store::memory::writer();
+        let (mut pipeline, buffers, mut admission) = setup_adapter_pipeline(&store, false, false).await?;
+        let snapshot = pipeline.decision_snapshot()?;
+
+        // Prepare: (a) row put colliding on "hit", (b) Guard::Absent on "hit", (c) Guard::Unchanged on place "p1",
+        // (d) HistoryWindow::Before(20_000) which expires when assigned time reaches 20_000.
+        let put_hit = adapter_write(20, vec![], vec![adapter_put_item(b"p1", b"hit", b"v", "g1", 1)], None, None);
+        let absent_hit = adapter_write(
+            21,
+            vec![Guard::Absent {
+                predicate: Predicate {
+                    table: adapter_items_table(),
+                    places: [b"p1".to_vec()].into(),
+                    families: Default::default(),
+                    filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: TypedValue::Id(b"hit".to_vec()) }),
+                    valid: ValidSelect::All,
+                },
+            }],
+            vec![adapter_put_item(b"p1", b"other", b"v", "g1", 1)],
+            None,
+            None,
+        );
+        let unchanged_p1 = adapter_write(
+            22,
+            vec![Guard::Unchanged {
+                predicate: Predicate {
+                    table: adapter_items_table(),
+                    places: [b"p1".to_vec()].into(),
+                    families: Default::default(),
+                    filter: None,
+                    valid: ValidSelect::All,
+                },
+                since: 2,
+            }],
+            vec![adapter_put_item(b"p2", b"other2", b"v", "g1", 1)],
+            None,
+            None,
+        );
+        let expiring_before = adapter_write(
+            23,
+            vec![],
+            vec![adapter_put_item(b"p1", b"disjoint", b"v", "g1", 1)],
+            None,
+            Some(HistoryWindow::Before(Timestamp(20_000))),
+        );
+        let unchanged_p2_retiring = adapter_write(
+            24,
+            vec![Guard::Unchanged {
+                predicate: Predicate {
+                    table: adapter_items_table(),
+                    places: [b"p2".to_vec()].into(),
+                    families: Default::default(),
+                    filter: None,
+                    valid: ValidSelect::All,
+                },
+                since: 2,
+            }],
+            vec![adapter_put_item(b"p2", b"other3", b"v", "g1", 1)],
+            None,
+            None,
+        );
+
+        let mut prepared = Vec::new();
+        for req in [&put_hit, &absent_hit, &unchanged_p1, &expiring_before, &unchanged_p2_retiring] {
+            let (reads, resolved) = snapshot.prefetch(req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
+            prepared.push((reads, resolved.expect("must pre-resolve before conflict")));
+        }
+
+        // Intervening put touches row "hit" in place "p1" at position 3.
+        let intervening = adapter_write(3, vec![], vec![adapter_put_item(b"p1", b"hit", b"iv", "g1", 9)], None, None);
+        decide_at(&mut pipeline, &store, Frame::at(Version(3)), &intervening).await?;
+
+        let ctx = adapter_judge_context(4, 1_002, 20_000, 19_000, 21_000, None);
+        for ((mut reads, resolved), req) in prepared.drain(..4).zip([&put_hit, &absent_hit, &unchanged_p1, &expiring_before]) {
+            assert!(
+                pipeline.judge_preresolved(resolved, &mut reads, req, ctx, EPOCH, &mut admission, u64::MAX)?.is_none(),
+                "must conservatively decline conflicted or expired-window adapter submit"
+            );
+        }
+
+        // Advance predecessor beyond readable_window (60_000_000 us) so Guard::Unchanged { since: 2 } retires.
+        let late = adapter_write(4, vec![], vec![adapter_put_item(b"p1", b"late", b"v", "g1", 1)], None, None);
+        let late_frame = Frame::at(Version(4)).granted(rtdb_tx::transact::GrantedTime {
+            predecessor: Some(Timestamp(1_002)),
+            request: rtdb_tx::system_time::TimeReq::Observed(100_000_000),
+            lead: None,
+        }).with_witnessed_lower(Timestamp(99_000_000)).with_census_moment(Timestamp(100_000_000));
+        decide_at(&mut pipeline, &store, late_frame, &late).await?;
+        let (mut reads, resolved) = prepared.pop().unwrap();
+        let late_ctx = adapter_judge_context(5, 100_000_000, 100_001_000, 100_000_500, 100_001_000, None);
+        assert!(
+            pipeline.judge_preresolved(resolved, &mut reads, &unchanged_p2_retiring, late_ctx, EPOCH, &mut admission, u64::MAX)?.is_none(),
+            "must decline when Guard::Unchanged basis retires beyond readable_window"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn judge_preresolved_excludes_unsafe_typed_adapter_submits() -> Result<()> {
+        use rtdb_typed::submit::{HistoryWindow, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term};
+
+        let store = rtdb_unit_store::memory::writer();
+        let (pipeline, buffers, mut admission) = setup_adapter_pipeline(&store, false, false).await?;
+        let snapshot = pipeline.decision_snapshot()?;
+
+        let commit_time_put = Mutation::Put {
+            table: adapter_items_table(),
+            row: PutRow {
+                bound_debits: Default::default(),
+                id: b"ct".to_vec(),
+                place: b"p1".to_vec(),
+                units: Default::default(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: [("count".to_owned(), Term::CommitTime { plus_micros: 0 })].into(),
+            },
+        };
+        let commit_pos_put = Mutation::Put {
+            table: adapter_items_table(),
+            row: PutRow {
+                bound_debits: Default::default(),
+                id: b"cp".to_vec(),
+                place: b"p1".to_vec(),
+                units: Default::default(),
+                valid_from: None,
+                valid_to: None,
+                expires: None,
+                columns: [("count".to_owned(), Term::CommitPosition)].into(),
+            },
+        };
+        let row_deadline = Mutation::RowDeadline(RowDeadlineEdit {
+            address: RowDeadlineAddress {
+                key: rtdb_typed::submit::Key {
+                    table: adapter_items_table().table_ref(),
+                    bytes: bytes::Bytes::from(rtdb_value::place::row_key(b"p1", b"seed")),
+                },
+                role: "r".into(),
+            },
+            edit: rtdb_history::row_deadline::Edit::Set { at_micros: 50_000 },
+        });
+        let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits {
+            units: [b"unit-0001".to_vec()].into(),
+            permit: [9; 32],
+            hold: None,
+        });
+        let reaction = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw(uuid::Uuid::from_bytes([2; 16])));
+        let fence = Mutation::Fence(rtdb_typed::fence::FenceWrite::Raise {
+            key: rtdb_typed::fence::FenceKey::from_bytes([3; 32]),
+            value: rtdb_typed::fence::FenceValue::at(1).unwrap(),
+            issued_under: None,
+        });
+        let cases = [
+            adapter_write(30, vec![], vec![commit_time_put], None, None),
+            adapter_write(31, vec![], vec![commit_pos_put], None, None),
+            adapter_write(32, vec![], vec![adapter_put_item(b"p1", b"nb", b"v", "g1", 1)], None, Some(HistoryWindow::NotBefore(Timestamp(500)))),
+            adapter_write(33, vec![], vec![adapter_put_item(b"p1", b"bt", b"v", "g1", 1)], None, Some(HistoryWindow::Between { not_before: Timestamp(500), before: Timestamp(1_000_000) })),
+            adapter_write(34, vec![], vec![row_deadline], None, None),
+            adapter_write(36, vec![], vec![erase], None, None),
+        ];
+        for req in cases {
+            let (_, resolved) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
+            assert!(resolved.is_none(), "unsafe adapter submit must not pre-resolve");
+        }
+        // Reaction edits and fence writes never pre-resolve (even if rejected or decided at prefetch).
+        for req in [
+            adapter_write(37, vec![], vec![reaction], None, None),
+            adapter_write(38, vec![], vec![fence], None, None).with_fence_actor(Some(rtdb_typed::fence::FenceActor::new([5; 32]))),
+        ] {
+            if let Ok((_, resolved)) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await {
+                assert!(resolved.is_none(), "reaction/fence submit must not pre-resolve");
+            }
+        }
+
+        // Temporal (valid_time = true) and expiring (expires = true) tables must never pre-resolve.
+        for (valid_time, expires) in [(true, false), (false, true)] {
+            let s = rtdb_unit_store::memory::writer();
+            let (p, b, mut adm) = setup_adapter_pipeline(&s, valid_time, expires).await?;
+            let snap = p.decision_snapshot()?;
+            let req = adapter_write(35, vec![], vec![adapter_put_item(b"p1", b"t1", b"v", "g1", 1)], None, None);
+            let (_, resolved) = snap.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &b, &mut adm, None).await?;
+            assert!(resolved.is_none(), "temporal/expiring typed table must not pre-resolve");
+        }
+        Ok(())
     }
 }

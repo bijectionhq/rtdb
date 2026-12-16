@@ -44,19 +44,86 @@ pub struct PreparedAppend {
     pub(super) cut: Cut,
 }
 
-/// A resolver-certified single-table put/delete batch and its ledger entry. No decision or catalog lookup is
-/// needed to apply the captured census events to a later compatible head.
+/// A resolver-certified batch (ordinary single-table put/delete or standard typed adapter submit) and its ledger entry.
+/// No decision or catalog lookup is needed to apply the captured census events to a later compatible head.
 pub struct RebindableAppend {
     prepared: PreparedAppend,
     write: Arc<StagedWrite>,
-    table: TableRef,
-    table_id: rtdb_value::id::Iid,
-    definition: Option<BranchTable>,
-    events: Vec<rtdb_format::event::StoredEvent>,
+    /// Data tables whose L0 backlog weighs on admission (`WriteView::admit_prepared`).
+    tables: Vec<TableRef>,
+    kind: RebindableKind,
     snapshot_cut: Cut,
     original_request: Box<GuardedWrite>,
     canonical_len: usize,
     _payload: Arc<rtdb_budget::memory::MemoryReservation>,
+}
+
+enum RebindableKind {
+    Plain {
+        table: TableRef,
+        table_id: rtdb_value::id::Iid,
+        definition: Option<BranchTable>,
+        events: Vec<rtdb_format::event::StoredEvent>,
+    },
+    Adapter(Box<AdapterRebindable>),
+}
+
+enum AdapterTableRebind {
+    Data,
+    Index,
+    Changes { pos_offsets: Vec<usize> },
+}
+
+struct AdapterTableMeta {
+    table: TableRef,
+    table_id: rtdb_value::id::Iid,
+    definition: Option<BranchTable>,
+    rebind: AdapterTableRebind,
+    events: Vec<rtdb_format::event::StoredEvent>,
+}
+
+struct AdapterRebindable {
+    proto_frame: crate::family::proto::SubmitFrame,
+    tables: Vec<AdapterTableMeta>,
+    /// Indices into `tx.effects` for `$places` / `$units` puts whose `valid` is `[cut.system_time, MAX)`.
+    index_effect_indices: Vec<usize>,
+    /// `(effect_index, pos_offset)` into `tx.effects` for `$changes` puts whose `_id` carries `position` at `pos_offset`.
+    changes_effect_offsets: Vec<(usize, usize)>,
+    sliced_sections: BTreeSet<rtdb_index::section::SectionKey>,
+    keyed_row_addresses: Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>,
+    unchanged_bases: Vec<u64>,
+    before_bound: Option<Timestamp>,
+    lineage_keys: rtdb_keys::lineage::LineageKeys,
+}
+
+fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
+    adapter.span.is_none()
+        && adapter.custody_edep.is_none()
+        && adapter.generation_lease.is_none()
+        && adapter.fences.claims.is_empty()
+        && adapter.fences.expected_incarnation.is_none()
+        && adapter.fence_gate.is_none()
+        && adapter.fence_admission.is_none()
+        && adapter.fence_read_count.is_none()
+        && adapter.fence_actor.is_none()
+        && adapter.work.is_none()
+        && adapter.publication_manifest.is_none()
+        && adapter.publication_intent.is_none()
+        && adapter.publication_settlement.is_none()
+        && adapter.publication_live_until.is_none()
+        && adapter.staged_unchanged.is_empty()
+        && adapter.staged_absent.is_empty()
+        && adapter.witnesses.is_empty()
+        && adapter.answers.is_empty()
+        && adapter.owner_judgments.is_empty()
+        && adapter.owner_indexed_guards.is_empty()
+        && adapter.owner_kept.is_none()
+        && adapter.turn.attempt.is_none()
+        && adapter.unique_claims.is_none()
+        && !adapter.closed_ancestors
+        && adapter.binding_retirement.is_none()
+        && adapter.binding_adoption.is_none()
+        && adapter.hold_family.is_none()
 }
 
 fn same_value_bits(left: &Value, right: &Value) -> bool {
@@ -116,7 +183,6 @@ fn same_rebindable_request(left: &GuardedWrite, right: &GuardedWrite) -> bool {
         || left.request_digest != right.request_digest
         || left.write_admission != right.write_admission
         || left.client_admission_digest() != right.client_admission_digest()
-        || left.adapter.is_some() || right.adapter.is_some()
         || !left.otherwise.is_empty() || !right.otherwise.is_empty()
         || !left.then.catalog.is_empty() || !right.then.catalog.is_empty()
         || left.guards.len() != right.guards.len()
@@ -126,23 +192,38 @@ fn same_rebindable_request(left: &GuardedWrite, right: &GuardedWrite) -> bool {
     {
         return false;
     }
-    match (left.then.rows.as_slice(), right.then.rows.as_slice()) {
-        (
-            [RowEffect::Put { table: t1, rows: r1, if_absent: false }],
-            [RowEffect::Put { table: t2, rows: r2, if_absent: false }],
-        ) => t1 == t2 && r1.len() == r2.len() && r1.iter().zip(r2).all(|(a, b)| same_row(a, b)),
-        (
-            [RowEffect::Delete { table: t1, ids: i1, valid: v1 }],
-            [RowEffect::Delete { table: t2, ids: i2, valid: v2 }],
-        ) => t1 == t2 && v1 == v2 && i1 == i2,
+    match (&left.adapter, &right.adapter) {
+        (Some(a), Some(b)) => {
+            left.then.rows.is_empty()
+                && right.then.rows.is_empty()
+                && is_plain_adapter_submission(a)
+                && is_plain_adapter_submission(b)
+                && a.principal == b.principal
+                && a.visibility == b.visibility
+                && a.submit == b.submit
+        }
+        (None, None) => match (left.then.rows.as_slice(), right.then.rows.as_slice()) {
+            (
+                [RowEffect::Put { table: t1, rows: r1, if_absent: false }],
+                [RowEffect::Put { table: t2, rows: r2, if_absent: false }],
+            ) => t1 == t2 && r1.len() == r2.len() && r1.iter().zip(r2).all(|(a, b)| same_row(a, b)),
+            (
+                [RowEffect::Delete { table: t1, ids: i1, valid: v1 }],
+                [RowEffect::Delete { table: t2, ids: i2, valid: v2 }],
+            ) => t1 == t2 && v1 == v2 && i1 == i2,
+            _ => false,
+        },
         _ => false,
     }
 }
 
 impl PreparedAppend {
     pub fn into_rebindable(
-        self, write: Arc<StagedWrite>, request: &GuardedWrite, head: &HeadState,
+        self, write: Arc<StagedWrite>, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
     ) -> Result<Option<RebindableAppend>> {
+        if request.adapter.is_some() {
+            return self.into_rebindable_adapter(write, request, head, reads);
+        }
         let TransactionRecord::Tx(tx) = &self.record;
         let Some(table) = tx.order_independent_row(request) else { return Ok(None) };
         let definition = head.meta.table(table);
@@ -178,8 +259,426 @@ impl PreparedAppend {
         }
         let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), table);
         Ok(Some(RebindableAppend {
-            prepared: self, write, table: table.clone(), table_id, definition: definition.cloned(), events,
-            snapshot_cut: head.cut(), original_request: Box::new(request.clone()), canonical_len, _payload: payload,
+            prepared: self,
+            write,
+            tables: vec![table.clone()],
+            kind: RebindableKind::Plain {
+                table: table.clone(),
+                table_id,
+                definition: definition.cloned(),
+                events,
+            },
+            snapshot_cut: head.cut(),
+            original_request: Box::new(request.clone()),
+            canonical_len,
+            _payload: payload,
+        }))
+    }
+
+    fn into_rebindable_adapter(
+        self, write: Arc<StagedWrite>, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
+    ) -> Result<Option<RebindableAppend>> {
+        use rtdb_typed::{
+            judge::BatchOutcome,
+            model::{IndexKind, TableName, ValidTime as TypedValidTime},
+            seek::{Index as TypedIndex, split_changes_key},
+            submit::{Condition, DeleteValidTime, Guard as TypedGuard, HistoryWindow, Mutation, Term, Write as TypedWrite},
+        };
+
+        let TransactionRecord::Tx(tx) = &self.record;
+        let Some(adapter) = &request.adapter else { return Ok(None) };
+        let submit = &adapter.submit;
+        let receipt = &tx.receipt;
+
+        let mut other_sections = self.sections.clone();
+        other_sections.row_addresses = None;
+        if head.meta.placed()
+            || !is_plain_adapter_submission(adapter)
+            || request.anchor != Place::Home
+            || request.window != Window::default()
+            || !request.require.is_empty()
+            || !request.guards.is_empty()
+            || !request.requires.is_empty()
+            || !request.then.is_empty()
+            || !request.otherwise.is_empty()
+            || !matches!(receipt.outcome, Outcome::Then)
+            || receipt.replayed
+            || receipt.erasure.is_some()
+            || !matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. }))
+            || receipt.reservation_guard.is_some()
+            || receipt.extension.is_some()
+            || !receipt.cancelled_deadlines.is_empty()
+            || receipt.not_after.is_some()
+            || !tx.metadata.is_empty()
+            || !tx.dated_units.is_empty()
+            || tx.reaction_retirements.is_some()
+            || tx.receipt_namespace.is_some()
+            || tx.receipt_elsewhere
+            || !tx.foreign_deadlines.is_empty()
+            || tx.kept_owner.is_some()
+            || other_sections != MetadataSections::default()
+            || write.registers_tables(head.snapshot().table_catalog())
+            || write.renews_tables()
+            || !write.index_changes().is_empty()
+            || !write.automatic_expiries().is_empty()
+        {
+            return Ok(None);
+        }
+
+        let before_bound = match submit.within {
+            None => None,
+            Some(HistoryWindow::Before(before)) => Some(before),
+            Some(HistoryWindow::NotBefore(_) | HistoryWindow::Between { .. }) => return Ok(None),
+        };
+        if submit.fence_lineage.is_some()
+            || submit.erases()
+            || submit.has_reaction_edits()
+            || submit.has_issued_fence_writes()
+            || submit.has_fence_writes()
+            || submit.sets_global()
+            || submit.names_sweep().is_some()
+            || submit.names_index_expiry().is_some()
+        {
+            return Ok(None);
+        }
+
+        // Validate every guard, condition, and mutation across both arms: no wall-clock/position-dependent logic.
+        let mut referenced_tables: BTreeSet<TableName> = BTreeSet::new();
+        let mut unchanged_bases: Vec<u64> = Vec::new();
+        let check_guard = |guard: &TypedGuard, tables: &mut BTreeSet<TableName>, bases: &mut Vec<u64>| -> bool {
+            match guard {
+                TypedGuard::Absent { predicate } if !predicate.has_membership() => {
+                    tables.insert(predicate.table.clone());
+                    true
+                }
+                TypedGuard::Unchanged { predicate, since } if !predicate.has_membership() => {
+                    tables.insert(predicate.table.clone());
+                    bases.push(*since);
+                    true
+                }
+                _ => false,
+            }
+        };
+        for guard in &submit.guards {
+            if !check_guard(guard, &mut referenced_tables, &mut unchanged_bases) { return Ok(None); }
+        }
+        if let Some(alt) = &submit.alternative {
+            match &alt.condition {
+                Condition::Guards(group) => {
+                    for guard in group.guards() {
+                        if !check_guard(guard, &mut referenced_tables, &mut unchanged_bases) { return Ok(None); }
+                    }
+                }
+                Condition::Adds(group) => {
+                    for add in group.adds() {
+                        if add.expires.is_some() || !add.bound_debits.is_empty()
+                            || rtdb_typed::bound::is_bound_table(&add.table)
+                        {
+                            return Ok(None);
+                        }
+                        referenced_tables.insert(add.table.clone());
+                    }
+                }
+                Condition::RequireUnique(_)
+                | Condition::RequireUniqueAll(_)
+                | Condition::AdmittedBoundFit(_)
+                | Condition::ScopedUnique(_) => return Ok(None),
+            }
+        }
+        for op in submit.all_ops() {
+            match op {
+                Mutation::Put { table, row } => {
+                    if rtdb_typed::bound::is_bound_table(table)
+                        || row.valid_from.is_some()
+                        || row.valid_to.is_some()
+                        || row.expires.is_some()
+                        || !row.bound_debits.is_empty()
+                        || row.columns.values().any(|term| !matches!(term, Term::Value(_)))
+                    {
+                        return Ok(None);
+                    }
+                    referenced_tables.insert(table.clone());
+                }
+                Mutation::Delete { table, .. } => {
+                    if rtdb_typed::bound::is_bound_table(table) { return Ok(None); }
+                    referenced_tables.insert(table.clone());
+                }
+                Mutation::Add(add) => {
+                    if rtdb_typed::bound::is_bound_table(&add.table)
+                        || add.expires.is_some()
+                        || !add.bound_debits.is_empty()
+                    {
+                        return Ok(None);
+                    }
+                    referenced_tables.insert(add.table.clone());
+                }
+                Mutation::Observe(guard) => {
+                    if !check_guard(guard, &mut referenced_tables, &mut unchanged_bases) { return Ok(None); }
+                }
+                _ => return Ok(None),
+            }
+        }
+        if referenced_tables.is_empty() { return Ok(None); }
+
+        // Decode SubmitFrame once for both semantic verification and fast order patching.
+        let Some(frame_bytes) = tx.adapter_frame.as_deref() else { return Ok(None) };
+        let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
+        let BatchOutcome::Writes {
+            writes: frame_writes, bindings, row_deadlines, cancelled, erasures, fit_denials, ..
+        } = frame.outcome()
+        else {
+            return Ok(None);
+        };
+        if frame_writes.is_empty()
+            || !bindings.is_empty()
+            || !row_deadlines.is_empty()
+            || !cancelled.is_empty()
+            || !erasures.is_empty()
+            || !fit_denials.is_empty()
+        {
+            return Ok(None);
+        }
+        for fw in frame_writes {
+            match fw {
+                TypedWrite::Put { table, row } => {
+                    if row.valid != TypedValidTime::ALWAYS || row.expires.is_some()
+                        || !referenced_tables.contains(table)
+                    {
+                        return Ok(None);
+                    }
+                }
+                TypedWrite::Delete { table, valid: DeleteValidTime::All, .. } => {
+                    if !referenced_tables.contains(table) { return Ok(None); }
+                }
+                _ => return Ok(None),
+            }
+        }
+        let Ok(proto_frame) = crate::family::proto::SubmitFrame::decode(frame_bytes) else {
+            return Ok(None);
+        };
+
+        // Read typed definitions from the prefetched ReadSet and verify every referenced table is non-temporal,
+        // non-expiring, unplaced, has no staged/text/vector/spatial/_written indexes, and no SQL constraints.
+        let view_reads = Reads::new(reads, head, &rtdb_format::log_record::AlignedRecordFacts);
+        let view = View { head, cut: head.cut(), reads: &view_reads };
+        let Ok(definitions) = super::adapter_resolve::definitions(&view) else { return Ok(None) };
+        let old_pos = self.position;
+        let old_time = self.cut.system_time;
+        let old_tx_id = write.tx_key().tx_id;
+        let mut allowed_sections: BTreeSet<rtdb_index::section::SectionKey> = BTreeSet::new();
+        let mut sliced_sections: BTreeSet<rtdb_index::section::SectionKey> = BTreeSet::new();
+        let mut data_table_refs: BTreeSet<TableRef> = BTreeSet::new();
+        let mut index_table_refs: BTreeSet<TableRef> = BTreeSet::new();
+        let mut changes_table_refs: BTreeSet<TableRef> = BTreeSet::new();
+        for name in &referenced_tables {
+            let Some(defined) = definitions.get(name) else { return Ok(None) };
+            let def = &defined.def;
+            if def.valid_time || def.expires || def.place_by.is_some() || !defined.staged.is_empty() || def.reads_written() {
+                return Ok(None);
+            }
+            for index in &def.indexes {
+                match &index.kind {
+                    IndexKind::Ordered { .. } => {}
+                    IndexKind::Total { bound: None, .. } => {}
+                    _ => return Ok(None),
+                }
+            }
+            let table_ref = name.table_ref();
+            if head.meta.table(&table_ref).is_some_and(|meta_def| {
+                meta_def.dropped
+                    || meta_def.ttl_micros.is_some()
+                    || !meta_def.indexes.is_empty()
+                    || !meta_def.side_indexes.is_empty()
+                    || !meta_def.staged_side_indexes.is_empty()
+                    || !meta_def.constraints.is_empty()
+                    || !meta_def.grouped_constraints.is_empty()
+            }) {
+                return Ok(None);
+            }
+            let generation = head.meta.table(&table_ref).map_or(0, |meta_def| meta_def.generation);
+            allowed_sections.insert(rtdb_index::occupancy::key(table_ref.clone()));
+            for target in rtdb_typed::index_projection::index_targets(defined, generation, old_time.0) {
+                if rtdb_index::derive::carries_valid_slices(&target.projection) {
+                    sliced_sections.insert(target.key.clone());
+                }
+                allowed_sections.insert(target.key);
+            }
+            data_table_refs.insert(table_ref);
+            index_table_refs.insert(TypedIndex::Places.of(name));
+            index_table_refs.insert(TypedIndex::Units.of(name));
+            changes_table_refs.insert(TypedIndex::Changes.of(name));
+        }
+
+        // Verify derived IndexDelta contains only known sections and consistent (old_pos, old_time) stamps.
+        for (section_key, entries) in write.index() {
+            if !allowed_sections.contains(section_key) { return Ok(None); }
+            let sliced = sliced_sections.contains(section_key);
+            for entry in entries {
+                if entry.at != old_pos || entry.time != old_time.0 { return Ok(None); }
+                if entry.version.version == old_pos {
+                    if entry.version.system_from != old_time.0 { return Ok(None); }
+                    if sliced {
+                        let Some(ver_start) = entry.key.len().checked_sub(rtdb_index::projection::VersionId::ENCODED + 16)
+                            else { return Ok(None) };
+                        let mut ver_bytes = Vec::with_capacity(rtdb_index::projection::VersionId::ENCODED);
+                        entry.version.encode(&mut ver_bytes);
+                        if &entry.key[ver_start..ver_start + rtdb_index::projection::VersionId::ENCODED] != ver_bytes.as_slice() {
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Classify every non-receipt table in write.tables(), validate placement/types/headers, and capture census events.
+        let receipts = receipts_table();
+        let Some(ledger) = write.tables().get(&receipts) else { return Ok(None) };
+        let Some(ledger_batch) = ledger.batch() else { return Ok(None) };
+        if !ledger.placement().is_home() || !ledger.declared_columns().is_empty()
+            || ledger_batch.len() != 1 || ledger_batch.view().has_origin_column()
+        {
+            return Ok(None);
+        }
+        let lineage_keys = head.snapshot().lineage_keys().clone();
+        let old_pos_bytes = old_pos.to_be_bytes();
+        let mut table_metas = Vec::with_capacity(write.tables().len().saturating_sub(1));
+        let mut total_non_receipt_rows = 0usize;
+        let mut budget_source = None;
+        for (table, table_write) in write.tables() {
+            if *table == receipts { continue; }
+            if !head.snapshot().placement(table).is_home()
+                || !table_write.placement().is_home()
+                || !table_write.declared_columns().is_empty()
+            {
+                return Ok(None);
+            }
+            let Some(batch) = table_write.batch() else { return Ok(None) };
+            if batch.is_empty() || batch.view().has_origin_column() { return Ok(None); }
+            if !batch.put_types().is_empty() {
+                let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
+                if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old.join(ty) != *old)) {
+                    return Ok(None);
+                }
+            }
+            let headers = batch.headers();
+            if headers.iter().any(|h| h.position.is_none_or(|p| p.transaction != old_tx_id)) {
+                return Ok(None);
+            }
+            let mut events = Vec::with_capacity(batch.len());
+            for row in 0..batch.len() {
+                events.push(batch.view().read_event(row)?);
+            }
+            let rebind = if data_table_refs.contains(table) {
+                if headers.iter().any(|h| (h.op != rtdb_value::time::EventOp::Put && h.op != rtdb_value::time::EventOp::Delete)
+                    || h.valid_time != Interval::ALL)
+                {
+                    return Ok(None);
+                }
+                AdapterTableRebind::Data
+            } else if index_table_refs.contains(table) {
+                if headers.iter().any(|h| h.op != rtdb_value::time::EventOp::Put) { return Ok(None); }
+                AdapterTableRebind::Index
+            } else if changes_table_refs.contains(table) {
+                if headers.iter().any(|h| h.op != rtdb_value::time::EventOp::Put) { return Ok(None); }
+                let mut pos_offsets = Vec::with_capacity(events.len());
+                for event in &events {
+                    let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
+                    let Some(Value::Binary(id_bytes)) = cells.get("_id") else { return Ok(None) };
+                    let Some((_, pos, row_id)) = split_changes_key(id_bytes) else { return Ok(None) };
+                    if pos != old_pos { return Ok(None); }
+                    let Some(offset) = id_bytes.len().checked_sub(row_id.len() + 8) else { return Ok(None) };
+                    if &id_bytes[offset..offset + 8] != old_pos_bytes.as_slice() { return Ok(None); }
+                    pos_offsets.push(offset);
+                }
+                AdapterTableRebind::Changes { pos_offsets }
+            } else {
+                return Ok(None);
+            };
+            if budget_source.is_none() {
+                budget_source = Some(Arc::clone(batch.arrow_reservation().budget()));
+            }
+            total_non_receipt_rows += batch.len();
+            let table_id = rtdb_fold_persisted::census::table_id(&lineage_keys, table);
+            table_metas.push(AdapterTableMeta {
+                table: table.clone(),
+                table_id,
+                definition: head.meta.table(table).cloned(),
+                rebind,
+                events,
+            });
+        }
+        let Some(budget) = budget_source else { return Ok(None) };
+
+        // Classify tx.effects for fast order rebinding.
+        let mut index_effect_indices = Vec::new();
+        let mut changes_effect_offsets = Vec::new();
+        for (idx, effect) in tx.effects.iter().enumerate() {
+            match effect {
+                Effect::Put { table, valid, cells } if data_table_refs.contains(table) => {
+                    if *valid != Interval::ALL || !cells.contains_key(SystemColumn::WrittenBasis.name()) {
+                        return Ok(None);
+                    }
+                }
+                Effect::Delete { table, valid, .. } if data_table_refs.contains(table) => {
+                    if *valid != Interval::ALL { return Ok(None); }
+                }
+                Effect::Put { table, cells, .. } if index_table_refs.contains(table) => {
+                    if !cells.contains_key(SystemColumn::WrittenBasis.name()) { return Ok(None); }
+                    index_effect_indices.push(idx);
+                }
+                Effect::Put { table, cells, .. } if changes_table_refs.contains(table) => {
+                    if !cells.contains_key(SystemColumn::WrittenBasis.name()) { return Ok(None); }
+                    let Some(Value::Binary(id_bytes)) = cells.get("_id") else { return Ok(None) };
+                    let Some((_, pos, row_id)) = split_changes_key(id_bytes) else { return Ok(None) };
+                    if pos != old_pos { return Ok(None); }
+                    let Some(offset) = id_bytes.len().checked_sub(row_id.len() + 8) else { return Ok(None) };
+                    if &id_bytes[offset..offset + 8] != old_pos_bytes.as_slice() { return Ok(None); }
+                    changes_effect_offsets.push((idx, offset));
+                }
+                _ => return Ok(None),
+            }
+        }
+
+        // Capture RowAddresses keyed rows if RowAddresses schema was admitted.
+        let keyed_row_addresses = match &self.sections.row_addresses {
+            Some(addresses) => {
+                if addresses.local_slots().map(|slots| slots.len()) != Some(total_non_receipt_rows) {
+                    return Ok(None);
+                }
+                Some(addresses.keyed_rows().map(|(_, row)| row.clone()).collect())
+            }
+            None => None,
+        };
+
+        let Some(canonical) = tx.canonical_request() else { return Ok(None) };
+        let canonical_len = canonical.as_bytes().len();
+        let mut bytes = canonical_len.saturating_add(tx.receipt.key.len()).saturating_add(frame_bytes.len().saturating_mul(2));
+        for effect in &tx.effects {
+            if let Effect::Put { cells, .. } = effect {
+                bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
+            }
+        }
+        let Some(payload) = budget.try_reserve(bytes) else { return Ok(None) };
+        let data_tables = request.tables().into_iter().collect();
+        Ok(Some(RebindableAppend {
+            prepared: self,
+            write,
+            tables: data_tables,
+            kind: RebindableKind::Adapter(Box::new(AdapterRebindable {
+                proto_frame,
+                tables: table_metas,
+                index_effect_indices,
+                changes_effect_offsets,
+                sliced_sections,
+                keyed_row_addresses,
+                unchanged_bases,
+                before_bound,
+                lineage_keys,
+            })),
+            snapshot_cut: head.cut(),
+            original_request: Box::new(request.clone()),
+            canonical_len,
+            _payload: payload,
         }))
     }
 }
@@ -187,11 +686,15 @@ impl PreparedAppend {
 impl RebindableAppend {
     pub fn write(&self) -> &StagedWrite { &self.write }
 
-    pub fn table(&self) -> &TableRef { &self.table }
+    pub fn tables(&self) -> &[TableRef] { &self.tables }
 
     pub fn catalog_matches(&self, meta: &DbHead) -> bool {
         meta.changed_catalog() == self.prepared.meta.changed_catalog()
             && meta.admitted_schemas() == self.prepared.meta.admitted_schemas()
+            && meta.generation_floors() == self.prepared.meta.generation_floors()
+            && meta.restores().len() == self.prepared.meta.restores().len()
+            && meta.raised_floor() == self.prepared.meta.raised_floor()
+            && meta.history_window() == self.prepared.meta.history_window()
     }
 
     pub fn matches_request(&self, request: &GuardedWrite) -> bool {
@@ -216,134 +719,353 @@ impl RebindableAppend {
         use rtdb_format::event::StoredOperation;
         use rtdb_value::claim::ClaimRegion;
 
+        if !self.catalog_matches(meta) { return Ok(None); }
         let Self {
-            mut prepared, write, table, table_id, definition, events, snapshot_cut, original_request, ..
+            mut prepared, write, kind, snapshot_cut, original_request, ..
         } = self;
-        let TransactionRecord::Tx(tx) = &mut prepared.record;
-        if frame.position.0 <= predecessor.basis.position() || meta.placed() || frame.witnessed_lower != Some(now)
-            || prepared.cut.basis.database_id() != predecessor.basis.database_id()
-            || meta.changed_catalog() != prepared.meta.changed_catalog()
-            || meta.admitted_schemas() != prepared.meta.admitted_schemas()
-            || request.adapter.is_some() || request.write_admission != tx.write_admission
-            || request.key != tx.receipt.key || request.anchor != tx.anchor()
-            || request.window.not_after != tx.receipt.not_after
-        {
-            return Ok(None);
-        }
-        if let Some(not_after) = request.window.not_after {
-            let max_window = crate::ledger::effective_max_window(
-                crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
-                meta.history_window(),
-            );
-            if crate::ledger::check_not_after(now, not_after, max_window).is_err() {
-                return Ok(None);
-            }
-        }
-        if !same_rebindable_request(request, &original_request) {
-            let canonical = request.canonical_request()?;
-            if tx.request.as_ref() != Some(&canonical) || request.retry_fingerprint(&canonical) != tx.fingerprint {
-                return Ok(None);
-            }
-        }
-        let Some(time) = frame.time else { return Ok(None) };
-        if !matches!(time.request, TimeReq::Observed(_)) { return Ok(None); }
-        let Some(census_moment) = frame.census_moment else { return Ok(None) };
-        let cut = Cut {
-            basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
-            system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
-        };
-        if cut.system_time < snapshot_cut.system_time { return Ok(None); }
-        if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
-            if reads.across().is_some() { return Ok(None); }
-            for guard in &request.guards {
-                let Guard::Unchanged(token) = guard else { continue };
-                let Ok(claim) = claims.verify(token) else { return Ok(None) };
-                if claim.basis.database_id() != predecessor.basis.database_id() { return Ok(None); }
-                let Some(regions) = claim.footprint.regions() else { return Ok(None) };
-                for region in regions {
-                    let ClaimRegion::Row { table, iid } = region else { return Ok(None) };
-                    if meta.defined_at(table).is_some_and(|at| at > claim.basis) { return Ok(None); }
-                    if !reads.contains(&ReadKey::Point { table: table.clone(), iid: *iid }) {
+        match kind {
+            RebindableKind::Plain { table, table_id, definition, events } => {
+                let TransactionRecord::Tx(tx) = &mut prepared.record;
+                if frame.position.0 <= predecessor.basis.position() || meta.placed() || frame.witnessed_lower != Some(now)
+                    || prepared.cut.basis.database_id() != predecessor.basis.database_id()
+                    || request.adapter.is_some() || request.write_admission != tx.write_admission
+                    || request.key != tx.receipt.key || request.anchor != tx.anchor()
+                    || request.window.not_after != tx.receipt.not_after
+                {
+                    return Ok(None);
+                }
+                if let Some(not_after) = request.window.not_after {
+                    let max_window = crate::ledger::effective_max_window(
+                        crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
+                        meta.history_window(),
+                    );
+                    if crate::ledger::check_not_after(now, not_after, max_window).is_err() {
                         return Ok(None);
                     }
-                    let generation = meta.table(table).map_or(0, |definition| definition.generation);
-                    for event in reads.point(table, *iid)? {
-                        if matches!(event.operation, StoredOperation::Erase) { break; }
-                        if generation > 0
-                            && let StoredOperation::Put(cells) = &event.operation
-                        {
-                            let written = cells.get(SystemColumn::WrittenBasis.name())
-                                .and_then(|value| match value {
-                                    Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
-                                    _ => None,
-                                });
-                            if !written.is_some_and(|basis| basis.position() >= generation) {
-                                continue;
+                }
+                if !same_rebindable_request(request, &original_request) {
+                    let canonical = request.canonical_request()?;
+                    if tx.request.as_ref() != Some(&canonical) || request.retry_fingerprint(&canonical) != tx.fingerprint {
+                        return Ok(None);
+                    }
+                }
+                let Some(time) = frame.time else { return Ok(None) };
+                if !matches!(time.request, TimeReq::Observed(_)) { return Ok(None); }
+                let Some(census_moment) = frame.census_moment else { return Ok(None) };
+                let cut = Cut {
+                    basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
+                    system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
+                };
+                if cut.system_time < snapshot_cut.system_time { return Ok(None); }
+                if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
+                    if reads.across().is_some() { return Ok(None); }
+                    for guard in &request.guards {
+                        let Guard::Unchanged(token) = guard else { continue };
+                        let Ok(claim) = claims.verify(token) else { return Ok(None) };
+                        if claim.basis.database_id() != predecessor.basis.database_id() { return Ok(None); }
+                        let Some(regions) = claim.footprint.regions() else { return Ok(None) };
+                        for region in regions {
+                            let ClaimRegion::Row { table, iid } = region else { return Ok(None) };
+                            if meta.defined_at(table).is_some_and(|at| at > claim.basis) { return Ok(None); }
+                            if !reads.contains(&ReadKey::Point { table: table.clone(), iid: *iid }) {
+                                return Ok(None);
+                            }
+                            let generation = meta.table(table).map_or(0, |definition| definition.generation);
+                            for event in reads.point(table, *iid)? {
+                                if matches!(event.operation, StoredOperation::Erase) { break; }
+                                if generation > 0
+                                    && let StoredOperation::Put(cells) = &event.operation
+                                {
+                                    let written = cells.get(SystemColumn::WrittenBasis.name())
+                                        .and_then(|value| match value {
+                                            Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
+                                            _ => None,
+                                        });
+                                    if !written.is_some_and(|basis| basis.position() >= generation) {
+                                        continue;
+                                    }
+                                }
+                                if (snapshot_cut.system_time < event.valid_time.lower() && event.valid_time.lower() <= cut.system_time)
+                                    || (snapshot_cut.system_time < event.valid_time.upper() && event.valid_time.upper() <= cut.system_time)
+                                {
+                                    return Ok(None);
+                                }
                             }
                         }
-                        if (snapshot_cut.system_time < event.valid_time.lower() && event.valid_time.lower() <= cut.system_time)
-                            || (snapshot_cut.system_time < event.valid_time.upper() && event.valid_time.upper() <= cut.system_time)
-                        {
+                    }
+                }
+                let resolve_valid = |requested: Option<ValidTime>| -> Option<Interval> {
+                    let resolved = match requested {
+                        None => Interval::new(cut.system_time, Timestamp::MAX),
+                        Some(valid) => valid.resolve(cut.system_time),
+                    }.ok()?;
+                    (!resolved.is_empty()).then_some(resolved)
+                };
+                let resolved_valids = match request.then.rows.as_slice() {
+                    [RowEffect::Put { rows, .. }] if rows.len() == events.len() => {
+                        let mut valids = Vec::with_capacity(rows.len());
+                        for row in rows {
+                            let Some(valid) = resolve_valid(row.valid) else { return Ok(None) };
+                            valids.push(valid);
+                        }
+                        valids
+                    }
+                    [RowEffect::Delete { ids, valid, .. }] if ids.len() == events.len() => {
+                        let Some(resolved) = resolve_valid(*valid) else { return Ok(None) };
+                        vec![resolved; ids.len()]
+                    }
+                    _ => return Ok(None),
+                };
+                let any_valid_changed = resolved_valids.iter().zip(&events)
+                    .any(|(resolved, event)| *resolved != event.valid_time);
+                let updated_valids = any_valid_changed.then_some(resolved_valids.as_slice());
+                tx.rebind_order(cut, now, census_moment, updated_valids);
+                let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
+                let is_put = match tx.effects.first() {
+                    Some(Effect::Put { .. }) => true,
+                    Some(Effect::Delete { .. }) => false,
+                    _ => return Ok(None),
+                };
+                let basis_bytes = cut.basis.to_bytes();
+                let basis_opt = is_put.then_some(basis_bytes.as_slice());
+                let key = db_writer::tx_key(cut)?;
+                let Some(write) = Arc::unwrap_or_clone(write).rebind_order(
+                    &table, key, tx_basis, updated_valids, &receipt_encoded, basis_opt, memory,
+                )? else { return Ok(None) };
+                let mut next_meta = meta.advance_at(cut, census_moment)?;
+                let basis_value = is_put.then(|| Value::Binary(basis_bytes.to_vec()));
+                let census = next_meta.census_fold_mut();
+                for (ordinal, (mut event, valid_time)) in events.into_iter().zip(resolved_valids).enumerate() {
+                    event.system_from = cut.system_time;
+                    event.valid_time = valid_time;
+                    event.position = Some(rtdb_value::time::EventPosition { transaction: key.tx_id, ordinal: ordinal as u64 });
+                    if let (StoredOperation::Put(cells), Some(value)) = (&mut event.operation, basis_value.as_ref()) {
+                        cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
+                    }
+                    census.apply_event(&table, definition.as_ref(), table_id, cut.system_time, event)?;
+                }
+                prepared.meta = Arc::new(next_meta);
+                prepared.cut = cut;
+                prepared.position = frame.position.0;
+                Ok(Some((prepared, Arc::new(write))))
+            }
+            RebindableKind::Adapter(adapter_state) => {
+                let AdapterRebindable {
+                    mut proto_frame,
+                    tables,
+                    index_effect_indices,
+                    changes_effect_offsets,
+                    sliced_sections,
+                    keyed_row_addresses,
+                    unchanged_bases,
+                    before_bound,
+                    lineage_keys,
+                } = *adapter_state;
+                let TransactionRecord::Tx(tx) = &mut prepared.record;
+                if frame.position.0 != predecessor.basis.position().saturating_add(1)
+                    || meta.placed()
+                    || frame.witnessed_lower != Some(now)
+                    || prepared.cut.basis.database_id() != predecessor.basis.database_id()
+                    || request.adapter.is_none()
+                    || request.write_admission != tx.write_admission
+                    || request.key != tx.receipt.key
+                    || request.anchor != tx.anchor()
+                    || !same_rebindable_request(request, &original_request)
+                {
+                    return Ok(None);
+                }
+                let Some(time) = frame.time else { return Ok(None) };
+                let Some(census_moment) = frame.census_moment else { return Ok(None) };
+                let predecessor_time = (predecessor.basis.position() > 0).then_some(predecessor.system_time);
+                if time.predecessor < predecessor_time {
+                    return Ok(None);
+                }
+                let cut = Cut {
+                    basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
+                    system_time: time.assigned().map_err(crate::system_time::time_refusal)?,
+                };
+                if cut.system_time == Timestamp::MAX
+                    || cut.system_time < snapshot_cut.system_time
+                    || predecessor_time.is_some_and(|prev| cut.system_time < prev)
+                {
+                    return Ok(None);
+                }
+                if before_bound.is_some_and(|before| cut.system_time >= before) {
+                    return Ok(None);
+                }
+                // Check every Guard::Unchanged basis is still within the readable history window at the new predecessor.
+                if !unchanged_bases.is_empty() {
+                    let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
+                    for &since in &unchanged_bases {
+                        if since > predecessor.basis.position() { return Ok(None); }
+                        let after = if since == 0 {
+                            Timestamp::MIN
+                        } else if since == predecessor.basis.position() {
+                            predecessor.system_time
+                        } else if since == snapshot_cut.basis.position() {
+                            snapshot_cut.system_time
+                        } else {
+                            let Some(batch_time) = reads.batch_time(since)? else { return Ok(None) };
+                            batch_time
+                        };
+                        if rtdb_typed::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window) {
                             return Ok(None);
                         }
                     }
                 }
-            }
-        }
-        let resolve_valid = |requested: Option<ValidTime>| -> Option<Interval> {
-            let resolved = match requested {
-                None => Interval::new(cut.system_time, Timestamp::MAX),
-                Some(valid) => valid.resolve(cut.system_time),
-            }.ok()?;
-            (!resolved.is_empty()).then_some(resolved)
-        };
-        let resolved_valids = match request.then.rows.as_slice() {
-            [RowEffect::Put { rows, .. }] if rows.len() == events.len() => {
-                let mut valids = Vec::with_capacity(rows.len());
-                for row in rows {
-                    let Some(valid) = resolve_valid(row.valid) else { return Ok(None) };
-                    valids.push(valid);
+                let from_commit = Interval::new(cut.system_time, Timestamp::MAX)?;
+                let (effective_observed, system_time_hint) = match time.request {
+                    TimeReq::Observed(observed) => (Some(observed), None),
+                    TimeReq::Hint { hint, observed } => (Some(observed), Some(hint)),
+                };
+                proto_frame.predecessor_position = Some(frame.position.0 - 1);
+                proto_frame.predecessor_time = predecessor_time.map(|t| t.0);
+                proto_frame.position = Some(frame.position.0);
+                proto_frame.time = Some(cut.system_time.0);
+                proto_frame.observed = Some(now.0);
+                proto_frame.effective_observed = effective_observed;
+                proto_frame.system_time_hint = system_time_hint;
+                proto_frame.system_time_lead = time.lead;
+                proto_frame.ordering_predecessor_time = time.predecessor.map(|t| t.0);
+                let encoded_frame = proto_frame.encode_to_vec();
+
+                let old_position = prepared.position;
+                let old_system_time = prepared.cut.system_time;
+                let basis_bytes = cut.basis.to_bytes();
+                let key = db_writer::tx_key(cut)?;
+
+                // Update tx (receipt, adapter_frame, effects, admitted_at, census_moment) first so StoredReceipt encodes the new receipt.
+                tx.rebind_adapter_order(
+                    cut, now, census_moment, encoded_frame, from_commit,
+                    &changes_effect_offsets, &index_effect_indices, None,
+                );
+                let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
+                let mut data_tables = Vec::new();
+                let mut index_tables = Vec::new();
+                let mut changes_tables = Vec::new();
+                for table_meta in &tables {
+                    match &table_meta.rebind {
+                        AdapterTableRebind::Data => data_tables.push(table_meta.table.clone()),
+                        AdapterTableRebind::Index => index_tables.push(table_meta.table.clone()),
+                        AdapterTableRebind::Changes { pos_offsets } => {
+                            changes_tables.push((&table_meta.table, pos_offsets.as_slice()));
+                        }
+                    }
                 }
-                valids
+                let Some(write) = Arc::unwrap_or_clone(write).rebind_adapter_order(
+                    &data_tables,
+                    &index_tables,
+                    &changes_tables,
+                    key,
+                    tx_basis,
+                    old_position,
+                    old_system_time,
+                    &receipt_encoded,
+                    &basis_bytes,
+                    &lineage_keys,
+                    &sliced_sections,
+                    memory,
+                )? else {
+                    return Ok(None);
+                };
+
+                // Rebuild RowAddresses if admitted, using the rebound headers from write.tables().
+                let rebound_addresses = if let Some(keyed_rows) = keyed_row_addresses {
+                    let mut row_slots = Vec::new();
+                    for table_meta in &tables {
+                        if let Some(batch) = write.tables().get(&table_meta.table).and_then(|t| t.batch()) {
+                            for header in batch.headers() {
+                                row_slots.push(rtdb_fold_persisted::sections::RowSlot {
+                                    table: table_meta.table.clone(),
+                                    writer_receipt: rtdb_format::event::writer_change_key(&table_meta.table, *header),
+                                });
+                            }
+                        }
+                    }
+                    row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
+                    let addresses = rtdb_fold_persisted::sections::RowAddresses::from_local_slots(
+                        cut.basis.database_id(), frame.position, row_slots,
+                    )?.with_keyed_rows(keyed_rows)?;
+                    prepared.sections.row_addresses = Some(addresses.clone());
+                    tx.appended = Some(prepared.sections.clone());
+                    Some(addresses)
+                } else {
+                    None
+                };
+
+                let mut next_meta = meta.advance_at(cut, census_moment)?;
+                let basis_value = Value::Binary(basis_bytes.to_vec());
+                let new_pos_bytes = frame.position.0.to_be_bytes();
+                let census = next_meta.census_fold_mut();
+                for table_meta in tables {
+                    if !rtdb_fold_persisted::census::includes(&table_meta.table) { continue; }
+                    match table_meta.rebind {
+                        AdapterTableRebind::Data => {
+                            for mut event in table_meta.events {
+                                let Some(old_event_pos) = event.position else { return Ok(None) };
+                                event.system_from = cut.system_time;
+                                event.position = Some(rtdb_value::time::EventPosition {
+                                    transaction: key.tx_id, ordinal: old_event_pos.ordinal,
+                                });
+                                if let StoredOperation::Put(cells) = &mut event.operation {
+                                    cells.insert(SystemColumn::WrittenBasis.name().into(), basis_value.clone());
+                                }
+                                census.apply_event(
+                                    &table_meta.table, table_meta.definition.as_ref(),
+                                    table_meta.table_id, cut.system_time, event,
+                                )?;
+                            }
+                        }
+                        AdapterTableRebind::Index => {
+                            for mut event in table_meta.events {
+                                let Some(old_event_pos) = event.position else { return Ok(None) };
+                                event.system_from = cut.system_time;
+                                event.valid_time = from_commit;
+                                event.position = Some(rtdb_value::time::EventPosition {
+                                    transaction: key.tx_id, ordinal: old_event_pos.ordinal,
+                                });
+                                if let StoredOperation::Put(cells) = &mut event.operation {
+                                    cells.insert(SystemColumn::WrittenBasis.name().into(), basis_value.clone());
+                                }
+                                census.apply_event(
+                                    &table_meta.table, table_meta.definition.as_ref(),
+                                    table_meta.table_id, cut.system_time, event,
+                                )?;
+                            }
+                        }
+                        AdapterTableRebind::Changes { pos_offsets } => {
+                            let table_iids = lineage_keys.table(&table_meta.table);
+                            for (mut event, pos_offset) in table_meta.events.into_iter().zip(pos_offsets) {
+                                let Some(old_event_pos) = event.position else { return Ok(None) };
+                                event.system_from = cut.system_time;
+                                event.valid_time = from_commit;
+                                event.position = Some(rtdb_value::time::EventPosition {
+                                    transaction: key.tx_id, ordinal: old_event_pos.ordinal,
+                                });
+                                if let StoredOperation::Put(cells) = &mut event.operation {
+                                    if let Some(Value::Binary(bytes)) = cells.get_mut("_id") {
+                                        bytes[pos_offset..pos_offset + 8].copy_from_slice(&new_pos_bytes);
+                                        event.iid = table_iids.of(&EntityId::Binary(bytes.clone()));
+                                    }
+                                    cells.insert(SystemColumn::WrittenBasis.name().into(), basis_value.clone());
+                                }
+                                census.apply_event(
+                                    &table_meta.table, table_meta.definition.as_ref(),
+                                    table_meta.table_id, cut.system_time, event,
+                                )?;
+                            }
+                        }
+                    }
+                }
+                if let Some(addresses) = rebound_addresses {
+                    next_meta.record_row_addresses(addresses)?;
+                }
+                prepared.meta = Arc::new(next_meta);
+                prepared.cut = cut;
+                prepared.position = frame.position.0;
+                Ok(Some((prepared, Arc::new(write))))
             }
-            [RowEffect::Delete { ids, valid, .. }] if ids.len() == events.len() => {
-                let Some(resolved) = resolve_valid(*valid) else { return Ok(None) };
-                vec![resolved; ids.len()]
-            }
-            _ => return Ok(None),
-        };
-        let any_valid_changed = resolved_valids.iter().zip(&events)
-            .any(|(resolved, event)| *resolved != event.valid_time);
-        let updated_valids = any_valid_changed.then_some(resolved_valids.as_slice());
-        tx.rebind_order(cut, now, census_moment, updated_valids);
-        let receipt_encoded = StoredReceipt::new(tx.receipt.clone(), tx, None).encode()?;
-        let is_put = match tx.effects.first() {
-            Some(Effect::Put { .. }) => true,
-            Some(Effect::Delete { .. }) => false,
-            _ => return Ok(None),
-        };
-        let basis_bytes = cut.basis.to_bytes();
-        let basis_opt = is_put.then_some(basis_bytes.as_slice());
-        let key = db_writer::tx_key(cut)?;
-        let Some(write) = Arc::unwrap_or_clone(write).rebind_order(
-            &table, key, tx_basis, updated_valids, &receipt_encoded, basis_opt, memory,
-        )? else { return Ok(None) };
-        let mut next_meta = meta.advance_at(cut, census_moment)?;
-        let basis_value = is_put.then(|| Value::Binary(basis_bytes.to_vec()));
-        let census = next_meta.census_fold_mut();
-        for (ordinal, (mut event, valid_time)) in events.into_iter().zip(resolved_valids).enumerate() {
-            event.system_from = cut.system_time;
-            event.valid_time = valid_time;
-            event.position = Some(rtdb_value::time::EventPosition { transaction: key.tx_id, ordinal: ordinal as u64 });
-            if let (StoredOperation::Put(cells), Some(value)) = (&mut event.operation, basis_value.as_ref()) {
-                cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
-            }
-            census.apply_event(&table, definition.as_ref(), table_id, cut.system_time, event)?;
         }
-        prepared.meta = Arc::new(next_meta);
-        prepared.cut = cut;
-        prepared.position = frame.position.0;
-        Ok(Some((prepared, Arc::new(write))))
     }
 }
 

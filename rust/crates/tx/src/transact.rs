@@ -1495,6 +1495,57 @@ impl ResolvedTransact {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn rebind_adapter_order(
+        &mut self,
+        cut: rtdb_value::coord::TimedCut,
+        now: Timestamp,
+        census_moment: Timestamp,
+        encoded_frame: Vec<u8>,
+        from_commit: Interval,
+        changes_effect_offsets: &[(usize, usize)],
+        index_effect_indices: &[usize],
+        appended: Option<MetadataSections>,
+    ) {
+        let digest = rtdb_typed::submit::batch_digest(&encoded_frame);
+        self.receipt.basis = cut.basis;
+        self.receipt.system_time = cut.system_time;
+        if let Some(rtdb_typed::submit::Evidence::Applied { batch_digest, head, .. }) = &mut self.receipt.adapter {
+            *batch_digest = digest;
+            *head = rtdb_typed::submit::Head {
+                cut: rtdb_value::coord::LogCut {
+                    log: rtdb_value::coord::LogId::of(cut.basis.database),
+                    through: rtdb_value::coord::Version(cut.basis.position()),
+                },
+                time: Some(cut.system_time),
+            };
+        }
+        self.admitted_at = now;
+        self.census_moment = census_moment;
+        self.adapter_frame = Some(encoded_frame);
+        self.appended = appended;
+        let basis_value = Value::Binary(cut.basis.to_bytes().to_vec());
+        for effect in &mut self.effects {
+            if let Effect::Put { cells, .. } = effect {
+                cells.insert(SystemColumn::WrittenBasis.name().into(), basis_value.clone());
+            }
+        }
+        for &index in index_effect_indices {
+            if let Some(Effect::Put { valid, .. }) = self.effects.get_mut(index) {
+                *valid = from_commit;
+            }
+        }
+        let new_pos_bytes = cut.basis.position().to_be_bytes();
+        for &(index, pos_offset) in changes_effect_offsets {
+            if let Some(Effect::Put { valid, cells, .. }) = self.effects.get_mut(index) {
+                *valid = from_commit;
+                if let Some(Value::Binary(bytes)) = cells.get_mut("_id") {
+                    bytes[pos_offset..pos_offset + 8].copy_from_slice(&new_pos_bytes);
+                }
+            }
+        }
+    }
+
     /// The ordered admission uses the request key, writer clock and canonical fingerprint.
     pub fn admission(&self) -> (&[u8], Timestamp, [u8; 32]) {
         (&self.receipt.key, self.admitted_at, self.fingerprint)
