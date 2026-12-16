@@ -6,6 +6,7 @@
 //! - Recovery: `rtdb run` serves a `Deployment::Local` document, takes the acknowledged writes, is killed with
 //!   `SIGKILL`, restarts over the same state, and must still return every acknowledged row.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -18,7 +19,7 @@ use crate::pgwire::{BOOL_OID, PgSession, QueryError, ResultSet};
 use crate::recovery_fixture::RecoveryFixture;
 use crate::runner::CaseExecutor;
 use crate::service::{Launch, ReadyProtocol, ServiceProcess, killed_by_sigkill};
-use crate::slt::{SltRecord, check_query, parse_slt, render_rows, sorted_values, values_digest};
+use crate::slt::{QueryExpectation, SltRecord, check_query, parse_slt, render_rows, sorted_values, values_digest};
 
 /// How many failing records an SLT case outcome quotes.
 const QUOTED_FAILURES: usize = 3;
@@ -152,12 +153,19 @@ pub async fn run_slt_script(script: &str, endpoints: &ServiceEndpoints) -> TestO
         Err(error) => return TestOutcome::Fail(error.to_string()),
     };
     let mut labels: HashMap<String, (usize, String)> = HashMap::new();
+    let mut commit_times = HashMap::new();
     let mut executed = 0usize;
     let mut failures = Vec::new();
     for record in &records {
         let observed = match record {
             SltRecord::Halt { .. } => break,
-            SltRecord::StatementOk { sql, .. } => session.simple_query(sql).await.map(|_| TestOutcome::Pass),
+            SltRecord::StatementOk { sql, commit_time, .. } => match session.simple_query(sql).await {
+                Ok(_) => match commit_time {
+                    Some(name) => capture_commit_time(&mut session, &mut commit_times, name).await,
+                    None => Ok(TestOutcome::Pass),
+                },
+                Err(error) => Err(error),
+            },
             SltRecord::StatementError { sql, expected_error, .. } => match session.simple_query(sql).await {
                 Ok(_) => Ok(TestOutcome::Fail("the statement succeeded where an error was expected".to_owned())),
                 Err(QueryError::Server { message, .. }) => Ok(match expected_error {
@@ -169,9 +177,17 @@ pub async fn run_slt_script(script: &str, endpoints: &ServiceEndpoints) -> TestO
                 Err(error) => Err(error),
             },
             SltRecord::Query { columns, sort, label, sql, expected, .. } => {
-                session.simple_query(sql).await.map(|results| {
+                let (sql, expected) = match resolve_slt_query(sql, expected, &commit_times) {
+                    Ok(query) => query,
+                    Err(error) => {
+                        executed += 1;
+                        failures.push(format!("line {}: {error}", record.line()));
+                        continue;
+                    }
+                };
+                session.simple_query(&sql).await.map(|results| {
                     let rows = render_rows(columns, &final_result(results));
-                    match (check_query(columns.len(), *sort, expected, rows.clone()), label) {
+                    match (check_query(columns.len(), *sort, &expected, rows.clone()), label) {
                         (TestOutcome::Pass, Some(label)) => {
                             let values = sorted_values(rows, *sort);
                             let answer = (values.len(), values_digest(&values));
@@ -205,6 +221,72 @@ pub async fn run_slt_script(script: &str, endpoints: &ServiceEndpoints) -> TestO
     }
     session.close().await;
     slt_outcome(executed, records.len(), &failures)
+}
+
+async fn capture_commit_time(
+    session: &mut PgSession,
+    times: &mut HashMap<String, String>,
+    name: &str,
+) -> Result<TestOutcome, QueryError> {
+    let result = final_result(session.simple_query("SHOW latest_submitted_tx").await?);
+    let [row] = result.rows.as_slice() else {
+        return Ok(TestOutcome::Fail("expected one transaction receipt".to_owned()));
+    };
+    let field = |name| result.columns.iter().position(|column| column.name == name)
+        .and_then(|index| row.get(index)).and_then(Option::as_deref);
+    match (field("committed"), field("system_time")) {
+        (Some("t"), Some(timestamp)) => {
+            if times.contains_key(name) {
+                return Ok(TestOutcome::Fail(format!("commit time '{name}' is already bound")));
+            }
+            times.insert(name.to_owned(), timestamp.to_owned());
+            Ok(TestOutcome::Pass)
+        }
+        _ => Ok(TestOutcome::Fail("expected a committed transaction with a system time".to_owned())),
+    }
+}
+
+fn resolve_slt_query<'a>(
+    sql: &'a str,
+    expected: &'a QueryExpectation,
+    times: &HashMap<String, String>,
+) -> Result<(Cow<'a, str>, Cow<'a, QueryExpectation>), String> {
+    const PREFIX: &str = "{{commit:";
+    let sql = if sql.contains(PREFIX) {
+        let mut resolved = String::new();
+        let mut remaining = sql;
+        while let Some((before, reference)) = remaining.split_once(PREFIX) {
+            let (name, after) = reference.split_once("}}").ok_or("unfinished commit time reference")?;
+            let timestamp = times.get(name).ok_or_else(|| format!("unknown commit time '{name}'"))?;
+            resolved.push_str(before);
+            resolved.push('\'');
+            resolved.push_str(&timestamp.replace('\'', "''"));
+            resolved.push('\'');
+            remaining = after;
+        }
+        resolved.push_str(remaining);
+        Cow::Owned(resolved)
+    } else {
+        Cow::Borrowed(sql)
+    };
+    let expected = match expected {
+        QueryExpectation::Values(values) if values.iter().any(|value| value.starts_with(PREFIX)) => {
+            let mut observed = Vec::with_capacity(values.len());
+            for value in values {
+                let timestamp = match value.strip_prefix(PREFIX) {
+                    Some(reference) => {
+                        let name = reference.strip_suffix("}}").ok_or("unfinished commit time reference")?;
+                        times.get(name).ok_or_else(|| format!("unknown commit time '{name}'"))?
+                    }
+                    None => value,
+                };
+                observed.push(timestamp.clone());
+            }
+            Cow::Owned(QueryExpectation::Values(observed))
+        }
+        _ => Cow::Borrowed(expected),
+    };
+    Ok((sql, expected))
 }
 
 fn slt_outcome(executed: usize, total: usize, failures: &[String]) -> TestOutcome {

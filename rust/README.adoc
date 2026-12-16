@@ -2,6 +2,10 @@
 
 RTDB is implemented as a Rust workspace under Cargo.
 Acceptance coverage lives in `rtdb-acceptance` with RTDB-owned expected observations across SQL, client drivers, bitemporal history and recovery tiers.
+Its SQL scripts can name a write's assigned system time with `statement ok commit-time NAME`.
+The runner reads the committed transaction receipt on the same connection.
+A later query can use `{{commit:NAME}}` as a quoted SQL value or as a complete expected result field.
+Use an account with unrestricted row visibility when checking transaction receipts.
 Workspace editor settings disable automatic Rust checks, build scripts, and procedural macro execution.
 
 == Building

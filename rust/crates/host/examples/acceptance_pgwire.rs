@@ -63,7 +63,7 @@ fn authenticated_fixture() -> (support::Front, rtdb_auth::AuthConfig, serde_json
     let password = rtdb_value::ordered_hex::hex_bytes(&random);
     // The password is random and valid only for this short-lived fixture.
     let password_hash = bcrypt::hash(&password, 4).expect("hash the fixture password");
-    let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write).with(Right::Erase));
+    let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Write).with(Right::Erase));
     let authentication = AuthConfig::UserList {
         users: [("rtdb".into(), PasswordHash::BCrypt(password_hash))].into(),
         rules: vec![MethodRule::any(Method::Password)],

@@ -59,6 +59,7 @@ pub enum SltRecord {
     StatementOk {
         line: usize,
         sql: String,
+        commit_time: Option<String>,
     },
     StatementError {
         line: usize,
@@ -146,7 +147,18 @@ pub fn parse_slt(source: &str) -> Result<Vec<SltRecord>, String> {
                 let (sql, next) = take_block(&lines, i, false);
                 i = next;
                 let record = match mode {
-                    "ok" if rest.is_empty() => SltRecord::StatementOk { line: line_no, sql },
+                    "ok" => {
+                        let commit_time = match rest.as_slice() {
+                            [] => None,
+                            ["commit-time", name] if !name.is_empty()
+                                && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') =>
+                            {
+                                Some((*name).to_owned())
+                            }
+                            _ => return Err(format!("line {line_no}: unsupported statement directive '{line}'")),
+                        };
+                        SltRecord::StatementOk { line: line_no, sql, commit_time }
+                    }
                     "error" => SltRecord::StatementError {
                         line: line_no,
                         sql,
@@ -372,7 +384,7 @@ mod tests {
 # sample RTDB SLT case
 hash-threshold 8
 
-statement ok
+statement ok commit-time add_alpha
 INSERT INTO items (_id, label) VALUES (1, 'alpha')
 
 query IT rowsort label-1
@@ -396,7 +408,8 @@ SELECT 999
 "#;
         let records = parse_slt(script).expect("valid SLT script");
         assert_eq!(records.len(), 5);
-        assert!(matches!(records[0], SltRecord::StatementOk { line: 5, .. }));
+        assert!(matches!(&records[0], SltRecord::StatementOk { line: 5, commit_time: Some(name), .. }
+            if name == "add_alpha"));
         assert_eq!(
             records[1],
             SltRecord::Query {

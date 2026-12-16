@@ -1,10 +1,11 @@
 hash-threshold 100
 
-statement ok
+statement ok commit-time initial_owner
 INSERT INTO Prop_Owner (_id, customer_number, property_number, _valid_from)
 VALUES (1, 145, 7797, TIMESTAMP '1998-01-10Z')
 
 query IIITTTT nosort
+SETTING DEFAULT VALID_TIME AS OF TIMESTAMP '1998-01-22Z'
 SELECT *
   FROM Prop_Owner AS x (_id,
                         customer_number,
@@ -17,16 +18,17 @@ SELECT *
 1
 145
 7797
-1998-01-10T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
 NULL
-2020-01-01T00:00Z[UTC]
+{{commit:initial_owner}}
 NULL
 
-statement ok
+statement ok commit-time change_owner
 INSERT INTO Prop_Owner (_id, customer_number, property_number, _valid_from)
 VALUES (1, 827, 7797, TIMESTAMP '1998-01-15Z')
 
 query IIITTTT nosort
+SETTING DEFAULT VALID_TIME AS OF TIMESTAMP '1998-01-22Z'
 SELECT *
   FROM Prop_Owner AS x (_id,
                         customer_number,
@@ -39,9 +41,9 @@ SELECT *
 1
 827
 7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-02T00:00Z[UTC]
+{{commit:change_owner}}
 NULL
 
 query IIITTTT rowsort
@@ -60,32 +62,33 @@ SELECT *
 1
 145
 7797
-1998-01-10T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
+{{commit:initial_owner}}
 NULL
 1
 145
 7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-01T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:change_owner}}
 1
 827
 7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-02T00:00Z[UTC]
+{{commit:change_owner}}
 NULL
 
-statement ok
+statement ok commit-time end_ownership
 DELETE
 FROM Prop_Owner
      FOR PORTION OF VALID_TIME FROM TIMESTAMP '1998-01-20Z' TO NULL
 WHERE Prop_Owner.property_number = 7797
 
 query IIITTTT nosort
+SETTING DEFAULT VALID_TIME AS OF TIMESTAMP '1998-01-22Z'
 SELECT *
   FROM Prop_Owner
          AS x (_id,
@@ -114,33 +117,33 @@ SELECT *
 1
 145
 7797
-1998-01-10T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
+{{commit:initial_owner}}
 NULL
 1
 145
 7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-01T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:change_owner}}
 1
 827
 7797
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:change_owner}}
 NULL
 1
 827
 7797
-1998-01-20T00:00Z[UTC]
+1998-01-20 00:00:00+00:00
 NULL
-2020-01-02T00:00Z[UTC]
-2020-01-03T00:00Z[UTC]
+{{commit:change_owner}}
+{{commit:end_ownership}}
 
-statement ok
+statement ok commit-time add_earlier_ownership
 INSERT INTO Prop_Owner (_id, customer_number, property_number, _valid_from, _valid_to)
 VALUES (1, 145, 7797, TIMESTAMP '1998-01-03Z', TIMESTAMP '1998-01-10Z')
 
@@ -160,40 +163,40 @@ SELECT *
 1
 145
 7797
-1998-01-03T00:00Z[UTC]
-1998-01-10T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
+1998-01-03 00:00:00+00:00
+1998-01-10 00:00:00+00:00
+{{commit:add_earlier_ownership}}
 NULL
 1
 145
 7797
-1998-01-10T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
+{{commit:initial_owner}}
 NULL
 1
 145
 7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-01T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:change_owner}}
 1
 827
 7797
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:change_owner}}
 NULL
 1
 827
 7797
-1998-01-20T00:00Z[UTC]
+1998-01-20 00:00:00+00:00
 NULL
-2020-01-02T00:00Z[UTC]
-2020-01-03T00:00Z[UTC]
+{{commit:change_owner}}
+{{commit:end_ownership}}
 
-statement ok
+statement ok commit-time remove_early_ownership
 DELETE
 FROM Prop_Owner
 FOR PORTION OF VALID_TIME
@@ -215,47 +218,47 @@ SELECT *
 1
 145
 7797
-1998-01-03T00:00Z[UTC]
-1998-01-05T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
-2020-01-05T00:00Z[UTC]
+1998-01-03 00:00:00+00:00
+1998-01-05 00:00:00+00:00
+{{commit:add_earlier_ownership}}
+{{commit:remove_early_ownership}}
 1
 145
 7797
-1998-01-05T00:00Z[UTC]
-1998-01-10T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-10 00:00:00+00:00
+{{commit:add_earlier_ownership}}
 NULL
 1
 145
 7797
-1998-01-10T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
+{{commit:initial_owner}}
 NULL
 1
 145
 7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-01T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:change_owner}}
 1
 827
 7797
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:change_owner}}
 NULL
 1
 827
 7797
-1998-01-20T00:00Z[UTC]
+1998-01-20 00:00:00+00:00
 NULL
-2020-01-02T00:00Z[UTC]
-2020-01-03T00:00Z[UTC]
+{{commit:change_owner}}
+{{commit:end_ownership}}
 
-statement ok
+statement ok commit-time correct_ownership
 INSERT INTO Prop_Owner (_id,
                         customer_number,
                         property_number,
@@ -280,66 +283,59 @@ SELECT *
 1
 145
 7797
-1998-01-03T00:00Z[UTC]
-1998-01-05T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
-2020-01-05T00:00Z[UTC]
+1998-01-03 00:00:00+00:00
+1998-01-05 00:00:00+00:00
+{{commit:add_earlier_ownership}}
+{{commit:remove_early_ownership}}
 1
 145
 7797
-1998-01-05T00:00Z[UTC]
-1998-01-10T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-10 00:00:00+00:00
+{{commit:add_earlier_ownership}}
+{{commit:correct_ownership}}
 1
 145
 7797
-1998-01-05T00:00Z[UTC]
-1998-01-12T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-12 00:00:00+00:00
+{{commit:correct_ownership}}
 NULL
 1
 145
 7797
-1998-01-10T00:00Z[UTC]
-1998-01-12T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
+{{commit:initial_owner}}
+{{commit:correct_ownership}}
 1
 145
 7797
-1998-01-12T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
-1
-145
-7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-01T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:change_owner}}
 1
 827
 7797
-1998-01-12T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-12 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:correct_ownership}}
 NULL
 1
 827
 7797
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:change_owner}}
+{{commit:correct_ownership}}
 1
 827
 7797
-1998-01-20T00:00Z[UTC]
+1998-01-20 00:00:00+00:00
 NULL
-2020-01-02T00:00Z[UTC]
-2020-01-03T00:00Z[UTC]
+{{commit:change_owner}}
+{{commit:end_ownership}}
 
 query IIITTTT nosort
 SELECT *
@@ -357,12 +353,12 @@ SELECT *
 1
 145
 7797
-1998-01-05T00:00Z[UTC]
-1998-01-12T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-12 00:00:00+00:00
+{{commit:correct_ownership}}
 NULL
 
-statement ok
+statement ok commit-time remove_week_ownership
 DELETE
 FROM Prop_Owner
 FOR ALL VALID_TIME AS x
@@ -384,66 +380,59 @@ SELECT *
 1
 145
 7797
-1998-01-03T00:00Z[UTC]
-1998-01-05T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
-2020-01-05T00:00Z[UTC]
+1998-01-03 00:00:00+00:00
+1998-01-05 00:00:00+00:00
+{{commit:add_earlier_ownership}}
+{{commit:remove_early_ownership}}
 1
 145
 7797
-1998-01-05T00:00Z[UTC]
-1998-01-10T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-10 00:00:00+00:00
+{{commit:add_earlier_ownership}}
+{{commit:correct_ownership}}
 1
 145
 7797
-1998-01-05T00:00Z[UTC]
-1998-01-12T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
-2020-01-07T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-12 00:00:00+00:00
+{{commit:correct_ownership}}
+{{commit:remove_week_ownership}}
 1
 145
 7797
-1998-01-10T00:00Z[UTC]
-1998-01-12T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
+{{commit:initial_owner}}
+{{commit:correct_ownership}}
 1
 145
 7797
-1998-01-12T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
-1
-145
-7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-01T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:change_owner}}
 1
 827
 7797
-1998-01-12T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-12 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:correct_ownership}}
 NULL
 1
 827
 7797
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:change_owner}}
+{{commit:correct_ownership}}
 1
 827
 7797
-1998-01-20T00:00Z[UTC]
+1998-01-20 00:00:00+00:00
 NULL
-2020-01-02T00:00Z[UTC]
-2020-01-03T00:00Z[UTC]
+{{commit:change_owner}}
+{{commit:end_ownership}}
 
 query T nosort
 SELECT DISTINCT x._system_from
@@ -452,15 +441,15 @@ SELECT DISTINCT x._system_from
          FOR ALL VALID_TIME AS x
  ORDER BY x._system_from ASC
 ----
-2020-01-01T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:change_owner}}
+{{commit:add_earlier_ownership}}
+{{commit:correct_ownership}}
 
 query ITT nosort
 SELECT *
   FROM Prop_Owner
-         FOR SYSTEM_TIME AS OF TIMESTAMP '2019-01-01T00:00:00Z'
+         FOR SYSTEM_TIME AS OF TIMESTAMP '1900-01-01T00:00:00Z'
          FOR ALL VALID_TIME
          AS x (customer_number, _valid_from, _valid_to)
 ----
@@ -469,44 +458,44 @@ SELECT *
 query ITT nosort
 SELECT *
   FROM Prop_Owner
-         FOR SYSTEM_TIME AS OF TIMESTAMP '2020-01-01T12:00:00Z'
+         FOR SYSTEM_TIME AS OF TIMESTAMP WITH TIME ZONE {{commit:initial_owner}}
          FOR ALL VALID_TIME
          AS x (customer_number, _valid_from, _valid_to)
 ----
 145
-1998-01-10T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
 NULL
 
 query ITT rowsort
 SELECT *
   FROM Prop_Owner
-         FOR SYSTEM_TIME AS OF TIMESTAMP '2020-01-02T12:00:00Z'
+         FOR SYSTEM_TIME AS OF TIMESTAMP WITH TIME ZONE {{commit:change_owner}}
          FOR ALL VALID_TIME
          AS x (customer_number, _valid_from, _valid_to)
 ----
 145
-1998-01-10T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
 827
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
 
 query ITT rowsort
 SELECT *
   FROM Prop_Owner
-         FOR SYSTEM_TIME AS OF TIMESTAMP '2020-01-05T12:00:00Z'
+         FOR SYSTEM_TIME AS OF TIMESTAMP WITH TIME ZONE {{commit:remove_early_ownership}}
          FOR ALL VALID_TIME
          AS x (customer_number, _valid_from, _valid_to)
 ----
 145
-1998-01-05T00:00Z[UTC]
-1998-01-10T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-10 00:00:00+00:00
 145
-1998-01-10T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
 827
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
 
 query ITT nosort
 SELECT *
@@ -515,8 +504,8 @@ SELECT *
          AS x (customer_number, _valid_from, _valid_to)
 ----
 827
-1998-01-12T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
+1998-01-12 00:00:00+00:00
+1998-01-20 00:00:00+00:00
 
 query ITT nosort
 SELECT *
@@ -526,8 +515,8 @@ SELECT *
          AS x (customer_number, _system_from, _system_to)
 ----
 145
-2020-01-04T00:00Z[UTC]
-2020-01-05T00:00Z[UTC]
+{{commit:add_earlier_ownership}}
+{{commit:remove_early_ownership}}
 
 query ITT rowsort
 SELECT *
@@ -537,27 +526,26 @@ SELECT *
          AS x (customer_number, _system_from, _system_to)
 ----
 145
-2020-01-01T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:correct_ownership}}
 827
-2020-01-06T00:00Z[UTC]
+{{commit:correct_ownership}}
 NULL
 
 query ITT nosort
 SELECT *
   FROM Prop_Owner
-         FOR SYSTEM_TIME AS OF TIMESTAMP '2022-09-11 15:14:01+00:00'
+         FOR SYSTEM_TIME AS OF TIMESTAMP WITH TIME ZONE {{commit:remove_week_ownership}}
          FOR VALID_TIME AS OF TIMESTAMP '1998-01-13Z'
          AS x (customer_number, _system_from, _system_to)
 ----
 827
-2020-01-06T00:00Z[UTC]
+{{commit:correct_ownership}}
 NULL
 
-statement ok
+statement ok commit-time another_property
 INSERT INTO Prop_Owner (_id, customer_number, property_number, _valid_from)
 VALUES (2, 827, 3621, TIMESTAMP '1998-01-15Z')
-----
 
 query IIITTTT rowsort
 SELECT *
@@ -575,75 +563,69 @@ SELECT *
 1
 145
 7797
-1998-01-03T00:00Z[UTC]
-1998-01-05T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
-2020-01-05T00:00Z[UTC]
+1998-01-03 00:00:00+00:00
+1998-01-05 00:00:00+00:00
+{{commit:add_earlier_ownership}}
+{{commit:remove_early_ownership}}
 1
 145
 7797
-1998-01-05T00:00Z[UTC]
-1998-01-10T00:00Z[UTC]
-2020-01-04T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-10 00:00:00+00:00
+{{commit:add_earlier_ownership}}
+{{commit:correct_ownership}}
 1
 145
 7797
-1998-01-05T00:00Z[UTC]
-1998-01-12T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
-2020-01-07T00:00Z[UTC]
+1998-01-05 00:00:00+00:00
+1998-01-12 00:00:00+00:00
+{{commit:correct_ownership}}
+{{commit:remove_week_ownership}}
 1
 145
 7797
-1998-01-10T00:00Z[UTC]
-1998-01-12T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-10 00:00:00+00:00
+1998-01-15 00:00:00+00:00
+{{commit:initial_owner}}
+{{commit:correct_ownership}}
 1
 145
 7797
-1998-01-12T00:00Z[UTC]
-1998-01-15T00:00Z[UTC]
-2020-01-01T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
-1
-145
-7797
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-01T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
+{{commit:initial_owner}}
+{{commit:change_owner}}
 1
 827
 7797
-1998-01-12T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-12 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:correct_ownership}}
 NULL
 1
 827
 7797
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-02T00:00Z[UTC]
-2020-01-06T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:change_owner}}
+{{commit:correct_ownership}}
 1
 827
 7797
-1998-01-20T00:00Z[UTC]
+1998-01-20 00:00:00+00:00
 NULL
-2020-01-02T00:00Z[UTC]
-2020-01-03T00:00Z[UTC]
+{{commit:change_owner}}
+{{commit:end_ownership}}
 2
 827
 3621
-1998-01-15T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
 NULL
-2020-01-08T00:00Z[UTC]
+{{commit:another_property}}
 NULL
 
 query I nosort
+SETTING DEFAULT VALID_TIME AS OF TIMESTAMP '1998-01-22Z'
 SELECT P2.property_number
 FROM Prop_Owner AS P1,
      Prop_Owner AS P2
@@ -667,8 +649,8 @@ WHERE P1.property_number = 7797
   AND P1._VALID_TIME OVERLAPS P2._VALID_TIME
 ----
 3621
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
 
 query I nosort
 SELECT P2.property_number
@@ -680,6 +662,7 @@ SELECT P2.property_number
 3621
 
 query ITT nosort
+SETTING DEFAULT VALID_TIME AS OF TIMESTAMP '1998-01-22Z'
 SELECT P2.property_number,
        LOWER(P1._system_time * P2._system_time) AS Recorded_Start,
        UPPER(P1._system_time * P2._system_time) AS Recorded_Stop
@@ -707,9 +690,9 @@ WHERE P1.property_number = 7797
   AND P1._SYSTEM_TIME OVERLAPS P2._SYSTEM_TIME
 ----
 3621
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-08T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:another_property}}
 NULL
 
 query ITT nosort
@@ -728,10 +711,11 @@ WHERE P1.property_number = 7797
   AND P1._SYSTEM_TIME OVERLAPS P2._SYSTEM_TIME
 ----
 3621
-2020-01-08T00:00Z[UTC]
+{{commit:another_property}}
 NULL
 
 query IT nosort
+SETTING DEFAULT VALID_TIME AS OF TIMESTAMP '1998-01-22Z'
 SELECT P2.property_number,
        P2._system_from AS Recorded_Start
 FROM Prop_Owner
@@ -759,9 +743,9 @@ WHERE P1.property_number = 7797
   AND P1._SYSTEM_TIME CONTAINS PERIOD(P2._system_from, P2._system_to)
 ----
 3621
-1998-01-15T00:00Z[UTC]
-1998-01-20T00:00Z[UTC]
-2020-01-08T00:00Z[UTC]
+1998-01-15 00:00:00+00:00
+1998-01-20 00:00:00+00:00
+{{commit:another_property}}
 
 query IT nosort
 SELECT P2.property_number, P2._system_from AS Recorded_Start
@@ -773,5 +757,5 @@ SELECT P2.property_number, P2._system_from AS Recorded_Start
    AND P1._SYSTEM_TIME CONTAINS PERIOD(P2._system_from, P2._system_to)
 ----
 3621
-2020-01-08T00:00Z[UTC]
+{{commit:another_property}}
 
