@@ -609,6 +609,7 @@ class LogShellTests(ShellCase):
             (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
             (atomic, " || annex.row_deadlines.slots != trim.from", ""),
             (projected, ".chain(self.pin)", ""),
+            (projected, ".chain(head.meta.oldest_pin())", ""),
             (policy, "!prepared.snapshot.still_applies(self.database)", "false"),
             (policy, "self.database.pinned_floor_time() != prepared.pin", "false"),
             (policy, "!= prepared.slots", "== prepared.slots"),

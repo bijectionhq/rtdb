@@ -290,8 +290,10 @@ impl RetentionPlan {
             project_floor_us = self.clock.now().saturating_duration_since(projecting).as_micros() as u64);
         let mut history = head.catalog().fold().clone();
         history.fold_publish(t_through, window, None);
+        // A pin admitted after the frozen cut cannot be read from its checkpoint image.
         let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));
-        let reader = lane_time.into_iter().chain(self.pin).fold(history.read_floor(), Timestamp::min);
+        let reader = lane_time.into_iter().chain(self.pin).chain(head.meta.oldest_pin())
+            .fold(history.read_floor(), Timestamp::min);
         let publish = self.pages.image.publish(basis.frontier, basis.through, t_through, self.pages.chain, reader, in_force.position);
 
         let retained = Version(floor.position.max(in_force.position));

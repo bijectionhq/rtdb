@@ -594,6 +594,7 @@ rule FlushOnBytesOrAge {
     -- The actor checks its epoch, segment, pending cut and tip, stream, catalog, previous publication and refreshed erase ledgers before advancing retention.
     -- A later batch may extend the same prefix without invalidating the searches.
     -- A changed restore chain, window, raised floor, pin, reader lease, reaction root or floor in force requires new searches.
+    -- A policy root carries the floor held by pins admitted before publication, including pins newer than its frozen image.
     -- The actor may reuse immutable pages for those searches only while their publication basis still matches.
     -- A lost annex comparison requires fresh validation before any retirement is recorded.
     -- The actor registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.

@@ -71,6 +71,8 @@ async fn policy_retention_reprojects_a_pin_admitted_after_the_search_while_write
         gate.wait().await;
         while pipeline.inspect(|db| db.state().cut.is_some()).await { tokio::task::yield_now().await; }
         assert_eq!(pipeline.job_root().await.unwrap().unwrap().through, frontier);
+        let held = pipeline.inspect(|db| db.state().newest_root().unwrap().root_publish.reader_lease_floor).await;
+        assert_eq!(held, first.system_time);
         assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), prior);
     }).await.unwrap();
     let reader = cell.reader(DATABASE).await;
