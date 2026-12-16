@@ -1022,6 +1022,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Each opened database receives a per-database fair-share memory handle backed by the node's memory pool, guaranteeing each active tenant its weighted floor while permitting elastic bursting into idle headroom and refusing over-share tenants before starving under-share siblings.
 -- An over-share reservation cannot exceed the remaining bytes after protecting sibling floors, even at the maximum pool limit.
 -- A deterministic multi-resource DRF/deficit round-robin QoS governor bounds per-database memory, compute, log-append, and active-request contention on the node process.
+-- Queued databases tied for the lowest weighted dominant share accrue weighted credit together and spend it in queue order before another round begins.
+-- Scheduling skips empty rounds, discards leftover credit when a queue drains, and leaves queues unchanged for non-finite costs.
 -- Deregistration retires the database's outstanding resource charges.
 -- Even at maximum representable capacity, admission respects remaining capacity and protected sibling shares.
 -- A lease survives policy updates on its registration but cannot release a later registration's charges for the same database.

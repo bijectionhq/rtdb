@@ -357,67 +357,54 @@ impl QosGovernor {
         }
     }
 
-    /// Selects the next queued tenant to run using weighted DRF + Deficit Round-Robin:
-    /// prioritizes the lowest weighted dominant share, breaking ties via weighted DRR deficit.
+    fn weighted_dominant_share(&self, tenant: DatabaseId) -> f64 {
+        let entry = &self.tenants[&tenant];
+        self.dominant_share(entry.usage) / self.normalized_weight(entry.qos.weight)
+    }
+
+    /// Schedules among tenants with the lowest weighted dominant share.
+    /// Non-finite costs leave the queue untouched.
     pub fn next_scheduled(&mut self, cost: f64) -> Option<DatabaseId> {
-        let cost = cost.max(0.01);
-        let len = self.drr_ring.len();
-        if len == 0 {
+        if !cost.is_finite() {
             return None;
         }
-        // First pick among queued tenants with strictly minimal weighted dominant share (DRF);
-        // when tied (e.g. equal current usage), advance Deficit Round-Robin with weighted quantum.
-        let mut best_idx = None;
-        let mut best_wds = f64::INFINITY;
-        let mut all_equal_wds = true;
-        let mut first_wds = None;
+        let cost = cost.max(0.01);
+        let minimum = self.drr_ring.iter()
+            .map(|&id| self.weighted_dominant_share(id))
+            .reduce(f64::min)?;
+        let eligible = |gov: &Self, id| gov.weighted_dominant_share(id) <= minimum + 1e-9;
 
-        for (idx, &tenant) in self.drr_ring.iter().enumerate() {
-            let Some(entry) = self.tenants.get(&tenant) else { continue };
-            if entry.queued == 0 { continue; }
-            let wds = self.dominant_share(entry.usage) / self.normalized_weight(entry.qos.weight);
-            match first_wds {
-                None => first_wds = Some(wds),
-                Some(first) if (wds - first).abs() > 1e-9 => all_equal_wds = false,
-                _ => {}
-            }
-            if wds < best_wds - 1e-9 {
-                best_wds = wds;
-                best_idx = Some(idx);
-            }
-        }
-
-        if !all_equal_wds && let Some(idx) = best_idx {
-            let tenant = self.drr_ring.remove(idx)?;
-            let entry = self.tenants.get_mut(&tenant)?;
-            entry.queued -= 1;
-            if entry.queued > 0 {
-                self.drr_ring.push_back(tenant);
-            }
-            return Some(tenant);
-        }
-
-        // Standard weighted Deficit Round-Robin loop.
-        loop {
-            let tenant = self.drr_ring.pop_front()?;
-            let Some(entry) = self.tenants.get_mut(&tenant) else { continue };
-            if entry.queued == 0 {
-                entry.deficit = 0.0;
-                continue;
-            }
-            entry.deficit += self.drr_quantum * f64::from(entry.qos.weight);
-            if entry.deficit + 1e-12 >= cost {
-                entry.deficit -= cost;
-                entry.queued -= 1;
-                if entry.queued > 0 {
-                    self.drr_ring.push_back(tenant);
-                } else {
-                    entry.deficit = 0.0;
+        // Advance all tied tenants by the same number of whole rounds.
+        // Spend outstanding credit first, even when a sibling has a higher share.
+        let (index, rounds) = self.drr_ring.iter().copied().enumerate()
+            .filter(|&(_, id)| eligible(self, id))
+            .map(|(index, id)| {
+                let entry = &self.tenants[&id];
+                let quantum = self.drr_quantum * f64::from(entry.qos.weight);
+                let missing = (cost - entry.deficit - 1e-12).max(0.0);
+                (index, (missing / quantum).ceil())
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        if rounds > 0.0 {
+            for &id in &self.drr_ring {
+                if eligible(self, id) {
+                    let entry = self.tenants.get_mut(&id).expect("queued tenant registered");
+                    let quantum = self.drr_quantum * f64::from(entry.qos.weight);
+                    entry.deficit = (entry.deficit + rounds * quantum).min(f64::MAX);
                 }
-                return Some(tenant);
             }
+        }
+
+        let tenant = self.drr_ring.remove(index)?;
+        let entry = self.tenants.get_mut(&tenant).expect("queued tenant registered");
+        entry.queued -= 1;
+        if entry.queued == 0 {
+            entry.deficit = 0.0;
+        } else {
+            entry.deficit = (entry.deficit - cost).max(0.0);
             self.drr_ring.push_back(tenant);
         }
+        Some(tenant)
     }
 
     pub fn stats(&self, tenant: DatabaseId) -> Option<TenantQosStats> {
@@ -623,6 +610,41 @@ mod tests {
         gov.deregister(db(1));
         assert_eq!(gov.active_tenants(), 1);
         assert_eq!(gov.total_usage(), ResourceDemand::default());
+    }
+
+    #[test]
+    fn tied_tenants_spend_weighted_deficits_before_starting_another_round() {
+        for with_busy_sibling in [false, true] {
+            let mut gov = QosGovernor::new(ResourceCapacities::default());
+            gov.register(db(1), TenantQos { weight: 3, ..Default::default() });
+            for _ in 0..12 {
+                gov.enqueue(db(1));
+                gov.enqueue(db(2));
+            }
+            if with_busy_sibling {
+                gov.admit(db(3), ResourceDemand::request(1)).unwrap();
+                gov.enqueue(db(3));
+            }
+            let served: Vec<_> = (0..12).map(|_| gov.next_scheduled(1.0).unwrap()).collect();
+            assert_eq!(served.iter().filter(|&&id| id == db(1)).count(), 9);
+            assert_eq!(served.iter().filter(|&&id| id == db(2)).count(), 3);
+        }
+    }
+
+    #[test]
+    fn scheduling_skips_empty_rounds_and_clears_credit_when_drained() {
+        let mut gov = QosGovernor::new(ResourceCapacities::default());
+        gov.register(db(1), TenantQos { weight: 3, ..Default::default() });
+        gov.enqueue(db(2));
+        gov.enqueue(db(1));
+        assert_eq!(gov.next_scheduled(f64::INFINITY), None);
+        assert_eq!(gov.next_scheduled(f64::NAN), None);
+        assert_eq!(gov.next_scheduled(1_000_000_000_000.0), Some(db(1)));
+        assert_eq!(gov.stats(db(1)).unwrap().deficit, 0.0);
+        assert_eq!(gov.stats(db(2)).unwrap().deficit, 333_333_333_334.0);
+        assert_eq!(gov.next_scheduled(1.0), Some(db(2)));
+        assert_eq!(gov.stats(db(2)).unwrap().deficit, 0.0);
+        assert_eq!(gov.next_scheduled(1.0), None);
     }
 
     #[test]
