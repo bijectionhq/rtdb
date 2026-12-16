@@ -6,7 +6,14 @@ use arrow_buffer::Buffer;
 use bytes::Bytes;
 use rtdb_columnar::{FundedBatch, FundedColumn, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{batch::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{Membership, PointDirectory, PointNode}};
+use rtdb_format::{
+    batch::EventBatch,
+    ipc::{PageDecoder, PageProjection, inspect_file_reserved},
+    metadata::{MetadataFile, MetadataNode, OpenedPointDirectory},
+    page_directory::PageDirectory,
+    run_index::{Membership, PointDirectory, PointNode},
+    zone_map::{ClosedUnitsFilter, PageZoneMap, ValidTimeRange, ZoneMapDecision, ZoneMapFilter},
+};
 use rtdb_format::table_keys::TableSlug;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
@@ -40,10 +47,101 @@ pub enum DataProjection<'a> {
     PutColumns(&'a [String]),
 }
 
+/// Counters tracking O(1) zone-map page pruning before page fetches/decodes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ZoneMapPruningStats {
+    pub pages_considered: u64,
+    pub pages_skipped: u64,
+    pub pages_skipped_empty: u64,
+    pub pages_skipped_label: u64,
+    pub pages_skipped_valid_time: u64,
+    pub pages_skipped_erased: u64,
+    pub pages_decoded: u64,
+}
+
+impl ZoneMapPruningStats {
+    pub fn record_decision(&mut self, decision: ZoneMapDecision) {
+        self.pages_considered = self.pages_considered.saturating_add(1);
+        match decision {
+            ZoneMapDecision::MayMatch => {}
+            ZoneMapDecision::SkipEmpty => {
+                self.pages_skipped = self.pages_skipped.saturating_add(1);
+                self.pages_skipped_empty = self.pages_skipped_empty.saturating_add(1);
+            }
+            ZoneMapDecision::SkipLabelClearance => {
+                self.pages_skipped = self.pages_skipped.saturating_add(1);
+                self.pages_skipped_label = self.pages_skipped_label.saturating_add(1);
+            }
+            ZoneMapDecision::SkipValidTime => {
+                self.pages_skipped = self.pages_skipped.saturating_add(1);
+                self.pages_skipped_valid_time = self.pages_skipped_valid_time.saturating_add(1);
+            }
+            ZoneMapDecision::SkipAllErased => {
+                self.pages_skipped = self.pages_skipped.saturating_add(1);
+                self.pages_skipped_erased = self.pages_skipped_erased.saturating_add(1);
+            }
+        }
+    }
+
+    pub fn record_decoded(&mut self) {
+        self.pages_decoded = self.pages_decoded.saturating_add(1);
+    }
+}
+
+/// Evaluates whether a page with an optional [`PageDirectory`] may match the given IFC clearance,
+/// valid-time window, and closed erasure units in O(1) time.
+///
+/// Conservatively returns `true` when `directory` is `None` or lacks `RTDBDIR3` zone maps.
+pub fn may_match_zone_map(
+    directory: Option<&PageDirectory>,
+    page: usize,
+    clearance_mask: Option<u64>,
+    valid_range: Option<ValidTimeRange>,
+    closed_units: &ClosedUnitsFilter<'_>,
+) -> bool {
+    let Some(directory) = directory else {
+        return true;
+    };
+    let filter = ZoneMapFilter {
+        clearance_mask,
+        valid_range,
+        closed_units: *closed_units,
+    };
+    directory.may_match_zone_map(page, &filter)
+}
+
 impl PageReader {
     pub fn storage(&self) -> &BufferPool { &self.storage }
     pub fn key(&self) -> &ObjectKey { &self.key }
     pub fn opened(&self) -> Option<&OpenedLayout> { self.opened.as_ref() }
+    pub fn directory(&self) -> Option<&Arc<PageDirectory>> {
+        self.opened.as_ref().and_then(|opened| opened.layout.directory.as_ref())
+    }
+    pub fn zone_map(&self, page: usize) -> Option<&PageZoneMap> {
+        self.directory().and_then(|dir| dir.zone_map(page))
+    }
+    pub fn zone_map_salt(&self) -> Option<&[u8; 32]> {
+        self.directory().and_then(|dir| dir.zone_map_salt())
+    }
+    pub fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
+        self.directory()
+            .map_or(ZoneMapDecision::MayMatch, |dir| dir.evaluate_zone_map(page, filter))
+    }
+    pub fn may_match_zone_map(
+        &self,
+        page: usize,
+        clearance_mask: Option<u64>,
+        valid_range: Option<ValidTimeRange>,
+        closed_units: &ClosedUnitsFilter<'_>,
+    ) -> bool {
+        may_match_zone_map(
+            self.directory().map(Arc::as_ref),
+            page,
+            clearance_mask,
+            valid_range,
+            closed_units,
+        )
+    }
     pub fn clear_layout(&mut self) { self.opened = None; }
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
@@ -430,6 +528,29 @@ impl RoutedPages {
         check()
     }
 
+    /// Prunes routed pages in O(1) using `RTDBDIR3` per-page zone maps BEFORE fetching or decoding any page.
+    /// Legacy tries without zone maps retain every routed page with zero false negatives.
+    /// Returns the number of pages skipped.
+    pub fn prune_by_zone_map(
+        &mut self,
+        filter: &ZoneMapFilter<'_>,
+        mut stats: Option<&mut ZoneMapPruningStats>,
+    ) -> usize {
+        let mut skipped = 0usize;
+        for (page, bounds) in std::mem::take(&mut self.pages) {
+            let decision = self.file.evaluate_zone_map(page, filter);
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decision(decision);
+            }
+            if decision.may_match() {
+                self.pages.insert(page, bounds);
+            } else {
+                skipped += 1;
+            }
+        }
+        skipped
+    }
+
     /// With no page index, every page may hold a matching IID.
     pub fn is_indexed(&self) -> bool { self.indexed }
 }
@@ -580,6 +701,11 @@ pub async fn held_versions_of(
         Err(error) => return Err(error),
     };
     for page in 0..count {
+        if let (Some(zm), Some(salt)) = (file.zone_map(page), file.zone_map_salt()) {
+            if !zm.may_contain_any_erasure_unit(salt, units) {
+                continue;
+            }
+        }
         found.pages += 1;
         let (batch, _charge) = match file.decode_event_page(page, memory, DataProjection::PutColumns(&columns), true).await {
             Ok(decoded) => decoded,
@@ -613,13 +739,40 @@ pub async fn trie_events_in(
     visit_routed(routed, memory, cancellation, selected, put_columns, None, visit).await
 }
 
+/// Zone-map-pruned variant of [`trie_events_in`]: skips unreadable/out-of-range/erased pages in O(1)
+/// before fetching or decompressing their Arrow IPC frames, recording exact skip/decode counts in `stats`.
+pub async fn trie_events_in_with_zone_map(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    filter: &ZoneMapFilter<'_>, stats: Option<&mut ZoneMapPruningStats>,
+    visit: impl FnMut(super::StoredEvent) -> Result<()>,
+) -> Result<()> {
+    let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
+    visit_routed_with_zone_map(routed, memory, cancellation, selected, put_columns, None, Some(filter), stats, visit).await
+}
+
 pub(super) async fn visit_routed(
     routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
-    mut learning: Option<&mut super::point_routes::Learning>, mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
+    learning: Option<&mut super::point_routes::Learning>, visit: impl FnMut(super::StoredEvent) -> Result<()>,
+) -> Result<()> {
+    visit_routed_with_zone_map(routed, memory, cancellation, selected, put_columns, learning, None, None, visit).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn visit_routed_with_zone_map(
+    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    mut learning: Option<&mut super::point_routes::Learning>,
+    zone_map_filter: Option<&ZoneMapFilter<'_>>,
+    mut stats: Option<&mut ZoneMapPruningStats>,
+    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     use super::read_set::EventSelection;
     let mut routed = routed;
+    if let Some(filter) = zone_map_filter {
+        routed.prune_by_zone_map(filter, stats.as_deref_mut());
+    }
     let points = match selected {
         EventSelection::Span(lo, hi) => lo == hi,
         EventSelection::Selected(_) => true,
@@ -641,6 +794,9 @@ pub(super) async fn visit_routed(
     let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
     for (page, (_, rows)) in pages {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
+        if let Some(s) = stats.as_deref_mut() {
+            s.record_decoded();
+        }
         let (batch, _charge) = file.decode_event_page(page, memory, projection, true).await?;
         let events = EventBatch::new(batch)?;
         if rows.is_some_and(|count| count != events.len()) {
@@ -762,6 +918,31 @@ impl KeyedTrie {
 
     pub(crate) fn directory(&self) -> Option<&Arc<PageDirectory>> {
         self.file.opened().and_then(|opened| opened.layout.directory.as_ref())
+    }
+
+    pub(crate) fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
+        self.file.evaluate_zone_map(page, filter)
+    }
+
+    pub(crate) fn prune_by_zone_map(
+        &mut self,
+        filter: &ZoneMapFilter<'_>,
+        mut stats: Option<&mut ZoneMapPruningStats>,
+    ) -> usize {
+        let before = self.pages.len();
+        let mut kept = Vec::with_capacity(before);
+        for page in std::mem::take(&mut self.pages) {
+            let decision = self.file.evaluate_zone_map(page.page, filter);
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decision(decision);
+            }
+            if decision.may_match() {
+                kept.push(page);
+            }
+        }
+        let skipped = before - kept.len();
+        self.pages = kept;
+        skipped
     }
 }
 
@@ -961,6 +1142,273 @@ mod audit_sink_tests {
         assert_eq!(std::mem::size_of::<NoAudit>(), 0);
         assert!(!NoAudit::ENABLED);
         assert!(AuditCollector::ENABLED);
+    }
+
+    #[tokio::test]
+    async fn zone_map_pruning_skips_unreadable_and_out_of_window_pages_with_zero_decodes() {
+        use rtdb_catalog::{proto::publication, sealed_under};
+        use rtdb_format::{
+            batch::build_event_batch,
+            event::{StoredEvent, StoredOperation},
+            ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder,
+            table_keys::TrieKey,
+            zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapFilter, derive_zone_map_salt, label_bit, label_mask},
+        };
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::{
+            id::StatsSeed,
+            object::PhysicalObjectName,
+            ordered::StructFields,
+            time::Interval,
+            unit_digest::UnitDigest,
+            value::Value,
+        };
+
+        let store_backend = rtdb_unit_store::memory::writer();
+        let storage = Arc::new(BufferPool::new(store_backend, 8 << 20, rtdb_effects::system::monotonic()));
+        let memory = MemoryBudget::new(16 << 20);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let slug = TableSlug::for_oid(1);
+
+        let make_ev = |id: u8, valid: (i64, i64), label: &[u8], unit: &[u8]| StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([id; 16]),
+            system_from: Timestamp(10),
+            valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(vec![id])),
+                ("label".into(), Value::Binary(label.to_vec())),
+                ("_units".into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
+            ])),
+            recency: None,
+        };
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("label".into(), Value::Binary(Vec::new()).logical_type()),
+            ("_units".into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
+        ]);
+
+        // 4 distinct pages with distinct IID buckets, labels, valid-time windows, and erasure units.
+        let page_events = [
+            vec![make_ev(0x10, (100, 200), b"tenant-a", b"unit-a")],
+            vec![make_ev(0x50, (300, 400), b"tenant-b", b"unit-b")],
+            vec![make_ev(0x90, (500, 600), b"tenant-c", b"unit-c")],
+            vec![make_ev(0xD0, (700, 800), b"tenant-d", b"unit-d")],
+        ];
+        let batches: Vec<_> = page_events
+            .iter()
+            .map(|evs| build_event_batch(evs, Some(fields.clone()), None).unwrap())
+            .collect();
+        let data_bytes = write_file(&batches[0].schema(), &batches).unwrap();
+
+        let unit_salt = [0x5A; 32];
+        let zm_salt = derive_zone_map_salt(&unit_salt);
+
+        let build_trie = |seq_base: u64, with_zone_maps: bool| {
+            let storage = Arc::clone(&storage);
+            let memory = Arc::clone(&memory);
+            let data_bytes = data_bytes.clone();
+            let batches = batches.clone();
+            async move {
+                let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+                let leaves: Vec<usize> = batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
+                meta_builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), Some(leaves[3])]).unwrap();
+                let (metadata, _stats) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+                let dir = if with_zone_maps {
+                    PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &unit_salt, Some("label"), &memory).unwrap()
+                } else {
+                    PageDirectory::capture_bytes(&data_bytes, &memory).unwrap()
+                };
+                let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
+
+                let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+                let data_name = PhysicalObjectName { sequence: seq_base, ..producer };
+                let meta_name = PhysicalObjectName { sequence: seq_base + 1, ..producer };
+                let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
+                let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
+                let stored_data = storage.object_store().put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
+                let stored_meta = storage.object_store().put_unit(&meta_unit, &ARROW_FILE, meta_bytes.into()).await.unwrap();
+
+                let desc = publication::File {
+                    data: Some(publication::PhysicalObject {
+                        name: Some(data_name.history_name().into()),
+                        sha256: Some(stored_data.sha256.to_vec()),
+                        length: Some(stored_data.length),
+                        version: None,
+                        sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+                    }),
+                    metadata: Some(publication::PhysicalObject {
+                        name: Some(meta_name.history_name().into()),
+                        sha256: Some(stored_meta.sha256.to_vec()),
+                        length: Some(stored_meta.length),
+                        version: None,
+                        sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+                    }),
+                    trie_key: Some(TrieKey::l0(rtdb_value::coord::Version(1)).unwrap().to_string()),
+                    ..Default::default()
+                };
+                CatalogTrie::published(&desc).unwrap()
+            }
+        };
+
+        let trie_v3 = build_trie(10, true).await;
+        let trie_v1 = build_trie(20, false).await;
+
+        // 1. Unreadable clearance (zero intersection) skips all 4 pages with 0 decodes!
+        let mut stats = ZoneMapPruningStats::default();
+        let mut seen = Vec::new();
+        trie_events_in_with_zone_map(
+            &storage, &memory, &cancel, &slug, &trie_v3,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted().with_clearance(0),
+            Some(&mut stats),
+            |ev| { seen.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        assert!(seen.is_empty());
+        assert_eq!(stats.pages_considered, 4);
+        assert_eq!(stats.pages_skipped, 4);
+        assert_eq!(stats.pages_skipped_label, 4);
+        assert_eq!(stats.pages_decoded, 0);
+
+        // 2. Single-label clearance hits only matching page(s) and decodes zero unrelated pages.
+        let mut stats = ZoneMapPruningStats::default();
+        let mut seen = Vec::new();
+        let clearance_b = label_bit(&zm_salt, b"tenant-b");
+        trie_events_in_with_zone_map(
+            &storage, &memory, &cancel, &slug, &trie_v3,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted().with_clearance(clearance_b),
+            Some(&mut stats),
+            |ev| { seen.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        assert!(seen.contains(&Iid([0x50; 16])));
+        assert_eq!(stats.pages_considered, 4);
+        assert_eq!(stats.pages_skipped + stats.pages_decoded, 4);
+        assert!(stats.pages_skipped_label >= 2);
+
+        // 3. Valid-time window skips 3 out-of-window pages with exact 1 decode.
+        let mut stats = ZoneMapPruningStats::default();
+        let mut seen = Vec::new();
+        trie_events_in_with_zone_map(
+            &storage, &memory, &cancel, &slug, &trie_v3,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(520, 580).unwrap()),
+            Some(&mut stats),
+            |ev| { seen.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        assert_eq!(seen, vec![Iid([0x90; 16])]);
+        assert_eq!(stats.pages_skipped_valid_time, 3);
+        assert_eq!(stats.pages_decoded, 1);
+
+        // 4. Closed erasure units skip 2 erased pages before decoding.
+        let closed = [UnitDigest::of(b"unit-a").0, UnitDigest::of(b"unit-d").0];
+        let mut stats = ZoneMapPruningStats::default();
+        let mut seen = Vec::new();
+        trie_events_in_with_zone_map(
+            &storage, &memory, &cancel, &slug, &trie_v3,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted().with_closed_units(ClosedUnitsFilter::empty().with_digests(&closed)),
+            Some(&mut stats),
+            |ev| { seen.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        assert_eq!(seen, vec![Iid([0x50; 16]), Iid([0x90; 16])]);
+        assert_eq!(stats.pages_skipped_erased, 2);
+        assert_eq!(stats.pages_decoded, 2);
+
+        // 5. Legacy RTDBDIR1 trie without zone maps conservatively scans all 4 pages (zero false negatives).
+        let mut stats = ZoneMapPruningStats::default();
+        let mut seen = Vec::new();
+        trie_events_in_with_zone_map(
+            &storage, &memory, &cancel, &slug, &trie_v1,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted().with_clearance(0).with_valid_range(ValidTimeRange::half_open(0, 1).unwrap()),
+            Some(&mut stats),
+            |ev| { seen.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        assert_eq!(seen.len(), 4);
+        assert_eq!(stats.pages_skipped, 0);
+        assert_eq!(stats.pages_decoded, 4);
+
+        // 5b. KeyedTrie also prunes out-of-window pages via O(1) zone maps before decode.
+        let mut keyed = KeyedTrie::open(&storage, &memory, &slug, &trie_v3).await.unwrap();
+        let window_p2 = ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(520, 580).unwrap());
+        assert_eq!(keyed.evaluate_zone_map(0, &window_p2), ZoneMapDecision::SkipValidTime);
+        let mut keyed_stats = ZoneMapPruningStats::default();
+        let pruned_count = keyed.prune_by_zone_map(&window_p2, Some(&mut keyed_stats));
+        assert_eq!(pruned_count, 3);
+        assert_eq!(keyed.pages.len(), 1);
+        assert_eq!(keyed.pages[0].page, 2);
+        assert_eq!(keyed_stats.pages_skipped_valid_time, 3);
+
+        // 6. Randomized zero-false-negative sweep over 60 queries against full scan.
+        let all_labels: [&[u8]; 4] = [b"tenant-a", b"tenant-b", b"tenant-c", b"tenant-d"];
+        let all_units: [[u8; 32]; 4] = [
+            UnitDigest::of(b"unit-a").0,
+            UnitDigest::of(b"unit-b").0,
+            UnitDigest::of(b"unit-c").0,
+            UnitDigest::of(b"unit-d").0,
+        ];
+        let mut seed: u64 = 0x1234_5678_9ABC_DEF0;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            seed
+        };
+        let mut total_skipped = 0u64;
+        for _ in 0..60 {
+            let q_lo = (next() % 900) as i64;
+            let q_hi = q_lo + (next() % 300) as i64 + 1;
+            let q_range = ValidTimeRange::half_open(q_lo, q_hi).unwrap();
+            let chosen_mask_bits = next() % 16;
+            let chosen_labels: Vec<&[u8]> = (0..4)
+                .filter(|&i| (chosen_mask_bits >> i) & 1 != 0)
+                .map(|i| all_labels[i])
+                .collect();
+            let c_mask = label_mask(&zm_salt, chosen_labels.iter().copied());
+            let closed_bits = next() % 16;
+            let closed_u: Vec<[u8; 32]> = (0..4)
+                .filter(|&i| (closed_bits >> i) & 1 != 0)
+                .map(|i| all_units[i])
+                .collect();
+
+            let filter = ZoneMapFilter::unrestricted()
+                .with_clearance(c_mask)
+                .with_valid_range(q_range)
+                .with_closed_units(ClosedUnitsFilter::empty().with_digests(&closed_u));
+
+            let mut stats = ZoneMapPruningStats::default();
+            let mut pruned_iids = BTreeSet::new();
+            trie_events_in_with_zone_map(
+                &storage, &memory, &cancel, &slug, &trie_v3,
+                super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+                None,
+                &filter,
+                Some(&mut stats),
+                |ev| { pruned_iids.insert(ev.iid); Ok(()) },
+            ).await.unwrap();
+            total_skipped += stats.pages_skipped;
+
+            // Every ground-truth matching row MUST appear in `pruned_iids`.
+            for (idx, evs) in page_events.iter().enumerate() {
+                let ev = &evs[0];
+                let valid_ok = q_range.intersects(ev.valid_time.lower().0, ev.valid_time.upper().0);
+                let label_ok = chosen_labels.contains(&all_labels[idx]);
+                let unit_open = !closed_u.contains(&all_units[idx]);
+                if valid_ok && label_ok && unit_open {
+                    assert!(pruned_iids.contains(&ev.iid), "FALSE NEGATIVE for page {idx}");
+                }
+            }
+        }
+        assert!(total_skipped > 0);
     }
 }
 

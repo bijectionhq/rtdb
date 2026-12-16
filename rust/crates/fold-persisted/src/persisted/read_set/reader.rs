@@ -62,6 +62,21 @@ impl<'a> Reader<'a> {
     pub(super) async fn visit_selected(
         &self, table: &TableRef, selected: EventSelection<'_>, put_columns: Option<&[String]>, visit: &mut Visit<'_>,
     ) -> Result<()> {
+        self.visit_selected_with_zone_map(table, selected, put_columns, None, None, visit).await
+    }
+
+    /// Visits selected events across live segments and persisted tries, applying O(1) `RTDBDIR3`
+    /// zone-map pruning before fetching or decoding persisted data pages when `zone_map_filter` is provided.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn visit_selected_with_zone_map(
+        &self,
+        table: &TableRef,
+        selected: EventSelection<'_>,
+        put_columns: Option<&[String]>,
+        zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
+        mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+        visit: &mut Visit<'_>,
+    ) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
         let extra: Vec<_> = unit_mask_columns(erased, table).iter().copied()
             .filter(|column| put_columns.is_some_and(|columns| !columns.iter().any(|name| name.as_str() == *column)))
@@ -113,13 +128,32 @@ impl<'a> Reader<'a> {
             if point.is_some_and(|(iid, files)| evidence.excludes(pool, files, iid)) { continue; }
             let routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
                 |first, last| selected.meets(first, last)).await?;
-            let mut learning = point.and_then(|(iid, files)| {
-                if !routed.is_indexed() || trie.run_index.is_none() { return None; }
-                let rows = routed.pages.values().try_fold(0usize, |n, (_, rows)| n.checked_add((*rows)?))?;
-                evidence.learn(pool, files, iid, routed.branch_depth, rows)
-            });
+            // Do not publish negative point-route evidence when a caller-scoped zone-map filter prunes pages.
+            let mut learning = if zone_map_filter.is_none() {
+                point.and_then(|(iid, files)| {
+                    if !routed.is_indexed() || trie.run_index.is_none() { return None; }
+                    let rows = routed.pages.values().try_fold(0usize, |n, (_, rows)| n.checked_add((*rows)?))?;
+                    evidence.learn(pool, files, iid, routed.branch_depth, rows)
+                })
+            } else {
+                None
+            };
             let mut uncapped = |event: StoredEvent| match trie.clip_event(event) { Some(event) => admitted(event), None => Ok(()) };
-            page_reader::visit_routed(routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(), &mut uncapped).await?;
+            if let Some(filter) = zone_map_filter {
+                page_reader::visit_routed_with_zone_map(
+                    routed,
+                    &self.memory,
+                    &self.cancellation,
+                    selected,
+                    source_columns,
+                    learning.as_mut(),
+                    Some(filter),
+                    stats.as_deref_mut(),
+                    &mut uncapped,
+                ).await?;
+            } else {
+                page_reader::visit_routed(routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(), &mut uncapped).await?;
+            }
             if let Some(route) = learning { evidence.publish(route); }
         }
         Ok(())
@@ -812,5 +846,116 @@ mod batch_tests {
             if position == 19 { assert_eq!(opened, 1); }
             if position == 8 { assert_eq!(opened, 2); }
         }
+    }
+
+    #[tokio::test]
+    async fn reader_zone_map_pruning_skips_unreadable_and_out_of_window_pages() {
+        use crate::live::LiveIndex;
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
+        use rtdb_format::{
+            batch::build_event_batch,
+            ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder,
+            page_directory::PageDirectory,
+            table_keys::TrieKey,
+            trie::TrieConfig,
+            zone_map::{ValidTimeRange, ZoneMapFilter, derive_zone_map_salt, label_bit},
+        };
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::{
+            id::StatsSeed,
+            object::PhysicalObjectName,
+            time::Interval,
+        };
+
+        let store_backend = rtdb_unit_store::memory::writer();
+        let storage = Arc::new(BufferPool::new(store_backend, 8 << 20, rtdb_effects::system::monotonic()));
+        let memory = MemoryBudget::new(16 << 20);
+        let table = TableRef::new("app", "events");
+
+        let make_ev = |id: u8, valid: (i64, i64), label: &[u8]| StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([id; 16]),
+            system_from: Timestamp(10),
+            valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(vec![id])),
+                ("label".into(), Value::Binary(label.to_vec())),
+            ])),
+            recency: None,
+        };
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("label".into(), Value::Binary(Vec::new()).logical_type()),
+        ]);
+        let b0 = build_event_batch(&[make_ev(0x10, (100, 200), b"team-x")], Some(fields.clone()), None).unwrap();
+        let b1 = build_event_batch(&[make_ev(0x50, (500, 600), b"team-y")], Some(fields), None).unwrap();
+        let data_bytes = write_file(&b0.schema(), &[b0.clone(), b1.clone()]).unwrap();
+
+        let unit_salt = [0x44; 32];
+        let zm_salt = derive_zone_map_salt(&unit_salt);
+        let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        let l0 = meta_builder.write_leaf(&b0).unwrap();
+        let l1 = meta_builder.write_leaf(&b1).unwrap();
+        meta_builder.write_iid_branch([Some(l0), Some(l1), None, None]).unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &unit_salt, Some("label"), &memory).unwrap();
+        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000002/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
+        let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
+        let stored_data = storage.object_store().put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
+        let stored_meta = storage.object_store().put_unit(&meta_unit, &ARROW_FILE, meta_bytes.into()).await.unwrap();
+
+        let trie = CatalogTrie::published(&publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                version: None,
+                sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                version: None,
+                sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()),
+            ..Default::default()
+        }).unwrap();
+
+        let tables = TableCatalog::default().with_entries_for([table.clone()]).unwrap();
+        let tries = TrieCatalog::default().with_live_tries(table.clone(), [trie]).unwrap();
+        let live = LiveIndex::new(None, TrieConfig::default());
+        let snapshot = Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(live), rtdb_keys::memory::lineage_keys());
+        let reader = Reader::whole(snapshot, &storage, memory);
+
+        let filter = ZoneMapFilter::unrestricted()
+            .with_clearance(label_bit(&zm_salt, b"team-y"))
+            .with_valid_range(ValidTimeRange::half_open(510, 590).unwrap());
+        let mut stats = crate::persisted::page_reader::ZoneMapPruningStats::default();
+        let mut iids = Vec::new();
+        reader.visit_selected_with_zone_map(
+            &table,
+            EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            Some(&filter),
+            Some(&mut stats),
+            &mut |ev| { iids.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        assert_eq!(iids, vec![Iid([0x50; 16])]);
+        assert_eq!(stats.pages_considered, 2);
+        assert_eq!(stats.pages_skipped, 1);
+        assert_eq!(stats.pages_decoded, 1);
     }
 }

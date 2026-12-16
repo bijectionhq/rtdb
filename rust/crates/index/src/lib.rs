@@ -24,3 +24,4 @@ pub mod spatial;
 pub mod ranked_sections;
 pub mod read_token;
 pub mod total;
+pub mod zone_map;

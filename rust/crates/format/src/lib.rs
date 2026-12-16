@@ -22,6 +22,8 @@ pub mod spatial_index_spec;
 pub mod vector_index_spec;
 pub mod page_directory;
 pub mod run_index;
+pub mod timeseries;
+pub mod zone_map;
 mod statistics;
 pub use statistics::columns_for_event_page;
 mod iid_prefix;

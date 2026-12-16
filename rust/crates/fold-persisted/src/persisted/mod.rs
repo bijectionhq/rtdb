@@ -4,6 +4,7 @@ pub mod history;
 mod page_reader;
 pub(crate) mod point_routes;
 mod read_set;
+pub mod timeseries_store;
 mod visible;
 
 use rtdb_format::event::{StoredEvent, StoredOperation};

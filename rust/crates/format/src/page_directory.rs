@@ -15,12 +15,20 @@ use crate::{
     batch::EventBatch,
     event::{StoredEvent, StoredOperation, written_basis},
     ipc::PageDecoder,
+    zone_map::{
+        PAGE_ZONE_MAP_LEN, PageDirectoryZoneMaps, PageZoneMap, ZoneMapDecision, ZoneMapFilter,
+        derive_zone_map_salt,
+    },
 };
 
 const MAGIC: &[u8; 8] = b"RTDBDIR1";
 const MAGIC_V2: &[u8; 8] = b"RTDBDIR2";
+const MAGIC_V3: &[u8; 8] = b"RTDBDIR3";
 const HEADER_LEN: usize = 20;
 const PAGE_AUDIT_ENTRY_LEN: usize = 32 + 40;
+const V3_SECTION_AUDIT: u8 = 0x01;
+const V3_SECTION_ZONE_MAPS: u8 = 0x02;
+const V3_KNOWN_SECTIONS: u8 = V3_SECTION_AUDIT | V3_SECTION_ZONE_MAPS;
 
 /// Salted per-page audit commitment stored strictly inside the erasure-puncturable `PageDirectory`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,12 +197,14 @@ pub fn event_batch_audit_leaves(events: &EventBatch, page_salt: &[u8; 32]) -> Re
     Ok(leaves)
 }
 
-/// The schema, physical page locations, frame digests, and optional salted audit commitments of one published run.
+/// The schema, physical page locations, frame digests, optional salted audit commitments,
+/// and optional salted per-page zone maps of one published run.
 pub struct PageDirectory {
     footer_start: u64,
     footer: Vec<u8>,
     digests: Vec<[u8; DIGEST_LEN]>,
     audit: Option<PageDirectoryAudit>,
+    zone_maps: Option<PageDirectoryZoneMaps>,
     charge: Arc<MemoryReservation>,
 }
 
@@ -285,6 +295,74 @@ impl PageDirectory {
         Self::capture_bytes_with_audit(&bytes, unit_salt, memory)
     }
 
+    /// Captures the page directory together with salted per-page zone maps computed once at flush/compaction.
+    /// `unit_salt` MUST be a 32-byte erasure-puncturable salt scoped to this published run.
+    pub fn capture_bytes_with_zone_maps(
+        data: &[u8],
+        unit_salt: &[u8; 32],
+        label_column: Option<&str>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let mut directory = Self::capture_bytes(data, memory)?;
+        let decoder = decoder(&directory.footer, directory.footer_start)?;
+        let zone_map_salt = derive_zone_map_salt(unit_salt);
+        let mut pages = Vec::with_capacity(decoder.page_count());
+        for page in 0..decoder.page_count() {
+            let range = decoder.page_range(page)?;
+            let start = usize::try_from(range.start).map_err(invalid)?;
+            let end = usize::try_from(range.end).map_err(invalid)?;
+            let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;
+            let batch = decoder.decode_page(page, Buffer::from_slice_ref(frame))?;
+            let zm = match EventBatch::new(batch) {
+                Ok(events) => PageZoneMap::from_event_batch(&events, &zone_map_salt, label_column)?,
+                Err(_) => PageZoneMap::conservative_all(),
+            };
+            pages.push(zm);
+        }
+        directory.zone_maps = Some(PageDirectoryZoneMaps { zone_map_salt, pages });
+        Ok(directory)
+    }
+
+    /// Captures the page directory together with both salted audit commitments and salted per-page zone maps.
+    /// `unit_salt` MUST be a 32-byte erasure-puncturable salt scoped to this published run.
+    pub fn capture_bytes_with_audit_and_zone_maps(
+        data: &[u8],
+        unit_salt: &[u8; 32],
+        label_column: Option<&str>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let mut directory = Self::capture_bytes(data, memory)?;
+        let decoder = decoder(&directory.footer, directory.footer_start)?;
+        let dir_salt = derive_dir_salt(unit_salt);
+        let zone_map_salt = derive_zone_map_salt(unit_salt);
+        let mut audit_pages = Vec::with_capacity(decoder.page_count());
+        let mut zm_pages = Vec::with_capacity(decoder.page_count());
+        for page in 0..decoder.page_count() {
+            let range = decoder.page_range(page)?;
+            let start = usize::try_from(range.start).map_err(invalid)?;
+            let end = usize::try_from(range.end).map_err(invalid)?;
+            let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;
+            let page_index = u32::try_from(page).map_err(|_| invalid("Page index exceeds u32"))?;
+            let page_salt = derive_page_salt(unit_salt, page_index);
+            let batch = decoder.decode_page(page, Buffer::from_slice_ref(frame))?;
+            let (row_root, zm) = match EventBatch::new(batch) {
+                Ok(events) => (
+                    TreeRoot::of(&event_batch_audit_leaves(&events, &page_salt)?),
+                    PageZoneMap::from_event_batch(&events, &zone_map_salt, label_column)?,
+                ),
+                Err(_) => (
+                    TreeRoot::of(&[audit_row_leaf(&page_salt, 0, frame)]),
+                    PageZoneMap::conservative_all(),
+                ),
+            };
+            audit_pages.push(PageAuditEntry { page_salt, row_root });
+            zm_pages.push(zm);
+        }
+        directory.audit = Some(PageDirectoryAudit { dir_salt, pages: audit_pages });
+        directory.zone_maps = Some(PageDirectoryZoneMaps { zone_map_salt, pages: zm_pages });
+        Ok(directory)
+    }
+
     fn from_footer(
         footer_start: u64, footer: Vec<u8>, charge: Arc<MemoryReservation>,
         mut digest_frame: impl FnMut(std::ops::Range<u64>) -> Result<[u8; DIGEST_LEN]>,
@@ -294,7 +372,7 @@ impl PageDirectory {
         for page in 0..decoder.page_count() {
             digests.push(digest_frame(decoder.page_range(page)?)?);
         }
-        Ok(Self { footer_start, footer, digests, audit: None, charge })
+        Ok(Self { footer_start, footer, digests, audit: None, zone_maps: None, charge })
     }
 
     /// Attaches salted audit commitments for every page of this directory.
@@ -306,8 +384,46 @@ impl PageDirectory {
         Ok(self)
     }
 
+    /// Attaches salted per-page zone maps for every page of this directory.
+    pub fn with_zone_maps(mut self, zone_maps: PageDirectoryZoneMaps) -> Result<Self> {
+        if zone_maps.pages.len() != self.digests.len() {
+            return Err(invalid("Page zone map count differs from page count"));
+        }
+        self.zone_maps = Some(zone_maps);
+        Ok(self)
+    }
+
     pub fn audit(&self) -> Option<&PageDirectoryAudit> {
         self.audit.as_ref()
+    }
+
+    pub fn zone_maps(&self) -> Option<&PageDirectoryZoneMaps> {
+        self.zone_maps.as_ref()
+    }
+
+    pub fn zone_map(&self, page: usize) -> Option<&PageZoneMap> {
+        self.zone_maps.as_ref().and_then(|zms| zms.pages.get(page))
+    }
+
+    pub fn zone_map_salt(&self) -> Option<&[u8; 32]> {
+        self.zone_maps.as_ref().map(|zms| &zms.zone_map_salt)
+    }
+
+    /// Evaluates whether `page` may match `filter` in O(1) time.
+    /// Legacy directories (`RTDBDIR1`/`RTDBDIR2`) without zone maps conservatively return [`ZoneMapDecision::MayMatch`].
+    pub fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
+        let Some(zms) = &self.zone_maps else {
+            return ZoneMapDecision::MayMatch;
+        };
+        let Some(zm) = zms.pages.get(page) else {
+            return ZoneMapDecision::MayMatch;
+        };
+        zm.evaluate(Some(&zms.zone_map_salt), filter)
+    }
+
+    /// Returns true iff `page` may match `filter` (conservatively `true` when zone maps are absent).
+    pub fn may_match_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> bool {
+        self.evaluate_zone_map(page, filter).may_match()
     }
 
     /// The RFC 6962 Merkle tree over all page audit entries in this directory, if audit metadata is present.
@@ -375,27 +491,50 @@ impl PageDirectory {
     }
 
     pub(crate) fn encoded_len(&self) -> Result<usize> {
-        let base = self.digests.len().checked_mul(DIGEST_LEN)
+        let mut total = self.digests.len().checked_mul(DIGEST_LEN)
             .and_then(|bytes| bytes.checked_add(self.footer.len()))
             .and_then(|bytes| bytes.checked_add(HEADER_LEN))
             .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
-        match &self.audit {
-            None => Ok(base),
-            Some(audit) => audit.pages.len().checked_mul(PAGE_AUDIT_ENTRY_LEN)
-                .and_then(|bytes| bytes.checked_add(32))
-                .and_then(|bytes| bytes.checked_add(base))
-                .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory")),
+        if self.zone_maps.is_some() {
+            total = total.checked_add(1)
+                .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
         }
+        if let Some(audit) = &self.audit {
+            total = audit.pages.len().checked_mul(PAGE_AUDIT_ENTRY_LEN)
+                .and_then(|bytes| bytes.checked_add(32))
+                .and_then(|bytes| bytes.checked_add(total))
+                .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
+        }
+        if let Some(zms) = &self.zone_maps {
+            total = zms.pages.len().checked_mul(PAGE_ZONE_MAP_LEN)
+                .and_then(|bytes| bytes.checked_add(32))
+                .and_then(|bytes| bytes.checked_add(total))
+                .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
+        }
+        Ok(total)
     }
 
     pub fn encode_into(&self, bytes: &mut Vec<u8>) -> Result<()> {
         let footer_length = u32::try_from(self.footer.len()).map_err(invalid)?;
-        let magic = if self.audit.is_some() { MAGIC_V2 } else { MAGIC };
+        let magic = if self.zone_maps.is_some() {
+            MAGIC_V3
+        } else if self.audit.is_some() {
+            MAGIC_V2
+        } else {
+            MAGIC
+        };
         bytes.extend_from_slice(magic);
         bytes.extend_from_slice(&self.footer_start.to_le_bytes());
         bytes.extend_from_slice(&footer_length.to_le_bytes());
         bytes.extend_from_slice(&self.footer);
         for digest in &self.digests { bytes.extend_from_slice(digest); }
+        if self.zone_maps.is_some() {
+            let mut section_flags = V3_SECTION_ZONE_MAPS;
+            if self.audit.is_some() {
+                section_flags |= V3_SECTION_AUDIT;
+            }
+            bytes.push(section_flags);
+        }
         if let Some(audit) = &self.audit {
             if audit.pages.len() != self.digests.len() {
                 return Err(invalid("Page audit entry count differs from page count"));
@@ -404,6 +543,15 @@ impl PageDirectory {
             for entry in &audit.pages {
                 bytes.extend_from_slice(&entry.page_salt);
                 entry.row_root.encode_into(bytes);
+            }
+        }
+        if let Some(zms) = &self.zone_maps {
+            if zms.pages.len() != self.digests.len() {
+                return Err(invalid("Page zone map count differs from page count"));
+            }
+            bytes.extend_from_slice(&zms.zone_map_salt);
+            for zm in &zms.pages {
+                zm.encode_into(bytes);
             }
         }
         Ok(())
@@ -425,10 +573,13 @@ impl PageDirectory {
         let Some(header) = bytes.get(..HEADER_LEN) else {
             return Err(invalid("Unknown page directory format"));
         };
-        let has_audit = if header.starts_with(MAGIC) {
-            false
+        enum FormatVersion { V1, V2, V3 }
+        let version = if header.starts_with(MAGIC) {
+            FormatVersion::V1
         } else if header.starts_with(MAGIC_V2) {
-            true
+            FormatVersion::V2
+        } else if header.starts_with(MAGIC_V3) {
+            FormatVersion::V3
         } else {
             return Err(invalid("Unknown page directory format"));
         };
@@ -440,38 +591,75 @@ impl PageDirectory {
         let digest_bytes = decoder.page_count().checked_mul(DIGEST_LEN)
             .ok_or_else(|| invalid("Frame digest length overflow"))?;
         let tail = &bytes[footer_end..];
-        let (digest_slice, rest) = tail.split_at_checked(digest_bytes)
+        let (digest_slice, mut rest) = tail.split_at_checked(digest_bytes)
             .ok_or_else(|| invalid("Frame digest count differs from page count"))?;
+
+        let (has_audit, has_zone_maps) = match version {
+            FormatVersion::V1 => (false, false),
+            FormatVersion::V2 => (true, false),
+            FormatVersion::V3 => {
+                let (&flags, after_flags) = rest.split_first()
+                    .ok_or_else(|| invalid("V3 page directory section flags truncated"))?;
+                if (flags & !V3_KNOWN_SECTIONS) != 0 {
+                    return Err(invalid("Unknown V3 page directory section flags"));
+                }
+                rest = after_flags;
+                ((flags & V3_SECTION_AUDIT) != 0, (flags & V3_SECTION_ZONE_MAPS) != 0)
+            }
+        };
+
         let audit = if has_audit {
-            let (dir_salt, mut entries_bytes) = rest.split_first_chunk::<32>()
+            let (dir_salt, after_salt) = rest.split_first_chunk::<32>()
                 .ok_or_else(|| invalid("Audit page directory is truncated"))?;
             let expected = decoder.page_count().checked_mul(PAGE_AUDIT_ENTRY_LEN)
                 .ok_or_else(|| invalid("Audit page directory length overflow"))?;
-            if entries_bytes.len() != expected {
-                return Err(invalid("Audit page entry count differs from page count"));
-            }
+            let (mut entries_bytes, after_audit) = after_salt.split_at_checked(expected)
+                .ok_or_else(|| invalid("Audit page entry count differs from page count"))?;
+            rest = after_audit;
             let mut pages = Vec::with_capacity(decoder.page_count());
             for _ in 0..decoder.page_count() {
-                let (page_salt, after_salt) = entries_bytes.split_first_chunk::<32>()
+                let (page_salt, after_page_salt) = entries_bytes.split_first_chunk::<32>()
                     .ok_or_else(|| invalid("Audit page entry is truncated"))?;
-                entries_bytes = after_salt;
+                entries_bytes = after_page_salt;
                 let row_root = TreeRoot::take(&mut entries_bytes)
                     .ok_or_else(|| invalid("Audit page row root is invalid"))?;
                 pages.push(PageAuditEntry { page_salt: *page_salt, row_root });
             }
             Some(PageDirectoryAudit { dir_salt: *dir_salt, pages })
         } else {
-            if !rest.is_empty() {
-                return Err(invalid("Frame digest count differs from page count"));
-            }
             None
         };
+
+        let zone_maps = if has_zone_maps {
+            let (zone_map_salt, after_salt) = rest.split_first_chunk::<32>()
+                .ok_or_else(|| invalid("Zone map page directory is truncated"))?;
+            let expected = decoder.page_count().checked_mul(PAGE_ZONE_MAP_LEN)
+                .ok_or_else(|| invalid("Zone map page directory length overflow"))?;
+            let (mut zm_bytes, after_zm) = after_salt.split_at_checked(expected)
+                .ok_or_else(|| invalid("Zone map page count differs from page count"))?;
+            rest = after_zm;
+            let mut pages = Vec::with_capacity(decoder.page_count());
+            for _ in 0..decoder.page_count() {
+                let (entry_bytes, after_entry) = zm_bytes.split_first_chunk::<PAGE_ZONE_MAP_LEN>()
+                    .ok_or_else(|| invalid("Zone map page entry is truncated"))?;
+                zm_bytes = after_entry;
+                pages.push(PageZoneMap::decode(entry_bytes)?);
+            }
+            Some(PageDirectoryZoneMaps { zone_map_salt: *zone_map_salt, pages })
+        } else {
+            None
+        };
+
+        if !rest.is_empty() {
+            return Err(invalid("Trailing bytes in page directory"));
+        }
         footer_start.checked_add(footer_length as u64).and_then(|length| length.checked_add(10))
             .ok_or_else(|| invalid("Run file length overflow"))?;
         Ok((Self {
             footer_start, footer: footer.to_vec(),
             digests: digest_slice.chunks_exact(DIGEST_LEN).map(|digest| digest.try_into().expect("digest width")).collect(),
             audit,
+            zone_maps,
             charge,
         }, decoder))
     }
@@ -481,7 +669,7 @@ impl PageDirectory {
     pub fn patched(&self, digests: impl IntoIterator<Item = (usize, [u8; DIGEST_LEN])>) -> Result<Self> {
         let mut patched = Self {
             footer_start: self.footer_start, footer: self.footer.clone(), digests: self.digests.clone(),
-            audit: None, charge: Arc::clone(&self.charge),
+            audit: None, zone_maps: None, charge: Arc::clone(&self.charge),
         };
         for (page, digest) in digests {
             *patched.digests.get_mut(page).ok_or_else(|| invalid("A patched page is outside the published directory"))? = digest;
@@ -498,7 +686,7 @@ impl PageDirectory {
         let mut audit = self.audit.clone().ok_or_else(|| invalid("Cannot patch audit entries without existing audit metadata"))?;
         let mut patched = Self {
             footer_start: self.footer_start, footer: self.footer.clone(), digests: self.digests.clone(),
-            audit: None, charge: Arc::clone(&self.charge),
+            audit: None, zone_maps: None, charge: Arc::clone(&self.charge),
         };
         for (page, digest, entry) in updates {
             *patched.digests.get_mut(page).ok_or_else(|| invalid("A patched page is outside the published directory"))? = digest;
@@ -670,5 +858,90 @@ mod tests {
             Some(super::audit_dir_commitment(&proof.dir_salt, &proof.dir_tree)),
             reopened.dir_commitment()
         );
+        // RTDBDIR2 legacy directory has no zone maps and conservatively admits every page.
+        assert!(reopened.zone_maps().is_none());
+        assert!(reopened.may_match_zone_map(
+            0,
+            &crate::zone_map::ZoneMapFilter::unrestricted().with_clearance(0),
+        ));
+    }
+
+    #[test]
+    fn page_directory_v3_zone_maps_and_audit_round_trip_and_prune() {
+        use rtdb_value::{
+            id::Iid,
+            ordered::StructFields,
+            time::Interval,
+            timestamp::Timestamp,
+            unit_digest::UnitDigest,
+            value::Value,
+        };
+        use crate::{
+            batch::build_event_batch,
+            event::{StoredEvent, StoredOperation},
+            zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapDecision, ZoneMapFilter, label_bit},
+        };
+
+        let make_ev = |id: u8, valid: (i64, i64), label: &[u8], unit: &[u8]| StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([id; 16]),
+            system_from: Timestamp(10),
+            valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(vec![id])),
+                ("label".into(), Value::Binary(label.to_vec())),
+                ("_units".into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
+            ])),
+            recency: None,
+        };
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("label".into(), Value::Binary(Vec::new()).logical_type()),
+            ("_units".into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
+        ]);
+        let page0 = build_event_batch(&[make_ev(1, (100, 200), b"alpha", b"u-alpha")], Some(fields.clone()), None).unwrap();
+        let page1 = build_event_batch(&[make_ev(2, (500, 600), b"beta", b"u-beta")], Some(fields), None).unwrap();
+        let data = write_file(&page0.schema(), &[page0, page1]).unwrap();
+        let memory = MemoryBudget::new(1 << 24);
+        let unit_salt = [0x33; 32];
+
+        // Zone-maps-only RTDBDIR3
+        let dir_zm = PageDirectory::capture_bytes_with_zone_maps(&data, &unit_salt, Some("label"), &memory).unwrap();
+        let mut enc_zm = Vec::new();
+        dir_zm.encode_into(&mut enc_zm).unwrap();
+        assert!(enc_zm.starts_with(super::MAGIC_V3));
+        assert_eq!(enc_zm.len(), dir_zm.encoded_len().unwrap());
+        let (reopened_zm, _) = PageDirectory::open(&enc_zm, &memory).unwrap();
+        assert!(reopened_zm.audit().is_none());
+        assert_eq!(reopened_zm.zone_maps(), dir_zm.zone_maps());
+
+        // Combined audit + zone-maps RTDBDIR3
+        let dir_both = PageDirectory::capture_bytes_with_audit_and_zone_maps(&data, &unit_salt, Some("label"), &memory).unwrap();
+        let mut enc_both = Vec::new();
+        dir_both.encode_into(&mut enc_both).unwrap();
+        assert!(enc_both.starts_with(super::MAGIC_V3));
+        assert_eq!(enc_both.len(), dir_both.encoded_len().unwrap());
+        let (reopened_both, _) = PageDirectory::open(&enc_both, &memory).unwrap();
+        assert_eq!(reopened_both.audit(), dir_both.audit());
+        assert_eq!(reopened_both.zone_maps(), dir_both.zone_maps());
+
+        let zm_salt = reopened_both.zone_map_salt().unwrap();
+        let alpha_only = ZoneMapFilter::unrestricted().with_clearance(label_bit(zm_salt, b"alpha"));
+        assert_eq!(reopened_both.evaluate_zone_map(0, &alpha_only), ZoneMapDecision::MayMatch);
+        // Valid-time window only hitting page 1
+        let window_p1 = ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(550, 560).unwrap());
+        assert_eq!(reopened_both.evaluate_zone_map(0, &window_p1), ZoneMapDecision::SkipValidTime);
+        assert_eq!(reopened_both.evaluate_zone_map(1, &window_p1), ZoneMapDecision::MayMatch);
+
+        // Closed erasure unit skipping page 0 only
+        let closed_alpha = [UnitDigest::of(b"u-alpha").0];
+        let closed_filter = ZoneMapFilter::unrestricted()
+            .with_closed_units(ClosedUnitsFilter::empty().with_digests(&closed_alpha));
+        assert_eq!(reopened_both.evaluate_zone_map(0, &closed_filter), ZoneMapDecision::SkipAllErased);
+        assert_eq!(reopened_both.evaluate_zone_map(1, &closed_filter), ZoneMapDecision::MayMatch);
     }
 }

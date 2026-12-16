@@ -341,6 +341,11 @@ impl Section {
 
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 
+    /// Compact salted place/label bitset and valid-time zone map for O(1) section pruning.
+    pub fn zone_map(&self, zone_map_salt: &[u8; 32]) -> crate::zone_map::SectionZoneMap {
+        crate::zone_map::SectionZoneMap::from_section(self, zone_map_salt)
+    }
+
     /// The entry allocation and space for its lazy summaries when the section is held by a reader.
     pub fn read_bytes(&self) -> u64 {
         let structures = self.entries.capacity().saturating_mul(std::mem::size_of::<SignedEntry>())
