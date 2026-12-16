@@ -5,7 +5,7 @@ use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArch
 use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, read_adapter_changes_from_floor, read_adapter_owner_changes,
     read_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
-use rtdb_history::certificate::{ReadKind, Selection};
+use rtdb_history::certificate::Selection;
 use rtdb_domain::cell::CellRange;
 use rtdb_typed::interest::RegistryPin;
 use rtdb_typed::model::{Defined, TableName};
@@ -15,7 +15,7 @@ use rtdb_value::timestamp::Timestamp;
 use crate::protocol::principal::principal_pin_name;
 use crate::protocol::decode::data::SealedChangeRange;
 use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
-    frame_sealed_exactly, project_typed_changes, sealed_exactly};
+    project_typed_changes, sealed_exactly};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
 
 use super::*;
@@ -119,7 +119,7 @@ impl BoundHeads {
                         edep_evidence: edep::encode(
                             (!sealed.head().state().meta.placed()).then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version()))
                                 .transpose().map_err(|error| refusal(&error))?.flatten(),
-                            source.edep_opening(window.through.basis.position()),
+                            edep::Opening::SingleLog,
                         ).map_err(|error| refusal(&error))?,
                         ..Default::default()
                     })
@@ -260,8 +260,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             let dependency = head.owner_read_evidence().edep_at(Version(version)).map_err(archive_refusal)?;
             let catalog = if live.is_some() { &head } else { archive.home() };
             let cells = (owner.cells != CellRange::ALL).then_some(owner.cells);
-            let opening = edep::Opening::SingleLog;
-            let source = OwnerChanges { archive, head: &head, catalog, cells, certificate: &certificate, opening };
+            let source = OwnerChanges { archive, head: &head, catalog, cells, certificate: &certificate };
             let response = project_typed_changes(&source, database, TypedChangesRead {
                 through: Some(version), ..read
             }).await?;
@@ -281,7 +280,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                         time_micros: verified.time.map(|time| time.0),
                         certificate: Some(proof.map_err(archive_refusal)?),
                         time_witness: time_witness.map_err(archive_refusal)?,
-                        edep_evidence: edep::encode(dependency, opening).map_err(archive_refusal)?,
+                        edep_evidence: edep::encode(dependency, edep::Opening::SingleLog).map_err(archive_refusal)?,
                     });
                     RowChangeResponse::Page(page)
                 }
@@ -316,10 +315,6 @@ struct SealedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for SealedChanges<'_> {
-    fn edep_opening(&self, version: u64) -> edep::Opening {
-        edep::Opening::SingleLog
-    }
-
     async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
         read_definition(self.sealed.head(), &self.sealed.files(), table).await.map_err(|error| refusal(&error))
     }
@@ -336,7 +331,6 @@ struct OwnerChanges<'a> {
     catalog: &'a CapturedHead,
     cells: Option<CellRange>,
     certificate: &'a ArchiveOwnerCertificate,
-    opening: edep::Opening,
 }
 
 #[async_trait::async_trait]
@@ -352,8 +346,6 @@ impl LineClock for OwnerChanges<'_> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for OwnerChanges<'_> {
-    fn edep_opening(&self, _: u64) -> edep::Opening { self.opening }
-
     async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
         read_definition(self.catalog, &self.archive.files(), table).await.map_err(|error| refusal(&error))
     }

@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
 };
-use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
+use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
 
@@ -28,8 +28,6 @@ use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refus
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
 #[async_trait::async_trait]
 pub trait TypedChangeSource: Send + Sync {
-    fn edep_opening(&self, _version: u64) -> edep::Opening { edep::Opening::SingleLog }
-
     /// The definition of a typed table at the head; an undefined table is refused `UnknownTable`.
     async fn definition(&self, table: &TableName) -> Outcome<Defined>;
 
@@ -306,11 +304,10 @@ async fn project_change_window<A>(
         }
         let time = times.get(&last).ok_or_else(incomplete)?;
         let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
-        let opening = source.edep_opening(last);
         let mut page = proto::RowChangePage {
             edep_evidence: edep::encode(
                 owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
-                opening,
+                edep::Opening::SingleLog,
             ).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
             certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
             after: read.after,
@@ -609,7 +606,7 @@ mod tests {
     use std::sync::Mutex;
 
     use rtdb_typed::model::TableDef;
-    use rtdb_value::{time::Interval, timestamp::Timestamp};
+    use rtdb_value::{id::TableRef, time::Interval, timestamp::Timestamp};
 
     use super::*;
     use std::sync::Arc;
