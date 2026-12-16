@@ -784,6 +784,18 @@ pub fn restore_digest_from_plaintext(salt_r: &[u8; 32], plaintext: &[u8]) -> Res
     restore_digest(salt_r, &fields)
 }
 
+/// Derives the per-record audit row salt from a log record's erasure-puncturable salt.
+/// Never placed in un-erased frame headers; disclosed only on opt-in audited reads.
+pub fn audit_row_salt(record_salt: &[u8; 32]) -> [u8; 32] {
+    hash(b"rtdb/audit-row-salt/v1\0", &[record_salt])
+}
+
+/// Verifies that `(record_salt, record_plaintext)` opens both `opening.record_leaf` and `opening.header.digest()`.
+pub fn verify_record_opening(opening: &FrameOpening, record_salt: &[u8; 32], record_plaintext: &[u8]) -> bool {
+    record_leaf(record_salt, record_plaintext) == opening.record_leaf
+        && hiding_digest(record_salt, record_plaintext) == opening.header.digest()
+}
+
 fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     let mut hash = Sha256::new_with_prefix(domain);
     for part in parts { hash.update(part); }

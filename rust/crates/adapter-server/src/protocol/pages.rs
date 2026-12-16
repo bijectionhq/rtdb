@@ -487,8 +487,11 @@ pub async fn typed_read_page(
             }
             _ => None,
         };
-        let mut wire = typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
-            .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+        let mut wire = if let Some(columnar) = read.columnar_answers.get(&index) {
+            typed_wire::columnar_answer_to_wire(answer, columnar, witnesses.get(index).and_then(Option::as_deref), resume)
+        } else {
+            typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
+        }.map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         set_witness_edep(&mut wire, edep_evidence.as_ref());
         answers.push(wire);
     }
@@ -497,6 +500,12 @@ pub async fn typed_read_page(
         .filter(|answer| defined.insert(answer.def.table.clone()))
         .map(|answer| typed_wire::definition_with_coverage_to_wire(&answer.def, answer.visibility_column.as_deref(), &answer.uncovered_fields))
         .collect();
+    let audit = read
+        .audit
+        .as_ref()
+        .map(rtdb_adapter_api::evidence::audit::encode_read_audit)
+        .transpose()
+        .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     Ok(proto::ReadPage {
         cut: Some(cut),
         answers,
@@ -508,6 +517,7 @@ pub async fn typed_read_page(
         definitions,
         speculative: None,
         edep_evidence,
+        audit,
     })
 }
 

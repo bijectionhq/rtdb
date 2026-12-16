@@ -273,10 +273,16 @@ fn encode_with_valid_from(
     }
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(Arc::clone(&schema), columns).map_err(|_| invalid("typed rows do not form a batch"))?;
+    encode_batch(&batch)
+}
+
+/// Stream an already-projected wire-schema `RecordBatch` directly into an Arrow IPC stream,
+/// avoiding per-row cloning and row-to-column transposition.
+pub fn encode_batch(batch: &RecordBatch) -> Result<Bytes, Status> {
     let mut bytes = Vec::new();
     {
-        let mut writer = StreamWriter::try_new(&mut bytes, &schema).map_err(|_| invalid("typed rows cannot be encoded"))?;
-        writer.write(&batch).map_err(|_| invalid("typed rows cannot be encoded"))?;
+        let mut writer = StreamWriter::try_new(&mut bytes, batch.schema_ref()).map_err(|_| invalid("typed rows cannot be encoded"))?;
+        writer.write(batch).map_err(|_| invalid("typed rows cannot be encoded"))?;
         writer.finish().map_err(|_| invalid("typed rows cannot be encoded"))?;
     }
     Ok(Bytes::from(bytes))

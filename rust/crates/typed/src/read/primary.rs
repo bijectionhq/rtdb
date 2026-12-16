@@ -1,5 +1,13 @@
-use std::{borrow::Cow, collections::BTreeSet, num::NonZeroUsize};
+use std::{borrow::Cow, collections::BTreeSet, num::NonZeroUsize, sync::Arc};
 
+use arrow_array::{
+    Array, ArrayRef, BinaryArray, BooleanArray, Decimal128Array, Float64Array, Int64Array,
+    RecordBatch, Scalar, StringArray, TimestampMicrosecondArray,
+};
+use arrow_buffer::BooleanBuffer;
+use arrow_ord::cmp as arrow_cmp;
+use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
+use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -10,13 +18,526 @@ use rtdb_value::{
 
 use crate::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
-    model::{Defined, Row, Value},
-    query::{Answer, Query, Shape, effective_limit},
+    model::{ColumnType, Defined, EXPIRES, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, Value},
+    query::{Answer, Projection, Query, Shape, effective_limit},
     recorded_answer::AnswerErasure,
     seek,
 };
 
 use super::{AccessPath, AdapterRow, QueryWork, SectionSource};
+
+/// Metadata key tagging columns whose Arrow physical type alone does not name their RTDB typed type.
+pub const ARROW_TYPED_KEY: &str = "rtdb.typed";
+pub const ARROW_ORIGIN: &str = "_origin";
+pub const ARROW_ORIGIN_DATABASE: &str = "_origin_database";
+
+/// A zero-copy columnar Arrow row page matching the `rtdb.data.v1` `Rows.arrow_ipc` wire schema:
+/// `_id`, `_place`, `_units`, `_valid_from`, `_valid_to`, `_expires`, all declared columns of `TableDef`,
+/// `_origin`, and `_origin_database`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColumnarRows {
+    pub batch: RecordBatch,
+    pub resume: Option<Keyset>,
+}
+
+impl ColumnarRows {
+    pub fn num_rows(&self) -> usize {
+        self.batch.num_rows()
+    }
+}
+
+fn arrow_timestamp_type() -> DataType {
+    DataType::Timestamp(TimeUnit::Microsecond, Some(Arc::from("UTC")))
+}
+
+fn arrow_point_fields() -> Fields {
+    Fields::from(vec![
+        Field::new("lon", DataType::Float64, false),
+        Field::new("lat", DataType::Float64, false),
+    ])
+}
+
+/// The Arrow data type corresponding to a declared RTDB column type on the `rtdb.data.v1` wire.
+pub fn arrow_data_type(ty: &ColumnType) -> DataType {
+    match ty {
+        ColumnType::Bool => DataType::Boolean,
+        ColumnType::Int64 => DataType::Int64,
+        ColumnType::Float64 => DataType::Float64,
+        ColumnType::Decimal { precision, scale } => DataType::Decimal128(*precision, *scale as i8),
+        ColumnType::Utf8 => DataType::Utf8,
+        ColumnType::Binary | ColumnType::Id => DataType::Binary,
+        ColumnType::Timestamp => arrow_timestamp_type(),
+        ColumnType::Vector { dims } => DataType::FixedSizeList(
+            Arc::new(Field::new("item", DataType::Float32, false)),
+            i32::from(*dims),
+        ),
+        ColumnType::Point => DataType::Struct(arrow_point_fields()),
+        ColumnType::List(element) => DataType::List(Arc::new(arrow_field("item", element, true))),
+        ColumnType::Struct(fields) => DataType::Struct(arrow_struct_fields(fields)),
+    }
+}
+
+fn arrow_struct_fields(fields: &[FieldType]) -> Fields {
+    Fields::from(
+        fields
+            .iter()
+            .map(|f| arrow_field(&f.name, &f.ty, f.nullable))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// The Arrow `Field` (including `rtdb.typed` metadata for `Id` and `Point`) for one declared column.
+pub fn arrow_field(name: &str, ty: &ColumnType, nullable: bool) -> Field {
+    let field = Field::new(name, arrow_data_type(ty), nullable);
+    match ty {
+        ColumnType::Id => field.with_metadata([(ARROW_TYPED_KEY.to_owned(), "id".to_owned())].into()),
+        ColumnType::Point => field.with_metadata([(ARROW_TYPED_KEY.to_owned(), "point".to_owned())].into()),
+        _ => field,
+    }
+}
+
+/// Canonical `rtdb.data.v1` `Answer.Rows.arrow_ipc` schema for `def`.
+pub fn arrow_read_schema(def: &TableDef) -> Arc<Schema> {
+    let mut fields = Vec::with_capacity(6 + def.columns.len() + 2);
+    fields.push(Field::new(ID, DataType::Binary, false));
+    fields.push(Field::new(PLACE, DataType::Binary, false));
+    fields.push(Field::new(
+        UNITS,
+        DataType::List(Arc::new(Field::new("item", DataType::Binary, false))),
+        false,
+    ));
+    fields.push(Field::new(VALID_FROM, arrow_timestamp_type(), true));
+    fields.push(Field::new(VALID_TO, arrow_timestamp_type(), true));
+    fields.push(Field::new(EXPIRES, arrow_timestamp_type(), true));
+    for column in &def.columns {
+        fields.push(arrow_field(&column.name, &column.ty, true));
+    }
+    fields.push(Field::new(ARROW_ORIGIN, DataType::UInt64, false));
+    fields.push(Field::new(ARROW_ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
+    Arc::new(Schema::new(fields))
+}
+
+/// Builds an empty wire-schema `RecordBatch` for `def` (zero rows, full schema).
+pub fn empty_columnar_batch(def: &TableDef) -> RecordBatch {
+    RecordBatch::new_empty(arrow_read_schema(def))
+}
+
+/// Whether `filter` can be evaluated vectorized over a wire-schema `RecordBatch` without falling back to `Row`.
+pub fn filter_supports_vectorized(filter: &Filter, def: &TableDef) -> bool {
+    match filter {
+        Filter::Compare { column, value, .. } => {
+            column_supports_scalar_vectorized(column, def)
+                && (value.is_null() || value_matches_vectorized_column(column, value, def))
+        }
+        Filter::In { column, values } => {
+            column_supports_scalar_vectorized(column, def)
+                && values.iter().all(|v| v.is_null() || value_matches_vectorized_column(column, v, def))
+        }
+        Filter::Prefix { column, prefix } => match (column, prefix) {
+            (Column::Id, Value::Binary(_)) => true,
+            (Column::Field(name), Value::Utf8(_)) => {
+                def.column(name).is_some_and(|c| c.ty == ColumnType::Utf8)
+            }
+            (Column::Field(name), Value::Binary(_)) => {
+                def.column(name).is_some_and(|c| matches!(c.ty, ColumnType::Binary | ColumnType::Id))
+            }
+            _ => false,
+        },
+        Filter::IsNull(column) => match column {
+            Column::Id | Column::Units | Column::ValidFrom | Column::ValidTo | Column::Expires => true,
+            Column::Field(name) => def.column(name).is_some(),
+        },
+        Filter::And(terms) | Filter::Or(terms) => terms.iter().all(|t| filter_supports_vectorized(t, def)),
+        Filter::Not(inner) => filter_supports_vectorized(inner, def),
+        Filter::Contains { .. } | Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => false,
+    }
+}
+
+fn column_supports_scalar_vectorized(column: &Column, def: &TableDef) -> bool {
+    match column {
+        Column::Id | Column::ValidFrom | Column::ValidTo | Column::Expires => true,
+        Column::Units => false,
+        Column::Field(name) => def.column(name).is_some_and(|c| {
+            matches!(
+                c.ty,
+                ColumnType::Bool
+                    | ColumnType::Int64
+                    | ColumnType::Float64
+                    | ColumnType::Decimal { .. }
+                    | ColumnType::Utf8
+                    | ColumnType::Binary
+                    | ColumnType::Id
+                    | ColumnType::Timestamp
+            )
+        }),
+    }
+}
+
+fn value_matches_vectorized_column(column: &Column, value: &Value, def: &TableDef) -> bool {
+    match column {
+        Column::Id => matches!(value, Value::Id(_) | Value::Binary(_)),
+        Column::ValidFrom | Column::ValidTo | Column::Expires => matches!(value, Value::Timestamp(_)),
+        Column::Units => false,
+        Column::Field(name) => def.column(name).is_some_and(|c| c.ty.admits(value)),
+    }
+}
+
+/// Evaluates `filter` vectorized over `batch` (matching `arrow_read_schema(def)`), returning a non-null
+/// `BooleanBuffer` with exact RTDB two-valued null semantics, or `None` if `filter` requires row fallback.
+pub fn evaluate_filter_mask(
+    batch: &RecordBatch,
+    def: &TableDef,
+    filter: &Filter,
+) -> Option<Result<BooleanBuffer>> {
+    if !filter_supports_vectorized(filter, def) {
+        return None;
+    }
+    Some(eval_filter_buf(batch, def, filter))
+}
+
+/// Vectorized filter application over a wire-schema `RecordBatch` using `arrow_select::filter::filter_record_batch`.
+/// Returns `None` if `filter` contains constructs not yet vectorized so callers can fall back cleanly.
+pub fn filter_columnar_batch(
+    batch: &RecordBatch,
+    def: &TableDef,
+    filter: &Filter,
+) -> Option<Result<RecordBatch>> {
+    let mask = match evaluate_filter_mask(batch, def, filter)? {
+        Ok(buf) => buf,
+        Err(err) => return Some(Err(err)),
+    };
+    if mask.count_set_bits() == batch.num_rows() {
+        return Some(Ok(batch.clone()));
+    }
+    let filter_array = BooleanArray::new(mask, None);
+    Some(
+        filter_record_batch(batch, &filter_array)
+            .map_err(|error| Anomaly::from_code(crate::errors::INVALID_PREDICATE, format!("Columnar filter failed: {error}"))),
+    )
+}
+
+fn eval_filter_buf(batch: &RecordBatch, def: &TableDef, filter: &Filter) -> Result<BooleanBuffer> {
+    let len = batch.num_rows();
+    match filter {
+        Filter::Compare { column, op, value } => {
+            if value.is_null() || len == 0 {
+                return Ok(BooleanBuffer::new_unset(len));
+            }
+            eval_compare(batch, def, column, *op, value)
+        }
+        Filter::In { column, values } => {
+            let mut acc = BooleanBuffer::new_unset(len);
+            if len == 0 {
+                return Ok(acc);
+            }
+            for value in values {
+                if value.is_null() {
+                    continue;
+                }
+                let next = eval_compare(batch, def, column, Compare::Eq, value)?;
+                acc = &acc | &next;
+            }
+            Ok(acc)
+        }
+        Filter::Prefix { column, prefix } => eval_prefix(batch, column, prefix),
+        Filter::IsNull(column) => Ok(eval_is_null(batch, column)),
+        Filter::And(terms) => {
+            let mut acc = BooleanBuffer::new_set(len);
+            for term in terms {
+                let next = eval_filter_buf(batch, def, term)?;
+                acc = &acc & &next;
+                if acc.count_set_bits() == 0 {
+                    break;
+                }
+            }
+            Ok(acc)
+        }
+        Filter::Or(terms) => {
+            let mut acc = BooleanBuffer::new_unset(len);
+            for term in terms {
+                let next = eval_filter_buf(batch, def, term)?;
+                acc = &acc | &next;
+                if acc.count_set_bits() == len {
+                    break;
+                }
+            }
+            Ok(acc)
+        }
+        Filter::Not(inner) => Ok(!&eval_filter_buf(batch, def, inner)?),
+        _ => unreachable!("checked by filter_supports_vectorized"),
+    }
+}
+
+fn boolean_array_to_nonnull_buf(arr: &BooleanArray) -> BooleanBuffer {
+    match arr.nulls() {
+        Some(nulls) => arr.values() & nulls.inner(),
+        None => arr.values().clone(),
+    }
+}
+
+fn apply_arrow_cmp(op: Compare, lhs: &dyn arrow_array::Datum, rhs: &dyn arrow_array::Datum) -> Result<BooleanBuffer> {
+    let cmp = match op {
+        Compare::Eq => arrow_cmp::eq(lhs, rhs),
+        Compare::Ne => arrow_cmp::neq(lhs, rhs),
+        Compare::Lt => arrow_cmp::lt(lhs, rhs),
+        Compare::Le => arrow_cmp::lt_eq(lhs, rhs),
+        Compare::Gt => arrow_cmp::gt(lhs, rhs),
+        Compare::Ge => arrow_cmp::gt_eq(lhs, rhs),
+    }
+    .map_err(|error| Anomaly::from_code(crate::errors::INVALID_PREDICATE, format!("Columnar comparison failed: {error}")))?;
+    Ok(boolean_array_to_nonnull_buf(&cmp))
+}
+
+fn column_array<'a>(batch: &'a RecordBatch, column: &Column) -> Result<&'a ArrayRef> {
+    let name = match column {
+        Column::Id => ID,
+        Column::Units => UNITS,
+        Column::ValidFrom => VALID_FROM,
+        Column::ValidTo => VALID_TO,
+        Column::Expires => EXPIRES,
+        Column::Field(name) => name.as_str(),
+    };
+    batch
+        .column_by_name(name)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PREDICATE, format!("Column {name} missing from columnar batch")))
+}
+
+fn eval_is_null(batch: &RecordBatch, column: &Column) -> BooleanBuffer {
+    let len = batch.num_rows();
+    match column {
+        // In RTDB's row model, `_id`, `_units`, and `_valid_from` (i64::MIN for ValidTime::ALWAYS) are never null.
+        Column::Id | Column::Units | Column::ValidFrom => BooleanBuffer::new_unset(len),
+        _ => {
+            let Ok(col) = column_array(batch, column) else {
+                return BooleanBuffer::new_set(len);
+            };
+            match col.nulls() {
+                Some(nulls) => !nulls.inner(),
+                None => BooleanBuffer::new_unset(len),
+            }
+        }
+    }
+}
+
+fn eval_prefix(batch: &RecordBatch, column: &Column, prefix: &Value) -> Result<BooleanBuffer> {
+    let col = column_array(batch, column)?;
+    let len = batch.num_rows();
+    match prefix {
+        Value::Utf8(prefix) => {
+            let arr = col.as_any().downcast_ref::<StringArray>().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Expected Utf8 column for prefix filter")
+            })?;
+            Ok(BooleanBuffer::collect_bool(len, |i| {
+                !arr.is_null(i) && arr.value(i).starts_with(prefix.as_str())
+            }))
+        }
+        Value::Binary(prefix) => {
+            let arr = col.as_any().downcast_ref::<BinaryArray>().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Expected Binary column for prefix filter")
+            })?;
+            Ok(BooleanBuffer::collect_bool(len, |i| {
+                !arr.is_null(i) && arr.value(i).starts_with(prefix.as_slice())
+            }))
+        }
+        _ => Ok(BooleanBuffer::new_unset(len)),
+    }
+}
+
+fn compare_holds(op: Compare, ordering: std::cmp::Ordering) -> bool {
+    match op {
+        Compare::Eq => ordering.is_eq(),
+        Compare::Ne => ordering.is_ne(),
+        Compare::Lt => ordering.is_lt(),
+        Compare::Le => ordering.is_le(),
+        Compare::Gt => ordering.is_gt(),
+        Compare::Ge => ordering.is_ge(),
+    }
+}
+
+fn eval_compare(
+    batch: &RecordBatch,
+    def: &TableDef,
+    column: &Column,
+    op: Compare,
+    value: &Value,
+) -> Result<BooleanBuffer> {
+    let len = batch.num_rows();
+    let col = column_array(batch, column)?;
+    // Special case: `_valid_from` encodes `ValidTime::ALWAYS` as NULL on wire, which compares as `i64::MIN`.
+    if matches!(column, Column::ValidFrom) {
+        let Value::Timestamp(rhs) = value else {
+            return Ok(BooleanBuffer::new_unset(len));
+        };
+        let arr = col.as_any().downcast_ref::<TimestampMicrosecondArray>().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Expected timestamp array for _valid_from")
+        })?;
+        return Ok(BooleanBuffer::collect_bool(len, |i| {
+            let lhs = if arr.is_null(i) { i64::MIN } else { arr.value(i) };
+            compare_holds(op, lhs.cmp(rhs))
+        }));
+    }
+    match value {
+        Value::Bool(v) => {
+            let rhs = Scalar::new(BooleanArray::from(vec![*v]));
+            apply_arrow_cmp(op, col, &rhs)
+        }
+        Value::Int64(v) => {
+            let rhs = Scalar::new(Int64Array::from(vec![*v]));
+            apply_arrow_cmp(op, col, &rhs)
+        }
+        Value::Float64(rhs) => {
+            // Use RTDB's exact F64 total order (-0.0 < +0.0, NaN == NaN > +Inf).
+            let arr = col.as_any().downcast_ref::<Float64Array>().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Expected Float64 column")
+            })?;
+            Ok(BooleanBuffer::collect_bool(len, |i| {
+                !arr.is_null(i) && compare_holds(op, F64(arr.value(i)).cmp(rhs))
+            }))
+        }
+        Value::Decimal { scale, unscaled } => {
+            let precision = match column {
+                Column::Field(name) => match def.column(name).map(|c| &c.ty) {
+                    Some(ColumnType::Decimal { precision, scale: col_scale }) if col_scale == scale => *precision,
+                    _ => return Ok(BooleanBuffer::new_unset(len)),
+                },
+                _ => return Ok(BooleanBuffer::new_unset(len)),
+            };
+            let scalar = Decimal128Array::from(vec![*unscaled])
+                .with_precision_and_scale(precision, *scale as i8)
+                .map_err(|error| Anomaly::from_code(crate::errors::INVALID_PREDICATE, error.to_string()))?;
+            let rhs = Scalar::new(scalar);
+            apply_arrow_cmp(op, col, &rhs)
+        }
+        Value::Utf8(v) => {
+            let rhs = Scalar::new(StringArray::from(vec![v.as_str()]));
+            apply_arrow_cmp(op, col, &rhs)
+        }
+        Value::Binary(v) | Value::Id(v) => {
+            let rhs = Scalar::new(BinaryArray::from(vec![v.as_slice()]));
+            apply_arrow_cmp(op, col, &rhs)
+        }
+        Value::Timestamp(v) => {
+            let rhs = Scalar::new(TimestampMicrosecondArray::from(vec![*v]).with_timezone("UTC"));
+            apply_arrow_cmp(op, col, &rhs)
+        }
+        _ => Ok(BooleanBuffer::new_unset(len)),
+    }
+}
+
+/// Planning output for executing a primary row query directly on the columnar Arrow pipeline.
+pub struct PrimaryColumnarPlan {
+    pub ranges: Vec<RowRange>,
+    pub limit: usize,
+    pub reverse: bool,
+    pub physical_after: Option<(Vec<u8>, Option<i64>)>,
+    pub project: Projection,
+    pub temporal: bool,
+}
+
+impl PrimaryColumnarPlan {
+    /// Returns `Some(plan)` when `query` can run end-to-end on the direct columnar Arrow path.
+    pub fn try_new(
+        query: &Query,
+        defined: &Defined,
+        placed: bool,
+        destinations: Option<&BTreeSet<Vec<u8>>>,
+    ) -> Option<Self> {
+        if !query.staged.is_empty() || query.predicate.has_membership() || query.predicate.table.is_legal_hold() {
+            return None;
+        }
+        let temporal = defined.def.valid_time;
+        let (project, limit, after, order) = match &query.shape {
+            Shape::PrimaryRows { project, limit, after } => (project.clone(), *limit, after.as_ref(), None),
+            Shape::Rows { project, order, limit, after } => {
+                if !primary_order(query, order) {
+                    return None;
+                }
+                if destinations.is_none() && !query.predicate.families.is_empty() {
+                    return None;
+                }
+                if super::query_unit(query).is_some() {
+                    return None;
+                }
+                (project.clone(), *limit, after.as_ref(), Some(order.as_slice()))
+            }
+            _ => return None,
+        };
+        if let Some(filter) = query.predicate.row_filter()
+            && !filter_supports_vectorized(filter, &defined.def)
+        {
+            return None;
+        }
+        let reverse = order.and_then(|order| order.first()).is_some_and(|key| key.descending);
+        let physical_after = after
+            .and_then(|after| primary_cursor(after, temporal))
+            .map(|(k, ts)| (k.to_vec(), ts));
+        let limit = effective_limit(limit);
+        if destinations.is_some_and(|places| places.len() > limit.saturating_add(1024)) {
+            return None;
+        }
+        let after_ref = physical_after.as_ref().map(|(k, ts)| (k.as_slice(), *ts));
+        let ranges = ranges(query, placed, destinations, after_ref, reverse);
+        Some(Self { ranges, limit, reverse, physical_after, project, temporal })
+    }
+
+    /// Computes the primary resume `Keyset` directly from row `index` of a wire-schema `RecordBatch`.
+    pub fn resume_keyset(&self, batch: &RecordBatch, index: usize) -> Result<Keyset> {
+        let ids = batch
+            .column_by_name(ID)
+            .and_then(|c| c.as_any().downcast_ref::<BinaryArray>())
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Missing _id column"))?;
+        let places = batch
+            .column_by_name(PLACE)
+            .and_then(|c| c.as_any().downcast_ref::<BinaryArray>())
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Missing _place column"))?;
+        let key = row_key(places.value(index), ids.value(index));
+        let mut values = vec![Value::Binary(key)];
+        if self.temporal {
+            let valid_from = batch
+                .column_by_name(VALID_FROM)
+                .and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>())
+                .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Missing _valid_from column"))?;
+            let from = if valid_from.is_null(index) { i64::MIN } else { valid_from.value(index) };
+            values.push(Value::Timestamp(from));
+        }
+        Ok(Keyset(values))
+    }
+
+    /// Resolves `(resume, has_complete_erasure)` for a columnar primary window, matching `PrimaryProgress`.
+    pub fn finish_progress(
+        more_keys: bool,
+        truncated_at_limit: bool,
+        last: Option<Keyset>,
+    ) -> Result<(Option<Keyset>, bool)> {
+        if truncated_at_limit {
+            return Ok((Some(last.expect("a full page has a last row")), true));
+        }
+        match PrimaryProgress::end_of_window(more_keys, last)? {
+            PrimaryProgress::Exhausted => Ok((None, true)),
+            PrimaryProgress::Successor(cursor) => Ok((Some(cursor), true)),
+            PrimaryProgress::Partial(cursor) => Ok((Some(cursor), false)),
+        }
+    }
+
+    /// Records a columnar candidate's version and units into `erasure` without materializing row columns.
+    pub fn record_erasure(
+        erasure: &mut AnswerErasure,
+        table: &rtdb_value::id::TableRef,
+        version: VersionId,
+        units: &[Vec<u8>],
+        budget: &mut impl super::Admission,
+    ) -> Result<()> {
+        let stub = Row {
+            id: Vec::new(),
+            place: Vec::new(),
+            units: units.iter().cloned().collect(),
+            valid: crate::model::ValidTime::ALWAYS,
+            expires: None,
+            columns: std::collections::BTreeMap::new(),
+        };
+        erasure.add_version(table, version, &stub, budget)
+    }
+}
 
 /// One disjoint storage range, in the order in which the source must seek it.
 pub struct RowRange {
@@ -313,6 +834,90 @@ fn primary_progress_requires_a_bound_to_continue_and_proof_to_witness() {
     assert_eq!(answer, Answer::Rows { rows: Vec::new(), resume: None });
     assert!(evidence.is_some());
     assert!(PrimaryProgress::end_of_window(true, None).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks() {
+    use arrow_array::{BooleanArray, Decimal128Array, Float64Array, Int64Array, StringArray, UInt64Array, FixedSizeBinaryArray, builder::{BinaryBuilder, ListBuilder}};
+    use crate::model::{ColumnDef, ColumnType, F64, TableDef, TableName};
+
+    let col = |name: &str, ty: ColumnType| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
+    let def = TableDef {
+        table: TableName::new("app", "vec_filter").unwrap(),
+        columns: vec![
+            col("flag", ColumnType::Bool),
+            col("n", ColumnType::Int64),
+            col("f", ColumnType::Float64),
+            col("d", ColumnType::Decimal { precision: 10, scale: 2 }),
+            col("s", ColumnType::Utf8),
+        ],
+        valid_time: true,
+        expires: true,
+        indexes: Vec::new(),
+        place_by: None,
+    };
+    let schema = arrow_read_schema(&def);
+    let mut units_builder = ListBuilder::new(BinaryBuilder::new())
+        .with_field(Arc::new(Field::new("item", DataType::Binary, false)));
+    for _ in 0..4 {
+        units_builder.append(true);
+    }
+    let batch = RecordBatch::try_new(
+        schema,
+        vec![
+            Arc::new(BinaryArray::from_vec(vec![b"a", b"b", b"c", b"d"])),
+            Arc::new(BinaryArray::from_vec(vec![b"p", b"p", b"p", b"p"])),
+            Arc::new(units_builder.finish()),
+            Arc::new(TimestampMicrosecondArray::from(vec![None, Some(100), Some(200), Some(300)]).with_timezone("UTC")),
+            Arc::new(TimestampMicrosecondArray::from(vec![None, Some(150), None, Some(400)]).with_timezone("UTC")),
+            Arc::new(TimestampMicrosecondArray::from(vec![None, Some(500), Some(600), None]).with_timezone("UTC")),
+            Arc::new(BooleanArray::from(vec![Some(true), Some(false), None, Some(true)])),
+            Arc::new(Int64Array::from(vec![Some(10), Some(20), None, Some(30)])),
+            Arc::new(Float64Array::from(vec![Some(-0.0), Some(0.0), Some(f64::NAN), None])),
+            Arc::new(Decimal128Array::from(vec![Some(100), Some(250), None, Some(500)]).with_precision_and_scale(10, 2).unwrap()),
+            Arc::new(StringArray::from(vec![Some("alpha"), Some("alpine"), Some("beta"), None])),
+            Arc::new(UInt64Array::from(vec![1, 2, 3, 4])),
+            Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(vec![None::<&[u8]>; 4].into_iter(), 16).unwrap()),
+        ],
+    )
+    .unwrap();
+
+    // Int64 >= 20 AND NOT IsNull(flag) -> only row 1 (n=20, flag=false) and row 3 (n=30, flag=true)
+    let f1 = Filter::And(vec![
+        Filter::Compare { column: Column::Field("n".into()), op: Compare::Ge, value: Value::Int64(20) },
+        Filter::Not(Box::new(Filter::IsNull(Column::Field("flag".into())))),
+    ]);
+    let filtered = filter_columnar_batch(&batch, &def, &f1).unwrap().unwrap();
+    assert_eq!(filtered.num_rows(), 2);
+    let ids = filtered.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();
+    assert_eq!(ids.value(0), b"b");
+    assert_eq!(ids.value(1), b"d");
+
+    // RTDB total order for Float64: -0.0 < +0.0 < NaN, NaN == NaN
+    let f_neg = Filter::Compare { column: Column::Field("f".into()), op: Compare::Lt, value: Value::Float64(F64(0.0)) };
+    let r_neg = filter_columnar_batch(&batch, &def, &f_neg).unwrap().unwrap();
+    assert_eq!(r_neg.num_rows(), 1);
+    assert_eq!(r_neg.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), b"a");
+
+    let f_nan = Filter::Compare { column: Column::Field("f".into()), op: Compare::Eq, value: Value::Float64(F64(f64::NAN)) };
+    let r_nan = filter_columnar_batch(&batch, &def, &f_nan).unwrap().unwrap();
+    assert_eq!(r_nan.num_rows(), 1);
+    assert_eq!(r_nan.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), b"c");
+
+    // Prefix on Utf8 + ValidFrom (NULL -> i64::MIN)
+    let f_pref = Filter::Prefix { column: Column::Field("s".into()), prefix: Value::Utf8("alp".into()) };
+    assert_eq!(filter_columnar_batch(&batch, &def, &f_pref).unwrap().unwrap().num_rows(), 2);
+
+    let f_vf = Filter::Compare { column: Column::ValidFrom, op: Compare::Eq, value: Value::Timestamp(i64::MIN) };
+    let r_vf = filter_columnar_batch(&batch, &def, &f_vf).unwrap().unwrap();
+    assert_eq!(r_vf.num_rows(), 1);
+    assert_eq!(r_vf.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), b"a");
+
+    // Unvectorized filter (Contains) returns None cleanly for fallback.
+    let f_fallback = Filter::Contains { column: Column::Units, value: Value::Binary(b"u".to_vec()) };
+    assert!(!filter_supports_vectorized(&f_fallback, &def));
+    assert!(filter_columnar_batch(&batch, &def, &f_fallback).is_none());
 }
 
 struct ReorderedRow<'a> {

@@ -759,6 +759,118 @@ impl KeyedTrie {
         let (batch, charge) = self.file.decode_event_page(page, memory, projection, true).await?;
         Ok((EventBatch::new(batch)?, charge))
     }
+
+    pub(crate) fn directory(&self) -> Option<&Arc<PageDirectory>> {
+        self.file.opened().and_then(|opened| opened.layout.directory.as_ref())
+    }
+}
+
+/// Zero-overhead audit sink trait for persisted and live row reads.
+///
+/// Normal reads instantiate [`NoAudit`], a zero-sized type with `ENABLED = false`, allowing LLVM
+/// to eliminate all audit leaf hashing and proof capture at compile time.
+pub trait AuditSink: Send {
+    const ENABLED: bool;
+
+    #[inline(always)]
+    fn record_persisted_row(
+        &mut self,
+        _trie: &CatalogTrie,
+        _directory: Option<&PageDirectory>,
+        _page: usize,
+        _row_index: u32,
+        _header: rtdb_value::time::EventHeader,
+        _page_leaves: &[rtdb_history::merkle::Hash],
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn record_live_row(
+        &mut self,
+        _header: rtdb_value::time::EventHeader,
+        _row_index: u32,
+        _canonical_bytes: Vec<u8>,
+    ) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Zero-sized no-op [`AuditSink`] used on all non-audited reads.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoAudit;
+
+impl AuditSink for NoAudit {
+    const ENABLED: bool = false;
+}
+
+/// Captured persisted-row proof material recorded by [`AuditCollector`] during an opt-in audited read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapturedPersistedAudit {
+    pub data_object: rtdb_value::object::ObjectName,
+    pub page_index: u32,
+    pub row_index: u32,
+    pub proof_parts: rtdb_format::page_directory::PageAuditProofParts,
+}
+
+/// Captured live-row proof material recorded by [`AuditCollector`] during an opt-in audited read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapturedLiveAudit {
+    pub row_index: u32,
+    pub canonical_bytes: Vec<u8>,
+}
+
+/// Audit sink active ONLY when `require_audit_proof = true`.
+#[derive(Clone, Debug, Default)]
+pub struct AuditCollector {
+    pub persisted: BTreeMap<(Iid, u64, Timestamp), CapturedPersistedAudit>,
+    pub live: BTreeMap<(Iid, u64, Timestamp), CapturedLiveAudit>,
+}
+
+impl AuditSink for AuditCollector {
+    const ENABLED: bool = true;
+
+    fn record_persisted_row(
+        &mut self,
+        trie: &CatalogTrie,
+        directory: Option<&PageDirectory>,
+        page: usize,
+        row_index: u32,
+        header: rtdb_value::time::EventHeader,
+        page_leaves: &[rtdb_history::merkle::Hash],
+    ) -> Result<()> {
+        let Some(directory) = directory else { return Ok(()); };
+        let Some(proof_parts) = directory.page_audit_proof(page, page_leaves, row_index)? else {
+            return Ok(());
+        };
+        let page_index = u32::try_from(page)
+            .map_err(|_| invalid(crate::errors::PAGE_DIRECTORY, "Audit page index exceeds u32"))?;
+        let version = header.version().transaction_version().0.max(0) as u64;
+        self.persisted.insert(
+            (header.iid, version, header.system_from),
+            CapturedPersistedAudit {
+                data_object: trie.data.name,
+                page_index,
+                row_index,
+                proof_parts,
+            },
+        );
+        Ok(())
+    }
+
+    fn record_live_row(
+        &mut self,
+        header: rtdb_value::time::EventHeader,
+        row_index: u32,
+        canonical_bytes: Vec<u8>,
+    ) -> Result<()> {
+        let version = header.version().transaction_version().0.max(0) as u64;
+        self.live.insert(
+            (header.iid, version, header.system_from),
+            CapturedLiveAudit { row_index, canonical_bytes },
+        );
+        Ok(())
+    }
 }
 
 /// The event with the greatest IID at or below `target` in one persisted trie, reading pages from the highest down.
@@ -837,6 +949,18 @@ impl CachedLayout {
             bound.checked_add(schema_bytes)
                 .ok_or_else(|| invalid(crate::errors::PAGE_SIZE, "Arrow schema allocation bound overflow"))
         })
+    }
+}
+
+#[cfg(test)]
+mod audit_sink_tests {
+    use super::*;
+
+    #[test]
+    fn no_audit_is_zero_sized_and_disabled() {
+        assert_eq!(std::mem::size_of::<NoAudit>(), 0);
+        assert!(!NoAudit::ENABLED);
+        assert!(AuditCollector::ENABLED);
     }
 }
 

@@ -485,7 +485,20 @@ impl<'a> Reader<'a> {
     pub(super) async fn seek_histories<E: HistoryEvent + Send>(
         &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::super::page_reader::KeyedTrie], iids: &[Iid],
         decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
+        allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
+    ) -> Result<Vec<Vec<E>>> {
+        let mut no_audit = super::super::page_reader::NoAudit;
+        self.seek_histories_with_audit(table, tries, keyed, iids, decoded, versions, allowance, open, charge, &mut no_audit).await
+    }
+
+    /// Audit-capable variant of [`Self::seek_histories`]. When `A` is [`super::super::page_reader::NoAudit`],
+    /// `A::ENABLED` is `false` at compile time and all audit leaf work compiles away completely.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn seek_histories_with_audit<E: HistoryEvent + Send, A: super::super::page_reader::AuditSink>(
+        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::super::page_reader::KeyedTrie], iids: &[Iid],
+        decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
         mut allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
+        audit: &mut A,
     ) -> Result<Vec<Vec<E>>> {
         let selected = EventSelection::Selected(iids);
         let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
@@ -508,6 +521,11 @@ impl<'a> Reader<'a> {
                 for (header, row) in located {
                     if !admitted(header) || !histories[index].wants(&header) { continue; }
                     let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
+                    if A::ENABLED {
+                        let canonical = rtdb_format::page_directory::canonical_event_batch_row_bytes(row.batch.view(), row.row)?;
+                        let row_index = u32::try_from(row.row).unwrap_or(u32::MAX);
+                        audit.record_live_row(header, row_index, canonical)?;
+                    }
                     histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
                 }
             }
@@ -536,9 +554,28 @@ impl<'a> Reader<'a> {
                     held.push((index, row, header));
                 }
                 held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
+                let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
                 for (index, row, header) in held {
                     if !histories[index].wants(&header) { continue; }
                     if let Some(event) = open(&events, row, header)? {
+                        if A::ENABLED {
+                            let directory = keyed.directory().map(Arc::as_ref);
+                            if let Some(page_salt) = directory
+                                .and_then(|dir| dir.audit())
+                                .and_then(|audit| audit.pages.get(page))
+                                .map(|entry| entry.page_salt)
+                            {
+                                let leaves = match &page_leaves {
+                                    Some(leaves) => leaves,
+                                    None => {
+                                        let built = rtdb_format::page_directory::event_batch_audit_leaves(&events, &page_salt)?;
+                                        page_leaves.insert(built)
+                                    }
+                                };
+                                let row_index = u32::try_from(row).unwrap_or(u32::MAX);
+                                audit.record_persisted_row(tries[trie], directory, page, row_index, header, leaves)?;
+                            }
+                        }
                         histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
                     }
                 }

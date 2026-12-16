@@ -1,6 +1,7 @@
 //! Records and passive register contracts for a database's history.
 
 pub mod admission;
+pub mod audit;
 pub mod basis;
 pub mod certificate;
 pub mod change_positions;

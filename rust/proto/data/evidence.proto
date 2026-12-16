@@ -319,3 +319,81 @@ message OrderedBoundAttempt {
   optional sint64 judged_at_micros = 3;
   bytes incarnation = 4;
 }
+
+// Opt-in keyless audit proof types (omitted on normal reads for zero wire/CPU overhead).
+
+message AuditTreeRoot {
+  bytes root = 1;
+  uint64 size = 2;
+}
+
+message AuditRangeProof {
+  uint64 first = 1;
+  repeated bytes left = 2;
+  repeated bytes right = 3;
+}
+
+message AuditRecordOpening {
+  bytes record_salt = 1;
+  bytes record_plaintext = 2;
+  optional uint32 commitment_offset = 3;
+}
+
+message CatalogPathProof {
+  bytes file_descriptor_bytes = 1;
+  uint32 dir_commitment_offset = 2;
+  bytes leaf_page_bytes = 3;
+  uint32 file_in_leaf_offset = 4;
+  bytes table_page_bytes = 5;
+  uint32 leaf_digest_in_table_offset = 6;
+  bytes top_page_bytes = 7;
+  uint32 table_digest_in_top_offset = 8;
+  bytes top_digest = 9;
+  OwnerFrame.Sealed root_publish_frame = 10;
+  AuditRecordOpening root_publish_opening = 11;
+}
+
+message PageRowProof {
+  uint32 row_index = 1;
+  bytes page_salt = 2;
+  AuditTreeRoot row_root = 3;
+  AuditRangeProof row_proof = 4;
+  uint32 page_index = 5;
+  bytes page_digest = 6;
+  bytes dir_salt = 7;
+  AuditTreeRoot dir_tree = 8;
+  AuditRangeProof dir_proof = 9;
+  CatalogPathProof catalog_path = 10;
+}
+
+message LiveRowProof {
+  uint32 row_index = 1;
+  bytes row_salt = 2;
+  AuditTreeRoot row_root = 3;
+  AuditRangeProof row_proof = 4;
+  OwnerFrame.Sealed origin_frame = 5;
+  AuditRecordOpening record_opening = 6;
+}
+
+message RowAuditProof {
+  uint32 answer_index = 1;
+  uint32 row_ordinal = 2;
+  oneof source {
+    PageRowProof persisted = 3;
+    LiveRowProof live = 4;
+  }
+}
+
+message QuorumAnchor {
+  bytes database_id = 1;
+  uint64 writer_epoch = 2;
+  uint64 through = 3;
+  bytes chain = 4;
+  bytes checkpoint_bytes = 5;
+}
+
+message ReadAuditEvidence {
+  OwnerFrame.Sealed cut_frame = 1;
+  QuorumAnchor quorum_anchor = 2;
+  repeated RowAuditProof row_proofs = 3;
+}

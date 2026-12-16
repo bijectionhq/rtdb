@@ -3921,6 +3921,10 @@ dependencies = [
 name = "rtdb-database"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "arrow-select",
  "async-trait",
  "bytes",
  "futures",
@@ -3929,6 +3933,7 @@ dependencies = [
  "parking_lot",
  "rtdb-budget",
  "rtdb-catalog",
+ "rtdb-columnar",
  "rtdb-delivery",
  "rtdb-domain",
  "rtdb-effects",
@@ -4290,6 +4295,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-history",
  "rtdb-layout",
  "rtdb-value",
  "serde",
@@ -5458,6 +5464,11 @@ dependencies = [
 name = "rtdb-typed"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-ord",
+ "arrow-schema",
+ "arrow-select",
  "async-trait",
  "bincode",
  "bytes",

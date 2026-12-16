@@ -606,10 +606,14 @@ impl ReadCall {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()))
         }).collect();
-        let read_evidence = match request.seal {
-            Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
-            Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
-            None => AdapterReadEvidence::None,
+        let read_evidence = if request.require_audit_proof {
+            AdapterReadEvidence::Audit
+        } else {
+            match request.seal {
+                Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
+                Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
+                None => AdapterReadEvidence::None,
+            }
         };
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
@@ -617,7 +621,7 @@ impl ReadCall {
         let ((read, view), speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {})),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
-                let (rows, view, generation, position) = self.attachment().adapter_read_speculative(
+                let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
                     &scope, &self.cancellation, request.work.clone(),
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
@@ -631,11 +635,11 @@ impl ReadCall {
             }
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
-                (self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, authority, &self.cancellation, request.work.clone()).await
+                (self.attachment().adapter_read_at_least_columnar(queries, min_cut, read_evidence, authority, &self.cancellation, request.work.clone()).await
                     .map_err(|error| read_cut_refusal(database, None, &error))?, None)
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
-                (self.attachment().adapter_read(queries, at.exact(), read_evidence, authority, &self.cancellation, request.work.clone()).await
+                (self.attachment().adapter_read_columnar(queries, at.exact(), read_evidence, authority, &self.cancellation, request.work.clone()).await
                     .map_err(retained_refusal)?, None)
             }
         };
@@ -2795,6 +2799,137 @@ mod tests {
                 FeedPage::AuthorityLapsed(lapsed) => panic!("the interest authority lapsed: {lapsed:?}"),
                 _ => panic!("expected one typed change page"),
             }
+        }
+
+        #[tokio::test]
+        async fn audited_and_normal_reads_verify_keyless_offline_and_reject_tamper() {
+            use futures::StreamExt as _;
+            use rtdb_adapter_api::evidence::audit::verify_audited_read_page;
+            use rtdb_typed::{model::TableName, submit as typed};
+            use rtdb_value::labels::ReaderScope;
+
+            let registers = DueStore::in_memory();
+            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, _) = writer(&cell, &registers).await;
+            define(&writer).await;
+
+            // Write two committed rows into `app.rows`.
+            for (idx, id) in [(1u8, b"row-a".as_slice()), (2u8, b"row-b".as_slice())] {
+                let (outcome, _) = writer
+                    .adapter_submit(
+                        epoch,
+                        [idx; 32],
+                        typed::Submit {
+                            fence_lineage: None,
+                            database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
+                            retry_key: vec![idx; 16],
+                            guards: Vec::new(),
+                            alternative: None,
+                            within: None,
+                            ops: vec![typed::Mutation::Put {
+                                table: TableName::new("app", "rows").unwrap(),
+                                row: typed::PutRow {
+                                    id: id.to_vec(),
+                                    place: b"public".to_vec(),
+                                    units: Default::default(),
+                                    valid_from: None,
+                                    valid_to: None,
+                                    expires: None,
+                                    columns: Default::default(),
+                                    bound_debits: Default::default(),
+                                },
+                            }],
+                        },
+                        typed::SubmitSeal::ReceiptOnly,
+                        None,
+                        ReaderScope::Unrestricted.for_decision(),
+                        &CancellationToken::new(),
+                    )
+                    .await
+                    .unwrap();
+                assert!(matches!(outcome.adapter, Some(typed::Evidence::Applied { .. })));
+            }
+
+            let rows_query = proto::Query {
+                predicate: Some(proto::Predicate {
+                    table: Some(table()),
+                    places: vec![bytes::Bytes::from_static(b"public")],
+                    ..Default::default()
+                }),
+                shape: Some(proto::query::Shape::Rows(proto::query::Rows::default())),
+                ..Default::default()
+            };
+
+            // (a) Normal non-audit read emits `audit: None` (zero wire bytes for audit) and succeeds via columnar path.
+            let normal_req = ReadRequest {
+                database_id: Some(to_wire(TENANT)),
+                queries: vec![rows_query.clone()],
+                ..Default::default()
+            };
+            let mut normal_chunks = reading(&writer, epoch)
+                .await
+                .checked_read(DecodedRead::try_from(&normal_req).unwrap())
+                .await
+                .unwrap()
+                .chunks;
+            let normal_page = normal_chunks.next().await.unwrap().unwrap();
+            assert!(normal_page.audit.is_none(), "normal reads MUST emit audit: None");
+            assert_eq!(normal_page.answers.len(), 1);
+
+            // (b) Audited read emits `audit: Some(...)` and verifies keyless offline!
+            let audit_req = ReadRequest {
+                database_id: Some(to_wire(TENANT)),
+                queries: vec![rows_query],
+                require_audit_proof: true,
+                ..Default::default()
+            };
+            let mut audit_chunks = reading(&writer, epoch)
+                .await
+                .checked_read(DecodedRead::try_from(&audit_req).unwrap())
+                .await
+                .unwrap()
+                .chunks;
+            let audited_page = audit_chunks.next().await.unwrap().unwrap();
+            assert!(audited_page.audit.is_some(), "audited reads MUST emit ReadAuditEvidence");
+            let verified = verify_audited_read_page(&audited_page, TENANT.0, None).unwrap();
+            assert_eq!(verified.verified_rows, 2);
+            assert!(verified.cut_version > 0);
+
+            // (c) Tampering with a returned row byte in arrow_ipc, a row index, or a frame seal MUST fail verification!
+            let mut tampered_row_index = audited_page.clone();
+            if let Some(proto::row_audit_proof::Source::Live(live)) =
+                tampered_row_index.audit.as_mut().unwrap().row_proofs[0].source.as_mut()
+            {
+                live.row_index = live.row_index.wrapping_add(1);
+            }
+            assert!(verify_audited_read_page(&tampered_row_index, TENANT.0, None).is_err());
+
+            let mut tampered_cut_seal = audited_page.clone();
+            let seal_bytes = &mut tampered_cut_seal
+                .audit
+                .as_mut()
+                .unwrap()
+                .cut_frame
+                .as_mut()
+                .unwrap()
+                .sealed
+                .as_mut()
+                .unwrap()
+                .seal;
+            let mut flipped = seal_bytes.to_vec();
+            flipped[0] ^= 1;
+            *seal_bytes = flipped.into();
+            assert!(verify_audited_read_page(&tampered_cut_seal, TENANT.0, None).is_err());
+
+            let mut tampered_ipc = audited_page.clone();
+            if let Some(proto::answer::Answer::Rows(rows)) = tampered_ipc.answers[0].answer.as_mut() {
+                let mut bytes = rows.arrow_ipc.to_vec();
+                if let Some(pos) = bytes.windows(5).position(|w| w == b"row-a") {
+                    bytes[pos + 4] = b'z';
+                }
+                rows.arrow_ipc = bytes.into();
+            }
+            assert!(verify_audited_read_page(&tampered_ipc, TENANT.0, None).is_err());
         }
     }
 }

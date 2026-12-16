@@ -382,6 +382,9 @@ message ReadRequest {
   uint32 wait_millis = 13;
   // Include one logical work report per query.
   bool report_work = 14;
+  // Opt-in keyless audit proofs for every returned row. Implies EXACT cut evidence
+  // and forbids speculative reads and staged overlays. Omitted on normal reads (zero overhead).
+  bool require_audit_proof = 16;
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.
@@ -448,4 +451,6 @@ message SealedReadRequest {
   reserved "preparation_estimate";
   // Include one logical work report per query.
   bool report_work = 5;
+  // Opt-in keyless audit proofs for every returned row. Forbids staged overlays.
+  bool require_audit_proof = 6;
 }

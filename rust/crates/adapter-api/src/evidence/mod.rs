@@ -6,6 +6,7 @@
 //! Custody dependency evidence uses the opening admitted for its cut.
 
 
+pub mod audit;
 pub mod certificate;
 pub mod floors;
 pub mod globals;

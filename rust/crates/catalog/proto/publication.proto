@@ -106,6 +106,10 @@ message Publication {
         optional PhysicalObject unit_set = 10;
         optional uint64 unit_count = 11;
         repeated IndexBackfill index_backfills = 12;
+        // Salted commitment to the sealed `PageDirectory`'s audit Merkle tree (`rtdb/audit-dir/v1`).
+        // The 32-byte salt lives strictly inside the erasure-puncturable `PageDirectory`, never in
+        // un-erased catalog pages, preserving RTDB's cryptographic-erasure law.
+        optional bytes dir_commitment = 13;
     }
 
     // One index section: the projection identity (32 bytes) and table generation it holds the entries of, and its object.

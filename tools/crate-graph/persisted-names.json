@@ -3,13 +3,13 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
+   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogPublish",
-   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
+   "schema_id": "proto:4306591ce60ca9a970814a63b92409111f8b2da8208f3891c8df7ffae7c95cb3",
    "proto_scope": "rtdb.fold.CatalogPublish"
   },
   "rtdb.fold.CensusFoldSnapshot": {
@@ -56,7 +56,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
+   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.EdepHeadRestore": {
@@ -68,7 +68,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
+   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FenceEdits": {
@@ -92,7 +92,7 @@
   "rtdb.fold.FlushCut": {
    "crate": "rtdb-fold-persisted",
    "type": "FlushCut",
-   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
+   "schema_id": "proto:4306591ce60ca9a970814a63b92409111f8b2da8208f3891c8df7ffae7c95cb3",
    "proto_scope": "rtdb.fold.FlushCut"
   },
   "rtdb.fold.GenerationFloors": {
@@ -116,13 +116,13 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
+   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
+   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
@@ -158,7 +158,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
+   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
@@ -200,19 +200,19 @@
   "rtdb.fold.Removed": {
    "crate": "rtdb-fold-persisted",
    "type": "Removed",
-   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
+   "schema_id": "proto:4306591ce60ca9a970814a63b92409111f8b2da8208f3891c8df7ffae7c95cb3",
    "proto_scope": "rtdb.fold.Removed"
   },
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:e55969570eb27a3426c388dfb84bc449513d373d3db538978b46805e6feea376",
+   "schema_id": "proto:3f02c7bdd9b19f9b169ddd4f2b63cd9bc4fd9cb94a897fcd322b154ae3bde9c5",
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "RootPublish",
-   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
+   "schema_id": "proto:4306591ce60ca9a970814a63b92409111f8b2da8208f3891c8df7ffae7c95cb3",
    "proto_scope": "rtdb.fold.RootPublish"
   },
   "rtdb.fold.RowAddressHistory": {
@@ -230,7 +230,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:d4bc36f0314706cbf826117002f7a0cd16599215a9e2f2babb7c4f71cbfb9bb4",
+   "schema_id": "proto:acec708a3f57df65f867cc41fe68c6f25bebfee8c8b08f53677d8eb8721ba1d4",
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
   "rtdb.fold.SetGlobals": {
@@ -242,7 +242,7 @@
   "rtdb.fold.SketchesDropped": {
    "crate": "rtdb-fold-persisted",
    "type": "SketchesDropped",
-   "schema_id": "proto:4ddf79727eeed5616d238552cfba3b555b7aae8aa9b15ff3685337c17710ada4",
+   "schema_id": "proto:4306591ce60ca9a970814a63b92409111f8b2da8208f3891c8df7ffae7c95cb3",
    "proto_scope": "rtdb.fold.SketchesDropped"
   },
   "rtdb.fold.StagingRoot": {
@@ -260,7 +260,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:d4bc36f0314706cbf826117002f7a0cd16599215a9e2f2babb7c4f71cbfb9bb4",
+   "schema_id": "proto:acec708a3f57df65f867cc41fe68c6f25bebfee8c8b08f53677d8eb8721ba1d4",
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
   "rtdb.fold.TextEpochsSnapshot": {
@@ -290,7 +290,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:fe6524537822e1bbad36bc3d6a698f7dee49ac7fbe58ca1b6ad9d2892a8268d0",
+   "schema_id": "proto:eef75ef911a059051a643d4808d9d9ef3907c10b070915696154d70101e4548d",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.ShardOperation": {
@@ -3176,6 +3176,14 @@
    "rtdb.data.v1.ArmedRowDeadline.edit_generation=3",
    "rtdb.data.v1.ArmedRowDeadline.event_id=2",
    "rtdb.data.v1.AssertionGroup.guards=1",
+   "rtdb.data.v1.AuditRangeProof.first=1",
+   "rtdb.data.v1.AuditRangeProof.left=2",
+   "rtdb.data.v1.AuditRangeProof.right=3",
+   "rtdb.data.v1.AuditRecordOpening.commitment_offset=3",
+   "rtdb.data.v1.AuditRecordOpening.record_plaintext=2",
+   "rtdb.data.v1.AuditRecordOpening.record_salt=1",
+   "rtdb.data.v1.AuditTreeRoot.root=1",
+   "rtdb.data.v1.AuditTreeRoot.size=2",
    "rtdb.data.v1.AuthorityEnded.handle=1",
    "rtdb.data.v1.AuthorityEnded.refusal=2",
    "rtdb.data.v1.AuthorityRefused.handle=1",
@@ -3215,6 +3223,17 @@
    "rtdb.data.v1.Capabilities.home_unit_prefix=6",
    "rtdb.data.v1.Capabilities.max_row_deadlines=3",
    "rtdb.data.v1.Capabilities.revision=4",
+   "rtdb.data.v1.CatalogPathProof.dir_commitment_offset=2",
+   "rtdb.data.v1.CatalogPathProof.file_descriptor_bytes=1",
+   "rtdb.data.v1.CatalogPathProof.file_in_leaf_offset=4",
+   "rtdb.data.v1.CatalogPathProof.leaf_digest_in_table_offset=6",
+   "rtdb.data.v1.CatalogPathProof.leaf_page_bytes=3",
+   "rtdb.data.v1.CatalogPathProof.root_publish_frame=10",
+   "rtdb.data.v1.CatalogPathProof.root_publish_opening=11",
+   "rtdb.data.v1.CatalogPathProof.table_digest_in_top_offset=8",
+   "rtdb.data.v1.CatalogPathProof.table_page_bytes=5",
+   "rtdb.data.v1.CatalogPathProof.top_digest=9",
+   "rtdb.data.v1.CatalogPathProof.top_page_bytes=7",
    "rtdb.data.v1.CellWindow.end=2",
    "rtdb.data.v1.CellWindow.start=1",
    "rtdb.data.v1.CensusTotals.index_bytes=4",
@@ -3623,6 +3642,12 @@
    "rtdb.data.v1.ListFenceEnrollmentsRequest.after=1",
    "rtdb.data.v1.ListFenceEnrollmentsRequest.limit=2",
    "rtdb.data.v1.ListFenceEnrollmentsRequest.lineage=3",
+   "rtdb.data.v1.LiveRowProof.origin_frame=5",
+   "rtdb.data.v1.LiveRowProof.record_opening=6",
+   "rtdb.data.v1.LiveRowProof.row_index=1",
+   "rtdb.data.v1.LiveRowProof.row_proof=4",
+   "rtdb.data.v1.LiveRowProof.row_root=3",
+   "rtdb.data.v1.LiveRowProof.row_salt=2",
    "rtdb.data.v1.LogicalCensus.Counter.moment=3",
    "rtdb.data.v1.LogicalCensus.Counter.name=1",
    "rtdb.data.v1.LogicalCensus.Counter.value=2",
@@ -3761,6 +3786,16 @@
    "rtdb.data.v1.OwnerScope.cells=2",
    "rtdb.data.v1.OwnerScope.owner_hint=3",
    "rtdb.data.v1.OwnerScope.table=1",
+   "rtdb.data.v1.PageRowProof.catalog_path=10",
+   "rtdb.data.v1.PageRowProof.dir_proof=9",
+   "rtdb.data.v1.PageRowProof.dir_salt=7",
+   "rtdb.data.v1.PageRowProof.dir_tree=8",
+   "rtdb.data.v1.PageRowProof.page_digest=6",
+   "rtdb.data.v1.PageRowProof.page_index=5",
+   "rtdb.data.v1.PageRowProof.page_salt=2",
+   "rtdb.data.v1.PageRowProof.row_index=1",
+   "rtdb.data.v1.PageRowProof.row_proof=4",
+   "rtdb.data.v1.PageRowProof.row_root=3",
    "rtdb.data.v1.PendingRowDuesCursor.after=9",
    "rtdb.data.v1.PendingRowDuesCursor.fired_root=2",
    "rtdb.data.v1.PendingRowDuesCursor.selection_digest=1",
@@ -4023,6 +4058,11 @@
    "rtdb.data.v1.QueryWork.sections_read=8",
    "rtdb.data.v1.QueryWork.serve_ns=9",
    "rtdb.data.v1.QueryWork.submit=12",
+   "rtdb.data.v1.QuorumAnchor.chain=4",
+   "rtdb.data.v1.QuorumAnchor.checkpoint_bytes=5",
+   "rtdb.data.v1.QuorumAnchor.database_id=1",
+   "rtdb.data.v1.QuorumAnchor.through=3",
+   "rtdb.data.v1.QuorumAnchor.writer_epoch=2",
    "rtdb.data.v1.RaiseFence.issued_under=3",
    "rtdb.data.v1.RaiseFence.key=1",
    "rtdb.data.v1.RaiseFence.value=2",
@@ -4106,6 +4146,9 @@
    "rtdb.data.v1.ReactionLaneGuard.layout_generation=3",
    "rtdb.data.v1.ReactionLaneGuard.revised_at=2",
    "rtdb.data.v1.ReactionLaneGuard.start=1",
+   "rtdb.data.v1.ReadAuditEvidence.cut_frame=1",
+   "rtdb.data.v1.ReadAuditEvidence.quorum_anchor=2",
+   "rtdb.data.v1.ReadAuditEvidence.row_proofs=3",
    "rtdb.data.v1.ReadCutEvidence.Record.frame_digest=1",
    "rtdb.data.v1.ReadCutEvidence.certificate=4",
    "rtdb.data.v1.ReadCutEvidence.frame=5",
@@ -4150,6 +4193,7 @@
    "rtdb.data.v1.ReadIndexRequest.want_covering_seal=4",
    "rtdb.data.v1.ReadIndexRequest.writer_epoch=3",
    "rtdb.data.v1.ReadPage.answers=2",
+   "rtdb.data.v1.ReadPage.audit=17",
    "rtdb.data.v1.ReadPage.complete=3",
    "rtdb.data.v1.ReadPage.cut=1",
    "rtdb.data.v1.ReadPage.definitions=9",
@@ -4177,6 +4221,7 @@
    "rtdb.data.v1.ReadRequest.min_cut=12",
    "rtdb.data.v1.ReadRequest.queries=3",
    "rtdb.data.v1.ReadRequest.report_work=14",
+   "rtdb.data.v1.ReadRequest.require_audit_proof=16",
    "rtdb.data.v1.ReadRequest.require_cut_evidence=6",
    "rtdb.data.v1.ReadRequest.seal_evidence=9",
    "rtdb.data.v1.ReadRequest.speculative=15",
@@ -4525,6 +4570,10 @@
    "rtdb.data.v1.RoutedFamilyMember.authorized_pool=3",
    "rtdb.data.v1.RoutedFamilyMember.member=2",
    "rtdb.data.v1.RoutedFamilyMember.root=1",
+   "rtdb.data.v1.RowAuditProof.answer_index=1",
+   "rtdb.data.v1.RowAuditProof.live=4",
+   "rtdb.data.v1.RowAuditProof.persisted=3",
+   "rtdb.data.v1.RowAuditProof.row_ordinal=2",
    "rtdb.data.v1.RowChangeGroup.at=1",
    "rtdb.data.v1.RowChangeGroup.events=2",
    "rtdb.data.v1.RowChangePage.after=1",
@@ -4645,6 +4694,7 @@
    "rtdb.data.v1.SealedReadRequest.database_id=1",
    "rtdb.data.v1.SealedReadRequest.queries=3",
    "rtdb.data.v1.SealedReadRequest.report_work=5",
+   "rtdb.data.v1.SealedReadRequest.require_audit_proof=6",
    "rtdb.data.v1.SectionCoverage.held=1",
    "rtdb.data.v1.SectionCoverage.missing=2",
    "rtdb.data.v1.SectionCoverage.owners=3",
@@ -5412,6 +5462,7 @@
    "rtdb.fold.catalog.Publication.DerivedRetirement.version=3",
    "rtdb.fold.catalog.Publication.File.artefacts=7",
    "rtdb.fold.catalog.Publication.File.data=1",
+   "rtdb.fold.catalog.Publication.File.dir_commitment=13",
    "rtdb.fold.catalog.Publication.File.index_backfills=12",
    "rtdb.fold.catalog.Publication.File.metadata=2",
    "rtdb.fold.catalog.Publication.File.pair_sha256=3",
@@ -7097,6 +7148,9 @@
    "rtdb.data.v1.Applied",
    "rtdb.data.v1.ArmedRowDeadline",
    "rtdb.data.v1.AssertionGroup",
+   "rtdb.data.v1.AuditRangeProof",
+   "rtdb.data.v1.AuditRecordOpening",
+   "rtdb.data.v1.AuditTreeRoot",
    "rtdb.data.v1.AuthorityEnded",
    "rtdb.data.v1.AuthorityRefused",
    "rtdb.data.v1.AuthorityRegistered",
@@ -7110,6 +7164,7 @@
    "rtdb.data.v1.BoundedAddGroup",
    "rtdb.data.v1.ByteRange",
    "rtdb.data.v1.Capabilities",
+   "rtdb.data.v1.CatalogPathProof",
    "rtdb.data.v1.CellWindow",
    "rtdb.data.v1.CensusTotals",
    "rtdb.data.v1.ChangeCursor",
@@ -7232,6 +7287,7 @@
    "rtdb.data.v1.LineageStamp",
    "rtdb.data.v1.ListFenceEnrollmentsReply",
    "rtdb.data.v1.ListFenceEnrollmentsRequest",
+   "rtdb.data.v1.LiveRowProof",
    "rtdb.data.v1.LogicalCensus",
    "rtdb.data.v1.LogicalCensus.Counter",
    "rtdb.data.v1.LogicalCensus.Group",
@@ -7263,6 +7319,7 @@
    "rtdb.data.v1.OwnerFrame",
    "rtdb.data.v1.OwnerFrame.Sealed",
    "rtdb.data.v1.OwnerScope",
+   "rtdb.data.v1.PageRowProof",
    "rtdb.data.v1.PendingRowDuesCursor",
    "rtdb.data.v1.PendingRowDuesPage",
    "rtdb.data.v1.PendingRowDuesReply",
@@ -7318,6 +7375,7 @@
    "rtdb.data.v1.Query.Vector",
    "rtdb.data.v1.Query.Within",
    "rtdb.data.v1.QueryWork",
+   "rtdb.data.v1.QuorumAnchor",
    "rtdb.data.v1.RaiseFence",
    "rtdb.data.v1.RaiseFloorReply",
    "rtdb.data.v1.RaiseFloorRequest",
@@ -7341,6 +7399,7 @@
    "rtdb.data.v1.ReactionLaneEdit.Advance",
    "rtdb.data.v1.ReactionLaneEdit.CheckFiring",
    "rtdb.data.v1.ReactionLaneGuard",
+   "rtdb.data.v1.ReadAuditEvidence",
    "rtdb.data.v1.ReadCutEvidence",
    "rtdb.data.v1.ReadCutEvidence.Record",
    "rtdb.data.v1.ReadFenceActorReply",
@@ -7452,6 +7511,7 @@
    "rtdb.data.v1.Retirement",
    "rtdb.data.v1.Retract",
    "rtdb.data.v1.RoutedFamilyMember",
+   "rtdb.data.v1.RowAuditProof",
    "rtdb.data.v1.RowChangeGroup",
    "rtdb.data.v1.RowChangePage",
    "rtdb.data.v1.RowDeadlineAddress",

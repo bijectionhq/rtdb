@@ -411,6 +411,9 @@ message ReadPage {
   reserved 15;
   reserved "edep_cover";
   EdepEvidence edep_evidence = 16;
+  // Present ONLY when require_audit_proof = true on ReadRequest or SealedReadRequest.
+  // Absent on normal reads (zero wire bytes).
+  ReadAuditEvidence audit = 17;
 }
 
 message ReadReply {

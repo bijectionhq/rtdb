@@ -218,3 +218,4 @@ invariant CoveredArtefactMatchesOwnerView {
 
 -- Home checkpoints keep format 27 and its existing positional encoding.
 -- The catalog reader refuses a retired anchor-table reference with the unsupported-format anomaly.
+-- A published file descriptor may carry an optional salted directory audit commitment (`dir_commitment`) whose 32-byte salts live strictly inside the erasure-puncturable page directory so cryptographic erasure leaves un-erased catalog pages computationally hiding.

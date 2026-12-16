@@ -276,6 +276,7 @@ pub struct DecodedSealedRead {
     pub at: u64,
     pub queries: Vec<DecodedQuery>,
     pub work: rtdb_typed::read::ReadReport,
+    pub require_audit_proof: bool,
 }
 
 pub struct DecodedPinFeed {
@@ -423,6 +424,7 @@ pub struct DecodedRead {
     pub at: ReadAt,
     pub describes: bool,
     pub seal: Option<proto::SealKind>,
+    pub require_audit_proof: bool,
     pub wait: Duration,
     pub work: rtdb_typed::read::ReadReport,
     pub query_count: usize,
@@ -474,16 +476,30 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         require(!strict_scan || (query_count == 1 && at != ReadAt::Speculative),
             "a strict scan requires one committed query")?;
         let requested_seal = request.seal_evidence();
+        let has_staged = request.queries.iter().any(|query| {
+            query.staged.is_some()
+                || matches!(&query.shape, Some(proto::query::Shape::Fuse(fuse)) if fuse.components.iter().any(|component| component.staged.is_some()))
+        });
+        if request.require_audit_proof {
+            require(
+                at != ReadAt::Speculative,
+                "an audited read forbids speculative reads",
+            )?;
+            require(
+                !has_staged,
+                "an audited read forbids staged overlays",
+            )?;
+        }
         if at == ReadAt::Speculative {
-            require(!request.require_cut_evidence && requested_seal == proto::SealKind::Covering
+            require(!request.require_cut_evidence && !request.require_audit_proof && requested_seal == proto::SealKind::Covering
                 && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()
                     && !matches!(&query.shape, Some(proto::query::Shape::Fuse(fuse)) if fuse.components.iter().any(|component| component.staged.is_some()))
                     && !matches!(query.shape, Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_) | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
                 "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
         }
-        require(at.exact().is_some() || requested_seal == proto::SealKind::Covering || request.require_cut_evidence,
+        require(at.exact().is_some() || request.require_audit_proof || requested_seal == proto::SealKind::Covering || request.require_cut_evidence,
             "an exact adapter seal is asked for with the cut evidence")?;
-        let seal = if strict_scan || at.exact().is_some() { Some(proto::SealKind::Exact) }
+        let seal = if strict_scan || at.exact().is_some() || request.require_audit_proof { Some(proto::SealKind::Exact) }
             else { request.require_cut_evidence.then_some(requested_seal) };
         Ok(Self {
             name: request.database.clone(),
@@ -492,6 +508,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             at,
             describes,
             seal,
+            require_audit_proof: request.require_audit_proof,
             wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT),
             work: request.report_work.into(),
             query_count,
@@ -629,8 +646,15 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
                 None => return Err(Malformed(invalid_request_status("a query names its shape"))),
             }
         }
+        if request.require_audit_proof {
+            let has_staged = request.queries.iter().any(|query| {
+                query.staged.is_some()
+                    || matches!(&query.shape, Some(proto::query::Shape::Fuse(fuse)) if fuse.components.iter().any(|component| component.staged.is_some()))
+            });
+            require(!has_staged, "an audited sealed read forbids staged overlays").map_err(Malformed)?;
+        }
         let queries = typed_wire::queries(&request.queries).map_err(|_| InvalidPredicate(database))?;
-        Ok(Self { database, at: request.at, queries, work: request.report_work.into() })
+        Ok(Self { database, at: request.at, queries, work: request.report_work.into(), require_audit_proof: request.require_audit_proof })
     }
 }
 
@@ -1198,7 +1222,7 @@ mod tests {
             ..Default::default()
         };
         let mut request = proto::SealedReadRequest {
-            database_id: Bytes::copy_from_slice(&database.0), at: 15, queries: vec![count], report_work: true,
+            database_id: Bytes::copy_from_slice(&database.0), at: 15, queries: vec![count], report_work: true, require_audit_proof: false,
         };
         let read = DecodedSealedRead::try_from(request.clone()).unwrap();
         assert_eq!(read.database, database);
@@ -1363,5 +1387,69 @@ mod tests {
         assert_eq!(decoded.database, Some(DatabaseId([2; 16])));
         assert!(decoded.queries.is_ok());
         assert!(request.selector.is_none() && request.database_id.is_none());
+    }
+
+    #[test]
+    fn audit_proof_decode_implies_exact_and_forbids_speculative_and_staged() {
+        let base_query = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::Rows(proto::query::Rows::default())),
+            ..Default::default()
+        };
+
+        // Valid audited head read implies Exact seal even when seal_evidence is default (Covering).
+        let req = proto::ReadRequest {
+            queries: vec![base_query.clone()],
+            require_audit_proof: true,
+            ..Default::default()
+        };
+        let decoded = DecodedRead::try_from(&req).unwrap();
+        assert!(decoded.require_audit_proof);
+        assert_eq!(decoded.seal, Some(proto::SealKind::Exact));
+
+        // Normal non-audit read leaves require_audit_proof = false and seal = None.
+        let normal = proto::ReadRequest {
+            queries: vec![base_query.clone()],
+            ..Default::default()
+        };
+        let decoded_normal = DecodedRead::try_from(&normal).unwrap();
+        assert!(!decoded_normal.require_audit_proof);
+        assert_eq!(decoded_normal.seal, None);
+
+        // Speculative + require_audit_proof is forbidden.
+        let speculative = proto::ReadRequest {
+            database_id: Some(Bytes::from_static(&[1; 16])),
+            selector: Some(proto::read_request::Selector::Speculative(proto::Empty {})),
+            queries: vec![base_query.clone()],
+            require_audit_proof: true,
+            ..Default::default()
+        };
+        assert_eq!(DecodedRead::try_from(&speculative).err().unwrap().code(), tonic::Code::InvalidArgument);
+
+        // Staged overlay + require_audit_proof is forbidden on ReadRequest.
+        let mut staged_query = base_query.clone();
+        staged_query.staged = Some(proto::query::Staged::default());
+        let staged = proto::ReadRequest {
+            queries: vec![staged_query.clone()],
+            require_audit_proof: true,
+            ..Default::default()
+        };
+        assert_eq!(DecodedRead::try_from(&staged).err().unwrap().code(), tonic::Code::InvalidArgument);
+
+        // Staged overlay + require_audit_proof is forbidden on SealedReadRequest.
+        let sealed_staged = proto::SealedReadRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            at: 1,
+            queries: vec![staged_query],
+            report_work: false,
+            require_audit_proof: true,
+        };
+        assert!(matches!(
+            DecodedSealedRead::try_from(sealed_staged),
+            Err(SealedReadDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument
+        ));
     }
 }

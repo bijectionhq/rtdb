@@ -7,7 +7,7 @@ use rtdb_typed::{
         AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
         RankedPage, ReadFootprint, VectorServed,
     },
-    read::{AdapterOrigin, AdapterRow, TypedAnswer},
+    read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
 };
 use tonic::Status;
 
@@ -69,6 +69,57 @@ pub fn sealed_answer_to_wire(
     )?;
     wire.count_contributors = answer.count_contributors.as_ref().map(contributors_to_wire).transpose()?;
     Ok(wire)
+}
+
+/// Encode a zero-copy columnar row answer directly into `proto::Answer` without cloning `Row`s
+/// or re-transposing through `typed_rows::encode`.
+pub fn columnar_answer_to_wire(
+    answer: &TypedAnswer,
+    columnar: &ColumnarRows,
+    witness: Option<&[u8]>,
+    section_resume: Option<proto::SectionCursor>,
+) -> Result<proto::Answer, Status> {
+    use proto::answer::{Answer as Wire, Rows, SectionPage, section_page};
+
+    let footprint = answer
+        .section_footprint
+        .as_ref()
+        .map(|fp| typed_wire::footprint_to_wire(fp, witness));
+    let arrow_ipc = typed_rows::encode_batch(&columnar.batch)?;
+    let wire = match &answer.answer {
+        Answer::Rows { .. } => Wire::Rows(Rows {
+            arrow_ipc,
+            resume: columnar.resume.as_ref().map(typed_wire::keyset_to_wire),
+            ranked_resume: None,
+            footprint,
+        }),
+        Answer::SectionRows { resume, .. } => {
+            let sealed = section_resume
+                .as_ref()
+                .map(SealedSectionCursor::from_wire)
+                .transpose()?
+                .filter(|sealed| sealed.cut() == resume.cut)
+                .map(|sealed| sealed.to_wire())
+                .ok_or_else(|| invalid("a section answer requires its authenticated continuation"))?;
+            Wire::SectionPage(SectionPage {
+                fragment: Some(section_page::Fragment::Rows(Rows {
+                    arrow_ipc,
+                    resume: None,
+                    ranked_resume: None,
+                    footprint,
+                })),
+                resume: Some(sealed),
+            })
+        }
+        _ => return sealed_answer_to_wire(answer, witness, section_resume),
+    };
+    Ok(proto::Answer {
+        answer: Some(wire),
+        recorded_answer: Bytes::new(),
+        answer_recipe: Bytes::new(),
+        count_contributors: None,
+        summary_footprint: None,
+    })
 }
 
 fn encode_answer<C, D>(
@@ -736,5 +787,87 @@ mod tests {
         );
     }
 
+    #[test]
+    fn columnar_answer_to_wire_streams_identical_ipc_to_row_path() {
+        use arrow_array::{
+            ArrayRef, BinaryArray, FixedSizeBinaryArray, Int64Array, RecordBatch, StringArray,
+            TimestampMicrosecondArray, UInt64Array,
+            builder::{BinaryBuilder, ListBuilder},
+        };
+        use arrow_schema::{DataType, Field};
+        use rtdb_typed::{
+            filter::Keyset,
+            model::{ColumnDef, ColumnType, Row, ValidTime, Value},
+            query::Answer,
+            read::{AdapterOrigin, ColumnarRows, arrow_read_schema},
+        };
+        use std::{collections::BTreeSet, sync::Arc};
 
+        let def = TableDef {
+            table: TableName::new("app", "items").unwrap(),
+            columns: vec![
+                ColumnDef { name: "qty".into(), ty: ColumnType::Int64, nullable: true, backfill: None },
+                ColumnDef { name: "name".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
+            ],
+            indexes: Vec::new(),
+            valid_time: true,
+            expires: true,
+            place_by: None,
+        };
+        let row = Row {
+            id: b"item-1".to_vec(),
+            place: b"us".to_vec(),
+            units: BTreeSet::from([b"u1".to_vec()]),
+            valid: ValidTime { from: 100, to: Some(200) },
+            expires: Some(500),
+            columns: BTreeMap::from([
+                ("qty".into(), Value::Int64(42)),
+                ("name".into(), Value::Utf8("widget".into())),
+            ]),
+        };
+        let origin = AdapterOrigin::Committed { database: Some([3u8; 16]), position: 19 };
+        let resume = Some(Keyset(vec![Value::Binary(row.key()), Value::Timestamp(100)]));
+
+        let schema = arrow_read_schema(&def);
+        let mut units = ListBuilder::new(BinaryBuilder::new())
+            .with_field(Arc::new(Field::new("item", DataType::Binary, false)));
+        units.values().append_value(b"u1");
+        units.append(true);
+        let columns: Vec<ArrayRef> = vec![
+            Arc::new(BinaryArray::from(vec![b"item-1".as_slice()])),
+            Arc::new(BinaryArray::from(vec![b"us".as_slice()])),
+            Arc::new(units.finish()),
+            Arc::new(TimestampMicrosecondArray::from(vec![Some(100)]).with_timezone("UTC")),
+            Arc::new(TimestampMicrosecondArray::from(vec![Some(200)]).with_timezone("UTC")),
+            Arc::new(TimestampMicrosecondArray::from(vec![Some(500)]).with_timezone("UTC")),
+            Arc::new(Int64Array::from(vec![Some(42)])),
+            Arc::new(StringArray::from(vec![Some("widget")])),
+            Arc::new(UInt64Array::from(vec![19])),
+            Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size([Some([3u8; 16])].into_iter(), 16).unwrap()),
+        ];
+        let batch = RecordBatch::try_new(schema, columns).unwrap();
+
+        let row_answer = TypedAnswer {
+            def: def.clone(),
+            visibility_column: None,
+            uncovered_fields: BTreeSet::new(),
+            answer: Answer::Rows { rows: vec![(row.clone(), origin)], resume: resume.clone() },
+            section_footprint: None,
+            row_erasure: None,
+            count_contributors: None,
+        };
+        let empty_holder = TypedAnswer {
+            answer: Answer::Rows { rows: Vec::new(), resume: resume.clone() },
+            ..row_answer.clone()
+        };
+        let columnar = ColumnarRows { batch, resume };
+
+        let wire_row = sealed_answer_to_wire(&row_answer, None, None).unwrap();
+        let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, None, None).unwrap();
+        assert_eq!(wire_col, wire_row, "columnar IPC bytes must match row path byte-for-byte");
+
+        let decoded_row = answer(&def, &wire_row).unwrap();
+        let decoded_col = answer(&def, &wire_col).unwrap();
+        assert_eq!(decoded_col, decoded_row);
+    }
 }

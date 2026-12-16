@@ -1479,3 +1479,6 @@ entity CertifiedOwnerPage {
 -- A requested named pin binds on the Home head and is checked around delivery.
 -- A loss successor verifies its authenticated aligned birth before opening the inherited history.
 -- A registered read pin retains its cut until expiry or release and constrains trimming.
+-- Eligible primary row queries may project directly from storage Arrow batches and evaluate vectorized predicates into the wire Arrow IPC stream while preserving identical schema and semantics.
+-- An opt-in audited read (`require_audit_proof`) implies Exact cut evidence, forbids speculative reads and staged overlays, and attaches keyless offline audit proofs for every returned row.
+-- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.

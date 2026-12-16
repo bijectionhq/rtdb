@@ -59,10 +59,18 @@ pub struct ReadIndexScope {
     pub pool: Option<String>,
 }
 
-pub use primary::{RowRange, RowWindow, require_primary_ranges};
+pub use primary::{
+    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan,
+    RowRange, RowWindow, arrow_data_type, arrow_field, arrow_read_schema, empty_columnar_batch,
+    evaluate_filter_mask, filter_columnar_batch, filter_supports_vectorized, require_primary_ranges,
+};
 pub use page_cuts::{CursorCut, CursorCuts};
 pub(crate) use primary::{check_cursor as check_primary_cursor, primary_order};
 pub use work::{AccessPath, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
+
+pub fn record_work(report: &ReadReport, work: &[QueryWork]) {
+    report.record(work);
+}
 
 /// An operation of a typed read at one cut.
 #[derive(Clone, Debug, PartialEq, Eq)]

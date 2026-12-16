@@ -3,7 +3,7 @@
 //! for the length of its terminal retention hold (round-30 J8b). A Capture snapshot epoch taken before a split
 //! finishes here; new epochs open on the children.
 
-use rtdb_database::feeds::read_typed;
+use rtdb_database::feeds::AdapterRows;
 use rtdb_value::error::{Kind, NotFoundKind};
 use rtdb_auth::AnswerRelease;
 use rtdb_value::labels::ReaderScope;
@@ -35,7 +35,7 @@ impl BoundHeads {
         }
         sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
         let page = async {
-            let read = read_typed(sealed.head(), &sealed.files(), &queries, Some(at), &scope, request.work.clone()).await.map_err(|error| {
+            let mut read = AdapterRows::read_typed_columnar(sealed.head(), &sealed.files(), &queries, Some(at), &scope, false, request.work.clone()).await.map_err(|error| {
                 if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
                     Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
                 } else {
@@ -56,6 +56,17 @@ impl BoundHeads {
                 })?;
                 cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
             };
+            if request.require_audit_proof {
+                if cut.position == 0 && read.answers.iter().all(|a| matches!(a.answer, rtdb_typed::query::Answer::Rows { ref rows, .. } if rows.is_empty())) {
+                    read.audit = Some(rtdb_history::audit::ReadAuditEvidence {
+                        cut_frame: None,
+                        quorum_anchor: None,
+                        row_proofs: Vec::new(),
+                    });
+                } else {
+                    return Err(Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) }));
+                }
+            }
             typed_read_page(cut, &read, Some(evidence), &[], &tokens).await
         }.await;
         // The hold and the authority are confirmed again after the read, so a page never outlives either; the page is
