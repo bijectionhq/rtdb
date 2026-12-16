@@ -27,6 +27,17 @@ These are separate questions even when their answers refer to the same transacti
 A claim can be durable before its outcome reaches the writer, and a control frame can advance the log without a new row decision.
 The writer derives progress from the queues and folded prefix instead of maintaining parallel counters.
 
+## Policy flush preparation
+
+After the first upload the writer resolves erasures and asks the current catalog which tables require a newer erase witness.
+It captures the pending cut, catalog and ledger mark alongside either the original files or a replacement upload frozen under the resolved masks.
+One cancellable worker completes any replacement, binds each witness to its table, records keyring names in order and encodes the table entries.
+The writer checks the epoch, pending cut identity, catalog and erase mark before ordering the entire group.
+Later live writes can proceed during that work.
+A superseding boundary owns its own completion, and a failed worker leaves the logged cut available for recovery.
+The existing unrooted mark covers later lineage erases through root publication.
+Explicit flush and park run the same preparation inside their ordered barrier.
+
 ## Write and publication pipeline
 
 One writer decides a database's order.
@@ -207,6 +218,10 @@ After a successful publication the ordered writer can refill its freed slots whi
 Replays, refusals and joined retries retain their admission charge through the end of the turn.
 A ready outcome takes priority over new intake.
 A due policy cut or a completed background phase closes refill.
+The same completion check closes fresh submission intake between bursts, so a continuously readable channel cannot repeatedly overtake a finished cut phase.
+On the final retention attempt the writer reserves the turn from the start of the search.
+This prevents fresh deadline edits from continually displacing the observed directory while leaving withdrawal available.
+The writer still checks the current pins, reaction roots, floor, segment and keeper comparison before committing retention.
 A foreground turn between prepared publications has one window regardless of depth.
 The node's `burstCapacity` bounds the single-owner writer's drained, staged and in-flight work, including joined retries, and defaults to 64 writes.
 A completed burst reports total and longest intake staging time, capacity waits, and time selecting with an outstanding append, including wakeups for controls and new work.

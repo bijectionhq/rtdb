@@ -1104,7 +1104,19 @@ class WriterShellTests(ShellCase):
             ("refresh preserves the displaced barrier and bounds reentry",
              ".buffered(remaining).ready_chunks(remaining)", ".buffer_unordered(remaining).chunks(remaining)"),
             ("refresh blocks intake while the actor selects other events",
-             "submission = input.recv(), if !refreshing", "submission = input.recv()"),
+             "if !refreshing && !upload.as_ref()", "if !upload.as_ref()"),
+            ("refresh blocks intake while the actor selects other events",
+             " && !upload.as_ref().is_some_and(CutTask::blocks_intake)", ""),
+            ("the last retention search and completed cut phases stop fresh intake",
+             "Self::Files { task, .. } => task.is_finished(),", "Self::Files { .. } => false,"),
+            ("the last retention search and completed cut phases stop fresh intake",
+             "Self::Checkpoint { intake: CutIntake::Concurrent, task, .. } => task.is_finished(),",
+             "Self::Checkpoint { intake: CutIntake::Concurrent, .. } => false,"),
+            ("the last retention search and completed cut phases stop fresh intake",
+             "attempt + 1 == DROP_ATTEMPTS", "attempt == DROP_ATTEMPTS"),
+            ("the last retention search and completed cut phases stop fresh intake",
+             "Self::Checkpoint { intake: CutIntake::FinalRetention, .. } => true,",
+             "Self::Checkpoint { intake: CutIntake::FinalRetention, .. } => false,"),
             ("stale receipt preparation stops the group before a fresh order",
              "prepared.durable.cut() != self.database.durable_transactions().cut()", "false"),
             ("refresh stops before staging and returns only the decided prefix",
@@ -1199,6 +1211,21 @@ class WriterShellTests(ShellCase):
              "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(sample) == crate::time_window::WindowFit::Late"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_flush_table_preparation_and_ordered_validation(self):
+        naming = "a remasked flush binds its table witnesses before naming every keyring and encoding entries"
+        commit = "only the matching cut catalog and erase mark admit a prepared table group"
+        for law, original, replacement in (
+            (naming, "absorbs_erase: Some(erase), ..record.into_parts().0", "absorbs_erase: None, ..record.into_parts().0"),
+            (naming, "for keys in uploaded.keys {", "for keys in uploaded.keys.into_iter().skip(1) {"),
+            (naming, "let entries = uploaded.publications.into_iter()", "let entries = uploaded.publications.into_iter().rev()"),
+            (commit, "let files = if absorbed.is_empty()", "let files = if true"),
+            (commit, "pending.tip != cut.tip || ", ""),
+            (commit, "!Arc::ptr_eq(&pending.meta, &cut.meta)", "false"),
+            (commit, "!Arc::ptr_eq(self.database.state().transactions.head().catalog(), &catalog)", "false"),
+            (commit, "self.database.erasure_reader.mark() != erase", "false"),
+        ):
+            self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
 
     def test_flush_merges_and_applies_home_masking_marks(self):
         shell = "shard-flush-erasure"

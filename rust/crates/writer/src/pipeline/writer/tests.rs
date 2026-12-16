@@ -1306,6 +1306,49 @@ async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_po
     }
 }
 
+#[tokio::test]
+async fn policy_flush_reserves_the_last_retention_search_and_keeps_the_current_lease() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::tests::put;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(std::time::Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "held")).await.unwrap();
+    cell.at(2_000_000);
+    writer.apply_transaction(&put(2, 2, "frozen")).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let mut files = start_cut(&mut writer).await.unwrap();
+        let mut tables = advance_cut(&mut writer, files.ready().await).await.unwrap().unwrap();
+        let mut image = advance_cut(&mut writer, tables.ready().await).await.unwrap().unwrap();
+        let mut ready = image.ready().await;
+        let mut pin = None;
+        for attempt in 0..DROP_ATTEMPTS {
+            let gate = Arc::new(tokio::sync::Barrier::new(2));
+            writer.flush_cut.retention_gate = Some(Arc::clone(&gate));
+            let mut search = advance_cut(&mut writer, ready).await.unwrap().unwrap();
+            gate.wait().await;
+            let reserved = attempt + 1 == DROP_ATTEMPTS;
+            assert_eq!(search.blocks_intake(), reserved);
+            if !reserved {
+                let key = 3 + attempt as u8;
+                writer.apply_transaction(&put(key, i64::from(key), "later")).await.unwrap();
+                pin = if pin.is_none() { Some(writer.pin_read(first.basis.version()).unwrap().0) } else { None };
+            }
+            gate.wait().await;
+            ready = search.ready().await;
+            assert!(search.blocks_intake());
+            assert!(writer.state().cut.is_some());
+        }
+        let mut segments = advance_cut(&mut writer, ready).await.unwrap().unwrap();
+        assert!(writer.state().cut.is_none());
+        assert_eq!(writer.state().newest_root().unwrap().root_publish.reader_lease_floor, pin.unwrap().time());
+        assert!(advance_cut(&mut writer, segments.ready().await).await.unwrap().is_none());
+    }).await.unwrap();
+}
+
 #[test]
 fn post_cut_turns_seal_after_deadlines_then_yield_before_each_ordinary_publication() {
     let mut waiting = Waiting::default();

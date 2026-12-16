@@ -38,7 +38,7 @@ use {
 
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
-use rtdb_tx::replay::{Committed, CutTip};
+use rtdb_tx::replay::{Committed, CutTip, PendingCut};
 use rtdb_fold_persisted::durable_roots::RootRef;
 use rtdb_log::segment_log::next;
 
@@ -67,6 +67,8 @@ pub(crate) struct FlushCut {
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
+    #[cfg(test)]
+    pub(super) table_gate: Option<Arc<tokio::sync::Barrier>>,
     #[cfg(test)]
     pub(super) checkpoint_gate: Option<Arc<tokio::sync::Barrier>>,
     #[cfg(test)]
@@ -100,6 +102,8 @@ impl FlushCut {
             policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
             #[cfg(test)]
             upload_gate: None,
+            #[cfg(test)]
+            table_gate: None,
             #[cfg(test)]
             checkpoint_gate: None,
             #[cfg(test)]
@@ -459,6 +463,66 @@ impl CutUpload {
     }
 }
 
+/// A replacement upload must use the masks captured after the writer saw these erases.
+enum TableFiles {
+    Original(UploadedCut),
+    Remask { upload: Box<CutUpload>, absorbed: BTreeMap<u32, Version> },
+}
+
+struct TableBasis {
+    cut: PendingCut,
+    catalog: Arc<BoundedCatalog>,
+    erase: rtdb_fold_core::erasure::LedgerMark,
+}
+
+pub(super) struct TablePlan {
+    basis: TableBasis,
+    files: TableFiles,
+    #[cfg(test)]
+    gate: Option<Arc<tokio::sync::Barrier>>,
+}
+
+pub(super) struct PreparedTables {
+    basis: TableBasis,
+    entries: Vec<rtdb_history::Entry>,
+}
+
+impl TablePlan {
+    /// Finish immutable files and their keyrings in upload order. Only the actor can order the group.
+    pub(super) async fn prepare(self) -> Result<PreparedTables> {
+        let uploaded = match self.files {
+            TableFiles::Original(uploaded) => uploaded,
+            TableFiles::Remask { upload, absorbed } => {
+                let reuploaded = upload.upload().await?;
+                let publications = reuploaded.publications.into_iter()
+                    .map(|record| {
+                        if let Some(&erase) = absorbed.get(&record.publication().table_oid) {
+                            let outputs = record.wire().outputs.clone();
+                            let publication = rtdb_catalog::publish::Publication { absorbs_erase: Some(erase), ..record.into_parts().0 };
+                            PublishRecord::new(&publication, outputs)
+                        } else {
+                            Ok(record)
+                        }
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                UploadedCut { publications, ..reuploaded }
+            }
+        };
+        #[cfg(test)]
+        if let Some(gate) = self.gate {
+            gate.wait().await;
+            gate.wait().await;
+        }
+        for keys in uploaded.keys {
+            keys.publish().await?;
+        }
+        let entries = uploaded.publications.into_iter()
+            .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(PreparedTables { basis: self.basis, entries })
+    }
+}
+
 pub struct FlushWriter<'a> {
     database: &'a mut WriterCore,
 }
@@ -790,11 +854,9 @@ impl FlushWriter<'_> {
         erasure.require_family_resolved()
     }
 
-    /// `uploaded`, or, where an erase was acknowledged after its cut, the cut uploaded again under the ledgers as they
-    /// now stand, the publication of each table that erase touched naming it as the erase it absorbs. The catalog
-    /// refuses a publication planned before an erase of its table it does not absorb, on the writer and on every replay
-    /// of its log alike.
-    async fn absorbing_later_erases(&mut self, uploaded: UploadedCut) -> Result<UploadedCut> {
+    /// Re-freeze under the current ledgers when a table erase overtook the upload.
+    pub(super) async fn plan_tables(&mut self, uploaded: UploadedCut) -> Result<Option<TablePlan>> {
+        let Some(cut) = self.database.state().cut.clone().filter(|cut| cut.through() == uploaded.frontier) else { return Ok(None) };
         self.resolve_flush_erasures().await?;
         let state = self.database.state();
         let catalog = state.transactions.head().catalog();
@@ -805,20 +867,17 @@ impl FlushWriter<'_> {
                 _ => None,
             })
             .collect();
-        if absorbed.is_empty() { return Ok(uploaded); }
-        let reuploaded = self.cut_upload().await?.upload().await?;
-        let publications = reuploaded.publications.into_iter()
-            .map(|record| {
-                if let Some(&erase) = absorbed.get(&record.publication().table_oid) {
-                    let outputs = record.wire().outputs.clone();
-                    let publication = rtdb_catalog::publish::Publication { absorbs_erase: Some(erase), ..record.into_parts().0 };
-                    PublishRecord::new(&publication, outputs)
-                } else {
-                    Ok(record)
-                }
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(UploadedCut { publications, ..reuploaded })
+        let basis = TableBasis { cut, catalog: Arc::clone(catalog), erase: self.database.erasure_reader.mark() };
+        let files = if absorbed.is_empty() {
+            TableFiles::Original(uploaded)
+        } else {
+            TableFiles::Remask { upload: Box::new(self.cut_upload().await?), absorbed }
+        };
+        Ok(Some(TablePlan {
+            basis, files,
+            #[cfg(test)]
+            gate: self.database.flush_cut.table_gate.take(),
+        }))
     }
 
     /// This writer's committed seal over the committed tip, which a new cut covers. A writer cuts its own tip only above
@@ -848,16 +907,27 @@ impl FlushWriter<'_> {
     }
 
     pub(super) async fn append_tables(&mut self, writer_epoch: AppendAuthority, uploaded: UploadedCut) -> Result<Option<RootCut>> {
-        let Some(cut) = self.database.state().cut.clone().filter(|cut| cut.through() == uploaded.frontier) else { return Ok(None) };
-        let uploaded = self.absorbing_later_erases(uploaded).await?;
-        for keys in &uploaded.keys {
-            keys.publish().await?;
+        let Some(plan) = self.plan_tables(uploaded).await? else { return Ok(None) };
+        self.commit_tables(writer_epoch, plan.prepare().await?).await
+    }
+
+    pub(super) async fn commit_tables(
+        &mut self, writer_epoch: AppendAuthority, prepared: PreparedTables,
+    ) -> Result<Option<RootCut>> {
+        self.database.require_authority(writer_epoch)?;
+        let TableBasis { cut, catalog, erase } = prepared.basis;
+        let Some(pending) = &self.database.state().cut else { return Ok(None) };
+        if pending.at != cut.at || pending.tip != cut.tip || !Arc::ptr_eq(&pending.meta, &cut.meta) {
+            return Ok(None);
         }
-        if !uploaded.publications.is_empty() {
-            let entries = uploaded.publications.into_iter()
-                .map(|record| rtdb_history::Entry::single(&rtdb_fold_persisted::sections::CatalogPublish(record)))
-                .collect::<Result<Vec<_>>>()?;
-            self.database.writes().append_section_group(writer_epoch, entries).await?;
+        if !Arc::ptr_eq(self.database.state().transactions.head().catalog(), &catalog)
+            || self.database.erasure_reader.mark() != erase
+        {
+            return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+                "The catalog or erase ledgers changed while preparing the flush tables"));
+        }
+        if !prepared.entries.is_empty() {
+            self.database.writes().append_section_group(writer_epoch, prepared.entries).await?;
         }
         Ok(Some(RootCut::Flush { through: Version(cut.through()), meta: cut.meta }))
     }

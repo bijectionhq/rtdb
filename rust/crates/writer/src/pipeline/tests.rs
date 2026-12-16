@@ -2570,6 +2570,58 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
 
 
 #[tokio::test]
+async fn policy_flush_remasks_an_overtaken_upload_and_accepts_writes_before_keyring_completion() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let previous = writer.flush_read().job_root().map(|root| root.through);
+    let uploads = Arc::new(tokio::sync::Semaphore::new(0));
+    let naming = Arc::new(tokio::sync::Barrier::new(2));
+    writer.flush_cut.upload_gate = Some(Arc::clone(&uploads));
+    writer.flush_cut.table_gate = Some(Arc::clone(&naming));
+    let pipeline = crate::WriterHandle::new(writer);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        pipeline.transact(put(1, 1, "erased")).await.unwrap();
+        let frontier = pipeline.inspect(|db| db.state().cut.as_ref().unwrap().through()).await;
+        pipeline.transact(erase(2, 1)).await.unwrap();
+        uploads.add_permits(2);
+        naming.wait().await;
+        assert_eq!(uploads.available_permits(), 0);
+        let later = pipeline.transact(put(3, 3, "later")).await.unwrap();
+        assert!(later.basis.position() > frontier);
+        assert_eq!(pipeline.job_root().await.unwrap().map(|root| root.through), previous);
+        naming.wait().await;
+        while pipeline.inspect(|db| db.state().cut.is_some()).await { tokio::task::yield_now().await; }
+        assert_eq!(pipeline.job_root().await.unwrap().unwrap().through, frontier);
+    }).await.unwrap();
+    let mut reader = cell.reader(DATABASE).await;
+    assert_eq!(visible_docs(&reader).await, 1);
+    reader.writes().tx_status(&[3; 16]).await.unwrap();
+}
+
+#[tokio::test]
+async fn policy_flush_rejects_tables_if_another_erase_displaces_the_prepared_witness() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Policy).await.unwrap().unwrap();
+    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    let plan = writer.flush_writer().plan_tables(upload.upload().await.unwrap()).await.unwrap().unwrap();
+    let prepared = plan.prepare().await.unwrap();
+    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    let before = writer.state().head;
+    let error = writer.flush_writer().commit_tables(epoch, prepared).await.err().unwrap();
+    assert_eq!(error.code, crate::errors::ROOT_OVERTAKEN);
+    assert_eq!(writer.state().head, before);
+    assert!(writer.state().cut.is_some());
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 0);
+}
+
+#[tokio::test]
 async fn checkpoint_preparation_allows_writes_and_publishes_only_the_frozen_prefix() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

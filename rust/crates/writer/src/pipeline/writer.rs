@@ -71,7 +71,7 @@ use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
-use super::flush::{CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PublicationBasis, SegmentEvidence, UploadedCut};
+use super::flush::{CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
@@ -1283,7 +1283,7 @@ impl Writer {
                         status.publish(&database);
                         continue;
                     }
-                    submission = input.recv(), if !refreshing => match submission {
+                    submission = input.recv(), if !refreshing && !upload.as_ref().is_some_and(CutTask::blocks_intake) => match submission {
                         Some(submission) => submission,
                         None => return,
                     },
@@ -1396,8 +1396,7 @@ impl Writer {
                 }
                 submission => submission,
             };
-            // Erasure and maintenance can allocate catalog pages. Once the
-            // checkpoint captures the page sequence, order those edits after it.
+            // Once the cut has chosen its erase witnesses, order catalog edits after it.
             let wait_for_cut = match &submission {
                 Submission::Shutdown(_) | Submission::FenceForMove(_) => {
                     // The FlushCut stays in the log for the next writer.
@@ -1527,22 +1526,38 @@ impl Writer {
 /// withdrawal cancels preparation without granting a worker append authority.
 enum CutTask {
     Files { epoch: AppendAuthority, task: AbortOnDropHandle<Result<UploadedCut>> },
-    Checkpoint { epoch: AppendAuthority, task: AbortOnDropHandle<Result<CutReady>> },
+    Checkpoint { epoch: AppendAuthority, task: AbortOnDropHandle<Result<CutReady>>, intake: CutIntake },
+}
+
+enum CutIntake {
+    Concurrent,
+    FinalRetention,
 }
 
 enum CutReady {
     Files(UploadedCut),
+    Tables(Box<PreparedTables>),
     Image(Box<PreparedRoot>, usize, bool),
     Checkpoint(Box<PreparedCut>, usize, bool),
     Segments(Box<SegmentEvidence>),
 }
 
 impl CutTask {
+    /// A completed phase closes fresh intake even if the submission channel stays readable.
+    /// Reserve the last retention search against repeated displacement by fresh deadline writes.
+    fn blocks_intake(&self) -> bool {
+        match self {
+            Self::Files { task, .. } => task.is_finished(),
+            Self::Checkpoint { intake: CutIntake::Concurrent, task, .. } => task.is_finished(),
+            Self::Checkpoint { intake: CutIntake::FinalRetention, .. } => true,
+        }
+    }
+
     async fn ready(&mut self) -> Result<(AppendAuthority, CutReady)> {
         let stopped = |_| Anomaly::from_code(crate::errors::FLUSH, "Flush preparation stopped");
         match self {
             Self::Files { epoch, task } => Ok((*epoch, CutReady::Files(task.await.map_err(stopped)??))),
-            Self::Checkpoint { epoch, task } => Ok((*epoch, task.await.map_err(stopped)??)),
+            Self::Checkpoint { epoch, task, .. } => Ok((*epoch, task.await.map_err(stopped)??)),
         }
     }
 
@@ -1552,6 +1567,11 @@ impl CutTask {
         if attempt >= DROP_ATTEMPTS && !matches!(&work, CutWork::Segments(_)) {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The checkpoint was repeatedly overtaken"));
         }
+        let intake = if attempt + 1 == DROP_ATTEMPTS && matches!(&work, CutWork::Retention(_)) {
+            CutIntake::FinalRetention
+        } else {
+            CutIntake::Concurrent
+        };
         let task = match work {
             CutWork::Image(cut) => {
                 let (checkpoint, removed) = database.flush_writer().prepare_cut(epoch, &cut).await?;
@@ -1569,7 +1589,7 @@ impl CutTask {
                 Ok(CutReady::Segments(Box::new(scan.prepare().await?)))
             }),
         };
-        Ok(Some(Self::Checkpoint { epoch, task: AbortOnDropHandle::new(task) }))
+        Ok(Some(Self::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake }))
     }
 }
 
@@ -1602,7 +1622,12 @@ async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, 
     if database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
     let (work, attempt, dropped) = match phase {
         CutReady::Files(uploaded) => {
-            let Some(cut) = database.flush_writer().append_tables(epoch, uploaded).await? else { return Ok(None) };
+            let Some(plan) = database.flush_writer().plan_tables(uploaded).await? else { return Ok(None) };
+            let task = tokio::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
+            return Ok(Some(CutTask::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake: CutIntake::Concurrent }));
+        }
+        CutReady::Tables(prepared) => {
+            let Some(cut) = database.flush_writer().commit_tables(epoch, *prepared).await? else { return Ok(None) };
             (CutWork::Image(cut), 0, false)
         }
         CutReady::Image(image, attempt, dropped) => (CutWork::Retention(image), attempt, dropped),

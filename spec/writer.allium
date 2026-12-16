@@ -595,6 +595,10 @@ rule FlushOnBytesOrAge {
     -- Flushing cuts staged rows into immutable L0 tries when staged bytes or age reaches threshold.
     -- Each new L0 run seals the exact physical IIDs measured from the same pages it publishes, including deletes and erases.
     -- Prepared leaf statistics retain the same funded membership through serialization.
+    -- The writer resolves lineage erases after upload and selects the exact table erase witnesses required by the current catalog.
+    -- A policy worker repeats an overtaken upload under those masks, records every selected keyring's names in order and encodes the whole table group before any table append.
+    -- Only the writer orders that group, under the same writer epoch, cut position, tip, frozen metadata, catalog and observed erase mark.
+    -- A failed preparation appends no table entry and leaves the logged cut recoverable.
     -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.
     -- For policy cuts the actor pairs an applied prefix with a keeper observation between groups.
     -- While writes continue, the next worker resolves reaction holds, recorded times and surviving versions on that prefix, prepares the deadline directory trim and certifies the root.
@@ -604,6 +608,9 @@ rule FlushOnBytesOrAge {
     -- A policy root carries the floor held by pins admitted before publication, including pins newer than its frozen image.
     -- The actor may reuse immutable pages for those searches only while their publication basis still matches.
     -- A lost annex comparison requires fresh validation before any retirement is recorded.
+    -- A completed cut phase closes fresh submission intake until the actor takes its result.
+    -- The last retention search in the bounded retry sequence also closes fresh intake while it runs.
+    -- Withdrawal stays available and the last attempt requires all the same floor and hold checks.
     -- The actor registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
     -- After registration of the published root a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
     -- The actor checks the current segment and publication before forgetting settled segments.
