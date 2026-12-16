@@ -1,40 +1,40 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab0(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab1(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab1(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab2(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab2(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-INSERT INTO tab0 VALUES(97,1,99)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (1, CAST(97 AS INTEGER), CAST(1 AS INTEGER), CAST(99 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(15,81,47)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (2, CAST(15 AS INTEGER), CAST(81 AS INTEGER), CAST(47 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(87,21,10)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (3, CAST(87 AS INTEGER), CAST(21 AS INTEGER), CAST(10 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(51,14,96)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (1, CAST(51 AS INTEGER), CAST(14 AS INTEGER), CAST(96 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(85,5,59)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (2, CAST(85 AS INTEGER), CAST(5 AS INTEGER), CAST(59 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(91,47,68)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (3, CAST(91 AS INTEGER), CAST(47 AS INTEGER), CAST(68 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(64,77,40)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (1, CAST(64 AS INTEGER), CAST(77 AS INTEGER), CAST(40 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(75,67,58)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (2, CAST(75 AS INTEGER), CAST(67 AS INTEGER), CAST(58 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(46,51,23)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (3, CAST(46 AS INTEGER), CAST(51 AS INTEGER), CAST(23 AS INTEGER))
 
 onlyif mysql # aggregate syntax: 
 query I rowsort label-0
@@ -113,7 +113,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-6
-SELECT ALL + - SUM ( 47 ) AS col1, + 39 * - COUNT ( * ) AS col1 FROM tab1 WHERE NULL IS NOT NULL
+SELECT ALL + - SUM ( 47 ) AS col1, + 39 * - COUNT ( * ) AS col1_second FROM tab1 WHERE NULL IS NOT NULL
 ----
 NULL
 0
@@ -225,7 +225,7 @@ SELECT DISTINCT - ( - 31 ) * - - col2 AS col0 FROM tab2 AS cor0
 713
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 WHERE NOT ( NULL ) NOT BETWEEN NULL AND - col0
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT ( NULL ) NOT BETWEEN NULL AND - col0
 ----
 
 query I rowsort
@@ -251,7 +251,7 @@ SELECT DISTINCT COUNT ( * ) * + COUNT ( * ) + - COUNT ( col0 ) + - + 35 col2, + 
 99
 
 query III rowsort
-SELECT * FROM tab1 cor0 WHERE NOT col2 * + 64 BETWEEN NULL AND NULL
+SELECT * EXCLUDE (_id) FROM tab1 cor0 WHERE NOT col2 * + 64 BETWEEN NULL AND NULL
 ----
 
 query I rowsort
@@ -431,7 +431,7 @@ SELECT ALL COUNT ( ALL col2 ) - 6 * - 99 FROM tab0
 597
 
 query III rowsort
-SELECT ALL * FROM tab2 cor0 WHERE NOT NULL >= 45
+SELECT ALL * EXCLUDE (_id) FROM tab2 cor0 WHERE NOT NULL >= 45
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -589,7 +589,7 @@ SELECT ALL 52 * - ( + col0 ) * + col2 AS col0 FROM tab0
 -499356
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE NOT col2 + + col0 IS NOT NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE NOT col2 + + col0 IS NOT NULL
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -934,7 +934,7 @@ SELECT ALL + COUNT ( - + col0 ) AS col1 FROM tab0
 3
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE NOT + - col2 * - - col2 <> col2
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NOT + - col2 * - - col2 <> col2
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -1324,7 +1324,7 @@ SELECT ALL * FROM tab2 AS cor0 WHERE col1 / + CAST( NULL AS SIGNED ) NOT BETWEEN
 
 skipif mysql # not compatible
 query III rowsort label-127
-SELECT ALL * FROM tab2 AS cor0 WHERE col1 / + CAST ( NULL AS INTEGER ) NOT BETWEEN NULL AND + + 81
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE col1 / + CAST ( NULL AS INTEGER ) NOT BETWEEN NULL AND + + 81
 ----
 
 onlyif mysql # aggregate syntax: DIV for integer division: 
@@ -1444,7 +1444,7 @@ SELECT ALL SUM ( - col0 ) FROM tab1 WHERE NOT col2 IS NOT NULL
 NULL
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 WHERE col0 + col2 IS NOT NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE col0 + col2 IS NOT NULL
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -1499,12 +1499,12 @@ SELECT col2 / 3 * - 36 FROM tab1
 -792
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 WHERE NULL IS NOT NULL OR - 56 + + 21 IS NOT NULL
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NULL IS NOT NULL OR - 56 + + 21 IS NOT NULL
 ----
 9 values hashing to 75c998aa53ac83218cbf2feb962d0a49
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 WHERE NOT col2 + - - ( + col2 ) + col2 + - col0 / - col0 + + col1 = col0 + + col1 * + col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NOT col2 + - - ( + col2 ) + col2 + - col0 / - col0 + + col1 = col0 + + col1 * + col2
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -1607,7 +1607,7 @@ SELECT 88 * COUNT ( * ) FROM tab1
 264
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 WHERE ( NULL ) BETWEEN NULL AND - col1
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE ( NULL ) BETWEEN NULL AND - col1
 ----
 
 query I rowsort
@@ -1618,7 +1618,7 @@ SELECT + col2 + - 48 FROM tab0
 51
 
 query III rowsort
-SELECT * FROM tab2 WHERE - + col1 > + col2
+SELECT * EXCLUDE (_id) FROM tab2 WHERE - + col1 > + col2
 ----
 
 query I rowsort
@@ -1670,7 +1670,7 @@ NULL
 81
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 AS cor0 WHERE - col1 + - - col1 IN ( - - col2, col2, col2 + col0, - - 39 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 WHERE - col1 + - - col1 IN ( - - col2, col2, col2 + col0, - - 39 )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -1797,11 +1797,11 @@ SELECT col0 AS col0, 79 col2 FROM tab1
 79
 
 query III rowsort
-SELECT * FROM tab1 cor0 WHERE NOT NULL NOT BETWEEN NULL AND + col0
+SELECT * EXCLUDE (_id) FROM tab1 cor0 WHERE NOT NULL NOT BETWEEN NULL AND + col0
 ----
 
 query III rowsort
-SELECT * FROM tab1 cor0 WHERE NOT col0 <= NULL
+SELECT * EXCLUDE (_id) FROM tab1 cor0 WHERE NOT col0 <= NULL
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -1864,7 +1864,7 @@ SELECT col0 FROM tab1 AS cor0 WHERE - col2 NOT IN ( + col0 + col1 + - 55 + - col
 91
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE 9 / col0 IS NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE 9 / col0 IS NULL
 ----
 
 query I rowsort
@@ -1875,12 +1875,12 @@ SELECT - col2 * - - 43 FROM tab0 AS cor0
 -430
 
 query III rowsort
-SELECT ALL * FROM tab1 AS cor0 WHERE + 77 IS NULL
+SELECT ALL * EXCLUDE (_id) FROM tab1 AS cor0 WHERE + 77 IS NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT + 39 AS col2, col1 - 51 col2 FROM tab2
+SELECT + 39 AS col2, col1 - 51 col2_second FROM tab2
 ----
 39
 0
@@ -1925,11 +1925,11 @@ NULL
 NULL
 
 query III rowsort
-SELECT ALL * FROM tab1 WHERE NOT - 15 IS NOT NULL
+SELECT ALL * EXCLUDE (_id) FROM tab1 WHERE NOT - 15 IS NOT NULL
 ----
 
 query III rowsort
-SELECT * FROM tab1 WHERE col1 / col2 NOT BETWEEN ( NULL ) AND NULL
+SELECT * EXCLUDE (_id) FROM tab1 WHERE col1 / col2 NOT BETWEEN ( NULL ) AND NULL
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -1952,7 +1952,7 @@ SELECT - col1 + + + col2 FROM tab1 cor0
 82
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 cor0 WHERE NOT col2 + - 35 IS NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 cor0 WHERE NOT col2 + - 35 IS NULL
 ----
 9 values hashing to c6c0a4111b36d04dbc811a11e4d54cad
 
@@ -2004,7 +2004,7 @@ SELECT DISTINCT - + 66 col0 FROM tab2 AS cor0
 -66
 
 query III rowsort
-SELECT * FROM tab0 WHERE NOT + 54 BETWEEN + 77 AND + - col1
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NOT + 54 BETWEEN + 77 AND + - col1
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -2127,7 +2127,7 @@ SELECT DISTINCT + ( + - CAST ( NULL AS INTEGER ) ) AS col2 FROM tab1
 NULL
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE NOT 18 BETWEEN col1 AND NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT 18 BETWEEN col1 AND NULL
 ----
 9 values hashing to 75c998aa53ac83218cbf2feb962d0a49
 
@@ -2180,7 +2180,7 @@ SELECT DISTINCT * FROM tab1 AS cor0 WHERE NOT 9 + - - 33 * + + CAST( NULL AS SIG
 
 skipif mysql # not compatible
 query III rowsort label-216
-SELECT DISTINCT * FROM tab1 AS cor0 WHERE NOT 9 + - - 33 * + + CAST ( NULL AS INTEGER ) * + col0 * - col0 / col1 NOT BETWEEN + col2 AND col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 WHERE NOT 9 + - - 33 * + + CAST ( NULL AS INTEGER ) * + col0 * - col0 / col1 NOT BETWEEN + col2 AND col2
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -2243,7 +2243,7 @@ SELECT ALL + ( - + col0 ) FROM tab1 cor0
 -91
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 WHERE NOT col0 / + col1 + + col0 IS NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT col0 / + col1 + + col0 IS NULL
 ----
 9 values hashing to 75c998aa53ac83218cbf2feb962d0a49
 
@@ -2293,7 +2293,7 @@ SELECT ALL SUM ( ALL + 38 ) FROM tab2 cor0
 114
 
 query III rowsort
-SELECT ALL * FROM tab1 AS cor0 WHERE NOT col0 * col2 * - col2 IS NOT NULL
+SELECT ALL * EXCLUDE (_id) FROM tab1 AS cor0 WHERE NOT col0 * col2 * - col2 IS NOT NULL
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -2375,7 +2375,7 @@ SELECT - col2 * + + 42 AS col1 FROM tab1 AS cor0
 -4032
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 WHERE NOT 13 IS NOT NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NOT 13 IS NOT NULL
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -2411,7 +2411,7 @@ SELECT ALL - - 38, CAST ( col2 AS INTEGER ) AS col2 FROM tab2 AS cor0
 58
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 WHERE NULL = - ( + col0 )
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NULL = - ( + col0 )
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -2455,7 +2455,7 @@ SELECT ALL 42 / col2 + + CAST ( 42 AS INTEGER ) AS col2 FROM tab0
 46
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE NOT NULL IS NULL AND NULL IS NOT NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NOT NULL IS NULL AND NULL IS NOT NULL
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -2542,7 +2542,7 @@ SELECT * FROM tab0 AS cor0 WHERE NOT 64 * + CAST( NULL AS SIGNED ) <= col2
 
 skipif mysql # not compatible
 query III rowsort label-254
-SELECT * FROM tab0 AS cor0 WHERE NOT 64 * + CAST ( NULL AS INTEGER ) <= col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NOT 64 * + CAST ( NULL AS INTEGER ) <= col2
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -2560,7 +2560,7 @@ SELECT DISTINCT * FROM tab2 AS cor0 WHERE col0 * + CAST( NULL AS SIGNED ) <> 93
 
 skipif mysql # not compatible
 query III rowsort label-256
-SELECT DISTINCT * FROM tab2 AS cor0 WHERE col0 * + CAST ( NULL AS INTEGER ) <> 93
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE col0 * + CAST ( NULL AS INTEGER ) <> 93
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -2684,11 +2684,11 @@ SELECT - MIN ( col2 ) FROM tab1 WHERE NOT col2 IN ( + col1 )
 -59
 
 query III rowsort
-SELECT * FROM tab1 WHERE ( NULL ) BETWEEN NULL AND + col1 * - col2
+SELECT * EXCLUDE (_id) FROM tab1 WHERE ( NULL ) BETWEEN NULL AND + col1 * - col2
 ----
 
 query III rowsort
-SELECT * FROM tab2 WHERE ( NULL ) NOT BETWEEN NULL AND - col2
+SELECT * EXCLUDE (_id) FROM tab2 WHERE ( NULL ) NOT BETWEEN NULL AND - col2
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -2704,7 +2704,7 @@ SELECT DISTINCT COUNT ( * ) * + 67 AS col2 FROM tab2
 201
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE ( + 39 ) >= NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE ( + 39 ) >= NULL
 ----
 
 query I rowsort
@@ -2724,7 +2724,7 @@ SELECT COUNT ( * ) * + COUNT ( ALL ( + col2 ) ) AS col1 FROM tab2
 9
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE ( col1 ) NOT BETWEEN + 44 AND + col1 + + 11
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE ( col1 ) NOT BETWEEN + 44 AND + col1 + + 11
 ----
 87
 21
@@ -2747,7 +2747,7 @@ SELECT ALL * FROM tab2 WHERE NOT ( NULL ) NOT BETWEEN + CAST( NULL AS SIGNED ) A
 
 skipif mysql # not compatible
 query III rowsort label-278
-SELECT ALL * FROM tab2 WHERE NOT ( NULL ) NOT BETWEEN + CAST ( NULL AS INTEGER ) AND col0
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NOT ( NULL ) NOT BETWEEN + CAST ( NULL AS INTEGER ) AND col0
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -2757,7 +2757,7 @@ SELECT DISTINCT * FROM tab1 WHERE NOT ( NULL ) NOT IN ( + CAST( - 31 AS SIGNED )
 
 skipif mysql # not compatible
 query III rowsort label-279
-SELECT DISTINCT * FROM tab1 WHERE NOT ( NULL ) NOT IN ( + CAST ( - 31 AS INTEGER ) * + 33 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE NOT ( NULL ) NOT IN ( + CAST ( - 31 AS INTEGER ) * + 33 )
 ----
 
 query I rowsort
@@ -2802,7 +2802,7 @@ NULL
 NULL
 
 query III rowsort
-SELECT * FROM tab0 WHERE 88 * 50 NOT IN ( - ( + col0 ) )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE 88 * 50 NOT IN ( - ( + col0 ) )
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -2842,7 +2842,7 @@ NULL
 NULL
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 WHERE NOT + col2 + col1 IS NOT NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT + col2 + col1 IS NOT NULL
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -2935,7 +2935,7 @@ SELECT ALL + ( - col2 ) + + col0 AS col2 FROM tab0
 77
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT ( + 26 ) IN ( - col0 )
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT ( + 26 ) IN ( - col0 )
 ----
 9 values hashing to 75c998aa53ac83218cbf2feb962d0a49
 
@@ -2983,7 +2983,7 @@ SELECT ALL - col0 * - + col1 col0 FROM tab0
 97
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE NOT ( NULL ) <> - 49
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE NOT ( NULL ) <> - 49
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -2999,7 +2999,7 @@ SELECT DISTINCT + COUNT ( ALL + 3 ) * - SUM ( ALL ( - col0 ) * col0 ) FROM tab0
 51609
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE NOT - col2 * col2 IN ( + col2 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE NOT - col2 * col2 IN ( + col2 )
 ----
 9 values hashing to c6c0a4111b36d04dbc811a11e4d54cad
 
@@ -3071,7 +3071,7 @@ SELECT DISTINCT - col2 / - col1 + + 52 AS col1 FROM tab2 AS cor0
 52
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 WHERE - col1 + - - col1 / col1 NOT BETWEEN ( + col0 ) AND - 7
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE - col1 + - - col1 / col1 NOT BETWEEN ( + col0 ) AND - 7
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -3149,12 +3149,12 @@ SELECT DISTINCT + + 86 * - + col1 FROM tab0 AS cor0
 -86
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE ( - col0 ) NOT IN ( 85 - 8 )
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE ( - col0 ) NOT IN ( 85 - 8 )
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT - 49 - + - col0 >= - col1
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT - 49 - + - col0 >= - col1
 ----
 
 onlyif mysql # DIV for integer division: 
@@ -3175,7 +3175,7 @@ SELECT - 19 / + col1 col1 FROM tab1
 0
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT NULL = ( - col1 * - - col2 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT NULL = ( - col1 * - - col2 )
 ----
 
 query I rowsort
@@ -3227,7 +3227,7 @@ SELECT ( + 77 ) * SUM ( ALL + + ( - 59 ) ) FROM tab1 AS cor0
 -13629
 
 query III rowsort
-SELECT ALL * FROM tab1 cor0 WHERE NULL NOT BETWEEN col1 AND + col0
+SELECT ALL * EXCLUDE (_id) FROM tab1 cor0 WHERE NULL NOT BETWEEN col1 AND + col0
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -3249,7 +3249,7 @@ SELECT ALL * FROM tab2 AS cor0 WHERE NOT CAST( NULL AS SIGNED ) <= + col1
 
 skipif mysql # not compatible
 query III rowsort label-337
-SELECT ALL * FROM tab2 AS cor0 WHERE NOT CAST ( NULL AS INTEGER ) <= + col1
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT CAST ( NULL AS INTEGER ) <= + col1
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -3259,11 +3259,11 @@ SELECT ALL * FROM tab1 cor0 WHERE - CAST( NULL AS SIGNED ) = NULL
 
 skipif mysql # not compatible
 query III rowsort label-338
-SELECT ALL * FROM tab1 cor0 WHERE - CAST ( NULL AS INTEGER ) = NULL
+SELECT ALL * EXCLUDE (_id) FROM tab1 cor0 WHERE - CAST ( NULL AS INTEGER ) = NULL
 ----
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 WHERE - 25 IS NOT NULL
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 WHERE - 25 IS NOT NULL
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -3275,7 +3275,7 @@ SELECT ALL - col2 * - col1 * + col1 * + col2 FROM tab1 AS cor0
 87025
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 WHERE NOT + 1 IS NOT NULL
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NOT + 1 IS NOT NULL
 ----
 
 query I rowsort
@@ -3286,7 +3286,7 @@ SELECT - col1 + 17 FROM tab0
 16
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE - col0 * + - col2 >= col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE - col0 * + - col2 >= col2
 ----
 9 values hashing to c6c0a4111b36d04dbc811a11e4d54cad
 
@@ -3338,7 +3338,7 @@ SELECT - 24 * + COUNT ( * ) AS col2 FROM tab2
 -72
 
 query III rowsort
-SELECT * FROM tab0 WHERE ( - col2 IS NULL )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE ( - col2 IS NULL )
 ----
 
 query I rowsort
@@ -3346,11 +3346,11 @@ SELECT DISTINCT - col0 + - + col0 + - col0 AS col0 FROM tab1 AS cor0 WHERE NOT c
 ----
 
 query III rowsort
-SELECT * FROM tab1 AS cor0 WHERE col2 * + 24 IS NULL
+SELECT * EXCLUDE (_id) FROM tab1 AS cor0 WHERE col2 * + 24 IS NULL
 ----
 
 query IIIIII rowsort
-SELECT ALL * FROM tab0 AS cor0 CROSS JOIN tab2 cor1 WHERE NULL IS NULL
+SELECT ALL cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2 FROM tab0 AS cor0 CROSS JOIN tab2 cor1 WHERE NULL IS NULL
 ----
 54 values hashing to eaa394f1627c8d5e53406d9ca3b09469
 
@@ -3410,7 +3410,7 @@ SELECT DISTINCT CAST ( - COUNT ( * ) AS INTEGER ) - + 65 AS col0 FROM tab1 AS co
 -68
 
 query III rowsort
-SELECT ALL * FROM tab1 AS cor0 WHERE ( NULL >= - + col0 )
+SELECT ALL * EXCLUDE (_id) FROM tab1 AS cor0 WHERE ( NULL >= - + col0 )
 ----
 
 query I rowsort
@@ -3451,7 +3451,7 @@ SELECT - col1 AS col2, col1 FROM tab0
 81
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT ( - 10 ) BETWEEN ( NULL ) AND NULL
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT ( - 10 ) BETWEEN ( NULL ) AND NULL
 ----
 
 query I rowsort
@@ -3462,7 +3462,7 @@ SELECT col1 * + - col2 AS col2 FROM tab1
 -3196
 
 query III rowsort
-SELECT * FROM tab0 WHERE NOT col1 NOT IN ( + col0, col2 )
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NOT col1 NOT IN ( + col0, col2 )
 ----
 
 query I rowsort
@@ -3527,7 +3527,7 @@ SELECT ALL - COUNT ( ALL - - col0 ) FROM tab1
 -3
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE - col1 * + col0 * + - 36 IS NOT NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE - col1 * + col0 * + - 36 IS NOT NULL
 ----
 9 values hashing to 75c998aa53ac83218cbf2feb962d0a49
 
@@ -3539,11 +3539,11 @@ SELECT - - 74 FROM tab2 cor0
 74
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 WHERE 58 / - ( - + col1 ) IS NULL
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE 58 / - ( - + col1 ) IS NULL
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE + - 57 <= - col0 + + col1 + 83
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE + - 57 <= - col0 + + col1 + 83
 ----
 9 values hashing to 75c998aa53ac83218cbf2feb962d0a49
 
@@ -3727,7 +3727,7 @@ SELECT ALL CAST ( + + col0 AS INTEGER ) AS col2 FROM tab1 AS cor0
 91
 
 query II rowsort
-SELECT ALL 78 AS col0, 64 AS col0 FROM tab0 AS cor0
+SELECT ALL 78 AS col0, 64 AS col0_second FROM tab0 AS cor0
 ----
 78
 64
@@ -3762,7 +3762,7 @@ SELECT ALL * FROM tab2 AS cor0 WHERE NOT CAST( NULL AS SIGNED ) * col0 * - col2 
 
 skipif mysql # not compatible
 query III rowsort label-396
-SELECT ALL * FROM tab2 AS cor0 WHERE NOT CAST ( NULL AS INTEGER ) * col0 * - col2 IS NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT CAST ( NULL AS INTEGER ) * col0 * - col2 IS NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -3829,11 +3829,11 @@ SELECT DISTINCT - 13 * col0 FROM tab2 AS cor0 WHERE ( NULL ) IS NOT NULL
 ----
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT NULL NOT BETWEEN - 5 AND - - col2
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT NULL NOT BETWEEN - 5 AND - - col2
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE 67 + col1 + - col0 >= NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE 67 + col1 + - col0 >= NULL
 ----
 
 query I rowsort
@@ -3893,7 +3893,7 @@ SELECT DISTINCT - SUM ( DISTINCT - col0 ) FROM tab1 AS cor0
 227
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 WHERE ( NULL ) >= + col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE ( NULL ) >= + col2
 ----
 
 query I rowsort
@@ -4026,7 +4026,7 @@ SELECT * FROM tab2 AS cor0 WHERE NOT + CAST( - 77 AS SIGNED ) * + col1 < - 39
 
 skipif mysql # not compatible
 query III rowsort label-427
-SELECT * FROM tab2 AS cor0 WHERE NOT + CAST ( - 77 AS INTEGER ) * + col1 < - 39
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT + CAST ( - 77 AS INTEGER ) * + col1 < - 39
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -4266,7 +4266,7 @@ SELECT col0 * 21 AS col0 FROM tab1
 1911
 
 query IIIIII rowsort
-SELECT * FROM tab0 AS cor0 CROSS JOIN tab2 AS cor1 WHERE NOT - + 72 IS NULL AND NOT NULL IS NOT NULL
+SELECT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, cor1.col0 AS cor1_0, cor1.col1 AS cor1_1, cor1.col2 AS cor1_2 FROM tab0 AS cor0 CROSS JOIN tab2 AS cor1 WHERE NOT - + 72 IS NULL AND NOT NULL IS NOT NULL
 ----
 54 values hashing to eaa394f1627c8d5e53406d9ca3b09469
 
@@ -4323,7 +4323,7 @@ SELECT DISTINCT 1 / col0 AS col2 FROM tab0
 0
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE NOT + 65 IS NOT NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE NOT + 65 IS NOT NULL
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -4470,12 +4470,12 @@ SELECT ALL col1, col1 AS col0 FROM tab2 AS cor0
 77
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 AS cor0 WHERE NOT + 49 IS NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 WHERE NOT + 49 IS NULL
 ----
 9 values hashing to c6c0a4111b36d04dbc811a11e4d54cad
 
 query III rowsort
-SELECT * FROM tab0 cor0 WHERE + ( + 86 ) IS NOT NULL
+SELECT * EXCLUDE (_id) FROM tab0 cor0 WHERE + ( + 86 ) IS NOT NULL
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -4492,7 +4492,7 @@ SELECT + + 36 AS col1, col0 DIV + col0 AS col1 FROM tab2 AS cor0
 
 skipif mysql # not compatible
 query II rowsort label-475
-SELECT + + 36 AS col1, col0 / + col0 AS col1 FROM tab2 AS cor0
+SELECT + + 36 AS col1, col0 / + col0 AS col1_second FROM tab2 AS cor0
 ----
 36
 1
@@ -4638,7 +4638,7 @@ SELECT - 26 AS col2, ( - ( - col0 ) ) AS col0 FROM tab2 AS cor0
 75
 
 query II rowsort
-SELECT + - 15 + + col2 AS col2, + col2 AS col2 FROM tab0 AS cor0 WHERE NOT NULL IS NOT NULL AND NULL <= 46 + + - col2
+SELECT + - 15 + + col2 AS col2, + col2 AS col2_second FROM tab0 AS cor0 WHERE NOT NULL IS NOT NULL AND NULL <= 46 + + - col2
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -4648,7 +4648,7 @@ SELECT ALL * FROM tab0 AS cor0 WHERE NULL <= + CAST( NULL AS SIGNED ) * - - col2
 
 skipif mysql # not compatible
 query III rowsort label-492
-SELECT ALL * FROM tab0 AS cor0 WHERE NULL <= + CAST ( NULL AS INTEGER ) * - - col2
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NULL <= + CAST ( NULL AS INTEGER ) * - - col2
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -4694,11 +4694,11 @@ SELECT DISTINCT + col2 AS col0 FROM tab2 WHERE - col1 < NULL
 ----
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT - + col2 * - - col1 IS NOT NULL
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT - + col2 * - - col1 IS NOT NULL
 ----
 
 query III rowsort
-SELECT * FROM tab0 WHERE NOT - 78 = NULL
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NOT - 78 = NULL
 ----
 
 onlyif mysql # CAST syntax: DECIMAL type: 
@@ -4724,7 +4724,7 @@ SELECT * FROM tab0 WHERE NOT - col0 > - 8 - - CAST( NULL AS SIGNED ) - + 54 * + 
 
 skipif mysql # not compatible
 query III rowsort label-500
-SELECT * FROM tab0 WHERE NOT - col0 > - 8 - - CAST ( NULL AS INTEGER ) - + 54 * + 10
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NOT - col0 > - 8 - - CAST ( NULL AS INTEGER ) - + 54 * + 10
 ----
 
 onlyif mysql # DIV for integer division: 
@@ -4745,7 +4745,7 @@ SELECT ALL + - col1 / - col2 col2 FROM tab0 AS cor0
 2
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 WHERE - col1 + col2 * + - col2 IS NULL
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE - col1 + col2 * + - col2 IS NULL
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -4815,16 +4815,16 @@ SELECT - + MIN ( col0 ) AS col1 FROM tab0 WHERE ( NULL ) >= col2
 NULL
 
 query III rowsort
-SELECT * FROM tab2 WHERE 26 > - col0
+SELECT * EXCLUDE (_id) FROM tab2 WHERE 26 > - col0
 ----
 9 values hashing to 75c998aa53ac83218cbf2feb962d0a49
 
 query III rowsort
-SELECT * FROM tab0 WHERE NULL >= + col1 - - col2
+SELECT * EXCLUDE (_id) FROM tab0 WHERE NULL >= + col1 - - col2
 ----
 
 query III rowsort
-SELECT * FROM tab2 WHERE + ( + col2 ) BETWEEN ( - + 28 ) AND - 57
+SELECT * EXCLUDE (_id) FROM tab2 WHERE + ( + col2 ) BETWEEN ( - + 28 ) AND - 57
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -4947,7 +4947,7 @@ SELECT DISTINCT + + 65 * - + 54 + - - CAST ( NULL AS INTEGER ) FROM tab0 AS cor0
 NULL
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 WHERE NOT NULL <= + col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE NOT NULL <= + col0
 ----
 
 onlyif mysql # DIV for integer division: 
@@ -4967,7 +4967,7 @@ SELECT 57 + - 35 / + 35 FROM tab0
 56
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT NULL > + col0 - col2 + - + col2 / - 50 + - col1
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT NULL > + col0 - col2 + - + col2 / - 50 + - col1
 ----
 
 query I rowsort
@@ -4978,7 +4978,7 @@ SELECT DISTINCT - col2 + - col2 * 56 FROM tab1
 -5472
 
 query II rowsort
-SELECT + 87 * col0 * - col1 AS col1, col0 AS col1 FROM tab2
+SELECT + 87 * col0 * - col1 AS col1, col0 AS col1_second FROM tab2
 ----
 -204102
 46
@@ -5154,7 +5154,7 @@ SELECT DISTINCT + 89 * ( col0 ) col0 FROM tab1
 8099
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE NOT col1 + + col1 IS NOT NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT col1 + + col1 IS NOT NULL
 ----
 
 query I rowsort
@@ -5450,7 +5450,7 @@ SELECT + col0 - - col1 AS col0 FROM tab1 AS cor0
 90
 
 query II rowsort
-SELECT ALL + col2 AS col2, + col1 * col2 AS col2 FROM tab2 AS cor0
+SELECT ALL + col2 AS col2, + col1 * col2 AS col2_second FROM tab2 AS cor0
 ----
 23
 1173
@@ -5498,11 +5498,11 @@ SELECT DISTINCT - - 20 - + + col0 + - ( + col0 ) col1 FROM tab2 WHERE NOT NULL I
 -72
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT + + col0 - + + col1 IS NOT NULL
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT + + col0 - + + col1 IS NOT NULL
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE - + col0 > - 75
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE - + col0 > - 75
 ----
 15
 81
@@ -5525,7 +5525,7 @@ SELECT + col0 * - - col0 - + col1 + 48 + + 66 AS col1, col1 AS col2 FROM tab2 AS
 ----
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 WHERE NULL > 98 + - + col1 + - col1
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NULL > 98 + - + col1 + - col1
 ----
 
 onlyif mysql # CAST syntax: aggregate syntax: SIGNED type: 
@@ -5648,7 +5648,7 @@ SELECT DISTINCT - col2 / + + col0 FROM tab1 cor0
 0
 
 query III rowsort
-SELECT * FROM tab0 AS cor0 WHERE col1 * - col1 <= - col2
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE col1 * - col1 <= - col2
 ----
 15
 81
@@ -5662,7 +5662,7 @@ SELECT DISTINCT + col2 AS col1 FROM tab0 AS cor0 WHERE col2 + + - col1 NOT BETWE
 ----
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE - 15 IS NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE - 15 IS NULL
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -5726,7 +5726,7 @@ SELECT DISTINCT * FROM tab2 WHERE NOT NULL NOT BETWEEN CAST( - col1 AS SIGNED ) 
 
 skipif mysql # not compatible
 query III rowsort label-608
-SELECT DISTINCT * FROM tab2 WHERE NOT NULL NOT BETWEEN CAST ( - col1 AS INTEGER ) AND col0 * 74 - + col1 + - col2 / + 13 / - 94
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 WHERE NOT NULL NOT BETWEEN CAST ( - col1 AS INTEGER ) AND col0 * 74 - + col1 + - col2 / + 13 / - 94
 ----
 
 query II rowsort
@@ -5893,15 +5893,15 @@ SELECT * FROM tab1 WHERE NOT - + 51 - - CAST( NULL AS SIGNED ) >= + CAST( NULL A
 
 skipif mysql # not compatible
 query III rowsort label-624
-SELECT * FROM tab1 WHERE NOT - + 51 - - CAST ( NULL AS INTEGER ) >= + CAST ( NULL AS REAL )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT - + 51 - - CAST ( NULL AS INTEGER ) >= + CAST ( NULL AS REAL )
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 WHERE NOT col2 + - + 24 IS NOT NULL
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 WHERE NOT col2 + - + 24 IS NOT NULL
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 AS cor0 WHERE + 75 IN ( + 39 + ( + col2 ) - 32, - 68 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE + 75 IN ( + 39 + ( + col2 ) - 32, - 68 )
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -5981,7 +5981,7 @@ SELECT - + 55 * + - MIN ( + col0 ) FROM tab2 AS cor0
 2530
 
 query III rowsort
-SELECT DISTINCT * FROM tab0 WHERE NULL IN ( col2 * + col1 + + col2, col1 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab0 WHERE NULL IN ( col2 * + col1 + + col2, col1 )
 ----
 
 query I rowsort
@@ -6035,7 +6035,7 @@ SELECT ALL + col1 + - col2 * - ( - 1 ) AS col2 FROM tab1 AS cor0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query II rowsort
-SELECT - col0 col2, col2 AS col2 FROM tab2
+SELECT - col0 col2, col2 AS col2_second FROM tab2
 ----
 -46
 23
@@ -6101,7 +6101,7 @@ SELECT col0, ( - col1 ) * + col1 * - - 55 + col0 FROM tab0 AS cor0
 42
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE - 57 < NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE - 57 < NULL
 ----
 
 query II rowsort
@@ -6205,7 +6205,7 @@ SELECT ALL + 22 * + col1 FROM tab0
 462
 
 query III rowsort
-SELECT * FROM tab2 WHERE NOT NULL <> col2 AND col2 IS NOT NULL
+SELECT * EXCLUDE (_id) FROM tab2 WHERE NOT NULL <> col2 AND col2 IS NOT NULL
 ----
 
 query I rowsort
@@ -6378,7 +6378,7 @@ SELECT MAX ( DISTINCT + + col2 ) * 28 * - 96 AS col0 FROM tab0 AS cor0 WHERE ( -
 NULL
 
 query III rowsort
-SELECT ALL * FROM tab2 AS cor0 WHERE NULL <> + 86 * - col1
+SELECT ALL * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NULL <> + 86 * - col1
 ----
 
 onlyif mysql # CAST syntax: SIGNED type: 
@@ -6491,7 +6491,7 @@ SELECT - ( ( 13 ) ), + col1 FROM tab1 AS cor0
 5
 
 query III rowsort
-SELECT ALL * FROM tab0 AS cor0 WHERE NOT 21 = NULL
+SELECT ALL * EXCLUDE (_id) FROM tab0 AS cor0 WHERE NOT 21 = NULL
 ----
 
 query I rowsort
@@ -6559,7 +6559,7 @@ SELECT + COUNT ( DISTINCT + 14 ) + MIN ( 46 ) col0 FROM tab2 WHERE - col1 + col0
 NULL
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE NOT col2 * col0 IN ( + col2 * col0 + - col0 )
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE NOT col2 * col0 IN ( + col2 * col0 + - col0 )
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -6582,11 +6582,11 @@ SELECT ALL - col2 - 75 * col1 FROM tab1
 -434
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE - 78 BETWEEN ( 66 ) AND - ( - col0 )
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE - 78 BETWEEN ( 66 ) AND - ( - col0 )
 ----
 
 query III rowsort
-SELECT * FROM tab0 WHERE - col1 * - col0 IS NOT NULL
+SELECT * EXCLUDE (_id) FROM tab0 WHERE - col1 * - col0 IS NOT NULL
 ----
 9 values hashing to c4b42765dff94eaaa46040e537fb43b7
 
@@ -6614,7 +6614,7 @@ SELECT ALL - col1 FROM tab0 WHERE - col0 * - col1 + - col0 * col2 IS NULL
 ----
 
 query III rowsort
-SELECT DISTINCT * FROM tab2 AS cor0 WHERE NOT + col2 * - col1 + + col2 NOT IN ( col0 / + 20 )
+SELECT DISTINCT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE NOT + col2 * - col1 + + col2 NOT IN ( col0 / + 20 )
 ----
 
 query I rowsort
@@ -6653,7 +6653,7 @@ SELECT ALL COUNT ( * ) * - 48 AS col0 FROM tab0 WHERE ( col2 ) IS NOT NULL
 -144
 
 query IIIIII rowsort
-SELECT DISTINCT * FROM ( tab1 cor0 CROSS JOIN tab1 )
+SELECT DISTINCT cor0.col0 AS cor0_0, cor0.col1 AS cor0_1, cor0.col2 AS cor0_2, tab1.col0 AS tab1_0, tab1.col1 AS tab1_1, tab1.col2 AS tab1_2 FROM ( tab1 cor0 CROSS JOIN tab1 )
 ----
 54 values hashing to 375f372843089b03f23b00160007527a
 
@@ -6753,12 +6753,12 @@ SELECT DISTINCT + col0 + 45 FROM tab1 AS cor0
 96
 
 query III rowsort
-SELECT ALL * FROM tab1 WHERE NOT col2 * 78 + - col0 BETWEEN NULL AND ( + col2 )
+SELECT ALL * EXCLUDE (_id) FROM tab1 WHERE NOT col2 * 78 + - col0 BETWEEN NULL AND ( + col2 )
 ----
 9 values hashing to c6c0a4111b36d04dbc811a11e4d54cad
 
 query III rowsort
-SELECT * FROM tab1 WHERE - 93 NOT BETWEEN NULL AND - col2
+SELECT * EXCLUDE (_id) FROM tab1 WHERE - 93 NOT BETWEEN NULL AND - col2
 ----
 51
 14
@@ -6777,7 +6777,7 @@ SELECT DISTINCT CAST ( NULL AS REAL ) * col1 AS col2 FROM tab1
 NULL
 
 query III rowsort
-SELECT ALL * FROM tab0 WHERE ( col0 + - 92 * col1 ) < NULL
+SELECT ALL * EXCLUDE (_id) FROM tab0 WHERE ( col0 + - 92 * col1 ) < NULL
 ----
 
 query I rowsort
@@ -6904,7 +6904,7 @@ SELECT ALL SUM ( - ( - 66 ) ) FROM tab2 AS cor0 CROSS JOIN tab0 AS cor1
 594
 
 query III rowsort
-SELECT * FROM tab1 WHERE NOT + 7 > ( - 71 * 95 - 84 )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT + 7 > ( - 71 * 95 - 84 )
 ----
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
@@ -7007,7 +7007,7 @@ SELECT * FROM tab1 WHERE ( ( col2 ) ) < CAST( + col2 AS SIGNED )
 
 skipif mysql # not compatible
 query III rowsort label-745
-SELECT * FROM tab1 WHERE ( ( col2 ) ) < CAST ( + col2 AS INTEGER )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE ( ( col2 ) ) < CAST ( + col2 AS INTEGER )
 ----
 
 query I rowsort
@@ -7042,13 +7042,13 @@ SELECT + COUNT( * ) AS col2, + 99 AS col2 FROM tab1 cor0 WHERE NULL IS NOT NULL
 
 skipif mysql # not compatible
 query II rowsort label-749
-SELECT + COUNT ( * ) AS col2, + 99 AS col2 FROM tab1 cor0 WHERE NULL IS NOT NULL
+SELECT + COUNT ( * ) AS col2, + 99 AS col2_second FROM tab1 cor0 WHERE NULL IS NOT NULL
 ----
 0
 99
 
 query III rowsort
-SELECT * FROM tab2 WHERE + 85 IS NULL
+SELECT * EXCLUDE (_id) FROM tab2 WHERE + 85 IS NULL
 ----
 
 onlyif mysql # aggregate syntax: 
@@ -7152,7 +7152,7 @@ SELECT ALL - COUNT ( * ) * + 15 FROM tab0 AS cor0
 -45
 
 query III rowsort
-SELECT * FROM tab2 AS cor0 WHERE col1 IN ( - 81, + col1 + + col1 + - col1 )
+SELECT * EXCLUDE (_id) FROM tab2 AS cor0 WHERE col1 IN ( - 81, + col1 + + col1 + - col1 )
 ----
 9 values hashing to 75c998aa53ac83218cbf2feb962d0a49
 
@@ -7166,7 +7166,7 @@ SELECT * FROM tab0 AS cor0 WHERE col0 * + col1 + - - col1 BETWEEN ( - CAST( col2
 
 skipif mysql # not compatible
 query III rowsort label-763
-SELECT * FROM tab0 AS cor0 WHERE col0 * + col1 + - - col1 BETWEEN ( - CAST ( col2 AS INTEGER ) ) AND ( + col2 )
+SELECT * EXCLUDE (_id) FROM tab0 AS cor0 WHERE col0 * + col1 + - - col1 BETWEEN ( - CAST ( col2 AS INTEGER ) ) AND ( + col2 )
 ----
 97
 1
@@ -7253,7 +7253,7 @@ SELECT * FROM tab1 WHERE NOT ( ( + col1 * + - col2 ) BETWEEN + CAST( NULL AS SIG
 
 skipif mysql # not compatible
 query III rowsort label-771
-SELECT * FROM tab1 WHERE NOT ( ( + col1 * + - col2 ) BETWEEN + CAST ( NULL AS INTEGER ) / + CAST ( col1 * 8 AS REAL ) AND + col1 / ( - col1 ) )
+SELECT * EXCLUDE (_id) FROM tab1 WHERE NOT ( ( + col1 * + - col2 ) BETWEEN + CAST ( NULL AS INTEGER ) / + CAST ( col1 * 8 AS REAL ) AND + col1 / ( - col1 ) )
 ----
 
 query II rowsort
@@ -7267,7 +7267,7 @@ SELECT 54, + col2 + - 80 AS col0 FROM tab0
 19
 
 query III rowsort
-SELECT ALL * FROM tab2 WHERE - 59 IS NULL
+SELECT ALL * EXCLUDE (_id) FROM tab2 WHERE - 59 IS NULL
 ----
 
 query I rowsort
