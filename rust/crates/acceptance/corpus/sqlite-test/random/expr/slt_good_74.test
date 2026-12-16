@@ -1,40 +1,40 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab0(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab1(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab1(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab2(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab2(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-INSERT INTO tab0 VALUES(97,1,99)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (1, CAST(97 AS INTEGER), CAST(1 AS INTEGER), CAST(99 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(15,81,47)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (2, CAST(15 AS INTEGER), CAST(81 AS INTEGER), CAST(47 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(87,21,10)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (3, CAST(87 AS INTEGER), CAST(21 AS INTEGER), CAST(10 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(51,14,96)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (1, CAST(51 AS INTEGER), CAST(14 AS INTEGER), CAST(96 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(85,5,59)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (2, CAST(85 AS INTEGER), CAST(5 AS INTEGER), CAST(59 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(91,47,68)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (3, CAST(91 AS INTEGER), CAST(47 AS INTEGER), CAST(68 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(64,77,40)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (1, CAST(64 AS INTEGER), CAST(77 AS INTEGER), CAST(40 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(75,67,58)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (2, CAST(75 AS INTEGER), CAST(67 AS INTEGER), CAST(58 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(46,51,23)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (3, CAST(46 AS INTEGER), CAST(51 AS INTEGER), CAST(23 AS INTEGER))
 
 query I rowsort
 SELECT 36 * + 88 AS col0
@@ -510,7 +510,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-51
-SELECT ALL COUNT ( * ) AS col1, NULLIF ( + CASE + + 4 WHEN 46 * MAX ( - 9 ) THEN 92 END, + 22 ) AS col1
+SELECT ALL COUNT ( * ) AS col1, NULLIF ( + CASE + + 4 WHEN 46 * MAX ( - 9 ) THEN 92 END, + 22 ) AS col1_2
 ----
 1
 NULL
@@ -557,7 +557,7 @@ SELECT ALL COUNT( * ) AS col2, - 29 * + 2 AS col2, + - 80 + - SUM( DISTINCT + 23
 
 skipif mysql # not compatible
 query III rowsort label-57
-SELECT ALL COUNT ( * ) AS col2, - 29 * + 2 AS col2, + - 80 + - SUM ( DISTINCT + 23 ) + + 26
+SELECT ALL COUNT ( * ) AS col2, - 29 * + 2 AS col2_2, + - 80 + - SUM ( DISTINCT + 23 ) + + 26
 ----
 1
 -58
@@ -815,7 +815,7 @@ SELECT DISTINCT + 42 * + 6 + + 95 + 1 + - COUNT( * ) + 41 * 68 * - 97 AS col1, 3
 
 skipif mysql # not compatible
 query II rowsort label-82
-SELECT DISTINCT + 42 * + 6 + + 95 + 1 + - COUNT ( * ) + 41 * 68 * - 97 AS col1, 35 - + - COUNT ( * ) AS col1
+SELECT DISTINCT + 42 * + 6 + + 95 + 1 + - COUNT ( * ) + 41 * 68 * - 97 AS col1, 35 - + - COUNT ( * ) AS col1_2
 ----
 -270089
 36
@@ -945,7 +945,7 @@ SELECT ALL + COUNT( * ) * - + ( - COUNT( * ) ) DIV - + COUNT( * ) AS col2, + 3 +
 
 skipif mysql # not compatible
 query II rowsort label-94
-SELECT ALL + COUNT ( * ) * - + ( - COUNT ( * ) ) / - + COUNT ( * ) AS col2, + 3 + + + 57 AS col2
+SELECT ALL + COUNT ( * ) * - + ( - COUNT ( * ) ) / - + COUNT ( * ) AS col2, + 3 + + + 57 AS col2_2
 ----
 -1
 60
@@ -1086,7 +1086,7 @@ NULL
 
 skipif mysql # not compatible
 query III rowsort label-109
-SELECT + 19 AS col0, - 46 - + ( + SUM ( + 86 ) ) * ( - CAST ( 29 AS INTEGER ) ) * + - COUNT ( * ) * - 80 * + COUNT ( * ) + CAST ( NULL AS INTEGER ) * COUNT ( + 51 ) AS col0, + 45 AS col0
+SELECT + 19 AS col0, - 46 - + ( + SUM ( + 86 ) ) * ( - CAST ( 29 AS INTEGER ) ) * + - COUNT ( * ) * - 80 * + COUNT ( * ) + CAST ( NULL AS INTEGER ) * COUNT ( + 51 ) AS col0_2, + 45 AS col0_3
 ----
 19
 NULL
@@ -1183,7 +1183,7 @@ SELECT 91 + + 15 DIV - 47 * COUNT( * ) * - 28 + - 83 + 2 AS col0, - COUNT( * ) A
 
 skipif mysql # not compatible
 query III rowsort label-118
-SELECT 91 + + 15 / - 47 * COUNT ( * ) * - 28 + - 83 + 2 AS col0, - COUNT ( * ) AS col0, 28 * - 40 * CAST ( + 83 AS INTEGER ) AS col2
+SELECT 91 + + 15 / - 47 * COUNT ( * ) * - 28 + - 83 + 2 AS col0, - COUNT ( * ) AS col0_2, 28 * - 40 * CAST ( + 83 AS INTEGER ) AS col2
 ----
 10
 -1
@@ -1470,7 +1470,7 @@ SELECT DISTINCT - COUNT( * ) AS col1, + 17 DIV + - 77 + + 84 col1
 
 skipif mysql # not compatible
 query II rowsort label-151
-SELECT DISTINCT - COUNT ( * ) AS col1, + 17 / + - 77 + + 84 col1
+SELECT DISTINCT - COUNT ( * ) AS col1, + 17 / + - 77 + + 84 col1_2
 ----
 -1
 84
@@ -1539,7 +1539,7 @@ SELECT ALL - CAST( + ( 93 ) AS SIGNED ) AS col1, - 88 DIV 24 * + + ( - COUNT( * 
 
 skipif mysql # not compatible
 query II rowsort label-158
-SELECT ALL - CAST ( + ( 93 ) AS INTEGER ) AS col1, - 88 / 24 * + + ( - COUNT ( * ) ) AS col1
+SELECT ALL - CAST ( + ( 93 ) AS INTEGER ) AS col1, - 88 / 24 * + + ( - COUNT ( * ) ) AS col1_2
 ----
 -93
 3
@@ -1804,7 +1804,7 @@ SELECT 3 AS col1, 60 DIV - 48 + ( - - 9 ) * 28 * + + 44 * 14 col1
 
 skipif mysql # not compatible
 query II rowsort label-182
-SELECT 3 AS col1, 60 / - 48 + ( - - 9 ) * 28 * + + 44 * 14 col1
+SELECT 3 AS col1, 60 / - 48 + ( - - 9 ) * 28 * + + 44 * 14 col1_2
 ----
 3
 155231
@@ -1956,7 +1956,7 @@ SELECT + 70 * - 34 * - 41 - - - 60 + - + 62 + + COUNT( * ) DIV + 94 AS col1, 9 *
 
 skipif mysql # not compatible
 query II rowsort label-196
-SELECT + 70 * - 34 * - 41 - - - 60 + - + 62 + + COUNT ( * ) / + 94 AS col1, 9 * + 36 + + 46 col1
+SELECT + 70 * - 34 * - 41 - - - 60 + - + 62 + + COUNT ( * ) / + 94 AS col1, 9 * + 36 + + 46 col1_2
 ----
 97458
 370
@@ -2531,7 +2531,7 @@ SELECT DISTINCT - 99 AS col0, + 17 AS col2, MAX( DISTINCT - + 77 ) + + COALESCE 
 
 skipif mysql # not compatible
 query III rowsort label-255
-SELECT DISTINCT - 99 AS col0, + 17 AS col2, MAX ( DISTINCT - + 77 ) + + COALESCE ( 37, + + 27 ) * - - 39 * - ( - NULLIF ( 1, 80 + + 93 / + 63 * - 20 ) ) AS col0
+SELECT DISTINCT - 99 AS col0, + 17 AS col2, MAX ( DISTINCT - + 77 ) + + COALESCE ( 37, + + 27 ) * - - 39 * - ( - NULLIF ( 1, 80 + + 93 / + 63 * - 20 ) ) AS col0_2
 ----
 -99
 17
@@ -2602,7 +2602,7 @@ SELECT + 53 / - 45 / + - 14 + 26 * + CAST ( NULL AS INTEGER ) * 64 - 35 + 36 / +
 NULL
 
 query II rowsort
-SELECT DISTINCT - 85 AS col0, 23 AS col0
+SELECT DISTINCT - 85 AS col0, 23 AS col0_2
 ----
 -85
 23
@@ -2655,7 +2655,7 @@ SELECT ALL - 27 * + ( - COUNT( * ) ) * + MIN( DISTINCT - - CAST( + 19 AS SIGNED 
 
 skipif mysql # not compatible
 query III rowsort label-268
-SELECT ALL - 27 * + ( - COUNT ( * ) ) * + MIN ( DISTINCT - - CAST ( + 19 AS INTEGER ) ) AS col1, - 79 AS col1, - 94 - + + ( 15 ) + - + ( + + 44 ) * - + 46 col0
+SELECT ALL - 27 * + ( - COUNT ( * ) ) * + MIN ( DISTINCT - - CAST ( + 19 AS INTEGER ) ) AS col1, - 79 AS col1_2, - 94 - + + ( 15 ) + - + ( + + 44 ) * - + 46 col0
 ----
 513
 -79
@@ -2674,7 +2674,7 @@ SELECT - COUNT ( * ) / + 24
 0
 
 query II rowsort
-SELECT COALESCE ( - COALESCE ( + 27, + 51 ), + - 58 + - - 51 ) AS col2, 51 AS col2
+SELECT COALESCE ( - COALESCE ( + 27, + 51 ), + - 58 + - - 51 ) AS col2, 51 AS col2_2
 ----
 -27
 51
@@ -3060,7 +3060,7 @@ SELECT DISTINCT 72 AS col0, COUNT( * ) * COUNT( * ) AS col0
 
 skipif mysql # not compatible
 query II rowsort label-309
-SELECT DISTINCT 72 AS col0, COUNT ( * ) * COUNT ( * ) AS col0
+SELECT DISTINCT 72 AS col0, COUNT ( * ) * COUNT ( * ) AS col0_2
 ----
 72
 1
@@ -3218,7 +3218,7 @@ NULL
 10103
 
 query II rowsort
-SELECT ALL + + 53 AS col0, 28 * COALESCE ( 19, - - 74 ) - 72 AS col0
+SELECT ALL + + 53 AS col0, 28 * COALESCE ( 19, - - 74 ) - 72 AS col0_2
 ----
 53
 460
@@ -3327,7 +3327,7 @@ SELECT ALL 26 DIV ( + COALESCE ( - 13, COUNT( * ) ) ) * ( + 65 ) AS col1, COUNT(
 
 skipif mysql # not compatible
 query II rowsort label-335
-SELECT ALL 26 / ( + COALESCE ( - 13, COUNT ( * ) ) ) * ( + 65 ) AS col1, COUNT ( * ) AS col1
+SELECT ALL 26 / ( + COALESCE ( - 13, COUNT ( * ) ) ) * ( + 65 ) AS col1, COUNT ( * ) AS col1_2
 ----
 -130
 1
@@ -3780,7 +3780,7 @@ SELECT 19 AS col1, 64 * - 85 + 12 + + - COUNT( * ) + - CAST( + 48 AS SIGNED ) AS
 
 skipif mysql # not compatible
 query II rowsort label-384
-SELECT 19 AS col1, 64 * - 85 + 12 + + - COUNT ( * ) + - CAST ( + 48 AS INTEGER ) AS col1
+SELECT 19 AS col1, 64 * - 85 + 12 + + - COUNT ( * ) + - CAST ( + 48 AS INTEGER ) AS col1_2
 ----
 19
 -5477
@@ -4141,7 +4141,7 @@ SELECT + - 68 + 77
 9
 
 query II rowsort
-SELECT - - 41 AS col0, 9 * + 89 AS col0
+SELECT - - 41 AS col0, 9 * + 89 AS col0_2
 ----
 41
 801
@@ -5100,7 +5100,7 @@ SELECT 24 - - 69 AS col1, ( - + 72 ) - COUNT( ALL + + 63 ) * - ( COUNT( * ) ) AS
 
 skipif mysql # not compatible
 query II rowsort label-520
-SELECT 24 - - 69 AS col1, ( - + 72 ) - COUNT ( ALL + + 63 ) * - ( COUNT ( * ) ) AS col1
+SELECT 24 - - 69 AS col1, ( - + 72 ) - COUNT ( ALL + + 63 ) * - ( COUNT ( * ) ) AS col1_2
 ----
 93
 -71
@@ -5412,7 +5412,7 @@ SELECT - 94 + + - 68 + - 41 col0
 -203
 
 query II rowsort
-SELECT ALL + 84 AS col0, - 62 AS col0
+SELECT ALL + 84 AS col0, - 62 AS col0_2
 ----
 84
 -62
@@ -5569,7 +5569,7 @@ SELECT ALL - - ( - - ( 68 ) ) + ( + - COUNT( - 13 ) ) AS col1, COUNT( * ) AS col
 
 skipif mysql # not compatible
 query II rowsort label-572
-SELECT ALL - - ( - - ( 68 ) ) + ( + - COUNT ( - 13 ) ) AS col1, COUNT ( * ) AS col1
+SELECT ALL - - ( - - ( 68 ) ) + ( + - COUNT ( - 13 ) ) AS col1, COUNT ( * ) AS col1_2
 ----
 67
 1
@@ -5831,7 +5831,7 @@ SELECT MAX( 26 ) * - 35 * + COUNT( * ) AS col0, + 50 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-603
-SELECT MAX ( 26 ) * - 35 * + COUNT ( * ) AS col0, + 50 AS col0
+SELECT MAX ( 26 ) * - 35 * + COUNT ( * ) AS col0, + 50 AS col0_2
 ----
 -910
 50
@@ -6652,7 +6652,7 @@ SELECT DISTINCT + - COUNT( * ) * - 52 + - + CASE + 42 WHEN + 93 THEN NULL WHEN 5
 
 skipif mysql # not compatible
 query II rowsort label-696
-SELECT DISTINCT + - COUNT ( * ) * - 52 + - + CASE + 42 WHEN + 93 THEN NULL WHEN 59 * + + 87 - - + 54 THEN NULL ELSE 44 END AS col2, 75 + - COALESCE ( - 21, + - 50 / 51 + - CASE + CAST ( - 37 AS INTEGER ) WHEN 81 + - COUNT ( * ) * - + COALESCE ( - + 1, + 67 + + 25 + - 72, + 0 ) * - 46 * - 36 + + + 16 - - AVG ( DISTINCT 92 ) + + MAX ( DISTINCT + 84 ) * - 3 THEN COUNT ( * ) END / 95 + - - 81 + 50 * MIN ( + 74 ) ) AS col2
+SELECT DISTINCT + - COUNT ( * ) * - 52 + - + CASE + 42 WHEN + 93 THEN NULL WHEN 59 * + + 87 - - + 54 THEN NULL ELSE 44 END AS col2, 75 + - COALESCE ( - 21, + - 50 / 51 + - CASE + CAST ( - 37 AS INTEGER ) WHEN 81 + - COUNT ( * ) * - + COALESCE ( - + 1, + 67 + + 25 + - 72, + 0 ) * - 46 * - 36 + + + 16 - - AVG ( DISTINCT 92 ) + + MAX ( DISTINCT + 84 ) * - 3 THEN COUNT ( * ) END / 95 + - - 81 + 50 * MIN ( + 74 ) ) AS col2_2
 ----
 8
 96
@@ -7308,7 +7308,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-761
-SELECT DISTINCT 99 col0, + CAST ( NULL AS INTEGER ) - 59 AS col0
+SELECT DISTINCT 99 col0, + CAST ( NULL AS INTEGER ) - 59 AS col0_2
 ----
 99
 NULL
@@ -7695,7 +7695,7 @@ SELECT - NULLIF ( - + 44, - 37 / 3 + + AVG ( - - 64 ) + + COUNT( * ) ) col2, 42 
 
 skipif mysql # not compatible
 query II rowsort label-800
-SELECT - NULLIF ( - + 44, - 37 / 3 + + AVG ( - - 64 ) + + COUNT ( * ) ) col2, 42 AS col2
+SELECT - NULLIF ( - + 44, - 37 / 3 + + AVG ( - - 64 ) + + COUNT ( * ) ) col2, 42 AS col2_2
 ----
 44
 42
@@ -8242,7 +8242,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-857
-SELECT ( + - 76 ) AS col0, - CASE - 30 WHEN MIN ( ALL + - 78 ) - + COUNT ( * ) THEN - - 25 END + + 13 AS col0
+SELECT ( + - 76 ) AS col0, - CASE - 30 WHEN MIN ( ALL + - 78 ) - + COUNT ( * ) THEN - - 25 END + + 13 AS col0_2
 ----
 -76
 NULL
@@ -9337,7 +9337,7 @@ SELECT CAST ( NULL AS INTEGER ) * 31
 NULL
 
 query II rowsort
-SELECT 58 col2, 54 * 95 AS col2
+SELECT 58 col2, 54 * 95 AS col2_2
 ----
 58
 5130
@@ -9928,7 +9928,7 @@ SELECT - ( - - 59 ) + - 5 + 86 col1
 22
 
 query III rowsort
-SELECT 11 AS col0, 14 * - 77, + 0 AS col0
+SELECT 11 AS col0, 14 * - 77, + 0 AS col0_2
 ----
 11
 -1078
@@ -10192,7 +10192,7 @@ SELECT DISTINCT + 29 AS col2, 69 - + + MIN( DISTINCT - 89 ) AS col2
 
 skipif mysql # not compatible
 query II rowsort label-1071
-SELECT DISTINCT + 29 AS col2, 69 - + + MIN ( DISTINCT - 89 ) AS col2
+SELECT DISTINCT + 29 AS col2, 69 - + + MIN ( DISTINCT - 89 ) AS col2_2
 ----
 29
 158
@@ -10505,7 +10505,7 @@ SELECT COUNT ( * ) * - COALESCE ( - + 15, - 30 ) AS col2
 15
 
 query II rowsort
-SELECT 77 + - 60 col1, - 15 * + + 36 AS col1
+SELECT 77 + - 60 col1, - 15 * + + 36 AS col1_2
 ----
 17
 -540
@@ -11790,7 +11790,7 @@ SELECT DISTINCT COUNT( * ) * - MAX( ALL + 46 ) * + SUM( 73 ) * - 62 col2, + 26 A
 
 skipif mysql # not compatible
 query II rowsort label-1244
-SELECT DISTINCT COUNT ( * ) * - MAX ( ALL + 46 ) * + SUM ( 73 ) * - 62 col2, + 26 AS col2
+SELECT DISTINCT COUNT ( * ) * - MAX ( ALL + 46 ) * + SUM ( 73 ) * - 62 col2, + 26 AS col2_2
 ----
 208196
 26
@@ -11971,7 +11971,7 @@ SELECT - 74 AS col2, 45 + CAST ( - CAST ( 84 AS INTEGER ) AS INTEGER ) AS col1
 -39
 
 query II rowsort
-SELECT - 96 AS col2, 70 * + 20 AS col2
+SELECT - 96 AS col2, 70 * + 20 AS col2_2
 ----
 -96
 1400
@@ -12109,7 +12109,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-1278
-SELECT ALL + 49 * - 99 * + - 40 * + - 78 - + 37 AS col0, + CASE - 60 WHEN 70 THEN COUNT ( * ) + - COUNT ( * ) WHEN + 58 * - MAX ( ALL 41 ) THEN NULL END AS col0
+SELECT ALL + 49 * - 99 * + - 40 * + - 78 - + 37 AS col0, + CASE - 60 WHEN 70 THEN COUNT ( * ) + - COUNT ( * ) WHEN + 58 * - MAX ( ALL 41 ) THEN NULL END AS col0_2
 ----
 -15135157
 NULL
@@ -12635,7 +12635,7 @@ SELECT DISTINCT + 35 * 15 AS col0, 2 * + MAX( - + 64 ) * + 67 - - 29 * - 10 AS c
 
 skipif mysql # not compatible
 query II rowsort label-1331
-SELECT DISTINCT + 35 * 15 AS col0, 2 * + MAX ( - + 64 ) * + 67 - - 29 * - 10 AS col0
+SELECT DISTINCT + 35 * 15 AS col0, 2 * + MAX ( - + 64 ) * + 67 - - 29 * - 10 AS col0_2
 ----
 525
 -8866
@@ -12850,7 +12850,7 @@ SELECT - 82 DIV COUNT( * ) col2, 69 col2
 
 skipif mysql # not compatible
 query II rowsort label-1357
-SELECT - 82 / COUNT ( * ) col2, 69 col2
+SELECT - 82 / COUNT ( * ) col2, 69 col2_2
 ----
 -82
 69
@@ -13030,7 +13030,7 @@ SELECT ALL 41 + + + ( - 64 )
 -23
 
 query II rowsort
-SELECT 38 AS col2, 40 col2
+SELECT 38 AS col2, 40 col2_2
 ----
 38
 40
@@ -13771,7 +13771,7 @@ SELECT 61 + + - 49, CAST ( NULL AS INTEGER ) + + - 79 AS col1
 NULL
 
 query III rowsort
-SELECT - 8 * + 25 AS col2, - 82, - 61 col2
+SELECT - 8 * + 25 AS col2, - 82, - 61 col2_2
 ----
 -200
 -82
@@ -13826,7 +13826,7 @@ SELECT DISTINCT - SUM( ALL - 89 ) AS col1, 29 AS col1
 
 skipif mysql # not compatible
 query II rowsort label-1457
-SELECT DISTINCT - SUM ( ALL - 89 ) AS col1, 29 AS col1
+SELECT DISTINCT - SUM ( ALL - 89 ) AS col1, 29 AS col1_2
 ----
 89
 29
@@ -14258,7 +14258,7 @@ SELECT ALL - 0 * - + CAST ( NULL AS INTEGER )
 NULL
 
 query II rowsort
-SELECT DISTINCT 56 AS col0, - 32 AS col0
+SELECT DISTINCT 56 AS col0, - 32 AS col0_2
 ----
 56
 -32
@@ -15594,7 +15594,7 @@ SELECT - 75 + - + 79
 -154
 
 query II rowsort
-SELECT DISTINCT + + 98 * + - 7 AS col1, - 91 col1
+SELECT DISTINCT + + 98 * + - 7 AS col1, - 91 col1_2
 ----
 -686
 -91
@@ -15648,7 +15648,7 @@ SELECT - - MIN( - 86 ) AS col2, 19 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-1641
-SELECT - - MIN ( - 86 ) AS col2, 19 AS col2
+SELECT - - MIN ( - 86 ) AS col2, 19 AS col2_2
 ----
 -86
 19
@@ -15888,7 +15888,7 @@ SELECT - 22 AS col0, + COUNT( + + 78 ) + 41 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-1666
-SELECT - 22 AS col0, + COUNT ( + + 78 ) + 41 AS col0
+SELECT - 22 AS col0, + COUNT ( + + 78 ) + 41 AS col0_2
 ----
 -22
 42
@@ -15985,7 +15985,7 @@ SELECT ALL + 74 * + + COUNT( * ) AS col0, + 75 * 48 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-1674
-SELECT ALL + 74 * + + COUNT ( * ) AS col0, + 75 * 48 AS col0
+SELECT ALL + 74 * + + COUNT ( * ) AS col0, + 75 * 48 AS col0_2
 ----
 74
 3600
@@ -16819,7 +16819,7 @@ SELECT + COUNT( * ), + COUNT( * ) AS col1, + + 38 AS col1
 
 skipif mysql # not compatible
 query III rowsort label-1757
-SELECT + COUNT ( * ), + COUNT ( * ) AS col1, + + 38 AS col1
+SELECT + COUNT ( * ), + COUNT ( * ) AS col1, + + 38 AS col1_2
 ----
 1
 1
@@ -16838,7 +16838,7 @@ SELECT + - 35 / - 52 + + - 98
 -98
 
 query II rowsort
-SELECT ALL - - 86 AS col0, 3 col0
+SELECT ALL - - 86 AS col0, 3 col0_2
 ----
 86
 3
@@ -17483,7 +17483,7 @@ SELECT ALL - COUNT( * ) AS col1, 56 * 94 - + - 66 AS col1
 
 skipif mysql # not compatible
 query II rowsort label-1825
-SELECT ALL - COUNT ( * ) AS col1, 56 * 94 - + - 66 AS col1
+SELECT ALL - COUNT ( * ) AS col1, 56 * 94 - + - 66 AS col1_2
 ----
 -1
 5330
@@ -17509,7 +17509,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-1827
-SELECT 98 + - + 59 * - + 93 AS col0, + CAST ( NULL AS INTEGER ) col0
+SELECT 98 + - + 59 * - + 93 AS col0, + CAST ( NULL AS INTEGER ) col0_2
 ----
 5585
 NULL
@@ -17826,7 +17826,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-1862
-SELECT ALL - CASE + 24 WHEN - ( 90 ) THEN - SUM ( ALL + 75 ) * 52 * + 25 - - COUNT ( * ) / + + MAX ( ALL 64 ) WHEN - 33 THEN NULL END AS col2, + 92 col2
+SELECT ALL - CASE + 24 WHEN - ( 90 ) THEN - SUM ( ALL + 75 ) * 52 * + 25 - - COUNT ( * ) / + + MAX ( ALL 64 ) WHEN - 33 THEN NULL END AS col2, + 92 col2_2
 ----
 NULL
 92
@@ -18358,7 +18358,7 @@ SELECT DISTINCT - COUNT( * ) col0, + 64 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-1916
-SELECT DISTINCT - COUNT ( * ) col0, + 64 AS col0
+SELECT DISTINCT - COUNT ( * ) col0, + 64 AS col0_2
 ----
 -1
 64
@@ -19588,7 +19588,7 @@ SELECT - CAST ( + 79 AS INTEGER )
 -79
 
 query II rowsort
-SELECT ALL 99 AS col2, 22 AS col2
+SELECT ALL 99 AS col2, 22 AS col2_2
 ----
 99
 22
@@ -19804,7 +19804,7 @@ SELECT 53 * + 74 AS col1
 3922
 
 query II rowsort
-SELECT DISTINCT CASE + 10 WHEN - 96 THEN NULL WHEN + + 50 THEN + ( - 91 ) * - 47 - 25 END * + NULLIF ( 12, + 79 ) AS col2, ( 22 ) + + - 36 * + 75 + + 49 AS col2
+SELECT DISTINCT CASE + 10 WHEN - 96 THEN NULL WHEN + + 50 THEN + ( - 91 ) * - 47 - 25 END * + NULLIF ( 12, + 79 ) AS col2, ( 22 ) + + - 36 * + 75 + + 49 AS col2_2
 ----
 NULL
 -2629
@@ -20304,7 +20304,7 @@ SELECT DISTINCT - - COALESCE ( - 25, + COUNT ( * ) * + 53 )
 -25
 
 query II rowsort
-SELECT ALL 42 * - 56 * + 42 + + - 89 + + 52 * 98 - + 39 AS col1, - 97 AS col1
+SELECT ALL 42 * - 56 * + 42 + + - 89 + + 52 * 98 - + 39 AS col1, - 97 AS col1_2
 ----
 -93816
 -97
@@ -20362,7 +20362,7 @@ SELECT ALL + 88 AS col1, MAX( - 53 ) AS col1
 
 skipif mysql # not compatible
 query II rowsort label-2131
-SELECT ALL + 88 AS col1, MAX ( - 53 ) AS col1
+SELECT ALL + 88 AS col1, MAX ( - 53 ) AS col1_2
 ----
 88
 -53
@@ -20388,7 +20388,7 @@ SELECT ALL 36, + COALESCE ( - 80, 92 ) + + 0 + - COUNT ( * ) * 8 + - - 75 AS col
 -13
 
 query II rowsort
-SELECT - 41 AS col0, 64 AS col0
+SELECT - 41 AS col0, 64 AS col0_2
 ----
 -41
 64
@@ -20498,7 +20498,7 @@ SELECT - - 15 + - + NULLIF ( 45, - 89 ) AS col0
 -30
 
 query II rowsort
-SELECT - + 63 AS col2, 25 col2
+SELECT - + 63 AS col2, 25 col2_2
 ----
 -63
 25
@@ -20579,7 +20579,7 @@ SELECT DISTINCT + + 51 * + 43 - 28 * 31 * + - 56 AS col2
 50801
 
 query II rowsort
-SELECT + 11 AS col0, 24 + 28 AS col0
+SELECT + 11 AS col0, 24 + 28 AS col0_2
 ----
 11
 52
@@ -21081,7 +21081,7 @@ SELECT DISTINCT + 27 * - COUNT ( * ) + - 93 AS col2
 -120
 
 query II rowsort
-SELECT DISTINCT - 69 AS col0, + 8 AS col0
+SELECT DISTINCT - 69 AS col0, + 8 AS col0_2
 ----
 -69
 8
@@ -21170,7 +21170,7 @@ SELECT 62 / + + 98 col0
 0
 
 query II rowsort
-SELECT + 34 AS col2, 93 AS col2
+SELECT + 34 AS col2, 93 AS col2_2
 ----
 34
 93
@@ -21246,7 +21246,7 @@ SELECT 56 * + - ( ( + + 36 ) ) * 54 + + 71
 -108793
 
 query II rowsort
-SELECT 23 col0, ( - 51 ) * + + 13 AS col0
+SELECT 23 col0, ( - 51 ) * + + 13 AS col0_2
 ----
 23
 -663
@@ -22726,7 +22726,7 @@ SELECT - ( + + COUNT( * ) ) AS col2, - 2 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-2392
-SELECT - ( + + COUNT ( * ) ) AS col2, - 2 AS col2
+SELECT - ( + + COUNT ( * ) ) AS col2, - 2 AS col2_2
 ----
 -1
 -2
@@ -23248,7 +23248,7 @@ SELECT 75 + + - 58 AS col2, ( - + 87 ) DIV + 9 DIV - COUNT( * ) - COUNT( * ) + 8
 
 skipif mysql # not compatible
 query II rowsort label-2447
-SELECT 75 + + - 58 AS col2, ( - + 87 ) / + 9 / - COUNT ( * ) - COUNT ( * ) + 86 AS col2
+SELECT 75 + + - 58 AS col2, ( - + 87 ) / + 9 / - COUNT ( * ) - COUNT ( * ) + 86 AS col2_2
 ----
 17
 94
@@ -23701,7 +23701,7 @@ SELECT ALL + COUNT( * ) * - 49 * - 9 + + COUNT( * ) AS col0, 52 AS col0, - 3 * -
 
 skipif mysql # not compatible
 query III rowsort label-2497
-SELECT ALL + COUNT ( * ) * - 49 * - 9 + + COUNT ( * ) AS col0, 52 AS col0, - 3 * - COUNT ( DISTINCT + - 97 )
+SELECT ALL + COUNT ( * ) * - 49 * - 9 + + COUNT ( * ) AS col0, 52 AS col0_2, - 3 * - COUNT ( DISTINCT + - 97 )
 ----
 442
 52
@@ -23791,7 +23791,7 @@ SELECT - ( + ( + 40 ) ) + - ( - 37 ) DIV + 38 AS col1, + NULLIF ( + 95, - CAST( 
 
 skipif mysql # not compatible
 query II rowsort label-2506
-SELECT - ( + ( + 40 ) ) + - ( - 37 ) / + 38 AS col1, + NULLIF ( + 95, - CAST ( NULL AS INTEGER ) * + - 24 ) * + 83 AS col1
+SELECT - ( + ( + 40 ) ) + - ( - 37 ) / + 38 AS col1, + NULLIF ( + 95, - CAST ( NULL AS INTEGER ) * + - 24 ) * + 83 AS col1_2
 ----
 -40
 7885
@@ -25594,7 +25594,7 @@ SELECT 38 * COUNT( * ) + + 20 + - 92 AS col2, 50 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-2712
-SELECT 38 * COUNT ( * ) + + 20 + - 92 AS col2, 50 AS col2
+SELECT 38 * COUNT ( * ) + + 20 + - 92 AS col2, 50 AS col2_2
 ----
 -34
 50
@@ -25730,7 +25730,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-2726
-SELECT + CAST ( NULL AS INTEGER ) AS col2, 34 AS col2
+SELECT + CAST ( NULL AS INTEGER ) AS col2, 34 AS col2_2
 ----
 NULL
 34
@@ -27117,7 +27117,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-2874
-SELECT + CAST ( NULL AS INTEGER ) col2, - ( 37 ) AS col2
+SELECT + CAST ( NULL AS INTEGER ) col2, - ( 37 ) AS col2_2
 ----
 NULL
 -37
@@ -27266,7 +27266,7 @@ SELECT COUNT ( * ) AS col0, - 88 * + + 55 + 61 + 65
 -4714
 
 query II rowsort
-SELECT DISTINCT + 43 + + + NULLIF ( - NULLIF ( - 74, - + 10 ), - 51 + + - 19 + + 16 * + - 85 ) AS col2, - 5 AS col2
+SELECT DISTINCT + 43 + + + NULLIF ( - NULLIF ( - 74, - + 10 ), - 51 + + - 19 + + 16 * + - 85 ) AS col2, - 5 AS col2_2
 ----
 117
 -5
@@ -28043,7 +28043,7 @@ NULL
 NULL
 
 query II rowsort
-SELECT ALL 41 AS col0, - 65 AS col0
+SELECT ALL 41 AS col0, - 65 AS col0_2
 ----
 41
 -65
@@ -28189,7 +28189,7 @@ SELECT ALL + MIN( DISTINCT 89 ) AS col2, + 11 + 11 DIV - COUNT( * ) - + 11 AS co
 
 skipif mysql # not compatible
 query II rowsort label-2987
-SELECT ALL + MIN ( DISTINCT 89 ) AS col2, + 11 + 11 / - COUNT ( * ) - + 11 AS col2
+SELECT ALL + MIN ( DISTINCT 89 ) AS col2, + 11 + 11 / - COUNT ( * ) - + 11 AS col2_2
 ----
 89
 -11
@@ -29112,7 +29112,7 @@ SELECT 54 DIV + 6 AS col2, 11 * 49 * 0 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-3092
-SELECT 54 / + 6 AS col2, 11 * 49 * 0 AS col2
+SELECT 54 / + 6 AS col2, 11 * 49 * 0 AS col2_2
 ----
 9
 0
@@ -30342,7 +30342,7 @@ SELECT DISTINCT + - COUNT( * ) AS col1, 87 * + 23 + 68 DIV + - MIN( 12 ) + + 84 
 
 skipif mysql # not compatible
 query II rowsort label-3230
-SELECT DISTINCT + - COUNT ( * ) AS col1, 87 * + 23 + 68 / + - MIN ( 12 ) + + 84 - + + 71 / + + 2 + - + 64 - + + 99 AS col1
+SELECT DISTINCT + - COUNT ( * ) AS col1, 87 * + 23 + 68 / + - MIN ( 12 ) + + 84 - + + 71 / + + 2 + - + 64 - + + 99 AS col1_2
 ----
 -1
 1882
@@ -30875,7 +30875,7 @@ SELECT 76 * - 24 * - COUNT ( * ) col0
 1824
 
 query II rowsort
-SELECT + 37 AS col2, 44 AS col2
+SELECT + 37 AS col2, 44 AS col2_2
 ----
 37
 44
@@ -32005,7 +32005,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-3406
-SELECT 72 * 86 AS col1, MIN ( + ( - CAST ( + 82 AS INTEGER ) ) ) / CAST ( NULL AS INTEGER ) AS col1
+SELECT 72 * 86 AS col1, MIN ( + ( - CAST ( + 82 AS INTEGER ) ) ) / CAST ( NULL AS INTEGER ) AS col1_2
 ----
 6192
 NULL
@@ -32365,7 +32365,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-3445
-SELECT COALESCE ( COUNT ( ALL + 7 ), + ( + ( 30 ) ), 31 ) + + 47 AS col2, 58 * - + 17 + - 27 + + 81 + + 50 * + - 39 * - 87 * - COUNT ( * ) * 93 + - CAST ( NULL AS INTEGER ) AS col2
+SELECT COALESCE ( COUNT ( ALL + 7 ), + ( + ( 30 ) ), 31 ) + + 47 AS col2, 58 * - + 17 + - 27 + + 81 + + 50 * + - 39 * - 87 * - COUNT ( * ) * 93 + - CAST ( NULL AS INTEGER ) AS col2_2
 ----
 48
 NULL
@@ -32854,7 +32854,7 @@ SELECT + SUM( ALL + + NULLIF ( 12, - 35 ) ) AS col1, 72 col1
 
 skipif mysql # not compatible
 query II rowsort label-3497
-SELECT + SUM ( ALL + + NULLIF ( 12, - 35 ) ) AS col1, 72 col1
+SELECT + SUM ( ALL + + NULLIF ( 12, - 35 ) ) AS col1, 72 col1_2
 ----
 12
 72
@@ -33161,7 +33161,7 @@ SELECT DISTINCT - 13 * 53 * - - CAST ( NULL AS INTEGER ) AS col2
 NULL
 
 query II rowsort
-SELECT ALL - + 35 AS col2, 75 - 78 AS col2
+SELECT ALL - + 35 AS col2, 75 - 78 AS col2_2
 ----
 -35
 -3
@@ -33198,7 +33198,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-3539
-SELECT - 2 + - 87 / + 43 col0, - CASE + 38 WHEN - + COUNT ( * ) + - 38 + - - 57 * - 70 THEN - 81 / - NULLIF ( COUNT ( * ), - CASE + COUNT ( * ) WHEN - 95 * - 78 THEN + 36 + + ( - 24 ) * 50 - 55 + - 28 + - 59 * + 74 * + 35 WHEN + + 7 + 30 * + MIN ( DISTINCT + 12 ) * + 28 + 55 THEN NULL ELSE NULL END * 66 ) + - 70 END AS col0
+SELECT - 2 + - 87 / + 43 col0, - CASE + 38 WHEN - + COUNT ( * ) + - 38 + - - 57 * - 70 THEN - 81 / - NULLIF ( COUNT ( * ), - CASE + COUNT ( * ) WHEN - 95 * - 78 THEN + 36 + + ( - 24 ) * 50 - 55 + - 28 + - 59 * + 74 * + 35 WHEN + + 7 + 30 * + MIN ( DISTINCT + 12 ) * + 28 + 55 THEN NULL ELSE NULL END * 66 ) + - 70 END AS col0_2
 ----
 -4
 NULL
@@ -33313,7 +33313,7 @@ SELECT DISTINCT 5 * + - 99 AS col1, ( + COUNT( * ) ) col1
 
 skipif mysql # not compatible
 query II rowsort label-3550
-SELECT DISTINCT 5 * + - 99 AS col1, ( + COUNT ( * ) ) col1
+SELECT DISTINCT 5 * + - 99 AS col1, ( + COUNT ( * ) ) col1_2
 ----
 -495
 1
@@ -33358,13 +33358,13 @@ SELECT 66 AS col1, COUNT( * ) * - 98 col1
 
 skipif mysql # not compatible
 query II rowsort label-3554
-SELECT 66 AS col1, COUNT ( * ) * - 98 col1
+SELECT 66 AS col1, COUNT ( * ) * - 98 col1_2
 ----
 66
 -98
 
 query III rowsort
-SELECT DISTINCT 76 col1, 45 AS col0, - - 81 AS col0
+SELECT DISTINCT 76 col1, 45 AS col0, - - 81 AS col0_2
 ----
 76
 45
@@ -33515,7 +33515,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-3569
-SELECT + 80 AS col1, CAST ( NULL AS INTEGER ) * + CAST ( - + 10 AS INTEGER ) - 74 AS col1
+SELECT + 80 AS col1, CAST ( NULL AS INTEGER ) * + CAST ( - + 10 AS INTEGER ) - 74 AS col1_2
 ----
 80
 NULL
@@ -33938,7 +33938,7 @@ SELECT - NULLIF ( + + 46, - 40 ) / + - 36 AS col1
 1
 
 query II rowsort
-SELECT ALL - 97 * + 37 + 87 AS col1, 13 AS col1
+SELECT ALL - 97 * + 37 + 87 AS col1, 13 AS col1_2
 ----
 -3502
 13
@@ -34093,7 +34093,7 @@ SELECT + COUNT( * ) AS col2, 6 + + + 88 * 77 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-3632
-SELECT + COUNT ( * ) AS col2, 6 + + + 88 * 77 AS col2
+SELECT + COUNT ( * ) AS col2, 6 + + + 88 * 77 AS col2_2
 ----
 1
 6782
@@ -34119,7 +34119,7 @@ SELECT + + ( 16 ) * MIN( ALL 48 ) AS col1, COUNT( * ) col1
 
 skipif mysql # not compatible
 query II rowsort label-3635
-SELECT + + ( 16 ) * MIN ( ALL 48 ) AS col1, COUNT ( * ) col1
+SELECT + + ( 16 ) * MIN ( ALL 48 ) AS col1, COUNT ( * ) col1_2
 ----
 768
 1
@@ -34151,7 +34151,7 @@ SELECT 43 DIV - 71 * 96 - + + 87 AS col0, 76, 53 + 99 AS col0
 
 skipif mysql # not compatible
 query III rowsort label-3639
-SELECT 43 / - 71 * 96 - + + 87 AS col0, 76, 53 + 99 AS col0
+SELECT 43 / - 71 * 96 - + + 87 AS col0, 76, 53 + 99 AS col0_2
 ----
 -87
 76
@@ -35264,7 +35264,7 @@ SELECT ALL + + 33 DIV - COUNT( * ) + - - ( - ( - 73 ) ) AS col1, COALESCE ( - 3,
 
 skipif mysql # not compatible
 query II rowsort label-3760
-SELECT ALL + + 33 / - COUNT ( * ) + - - ( - ( - 73 ) ) AS col1, COALESCE ( - 3, + 17, - SUM ( ALL - 52 ), - + 2 + + 71 ) col1
+SELECT ALL + + 33 / - COUNT ( * ) + - - ( - ( - 73 ) ) AS col1, COALESCE ( - 3, + 17, - SUM ( ALL - 52 ), - + 2 + + 71 ) col1_2
 ----
 40
 -3
@@ -35394,7 +35394,7 @@ SELECT 56, COUNT ( * ) / - MIN ( ALL + ( - 14 ) ) * - 71 * CAST ( NULL AS INTEGE
 NULL
 
 query II rowsort
-SELECT - 18 AS col2, + 79 AS col2
+SELECT - 18 AS col2, + 79 AS col2_2
 ----
 -18
 79
@@ -37026,7 +37026,7 @@ NULL
 27
 
 query II rowsort
-SELECT ALL 23 AS col1, - 20 AS col1
+SELECT ALL 23 AS col1, - 20 AS col1_2
 ----
 23
 -20
@@ -37081,7 +37081,7 @@ SELECT ALL + COALESCE ( - 25, - + 81 ) * + MAX( ALL + 5 ) + + 35 col0, 35 - + 91
 
 skipif mysql # not compatible
 query II rowsort label-3951
-SELECT ALL + COALESCE ( - 25, - + 81 ) * + MAX ( ALL + 5 ) + + 35 col0, 35 - + 91 - + - COUNT ( * ) AS col0
+SELECT ALL + COALESCE ( - 25, - + 81 ) * + MAX ( ALL + 5 ) + + 35 col0, 35 - + 91 - + - COUNT ( * ) AS col0_2
 ----
 -90
 -55
@@ -37160,7 +37160,7 @@ SELECT ALL - 81 * - - CAST ( NULL AS INTEGER )
 NULL
 
 query II rowsort
-SELECT + - 76 * + 0 + - 18 AS col1, - 98 AS col1
+SELECT + - 76 * + 0 + - 18 AS col1, - 98 AS col1_2
 ----
 -18
 -98
@@ -37211,7 +37211,7 @@ SELECT - 52 AS col2, + 56 DIV - 48 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-3966
-SELECT - 52 AS col2, + 56 / - 48 AS col2
+SELECT - 52 AS col2, + 56 / - 48 AS col2_2
 ----
 -52
 -1
@@ -37819,7 +37819,7 @@ SELECT 29 AS col1, 45 AS col0
 45
 
 query II rowsort
-SELECT 64 AS col0, NULLIF ( + 38, + 54 * - NULLIF ( 44, + - 5 + + + 67 ) ) AS col0
+SELECT 64 AS col0, NULLIF ( + 38, + 54 * - NULLIF ( 44, + - 5 + + + 67 ) ) AS col0_2
 ----
 64
 38
@@ -37906,7 +37906,7 @@ SELECT COUNT( * ) * - 62 AS col1, - 42 AS col1
 
 skipif mysql # not compatible
 query II rowsort label-4043
-SELECT COUNT ( * ) * - 62 AS col1, - 42 AS col1
+SELECT COUNT ( * ) * - 62 AS col1, - 42 AS col1_2
 ----
 -62
 -42
@@ -38756,7 +38756,7 @@ SELECT DISTINCT 38 * - 84 col1, 18 - + + COUNT( * ) - 86 col1
 
 skipif mysql # not compatible
 query II rowsort label-4137
-SELECT DISTINCT 38 * - 84 col1, 18 - + + COUNT ( * ) - 86 col1
+SELECT DISTINCT 38 * - 84 col1, 18 - + + COUNT ( * ) - 86 col1_2
 ----
 -3192
 -69
@@ -38789,7 +38789,7 @@ SELECT 58 + 63 AS col1
 121
 
 query II rowsort
-SELECT 68 + - 54 AS col1, - NULLIF ( 88, ( - + 20 ) ) * - + 81 AS col1
+SELECT 68 + - 54 AS col1, - NULLIF ( 88, ( - + 20 ) ) * - + 81 AS col1_2
 ----
 14
 7128
@@ -38963,7 +38963,7 @@ SELECT ALL 55 AS col1, + COUNT( * ) AS col1
 
 skipif mysql # not compatible
 query II rowsort label-4160
-SELECT ALL 55 AS col1, + COUNT ( * ) AS col1
+SELECT ALL 55 AS col1, + COUNT ( * ) AS col1_2
 ----
 55
 1
@@ -40324,7 +40324,7 @@ SELECT ALL - 30 AS col0, - CASE + MAX( ALL - 83 ) WHEN - 70 * 76 THEN NULL WHEN 
 
 skipif mysql # not compatible
 query II rowsort label-4302
-SELECT ALL - 30 AS col0, - CASE + MAX ( ALL - 83 ) WHEN - 70 * 76 THEN NULL WHEN 18 / - COUNT ( * ) + + 38 THEN NULL WHEN - 55 THEN 66 ELSE - 73 * COUNT ( * ) END / 65 AS col0
+SELECT ALL - 30 AS col0, - CASE + MAX ( ALL - 83 ) WHEN - 70 * 76 THEN NULL WHEN 18 / - COUNT ( * ) + + 38 THEN NULL WHEN - 55 THEN 66 ELSE - 73 * COUNT ( * ) END / 65 AS col0_2
 ----
 -30
 1
@@ -41928,7 +41928,7 @@ SELECT ALL 63 AS col2, + ( CAST( - 11 AS SIGNED ) ) AS col2
 
 skipif mysql # not compatible
 query II rowsort label-4480
-SELECT ALL 63 AS col2, + ( CAST ( - 11 AS INTEGER ) ) AS col2
+SELECT ALL 63 AS col2, + ( CAST ( - 11 AS INTEGER ) ) AS col2_2
 ----
 63
 -11
@@ -42026,7 +42026,7 @@ NULL
 
 skipif mysql # not compatible
 query I rowsort label-4491
-SELECT DISTINCT CASE + + 50 WHEN 59 - 27 THEN NULL WHEN 26 THEN 71 ELSE - 85 * CASE + MIN ( ALL + ( 34 ) ) WHEN + COUNT ( * ) THEN NULL ELSE - 82 * 27 + - ( + 16 ) * + CASE WHEN NOT ( NULL ) NOT IN ( + COUNT ( * ) + - CAST ( NULL AS INTEGER ) * + 45 ) THEN 79 + - 79 ELSE NULL END END END
+SELECT DISTINCT CASE + + 50 WHEN 59 - 27 THEN NULL WHEN 26 THEN 71 ELSE - 85 * CASE + agg0 WHEN + agg1 THEN NULL ELSE - 82 * 27 + - ( + 16 ) * + CASE WHEN NOT ( NULL ) NOT IN ( + agg1 + - CAST ( NULL AS INTEGER ) * + 45 ) THEN 79 + - 79 ELSE NULL END END END FROM (SELECT MIN ( ALL + ( 34 ) ) AS agg0, COUNT ( * ) AS agg1) AS totals
 ----
 NULL
 
@@ -44264,7 +44264,7 @@ SELECT ALL + 48 + - + 26 * ( 85 ) DIV - 93 AS col2, 9 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-4731
-SELECT ALL + 48 + - + 26 * ( 85 ) / - 93 AS col2, 9 AS col2
+SELECT ALL + 48 + - + 26 * ( 85 ) / - 93 AS col2, 9 AS col2_2
 ----
 71
 9
@@ -44294,7 +44294,7 @@ SELECT - MAX ( ALL ( + 26 ) ) * 45
 -1170
 
 query II rowsort
-SELECT + 90 AS col2, 84 AS col2
+SELECT + 90 AS col2, 84 AS col2_2
 ----
 90
 84
@@ -44718,7 +44718,7 @@ SELECT ALL - 75 DIV + 6 AS col0, - ( + + 95 ) AS col0
 
 skipif mysql # not compatible
 query II rowsort label-4780
-SELECT ALL - 75 / + 6 AS col0, - ( + + 95 ) AS col0
+SELECT ALL - 75 / + 6 AS col0, - ( + + 95 ) AS col0_2
 ----
 -12
 -95
@@ -44813,7 +44813,7 @@ SELECT - 66 * + 69 AS col0, + 92 * + COUNT( * ) AS col0
 
 skipif mysql # not compatible
 query II rowsort label-4790
-SELECT - 66 * + 69 AS col0, + 92 * + COUNT ( * ) AS col0
+SELECT - 66 * + 69 AS col0, + 92 * + COUNT ( * ) AS col0_2
 ----
 -4554
 92
@@ -45069,7 +45069,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-4817
-SELECT + 64 + - 34 / ( - 64 ) / CAST ( NULL AS INTEGER ) * - 74 AS col2, + 52 AS col2
+SELECT + 64 + - 34 / ( - 64 ) / CAST ( NULL AS INTEGER ) * - 74 AS col2, + 52 AS col2_2
 ----
 NULL
 52
@@ -45115,7 +45115,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-4821
-SELECT 31 + + 67 + 9 * 67 + + MAX ( + - COALESCE ( 46, - 85, + 31 ) ) AS col2, CAST ( NULL AS INTEGER ) AS col2
+SELECT 31 + + 67 + 9 * 67 + + MAX ( + - COALESCE ( 46, - 85, + 31 ) ) AS col2, CAST ( NULL AS INTEGER ) AS col2_2
 ----
 655
 NULL
@@ -45904,13 +45904,13 @@ SELECT + 85 + - SUM( ALL + 33 ) DIV 99 - 83 - + COALESCE ( + + 18, + 24 + + CASE
 
 skipif mysql # not compatible
 query II rowsort label-4908
-SELECT + 85 + - SUM ( ALL + 33 ) / 99 - 83 - + COALESCE ( + + 18, + 24 + + CASE + 18 WHEN + CAST ( - 13 AS INTEGER ) THEN - + 18 * + 32 ELSE NULL END + - 46 - + 61 ) AS col2, - 33 AS col2
+SELECT + 85 + - SUM ( ALL + 33 ) / 99 - 83 - + COALESCE ( + + 18, + 24 + + CASE + 18 WHEN + CAST ( - 13 AS INTEGER ) THEN - + 18 * + 32 ELSE NULL END + - 46 - + 61 ) AS col2, - 33 AS col2_2
 ----
 -16
 -33
 
 query II rowsort
-SELECT + 45 AS col2, 1 AS col2
+SELECT + 45 AS col2, 1 AS col2_2
 ----
 45
 1
@@ -46019,7 +46019,7 @@ NULL
 
 skipif mysql # not compatible
 query III rowsort label-4920
-SELECT DISTINCT 89 + + + 78, ( + ( - + 55 ) ) col1, - COUNT ( + 8 ) * + CASE + ( 1 ) WHEN + 83 THEN ( - 80 ) * + 25 + + 44 * - 29 * + 3 + - 92 WHEN - + 30 * - ( - - ( COUNT ( * ) ) ) + COUNT ( * ) THEN NULL END AS col1
+SELECT DISTINCT 89 + + + 78, ( + ( - + 55 ) ) col1, - COUNT ( + 8 ) * + CASE + ( 1 ) WHEN + 83 THEN ( - 80 ) * + 25 + + 44 * - 29 * + 3 + - 92 WHEN - + 30 * - ( - - ( COUNT ( * ) ) ) + COUNT ( * ) THEN NULL END AS col1_2
 ----
 167
 -55
@@ -46215,7 +46215,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-4942
-SELECT ALL - AVG ( + CAST ( NULL AS INTEGER ) ) AS col2, - 15 AS col2
+SELECT ALL - AVG ( + CAST ( NULL AS INTEGER ) ) AS col2, - 15 AS col2_2
 ----
 NULL
 -15
@@ -46483,7 +46483,7 @@ SELECT COALESCE ( - - 43, - 76 * COUNT( * ) ), 6 col0, COALESCE ( - - 48, + - ( 
 
 skipif mysql # not compatible
 query III rowsort label-4973
-SELECT COALESCE ( - - 43, - 76 * COUNT ( * ) ), 6 col0, COALESCE ( - - 48, + - ( + 55 ) ) AS col0
+SELECT COALESCE ( - - 43, - 76 * COUNT ( * ) ), 6 col0, COALESCE ( - - 48, + - ( + 55 ) ) AS col0_2
 ----
 43
 6
@@ -46973,7 +46973,7 @@ SELECT + 77 AS col1, - 44 DIV - COALESCE ( + 40, - 30 + - - 4 ) + + - 84 + + 94 
 
 skipif mysql # not compatible
 query II rowsort label-5026
-SELECT + 77 AS col1, - 44 / - COALESCE ( + 40, - 30 + - - 4 ) + + - 84 + + 94 AS col1
+SELECT + 77 AS col1, - 44 / - COALESCE ( + 40, - 30 + - - 4 ) + + - 84 + + 94 AS col1_2
 ----
 77
 11
@@ -47034,7 +47034,7 @@ SELECT ALL + 8 * + 47 col2, 4 + + - 85 AS col1, - MAX( DISTINCT + + 20 ) AS col2
 
 skipif mysql # not compatible
 query III rowsort label-5032
-SELECT ALL + 8 * + 47 col2, 4 + + - 85 AS col1, - MAX ( DISTINCT + + 20 ) AS col2
+SELECT ALL + 8 * + 47 col2, 4 + + - 85 AS col1, - MAX ( DISTINCT + + 20 ) AS col2_2
 ----
 376
 -81
@@ -47520,7 +47520,7 @@ SELECT - 91 + - + MIN ( ALL + 16 ) AS col2, COUNT ( * ) AS col0
 1
 
 query II rowsort
-SELECT ALL 35 * + 47 AS col0, 7 col0
+SELECT ALL 35 * + 47 AS col0, 7 col0_2
 ----
 1645
 7
@@ -47966,7 +47966,7 @@ SELECT 58 * + MAX ( 91 ) AS col1
 5278
 
 query II rowsort
-SELECT 94 * + ( ( + + 23 ) ) AS col0, - 3 AS col0
+SELECT 94 * + ( ( + + 23 ) ) AS col0, - 3 AS col0_2
 ----
 2162
 -3
@@ -48512,7 +48512,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-5188
-SELECT + 98 - + 78 * + + CAST ( NULL AS INTEGER ) AS col2, - 39 * 5 col2
+SELECT + 98 - + 78 * + + CAST ( NULL AS INTEGER ) AS col2, - 39 * 5 col2_2
 ----
 NULL
 -195
@@ -48877,7 +48877,7 @@ NULL
 
 skipif mysql # not compatible
 query III rowsort label-5229
-SELECT ALL - 60 * + 41, COUNT ( + 80 ) * + MIN ( - 7 ) * 19 * - + 87 / - CASE - 27 WHEN COUNT ( - ( NULLIF ( 92, + 46 ) ) ) THEN - - 18 + - 60 END AS col2, + - COUNT ( * ) AS col2
+SELECT ALL - 60 * + 41, COUNT ( + 80 ) * + MIN ( - 7 ) * 19 * - + 87 / - CASE - 27 WHEN COUNT ( - ( NULLIF ( 92, + 46 ) ) ) THEN - - 18 + - 60 END AS col2, + - COUNT ( * ) AS col2_2
 ----
 -2460
 NULL
@@ -49044,7 +49044,7 @@ SELECT ALL MIN( ALL - 20 ) AS col1, - 44 DIV - 59 AS col1
 
 skipif mysql # not compatible
 query II rowsort label-5246
-SELECT ALL MIN ( ALL - 20 ) AS col1, - 44 / - 59 AS col1
+SELECT ALL MIN ( ALL - 20 ) AS col1, - 44 / - 59 AS col1_2
 ----
 -20
 0
@@ -49067,7 +49067,7 @@ SELECT ALL COALESCE ( + 79, - + 52 ) AS col2
 79
 
 query II rowsort
-SELECT DISTINCT 36 * - 71 AS col1, 8 col1
+SELECT DISTINCT 36 * - 71 AS col1, 8 col1_2
 ----
 -2556
 8
@@ -49310,7 +49310,7 @@ SELECT ALL 92 AS col1, + 76 DIV - 66 + + + COUNT( * ) AS col1
 
 skipif mysql # not compatible
 query II rowsort label-5282
-SELECT ALL 92 AS col1, + 76 / - 66 + + + COUNT ( * ) AS col1
+SELECT ALL 92 AS col1, + 76 / - 66 + + + COUNT ( * ) AS col1_2
 ----
 92
 0
@@ -49509,7 +49509,7 @@ NULL
 
 skipif mysql # not compatible
 query I rowsort label-5303
-SELECT - CASE WHEN NOT NULL BETWEEN - COUNT ( * ) AND NULL THEN NULL WHEN NOT NULL NOT IN ( + 59 + + 84 * + 65, - 37 * + - COUNT ( * ) ) THEN + 35 END * + COUNT ( * ) * - + 53 + CAST ( ( ( - COALESCE ( 26, - COALESCE ( + COUNT ( * ), 23, - 84 ), + + 24 ) ) ) AS INTEGER ) * + COUNT ( * )
+SELECT - CASE WHEN NOT NULL BETWEEN - agg0 AND NULL THEN NULL WHEN NOT NULL NOT IN ( + 59 + + 84 * + 65, - 37 * + - agg0 ) THEN + 35 END * + agg0 * - + 53 + CAST ( ( ( - COALESCE ( 26, - COALESCE ( + agg0, 23, - 84 ), + + 24 ) ) ) AS INTEGER ) * + agg0 FROM (SELECT COUNT ( * ) AS agg0) AS totals
 ----
 NULL
 
@@ -50435,7 +50435,7 @@ SELECT DISTINCT - 93 + - + 49 * + - 25 AS col2
 1132
 
 query II rowsort
-SELECT - 65 AS col1, 35 AS col1
+SELECT - 65 AS col1, 35 AS col1_2
 ----
 -65
 35
@@ -51212,7 +51212,7 @@ SELECT ALL - COUNT ( 41 ) col0
 -1
 
 query II rowsort
-SELECT + 40 AS col1, + 14 * 60 AS col1
+SELECT + 40 AS col1, + 14 * 60 AS col1_2
 ----
 40
 840
@@ -51345,7 +51345,7 @@ NULL
 61
 
 query II rowsort
-SELECT + 31 + - - 55 AS col2, + 57 AS col2
+SELECT + 31 + - - 55 AS col2, + 57 AS col2_2
 ----
 86
 57
@@ -51534,7 +51534,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-5520
-SELECT ALL - ( - + 72 ) + - COALESCE ( + COUNT ( * ), - 81 ) * - ( 15 ) * + 88 / + COUNT ( * ) AS col1, - 0 + - 73 - + 3 + - ( - 20 ) * - COALESCE ( + - 50, 7, + + 60 ) / + CAST ( NULL AS INTEGER ) * + 6 * - + 21 - - 63 col1
+SELECT ALL - ( - + 72 ) + - COALESCE ( + COUNT ( * ), - 81 ) * - ( 15 ) * + 88 / + COUNT ( * ) AS col1, - 0 + - 73 - + 3 + - ( - 20 ) * - COALESCE ( + - 50, 7, + + 60 ) / + CAST ( NULL AS INTEGER ) * + 6 * - + 21 - - 63 col1_2
 ----
 1392
 NULL
@@ -51742,7 +51742,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-5539
-SELECT + NULLIF ( + + 30, - - 16 ) col1, AVG ( NULLIF ( CAST ( NULL AS INTEGER ), - - 33 * - 56 * + 91 ) ) AS col1
+SELECT + NULLIF ( + + 30, - - 16 ) col1, AVG ( NULLIF ( CAST ( NULL AS INTEGER ), - - 33 * - 56 * + 91 ) ) AS col1_2
 ----
 30
 NULL
@@ -52048,7 +52048,7 @@ SELECT MAX ( + CAST ( NULL AS INTEGER ) ) * + + COUNT ( * ) AS col2
 NULL
 
 query II rowsort
-SELECT + 41 + - + 94 AS col1, 26 AS col1
+SELECT + 41 + - + 94 AS col1, 26 AS col1_2
 ----
 -53
 26
@@ -52173,7 +52173,7 @@ SELECT - 25 + - ( 66 ) AS col0, MAX( DISTINCT + 14 ) * 56 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-5584
-SELECT - 25 + - ( 66 ) AS col0, MAX ( DISTINCT + 14 ) * 56 AS col0
+SELECT - 25 + - ( 66 ) AS col0, MAX ( DISTINCT + 14 ) * 56 AS col0_2
 ----
 -91
 784
@@ -52289,7 +52289,7 @@ SELECT ALL - 58 + COUNT ( * ) * + + 47 AS col0, 28
 28
 
 query II rowsort
-SELECT ( + 35 ) col2, 49 AS col2
+SELECT ( + 35 ) col2, 49 AS col2_2
 ----
 35
 49
@@ -52694,7 +52694,7 @@ SELECT 81 col2, - COUNT( * ) AS col2
 
 skipif mysql # not compatible
 query II rowsort label-5635
-SELECT 81 col2, - COUNT ( * ) AS col2
+SELECT 81 col2, - COUNT ( * ) AS col2_2
 ----
 81
 -1
@@ -53430,7 +53430,7 @@ SELECT 34 AS col2, + 54 + + 23 * + 70 AS col0
 1664
 
 query II rowsort
-SELECT ALL - 84 AS col1, 68 AS col1
+SELECT ALL - 84 AS col1, 68 AS col1_2
 ----
 -84
 68
@@ -53825,7 +53825,7 @@ SELECT + 79 * 83 col1, 10 * + + COUNT( * ) + + 36 - - - 57 AS col1
 
 skipif mysql # not compatible
 query II rowsort label-5752
-SELECT + 79 * 83 col1, 10 * + + COUNT ( * ) + + 36 - - - 57 AS col1
+SELECT + 79 * 83 col1, 10 * + + COUNT ( * ) + + 36 - - - 57 AS col1_2
 ----
 6557
 -11
@@ -53939,7 +53939,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-5765
-SELECT COUNT ( * ) - + ( - 72 ) AS col2, - CASE - COUNT ( * ) WHEN + - 59 THEN 62 * + + COUNT ( * ) ELSE NULL END AS col2
+SELECT COUNT ( * ) - + ( - 72 ) AS col2, - CASE - COUNT ( * ) WHEN + - 59 THEN 62 * + + COUNT ( * ) ELSE NULL END AS col2_2
 ----
 73
 NULL
@@ -55801,7 +55801,7 @@ SELECT ALL + 87 * + 9 AS col0, 14 * - SUM( - 92 ) AS col0
 
 skipif mysql # not compatible
 query II rowsort label-5976
-SELECT ALL + 87 * + 9 AS col0, 14 * - SUM ( - 92 ) AS col0
+SELECT ALL + 87 * + 9 AS col0, 14 * - SUM ( - 92 ) AS col0_2
 ----
 783
 1288
@@ -55990,7 +55990,7 @@ SELECT ALL NULLIF ( COUNT ( * ), - + 6 ) - 13 / - 82 / - COUNT ( * ) + 17 AS col
 18
 
 query II rowsort
-SELECT 44 AS col2, 63 * + 83 AS col2
+SELECT 44 AS col2, 63 * + 83 AS col2_2
 ----
 44
 5229
@@ -56004,7 +56004,7 @@ SELECT 54 + + 76 - 8 AS col1, + COUNT( ALL 69 ) AS col1
 
 skipif mysql # not compatible
 query II rowsort label-5998
-SELECT 54 + + 76 - 8 AS col1, + COUNT ( ALL 69 ) AS col1
+SELECT 54 + + 76 - 8 AS col1, + COUNT ( ALL 69 ) AS col1_2
 ----
 122
 1
@@ -56092,7 +56092,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-6008
-SELECT 77 AS col1, + 4 * + CAST ( NULL AS INTEGER ) col1
+SELECT 77 AS col1, + 4 * + CAST ( NULL AS INTEGER ) col1_2
 ----
 77
 NULL
@@ -56697,7 +56697,7 @@ SELECT + ( ( + + 64 ) ) AS col0, 2 DIV - + 33 + + ( - 33 ) - + 80 * - 31 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-6074
-SELECT + ( ( + + 64 ) ) AS col0, 2 / - + 33 + + ( - 33 ) - + 80 * - 31 AS col0
+SELECT + ( ( + + 64 ) ) AS col0, 2 / - + 33 + + ( - 33 ) - + 80 * - 31 AS col0_2
 ----
 64
 2447
@@ -56807,7 +56807,7 @@ SELECT ALL 76 + - + 95 / + 86
 75
 
 query III rowsort
-SELECT DISTINCT + 21 * - - 98 AS col1, - 30, - 79 AS col1
+SELECT DISTINCT + 21 * - - 98 AS col1, - 30, - 79 AS col1_2
 ----
 2058
 -30
@@ -57561,7 +57561,7 @@ SELECT - - ( + 34 ) AS col1
 34
 
 query II rowsort
-SELECT DISTINCT + 33 * 74 col1, 22 AS col1
+SELECT DISTINCT + 33 * 74 col1, 22 AS col1_2
 ----
 2442
 22
@@ -57649,7 +57649,7 @@ SELECT 63 * - 46
 -2898
 
 query II rowsort
-SELECT DISTINCT 69 * + + 13 + - 86 AS col0, 39 AS col0
+SELECT DISTINCT 69 * + + 13 + - 86 AS col0, 39 AS col0_2
 ----
 811
 39
@@ -57947,7 +57947,7 @@ SELECT DISTINCT - 93 * - - 3 AS col0, - SUM( - - 24 ) + 63 * 24 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-6211
-SELECT DISTINCT - 93 * - - 3 AS col0, - SUM ( - - 24 ) + 63 * 24 AS col0
+SELECT DISTINCT - 93 * - - 3 AS col0, - SUM ( - - 24 ) + 63 * 24 AS col0_2
 ----
 -279
 1488
@@ -59524,7 +59524,7 @@ SELECT ALL 82 AS col0, - 24 * NULLIF ( - 94, + 99 + + 92 - COUNT( * ) ) AS col0
 
 skipif mysql # not compatible
 query II rowsort label-6388
-SELECT ALL 82 AS col0, - 24 * NULLIF ( - 94, + 99 + + 92 - COUNT ( * ) ) AS col0
+SELECT ALL 82 AS col0, - 24 * NULLIF ( - 94, + 99 + + 92 - COUNT ( * ) ) AS col0_2
 ----
 82
 2256
@@ -59676,7 +59676,7 @@ SELECT ALL - + 34, + 68 + 8 + + + 41 + - 21 * + 55 AS col2
 -1038
 
 query II rowsort
-SELECT ALL - 7 AS col2, ( - 63 ) + - + 38 AS col2
+SELECT ALL - 7 AS col2, ( - 63 ) + - + 38 AS col2_2
 ----
 -7
 -101
@@ -60665,7 +60665,7 @@ SELECT ALL - ( + CASE 64 WHEN - 44 THEN 54 WHEN - + 4 THEN + 64 * + 0 ELSE NULL 
 NULL
 
 query II rowsort
-SELECT 75 AS col1, + 4 + - 27 * + 88 AS col1
+SELECT 75 AS col1, + 4 + - 27 * + 88 AS col1_2
 ----
 75
 -2372
@@ -60739,7 +60739,7 @@ SELECT DISTINCT 89 * - - 74
 6586
 
 query II rowsort
-SELECT 89 AS col2, ( - - 14 ) AS col2
+SELECT 89 AS col2, ( - - 14 ) AS col2_2
 ----
 89
 14
@@ -60789,7 +60789,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-6530
-SELECT DISTINCT + - 67 + + 55 * - 51 AS col1, + ( - 30 ) * - 42 * - CAST ( NULL AS INTEGER ) * 34 AS col1
+SELECT DISTINCT + - 67 + + 55 * - 51 AS col1, + ( - 30 ) * - 42 * - CAST ( NULL AS INTEGER ) * 34 AS col1_2
 ----
 -2872
 NULL
@@ -61293,7 +61293,7 @@ NULL
 
 skipif mysql # not compatible
 query III rowsort label-6582
-SELECT - 88 * + 35, - 57 AS col0, + + CASE + - 60 WHEN + ( - 34 ) THEN NULL WHEN 31 THEN + + 31 ELSE NULL END / - COUNT ( * ) * + MAX ( + 86 ) AS col0
+SELECT - 88 * + 35, - 57 AS col0, + + CASE + - 60 WHEN + ( - 34 ) THEN NULL WHEN 31 THEN + + 31 ELSE NULL END / - COUNT ( * ) * + MAX ( + 86 ) AS col0_2
 ----
 -3080
 -57
@@ -61679,7 +61679,7 @@ SELECT 15 * 42 * - 16 + 5 AS col0
 -10075
 
 query II rowsort
-SELECT + + 69 col0, + 44 AS col0
+SELECT + + 69 col0, + 44 AS col0_2
 ----
 69
 44
@@ -63031,7 +63031,7 @@ SELECT + MIN ( + 77 ) * - COUNT ( + 86 ) * - + CAST ( NULL AS REAL ) - + 38 + 13
 NULL
 
 query II rowsort
-SELECT DISTINCT 81 AS col2, 61 AS col2
+SELECT DISTINCT 81 AS col2, 61 AS col2_2
 ----
 81
 61
@@ -63441,7 +63441,7 @@ SELECT ALL - 90 + + - MIN ( - 40 ) AS col1
 -50
 
 query II rowsort
-SELECT ALL - 27 + - 49 AS col2, 29 * + + 90 AS col2
+SELECT ALL - 27 + - 49 AS col2, 29 * + + 90 AS col2_2
 ----
 -76
 2610
@@ -63481,7 +63481,7 @@ SELECT ALL 29 / 56
 0
 
 query II rowsort
-SELECT + + 6 * 51 AS col1, 6 + - ( 82 ) * 81 AS col1
+SELECT + + 6 * 51 AS col1, 6 + - ( 82 ) * 81 AS col1_2
 ----
 306
 -6636
@@ -63815,7 +63815,7 @@ SELECT ALL 94, - 20 AS col1
 -20
 
 query II rowsort
-SELECT 70 * 34 AS col2, 62 AS col2
+SELECT 70 * 34 AS col2, 62 AS col2_2
 ----
 2380
 62
@@ -63917,7 +63917,7 @@ SELECT + 57 * - CASE + 8 WHEN + 81 * - 22 * + - COUNT ( * ) + - CAST ( NULL AS I
 NULL
 
 query II rowsort
-SELECT 93 AS col2, 55 AS col2
+SELECT 93 AS col2, 55 AS col2_2
 ----
 93
 55
@@ -64024,7 +64024,7 @@ SELECT - + COALESCE ( 97, - 27 / 45 / COUNT ( * ) )
 -97
 
 query III rowsort
-SELECT + 65 AS col0, + 53 AS col0, - 9
+SELECT + 65 AS col0, + 53 AS col0_2, - 9
 ----
 65
 53
@@ -64713,7 +64713,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-6952
-SELECT - ( - CASE + + CAST ( 35 AS INTEGER ) WHEN 44 * + - 33 THEN - NULLIF ( - 63, - + CAST ( - + 45 AS INTEGER ) * + + NULLIF ( + 68, - 59 + - 38 ) + 36 + - - 62 * - 48 ) + - 67 END ) AS col2, - 39 AS col2
+SELECT - ( - CASE + + CAST ( 35 AS INTEGER ) WHEN 44 * + - 33 THEN - NULLIF ( - 63, - + CAST ( - + 45 AS INTEGER ) * + + NULLIF ( + 68, - 59 + - 38 ) + 36 + - - 62 * - 48 ) + - 67 END ) AS col2, - 39 AS col2_2
 ----
 NULL
 -39
@@ -65198,7 +65198,7 @@ SELECT - 46 AS col1, CASE WHEN NOT + 56 IN ( - 53 + + 86 * + 77, - 52 * + 24 * 5
 
 skipif mysql # not compatible
 query II rowsort label-7004
-SELECT - 46 AS col1, CASE WHEN NOT + 56 IN ( - 53 + + 86 * + 77, - 52 * + 24 * 53 + + - 31, - 86, - + 65 * COUNT ( * ) * - AVG ( 77 ) ) THEN 88 END AS col0
+SELECT - 46 AS col1, CASE WHEN NOT + 56 IN ( - 53 + + 86 * + 77, - 52 * + 24 * 53 + + - 31, - 86, - + 65 * agg0 * - agg1 ) THEN 88 END AS col0 FROM (SELECT COUNT ( * ) AS agg0, AVG ( 77 ) AS agg1) AS totals
 ----
 -46
 88
@@ -67068,7 +67068,7 @@ SELECT + 12 + + - 83
 -71
 
 query II rowsort
-SELECT - + 32 col0, 68 AS col0
+SELECT - + 32 col0, 68 AS col0_2
 ----
 -32
 68
@@ -67388,7 +67388,7 @@ SELECT - - 54 AS col2, + COUNT( * ) * - 21 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-7231
-SELECT - - 54 AS col2, + COUNT ( * ) * - 21 AS col2
+SELECT - - 54 AS col2, + COUNT ( * ) * - 21 AS col2_2
 ----
 54
 -21
@@ -68424,7 +68424,7 @@ SELECT CAST ( - 19 AS INTEGER ) * CAST ( NULL AS INTEGER ) * COUNT ( * ) AS col2
 NULL
 
 query III rowsort
-SELECT ALL - 57 AS col1, 3 * + + 56 AS col1, + 17 * - 29 AS col2
+SELECT ALL - 57 AS col1, 3 * + + 56 AS col1_2, + 17 * - 29 AS col2
 ----
 -57
 168
@@ -68618,7 +68618,7 @@ SELECT ALL 15 * + COUNT ( * ) * + 21 * + COUNT ( * ) AS col0
 315
 
 query II rowsort
-SELECT ALL 32 col0, + 84 * 41 + 85 + 62 AS col0
+SELECT ALL 32 col0, + 84 * 41 + 85 + 62 AS col0_2
 ----
 32
 3591
@@ -68688,7 +68688,7 @@ SELECT ALL + + 72 * + 53 AS col0, CAST ( NULL AS REAL )
 NULL
 
 query II rowsort
-SELECT + - 82 AS col2, 39 + - + 0 col2
+SELECT + - 82 AS col2, 39 + - + 0 col2_2
 ----
 -82
 39
@@ -68726,7 +68726,7 @@ SELECT + - 59 AS col0, + SUM( - 34 ) col0
 
 skipif mysql # not compatible
 query II rowsort label-7371
-SELECT + - 59 AS col0, + SUM ( - 34 ) col0
+SELECT + - 59 AS col0, + SUM ( - 34 ) col0_2
 ----
 -59
 -34
@@ -68785,7 +68785,7 @@ SELECT DISTINCT + 92 + - 36 AS col1, ( + MIN( ALL + 41 ) ) col2, + 33 + 74 + + M
 
 skipif mysql # not compatible
 query III rowsort label-7376
-SELECT DISTINCT + 92 + - 36 AS col1, ( + MIN ( ALL + 41 ) ) col2, + 33 + 74 + + MAX ( ALL ( + 32 ) ) * 58 AS col2
+SELECT DISTINCT + 92 + - 36 AS col1, ( + MIN ( ALL + 41 ) ) col2, + 33 + 74 + + MAX ( ALL ( + 32 ) ) * 58 AS col2_2
 ----
 56
 41
@@ -69030,7 +69030,7 @@ SELECT MAX ( + - 80 )
 -80
 
 query II rowsort
-SELECT + 40 col1, - 98 col1
+SELECT + 40 col1, - 98 col1_2
 ----
 40
 -98
@@ -69273,7 +69273,7 @@ SELECT + 22 DIV - 36 - 20 AS col0, 56 * + 77 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-7424
-SELECT + 22 / - 36 - 20 AS col0, 56 * + 77 AS col0
+SELECT + 22 / - 36 - 20 AS col0, 56 * + 77 AS col0_2
 ----
 -20
 4312
@@ -69348,7 +69348,7 @@ SELECT + 52 AS col0, 21 DIV + - 41 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-7431
-SELECT + 52 AS col0, 21 / + - 41 AS col0
+SELECT + 52 AS col0, 21 / + - 41 AS col0_2
 ----
 52
 0
@@ -70835,7 +70835,7 @@ SELECT ALL + 39 AS col0, + COALESCE ( + + COUNT( * ), - 48 DIV 56 ) + - 89 AS co
 
 skipif mysql # not compatible
 query II rowsort label-7600
-SELECT ALL + 39 AS col0, + COALESCE ( + + COUNT ( * ), - 48 / 56 ) + - 89 AS col0
+SELECT ALL + 39 AS col0, + COALESCE ( + + COUNT ( * ), - 48 / 56 ) + - 89 AS col0_2
 ----
 39
 -88
@@ -71303,7 +71303,7 @@ SELECT ALL + COUNT( * ) * + 90 * - 58 AS col2, - 63 + - 96 + 39 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-7649
-SELECT ALL + COUNT ( * ) * + 90 * - 58 AS col2, - 63 + - 96 + 39 AS col2
+SELECT ALL + COUNT ( * ) * + 90 * - 58 AS col2, - 63 + - 96 + 39 AS col2_2
 ----
 -5220
 -120
@@ -71770,7 +71770,7 @@ SELECT DISTINCT + COUNT( * ) AS col2, 85 AS col2
 
 skipif mysql # not compatible
 query II rowsort label-7697
-SELECT DISTINCT + COUNT ( * ) AS col2, 85 AS col2
+SELECT DISTINCT + COUNT ( * ) AS col2, 85 AS col2_2
 ----
 1
 85
@@ -72076,7 +72076,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-7728
-SELECT COUNT ( * ) + + CAST ( NULL AS INTEGER ) AS col0, 58 + - - CAST ( NULL AS INTEGER ) + 12 * - 50 + - 46 AS col0
+SELECT COUNT ( * ) + + CAST ( NULL AS INTEGER ) AS col0, 58 + - - CAST ( NULL AS INTEGER ) + 12 * - 50 + - 46 AS col0_2
 ----
 NULL
 NULL
@@ -72102,7 +72102,7 @@ SELECT 36 * + 61 col2, MIN( DISTINCT - + 87 ) + + NULLIF ( + 68, 86 * + 44 ) + +
 
 skipif mysql # not compatible
 query II rowsort label-7730
-SELECT 36 * + 61 col2, MIN ( DISTINCT - + 87 ) + + NULLIF ( + 68, 86 * + 44 ) + + 79 AS col2
+SELECT 36 * + 61 col2, MIN ( DISTINCT - + 87 ) + + NULLIF ( + 68, 86 * + 44 ) + + 79 AS col2_2
 ----
 2196
 60
@@ -72706,13 +72706,13 @@ SELECT ALL - 87 * 81
 -7047
 
 query II rowsort
-SELECT - 75 - - 53 AS col1, + 55 AS col1
+SELECT - 75 - - 53 AS col1, + 55 AS col1_2
 ----
 -22
 55
 
 query II rowsort
-SELECT - 92 * 75 AS col1, + 68 * 89 AS col1
+SELECT - 92 * 75 AS col1, + 68 * 89 AS col1_2
 ----
 -6900
 6052
@@ -73354,7 +73354,7 @@ SELECT 52, 61 / - + 84 AS col2
 0
 
 query II rowsort
-SELECT + 45 AS col1, + 20 AS col1
+SELECT + 45 AS col1, + 20 AS col1_2
 ----
 45
 20
@@ -73386,7 +73386,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-7870
-SELECT + 3 AS col2, - CASE - 98 WHEN - 15 THEN - + CAST ( COUNT ( * ) AS INTEGER ) / + + 59 WHEN - 72 THEN + 7 ELSE NULL END AS col2
+SELECT + 3 AS col2, - CASE - 98 WHEN - 15 THEN - + CAST ( COUNT ( * ) AS INTEGER ) / + + 59 WHEN - 72 THEN + 7 ELSE NULL END AS col2_2
 ----
 3
 NULL
@@ -73658,7 +73658,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-7898
-SELECT 55 + + + 52 * - 19 * - COUNT ( - 28 ) * + - 98 * - 93 * 99 - + 77 / - COUNT ( * ) AS col2, - 31 * + CASE - 75 WHEN 99 / - COALESCE ( 83 * - ( - 65 * ( CAST ( NULL AS INTEGER ) ) ), - 84, + 90, + COUNT ( * ) ) + - SUM ( 77 ) THEN + 24 ELSE NULL END col2
+SELECT 55 + + + 52 * - 19 * - COUNT ( - 28 ) * + - 98 * - 93 * 99 - + 77 / - COUNT ( * ) AS col2, - 31 * + CASE - 75 WHEN 99 / - COALESCE ( 83 * - ( - 65 * ( CAST ( NULL AS INTEGER ) ) ), - 84, + 90, + COUNT ( * ) ) + - SUM ( 77 ) THEN + 24 ELSE NULL END col2_2
 ----
 891458700
 NULL
@@ -73893,7 +73893,7 @@ SELECT + - 73 * + COUNT( * ) AS col1, 59 DIV - COUNT( * ) + - 79 AS col1
 
 skipif mysql # not compatible
 query II rowsort label-7920
-SELECT + - 73 * + COUNT ( * ) AS col1, 59 / - COUNT ( * ) + - 79 AS col1
+SELECT + - 73 * + COUNT ( * ) AS col1, 59 / - COUNT ( * ) + - 79 AS col1_2
 ----
 -73
 -138
@@ -74581,7 +74581,7 @@ SELECT ( + 64 ) / - + 33 + + 22 + 50 * - ( 3 ) AS col1
 -129
 
 query II rowsort
-SELECT DISTINCT - 38 col2, 21 col2
+SELECT DISTINCT - 38 col2, 21 col2_2
 ----
 -38
 21
@@ -74770,7 +74770,7 @@ SELECT ALL 95 + + + 38 + 90 DIV - - 81 - 55 AS col0, 63 * - 9 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-8011
-SELECT ALL 95 + + + 38 + 90 / - - 81 - 55 AS col0, 63 * - 9 AS col0
+SELECT ALL 95 + + + 38 + 90 / - - 81 - 55 AS col0, 63 * - 9 AS col0_2
 ----
 79
 -567
@@ -74991,7 +74991,7 @@ SELECT DISTINCT + + 77 AS col1, 99 - + ( 91 ) + + 47 + - + 38 DIV 30 * ( + + 2 )
 
 skipif mysql # not compatible
 query II rowsort label-8035
-SELECT DISTINCT + + 77 AS col1, 99 - + ( 91 ) + + 47 + - + 38 / 30 * ( + + 2 ) + - 53 col1
+SELECT DISTINCT + + 77 AS col1, 99 - + ( 91 ) + + 47 + - + 38 / 30 * ( + + 2 ) + - 53 col1_2
 ----
 77
 0
@@ -75529,7 +75529,7 @@ SELECT MAX( - 57 ) + + COUNT( * ) AS col1, + 23 + - COUNT( * ) - - - 6 * + + 17 
 
 skipif mysql # not compatible
 query II rowsort label-8089
-SELECT MAX ( - 57 ) + + COUNT ( * ) AS col1, + 23 + - COUNT ( * ) - - - 6 * + + 17 AS col1
+SELECT MAX ( - 57 ) + + COUNT ( * ) AS col1, + 23 + - COUNT ( * ) - - - 6 * + + 17 AS col1_2
 ----
 -56
 -80
@@ -75591,7 +75591,7 @@ SELECT ( + 72 ) * + + MAX ( 23 ) AS col0
 1656
 
 query II rowsort
-SELECT ALL + 60 AS col1, 48 AS col1
+SELECT ALL + 60 AS col1, 48 AS col1_2
 ----
 60
 48
@@ -76568,7 +76568,7 @@ SELECT ALL - COUNT ( + 66 ), - 26 * - 93 col1
 2418
 
 query II rowsort
-SELECT ALL - 81 AS col0, + 35 AS col0
+SELECT ALL - 81 AS col0, + 35 AS col0_2
 ----
 -81
 35
@@ -76767,7 +76767,7 @@ SELECT COUNT( * ) + MIN( DISTINCT 41 ) AS col0, - 32 col0
 
 skipif mysql # not compatible
 query II rowsort label-8217
-SELECT COUNT ( * ) + MIN ( DISTINCT 41 ) AS col0, - 32 col0
+SELECT COUNT ( * ) + MIN ( DISTINCT 41 ) AS col0, - 32 col0_2
 ----
 42
 -32
@@ -77661,7 +77661,7 @@ SELECT CAST ( - - COUNT ( * ) AS INTEGER ) + 13 AS col0
 14
 
 query II rowsort
-SELECT 97 AS col2, + 47 col2
+SELECT 97 AS col2, + 47 col2_2
 ----
 97
 47
@@ -77773,7 +77773,7 @@ SELECT + 13 * - 70 + + ( 47 ) + - 94 DIV + 12 + 81 + - - 39 * + CAST( + ( - 40 )
 
 skipif mysql # not compatible
 query II rowsort label-8321
-SELECT + 13 * - 70 + + ( 47 ) + - 94 / + 12 + 81 + - - 39 * + CAST ( + ( - 40 ) AS INTEGER ) AS col1, 28 * 99 AS col1
+SELECT + 13 * - 70 + + ( 47 ) + - 94 / + 12 + 81 + - - 39 * + CAST ( + ( - 40 ) AS INTEGER ) AS col1, 28 * 99 AS col1_2
 ----
 -2349
 2772
@@ -78029,7 +78029,7 @@ SELECT - 92 col0, + COUNT( * ) + - 6 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-8347
-SELECT - 92 col0, + COUNT ( * ) + - 6 AS col0
+SELECT - 92 col0, + COUNT ( * ) + - 6 AS col0_2
 ----
 -92
 -5
@@ -78452,7 +78452,7 @@ SELECT DISTINCT - 47 * + + COUNT( * ) AS col0, 51 AS col0
 
 skipif mysql # not compatible
 query II rowsort label-8393
-SELECT DISTINCT - 47 * + + COUNT ( * ) AS col0, 51 AS col0
+SELECT DISTINCT - 47 * + + COUNT ( * ) AS col0, 51 AS col0_2
 ----
 -47
 51
@@ -78616,7 +78616,7 @@ NULL
 
 skipif mysql # not compatible
 query III rowsort label-8408
-SELECT ALL + SUM ( + CAST ( NULL AS INTEGER ) ) AS col1, + 61, 88 AS col1
+SELECT ALL + SUM ( + CAST ( NULL AS INTEGER ) ) AS col1, + 61, 88 AS col1_2
 ----
 NULL
 61
@@ -79212,7 +79212,7 @@ SELECT ALL - 41 * 40 / - 9 + + 97 + + NULLIF ( - MIN ( CAST ( + - 91 AS INTEGER 
 -1700
 
 query II rowsort
-SELECT 71 + + 65 col0, + 69 AS col0
+SELECT 71 + + 65 col0, + 69 AS col0_2
 ----
 136
 69
@@ -79417,7 +79417,7 @@ SELECT ALL COUNT ( * ) * + + 68 AS col1
 68
 
 query II rowsort
-SELECT - 40 col2, - 60 AS col2
+SELECT - 40 col2, - 60 AS col2_2
 ----
 -40
 -60
@@ -79775,7 +79775,7 @@ SELECT ALL - 75 + + COALESCE ( - + 59, - 95 * + + 60 - - - 87 * + - 82 * - - 67 
 
 skipif mysql # not compatible
 query II rowsort label-8525
-SELECT ALL - 75 + + COALESCE ( - + 59, - 95 * + + 60 - - - 87 * + - 82 * - - 67 + + COUNT ( * ) + - + 69 + - + COUNT ( * ) ) AS col0, - 85 AS col0
+SELECT ALL - 75 + + COALESCE ( - + 59, - 95 * + + 60 - - - 87 * + - 82 * - - 67 + + COUNT ( * ) + - + 69 + - + COUNT ( * ) ) AS col0, - 85 AS col0_2
 ----
 -134
 -85
@@ -79864,7 +79864,7 @@ SELECT ALL - + COUNT( * ) * - 94 - + 48 + 51 * COUNT( 83 ) col2, + 10 * 14 * 26 
 
 skipif mysql # not compatible
 query II rowsort label-8535
-SELECT ALL - + COUNT ( * ) * - 94 - + 48 + 51 * COUNT ( 83 ) col2, + 10 * 14 * 26 col2
+SELECT ALL - + COUNT ( * ) * - 94 - + 48 + 51 * COUNT ( 83 ) col2, + 10 * 14 * 26 col2_2
 ----
 97
 3640
@@ -80209,7 +80209,7 @@ SELECT - ( - - ( - - MAX ( + 75 ) ) ) AS col2
 -75
 
 query II rowsort
-SELECT + 47 - - - 91 AS col0, + 67 - 23 AS col0
+SELECT + 47 - - - 91 AS col0, + 67 - 23 AS col0_2
 ----
 -44
 44
@@ -80591,7 +80591,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-8609
-SELECT DISTINCT 6 * - 5 + 9 * + COUNT ( * ) AS col2, CASE + 90 WHEN 65 THEN NULL WHEN - 69 / + 4 THEN NULL WHEN 96 + 83 THEN + + 48 * - - 70 END AS col2
+SELECT DISTINCT 6 * - 5 + 9 * + COUNT ( * ) AS col2, CASE + 90 WHEN 65 THEN NULL WHEN - 69 / + 4 THEN NULL WHEN 96 + 83 THEN + + 48 * - - 70 END AS col2_2
 ----
 -21
 NULL
@@ -80797,7 +80797,7 @@ SELECT ALL - 34 + + ( - COUNT( * ) ) * COUNT( * ) AS col0, + CASE - + 32 WHEN + 
 
 skipif mysql # not compatible
 query II rowsort label-8632
-SELECT ALL - 34 + + ( - COUNT ( * ) ) * COUNT ( * ) AS col0, + CASE - + 32 WHEN + 8 THEN NULL ELSE - NULLIF ( - 13, 63 ) END * 83 AS col0
+SELECT ALL - 34 + + ( - COUNT ( * ) ) * COUNT ( * ) AS col0, + CASE - + 32 WHEN + 8 THEN NULL ELSE - NULLIF ( - 13, 63 ) END * 83 AS col0_2
 ----
 -35
 1079
@@ -81701,7 +81701,7 @@ SELECT - 98 * MAX( ALL + 79 ) AS col1, + CAST( ( - - 28 ) AS SIGNED ) + 10 * - S
 
 skipif mysql # not compatible
 query II rowsort label-8736
-SELECT - 98 * MAX ( ALL + 79 ) AS col1, + CAST ( ( - - 28 ) AS INTEGER ) + 10 * - SUM ( DISTINCT - 3 ) AS col1
+SELECT - 98 * MAX ( ALL + 79 ) AS col1, + CAST ( ( - - 28 ) AS INTEGER ) + 10 * - SUM ( DISTINCT - 3 ) AS col1_2
 ----
 -7742
 58
@@ -81810,7 +81810,7 @@ SELECT - 8 + 59 AS col0
 51
 
 query II rowsort
-SELECT 22 AS col2, 88 AS col2
+SELECT 22 AS col2, 88 AS col2_2
 ----
 22
 88
@@ -83093,7 +83093,7 @@ SELECT ( 59 ) AS col0, - COUNT( ALL - - 73 ) AS col0
 
 skipif mysql # not compatible
 query II rowsort label-8887
-SELECT ( 59 ) AS col0, - COUNT ( ALL - - 73 ) AS col0
+SELECT ( 59 ) AS col0, - COUNT ( ALL - - 73 ) AS col0_2
 ----
 59
 -1
@@ -83993,7 +83993,7 @@ SELECT ALL - 90 * 86 AS col0
 -7740
 
 query II rowsort
-SELECT ALL 11 AS col0, 50 AS col0
+SELECT ALL 11 AS col0, 50 AS col0_2
 ----
 11
 50
@@ -84401,7 +84401,7 @@ SELECT DISTINCT 20 DIV - 15 AS col1, + ( + COUNT( * ) ) * - 84 AS col1
 
 skipif mysql # not compatible
 query II rowsort label-9027
-SELECT DISTINCT 20 / - 15 AS col1, + ( + COUNT ( * ) ) * - 84 AS col1
+SELECT DISTINCT 20 / - 15 AS col1, + ( + COUNT ( * ) ) * - 84 AS col1_2
 ----
 -1
 -84
@@ -88254,7 +88254,7 @@ SELECT + MAX ( DISTINCT + - CAST ( NULL AS INTEGER ) )
 NULL
 
 query II rowsort
-SELECT + ( - 61 ) AS col1, 44 col1
+SELECT + ( - 61 ) AS col1, 44 col1_2
 ----
 -61
 44
@@ -88287,7 +88287,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-9455
-SELECT + 16 * + 84 AS col1, + CAST ( NULL AS INTEGER ) + + ( - + COUNT ( * ) ) + - COALESCE ( 3, + + CASE - 8 WHEN MAX ( ALL 22 ) + + 94 THEN NULL WHEN 66 + - CAST ( ( + 70 ) - + 76 AS INTEGER ) THEN NULL ELSE 40 END - - 28 ) * + AVG ( - 56 + - 69 ) * 92 AS col1
+SELECT + 16 * + 84 AS col1, + CAST ( NULL AS INTEGER ) + + ( - + COUNT ( * ) ) + - COALESCE ( 3, + + CASE - 8 WHEN MAX ( ALL 22 ) + + 94 THEN NULL WHEN 66 + - CAST ( ( + 70 ) - + 76 AS INTEGER ) THEN NULL ELSE 40 END - - 28 ) * + AVG ( - 56 + - 69 ) * 92 AS col1_2
 ----
 1344
 NULL
@@ -88650,7 +88650,7 @@ SELECT ALL + 64 AS col0, 58 * + COUNT( * ) AS col0
 
 skipif mysql # not compatible
 query II rowsort label-9490
-SELECT ALL + 64 AS col0, 58 * + COUNT ( * ) AS col0
+SELECT ALL + 64 AS col0, 58 * + COUNT ( * ) AS col0_2
 ----
 64
 58
@@ -89053,7 +89053,7 @@ SELECT ( + - ( + 33 ) ) / + SUM ( 91 ) * - - 83 * - 74
 0
 
 query II rowsort
-SELECT 88 * - 82 col0, 49 AS col0
+SELECT 88 * - 82 col0, 49 AS col0_2
 ----
 -7216
 49
@@ -89306,7 +89306,7 @@ SELECT 91 AS col1, 61 AS col2
 61
 
 query II rowsort
-SELECT - 41 AS col2, 89 col2
+SELECT - 41 AS col2, 89 col2_2
 ----
 -41
 89
@@ -90658,7 +90658,7 @@ SELECT - COUNT ( * ) + - 9 * 94 * - + 27
 22841
 
 query II rowsort
-SELECT - 51 AS col0, 82 AS col0
+SELECT - 51 AS col0, 82 AS col0_2
 ----
 -51
 82
@@ -91143,7 +91143,7 @@ SELECT - 6 + + - COUNT( * ) AS col1, 45 - - 85 + - 0 AS col1
 
 skipif mysql # not compatible
 query II rowsort label-9759
-SELECT - 6 + + - COUNT ( * ) AS col1, 45 - - 85 + - 0 AS col1
+SELECT - 6 + + - COUNT ( * ) AS col1, 45 - - 85 + - 0 AS col1_2
 ----
 -7
 130
@@ -91424,7 +91424,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-9788
-SELECT DISTINCT - 21 AS col0, 66 + + 79 + + ( - 45 ) + - COUNT ( * ) * + CASE + 70 WHEN - + 77 THEN + 57 * + + ( 14 ) + COUNT ( * ) END * - ( - ( 80 ) ) col0
+SELECT DISTINCT - 21 AS col0, 66 + + 79 + + ( - 45 ) + - COUNT ( * ) * + CASE + 70 WHEN - + 77 THEN + 57 * + + ( 14 ) + COUNT ( * ) END * - ( - ( 80 ) ) col0_2
 ----
 -21
 NULL
@@ -91838,7 +91838,7 @@ NULL
 
 skipif mysql # not compatible
 query II rowsort label-9833
-SELECT + 71 AS col1, - CAST ( NULL AS REAL ) AS col1
+SELECT + 71 AS col1, - CAST ( NULL AS REAL ) AS col1_2
 ----
 71
 NULL
@@ -92663,7 +92663,7 @@ SELECT 67 * + 66 * + 54
 238788
 
 query II rowsort
-SELECT DISTINCT 12 * 17 AS col0, + 84 AS col0
+SELECT DISTINCT 12 * 17 AS col0, + 84 AS col0_2
 ----
 204
 84
@@ -92815,7 +92815,7 @@ SELECT COUNT( * ) + + 15 col2, + ( + - 11 ) * + ( - 73 ) * + - COALESCE ( + 44, 
 
 skipif mysql # not compatible
 query II rowsort label-9940
-SELECT COUNT ( * ) + + 15 col2, + ( + - 11 ) * + ( - 73 ) * + - COALESCE ( + 44, SUM ( ALL 12 ) + 24 + - ( ( + 23 ) ) ) * - 71 AS col2
+SELECT COUNT ( * ) + + 15 col2, + ( + - 11 ) * + ( - 73 ) * + - COALESCE ( + 44, SUM ( ALL 12 ) + 24 + - ( ( + 23 ) ) ) * - 71 AS col2_2
 ----
 16
 2508572
