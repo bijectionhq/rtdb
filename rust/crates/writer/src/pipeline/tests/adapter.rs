@@ -3264,9 +3264,13 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
         submission(&cell, &writer, 5, vec![], vec![put_value(b"plain", b"v")]),
     ];
     let pipeline = crate::WriterHandle::new(writer);
-    let replies = futures::future::join_all(requests.into_iter().map(|request| {
-        pipeline.adapter_submit(epoch, PRINCIPAL, request, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted())
-    })).await.into_iter().collect::<Result<Vec<_>>>().unwrap();
+    let (writes, replies): (Vec<_>, Vec<_>) = requests.into_iter()
+        .map(|request| queued_submit(epoch, request, adapter::SubmitSeal::Exact))
+        .unzip();
+    pipeline.enqueue_pinned_writes(writes);
+    let replies = futures::future::join_all(replies).await.into_iter()
+        .map(|reply| reply.expect("the writer answers the queued submit"))
+        .collect::<Result<Vec<_>>>().unwrap();
     let last = replies.last().unwrap().0.basis.position();
     for (receipt, exact) in &replies {
         assert_eq!(frame_sealed_exactly(exact.clone(), receipt.basis.position()).last.0, last);
