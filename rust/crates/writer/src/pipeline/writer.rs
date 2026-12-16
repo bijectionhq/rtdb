@@ -1233,9 +1233,238 @@ struct Writer {
     controls: mpsc::Receiver<Control>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RecoveryShipment {
     Settled,
     RetryAt(Tick),
+}
+
+/// Pure sans-IO schedule tracking predecessor segments owed to recovery history and their retry deadlines.
+#[derive(Default)]
+struct RecoveryShipSchedule {
+    stand: Option<Arc<rtdb_log::seat::Stand>>,
+    shipments: BTreeMap<SegmentId, RecoveryShipment>,
+}
+
+impl RecoveryShipSchedule {
+    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+    fn sync_tail(&mut self, retained: &BTreeSet<SegmentId>) {
+        self.shipments.retain(|id, _| retained.contains(id));
+    }
+
+    fn sync_stand(&mut self, stand: &Arc<rtdb_log::seat::Stand>) {
+        if self.stand.as_ref().is_none_or(|previous| !Arc::ptr_eq(previous, stand)) {
+            let retained: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
+            self.sync_tail(&retained);
+            self.stand = Some(Arc::clone(stand));
+        }
+    }
+
+    /// Selects the earliest non-settled candidate index and its wake tick; unattempted segments are due at `now`.
+    fn next_due_index(&self, candidates: &[SegmentId], now: Tick) -> Option<(usize, Tick)> {
+        candidates
+            .iter()
+            .enumerate()
+            .filter_map(|(index, id)| {
+                let due = match self.shipments.get(id) {
+                    None => None,
+                    Some(RecoveryShipment::Settled) => return None,
+                    Some(RecoveryShipment::RetryAt(due)) => Some(*due),
+                };
+                Some((due, index))
+            })
+            .min_by_key(|(due, _)| *due)
+            .map(|(due, index)| (index, due.unwrap_or(now)))
+    }
+
+    fn plan_next(
+        &mut self,
+        seat: &rtdb_log::segment_log::SeatedLog,
+        now: Tick,
+    ) -> Option<(
+        Tick,
+        rtdb_log::recovery_history::SegmentShipper,
+        logkeeper_contract::SegmentRef,
+        logkeeper_contract::SegmentRef,
+        Lsn,
+        Arc<dyn logkeeper_contract::IdentityVerifier>,
+    )> {
+        let shipper = seat.log.recovery_shipper()?;
+        let stand = seat.stand();
+        self.sync_stand(&stand);
+        let successors = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment));
+        let pairs: Vec<_> = stand
+            .tail
+            .iter()
+            .zip(successors)
+            .filter_map(|(segment, successor)| {
+                let Predecessor::Segment { id, end, .. } = &successor.genesis.predecessor else {
+                    return None;
+                };
+                (*id == segment.id).then_some((segment, successor, *end))
+            })
+            .collect();
+        let candidate_ids: Vec<SegmentId> = pairs.iter().map(|(segment, ..)| segment.id).collect();
+        let (index, wake) = self.next_due_index(&candidate_ids, now)?;
+        let (segment, successor, end) = pairs[index];
+        Some((
+            wake,
+            shipper.clone(),
+            segment.clone(),
+            successor.clone(),
+            end,
+            Arc::clone(&seat.log.verifier),
+        ))
+    }
+
+    fn record_outcome_if_retained(&mut self, id: SegmentId, retained: bool, ok: bool, now: Tick) {
+        if !retained {
+            return;
+        }
+        let shipment = if ok {
+            RecoveryShipment::Settled
+        } else {
+            RecoveryShipment::RetryAt(now + Self::RETRY_DELAY)
+        };
+        self.shipments.insert(id, shipment);
+    }
+
+    fn record_outcome(&mut self, id: SegmentId, result: &Result<()>, now: Tick) {
+        if let Err(error) = result {
+            tracing::warn!(segment = ?id, code = %error.code, "The sealed log segment could not ship to recovery history");
+        }
+        let retained = self
+            .stand
+            .as_ref()
+            .is_some_and(|stand| stand.tail.iter().any(|segment| segment.id == id));
+        self.record_outcome_if_retained(id, retained, result.is_ok(), now);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CutPhase {
+    Idle,
+    Files,
+    Checkpoint,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CutSubmissionKind {
+    ShutdownOrMove,
+    BarrierAfterCut,
+    ErasureWrite,
+    CheckpointSensitiveControl,
+    Other,
+}
+
+impl CutSubmissionKind {
+    fn of(submission: &Submission) -> Self {
+        match submission {
+            Submission::Shutdown(_) | Submission::FenceForMove(_) => Self::ShutdownOrMove,
+            Submission::Flush(_)
+            | Submission::Park(_)
+            | Submission::AfterCut(_)
+            | Submission::IdleOwnerTime { .. } => Self::BarrierAfterCut,
+            Submission::Write(work) if work.request.uses_erasure() => Self::ErasureWrite,
+            Submission::Control(control)
+                if matches!(
+                    control.as_ref(),
+                    ports::WriterControl::RaiseFloor { .. }
+                        | ports::WriterControl::ReclaimKeys(_)
+                        | ports::WriterControl::ApplyLineageMasks(_)
+                ) =>
+            {
+                Self::CheckpointSensitiveControl
+            }
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CutAction {
+    AbortAndWithdrawWaiting,
+    DrainBeforeDispatch,
+    ProceedConcurrently,
+}
+
+impl CutAction {
+    /// Pure synchronous policy deciding how a submission interacts with the active flush-cut phase.
+    fn classify(kind: CutSubmissionKind, phase: CutPhase) -> Self {
+        match kind {
+            CutSubmissionKind::ShutdownOrMove => Self::AbortAndWithdrawWaiting,
+            CutSubmissionKind::BarrierAfterCut => Self::DrainBeforeDispatch,
+            CutSubmissionKind::ErasureWrite | CutSubmissionKind::CheckpointSensitiveControl => {
+                if phase == CutPhase::Checkpoint {
+                    Self::DrainBeforeDispatch
+                } else {
+                    Self::ProceedConcurrently
+                }
+            }
+            CutSubmissionKind::Other => Self::ProceedConcurrently,
+        }
+    }
+}
+
+/// Owns the in-flight flush cut and the derived publications waiting for it to finish.
+#[derive(Default)]
+struct CutLifecycle {
+    upload: Option<CutTask>,
+    waiting: Waiting,
+}
+
+impl CutLifecycle {
+    fn phase(&self) -> CutPhase {
+        match &self.upload {
+            None => CutPhase::Idle,
+            Some(CutTask::Files { .. }) => CutPhase::Files,
+            Some(CutTask::Checkpoint { .. }) => CutPhase::Checkpoint,
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.upload.is_some()
+    }
+
+    #[cfg(test)]
+    fn blocks_intake(&self) -> bool {
+        self.upload.as_ref().is_some_and(CutTask::blocks_intake)
+    }
+
+    fn task(&self) -> Option<&CutTask> {
+        self.upload.as_ref()
+    }
+
+    fn set_task(&mut self, task: Option<CutTask>) {
+        self.upload = task;
+    }
+
+    fn offer_waiting(
+        &mut self,
+        class: DerivedClass,
+        record: Box<PreparedPublication>,
+        reply: Reply<CatalogDecision>,
+    ) -> std::result::Result<(), (Box<PreparedPublication>, Reply<CatalogDecision>)> {
+        self.waiting.offer(class, record, reply)
+    }
+
+    /// Evaluates how `submission` interacts with the current cut, aborting and withdrawing waiters on shutdown/move.
+    fn prepare_for(&mut self, submission: &Submission) -> CutAction {
+        let action = CutAction::classify(CutSubmissionKind::of(submission), self.phase());
+        if action == CutAction::AbortAndWithdrawWaiting {
+            // The FlushCut stays in the log for the next writer.
+            drop(self.upload.take());
+            for (_, _, reply) in self.waiting.drain() {
+                let _ = reply.send(Err(no_writer()));
+            }
+        }
+        action
+    }
+
+    async fn drain(&mut self, database: &mut WriterCore, status: &Observations) {
+        drain_cut(database, status, &mut self.upload, &mut self.waiting).await;
+    }
 }
 
 impl Writer {
@@ -1246,16 +1475,14 @@ impl Writer {
         let mut revocations = RevocationPoll::new(database.monotonic().now());
         let mut fence_enrollment = FenceEnrollmentPoll::new(database.monotonic().now());
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
-        let mut upload: Option<CutTask> = None;
-        let mut waiting = Waiting::default();
+        let mut cuts = CutLifecycle::default();
         let mut recovery_ship: Option<futures::future::BoxFuture<'static, (SegmentId, Result<()>)>> = None;
-        let mut recovery_stand = None::<Arc<rtdb_log::seat::Stand>>;
-        let mut shipments = BTreeMap::<SegmentId, RecoveryShipment>::new();
+        let mut recovery_schedule = RecoveryShipSchedule::default();
         // An idle hold lease that failed to end is retried a lease later, while the writer goes on serving.
         let mut hold_retry: Option<Tick> = None;
         #[cfg(test)]
         {
-            waiting.held = Arc::clone(&database.write_state.waiting_held);
+            cuts.waiting.held = Arc::clone(&database.write_state.waiting_held);
         }
         loop {
             revocations.bind(&database);
@@ -1266,41 +1493,19 @@ impl Writer {
             };
             let expiry_delay = database.row_expiry_delay();
             let monotonic = database.monotonic();
-            let recovery = database.db_log.seat().and_then(|seat| {
-                let shipper = seat.log.recovery_shipper()?;
-                let stand = seat.stand();
-                if recovery_stand.as_ref().is_none_or(|previous| !Arc::ptr_eq(previous, &stand)) {
-                    let retained: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
-                    shipments.retain(|id, _| retained.contains(id));
-                    recovery_stand = Some(Arc::clone(&stand));
-                }
-                let successors = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment));
-                stand.tail.iter().zip(successors).filter_map(|(segment, successor)| {
-                    let Predecessor::Segment { id, end, .. } = &successor.genesis.predecessor else { return None };
-                    if *id != segment.id {
-                        return None;
+            let recovery = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
+            let submission = {
+                let CutLifecycle { upload, waiting } = &mut cuts;
+                if let Some(control) = pending.take() {
+                    match control {
+                        Control::Shutdown(reply) => Submission::Shutdown(reply),
+                        Control::FenceForMove(reply) => Submission::FenceForMove(reply),
+                        Control::DrainFenceLineage { namespace, rebuild, reply } => Submission::DrainFenceLineage { namespace, rebuild, reply },
                     }
-                    let due = match shipments.get(id) {
-                        None => None,
-                        Some(RecoveryShipment::Settled) => return None,
-                        Some(RecoveryShipment::RetryAt(due)) => Some(*due),
-                    };
-                    Some((due, segment, successor, *end))
-                }).min_by_key(|(due, ..)| *due).map(|(due, segment, successor, end)| {
-                    (due.unwrap_or_else(|| monotonic.now()), shipper.clone(), segment.clone(), successor.clone(),
-                        end, Arc::clone(&seat.log.verifier))
-                })
-            });
-            let submission = if let Some(control) = pending.take() {
-                match control {
-                    Control::Shutdown(reply) => Submission::Shutdown(reply),
-                    Control::FenceForMove(reply) => Submission::FenceForMove(reply),
-                    Control::DrainFenceLineage { namespace, rebuild, reply } => Submission::DrainFenceLineage { namespace, rebuild, reply },
-                }
-            } else if let Some(ordered) = barrier.take() {
-                ordered
-            } else {
-                tokio::select! {
+                } else if let Some(ordered) = barrier.take() {
+                    ordered
+                } else {
+                    tokio::select! {
                     (epoch, observation) = revocations.next(&database) => Submission::RevocationPoll(epoch, observation),
                     observed = fence_enrollment.next(&database) => {
                         if let Err(error) = Box::pin(database.order_fence_enrollment(observed)).await {
@@ -1320,7 +1525,7 @@ impl Writer {
                         continue;
                     }
                     uploaded = async { upload.as_mut().expect("guarded by the branch condition").ready().await }, if upload.is_some() => {
-                        upload = Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
+                        *upload = Box::pin(finish_cut(&mut database, &status, uploaded, waiting)).await;
                         if upload.is_none() {
                             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
                             let mut reconsider = false;
@@ -1346,7 +1551,7 @@ impl Writer {
                                 }
                             }
                             if reconsider && pending.is_none() {
-                                upload = start_cut(&mut database).await;
+                                *upload = start_cut(&mut database).await;
                                 status.publish(&database);
                             }
                         }
@@ -1374,16 +1579,7 @@ impl Writer {
                     }
                     (id, result) = async { recovery_ship.as_mut().expect("started recovery ship").await }, if recovery_ship.is_some() => {
                         recovery_ship = None;
-                        let shipment = match result {
-                            Ok(()) => RecoveryShipment::Settled,
-                            Err(error) => {
-                                tracing::warn!(segment = ?id, code = %error.code, "The sealed log segment could not ship to recovery history");
-                                RecoveryShipment::RetryAt(monotonic.now() + std::time::Duration::from_secs(2))
-                            }
-                        };
-                        if recovery_stand.as_ref().is_some_and(|stand| stand.tail.iter().any(|segment| segment.id == id)) {
-                            shipments.insert(id, shipment);
-                        }
+                        recovery_schedule.record_outcome(id, &result, monotonic.now());
                         continue;
                     }
                     () = async { monotonic.sleep_until(hold_idle.expect("armed hold lease")).await }, if hold_idle.is_some() => {
@@ -1398,7 +1594,7 @@ impl Writer {
                     }
                     () = async { monotonic.sleep(expiry_delay.expect("armed row expiry")).await }, if expiry_delay.is_some() => {
                         match Box::pin(database.sweep_row_expiry_page()).await {
-                            Ok(true) if upload.is_none() => upload = start_cut(&mut database).await,
+                            Ok(true) if upload.is_none() => *upload = start_cut(&mut database).await,
                             Ok(_) => {}
                             Err(error) => {
                                 tracing::warn!(code = %error.code.name, "The row expiry sweep will retry");
@@ -1408,6 +1604,7 @@ impl Writer {
                         status.publish(&database);
                         continue;
                     }
+                }
                 }
             };
             let submission = match submission {
@@ -1424,33 +1621,17 @@ impl Writer {
                 submission => submission,
             };
             // Once the cut has chosen its erase witnesses, order catalog edits after it.
-            let wait_for_cut = match &submission {
-                Submission::Shutdown(_) | Submission::FenceForMove(_) => {
-                    // The FlushCut stays in the log for the next writer.
-                    drop(upload.take());
-                    for (_, _, reply) in waiting.drain() {
-                        let _ = reply.send(Err(no_writer()));
-                    }
-                    false
-                }
-                Submission::Flush(_) | Submission::Park(_) | Submission::AfterCut(_) | Submission::IdleOwnerTime { .. } => true,
-                Submission::Write(work) => work.request.uses_erasure() && matches!(upload, Some(CutTask::Checkpoint { .. })),
-                Submission::Control(control) => matches!(upload, Some(CutTask::Checkpoint { .. }))
-                    && matches!(control.as_ref(), ports::WriterControl::RaiseFloor { .. }
-                        | ports::WriterControl::ReclaimKeys(_) | ports::WriterControl::ApplyLineageMasks(_)),
-                _ => false,
-            };
-            if wait_for_cut {
-                drain_cut(&mut database, &status, &mut upload, &mut waiting).await;
+            if cuts.prepare_for(&submission) == CutAction::DrainBeforeDispatch {
+                cuts.drain(&mut database, &status).await;
             }
             // The Home writer dispatches each submission from its ordered queue.
             match submission {
                 Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
                 Submission::Write(work) if work.batchable() => {
                     Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending,
-                        &mut revocations, work, submission::Turn::Foreground(upload.as_ref()))).await;
-                    if upload.is_none() {
-                        upload = start_cut(&mut database).await;
+                        &mut revocations, work, submission::Turn::Foreground(cuts.task()))).await;
+                    if !cuts.is_active() {
+                        cuts.set_task(start_cut(&mut database).await);
                         status.publish(&database);
                     }
                     status.publish(&database);
@@ -1469,8 +1650,8 @@ impl Writer {
                         resolved.receipt
                     });
                     Box::pin(origin.reply(&database, result)).await;
-                    if upload.is_none() {
-                        upload = start_cut(&mut database).await;
+                    if !cuts.is_active() {
+                        cuts.set_task(start_cut(&mut database).await);
                         status.publish(&database);
                     }
                 }
@@ -1524,13 +1705,13 @@ impl Writer {
                     let _ = reply.send(result);
                 }
                 Submission::Publication(record, reply) => {
-                    if upload.is_none() {
-                        upload = start_cut(&mut database).await;
+                    if !cuts.is_active() {
+                        cuts.set_task(start_cut(&mut database).await);
                         status.publish(&database);
                     }
-                    if upload.is_some() {
+                    if cuts.is_active() {
                         let class = DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), record.rewrite());
-                        if let Err((_, reply)) = waiting.offer(class, record, reply) {
+                        if let Err((_, reply)) = cuts.offer_waiting(class, record, reply) {
                             let _ = reply.send(Err(Anomaly::from_code(crate::errors::DERIVED_WAITING_FULL,
                                 "Derived publications are waiting for the flush cut in progress")));
                         }
@@ -2784,3 +2965,88 @@ fn granted_kind(request: &GuardedWrite, erases: bool) -> Result<RequestKind> {
 mod transact_kind_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod run_state_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn recovery_ship_schedule_prioritizes_unattempted_then_earliest_retry_and_prunes_stale_tail() {
+        let mut schedule = RecoveryShipSchedule::default();
+        let now = Tick::from_tokio(tokio::time::Instant::now());
+        let s1 = SegmentId(1);
+        let s2 = SegmentId(2);
+        let s3 = SegmentId(3);
+        let candidates = [s1, s2, s3];
+
+        // Initially unattempted s1 is selected immediately at `now`.
+        assert_eq!(schedule.next_due_index(&candidates, now), Some((0, now)));
+
+        // Fail s1 -> retried at now + 2s; unattempted s2 should now run first at `now`.
+        schedule.record_outcome_if_retained(s1, true, false, now);
+        assert_eq!(schedule.next_due_index(&candidates, now), Some((1, now)));
+
+        // Settle s2, fail s3 at now + 500ms -> s1 (now + 2s) is earlier than s3 (now + 2.5s).
+        schedule.record_outcome_if_retained(s2, true, true, now);
+        let later = now + Duration::from_millis(500);
+        schedule.record_outcome_if_retained(s3, true, false, later);
+        assert_eq!(
+            schedule.next_due_index(&candidates, later),
+            Some((0, now + RecoveryShipSchedule::RETRY_DELAY))
+        );
+
+        // Settle s1 -> s3 is next due.
+        schedule.record_outcome_if_retained(s1, true, true, later);
+        assert_eq!(
+            schedule.next_due_index(&candidates, later),
+            Some((2, later + RecoveryShipSchedule::RETRY_DELAY))
+        );
+
+        // Settle s3 -> nothing left to ship.
+        schedule.record_outcome_if_retained(s3, true, true, later);
+        assert_eq!(schedule.next_due_index(&candidates, later), None);
+
+        // Outcome for non-retained segment is ignored; sync_tail prunes dropped segments.
+        let s4 = SegmentId(4);
+        schedule.record_outcome_if_retained(s4, false, true, later);
+        assert!(!schedule.shipments.contains_key(&s4));
+        schedule.sync_tail(&BTreeSet::from([s2]));
+        assert!(schedule.shipments.contains_key(&s2));
+        assert!(!schedule.shipments.contains_key(&s1));
+        assert!(!schedule.shipments.contains_key(&s3));
+    }
+
+    #[test]
+    fn cut_action_exhaustive_matrix_matches_writer_run_ordering() {
+        let phases = [CutPhase::Idle, CutPhase::Files, CutPhase::Checkpoint];
+        let kinds = [
+            CutSubmissionKind::ShutdownOrMove,
+            CutSubmissionKind::BarrierAfterCut,
+            CutSubmissionKind::ErasureWrite,
+            CutSubmissionKind::CheckpointSensitiveControl,
+            CutSubmissionKind::Other,
+        ];
+
+        for phase in phases {
+            for kind in kinds {
+                let action = CutAction::classify(kind, phase);
+                let expected = match (kind, phase) {
+                    (CutSubmissionKind::ShutdownOrMove, _) => CutAction::AbortAndWithdrawWaiting,
+                    (CutSubmissionKind::BarrierAfterCut, _) => CutAction::DrainBeforeDispatch,
+                    (
+                        CutSubmissionKind::ErasureWrite | CutSubmissionKind::CheckpointSensitiveControl,
+                        CutPhase::Checkpoint,
+                    ) => CutAction::DrainBeforeDispatch,
+                    _ => CutAction::ProceedConcurrently,
+                };
+                assert_eq!(action, expected, "kind={kind:?}, phase={phase:?}");
+            }
+        }
+
+        let lifecycle = CutLifecycle::default();
+        assert_eq!(lifecycle.phase(), CutPhase::Idle);
+        assert!(!lifecycle.is_active());
+        assert!(!lifecycle.blocks_intake());
+    }
+}

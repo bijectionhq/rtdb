@@ -11,6 +11,253 @@ fn resume_position(stream: FrameCoordinates, head: Lsn, through: Version) -> Res
     Ok((decided, next_lsn))
 }
 
+/// Pure classification of an [`AttemptError`] before inspecting the mapped anomaly or seat stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AttemptFailureKind {
+    Unsent,
+    Expired,
+    DefiniteSegmentLog,
+    Indefinite,
+}
+
+impl AttemptFailureKind {
+    fn of(error: &AttemptError) -> Self {
+        match error {
+            AttemptError::BeforeAppend(_) => Self::Unsent,
+            // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
+            // position."
+            AttemptError::SegmentLog(SegmentLogError::Expired) => Self::Expired,
+            AttemptError::SegmentLog(
+                SegmentLogError::PastEnd { .. }
+                | SegmentLogError::Ended { split: true, .. }
+                | SegmentLogError::Fenced
+                | SegmentLogError::Unauthorized
+                | SegmentLogError::NotInScope
+                | SegmentLogError::StorageDenied { .. },
+            ) => Self::DefiniteSegmentLog,
+            AttemptError::SegmentLog(_) | AttemptError::Local(_) => Self::Indefinite,
+        }
+    }
+
+    fn is_definite(self) -> bool {
+        !matches!(self, Self::Indefinite)
+    }
+
+    fn recovery_cause(self) -> RecoveryCause {
+        match self {
+            Self::Expired => RecoveryCause::Expired,
+            Self::Unsent | Self::DefiniteSegmentLog | Self::Indefinite => RecoveryCause::Other,
+        }
+    }
+}
+
+/// Snapshot of seat and phase flags consulted when classifying a write failure.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct LocalResetContext {
+    has_prefix: bool,
+    has_seat: bool,
+    fence_seen: bool,
+    unknown_seen: bool,
+    serving_at_prefix: bool,
+    has_quota: bool,
+}
+
+/// What [`Writes::begin_write_recovery`] should do with the writer after a failed write attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RecoveryDispositionKind {
+    WithdrawQuarantined,
+    LocalReset,
+    Recover(RecoveryCause),
+}
+
+/// Pure synchronous classifier for [`Writes::begin_write_recovery`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FailureDisposition {
+    kind: RecoveryDispositionKind,
+    note_flush_pressure: bool,
+    wrap_interrupted: bool,
+}
+
+impl FailureDisposition {
+    fn classify(failure: AttemptFailureKind, anomaly_kind: &Kind, ctx: LocalResetContext) -> Self {
+        let definite = failure.is_definite();
+        if definite && anomaly_kind == &Kind::Conflict(ConflictKind::Quarantined) {
+            return Self {
+                kind: RecoveryDispositionKind::WithdrawQuarantined,
+                note_flush_pressure: false,
+                wrap_interrupted: false,
+            };
+        }
+        let flush_pressure = anomaly_kind == &Kind::Busy(BusyKind::FlushPressure);
+        let note_flush_pressure =
+            flush_pressure || (ctx.has_quota && anomaly_kind == &Kind::Busy(BusyKind::LogFull));
+        let can_local_reset = ctx.has_prefix
+            && ctx.has_seat
+            && match failure {
+                AttemptFailureKind::Expired => ctx.fence_seen,
+                AttemptFailureKind::Unsent => !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix,
+                AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite => false,
+            };
+        let kind = if can_local_reset {
+            RecoveryDispositionKind::LocalReset
+        } else {
+            RecoveryDispositionKind::Recover(failure.recovery_cause())
+        };
+        Self {
+            kind,
+            note_flush_pressure,
+            wrap_interrupted: !(flush_pressure || definite),
+        }
+    }
+
+    fn mode_after_resume(self, failure: AttemptFailureKind, resumed: bool) -> WriterMode {
+        if resumed {
+            WriterMode::Serving
+        } else {
+            WriterMode::Recovering(failure.recovery_cause())
+        }
+    }
+}
+
+/// Pure snapshot of the seated log's stand flags read at the start of prefix recovery.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct StandFlags {
+    unknown_seen: bool,
+    fence_seen: bool,
+    reseal_forced: bool,
+}
+
+/// Outcome of rolling the writer's segment during seat recovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RollOutcome {
+    Rolled,
+    UnknownWithUnknownSeen,
+    LostHold,
+    FencedOrHeadMoved,
+    OtherError,
+}
+
+/// Input fed back into [`SeatRecoveryMachine::advance`] after an I/O step completes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StepOutcome {
+    AppendRecovered,
+    Unfenced { unfenced: bool, fence_seen: bool },
+    Roll(RollOutcome),
+    FreshHead(Option<Lsn>),
+}
+
+/// Pure synchronous action emitted by [`SeatRecoveryMachine`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeatRecoveryStep {
+    RecoverAppend,
+    CheckUnfenced,
+    RollSegment,
+    ReadFreshHead,
+    Proceed(Lsn),
+    Withdraw,
+    FailUnreachable,
+    FailRollError,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeatRecoveryPhase {
+    Initial,
+    AwaitingRecoverAppend,
+    AwaitingUnfenced,
+    AwaitingRoll,
+    AwaitingFreshHead,
+    Done,
+}
+
+/// Pure sans-IO state machine driving the seat-recovery prefix before `catch_up`.
+#[derive(Clone, Copy, Debug)]
+struct SeatRecoveryMachine {
+    cause: RecoveryCause,
+    stand: Option<StandFlags>,
+    phase: SeatRecoveryPhase,
+}
+
+impl SeatRecoveryMachine {
+    fn new(cause: RecoveryCause, stand: Option<StandFlags>) -> Self {
+        Self {
+            cause,
+            stand,
+            phase: SeatRecoveryPhase::Initial,
+        }
+    }
+
+    fn start(&mut self) -> SeatRecoveryStep {
+        debug_assert_eq!(self.phase, SeatRecoveryPhase::Initial);
+        match self.stand {
+            Some(flags) if flags.unknown_seen => {
+                self.phase = SeatRecoveryPhase::AwaitingRecoverAppend;
+                SeatRecoveryStep::RecoverAppend
+            }
+            Some(flags) if self.cause == RecoveryCause::Other && flags.fence_seen => {
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::Withdraw
+            }
+            Some(flags) if self.cause == RecoveryCause::Other && flags.reseal_forced => {
+                self.phase = SeatRecoveryPhase::AwaitingUnfenced;
+                SeatRecoveryStep::CheckUnfenced
+            }
+            Some(_) | None => {
+                self.phase = SeatRecoveryPhase::AwaitingFreshHead;
+                SeatRecoveryStep::ReadFreshHead
+            }
+        }
+    }
+
+    fn advance(&mut self, outcome: StepOutcome) -> SeatRecoveryStep {
+        match (self.phase, outcome) {
+            (SeatRecoveryPhase::AwaitingRecoverAppend, StepOutcome::AppendRecovered) => {
+                self.phase = SeatRecoveryPhase::AwaitingFreshHead;
+                SeatRecoveryStep::ReadFreshHead
+            }
+            (SeatRecoveryPhase::AwaitingUnfenced, StepOutcome::Unfenced { unfenced: true, .. }) => {
+                self.phase = SeatRecoveryPhase::AwaitingRoll;
+                SeatRecoveryStep::RollSegment
+            }
+            (SeatRecoveryPhase::AwaitingUnfenced, StepOutcome::Unfenced { unfenced: false, fence_seen: true }) => {
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::Withdraw
+            }
+            (SeatRecoveryPhase::AwaitingUnfenced, StepOutcome::Unfenced { unfenced: false, fence_seen: false }) => {
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::FailUnreachable
+            }
+            (SeatRecoveryPhase::AwaitingRoll, StepOutcome::Roll(RollOutcome::Rolled)) => {
+                self.phase = SeatRecoveryPhase::AwaitingFreshHead;
+                SeatRecoveryStep::ReadFreshHead
+            }
+            (SeatRecoveryPhase::AwaitingRoll, StepOutcome::Roll(RollOutcome::UnknownWithUnknownSeen)) => {
+                self.phase = SeatRecoveryPhase::AwaitingRecoverAppend;
+                SeatRecoveryStep::RecoverAppend
+            }
+            (
+                SeatRecoveryPhase::AwaitingRoll,
+                StepOutcome::Roll(RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved),
+            ) => {
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::Withdraw
+            }
+            (SeatRecoveryPhase::AwaitingRoll, StepOutcome::Roll(RollOutcome::OtherError)) => {
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::FailRollError
+            }
+            (SeatRecoveryPhase::AwaitingFreshHead, StepOutcome::FreshHead(Some(head))) => {
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::Proceed(head)
+            }
+            (SeatRecoveryPhase::AwaitingFreshHead, StepOutcome::FreshHead(None)) => {
+                self.phase = SeatRecoveryPhase::Done;
+                SeatRecoveryStep::Withdraw
+            }
+            (phase, outcome) => unreachable!("invalid seat recovery transition: {phase:?} with {outcome:?}"),
+        }
+    }
+}
+
 impl Writes<'_> {
     /// All claims after the acknowledged prefix have drained with definite refusals.
     /// Logkeeper breaks the capability on WallAhead, so renew it before sealing fresh frames.
@@ -41,14 +288,7 @@ impl Writes<'_> {
     }
 
     pub(in crate::pipeline) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
-        let unsent = matches!(error, AttemptError::BeforeAppend(_));
-        // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
-        // position."
-        let definite = unsent || matches!(error, AttemptError::SegmentLog(
-            SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::Ended { split: true, .. }
-                | SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. }
-        ));
-        let expired = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired));
+        let failure_kind = AttemptFailureKind::of(&error);
         let anomaly = match error {
             AttemptError::SegmentLog(
                 error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }),
@@ -56,28 +296,39 @@ impl Writes<'_> {
             AttemptError::SegmentLog(error) => super::super::segment_log_error(error),
             AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,
         };
-        if definite && anomaly.is(&Kind::Conflict(ConflictKind::Quarantined)) {
+        let (has_seat, fence_seen, unknown_seen) = self
+            .database
+            .db_log
+            .seat()
+            .map_or((false, false, false), |seat| {
+                let stand = seat.stand();
+                (true, stand.fence_seen(), stand.unknown_seen())
+            });
+        let prefix = self.database.seat.phase.prefix();
+        let serving_at_prefix = prefix.is_some_and(|state| {
+            self.database.seat.phase.serving().is_some_and(|writer| {
+                writer.acknowledged == state.head && writer.writer_epoch.epoch >= state.epoch
+            })
+        });
+        let ctx = LocalResetContext {
+            has_prefix: prefix.is_some(),
+            has_seat,
+            fence_seen,
+            unknown_seen,
+            serving_at_prefix,
+            has_quota: self.database.db_log.quota_bytes().is_some(),
+        };
+        let disposition = FailureDisposition::classify(failure_kind, &anomaly.kind, ctx);
+        if disposition.kind == RecoveryDispositionKind::WithdrawQuarantined {
             self.withdraw_writer();
             return anomaly;
         }
-        let pressure = anomaly.is(&Kind::Busy(BusyKind::FlushPressure));
-        if pressure || self.database.db_log.quota_bytes().is_some() && anomaly.is(&Kind::Busy(BusyKind::LogFull)) {
+        if disposition.note_flush_pressure {
             self.note_flush_pressure();
         }
-        let local_expired_reset = expired
-            && self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
-            && self.database.seat.phase.prefix().is_some();
-        let stream = self.database.seat.phase.prefix().and_then(|state| {
-            let local_unsent_reset = unsent
-                && self.database.db_log.seat().is_some_and(|seat| {
-                    let stand = seat.stand();
-                    !stand.fence_seen() && !stand.unknown_seen()
-                })
-                && self.database.seat.phase.serving().is_some_and(|writer| {
-                    writer.acknowledged == state.head && writer.writer_epoch.epoch >= state.epoch
-                });
-            (local_expired_reset || local_unsent_reset).then_some(state.stream)
-        });
+        let stream = (disposition.kind == RecoveryDispositionKind::LocalReset)
+            .then(|| self.database.seat.phase.prefix().map(|state| state.stream))
+            .flatten();
         if let Some(writer) = self.database.seat.phase.writer_mut() {
             tracing::debug!(database = %self.database.options.database, epoch = ?writer.writer_epoch.epoch,
                 refusal = %anomaly.code.name, "Recovering the log writer after an interrupted write");
@@ -88,16 +339,9 @@ impl Writes<'_> {
                 writer.next = next_lsn;
                 Some(())
             });
-            let mode = if resumed.is_some() {
-                WriterMode::Serving
-            } else if expired {
-                WriterMode::Recovering(RecoveryCause::Expired)
-            } else {
-                WriterMode::Recovering(RecoveryCause::Other)
-            };
-            self.database.seat.phase.set_mode(mode);
+            self.database.seat.phase.set_mode(disposition.mode_after_resume(failure_kind, resumed.is_some()));
         }
-        if pressure || definite { anomaly } else { interrupted(anomaly) }
+        if disposition.wrap_interrupted { interrupted(anomaly) } else { anomaly }
     }
 
     /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that
@@ -128,50 +372,81 @@ impl Writes<'_> {
         let writer_epoch = writer.writer_epoch;
         let acknowledged = writer.acknowledged;
         self.database.require_authority(writer_epoch)?;
-        if let Some(seat) = self.database.db_log.seat().cloned() {
-            let stand = seat.stand();
-            if stand.unknown_seen() {
-                let from = stand.segment.id;
-                seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await.map_err(rtdb_log::write_error)?;
-            } else if cause == RecoveryCause::Other && stand.fence_seen() {
-                self.withdraw_writer();
-                return Err(no_writer());
-            } else if cause == RecoveryCause::Other && seat.writer.reseal_forced() {
-                self.database.require_locally_clear()?;
-                if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
-                    if seat.stand().fence_seen() {
-                        self.withdraw_writer();
-                        return Err(no_writer());
-                    }
+        let seat = self.database.db_log.seat().cloned();
+        let (stand_flags, from) = match seat.as_ref() {
+            Some(seat) => {
+                let stand = seat.stand();
+                (
+                    Some(StandFlags {
+                        unknown_seen: stand.unknown_seen(),
+                        fence_seen: stand.fence_seen(),
+                        reseal_forced: seat.writer.reseal_forced(),
+                    }),
+                    Some(stand.segment.id),
+                )
+            }
+            None => (None, None),
+        };
+        let mut machine = SeatRecoveryMachine::new(cause, stand_flags);
+        let mut step = machine.start();
+        let mut pending_roll_error: Option<logkeeper_contract::WriteError> = None;
+        let head = loop {
+            match step {
+                SeatRecoveryStep::RecoverAppend => {
+                    let seat = seat.as_ref().expect("RecoverAppend requires a seat");
+                    let from = from.expect("RecoverAppend requires a segment id");
+                    seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await.map_err(rtdb_log::write_error)?;
+                    step = machine.advance(StepOutcome::AppendRecovered);
+                }
+                SeatRecoveryStep::CheckUnfenced => {
+                    let seat = seat.as_ref().expect("CheckUnfenced requires a seat");
+                    self.database.require_locally_clear()?;
+                    let unfenced = seat.writer.unfenced(seat.log.segments.as_ref()).await;
+                    let fence_seen = !unfenced && seat.stand().fence_seen();
+                    step = machine.advance(StepOutcome::Unfenced { unfenced, fence_seen });
+                }
+                SeatRecoveryStep::RollSegment => {
+                    let seat = seat.as_ref().expect("RollSegment requires a seat");
+                    let from = from.expect("RollSegment requires a segment id");
+                    let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(
+                        self.database.store.as_ref(), self.database.options.database, from,
+                    ).await?;
+                    let outcome = match seat.writer.roll(from, checkpoint).await {
+                        Ok(_) => RollOutcome::Rolled,
+                        Err(logkeeper_contract::WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
+                            RollOutcome::UnknownWithUnknownSeen
+                        }
+                        Err(_) if !seat.writer.holds().await => RollOutcome::LostHold,
+                        Err(logkeeper_contract::WriteError::Definite(
+                            logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
+                        )) => RollOutcome::FencedOrHeadMoved,
+                        Err(error) => {
+                            pending_roll_error = Some(error);
+                            RollOutcome::OtherError
+                        }
+                    };
+                    step = machine.advance(StepOutcome::Roll(outcome));
+                }
+                SeatRecoveryStep::ReadFreshHead => {
+                    // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
+                    let head = self.database.db_log.fresh_head().await
+                        .and_then(|head| head.held_at(writer_epoch.epoch))
+                        .map_err(super::super::segment_log_error)?;
+                    step = machine.advance(StepOutcome::FreshHead(head));
+                }
+                SeatRecoveryStep::Proceed(head) => break head,
+                SeatRecoveryStep::Withdraw => {
+                    self.withdraw_writer();
+                    return Err(no_writer());
+                }
+                SeatRecoveryStep::FailUnreachable => {
                     return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable));
                 }
-                let from = stand.segment.id;
-                let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(
-                    self.database.store.as_ref(), self.database.options.database, from,
-                ).await?;
-                match seat.writer.roll(from, checkpoint).await {
-                    Ok(_) => {}
-                    Err(logkeeper_contract::WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
-                        seat.writer.recover_append(&seat.log, from, writer_epoch.epoch.0).await.map_err(rtdb_log::write_error)?;
-                    }
-                    Err(_) if !seat.writer.holds().await => {
-                        self.withdraw_writer();
-                        return Err(no_writer());
-                    }
-                    Err(logkeeper_contract::WriteError::Definite(
-                        logkeeper_contract::Refusal::HeadMoved { .. } | logkeeper_contract::Refusal::Fenced,
-                    )) => {
-                        self.withdraw_writer();
-                        return Err(no_writer());
-                    }
-                    Err(error) => return Err(rtdb_log::write_error(error)),
+                SeatRecoveryStep::FailRollError => {
+                    let error = pending_roll_error.expect("FailRollError follows OtherError");
+                    return Err(rtdb_log::write_error(error));
                 }
             }
-        }
-        // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
-        let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::super::segment_log_error)? else {
-            self.withdraw_writer();
-            return Err(no_writer());
         };
         self.database.catch_up(head).await?;
         self.database.require_authority(writer_epoch)?;
@@ -266,5 +541,173 @@ mod tests {
         assert_eq!(replay.basis.position(), position.0);
         let after = db.apply_transaction(&put(2, 2, "after")).await.unwrap();
         assert_eq!(after.basis.position(), version.0 + 1);
+    }
+
+    #[test]
+    fn failure_disposition_exhaustive_matrix_matches_contract() {
+        let failures = [
+            AttemptFailureKind::Unsent,
+            AttemptFailureKind::Expired,
+            AttemptFailureKind::DefiniteSegmentLog,
+            AttemptFailureKind::Indefinite,
+        ];
+        let kinds = [
+            Kind::Conflict(ConflictKind::Quarantined),
+            Kind::Busy(BusyKind::FlushPressure),
+            Kind::Busy(BusyKind::LogFull),
+            Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable),
+        ];
+
+        for failure in failures {
+            for anomaly_kind in &kinds {
+                for bits in 0u8..64 {
+                    let ctx = LocalResetContext {
+                        has_prefix: (bits & 1) != 0,
+                        has_seat: (bits & 2) != 0,
+                        fence_seen: (bits & 4) != 0,
+                        unknown_seen: (bits & 8) != 0,
+                        serving_at_prefix: (bits & 16) != 0,
+                        has_quota: (bits & 32) != 0,
+                    };
+                    let d = FailureDisposition::classify(failure, anomaly_kind, ctx);
+
+                    // Quarantined + definite always withdraws without wrapping or pressure.
+                    if failure.is_definite() && anomaly_kind == &Kind::Conflict(ConflictKind::Quarantined) {
+                        assert_eq!(d.kind, RecoveryDispositionKind::WithdrawQuarantined);
+                        assert!(!d.note_flush_pressure);
+                        assert!(!d.wrap_interrupted);
+                        continue;
+                    }
+
+                    // Flush pressure notification.
+                    let expected_pressure = anomaly_kind == &Kind::Busy(BusyKind::FlushPressure)
+                        || (ctx.has_quota && anomaly_kind == &Kind::Busy(BusyKind::LogFull));
+                    assert_eq!(d.note_flush_pressure, expected_pressure);
+
+                    // Local reset eligibility.
+                    let expected_local_reset = ctx.has_prefix
+                        && ctx.has_seat
+                        && match failure {
+                            AttemptFailureKind::Expired => ctx.fence_seen,
+                            AttemptFailureKind::Unsent => {
+                                !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix
+                            }
+                            AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite => false,
+                        };
+                    if expected_local_reset {
+                        assert_eq!(d.kind, RecoveryDispositionKind::LocalReset);
+                    } else {
+                        assert_eq!(d.kind, RecoveryDispositionKind::Recover(failure.recovery_cause()));
+                    }
+
+                    // Interrupted wrapping: indefinite non-flush-pressure errors wrap as interrupted.
+                    let expected_wrap = !failure.is_definite()
+                        && anomaly_kind != &Kind::Busy(BusyKind::FlushPressure);
+                    assert_eq!(d.wrap_interrupted, expected_wrap);
+
+                    // Mode after resume fallback.
+                    assert_eq!(d.mode_after_resume(failure, true), WriterMode::Serving);
+                    assert_eq!(
+                        d.mode_after_resume(failure, false),
+                        WriterMode::Recovering(failure.recovery_cause())
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn seat_recovery_machine_exhaustive_combinations_cover_every_branch() {
+        let causes = [RecoveryCause::Expired, RecoveryCause::Other];
+        let mut stand_options = vec![None];
+        for bits in 0u8..8 {
+            stand_options.push(Some(StandFlags {
+                unknown_seen: (bits & 1) != 0,
+                fence_seen: (bits & 2) != 0,
+                reseal_forced: (bits & 4) != 0,
+            }));
+        }
+
+        for cause in causes {
+            for stand in &stand_options {
+                let mut m = SeatRecoveryMachine::new(cause, *stand);
+                let first = m.start();
+                match stand {
+                    None => {
+                        assert_eq!(first, SeatRecoveryStep::ReadFreshHead);
+                        let mut m_some = m;
+                        assert_eq!(m_some.advance(StepOutcome::FreshHead(Some(Lsn(9)))), SeatRecoveryStep::Proceed(Lsn(9)));
+                        let mut m_none = m;
+                        assert_eq!(m_none.advance(StepOutcome::FreshHead(None)), SeatRecoveryStep::Withdraw);
+                    }
+                    Some(s) if s.unknown_seen => {
+                        // unknown_seen takes priority over fence_seen and reseal_forced for both causes.
+                        assert_eq!(first, SeatRecoveryStep::RecoverAppend);
+                        assert_eq!(m.advance(StepOutcome::AppendRecovered), SeatRecoveryStep::ReadFreshHead);
+                        let mut m_ok = m;
+                        assert_eq!(m_ok.advance(StepOutcome::FreshHead(Some(Lsn(4)))), SeatRecoveryStep::Proceed(Lsn(4)));
+                        let mut m_lost = m;
+                        assert_eq!(m_lost.advance(StepOutcome::FreshHead(None)), SeatRecoveryStep::Withdraw);
+                    }
+                    Some(s) if cause == RecoveryCause::Other && s.fence_seen => {
+                        assert_eq!(first, SeatRecoveryStep::Withdraw);
+                    }
+                    Some(s) if cause == RecoveryCause::Other && s.reseal_forced => {
+                        assert_eq!(first, SeatRecoveryStep::CheckUnfenced);
+
+                        // Unfenced false + fence_seen true => Withdraw.
+                        let mut m_fenced = m;
+                        assert_eq!(
+                            m_fenced.advance(StepOutcome::Unfenced { unfenced: false, fence_seen: true }),
+                            SeatRecoveryStep::Withdraw
+                        );
+                        // Unfenced false + fence_seen false => FailUnreachable.
+                        let mut m_unreach = m;
+                        assert_eq!(
+                            m_unreach.advance(StepOutcome::Unfenced { unfenced: false, fence_seen: false }),
+                            SeatRecoveryStep::FailUnreachable
+                        );
+
+                        // Unfenced true => RollSegment, test all 5 RollOutcome variants.
+                        assert_eq!(
+                            m.advance(StepOutcome::Unfenced { unfenced: true, fence_seen: false }),
+                            SeatRecoveryStep::RollSegment
+                        );
+
+                        let mut m_rolled = m;
+                        assert_eq!(m_rolled.advance(StepOutcome::Roll(RollOutcome::Rolled)), SeatRecoveryStep::ReadFreshHead);
+                        assert_eq!(m_rolled.advance(StepOutcome::FreshHead(Some(Lsn(12)))), SeatRecoveryStep::Proceed(Lsn(12)));
+
+                        let mut m_unknown = m;
+                        assert_eq!(
+                            m_unknown.advance(StepOutcome::Roll(RollOutcome::UnknownWithUnknownSeen)),
+                            SeatRecoveryStep::RecoverAppend
+                        );
+                        assert_eq!(m_unknown.advance(StepOutcome::AppendRecovered), SeatRecoveryStep::ReadFreshHead);
+                        assert_eq!(m_unknown.advance(StepOutcome::FreshHead(Some(Lsn(13)))), SeatRecoveryStep::Proceed(Lsn(13)));
+
+                        let mut m_lost = m;
+                        assert_eq!(m_lost.advance(StepOutcome::Roll(RollOutcome::LostHold)), SeatRecoveryStep::Withdraw);
+
+                        let mut m_moved = m;
+                        assert_eq!(
+                            m_moved.advance(StepOutcome::Roll(RollOutcome::FencedOrHeadMoved)),
+                            SeatRecoveryStep::Withdraw
+                        );
+
+                        let mut m_err = m;
+                        assert_eq!(m_err.advance(StepOutcome::Roll(RollOutcome::OtherError)), SeatRecoveryStep::FailRollError);
+                    }
+                    Some(_) => {
+                        // Expired without unknown_seen (even with fence_seen or reseal_forced) or Other with neither.
+                        assert_eq!(first, SeatRecoveryStep::ReadFreshHead);
+                        let mut m_ok = m;
+                        assert_eq!(m_ok.advance(StepOutcome::FreshHead(Some(Lsn(7)))), SeatRecoveryStep::Proceed(Lsn(7)));
+                        let mut m_lost = m;
+                        assert_eq!(m_lost.advance(StepOutcome::FreshHead(None)), SeatRecoveryStep::Withdraw);
+                    }
+                }
+            }
+        }
     }
 }

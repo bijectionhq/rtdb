@@ -210,14 +210,22 @@ pub enum Standing {
     InDoubt,
 }
 
-/// Call-local passive transient owned by the commit call on the frontend's task (Pass N §3.1, N-6).
+/// Pure decision returned by [`SubmittingMachine::on_not_decided`] and [`SubmittingMachine::on_in_doubt`].
+#[derive(Debug)]
+pub enum RetryAction {
+    /// Sleep for `Duration` (strictly within the remaining budget), then call [`SubmittingMachine::on_wait_completed`]
+    /// if the sleep finishes or [`SubmittingMachine::on_wait_cancelled`] if cancelled.
+    Wait(Duration),
+    /// Budget exhausted (or the planned wait would cross the budget); terminate the commit call with this anomaly.
+    Stop(Anomaly),
+}
+
+/// Pure sans-IO state machine governing one write submission's retry standing, backoff, and budget termination.
 ///
-/// Its owner sends one request at a time under the one [`SubmissionKey`]: [`Self::admit`] before each send,
-/// [`Self::send`] around it, and [`Self::not_decided`] or [`Self::in_doubt`] after a reply that decided nothing. Every
-/// wait stays within `budget_end = min(statement deadline, not_after)`; no task, timer or queue outlives the call, and
-/// the key never reaches `TxnState`, the image or a reply. The loop ends undecided in one `Interrupted` leaf:
-/// `Cancelled` or `DeadlineExceeded` from `Clean`, `CompletionUnknown` with a send outstanding.
-pub struct Submitting {
+/// Contains zero `.await` points or runtime handles: every transition takes explicit `(now, cancelled)` or reply
+/// inputs and returns a synchronous verdict. [`Submitting`] wraps this machine with thin async I/O.
+#[derive(Clone, Debug)]
+pub struct SubmittingMachine {
     key: SubmissionKey,
     budget_end: Timestamp,
     standing: Standing,
@@ -225,8 +233,11 @@ pub struct Submitting {
     last_non_deciding: Option<(Kind, Option<Duration>)>,
 }
 
-impl Submitting {
-    /// A submission starting at `now`, with budget `min(now + statement_timeout, not_after)`.
+impl SubmittingMachine {
+    /// Initial backoff before the first retry wait.
+    pub const INITIAL_BACKOFF: Duration = Duration::from_millis(10);
+
+    /// A submission state machine starting at `now`, with budget `min(now + statement_timeout, not_after)`.
     pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
         let not_after = key.not_after();
         let budget_end = match statement_timeout.filter(|timeout| !timeout.is_zero()) {
@@ -236,7 +247,13 @@ impl Submitting {
             }
             None => not_after,
         };
-        Self { key, budget_end, standing: Standing::Clean, backoff: Duration::from_millis(10), last_non_deciding: None }
+        Self {
+            key,
+            budget_end,
+            standing: Standing::Clean,
+            backoff: Self::INITIAL_BACKOFF,
+            last_non_deciding: None,
+        }
     }
 
     pub fn key(&self) -> &SubmissionKey {
@@ -255,70 +272,64 @@ impl Submitting {
         self.standing
     }
 
-    /// Admits the next send: refused once the call is cancelled or its budget has lapsed.
-    pub fn admit(&self, wall: &dyn WallClock, cancellation: &CancellationToken) -> Result<()> {
-        if cancellation.is_cancelled() {
+    pub fn backoff(&self) -> Duration {
+        self.backoff
+    }
+
+    /// Admits the next send at `now`: refused once the call is cancelled or its budget has lapsed.
+    pub fn admit(&self, now: Timestamp, cancelled: bool) -> Result<()> {
+        if cancelled {
             return Err(self.finish_cancelled());
         }
-        if Timestamp(wall.now().as_micros()) >= self.budget_end {
+        if now >= self.budget_end {
             return Err(self.finish_budget_lapsed());
         }
         Ok(())
     }
 
-    /// Awaits one send; a cancellation while it is outstanding leaves its fate unknown.
-    pub async fn send<T>(&mut self, cancellation: &CancellationToken, send: impl Future<Output = T>) -> Result<T> {
-        tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => {
-                self.standing = Standing::InDoubt;
-                Err(self.finish_cancelled())
-            }
-            reply = send => Ok(reply),
-        }
+    /// Transitions to `InDoubt` when a cancellation fires while a send is outstanding.
+    pub fn on_send_cancelled(&mut self) -> Anomaly {
+        self.standing = Standing::InDoubt;
+        self.finish_cancelled()
     }
 
     /// A claim conflict on an unread transaction: a non-deciding reply under the key, so nothing is in flight.
-    pub fn claim_conflict(&mut self) {
+    pub fn on_claim_conflict(&mut self) {
         self.standing = Standing::Clean;
     }
 
-    /// A reply that decided nothing under the key, issued after the writer's ledger lookup (overload, lost seat, window
-    /// pending): nothing is in flight. Waits before the next send, or ends when that wait would cross the budget.
-    pub async fn not_decided(
-        &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
-    ) -> Result<()> {
+    /// A reply that decided nothing under the key (overload, lost seat, window pending): returns `Clean` and
+    /// plans the bounded retry wait or budget-lapse stop.
+    pub fn on_not_decided(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
         self.standing = Standing::Clean;
-        self.pause(reply, wall, monotonic, cancellation).await
+        self.plan_pause(now, reply)
     }
 
-    /// A send whose fate is unknown (a lost writer link): the next send carries the same key, so the writer answers it
-    /// from whatever it decided. Waits before it, or ends `CompletionUnknown` when that wait would cross the budget.
-    pub async fn in_doubt(
-        &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
-    ) -> Result<()> {
+    /// A send whose fate is unknown (a lost writer link): marks `InDoubt` and plans the bounded retry wait
+    /// or `CompletionUnknown` stop.
+    pub fn on_in_doubt(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
         self.standing = Standing::InDoubt;
-        self.pause(reply, wall, monotonic, cancellation).await
+        self.plan_pause(now, reply)
     }
 
-    /// Waits the backoff, floored by the reply's diagnosed `retry_after`; a wait that would cross the budget is not
-    /// started (Pass N §3.1, Pass E:121).
-    async fn pause(
-        &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
-    ) -> Result<()> {
+    /// Advances exponential backoff after a planned retry wait completes without cancellation.
+    pub fn on_wait_completed(&mut self) {
+        self.backoff = self.backoff.saturating_mul(2).min(MAX_BACKOFF);
+    }
+
+    /// Produces the terminal cancellation anomaly when cancelled during a retry wait.
+    pub fn on_wait_cancelled(&self) -> Anomaly {
+        self.finish_cancelled()
+    }
+
+    fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
         self.last_non_deciding = Some((reply.kind.clone(), reply.retry_after()));
         let wait = reply.retry_after().map_or(self.backoff, |floor| self.backoff.max(floor));
-        let remaining = self.budget_end.0.saturating_sub(wall.now().as_micros());
+        let remaining = self.budget_end.0.saturating_sub(now.0);
         if remaining <= 0 || wait >= Duration::from_micros(remaining as u64) {
-            return Err(self.finish_budget_lapsed());
+            return RetryAction::Stop(self.finish_budget_lapsed());
         }
-        tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => return Err(self.finish_cancelled()),
-            _ = monotonic.sleep(wait) => {}
-        }
-        self.backoff = self.backoff.saturating_mul(2).min(MAX_BACKOFF);
-        Ok(())
+        RetryAction::Wait(wait)
     }
 
     fn finish_cancelled(&self) -> Anomaly {
@@ -357,6 +368,94 @@ impl Submitting {
             error = error.with_retry_after(*retry_after);
         }
         error
+    }
+}
+
+/// Call-local passive transient owned by the commit call on the frontend's task (Pass N §3.1, N-6).
+///
+/// Its owner sends one request at a time under the one [`SubmissionKey`]: [`Self::admit`] before each send,
+/// [`Self::send`] around it, and [`Self::not_decided`] or [`Self::in_doubt`] after a reply that decided nothing. Every
+/// wait stays within `budget_end = min(statement deadline, not_after)`; no task, timer or queue outlives the call, and
+/// the key never reaches `TxnState`, the image or a reply. The loop ends undecided in one `Interrupted` leaf:
+/// `Cancelled` or `DeadlineExceeded` from `Clean`, `CompletionUnknown` with a send outstanding.
+pub struct Submitting {
+    machine: SubmittingMachine,
+}
+
+impl Submitting {
+    /// A submission starting at `now`, with budget `min(now + statement_timeout, not_after)`.
+    pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
+        Self { machine: SubmittingMachine::new(key, now, statement_timeout) }
+    }
+
+    pub fn key(&self) -> &SubmissionKey {
+        self.machine.key()
+    }
+
+    pub fn not_after(&self) -> Timestamp {
+        self.machine.not_after()
+    }
+
+    pub fn budget_end(&self) -> Timestamp {
+        self.machine.budget_end()
+    }
+
+    pub fn standing(&self) -> Standing {
+        self.machine.standing()
+    }
+
+    /// Admits the next send: refused once the call is cancelled or its budget has lapsed.
+    pub fn admit(&self, wall: &dyn WallClock, cancellation: &CancellationToken) -> Result<()> {
+        self.machine.admit(Timestamp(wall.now().as_micros()), cancellation.is_cancelled())
+    }
+
+    /// Awaits one send; a cancellation while it is outstanding leaves its fate unknown.
+    pub async fn send<T>(&mut self, cancellation: &CancellationToken, send: impl Future<Output = T>) -> Result<T> {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => Err(self.machine.on_send_cancelled()),
+            reply = send => Ok(reply),
+        }
+    }
+
+    /// A claim conflict on an unread transaction: a non-deciding reply under the key, so nothing is in flight.
+    pub fn claim_conflict(&mut self) {
+        self.machine.on_claim_conflict();
+    }
+
+    /// A reply that decided nothing under the key, issued after the writer's ledger lookup (overload, lost seat, window
+    /// pending): nothing is in flight. Waits before the next send, or ends when that wait would cross the budget.
+    pub async fn not_decided(
+        &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let action = self.machine.on_not_decided(Timestamp(wall.now().as_micros()), reply);
+        self.execute_action(action, monotonic, cancellation).await
+    }
+
+    /// A send whose fate is unknown (a lost writer link): the next send carries the same key, so the writer answers it
+    /// from whatever it decided. Waits before it, or ends `CompletionUnknown` when that wait would cross the budget.
+    pub async fn in_doubt(
+        &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let action = self.machine.on_in_doubt(Timestamp(wall.now().as_micros()), reply);
+        self.execute_action(action, monotonic, cancellation).await
+    }
+
+    /// Executes a [`RetryAction`] planned by [`SubmittingMachine`] against the monotonic clock and cancellation token.
+    async fn execute_action(
+        &mut self, action: RetryAction, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let wait = match action {
+            RetryAction::Stop(error) => return Err(error),
+            RetryAction::Wait(wait) => wait,
+        };
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(self.machine.on_wait_cancelled()),
+            _ = monotonic.sleep(wait) => {}
+        }
+        self.machine.on_wait_completed();
+        Ok(())
     }
 }
 
@@ -504,5 +603,193 @@ mod tests {
         let ended = sub.send(&cancel, outstanding).await.unwrap_err();
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
         assert_eq!(sub.standing(), Standing::InDoubt);
+    }
+
+    #[test]
+    fn submitting_machine_256_seed_interleavings_always_terminate_and_preserve_invariants() {
+        fn next_u64(state: &mut u64) -> u64 {
+            *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = *state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        for seed in 0u64..256 {
+            let mut rng = seed.wrapping_mul(0xD1B5_4A32_D192_ED03).wrapping_add(1);
+            let start_us = 10_000_000i64 + (next_u64(&mut rng) % 1_000_000) as i64;
+            let not_after_delta_ms = 5 + (next_u64(&mut rng) % 4_000);
+            let not_after = Timestamp(start_us + (not_after_delta_ms as i64) * 1_000);
+            let stmt_timeout = match next_u64(&mut rng) % 3 {
+                0 => None,
+                1 => Some(Duration::ZERO),
+                _ => Some(Duration::from_millis(5 + (next_u64(&mut rng) % 4_000))),
+            };
+            let key = if seed % 2 == 0 {
+                SubmissionKey::Client(ClientKey::new(format!("seed-{seed}").into_bytes(), not_after).unwrap())
+            } else {
+                SubmissionKey::Session { nonce: [(seed & 0xFF) as u8; 16], not_after }
+            };
+
+            let mut machine = SubmittingMachine::new(key, Timestamp(start_us), stmt_timeout);
+            assert_eq!(machine.standing(), Standing::Clean);
+            assert_eq!(machine.backoff(), SubmittingMachine::INITIAL_BACKOFF);
+            assert!(machine.budget_end() <= not_after);
+
+            let mut now = start_us;
+            let mut expected_standing = Standing::Clean;
+            let mut last_retry_after: Option<Duration> = None;
+            let mut steps = 0usize;
+            const MAX_STEPS: usize = 512;
+
+            let terminal = loop {
+                steps += 1;
+                assert!(steps <= MAX_STEPS, "seed {seed}: infinite retry loop detected");
+
+                let cancel_before_admit = (next_u64(&mut rng) % 40) == 0;
+                if let Err(err) = machine.admit(Timestamp(now), cancel_before_admit) {
+                    if cancel_before_admit {
+                        match expected_standing {
+                            Standing::Clean => {
+                                assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::Cancelled));
+                                assert_eq!(err.effect(), OutcomeEffect::NotApplied);
+                            }
+                            Standing::InDoubt => {
+                                assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+                                assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);
+                                assert_eq!(err.retry_after(), last_retry_after);
+                            }
+                        }
+                    } else {
+                        assert!(Timestamp(now) >= machine.budget_end());
+                        match expected_standing {
+                            Standing::Clean => {
+                                assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+                                assert_eq!(err.effect(), OutcomeEffect::NotApplied);
+                            }
+                            Standing::InDoubt => {
+                                assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+                                assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);
+                            }
+                        }
+                        assert_eq!(err.retry_after(), last_retry_after);
+                    }
+                    break err;
+                }
+
+                // Simulate wall time spent during send (1..=30ms).
+                now += (1 + (next_u64(&mut rng) % 30) as i64) * 1_000;
+
+                match next_u64(&mut rng) % 10 {
+                    // Cancelled while send is outstanding -> InDoubt + CompletionUnknown.
+                    0 => {
+                        let err = machine.on_send_cancelled();
+                        assert_eq!(machine.standing(), Standing::InDoubt);
+                        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+                        assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);
+                        assert_eq!(err.retry_after(), last_retry_after);
+                        break err;
+                    }
+                    // Claim conflict -> Clean, immediate re-resolve on next admit (now already advanced).
+                    1 | 2 => {
+                        machine.on_claim_conflict();
+                        expected_standing = Standing::Clean;
+                        assert_eq!(machine.standing(), Standing::Clean);
+                    }
+                    // Not-decided reply -> Clean + bounded wait or DeadlineExceeded.
+                    3 | 4 | 5 => {
+                        let floor = if next_u64(&mut rng) % 2 == 0 {
+                            Some(Duration::from_millis(1 + (next_u64(&mut rng) % 300)))
+                        } else {
+                            None
+                        };
+                        let reply = match floor {
+                            Some(d) => overloaded(d),
+                            None => Anomaly::from_code(
+                                Code::new("rtdb.test/not-decided", Kind::Busy(BusyKind::Overloaded(Overload::Connections))),
+                                "not decided",
+                            ),
+                        };
+                        last_retry_after = floor;
+                        expected_standing = Standing::Clean;
+                        let prev_backoff = machine.backoff();
+                        match machine.on_not_decided(Timestamp(now), &reply) {
+                            RetryAction::Stop(err) => {
+                                assert_eq!(machine.standing(), Standing::Clean);
+                                assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+                                assert_eq!(err.effect(), OutcomeEffect::NotApplied);
+                                assert_eq!(err.retry_after(), last_retry_after);
+                                break err;
+                            }
+                            RetryAction::Wait(wait) => {
+                                assert_eq!(machine.standing(), Standing::Clean);
+                                assert!(wait >= prev_backoff);
+                                if let Some(d) = floor {
+                                    assert!(wait >= d);
+                                }
+                                assert!(now + (wait.as_micros() as i64) < machine.budget_end().0);
+                                if next_u64(&mut rng) % 15 == 0 {
+                                    let err = machine.on_wait_cancelled();
+                                    assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::Cancelled));
+                                    assert_eq!(err.effect(), OutcomeEffect::NotApplied);
+                                    break err;
+                                }
+                                now += wait.as_micros() as i64;
+                                machine.on_wait_completed();
+                                assert_eq!(machine.backoff(), prev_backoff.saturating_mul(2).min(MAX_BACKOFF));
+                            }
+                        }
+                    }
+                    // In-doubt reply (lost link) -> InDoubt + bounded wait or CompletionUnknown.
+                    _ => {
+                        let floor = if next_u64(&mut rng) % 3 == 0 {
+                            Some(Duration::from_millis(1 + (next_u64(&mut rng) % 200)))
+                        } else {
+                            None
+                        };
+                        let reply = match floor {
+                            Some(d) => link_lost().with_retry_after(d),
+                            None => link_lost(),
+                        };
+                        last_retry_after = floor;
+                        expected_standing = Standing::InDoubt;
+                        let prev_backoff = machine.backoff();
+                        match machine.on_in_doubt(Timestamp(now), &reply) {
+                            RetryAction::Stop(err) => {
+                                assert_eq!(machine.standing(), Standing::InDoubt);
+                                assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+                                assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);
+                                assert_eq!(err.retry_after(), last_retry_after);
+                                break err;
+                            }
+                            RetryAction::Wait(wait) => {
+                                assert_eq!(machine.standing(), Standing::InDoubt);
+                                assert!(wait >= prev_backoff);
+                                assert!(now + (wait.as_micros() as i64) < machine.budget_end().0);
+                                if next_u64(&mut rng) % 15 == 0 {
+                                    let err = machine.on_wait_cancelled();
+                                    assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+                                    assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);
+                                    assert_eq!(err.retry_after(), last_retry_after);
+                                    break err;
+                                }
+                                now += wait.as_micros() as i64;
+                                machine.on_wait_completed();
+                                assert_eq!(machine.backoff(), prev_backoff.saturating_mul(2).min(MAX_BACKOFF));
+                            }
+                        }
+                    }
+                }
+            };
+
+            assert!(matches!(
+                terminal.kind,
+                Kind::Interrupted(
+                    InterruptedKind::Cancelled
+                        | InterruptedKind::DeadlineExceeded
+                        | InterruptedKind::CompletionUnknown
+                )
+            ));
+        }
     }
 }
