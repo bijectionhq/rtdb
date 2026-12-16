@@ -219,7 +219,7 @@ impl HeadAccess {
                     return Err(too_many().into());
                 }
                 if parent == database
-                    && let Some(Parent { birth: Birth::Fork { at, as_of }, .. }) = lineage::lineage(store, child).await?.born_of
+                    && let Some(Parent { birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) = lineage::lineage(store, child).await?.born_of
                     && lowest_birth.is_none_or(|lowest| at < lowest.position)
                 {
                     lowest_birth = Some(RestorableFloor { position: at, time_micros: as_of });

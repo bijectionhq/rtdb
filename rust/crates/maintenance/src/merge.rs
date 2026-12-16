@@ -257,7 +257,7 @@ impl SegmentCompactor {
         // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
         // capped event.
         if let Some(cap) = input.cap {
-            events.retain(|event| !cap.hides(&event.header()));
+            events = events.into_iter().filter_map(|event| cap.clip_page_event(event)).collect();
         }
         // A masked input's rows outside its mask are another file's (SHARD-v2 R60 P1 §5): dropped before every
         // other rule, erases included, so the output carries no mask and no masked-out row needs an erase witness.

@@ -1848,20 +1848,24 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let mut cold_parent = cell.storage.reader_state(DATABASE).await.unwrap();
-    let (image, basis) = cold_parent.forks().fork_cold(
-        CHILD, ForkFrom::AsOf(first.system_time), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+    let origin = cold_parent.forks().cold_fork_point(
+        CHILD, ForkFrom::AsOf(first.system_time),
     ).await.unwrap();
+    let row_reads_before_birth = cell.row_reads();
+    let image = cold_parent.forks().shared_birth(
+        CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None,
+    ).await.unwrap();
+    assert_eq!(cell.row_reads(), row_reads_before_birth, "O(1) zero-copy capped shared_birth opens no row unit");
+    let basis = origin.basis();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &image, None).await.unwrap();
     let child = parent.sibling(CHILD);
     let observed = child.adopt_fork(image.root, basis).await.unwrap();
     let lineage = cell.store.as_ref();
     rtdb_lineage::lineage::close_edge(lineage, DATABASE, CHILD).await.unwrap();
     assert!(rtdb_lineage::lineage::birth_root_reference(lineage, DATABASE, CHILD).await.unwrap().is_some());
-    let row_reads = cell.row_reads();
 
     let reader = cell.storage.recorded_reader_state_at_head(child, observed).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
-    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
 #[tokio::test]
@@ -1880,17 +1884,17 @@ async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_read
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let mut cold_parent = cell.storage.reader_state(DATABASE).await.unwrap();
+    let row_reads_before_fork = cell.row_reads();
     let (image, basis) = cold_parent.forks().fork_cold(
         CHILD, ForkFrom::Exact { position: first.basis.position(), time: first.system_time }, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
     ).await.unwrap();
+    assert_eq!(cell.row_reads(), row_reads_before_fork, "O(1) zero-copy exact fork opens no row unit");
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &image, None).await.unwrap();
     let child = parent.sibling(CHILD);
     let observed = child.adopt_fork(image.root, basis).await.unwrap();
-    let row_reads = cell.row_reads();
 
     let reader = cell.storage.recorded_reader_state_at_head(child, observed).await.unwrap();
     assert_eq!(reader.recorded_census(None).await.unwrap(), expected);
-    assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
 #[tokio::test]

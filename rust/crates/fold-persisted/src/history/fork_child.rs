@@ -116,6 +116,15 @@ impl DbHead {
         parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: Lsn, root: BirthRoot, cut: Option<Cut>, effective_cap: Option<Timestamp>, edge: ForkEdge,
         limits: HeadLimits,
     ) -> Result<Self> {
+        Self::fork_child_at_root_with_valid_time(parent, parent_id, child, at, root, cut, effective_cap, None, edge, limits)
+    }
+
+    /// Builds a fork child at the pinned log position, root line time, and optional bitemporal `valid_time` cap.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fork_child_at_root_with_valid_time(
+        parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: Lsn, root: BirthRoot, cut: Option<Cut>, effective_cap: Option<Timestamp>, valid_time: Option<Timestamp>, edge: ForkEdge,
+        limits: HeadLimits,
+    ) -> Result<Self> {
         let Head {
             index,
             rest: HostRegisters(
@@ -182,9 +191,23 @@ impl DbHead {
         if let Some(cut) = cut {
             parent.check_retained_version(cut.basis.version())?;
         }
-        // A cut at the root's own head caps nothing.
-        let cap = cut.filter(|cut| (cut.system_time, cut.basis.version()) < (root.time, root.version))
-            .map(|cut| ForkCap { at: root.version.0, position: cut.basis.position(), system_time: effective_cap.unwrap_or(cut.system_time) });
+        // A cut at the root's own head with no valid-time cap caps nothing.
+        let cap = cut
+            .filter(|cut| (cut.system_time, cut.basis.version()) < (root.time, root.version) || valid_time.is_some())
+            .map(|cut| ForkCap {
+                at: root.version.0,
+                position: cut.basis.position(),
+                system_time: effective_cap.unwrap_or(cut.system_time),
+                valid_time,
+            })
+            .or_else(|| {
+                valid_time.map(|vt| ForkCap {
+                    at: root.version.0,
+                    position: root.version.0,
+                    system_time: effective_cap.unwrap_or(root.time),
+                    valid_time: Some(vt),
+                })
+            });
         // A definition's basis only orders it against the child's own bases, which name the child's database id.
         let rebase = |basis: Basis| Basis::new(child, basis.position());
         let definitions = definitions.iter().filter_map(|(table, history)| {
@@ -314,7 +337,7 @@ mod tests {
         let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, Some(timed(4, 300)), None, lineage(3), HeadLimits::default())?;
         assert_eq!(child.check_birth_version(Version(3)).unwrap_err().code, crate::errors::CUT_RETIRED);
         child.check_birth_version(Version(4))?;
-        assert_eq!(child.fork_caps(), [ForkCap { at: 5, position: 4, system_time: Timestamp(300) }]);
+        assert_eq!(child.fork_caps(), [ForkCap { at: 5, position: 4, system_time: Timestamp(300), valid_time: None }]);
         Ok(())
     }
 
@@ -334,7 +357,7 @@ mod tests {
         let fork = |time| DbHead::fork_child_at_root(
             &parent, PARENT, CHILD, Lsn(3), BirthRoot { version: Version(5), time: Timestamp(400) }, Some(timed(3, time)), None, lineage(3), HeadLimits::default(),
         );
-        assert_eq!(fork(400)?.fork_caps(), [ForkCap { at: 5, position: 3, system_time: Timestamp(400) }]);
+        assert_eq!(fork(400)?.fork_caps(), [ForkCap { at: 5, position: 3, system_time: Timestamp(400), valid_time: None }]);
         assert_eq!(fork(401).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
         Ok(())
     }
@@ -371,7 +394,7 @@ mod tests {
                 &parent, PARENT, CHILD, Lsn(3), BirthRoot { version: Version(3), time: parent.head().system_time }, cut, None, lineage(3), HeadLimits::default(),
             )?;
             let caps = if cut == Some(timed(1, 150)) {
-                vec![ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]
+                vec![ForkCap { at: 3, position: 1, system_time: Timestamp(150), valid_time: None }]
             } else {
                 Vec::new()
             };
@@ -385,7 +408,7 @@ mod tests {
 
     #[test]
     fn a_fork_child_s_line_starts_above_its_highest_birth_cap_only_once_the_cap_passes_its_first_position() {
-        let cap = |at| ForkCap { at, position: 30, system_time: Timestamp(300) };
+        let cap = |at| ForkCap { at, position: 30, system_time: Timestamp(300), valid_time: None };
         assert_eq!(DbHead::genesis(CHILD).fork_line_start(Lsn(11)), None, "a child with no cap continues at its log positions");
         assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(10)).fork_line_start(Lsn(11)), None, "a cap at its root's position");
         let composed = DbHead::genesis(CHILD).with_birth_cap(cap(12)).with_birth_cap(cap(40));
@@ -399,7 +422,7 @@ mod tests {
     fn a_birth_cap_is_added_once_where_the_fork_child_left_none() -> Result<()> {
         let parent = parent()?;
         let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
-        let cap = ForkCap { at: 3, position: 3, system_time: Timestamp(300) };
+        let cap = ForkCap { at: 3, position: 3, system_time: Timestamp(300), valid_time: None };
         assert!(!child.fork_caps().contains(&cap), "a fork at the root's own head caps nothing");
         let capped = child.with_birth_cap(cap);
         assert_eq!(capped.fork_caps().iter().filter(|held| **held == cap).count(), 1);
@@ -480,7 +503,7 @@ mod tests {
         let child = DbHead::fork_child(&parent, PARENT, CHILD, 2, Some(timed(1, 100)), lineage(2), HeadLimits::default())?;
         assert_eq!(child.table(&table).map(|row| row.generation), Some(1));
         assert_eq!(child.lineage().inherited_cap(Version(2)),
-            Some(ForkCap { at: 2, position: 1, system_time: Timestamp(100) }));
+            Some(ForkCap { at: 2, position: 1, system_time: Timestamp(100), valid_time: None }));
         Ok(())
     }
 
@@ -508,8 +531,8 @@ mod tests {
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) }, "the child continues from the root");
         assert_eq!(child.table(&table).map(|definition| definition.generation), Some(1), "a DDL after the cut does not reach the child");
-        assert_eq!(child.lineage().fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
-        assert_eq!(child.lineage().inherited_cap(Version(3)), Some(ForkCap { at: 3, position: 1, system_time: Timestamp(150) }), "a file the root holds is capped at the cut");
+        assert_eq!(child.lineage().fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150), valid_time: None }]);
+        assert_eq!(child.lineage().inherited_cap(Version(3)), Some(ForkCap { at: 3, position: 1, system_time: Timestamp(150), valid_time: None }), "a file the root holds is capped at the cut");
         assert_eq!(child.lineage().inherited_cap(Version(4)), None, "a file the child admits is its own");
         assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 1 }]);
         assert_eq!(child.retention().history_window(), parent.retention().history_window());
@@ -572,10 +595,10 @@ mod tests {
         let cut = Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) };
         let grandchild = DbHead::fork_child(&child, CHILD, GRANDCHILD, 5, Some(cut), lineage(5), HeadLimits::default())?;
         assert_eq!(grandchild.lineage().fork_caps(), [
-            ForkCap { at: 3, position: 1, system_time: Timestamp(150) }, ForkCap { at: 5, position: 4, system_time: Timestamp(400) },
+            ForkCap { at: 3, position: 1, system_time: Timestamp(150), valid_time: None }, ForkCap { at: 5, position: 4, system_time: Timestamp(400), valid_time: None },
         ]);
-        assert_eq!(grandchild.lineage().inherited_cap(Version(2)), Some(ForkCap { at: 3, position: 1, system_time: Timestamp(150) }), "a file from the grandparent keeps the lower cap");
-        assert_eq!(grandchild.lineage().inherited_cap(Version(4)), Some(ForkCap { at: 5, position: 4, system_time: Timestamp(400) }), "a file the child admitted takes the grandchild's");
+        assert_eq!(grandchild.lineage().inherited_cap(Version(2)), Some(ForkCap { at: 3, position: 1, system_time: Timestamp(150), valid_time: None }), "a file from the grandparent keeps the lower cap");
+        assert_eq!(grandchild.lineage().inherited_cap(Version(4)), Some(ForkCap { at: 5, position: 4, system_time: Timestamp(400), valid_time: None }), "a file the child admitted takes the grandchild's");
         assert_eq!(grandchild.lineage().inherited_cap(Version(6)), None);
         assert_eq!(grandchild.lineage().id(), LineageId(PARENT), "every generation of forks shares the founder's lineage");
         assert_eq!(grandchild.lineage().ancestors(), [

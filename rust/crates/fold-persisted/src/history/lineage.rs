@@ -73,9 +73,47 @@ impl Lineage {
 
     pub fn fork_caps(&self) -> &[ForkCap] { &self.caps }
 
-    /// The earliest cut of a fork or restore whose basis root holds this file.
+    /// The tightest `(system_time, position, valid_time)` cut of every fork or restore whose basis root holds this file.
     pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> {
-        self.caps.iter().filter(|cap| capped_at.0 <= cap.at)
-            .min_by_key(|cap| (cap.system_time, cap.position)).copied()
+        let mut iter = self.caps.iter().filter(|cap| capped_at.0 <= cap.at);
+        let first = *iter.next()?;
+        Some(iter.fold(first, |acc, cap| {
+            let tighter_system = if (cap.system_time, cap.position) < (acc.system_time, acc.position) {
+                *cap
+            } else {
+                acc
+            };
+            let valid_time = match (acc.valid_time, cap.valid_time) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+            ForkCap { valid_time, ..tighter_system }
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::timestamp::Timestamp;
+
+    #[test]
+    fn inherited_cap_combines_tightest_system_time_and_valid_time_across_nested_caps() {
+        let mut lineage = Lineage::genesis([1; 16]);
+        lineage.caps.push(ForkCap { at: 5, position: 4, system_time: Timestamp(200), valid_time: Some(Timestamp(100)) });
+        lineage.caps.push(ForkCap { at: 8, position: 3, system_time: Timestamp(150), valid_time: Some(Timestamp(300)) });
+
+        let for_ancestor = lineage.inherited_cap(Version(4)).unwrap();
+        assert_eq!(for_ancestor.system_time, Timestamp(150));
+        assert_eq!(for_ancestor.position, 3);
+        assert_eq!(for_ancestor.valid_time, Some(Timestamp(100)));
+
+        let for_middle = lineage.inherited_cap(Version(6)).unwrap();
+        assert_eq!(for_middle.system_time, Timestamp(150));
+        assert_eq!(for_middle.valid_time, Some(Timestamp(300)));
+
+        assert!(lineage.inherited_cap(Version(9)).is_none(), "child files above all caps are uncapped");
     }
 }

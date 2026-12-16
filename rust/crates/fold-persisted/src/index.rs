@@ -350,7 +350,17 @@ fn owned_only(section: Section, owned: Option<&rtdb_domain::cell::CellMask>) -> 
 
 fn capped(section: Section, cap: Option<ForkCap>) -> Section {
     match cap {
-        Some(cap) => section.retaining(|entry| cap.includes(Timestamp(entry.time), Some(entry.at))),
+        Some(cap) => section.retaining(|entry| {
+            if !cap.includes(Timestamp(entry.time), Some(entry.at)) {
+                return false;
+            }
+            if let Some((slice, _)) = entry.temporal_bounds()
+                && let Ok(valid) = rtdb_value::time::Interval::from_micros(slice.from, slice.to)
+            {
+                return cap.includes_valid(valid);
+            }
+            true
+        }),
         None => section,
     }
 }
@@ -644,8 +654,35 @@ mod tests {
         let earlier = SignedEntry { time: 20, ..entry(b"row", 1, 2, Sign::Plus) };
         let later = SignedEntry { at: 3, sign: Sign::Minus, ..earlier.clone() };
         let section = Section::new(vec![earlier.clone(), later]);
-        let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20) };
+        let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20), valid_time: None };
         assert_eq!(capped(section, Some(cap)).entries(), &[earlier]);
+    }
+
+    #[test]
+    fn a_bitemporal_fork_cap_filters_temporal_index_entries_on_both_axes() {
+        use rtdb_index::section::ValidSlice;
+
+        let temporal = |iid: u8, at: u64, sys: i64, vt_from: i64, vt_to: i64| {
+            let version = VersionId { iid: [iid; 16], system_from: sys, version: at, ordinal: 0 };
+            let mut key = b"idx".to_vec();
+            version.encode(&mut key);
+            ValidSlice { from: vt_from, to: vt_to }.append(&mut key);
+            SignedEntry {
+                key,
+                version,
+                at,
+                time: sys,
+                sign: Sign::Plus,
+                payload: 0i64.to_be_bytes().to_vec(),
+                summary: Summary { rows: 1, length: 0, sums: Vec::new() },
+            }
+        };
+        let kept = temporal(1, 2, 20, 10, 50);
+        let past_valid = temporal(2, 2, 20, 101, 200);
+        let past_sys = temporal(3, 4, 25, 10, 50);
+        let section = Section::new(vec![kept.clone(), past_valid, past_sys]);
+        let cap = ForkCap { at: 5, position: 3, system_time: Timestamp(20), valid_time: Some(Timestamp(100)) };
+        assert_eq!(capped(section, Some(cap)).entries(), &[kept]);
     }
 
     #[test]

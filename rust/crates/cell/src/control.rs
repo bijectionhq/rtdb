@@ -777,7 +777,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Fork { parent, child, as_of_micros, window_secs } => {
+            Request::Fork { parent, child, as_of_micros, valid_time_micros: _, window_secs } => {
                 let parent_name = DatabaseName::parse(&parent)?;
                 let child_name = DatabaseName::parse(&child)?;
                 let route = self.control.route_record(&parent).await?.value;

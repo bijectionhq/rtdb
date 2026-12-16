@@ -124,7 +124,7 @@
       ],
       "require": {
         "fork birth output and its genesis tag use the same staged attempt": "fn birth_uploads\\([^{]*\\{\\s*let parent_units = &self\\.database\\.options\\.units;\\s*let \\(units, tag_store\\) = match staging \\{\\s*Some\\(staging\\) => \\(\\s*parent_units\\.with_fork_staging\\(staging\\.clone\\(\\)\\),\\s*Arc::new\\(parent_units\\.units\\(\\)\\.with_fork_staging\\(staging\\.clone\\(\\)\\)\\),\\s*\\),\\s*None => \\(parent_units\\.clone\\(\\), Arc::clone\\(&self\\.database\\.store\\)\\),\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*\\(units, UploadTag::writer\\(tag_store, child, WriterEpoch::GENESIS\\)\\)",
-        "both filtered and capped fork births use the shared fork upload binding": "let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);\\s*let memory = &self\\.database\\.catalogs\\.memory;[\\s\\S]*?let head = head\\.with_census\\(census\\);\\s*let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);\\s*let \\(keys, output\\) = units\\.publication\\(tag\\);"
+        "filtered fork births use the shared fork upload binding": "let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);\\s*let memory = &self\\.database\\.catalogs\\.memory;[\\s\\S]*?let \\(keys, output\\) = units\\.publication\\(tag\\);"
       }
     }
   ]

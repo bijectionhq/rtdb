@@ -65,7 +65,7 @@ pub struct PoolSeat<'a> {
 }
 
 /// A node's storage domain, assembled over its provider: the writer's opener of its databases, the cell's collection
-/// of its objects, and its job planning.
+/// of its objects, its job planning, and its multi-tenant QoS governor.
 pub struct NodeDomain {
     pub opener: DatabaseOpener,
     pub collection: Arc<DomainCollection>,
@@ -73,6 +73,8 @@ pub struct NodeDomain {
     /// The domain's units and its fork families' key home, which the designated recovery node bears replacements in.
     pub units: Arc<UnitStore>,
     pub families: KeyHomeLineageSecrets,
+    /// Multi-tenant DRF/DRR QoS governor sized for the node's resource capacities.
+    pub qos: Arc<rtdb_budget::qos::SharedQosGovernor>,
 }
 
 /// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings, for a node (which disposes
@@ -142,7 +144,10 @@ pub fn node_domain(
         opened.settings.erase_ledger_bytes,
         Arc::clone(effects.monotonic()),
     ).with_head_codec(runtime.head_codec()).with_removal(removal, Arc::clone(collection.erasure_behind_registry()), erasure_time));
-    Ok(NodeDomain { opener, collection, jobs, units, families: opened.families })
+    let qos = rtdb_budget::qos::SharedQosGovernor::new(
+        rtdb_budget::qos::ResourceCapacities::for_memory(memory.limit_bytes() as u64),
+    );
+    Ok(NodeDomain { opener, collection, jobs, units, families: opened.families, qos })
 }
 
 /// The keepers' time witness the removal job judges its windows and projection by (SHARD-v2 §5.1 K11, X20): a database's
@@ -333,6 +338,7 @@ struct NodeSettings {
 struct PoolAdapter {
     pool: String,
     memory: Arc<MemoryBudget>,
+    qos: Arc<rtdb_budget::qos::SharedQosGovernor>,
     agent: std::sync::OnceLock<std::sync::Weak<Agent>>,
     /// The client bounded reads this node routes: its share of its pool's read demand.
     demand: Arc<PoolReadDemand>,
@@ -377,6 +383,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let _qos_lease = self.qos.admit_request(db_id)?;
         if self.demand.place(&origin, db_id, self.monotonic.now()) == ReadPlace::Pool
             && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
         {
@@ -393,6 +400,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         use rtdb_adapter_server::data::adapter::{WriterPurpose, WriterTarget};
         let reads = agent.residency().reads();
         let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let qos_lease = self.qos.admit_request(db_id)?;
         if purpose == WriterPurpose::Erasure {
             principal.revalidate(rtdb_value::timestamp::Timestamp(self.wall.now().as_micros())).await?;
             principal.require_erasure(name)?;
@@ -413,7 +421,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
             WriterPurpose::Speculative => None,
         };
         Ok(match agent.mover().adapter_writer(db_id, origin, wake).await? {
-            AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
+            AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new((hold, qos_lease)) },
             AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
         })
     }
@@ -668,8 +676,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         storage_configuration.domain_storage.legal_erasure_bound,
     ));
     let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
+    let qos = rtdb_budget::qos::SharedQosGovernor::new(
+        rtdb_budget::qos::ResourceCapacities::for_memory(settings.memory.limit_bytes() as u64),
+    );
     let adapter = Arc::new(PoolAdapter {
-        pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
+        pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), qos, agent: Default::default(), demand: Arc::clone(&demand),
         monotonic: Arc::clone(effects.monotonic()), wall: Arc::clone(effects.wall()),
     });
     let successor = Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
@@ -706,7 +717,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     realm.clone(), rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?,
                     settings.registers.control_records(), roots.freshness(), Arc::new(configuration.auth.clone()),
                 ));
-                let NodeDomain { opener, collection, jobs, units, families } = node_domain(
+                let NodeDomain { opener, collection, jobs, units, families, qos: _ } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
                         registers: &settings.registers, pool: &pool, node: &node_id,

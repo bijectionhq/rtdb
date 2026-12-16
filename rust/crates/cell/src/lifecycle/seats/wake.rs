@@ -88,6 +88,7 @@ impl Seats {
         };
         let seat_version = won.version.0;
         if is_resume && seat_version != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
+        let seated_head = won.clone();
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
             let _ = serving.shutdown().await;
@@ -95,7 +96,7 @@ impl Seats {
         }
         let tenancy = self.residency.tenancy(db);
         tenancy.swap_state(TenancyState::Held(Seated { seat_version, grant, seat: Arc::clone(&serving), opened, kind }));
-        let committed = match self.commit_seated_standing(db, next_standing).await {
+        let committed = match self.commit_seated_standing_on(db, seated_head, next_standing).await {
             Ok(committed) => committed,
             Err(error) => {
                 self.release(db).await;
@@ -121,20 +122,23 @@ impl Seats {
         })
     }
 
-    /// Commits `next` in the annex of the `Hot` head this node just sealed, unless it already carries it: an
-    /// annex-only CAS on a `Hot` head keeps the writer epoch (Pass C §3.1, pass L).
-    pub(super) async fn commit_seated_standing(&self, db: Db, next: &Standing) -> Result<SealOutcome> {
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        if Standing::read_live(&self.log(db), &observed.head).await? == *next {
+    /// Commits `next` in the annex of the `Hot` head `seated` this node just sealed, unless it already carries it:
+    /// an annex-only CAS on a `Hot` head keeps the writer epoch (Pass C §3.1, pass L).
+    /// Using the already-verified `seated` head avoids a redundant `observe_head()` RPC on clean Cold wakes.
+    pub(super) async fn commit_seated_standing_on(
+        &self, db: Db, seated: Versioned<Head>, next: &Standing,
+    ) -> Result<SealOutcome> {
+        let log = self.log(db);
+        let writer_epoch = seated.version.0;
+        if Standing::read_live(&log, &seated).await? == *next {
             return Ok(SealOutcome::Sealed {
-                version: observed.head.version.0,
-                lsn: observed.head.value.recorded().0,
-                writer_epoch: observed.writer_epoch,
+                version: seated.version.0,
+                lsn: seated.value.recorded().0,
+                writer_epoch,
             });
         }
-        let log = self.log(db);
-        let head = log.compare_control_annex(observed.head.clone(), next.encode()?).await.map_err(write_error)?;
-        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: observed.writer_epoch })
+        let head = log.compare_control_annex(seated, next.encode()?).await.map_err(write_error)?;
+        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch })
     }
 
     /// The `Hot` seal of `db` from `expected`. A seal Logkeeper could not settle is never answered as a refusal

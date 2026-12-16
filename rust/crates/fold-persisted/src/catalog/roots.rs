@@ -207,9 +207,17 @@ pub async fn open_fork(
     database: Uuid, registered: RegisteredRetainedRoot, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
     birth_time: Timestamp, catalogs: &Catalogs,
 ) -> Result<HeadState> {
+    open_fork_bitemporal(database, registered, cap, exact, None, birth_time, catalogs).await
+}
+
+/// Opens a fork child's head in O(1) directly over the parent's registered root with an optional bitemporal `valid_time` cap.
+pub async fn open_fork_bitemporal(
+    database: Uuid, registered: RegisteredRetainedRoot, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
+    valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs,
+) -> Result<HeadState> {
     let (through, root) = registered.identity();
     let pin = ForkPin { root_lsn: through, root, cap, exact };
-    open_inherited_catalog(database, registered, pin, birth_time, catalogs).await
+    open_inherited_catalog(database, registered, pin, valid_time, birth_time, catalogs).await
 }
 
 /// Opens a fork's exact registered image and checks the requested cut using the image's own retention bounds.
@@ -233,12 +241,12 @@ pub async fn open_fork_basis(
     Ok((head, publish, selected))
 }
 
-async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRoot, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
+async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRoot, pin: ForkPin, valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let parent = registered.database();
     let request = match (pin.exact, pin.cap) {
-        (_, Some(time)) => BasisRequest::AsOf(time),
-        (Some((version, _)), None) => BasisRequest::Exact(version),
+        (Some((version, _)), _) => BasisRequest::Exact(version),
+        (None, Some(time)) => BasisRequest::AsOf(time),
         (None, None) => BasisRequest::Head,
     };
     let (parent_head, publication, selected) = open_fork_basis(registered, request, None, catalogs).await?;
@@ -253,9 +261,13 @@ async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRo
     let tx_id = i64::try_from(pin.root_lsn.0).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, evidence: pin.root };
     let root = BirthRoot { version: publication.frontier, time: publication.t_through };
-    let mut meta = DbHead::fork_child_at_root(parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, Some(cut), pin.cap.or(selected.effective_cap()), edge, catalogs.fold_meta_limits)
+    let mut meta = DbHead::fork_child_at_root_with_valid_time(parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, Some(cut), pin.cap.or(selected.effective_cap()), valid_time, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
+    if pin.exact.is_some() || valid_time.is_some() {
+        let deferred = Cut { basis: Basis::new(*database.as_bytes(), cut.basis.position()), system_time: cut.system_time };
+        meta.census_fold_mut().defer_boundary(deferred);
+    }
     meta.census_fold_mut().start_moments(birth_time);
     let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
@@ -266,7 +278,15 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
     let database = registered.database();
     let fork = registered.fork();
     if let Some(parent) = registered.inherited_parent_root()? {
-        return open_fork(database, parent, None, None, fork.birth_time, catalogs).await;
+        let (cap, exact, valid_time) = match fork.cut {
+            crate::durable_roots::ForkCut::Exact { position, time, cap, valid_time } => {
+                (cap, Some((Version(position), time)), valid_time)
+            }
+            crate::durable_roots::ForkCut::Head | crate::durable_roots::ForkCut::DeclaredLoss { .. } => {
+                (fork.as_of(), None, None)
+            }
+        };
+        return open_fork_bitemporal(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await;
     }
     open_projected_birth(database, fork, catalogs).await
 }
@@ -693,7 +713,7 @@ mod tests {
         let image = catalogs.checkpoint(head.catalog(), &head.meta).unwrap();
         let (root, _) = write_root(&image, head.catalog(), pin.root_lsn, &catalogs.store).await.unwrap();
         let projected = |position| ColdRoot::Fork(ForkRoot {
-            parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time) },
+            parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
             depth: 1, window: parent.readable_window(), birth_time, filtered: None,
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
             custody_edep: None,

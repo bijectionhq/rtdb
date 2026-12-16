@@ -2244,7 +2244,10 @@
    "tx.op.timer"
   ],
   "prost.tag": [
+   "BitemporalCapValidTime#1=uint32,optional",
+   "BitemporalCapValidTime#2=sint64,optional",
    "CloseResult#1=int32",
+   "LineageSnapshotBitemporalExt#11=message,repeated",
    "OptionError#1=int32",
    "OptionValue#1=string",
    "OptionValue#2=bool",
@@ -9115,6 +9118,7 @@
    "BindingIntent::Attach",
    "BindingIntent::Existing",
    "BindingIntent::Propose",
+   "Birth::BitemporalFork",
    "Birth::DeclaredLoss",
    "Birth::Fork",
    "BoundDisposition::OweDebt",

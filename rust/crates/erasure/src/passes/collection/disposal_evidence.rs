@@ -47,7 +47,7 @@ fn terminal(ended: LogEnded, manifest: &lineage::Lineage) -> Result<CheckedEndin
         EndKind::Dropped => Ok(CheckedEnding::dropped(db, end, ended.retain_until())),
         EndKind::Unborn => Ok(CheckedEnding::unborn(db)),
         EndKind::UnsealedFork => manifest.born_of
-            .filter(|parent| matches!(parent.birth, lineage::Birth::Fork { .. }))
+            .filter(|parent| matches!(parent.birth, lineage::Birth::Fork { .. } | lineage::Birth::BitemporalFork { .. }))
             .and_then(|parent| CheckedEnding::unsealed_fork(db, end, parent.source_through))
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::NOT_ENDED,
                 "UnsealedFork end must match the cut recorded by its fork birth")),

@@ -138,12 +138,26 @@ impl Schema for CatalogHead {
     }
 }
 
+#[derive(Clone, PartialEq, prost::Message)]
+struct BitemporalCapValidTime {
+    #[prost(uint32, optional, tag = "1")]
+    cap_index: Option<u32>,
+    #[prost(sint64, optional, tag = "2")]
+    valid_time: Option<i64>,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct LineageSnapshotBitemporalExt {
+    #[prost(message, repeated, tag = "11")]
+    cap_valid_times: Vec<BitemporalCapValidTime>,
+}
+
 impl Schema for Lineage {
     const NAME: &'static str = LINEAGE_SNAPSHOT_NAME;
     const ID: SchemaId = LINEAGE_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::LineageSnapshot {
+        let mut out = proto::LineageSnapshot {
             id: Some(self.id.0.to_vec()),
             edge: self.edge.map(|edge| proto::ForkEdgeEntry {
                 predecessor: Some(edge.predecessor.0.to_vec()),
@@ -177,11 +191,28 @@ impl Schema for Lineage {
                 child: Some(child.to_vec()),
                 name: Some(name.clone()),
             }).collect(),
-        }.encode_to_vec())
+        }.encode_to_vec();
+        let cap_valid_times: Vec<BitemporalCapValidTime> = self.caps.iter().enumerate().filter_map(|(index, cap)| {
+            cap.valid_time.map(|vt| BitemporalCapValidTime {
+                cap_index: u32::try_from(index).ok(),
+                valid_time: Some(vt.0),
+            })
+        }).collect();
+        if !cap_valid_times.is_empty() {
+            out.extend_from_slice(&LineageSnapshotBitemporalExt { cap_valid_times }.encode_to_vec());
+        }
+        Ok(out)
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::LineageSnapshot::decode(bytes).map_err(malformed)?;
+        let ext = LineageSnapshotBitemporalExt::decode(bytes).map_err(malformed)?;
+        let mut valid_times = BTreeMap::new();
+        for entry in ext.cap_valid_times {
+            if let (Some(index), Some(vt)) = (entry.cap_index, entry.valid_time) {
+                valid_times.insert(index as usize, Timestamp(vt));
+            }
+        }
         let mut fork_pins = ForkPins::default();
         for pin in snapshot.fork_pins {
             let child = id16(pin.child, "a pinned fork's child")?;
@@ -206,10 +237,11 @@ impl Schema for Lineage {
                 database_id: id16(ancestor.database_id, "an ancestor")?,
                 forked_at: required(ancestor.forked_at, "an ancestor's fork position")?,
             })).collect::<Result<_>>()?,
-            caps: snapshot.caps.into_iter().map(|cap| Ok(ForkCap {
+            caps: snapshot.caps.into_iter().enumerate().map(|(index, cap)| Ok(ForkCap {
                 at: required(cap.at, "a fork cap's position")?,
                 position: required(cap.position, "a fork cap's cut")?,
                 system_time: Timestamp(required(cap.system_time, "a fork cap's time")?),
+                valid_time: valid_times.get(&index).copied(),
             })).collect::<Result<_>>()?,
             fork_pins,
             restores: snapshot.restores.into_iter().map(decode_restore).collect::<Result<_>>()?,

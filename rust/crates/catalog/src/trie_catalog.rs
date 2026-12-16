@@ -12,8 +12,9 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timesta
 use rtdb_domain::cell::{CellMask};
 use rtdb_value::cell::{Cell};
 
-/// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
-/// position, are visible only at or below the cut's `(system_time, position)` in the parent's log.
+/// A fork at a cut below its basis root (or at a bitemporal `(valid_time, system_time)` coordinate): the events of
+/// every file the catalog admitted at or before `at`, the root's position, are visible only at or below the cut's
+/// `(system_time, position)` in the parent's log and within `valid_time` when present.
 /// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the
 /// capped inputs, so an output is never capped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +26,10 @@ pub struct ForkCap {
     /// The version of the cut, in the parent's line (engine audit A10).
     pub position: u64,
     pub system_time: Timestamp,
+    /// Optional valid-time upper bound (inclusive) for bitemporal forks: inherited parent events whose valid interval
+    /// lies strictly after `valid_time` are hidden, and straddling intervals are clipped to `[MIN, valid_time]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_time: Option<Timestamp>,
 }
 
 impl ForkCap {
@@ -32,10 +37,71 @@ impl ForkCap {
         (time, position.unwrap_or(0)) <= (self.system_time, self.position)
     }
 
+    /// The valid-time window `[Timestamp::MIN, valid_time]` admitted by this cap, if bitemporally capped.
+    pub fn valid_cap_interval(self) -> Option<rtdb_value::time::Interval> {
+        let valid_time = self.valid_time?;
+        rtdb_value::time::Interval::between(Timestamp::MIN, valid_time).ok()
+    }
+
+    /// Whether an inherited event with `valid_time` overlaps this fork's valid-time cap.
+    pub fn includes_valid(self, valid_time: rtdb_value::time::Interval) -> bool {
+        match self.valid_cap_interval() {
+            Some(cap) => valid_time.intersects(cap),
+            None => true,
+        }
+    }
+
+    /// Clips an inherited event's valid interval to this fork's valid-time cap, returning `None` if disjoint.
+    pub fn clip_valid_time(self, valid_time: rtdb_value::time::Interval) -> Option<rtdb_value::time::Interval> {
+        match self.valid_cap_interval() {
+            Some(cap) => valid_time.intersection(cap),
+            None => Some(valid_time),
+        }
+    }
+
+    /// Clips an inherited event header against this cap's `(valid_time, system_time)` coordinates, returning `None`
+    /// when hidden. Ancestral erases pass through unclipped.
+    pub fn clip_header(self, mut header: rtdb_value::time::EventHeader) -> Option<rtdb_value::time::EventHeader> {
+        if self.hides(&header) {
+            return None;
+        }
+        if header.op != rtdb_value::time::EventOp::Erase {
+            header.valid_time = self.clip_valid_time(header.valid_time)?;
+        }
+        Some(header)
+    }
+
+    /// Clips an inherited stored event against this cap's `(valid_time, system_time)` coordinates, returning `None`
+    /// when hidden. Ancestral erases pass through unclipped.
+    pub fn clip_event(self, mut event: rtdb_format::event::StoredEvent) -> Option<rtdb_format::event::StoredEvent> {
+        let header = event.header();
+        if self.hides(&header) {
+            return None;
+        }
+        if header.op != rtdb_value::time::EventOp::Erase {
+            event.valid_time = self.clip_valid_time(event.valid_time)?;
+        }
+        Some(event)
+    }
+
+    /// Clips an inherited page event against this cap's `(valid_time, system_time)` coordinates, returning `None`
+    /// when hidden. Ancestral erases pass through unclipped.
+    pub fn clip_page_event(self, mut event: rtdb_format::event::PageEvent) -> Option<rtdb_format::event::PageEvent> {
+        let header = rtdb_format::event::EncodedEvent::header(&event);
+        if self.hides(&header) {
+            return None;
+        }
+        if header.op != rtdb_value::time::EventOp::Erase {
+            event.valid_time = self.clip_valid_time(event.valid_time)?;
+        }
+        Some(event)
+    }
+
     /// An ancestral erase still applies through a fork or restore.
     pub fn hides(self, header: &rtdb_value::time::EventHeader) -> bool {
         let position = header.position.and_then(|position| u64::try_from(position.transaction.0).ok());
-        header.op != rtdb_value::time::EventOp::Erase && !self.includes(header.system_from, position)
+        header.op != rtdb_value::time::EventOp::Erase
+            && (!self.includes(header.system_from, position) || !self.includes_valid(header.valid_time))
     }
 }
 
@@ -246,6 +312,28 @@ impl CatalogTrie {
     /// file's (SHARD-v2 R60 P1 §5).
     pub fn hides(&self, header: &rtdb_value::time::EventHeader) -> bool {
         self.fork_cap.is_some_and(|cap| cap.hides(header)) || !self.owns(&header.iid)
+    }
+
+    /// Clips `header` under this trie's ownership mask and bitemporal fork cap, returning `None` if hidden.
+    pub fn clip_header(&self, header: rtdb_value::time::EventHeader) -> Option<rtdb_value::time::EventHeader> {
+        if !self.owns(&header.iid) {
+            return None;
+        }
+        match self.fork_cap {
+            Some(cap) => cap.clip_header(header),
+            None => Some(header),
+        }
+    }
+
+    /// Clips `event` under this trie's ownership mask and bitemporal fork cap, returning `None` if hidden.
+    pub fn clip_event(&self, event: rtdb_format::event::StoredEvent) -> Option<rtdb_format::event::StoredEvent> {
+        if !self.owns(&event.iid) {
+            return None;
+        }
+        match self.fork_cap {
+            Some(cap) => cap.clip_event(event),
+            None => Some(event),
+        }
     }
 
     /// Whether the file's catalog reads the row `iid` from it: always for a file read whole.
@@ -504,8 +592,48 @@ mod restoring_tests {
                 ..Default::default()
             };
             CatalogTrie::published(&descriptor).unwrap()
-                .with_fork_cap(capped.then_some(ForkCap { at: through, position: 1, system_time: Timestamp(5) }))
+                .with_fork_cap(capped.then_some(ForkCap { at: through, position: 1, system_time: Timestamp(5), valid_time: None }))
         }).collect()
+    }
+
+    #[test]
+    fn bitemporal_fork_cap_hides_and_clips_parent_events_on_both_axes_while_preserving_erases() {
+        use rtdb_value::{id::Iid, position::TxId, time::{EventHeader, EventOp, EventPosition, Interval}};
+
+        let cap = ForkCap { at: 10, position: 5, system_time: Timestamp(100), valid_time: Some(Timestamp(500)) };
+        let header = |sys, pos, vt_lo, vt_hi, op| EventHeader {
+            position: Some(EventPosition { transaction: TxId(pos), ordinal: 0 }),
+            iid: Iid([1; 16]),
+            system_from: Timestamp(sys),
+            commit_position: 0,
+            valid_time: Interval::from_micros(vt_lo, vt_hi).unwrap(),
+            op,
+        };
+
+        // Inside both axes -> visible and unclipped.
+        let past = header(90, 4, 100, 300, EventOp::Put);
+        assert!(!cap.hides(&past));
+        assert_eq!(cap.clip_header(past).unwrap().valid_time, Interval::from_micros(100, 300).unwrap());
+
+        // Straddling valid_time -> visible, clipped to [100, 501).
+        let straddling = header(100, 5, 100, 900, EventOp::Put);
+        assert!(!cap.hides(&straddling));
+        assert_eq!(cap.clip_header(straddling).unwrap().valid_time, Interval::from_micros(100, 501).unwrap());
+
+        // Strictly past valid_time -> hidden even if system_time is within cap.
+        let future_valid = header(50, 2, 501, 800, EventOp::Put);
+        assert!(cap.hides(&future_valid));
+        assert!(cap.clip_header(future_valid).is_none());
+
+        // Strictly past system_time -> hidden even if valid_time is within cap.
+        let future_sys = header(101, 6, 100, 300, EventOp::Put);
+        assert!(cap.hides(&future_sys));
+        assert!(cap.clip_header(future_sys).is_none());
+
+        // Ancestral erases always pass through both axes unclipped.
+        let erase = header(200, 9, 600, 900, EventOp::Erase);
+        assert!(!cap.hides(&erase));
+        assert_eq!(cap.clip_header(erase).unwrap().valid_time, Interval::from_micros(600, 900).unwrap());
     }
 
     #[test]

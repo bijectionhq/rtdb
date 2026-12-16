@@ -170,6 +170,7 @@ pub struct DatabaseOpener {
     store: Arc<UnitStore>,
     keys: Arc<dyn KeyService>,
     settings: DatabaseSettings,
+    fair_memory: Arc<rtdb_budget::fair::FairMemoryPool>,
     staging_stock_bytes: u64,
     reservation_limits: Option<rtdb_typed::reservation::ChargingLimits>,
     buffers: Arc<BufferPool>,
@@ -196,8 +197,14 @@ impl DatabaseOpener {
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory);
+        let fair_memory = rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory));
         attach_root_objects(&parent_roots, Arc::clone(&store));
-        Self { interpreters, domain, units, store, keys, settings, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication: logkeeper_contract::Replication::Standard }
+        Self { interpreters, domain, units, store, keys, settings, fair_memory, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication: logkeeper_contract::Replication::Standard }
+    }
+
+    /// The multi-tenant fair-share memory pool backing every database opened by this opener.
+    pub fn fair_memory(&self) -> &Arc<rtdb_budget::fair::FairMemoryPool> {
+        &self.fair_memory
     }
 
     pub fn with_replication(mut self, replication: logkeeper_contract::Replication) -> Self {
@@ -221,7 +228,12 @@ impl DatabaseOpener {
     pub fn reconfigured(&self, configure: impl FnOnce(&mut DatabaseSettings)) -> Self {
         let mut settings = self.settings.clone();
         configure(&mut settings);
-        Self { settings, ..self.clone() }
+        let fair_memory = if Arc::ptr_eq(&self.settings.memory, &settings.memory) {
+            Arc::clone(&self.fair_memory)
+        } else {
+            rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory))
+        };
+        Self { settings, fair_memory, ..self.clone() }
     }
 
     /// The same opener, whose databases opened from here on use the pool ports `configure` leaves.
@@ -371,7 +383,7 @@ impl DatabaseOpener {
             },
             fold_meta_limits: self.settings.fold_meta_limits,
             flush_max_age: self.settings.flush_max_age,
-            memory: Arc::clone(&self.settings.memory),
+            memory: self.fair_memory.tenant_budget(rtdb_value::coord::DatabaseId::from(db_id)),
             buffer_budget: Arc::clone(self.buffers.budget()),
             units: self.units.clone().confined_to(rtdb_keys::names::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
@@ -667,5 +679,30 @@ mod tests {
         assert_eq!(reader.database_id(), DATABASE.into_bytes());
         let writer = opener.writer_database(DATABASE).await.unwrap();
         assert_eq!(writer.database_id(), DATABASE.into_bytes());
+    }
+
+    #[tokio::test]
+    async fn opener_allocates_per_db_fair_share_memory_handles_and_deregisters_on_drop() {
+        let cell = TestCell::new();
+        let db_a = Uuid::from_u128(0xA1);
+        let db_b = Uuid::from_u128(0xB2);
+        cell.create(db_a).await;
+        cell.create(db_b).await;
+        let opener = cell.storage.clone();
+        assert_eq!(opener.fair_memory().active_tenants(), 0);
+
+        let a = opener.reader_state(db_a).await.unwrap();
+        assert_eq!(opener.fair_memory().active_tenants(), 1);
+        let b = opener.reader_state(db_b).await.unwrap();
+        assert_eq!(opener.fair_memory().active_tenants(), 2);
+        assert_eq!(
+            opener.fair_memory().fair_share_bytes(rtdb_value::coord::DatabaseId::from(db_a)),
+            opener.settings().memory.limit_bytes() / 2,
+        );
+
+        drop(b);
+        assert_eq!(opener.fair_memory().active_tenants(), 1);
+        drop(a);
+        assert_eq!(opener.fair_memory().active_tenants(), 0);
     }
 }

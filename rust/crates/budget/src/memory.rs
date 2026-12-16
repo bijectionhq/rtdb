@@ -6,6 +6,13 @@ pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
 
 use rtdb_value::error::{Anomaly, Result};
 
+/// Dynamic fair-share admission policy attached to a per-tenant child [`MemoryBudget`].
+pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::fmt::Debug {
+    fn admit(&self, bytes: usize) -> Result<()>;
+    fn release(&self, bytes: usize);
+    fn available_bytes(&self) -> usize;
+}
+
 /// Finite byte admission shared across retained allocation leases.
 /// Child scopes track their own retained/peak bytes while charging every ancestor.
 #[derive(Debug)]
@@ -16,6 +23,7 @@ pub struct MemoryBudget {
     refused: AtomicU64,
     parent: Option<Arc<MemoryBudget>>,
     funding: Option<PrepaidFunding>,
+    fair: Option<Arc<dyn FairShareHook>>,
 }
 
 #[derive(Debug)]
@@ -43,7 +51,27 @@ impl Refusal {
 
 impl MemoryBudget {
     fn with_parts(limit_bytes: usize, parent: Option<Arc<Self>>, funding: Option<PrepaidFunding>) -> Arc<Self> {
-        Arc::new(Self { limit_bytes, used_bytes: AtomicUsize::new(0), peak_bytes: AtomicUsize::new(0), refused: AtomicU64::new(0), parent, funding })
+        Arc::new(Self {
+            limit_bytes,
+            used_bytes: AtomicUsize::new(0),
+            peak_bytes: AtomicUsize::new(0),
+            refused: AtomicU64::new(0),
+            parent,
+            funding,
+            fair: None,
+        })
+    }
+
+    pub(crate) fn scope_with_fair_hook(self: &Arc<Self>, hook: Arc<dyn FairShareHook>) -> Arc<Self> {
+        Arc::new(Self {
+            limit_bytes: self.limit_bytes,
+            used_bytes: AtomicUsize::new(0),
+            peak_bytes: AtomicUsize::new(0),
+            refused: AtomicU64::new(0),
+            parent: Some(Arc::clone(self)),
+            funding: None,
+            fair: Some(hook),
+        })
     }
 
     /// Creates a root budget with a byte limit; zero permits only zero-byte reservations.
@@ -93,10 +121,10 @@ impl MemoryBudget {
     pub fn snapshot_budget(self: &Arc<Self>) -> Option<&Arc<Self>> {
         let mut root = self;
         while let Some(parent) = &root.parent {
-            if root.limit_bytes != parent.limit_bytes { return None; }
+            if root.limit_bytes != parent.limit_bytes || root.fair.is_some() { return None; }
             root = parent;
         }
-        (!root.is_prepaid()).then_some(root)
+        (!root.is_prepaid() && root.fair.is_none()).then_some(root)
     }
 
     /// Reserves bytes without waiting; release occurs when the last reservation handle drops.
@@ -145,9 +173,22 @@ impl MemoryBudget {
             }
             return self.acquire(bytes);
         }
-        if let Some(parent) = &self.parent { parent.admit(bytes)?; }
+        if let Some(fair) = &self.fair {
+            if fair.admit(bytes).is_err() {
+                return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: self.used_bytes() }));
+            }
+        }
+        if let Some(parent) = &self.parent {
+            if let Err(refusal) = parent.admit(bytes) {
+                if let Some(fair) = &self.fair {
+                    fair.release(bytes);
+                }
+                return Err(refusal);
+            }
+        }
         if let Err(refusal) = self.acquire(bytes) {
             if let Some(parent) = &self.parent { parent.release(bytes); }
+            if let Some(fair) = &self.fair { fair.release(bytes); }
             return Err(refusal);
         }
         Ok(())
@@ -160,6 +201,7 @@ impl MemoryBudget {
             if funding.settled { funding.lease.release_to(previous - bytes); }
         } else {
             self.used_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            if let Some(fair) = &self.fair { fair.release(bytes); }
             if let Some(parent) = &self.parent { parent.release(bytes); }
         }
     }
@@ -214,6 +256,9 @@ impl MemoryBudget {
         let mut budget = Some(self);
         while let Some(current) = budget {
             available = available.min(current.limit_bytes.saturating_sub(current.used_bytes()));
+            if let Some(fair) = &current.fair {
+                available = available.min(fair.available_bytes());
+            }
             if let Some(PrepaidFunding::Reclaimable(funding)) = &current.funding {
                 let funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 if funding.settled { available = available.min(funding.lease.budget.available_bytes()); }

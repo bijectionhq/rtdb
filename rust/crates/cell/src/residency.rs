@@ -328,6 +328,48 @@ impl Holdings {
     }
 
     pub(crate) fn next_due(&self) -> Option<Instant> { self.deadlines.next() }
+
+    /// Idle serving databases (`Usage::Serving(0)`) eligible for pressure eviction, ordered oldest `idle_since` first.
+    pub(crate) fn lru_idle_victims(&self) -> Vec<DatabaseId> {
+        let mut victims: Vec<(Option<Instant>, DatabaseId)> = self.entries.iter()
+            .filter_map(|(&db, entry)| {
+                let TenancyState::Held(seated) = &entry.state else { return None };
+                let attachment = entry.attachment.as_ref()?;
+                if attachment.usage != Usage::Serving(0)
+                    || needs_reseal(seated, attachment)
+                    || handed_off(&seated.seat)
+                {
+                    return None;
+                }
+                Some((attachment.idle_since, DatabaseId::from(db.0)))
+            })
+            .collect();
+        victims.sort_by_key(|&(idle_since, id)| (idle_since, id));
+        victims.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Pulls forward the park deadline of idle serving databases when adaptive `idle_park` tightens under high utilization.
+    pub(crate) fn tighten_idle_deadlines(&mut self, effective_idle_park: Duration, now: Instant) -> bool {
+        let mut changed = false;
+        let candidates: Vec<(DatabaseId, Instant)> = self.entries.iter()
+            .filter_map(|(&db, entry)| {
+                let TenancyState::Held(_) = &entry.state else { return None };
+                let attachment = entry.attachment.as_ref()?;
+                if attachment.usage != Usage::Serving(0) || attachment.erase_only.is_some() {
+                    return None;
+                }
+                let since = attachment.idle_since?;
+                let target = (since + effective_idle_park).max(now);
+                attachment.due.is_none_or(|due| target < due).then_some((DatabaseId::from(db.0), target))
+            })
+            .collect();
+        for (id, target) in candidates {
+            if self.schedule(id, target) {
+                changed = true;
+            }
+        }
+        changed
+    }
 }
 
 /// RAII permit accounting for one concurrent wake in flight.

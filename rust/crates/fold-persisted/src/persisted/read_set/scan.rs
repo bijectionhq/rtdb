@@ -284,7 +284,7 @@ pub(super) async fn file_rows(
     let erased = reader.snapshot.lineage_erasures();
     let mut events = Vec::new();
     let mut visible = |event: StoredEvent| {
-        if trie.hides(&event.header()) { return Ok(()); }
+        let Some(event) = trie.clip_event(event) else { return Ok(()); };
         let Some(event) = masked_stored_event(erased, table, event) else { return Ok(()) };
         held = held.saturating_add(event_bytes(&event)?);
         grow(&mut charge, held)?;

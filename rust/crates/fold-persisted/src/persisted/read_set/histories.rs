@@ -72,7 +72,7 @@ pub async fn retained_table_history<T: Send>(
                 storage, &reader.memory, &reader.cancellation, &entry.slug, trie, |batch| {
                     for row in 0..batch.len() {
                         let header = batch.header(row)?;
-                        if !trie.hides(&header) { retain(batch, row, header)?; }
+                        if let Some(header) = trie.clip_header(header) { retain(batch, row, header)?; }
                     }
                     Ok(())
                 },

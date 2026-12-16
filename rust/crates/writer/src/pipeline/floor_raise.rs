@@ -141,7 +141,7 @@ impl WriterCore {
             hold(FloorHolder::ForkBirth, root.root_publish.frontier.0);
         }
         for child in lineage::children(self.store.as_ref(), self.options.database).await? {
-            if let Some(Parent { birth: Birth::Fork { at, .. }, .. }) = lineage::lineage(self.store.as_ref(), child).await?.born_of {
+            if let Some(Parent { birth: Birth::Fork { at, .. } | Birth::BitemporalFork { at, .. }, .. }) = lineage::lineage(self.store.as_ref(), child).await?.born_of {
                 hold(FloorHolder::ForkBirth, at);
             }
         }

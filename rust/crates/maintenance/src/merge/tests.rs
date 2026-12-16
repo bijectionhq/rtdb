@@ -336,7 +336,7 @@ async fn a_capped_input_rewrite_excludes_later_versions_at_the_caps_time() -> Re
     for (row, version) in rows.iter_mut().zip([3, 2]) {
         row.position = Some(EventPosition { transaction: TxId(version), ordinal: 1 });
     }
-    let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20) };
+    let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20), valid_time: None };
     assert_eq!(merged_capped(&rows, None, Some(cap)).await?, merged_under(&rows[1..], None).await?);
     Ok(())
 }
@@ -346,7 +346,7 @@ async fn a_capped_input_merges_as_if_its_assertions_above_the_cap_were_never_wri
     let rows = versions(&[
         (50, StoredOperation::Delete), (40, StoredOperation::Erase), (20, StoredOperation::Delete), (10, StoredOperation::Delete),
     ]);
-    let cap = |time| Some(ForkCap { at: 3, position: 1, system_time: Timestamp(time) });
+    let cap = |time| Some(ForkCap { at: 3, position: 1, system_time: Timestamp(time), valid_time: None });
     for horizon in [None, Some(Timestamp(45)), Some(Timestamp(15))] {
         assert_eq!(merged_capped(&rows, horizon, cap(20)).await?, merged_under(&rows[1..], horizon).await?,
             "under {horizon:?}, the assertion at 50 is the parent's after the cut and the erase at 40 still reaches the fork");

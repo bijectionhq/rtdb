@@ -149,7 +149,7 @@
         "rust/crates/catalog/src/trie_catalog.rs"
       ],
       "require": {
-        "a fork cap includes positioned assertions only through its time and version": "(?s)\\(time, position\\.unwrap_or\\(0\\)\\) <= \\(self\\.system_time, self\\.position\\).*?let position = header\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\);.*?header\\.op != rtdb_value::time::EventOp::Erase && !self\\.includes\\(header\\.system_from, position\\)"
+        "a fork cap includes positioned assertions only through its time and version": "(?s)\\(time, position\\.unwrap_or\\(0\\)\\) <= \\(self\\.system_time, self\\.position\\).*?let position = header\\.position\\.and_then\\(\\|position\\| u64::try_from\\(position\\.transaction\\.0\\)\\.ok\\(\\)\\);.*?header\\.op != rtdb_value::time::EventOp::Erase\\s*&& \\(!self\\.includes\\(header\\.system_from, position\\) \\|\\| !self\\.includes_valid\\(header\\.valid_time\\)\\)"
       }
     },
     {
@@ -157,7 +157,7 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "a fork caps signed section edits at their own commit version": "Some\\(cap\\) => section\\.retaining\\(\\|entry\\| cap\\.includes\\(Timestamp\\(entry\\.time\\), Some\\(entry\\.at\\)\\)\\)"
+        "a fork caps signed section edits at their own commit version": "Some\\(cap\\) => section\\.retaining\\(\\|entry\\| \\{\\s*if !cap\\.includes\\(Timestamp\\(entry\\.time\\), Some\\(entry\\.at\\)\\)"
       }
     },
     {
@@ -165,7 +165,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "a fork rewrite clips file assertions using the inherited cap": "if let Some\\(cap\\) = input\\.cap \\{\\s*events\\.retain\\(\\|event\\| !cap\\.hides\\(&event\\.header\\(\\)\\)\\);"
+        "a fork rewrite clips file assertions using the inherited cap": "if let Some\\(cap\\) = input\\.cap \\{\\s*events = events\\.into_iter\\(\\)\\.filter_map\\(\\|event\\| cap\\.clip_page_event\\(event\\)\\)\\.collect\\(\\);"
       }
     },
     {
@@ -173,7 +173,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a fork by time records its resolved version in the birth image": "Some\\(\\(version, time\\)\\) => ForkCut::Exact \\{ position: version\\.0, time, cap: self\\.point\\.cap \\},[\\s\\S]*?let version = opened\\.cut\\(\\)\\.version\\(\\);\\s*let time = opened\\.recorded_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\);[\\s\\S]*?Ok\\(\\(opened\\.effective_cap\\(\\), exact, head\\.meta\\.readable_window\\(\\)\\)\\)"
+        "a fork by time records its resolved version in the birth image": "Some\\(\\(version, time\\)\\) => ForkCut::Exact \\{\\s*position: version\\.0,\\s*time,\\s*cap: self\\.point\\.cap,\\s*valid_time: self\\.valid_time,?\\s*\\},[\\s\\S]*?let version = opened\\.cut\\(\\)\\.version\\(\\);\\s*let time = opened\\.recorded_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\);[\\s\\S]*?Ok\\(\\(opened\\.effective_cap\\(\\), exact, head\\.meta\\.readable_window\\(\\)\\)\\)"
       }
     },
     {

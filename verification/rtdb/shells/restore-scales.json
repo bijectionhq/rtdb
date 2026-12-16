@@ -98,7 +98,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "a single-stream fork bounds the inherited cut by the authenticated image's version": "let cut = Cut \\{ basis: selected\\.cut\\(\\), system_time: recorded \\};[\\s\\S]*?let root = BirthRoot \\{ version: publication\\.frontier, time: publication\\.t_through \\};\\s*let mut meta = DbHead::fork_child_at_root\\(parent_meta,[\\s\\S]*?pin\\.root_lsn, root, Some\\(cut\\)",
+        "a single-stream fork bounds the inherited cut by the authenticated image's version": "let cut = Cut \\{ basis: selected\\.cut\\(\\), system_time: recorded \\};[\\s\\S]*?let root = BirthRoot \\{ version: publication\\.frontier, time: publication\\.t_through \\};\\s*let mut meta = DbHead::fork_child_at_root_with_valid_time\\(parent_meta,[\\s\\S]*?pin\\.root_lsn, root, Some\\(cut\\)",
         "exact fork cuts above the last batch use the registered publication": "let \\(_, root_ref\\) = registered\\.image\\(catalogs\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*let publish = root_ref\\.root_publish;[\\s\\S]*?let selected = open_basis\\(\\s*&head, &storage, BasisHead::Applied\\(publish\\.frontier\\), request,\\s*Version\\(publish\\.writer_history_floor\\)"
       }
     },
@@ -107,7 +107,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "an as-of fork stages the exact version the opened birth inherited": "let head = open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact, fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;[\\s\\S]*?let stage_cut = origin\\.exact;\\s*let \\(version, time\\) = stage_cut\\.ok_or_else[\\s\\S]*?let cut = Cut \\{ basis: Basis::new\\(\\*child\\.as_bytes\\(\\), version\\.0\\), system_time: time \\};"
+        "an as-of fork records the exact version in the zero-copy birth image": "pub async fn shared_birth\\([\\s\\S]*?origin\\.registered\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?let fork = origin\\.fork\\(origin\\.cut\\(\\), window\\);\\s*ColdImage::of\\(&ColdRoot::Fork\\(fork\\), origin\\.basis\\(\\)\\)"
       }
     },
     {

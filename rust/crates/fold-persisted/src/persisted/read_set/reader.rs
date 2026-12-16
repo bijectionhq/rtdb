@@ -118,7 +118,7 @@ impl<'a> Reader<'a> {
                 let rows = routed.pages.values().try_fold(0usize, |n, (_, rows)| n.checked_add((*rows)?))?;
                 evidence.learn(pool, files, iid, routed.branch_depth, rows)
             });
-            let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
+            let mut uncapped = |event: StoredEvent| match trie.clip_event(event) { Some(event) => admitted(event), None => Ok(()) };
             page_reader::visit_routed(routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(), &mut uncapped).await?;
             if let Some(route) = learning { evidence.publish(route); }
         }
@@ -143,7 +143,7 @@ impl<'a> Reader<'a> {
             .and_then(|column| column.byte_bounds())
             .is_some_and(|bounds| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi));
         for trie in self.files(table, None) {
-            let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
+            let mut uncapped = |event: StoredEvent| match trie.clip_event(event) { Some(event) => admitted(event), None => Ok(()) };
             crate::persisted::page_reader::trie_events_admitted(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, page_meets, &mut uncapped).await?;
         }
         Ok(())
@@ -369,7 +369,8 @@ impl<'a> Reader<'a> {
                     let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
                     decoded.insert((*trie, *page), events.len() as u64);
                     for event in events {
-                        if tries[*trie].hides(&event.header()) || !admitted(&event) { continue; }
+                        let Some(event) = tries[*trie].clip_event(event) else { continue; };
+                        if !admitted(&event) { continue; }
                         let StoredOperation::Put(cells) = &event.operation else { continue };
                         let Some(id) = cells.get("_id") else { continue };
                         if resolved.contains(&event.iid) { continue; }
@@ -454,7 +455,9 @@ impl<'a> Reader<'a> {
         for (first, trie, page) in pages {
             if past(&iids, first) { break; }
             for event in keyed[trie].events(page, &self.memory, Some(&columns)).await? {
-                if lo <= event.iid && event.iid <= hi && !tries[trie].hides(&event.header()) {
+                if lo <= event.iid && event.iid <= hi
+                    && let Some(event) = tries[trie].clip_event(event)
+                {
                     consider(&mut iids, event);
                 }
             }
@@ -548,8 +551,8 @@ impl<'a> Reader<'a> {
                 decoded.insert((trie, page), events.len() as u64);
                 let mut held = Vec::new();
                 for row in 0..events.len() {
-                    let header = events.header(row)?;
-                    if tries[trie].hides(&header) || !admitted(header) { continue; }
+                    let Some(header) = tries[trie].clip_header(events.header(row)?) else { continue; };
+                    if !admitted(header) { continue; }
                     let Ok(index) = iids.binary_search(&header.iid) else { continue };
                     held.push((index, row, header));
                 }

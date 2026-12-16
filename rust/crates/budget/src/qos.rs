@@ -1,0 +1,624 @@
+//! Pure, deterministic multi-resource Dominant Resource Fairness (DRF) and Deficit Round-Robin (DRR)
+//! QoS governor across `(memory_bytes, cpu_work_units, log_append_bytes_per_sec, active_requests)` per [`DatabaseId`].
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
+
+use rtdb_value::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, Overload, Result};
+
+/// Node-wide capacities across the four governed resource dimensions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResourceCapacities {
+    pub memory_bytes: u64,
+    pub cpu_work_units: u64,
+    pub log_append_bytes_per_sec: u64,
+    pub active_requests: u64,
+}
+
+impl ResourceCapacities {
+    /// Derives default multi-resource capacities scaled from execution memory.
+    pub fn for_memory(memory_bytes: u64) -> Self {
+        let memory_bytes = memory_bytes.max(1);
+        let scale = (memory_bytes / (64 << 20)).max(1);
+        Self {
+            memory_bytes,
+            cpu_work_units: scale.saturating_mul(1_000),
+            log_append_bytes_per_sec: scale.saturating_mul(64 << 20),
+            active_requests: scale.saturating_mul(128),
+        }
+    }
+}
+
+impl Default for ResourceCapacities {
+    fn default() -> Self {
+        Self::for_memory(crate::memory::DEFAULT_EXECUTION_MEMORY_BYTES as u64)
+    }
+}
+
+/// Multi-resource consumption or request vector across all four governed dimensions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResourceDemand {
+    pub memory_bytes: u64,
+    pub cpu_work_units: u64,
+    pub log_append_bytes_per_sec: u64,
+    pub active_requests: u64,
+}
+
+impl ResourceDemand {
+    pub const fn request(active_requests: u64) -> Self {
+        Self { memory_bytes: 0, cpu_work_units: 0, log_append_bytes_per_sec: 0, active_requests }
+    }
+
+    pub const fn saturating_add(self, rhs: Self) -> Self {
+        Self {
+            memory_bytes: self.memory_bytes.saturating_add(rhs.memory_bytes),
+            cpu_work_units: self.cpu_work_units.saturating_add(rhs.cpu_work_units),
+            log_append_bytes_per_sec: self.log_append_bytes_per_sec.saturating_add(rhs.log_append_bytes_per_sec),
+            active_requests: self.active_requests.saturating_add(rhs.active_requests),
+        }
+    }
+
+    pub const fn saturating_sub(self, rhs: Self) -> Self {
+        Self {
+            memory_bytes: self.memory_bytes.saturating_sub(rhs.memory_bytes),
+            cpu_work_units: self.cpu_work_units.saturating_sub(rhs.cpu_work_units),
+            log_append_bytes_per_sec: self.log_append_bytes_per_sec.saturating_sub(rhs.log_append_bytes_per_sec),
+            active_requests: self.active_requests.saturating_sub(rhs.active_requests),
+        }
+    }
+
+    pub const fn is_zero(self) -> bool {
+        self.memory_bytes == 0
+            && self.cpu_work_units == 0
+            && self.log_append_bytes_per_sec == 0
+            && self.active_requests == 0
+    }
+}
+
+/// Per-tenant QoS policy in a [`QosGovernor`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TenantQos {
+    /// Relative DRF/DRR weight (0 is clamped to 1).
+    pub weight: u32,
+    /// Guaranteed minimum share fraction in `[0.0, 1.0]` of node capacity, even when idle.
+    pub min_share: f64,
+    /// Maximum burst share fraction in `(0.0, 1.0]` of total node capacity.
+    pub max_burst: f64,
+}
+
+impl TenantQos {
+    pub fn normalized(self) -> Self {
+        let weight = self.weight.max(1);
+        let min_share = self.min_share.clamp(0.0, 1.0);
+        let max_burst = self.max_burst.clamp(min_share.max(0.01), 1.0);
+        Self { weight, min_share, max_burst }
+    }
+}
+
+impl Default for TenantQos {
+    fn default() -> Self {
+        Self { weight: 1, min_share: 0.0, max_burst: 1.0 }
+    }
+}
+
+/// Read-only observability view of one tenant inside [`QosGovernor`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TenantQosStats {
+    pub tenant: DatabaseId,
+    pub qos: TenantQos,
+    pub usage: ResourceDemand,
+    pub dominant_share: f64,
+    pub weighted_dominant_share: f64,
+    pub deficit: f64,
+    pub admitted: u64,
+    pub throttled: u64,
+}
+
+#[derive(Clone, Debug)]
+struct TenantRecord {
+    qos: TenantQos,
+    usage: ResourceDemand,
+    deficit: f64,
+    queued: u64,
+    admitted: u64,
+    throttled: u64,
+}
+
+/// Pure, deterministic multi-resource DRF + Deficit Round-Robin QoS governor.
+#[derive(Clone, Debug)]
+pub struct QosGovernor {
+    capacities: ResourceCapacities,
+    tenants: BTreeMap<DatabaseId, TenantRecord>,
+    total_usage: ResourceDemand,
+    total_weight: u64,
+    drr_ring: VecDeque<DatabaseId>,
+    drr_quantum: f64,
+}
+
+impl QosGovernor {
+    pub fn new(capacities: ResourceCapacities) -> Self {
+        Self {
+            capacities,
+            tenants: BTreeMap::new(),
+            total_usage: ResourceDemand::default(),
+            total_weight: 0,
+            drr_ring: VecDeque::new(),
+            drr_quantum: 1.0,
+        }
+    }
+
+    pub fn capacities(&self) -> ResourceCapacities { self.capacities }
+    pub fn active_tenants(&self) -> usize { self.tenants.len() }
+    pub fn total_usage(&self) -> ResourceDemand { self.total_usage }
+
+    /// Registers or updates a tenant's QoS policy.
+    pub fn register(&mut self, tenant: DatabaseId, qos: TenantQos) {
+        let qos = qos.normalized();
+        match self.tenants.get_mut(&tenant) {
+            Some(entry) => {
+                let old = u64::from(entry.qos.weight);
+                self.total_weight = self.total_weight.saturating_sub(old).saturating_add(u64::from(qos.weight));
+                entry.qos = qos;
+            }
+            None => {
+                self.total_weight = self.total_weight.saturating_add(u64::from(qos.weight));
+                self.tenants.insert(tenant, TenantRecord {
+                    qos,
+                    usage: ResourceDemand::default(),
+                    deficit: 0.0,
+                    queued: 0,
+                    admitted: 0,
+                    throttled: 0,
+                });
+            }
+        }
+    }
+
+    /// Cleanly deregisters `tenant` (e.g. on park/evict), releasing its tracked resources and removing it from DRR.
+    pub fn deregister(&mut self, tenant: DatabaseId) {
+        if let Some(entry) = self.tenants.remove(&tenant) {
+            self.total_weight = self.total_weight.saturating_sub(u64::from(entry.qos.weight));
+            self.total_usage = self.total_usage.saturating_sub(entry.usage);
+            self.drr_ring.retain(|id| *id != tenant);
+        }
+    }
+
+    /// Computes a tenant's DRF dominant share `max_r (usage_r / capacity_r)`.
+    pub fn dominant_share(&self, usage: ResourceDemand) -> f64 {
+        let c = self.capacities;
+        let ratio = |u: u64, cap: u64| if cap == 0 { 0.0 } else { (u as f64) / (cap as f64) };
+        ratio(usage.memory_bytes, c.memory_bytes)
+            .max(ratio(usage.cpu_work_units, c.cpu_work_units))
+            .max(ratio(usage.log_append_bytes_per_sec, c.log_append_bytes_per_sec))
+            .max(ratio(usage.active_requests, c.active_requests))
+    }
+
+    /// Computes a tenant's normalized weight `w_i / sum(active_weights)`.
+    fn normalized_weight(&self, weight: u32) -> f64 {
+        let w = f64::from(weight.max(1));
+        let sum = (self.total_weight as f64).max(w);
+        w / sum
+    }
+
+    /// Effective fair-share fraction for `entry`: `max(normalized_weight, min_share)` capped at `1.0`.
+    fn fair_fraction(&self, entry: &TenantRecord) -> f64 {
+        self.normalized_weight(entry.qos.weight).max(entry.qos.min_share).min(1.0)
+    }
+
+    /// Protected fraction for sibling `other` under contention:
+    /// - When `other` is actively using resources or has queued work, protect its full fair share.
+    /// - When `other` is completely idle (`usage == 0 && queued == 0`), protect only its explicit `min_share`
+    ///   so active siblings can elastically burst into idle headroom!
+    fn protected_sibling_fraction(&self, other: &TenantRecord) -> f64 {
+        if other.usage.is_zero() && other.queued == 0 {
+            other.qos.min_share.min(self.fair_fraction(other))
+        } else {
+            self.fair_fraction(other)
+        }
+    }
+
+    /// Attempts to admit `demand` for `tenant`. Auto-registers unknown tenants with default QoS.
+    /// Under contention, refuses over-share tenants with a typed `Anomaly` overload before starving
+    /// any under-share tenant.
+    pub fn admit(&mut self, tenant: DatabaseId, demand: ResourceDemand) -> Result<()> {
+        if !self.tenants.contains_key(&tenant) {
+            self.register(tenant, TenantQos::default());
+        }
+        if demand.is_zero() {
+            return Ok(());
+        }
+        let next_total = self.total_usage.saturating_add(demand);
+        let c = self.capacities;
+        if next_total.memory_bytes > c.memory_bytes
+            || next_total.log_append_bytes_per_sec > c.log_append_bytes_per_sec
+        {
+            self.record_throttle(tenant);
+            return Err(Anomaly::overloaded(
+                Overload::ShareBytes,
+                format!("Node resource capacity reached for tenant {tenant}"),
+            ));
+        }
+        if next_total.cpu_work_units > c.cpu_work_units
+            || next_total.active_requests > c.active_requests
+        {
+            self.record_throttle(tenant);
+            return Err(Anomaly::overloaded(
+                Overload::Connections,
+                format!("Node concurrency or CPU capacity reached for tenant {tenant}"),
+            ));
+        }
+
+        let entry = &self.tenants[&tenant];
+        let max_burst = entry.qos.max_burst;
+        let next_usage = entry.usage.saturating_add(demand);
+        let next_dom = self.dominant_share(next_usage);
+        if next_dom > max_burst + 1e-12 {
+            self.record_throttle(tenant);
+            return Err(Anomaly::overloaded(
+                overload_for_demand(demand),
+                format!(
+                    "Tenant {tenant} exceeded max_burst ({next_dom:.3} > {max_burst:.3})"
+                ),
+            ));
+        }
+
+        let fair_frac = self.fair_fraction(entry);
+        if let Some(overload) = self.check_fair_share_contention(tenant, demand, next_usage, fair_frac) {
+            self.record_throttle(tenant);
+            return Err(Anomaly::overloaded(
+                overload,
+                format!(
+                    "Tenant {tenant} exceeded DRF fair share under contention (dominant_share={next_dom:.3}, fair={fair_frac:.3})"
+                ),
+            ));
+        }
+
+        let entry = self.tenants.get_mut(&tenant).expect("tenant registered");
+        entry.usage = next_usage;
+        entry.admitted = entry.admitted.saturating_add(1);
+        self.total_usage = next_total;
+        Ok(())
+    }
+
+    fn check_fair_share_contention(
+        &self,
+        tenant: DatabaseId,
+        demand: ResourceDemand,
+        next_usage: ResourceDemand,
+        fair_frac: f64,
+    ) -> Option<Overload> {
+        let dims: [(u64, u64, u64, u64, Overload, fn(&ResourceDemand) -> u64); 4] = [
+            (demand.memory_bytes, next_usage.memory_bytes, self.total_usage.memory_bytes, self.capacities.memory_bytes, Overload::ShareBytes, |d| d.memory_bytes),
+            (demand.log_append_bytes_per_sec, next_usage.log_append_bytes_per_sec, self.total_usage.log_append_bytes_per_sec, self.capacities.log_append_bytes_per_sec, Overload::ShareBytes, |d| d.log_append_bytes_per_sec),
+            (demand.cpu_work_units, next_usage.cpu_work_units, self.total_usage.cpu_work_units, self.capacities.cpu_work_units, Overload::Connections, |d| d.cpu_work_units),
+            (demand.active_requests, next_usage.active_requests, self.total_usage.active_requests, self.capacities.active_requests, Overload::Connections, |d| d.active_requests),
+        ];
+
+        for (req, next_u, total_u, cap, overload, get) in dims {
+            if req == 0 || cap == 0 {
+                continue;
+            }
+            let fair_cap = ((cap as f64) * fair_frac).floor() as u64;
+            if next_u <= fair_cap {
+                // Under-share on this dimension is always admitted!
+                continue;
+            }
+            // Over-share on this dimension: protect active siblings' unused fair shares (and idle siblings' min_share).
+            let protected_other: u64 = self.tenants.iter()
+                .filter(|&(&id, _)| id != tenant)
+                .map(|(_, other)| {
+                    let other_floor = ((cap as f64) * self.protected_sibling_fraction(other)).floor() as u64;
+                    other_floor.saturating_sub(get(&other.usage))
+                })
+                .fold(0u64, u64::saturating_add);
+            if total_u.saturating_add(req).saturating_add(protected_other) > cap {
+                return Some(overload);
+            }
+        }
+        None
+    }
+
+    fn record_throttle(&mut self, tenant: DatabaseId) {
+        if let Some(entry) = self.tenants.get_mut(&tenant) {
+            entry.throttled = entry.throttled.saturating_add(1);
+        }
+    }
+
+    /// Releases previously admitted `demand` for `tenant`.
+    pub fn release(&mut self, tenant: DatabaseId, demand: ResourceDemand) {
+        if let Some(entry) = self.tenants.get_mut(&tenant) {
+            let released = ResourceDemand {
+                memory_bytes: demand.memory_bytes.min(entry.usage.memory_bytes),
+                cpu_work_units: demand.cpu_work_units.min(entry.usage.cpu_work_units),
+                log_append_bytes_per_sec: demand.log_append_bytes_per_sec.min(entry.usage.log_append_bytes_per_sec),
+                active_requests: demand.active_requests.min(entry.usage.active_requests),
+            };
+            entry.usage = entry.usage.saturating_sub(released);
+            self.total_usage = self.total_usage.saturating_sub(released);
+        }
+    }
+
+    /// Enqueues one unit of pending work for `tenant` in the DRF/DRR fair scheduler.
+    pub fn enqueue(&mut self, tenant: DatabaseId) {
+        if !self.tenants.contains_key(&tenant) {
+            self.register(tenant, TenantQos::default());
+        }
+        let entry = self.tenants.get_mut(&tenant).expect("tenant registered");
+        let newly_queued = entry.queued == 0;
+        entry.queued = entry.queued.saturating_add(1);
+        if newly_queued {
+            self.drr_ring.push_back(tenant);
+        }
+    }
+
+    /// Selects the next queued tenant to run using weighted DRF + Deficit Round-Robin:
+    /// prioritizes the lowest weighted dominant share, breaking ties via weighted DRR deficit.
+    pub fn next_scheduled(&mut self, cost: f64) -> Option<DatabaseId> {
+        let cost = cost.max(0.01);
+        let len = self.drr_ring.len();
+        if len == 0 {
+            return None;
+        }
+        // First pick among queued tenants with strictly minimal weighted dominant share (DRF);
+        // when tied (e.g. equal current usage), advance Deficit Round-Robin with weighted quantum.
+        let mut best_idx = None;
+        let mut best_wds = f64::INFINITY;
+        let mut all_equal_wds = true;
+        let mut first_wds = None;
+
+        for (idx, &tenant) in self.drr_ring.iter().enumerate() {
+            let Some(entry) = self.tenants.get(&tenant) else { continue };
+            if entry.queued == 0 { continue; }
+            let wds = self.dominant_share(entry.usage) / self.normalized_weight(entry.qos.weight);
+            match first_wds {
+                None => first_wds = Some(wds),
+                Some(first) if (wds - first).abs() > 1e-9 => all_equal_wds = false,
+                _ => {}
+            }
+            if wds < best_wds - 1e-9 {
+                best_wds = wds;
+                best_idx = Some(idx);
+            }
+        }
+
+        if !all_equal_wds && let Some(idx) = best_idx {
+            let tenant = self.drr_ring.remove(idx)?;
+            let entry = self.tenants.get_mut(&tenant)?;
+            entry.queued -= 1;
+            if entry.queued > 0 {
+                self.drr_ring.push_back(tenant);
+            }
+            return Some(tenant);
+        }
+
+        // Standard weighted Deficit Round-Robin loop.
+        loop {
+            let tenant = self.drr_ring.pop_front()?;
+            let Some(entry) = self.tenants.get_mut(&tenant) else { continue };
+            if entry.queued == 0 {
+                entry.deficit = 0.0;
+                continue;
+            }
+            entry.deficit += self.drr_quantum * f64::from(entry.qos.weight);
+            if entry.deficit + 1e-12 >= cost {
+                entry.deficit -= cost;
+                entry.queued -= 1;
+                if entry.queued > 0 {
+                    self.drr_ring.push_back(tenant);
+                } else {
+                    entry.deficit = 0.0;
+                }
+                return Some(tenant);
+            }
+            self.drr_ring.push_back(tenant);
+        }
+    }
+
+    pub fn stats(&self, tenant: DatabaseId) -> Option<TenantQosStats> {
+        let entry = self.tenants.get(&tenant)?;
+        let dominant_share = self.dominant_share(entry.usage);
+        let weighted_dominant_share = dominant_share / self.normalized_weight(entry.qos.weight);
+        Some(TenantQosStats {
+            tenant,
+            qos: entry.qos,
+            usage: entry.usage,
+            dominant_share,
+            weighted_dominant_share,
+            deficit: entry.deficit,
+            admitted: entry.admitted,
+            throttled: entry.throttled,
+        })
+    }
+}
+
+fn overload_for_demand(demand: ResourceDemand) -> Overload {
+    if demand.memory_bytes > 0 || demand.log_append_bytes_per_sec > 0 {
+        Overload::ShareBytes
+    } else {
+        Overload::Connections
+    }
+}
+
+/// Thread-safe shared wrapper around [`QosGovernor`] for process/node assembly.
+#[derive(Debug)]
+pub struct SharedQosGovernor {
+    inner: Mutex<QosGovernor>,
+}
+
+/// RAII lease releasing a tenant's admitted [`ResourceDemand`] on drop.
+#[derive(Debug)]
+pub struct QosLease {
+    governor: Arc<SharedQosGovernor>,
+    tenant: DatabaseId,
+    demand: ResourceDemand,
+}
+
+impl Drop for QosLease {
+    fn drop(&mut self) {
+        self.governor.release(self.tenant, self.demand);
+    }
+}
+
+impl SharedQosGovernor {
+    pub fn new(capacities: ResourceCapacities) -> Arc<Self> {
+        Arc::new(Self { inner: Mutex::new(QosGovernor::new(capacities)) })
+    }
+
+    pub fn register(&self, tenant: DatabaseId, qos: TenantQos) {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).register(tenant, qos);
+    }
+
+    pub fn deregister(&self, tenant: DatabaseId) {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).deregister(tenant);
+    }
+
+    pub fn admit_lease(self: &Arc<Self>, tenant: DatabaseId, demand: ResourceDemand) -> Result<QosLease> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).admit(tenant, demand)?;
+        Ok(QosLease { governor: Arc::clone(self), tenant, demand })
+    }
+
+    pub fn admit_request(self: &Arc<Self>, tenant: DatabaseId) -> Result<QosLease> {
+        self.admit_lease(tenant, ResourceDemand::request(1))
+    }
+
+    pub fn release(&self, tenant: DatabaseId, demand: ResourceDemand) {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).release(tenant, demand);
+    }
+
+    pub fn stats(&self, tenant: DatabaseId) -> Option<TenantQosStats> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).stats(tenant)
+    }
+
+    pub fn active_tenants(&self) -> usize {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).active_tenants()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::error::{BusyKind, Kind};
+
+    fn db(n: u64) -> DatabaseId { DatabaseId::from_log_number(u128::from(n)) }
+
+    #[test]
+    fn noisy_neighbor_bursting_10x_cannot_starve_sibling_drf_share() {
+        let caps = ResourceCapacities {
+            memory_bytes: 1_000,
+            cpu_work_units: 100,
+            log_append_bytes_per_sec: 10_000,
+            active_requests: 20,
+        };
+        let mut gov = QosGovernor::new(caps);
+        gov.register(db(1), TenantQos::default());
+        gov.register(db(2), TenantQos::default());
+
+        // Tenant B is active with a small baseline (1 request, 100 memory, 10 cpu, 1000 log bps).
+        let b_base = ResourceDemand {
+            memory_bytes: 100,
+            cpu_work_units: 10,
+            log_append_bytes_per_sec: 1_000,
+            active_requests: 1,
+        };
+        gov.admit(db(2), b_base).unwrap();
+
+        // Tenant A attempts to burst 10x on requests & log bandwidth: capped at its 50% fair share!
+        let mut a_admitted = 0;
+        let mut a_throttled = 0;
+        for _ in 0..100 {
+            match gov.admit(db(1), ResourceDemand {
+                memory_bytes: 0,
+                cpu_work_units: 5,
+                log_append_bytes_per_sec: 500,
+                active_requests: 1,
+            }) {
+                Ok(()) => a_admitted += 1,
+                Err(err) => {
+                    assert!(matches!(err.code.kind, Kind::Busy(BusyKind::Overloaded(_))));
+                    a_throttled += 1;
+                }
+            }
+        }
+        assert_eq!(a_admitted, 10, "A gets its full 50% fair share (10/20 requests, 50/100 cpu, 5000/10000 log)");
+        assert_eq!(a_throttled, 90);
+
+        // Tenant B still receives its full remaining 50% fair share across all 4 dimensions!
+        gov.admit(db(2), ResourceDemand {
+            memory_bytes: 400,
+            cpu_work_units: 40,
+            log_append_bytes_per_sec: 4_000,
+            active_requests: 9,
+        }).expect("under-share tenant B must never be starved by tenant A's burst");
+        assert_eq!(gov.stats(db(2)).unwrap().usage.active_requests, 10);
+    }
+
+    #[test]
+    fn uncontended_tenant_bursts_elastically_into_idle_headroom_and_deregistration_frees_weight() {
+        let caps = ResourceCapacities {
+            memory_bytes: 1_000,
+            cpu_work_units: 100,
+            log_append_bytes_per_sec: 1_000,
+            active_requests: 10,
+        };
+        let mut gov = QosGovernor::new(caps);
+        gov.register(db(1), TenantQos { weight: 1, min_share: 0.0, max_burst: 1.0 });
+        gov.register(db(2), TenantQos { weight: 1, min_share: 0.0, max_burst: 1.0 });
+
+        // Because db(2) is completely idle with min_share=0, db(1) can elastically burst to 100% of capacity!
+        gov.admit(db(1), ResourceDemand {
+            memory_bytes: 900,
+            cpu_work_units: 90,
+            log_append_bytes_per_sec: 900,
+            active_requests: 9,
+        }).expect("elastic burst into idle headroom");
+        assert_eq!(gov.stats(db(1)).unwrap().dominant_share, 0.9);
+
+        // Deregistering db(1) cleanly releases all tracked usage and removes its weight.
+        gov.deregister(db(1));
+        assert_eq!(gov.active_tenants(), 1);
+        assert_eq!(gov.total_usage(), ResourceDemand::default());
+    }
+
+    #[test]
+    fn deficit_round_robin_and_drf_prevent_burst_starvation() {
+        let caps = ResourceCapacities {
+            memory_bytes: 1_000,
+            cpu_work_units: 100,
+            log_append_bytes_per_sec: 1_000,
+            active_requests: 100,
+        };
+        let mut gov = QosGovernor::new(caps);
+        gov.register(db(1), TenantQos { weight: 1, min_share: 0.0, max_burst: 1.0 });
+        gov.register(db(2), TenantQos { weight: 1, min_share: 0.0, max_burst: 1.0 });
+
+        // Tenant A floods 10 queued tasks; Tenant B enqueues 3.
+        for _ in 0..10 { gov.enqueue(db(1)); }
+        for _ in 0..3 { gov.enqueue(db(2)); }
+
+        let mut served = Vec::new();
+        for _ in 0..6 {
+            served.push(gov.next_scheduled(1.0).unwrap());
+        }
+        // DRR alternates fairly: B gets all 3 of its tasks within the first 6 slots despite A's 10-task burst!
+        assert_eq!(served, vec![db(1), db(2), db(1), db(2), db(1), db(2)]);
+    }
+
+    #[test]
+    fn shared_governor_lease_releases_automatically_on_drop() {
+        let gov = SharedQosGovernor::new(ResourceCapacities {
+            memory_bytes: 1_000,
+            cpu_work_units: 100,
+            log_append_bytes_per_sec: 1_000,
+            active_requests: 2,
+        });
+        let l1 = gov.admit_request(db(1)).unwrap();
+        let l2 = gov.admit_request(db(1)).unwrap();
+        assert!(gov.admit_request(db(1)).is_err());
+        drop(l1);
+        let l3 = gov.admit_request(db(2)).unwrap();
+        drop((l2, l3));
+        assert_eq!(gov.stats(db(1)).unwrap().usage.active_requests, 0);
+        assert_eq!(gov.stats(db(2)).unwrap().usage.active_requests, 0);
+    }
+}

@@ -800,14 +800,14 @@ impl SeatLifecycle<'_> {
             Head::Hot { segment, .. } if segment == won.segment().id && observed.writer_epoch == won.version.0 => {}
             _ => return Err(rtdb_log::no_writer()),
         }
-        if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
-            let cell = rtdb_store::register::Cell::new(won.log.db.cell.as_str());
-            let database = rtdb_store::register::Db(self.database.options.database);
-            let limits = reader.read(&cell, database).await?;
-            self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
-        }
         let cold = won.root.decode()?;
         let opened = won.root.through;
+        let clean_cold = won.tail.is_empty()
+            && opened == observed.head.value.recorded()
+            && matches!(
+                won.segment().genesis.predecessor,
+                Predecessor::Empty | Predecessor::Checkpoint(_) | Predecessor::Root { .. }
+            );
         let named = match &won.segment().genesis.predecessor {
             Predecessor::Root { digest, through, chain, basis } if root_digest(&won.root.root) == *digest => {
                 if *through != opened {
@@ -838,33 +838,142 @@ impl SeatLifecycle<'_> {
         self.database.seat.phase.open_seat(super::seat::SeatOpened { version, at: opened })?;
         self.database.seat.opening_root = None;
         self.database.clear_exact_mirror();
-        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
-        let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
-        let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
-        let cold_cut_time = {
-            let cut = state.transactions.head().cut();
-            (cut.basis.position() > 0 && cut.system_time != Timestamp::MIN).then_some(cut.system_time)
+        let mut parked_checked: Option<Option<logkeeper_contract::SegmentRef>> = None;
+        let mut cold_put_done = false;
+        let (cold_birth_version, cold_cut_time) = if clean_cold {
+            let db_id = self.database.options.database;
+            let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
+            let db_reg = rtdb_store::register::Db(db_id);
+            let reservation_reader = match &self.database.options.reservation_policy {
+                crate::ReservationPolicy::Controlled(reader) => Some(Arc::clone(reader)),
+                crate::ReservationPolicy::Fixed(_) => None,
+            };
+            let preload_own_ledgers = cold.depth() == 0 && cold.lost().is_none();
+            let store = Arc::clone(&self.database.store);
+            let erasure_reader = Arc::clone(&self.database.erasure_reader);
+            let erase_ledger_bytes = self.database.options.erase_ledger_bytes;
+            let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
+            let parked_checkpoint = match &stand.segment.genesis.predecessor {
+                Predecessor::Checkpoint(checkpoint) => Some(checkpoint.clone()),
+                _ => None,
+            };
+            let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
+
+            let state_fut = Committed::from_cold(
+                db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold,
+            );
+            let head_fut = async {
+                self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)
+            };
+            let reservation_fut = async {
+                match reservation_reader {
+                    Some(reader) => reader.read(&cell, db_reg).await.map(Some),
+                    None => Ok(None),
+                }
+            };
+            let ledger_fut = async {
+                if !preload_own_ledgers {
+                    return Ok(false);
+                }
+                let lost = rtdb_lineage::lineage::loss_links(store.as_ref(), [db_id]).await?;
+                let chain = rtdb_lineage::lineage::through_losses(db_id, Vec::new(), &lost);
+                let _ = erasure_reader.refresh(
+                    &chain, erase_ledger_bytes, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,
+                ).await?;
+                Ok(true)
+            };
+            let parked_fut = async {
+                match &parked_checkpoint {
+                    Some(checkpoint) => log.parked_undropped(checkpoint).await.map_err(log_anomaly),
+                    None => Ok(None),
+                }
+            };
+            let cold_put_fut = async {
+                if needs_cold_put {
+                    rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(
+                        store.as_ref(), db_id, writer_epoch.epoch.0, &root,
+                    ).await?;
+                }
+                Ok::<bool, Anomaly>(needs_cold_put)
+            };
+
+            let (state, through, limits, ledgers_preloaded, parked, did_put) = tokio::try_join!(
+                state_fut,
+                head_fut,
+                reservation_fut,
+                ledger_fut,
+                parked_fut,
+                cold_put_fut,
+            )?;
+            if let Some(limits) = limits {
+                self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
+            }
+            parked_checked = Some(parked);
+            cold_put_done = did_put;
+            let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
+            let cold_cut_time = {
+                let cut = state.transactions.head().cut();
+                (cut.basis.position() > 0 && cut.system_time != Timestamp::MIN).then_some(cut.system_time)
+            };
+            let has_ancestors = !state.transactions.head().meta.ancestors().is_empty();
+            let state = state.with_frame_facts(self.database.db_log.facts());
+            self.database.install_committed(state);
+            if let Some(basis) = &named {
+                self.check_root_basis(&cold, basis).await?;
+            }
+            // On a clean Cold wake `tail` is empty (so `recover_archive_prefix` has no tail segments);
+            // only replay if the segment already holds records above `opened`.
+            if through != opened {
+                self.database.catch_up(through).await?;
+            }
+            self.database.hold_birth_erases(&cold)?;
+            if ledgers_preloaded && !has_ancestors && through == opened {
+                self.database.publish_exact_mirror();
+            } else {
+                self.database.erasure_work().refresh_ledgers().await?;
+            }
+            self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
+            if self.database.state().epoch > writer_epoch.epoch {
+                return Err(rtdb_log::no_writer());
+            }
+            (cold_birth_version, cold_cut_time)
+        } else {
+            if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
+                let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
+                let database = rtdb_store::register::Db(self.database.options.database);
+                let limits = reader.read(&cell, database).await?;
+                self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
+            }
+            let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
+            let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
+            let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
+            let cold_cut_time = {
+                let cut = state.transactions.head().cut();
+                (cut.basis.position() > 0 && cut.system_time != Timestamp::MIN).then_some(cut.system_time)
+            };
+            let state = state.with_frame_facts(self.database.db_log.facts());
+            self.database.install_committed(state);
+            if let Some(basis) = &named {
+                self.check_root_basis(&cold, basis).await?;
+            }
+            self.database.recover_archive_prefix(opened).await?;
+            self.database.catch_up(through).await?;
+            self.database.hold_birth_erases(&cold)?;
+            self.database.erasure_work().refresh_ledgers().await?;
+            self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
+            if self.database.state().epoch > writer_epoch.epoch {
+                return Err(rtdb_log::no_writer());
+            }
+            (cold_birth_version, cold_cut_time)
         };
-        self.database.install_committed(state);
-        if let Some(basis) = &named {
-            self.check_root_basis(&cold, basis).await?;
-        }
-        self.database.recover_archive_prefix(opened).await?;
-        self.database.catch_up(through).await?;
-        self.database.hold_birth_erases(&cold)?;
-        self.database.erasure_work().refresh_ledgers().await?;
-        self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
-        if self.database.state().epoch > writer_epoch.epoch {
-            return Err(rtdb_log::no_writer());
-        }
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {
             // An empty birth has no inherited catalog to register before it opens.
             rtdb_fold_persisted::durable_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
         }
-        if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
+        if !cold_put_done && matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
             rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let is_birth = !matches!(cold, ColdRoot::Root(_));
@@ -879,10 +988,14 @@ impl SeatLifecycle<'_> {
         // A wake continues a checkpoint, so its parked segment is outside the rolled tail.
         // Finish the park after the claim checks and before installing append authority.
         let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
-        if let Predecessor::Checkpoint(checkpoint) = &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor
-            && let Some(parked) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
-        {
-            self.database.write_view().drop_parked_history(&log, &parked, checkpoint).await?;
+        if let Predecessor::Checkpoint(checkpoint) = &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
+            let parked = match parked_checked {
+                Some(parked) => parked,
+                None => log.parked_undropped(checkpoint).await.map_err(log_anomaly)?,
+            };
+            if let Some(parked) = parked {
+                self.database.write_view().drop_parked_history(&log, &parked, checkpoint).await?;
+            }
         }
         self.database.start_writer(writer_epoch, first, birth_at).await?;
         if claimed {

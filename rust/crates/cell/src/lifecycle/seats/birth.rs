@@ -11,7 +11,7 @@ impl Seats {
         let manifest = lineage(buffers.object_store().as_ref(), db.0).await?;
         if let Some(parent) = manifest.born_of {
             return Ok(Some(match parent.birth {
-                Birth::Fork { .. } => BirthOrigin::Fork(parent.database),
+                Birth::Fork { .. } | Birth::BitemporalFork { .. } => BirthOrigin::Fork(parent.database),
                 Birth::DeclaredLoss => BirthOrigin::DeclaredLoss(parent.database),
             }));
         }

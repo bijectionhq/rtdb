@@ -671,7 +671,7 @@ mod accelerator_tests {
                 data: object(through * 2), metadata: object(through * 2 + 1),
                 trie_key: Some(TrieKey::l0(Version(through)).unwrap().to_string()), ..Default::default()
             }).unwrap();
-            trie.with_fork_cap(capped.then_some(rtdb_catalog::ForkCap { at: through, position: 1, system_time: Timestamp(5) }))
+            trie.with_fork_cap(capped.then_some(rtdb_catalog::ForkCap { at: through, position: 1, system_time: Timestamp(5), valid_time: None }))
         });
         Arc::new(TrieCatalog::default().with_live_tries(docs(), tries).unwrap())
     }

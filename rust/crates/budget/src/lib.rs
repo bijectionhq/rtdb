@@ -3,7 +3,9 @@
 pub mod allocation;
 pub mod arena;
 pub mod credit;
+pub mod fair;
 pub mod future;
 pub mod lru;
 pub mod memory;
+pub mod qos;
 pub mod errors;

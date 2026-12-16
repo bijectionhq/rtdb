@@ -77,7 +77,7 @@ pub struct RootRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkCut {
     Head,
-    Exact { position: u64, time: Timestamp, cap: Option<Timestamp> },
+    Exact { position: u64, time: Timestamp, cap: Option<Timestamp>, valid_time: Option<Timestamp> },
     /// A loss successor of `lost`: it stays parked until `lost`'s checked `End` names it as its lost successor.
     /// `lost` is the parent when the successor forks the lost database's checkpoint, and the lost fork child when it
     /// inherits that child's fork root.
@@ -140,6 +140,14 @@ impl ForkRoot {
         }
     }
 
+    /// The valid-time upper bound for a bitemporal fork, if set.
+    pub fn valid_time(&self) -> Option<Timestamp> {
+        match self.cut {
+            ForkCut::Exact { valid_time, .. } => valid_time,
+            ForkCut::Head | ForkCut::DeclaredLoss { .. } => None,
+        }
+    }
+
     pub fn catalog_owner(&self) -> Uuid {
         self.filtered.as_ref().map(|image| image.owner)
             .or_else(|| self.shared.as_ref().map(|image| image.owner)).unwrap_or(self.parent)
@@ -152,7 +160,7 @@ impl ForkRoot {
         };
         match (&self.filtered, &self.shared, time) {
             (None, Some(image), Some(time)) if image.time == time && image.owner != self.parent => Ok(()),
-            (Some(_), None, _) | (None, None, None) => Ok(()),
+            (Some(_), None, _) | (None, None, _) => Ok(()),
             _ => Err(malformed("a capped shared fork must name its recorded catalog at the cap")),
         }
     }
@@ -629,12 +637,20 @@ impl ColdRoot {
                     ForkCut::Head => bytes.put_u8(0),
 
                     // Discriminator 1 (bare AsOf) is retired.
-                    ForkCut::Exact { position, time, cap } => {
+                    ForkCut::Exact { position, time, cap, valid_time: None } => {
                         bytes.put_u8(3);
                         bytes.put_u64(position);
                         bytes.put_i64(time.0);
                         bytes.put_u8(u8::from(cap.is_some()));
                         if let Some(cap) = cap { bytes.put_i64(cap.0); }
+                    }
+                    ForkCut::Exact { position, time, cap, valid_time: Some(valid_time) } => {
+                        bytes.put_u8(4);
+                        bytes.put_u64(position);
+                        bytes.put_i64(time.0);
+                        bytes.put_u8(u8::from(cap.is_some()));
+                        if let Some(cap) = cap { bytes.put_i64(cap.0); }
+                        bytes.put_i64(valid_time.0);
                     }
                     ForkCut::DeclaredLoss { lost } => {
                         bytes.put_u8(2);
@@ -723,7 +739,21 @@ impl ColdRoot {
                             1 if bytes.remaining() >= 9 => Some(Timestamp(bytes.get_i64())),
                             _ => return Err(malformed("a fork root's exact cut cap is malformed")),
                         };
-                        ForkCut::Exact { position, time, cap }
+                        ForkCut::Exact { position, time, cap, valid_time: None }
+                    }
+                    4 if bytes.remaining() >= 26 => {
+                        let position = bytes.get_u64();
+                        let time = Timestamp(bytes.get_i64());
+                        let cap = match take_u8(&mut bytes)? {
+                            0 => None,
+                            1 if bytes.remaining() >= 17 => Some(Timestamp(bytes.get_i64())),
+                            _ => return Err(malformed("a bitemporal fork root's exact cut cap is malformed")),
+                        };
+                        if bytes.remaining() < 9 {
+                            return Err(malformed("a bitemporal fork root's valid time is truncated"));
+                        }
+                        let valid_time = Some(Timestamp(bytes.get_i64()));
+                        ForkCut::Exact { position, time, cap, valid_time }
                     }
                     _ => return Err(malformed("a fork root's cut is malformed")),
                 };
@@ -1122,7 +1152,11 @@ pub async fn put_birth_root(
                 (None, ForkCut::Exact { time, .. }) => Some(time),
                 (None, _) => fork.as_of(),
             };
-            let birth = rtdb_lineage::lineage::Birth::Fork { at: version.0, as_of: as_of.map(|time| time.0) };
+            let birth = rtdb_lineage::lineage::Birth::fork(
+                version.0,
+                as_of.map(|time| time.0),
+                fork.valid_time().map(|time| time.0),
+            );
             rtdb_lineage::lineage::record_child(store, fork.parent, child, birth, t_birth_hi).await?;
         }
         _ => {}
@@ -1281,8 +1315,13 @@ mod tests {
             custody_edep: None,
         };
         let as_of = ColdRoot::Fork(ForkRoot {
-            cut: ForkCut::Exact { position: 4, time: Timestamp(5), cap: Some(Timestamp(6)) },
+            cut: ForkCut::Exact { position: 4, time: Timestamp(5), cap: Some(Timestamp(6)), valid_time: None },
             shared: Some(CappedFork { owner: Uuid::from_u128(3), digest: [3; 32], time: Timestamp(5) }),
+            ..fork.clone()
+        });
+        let bitemporal = ColdRoot::Fork(ForkRoot {
+            cut: ForkCut::Exact { position: 4, time: Timestamp(5), cap: Some(Timestamp(6)), valid_time: Some(Timestamp(77)) },
+            shared: None,
             ..fork.clone()
         });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork.clone() });
@@ -1295,7 +1334,7 @@ mod tests {
             ..fork.clone()
         });
         assert_eq!(filtered.depth(), 0);
-        for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
+        for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }

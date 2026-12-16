@@ -32,13 +32,15 @@ pub enum Request {
     },
     /// End the database `name` binds; disposal follows from its timer.
     Drop { name: String },
-    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head.
+    /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
     /// `window_secs` defaults to the parent's window, capped by the pool's `HistoryPolicy`.
     Fork {
         parent: String,
         child: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         as_of_micros: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        valid_time_micros: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
     },
@@ -227,7 +229,9 @@ mod tests {
             name: "x".into(), pool: Pool::new("p"), window_secs: None, stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default(),
         });
         let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","window_secs":60}"#).unwrap();
-        assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
+        assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, valid_time_micros: None, window_secs: Some(60) });
+        let bitemporal: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","as_of_micros":100,"valid_time_micros":250}"#).unwrap();
+        assert_eq!(bitemporal, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: Some(100), valid_time_micros: Some(250), window_secs: None });
         let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
     }

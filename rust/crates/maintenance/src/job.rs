@@ -557,7 +557,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_indexed_tables_cap_rewrites_are_planned_after_erasures_and_before_compaction_and_an_unindexed_tables_last() {
-        let capped = Some(ForkCap { at: 7, position: 5, system_time: Timestamp(5) });
+        let capped = Some(ForkCap { at: 7, position: 5, system_time: Timestamp(5), valid_time: None });
         let mut jobs = vec![
             job("plain", vec![input(1, FileClass::Current, capped)], None, None),
             job("plain", (2..6).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None),
@@ -612,7 +612,7 @@ pub(crate) mod tests {
         let meta = DbHead::genesis([1; 16]).define(ordered.clone(), definition, Timestamp::MIN).unwrap()
             .define(plain.clone(), BranchTable::default(), Timestamp::MIN).unwrap();
         assert!(meta.declares_accelerators(&ordered) && !meta.declares_accelerators(&plain));
-        let cap = ForkCap { at: 7, position: 5, system_time: Timestamp(5) };
+        let cap = ForkCap { at: 7, position: 5, system_time: Timestamp(5), valid_time: None };
         let rewrite = job("ordered", vec![input(1, FileClass::Current, Some(cap))], None, None);
         let compaction = job("plain", (2..6).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None);
         let (rewrite, compaction) = (rewrite.rank(meta.declares_accelerators(&ordered)), compaction.rank(meta.declares_accelerators(&plain)));

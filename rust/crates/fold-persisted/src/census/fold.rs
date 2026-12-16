@@ -56,6 +56,8 @@ pub struct CensusFold {
     aggregate: Aggregate,
     rows: OrdMap<RowId, Row>,
     due: OrdSet<(Timestamp, RowId)>,
+    #[serde(skip)]
+    deferred_cut: Option<rtdb_value::coord::TimedCut>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,13 +69,13 @@ pub(crate) struct CensusSummary {
 
 impl From<CensusSummary> for CensusFold {
     fn from(summary: CensusSummary) -> Self {
-        Self { time: summary.time, moment_time: summary.moment_time, aggregate: summary.aggregate, rows: OrdMap::new(), due: OrdSet::new() }
+        Self { time: summary.time, moment_time: summary.moment_time, aggregate: summary.aggregate, rows: OrdMap::new(), due: OrdSet::new(), deferred_cut: None }
     }
 }
 
 impl CensusFold {
     pub fn empty(register: CensusRegister) -> Self {
-        Self { time: Timestamp::MIN, moment_time: Timestamp::MIN, aggregate: Aggregate::empty(register), rows: OrdMap::new(), due: OrdSet::new() }
+        Self { time: Timestamp::MIN, moment_time: Timestamp::MIN, aggregate: Aggregate::empty(register), rows: OrdMap::new(), due: OrdSet::new(), deferred_cut: None }
     }
 
     pub fn aggregate(&self) -> &Aggregate { &self.aggregate }
@@ -376,6 +378,18 @@ impl CensusFold {
     pub fn start_moments(&mut self, at: Timestamp) {
         self.aggregate.reset_moments(at);
         self.moment_time = at;
+    }
+
+    /// Anchors this fold's data cut time and records a deferred census boundary for on-demand reconciliation
+    /// on O(1) zero-copy historical/bitemporal forks without scanning parent data pages synchronously.
+    pub fn defer_boundary(&mut self, cut: rtdb_value::coord::TimedCut) {
+        self.time = cut.system_time;
+        self.deferred_cut = Some(cut);
+    }
+
+    /// Returns the deferred census boundary awaiting on-demand reconciliation, if any.
+    pub fn deferred_boundary(&self) -> Option<rtdb_value::coord::TimedCut> {
+        self.deferred_cut
     }
 
     pub fn restore_moments(&mut self, before: &Self, at: Timestamp) -> Result<()> {

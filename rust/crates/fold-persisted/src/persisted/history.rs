@@ -3,13 +3,26 @@
 use crate::snapshot::ReadBasis;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-/// Where a fork cuts its parent's history: at its head, as of a system time, or through a committed position.
+/// Where a fork cuts its parent's history: at its head, as of a system time, through a committed position,
+/// or at a bitemporal `(valid_time, system_time)` coordinate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkFrom {
     Head,
     AsOf(Timestamp),
     Position(u64),
     Exact { position: u64, time: Timestamp },
+    /// A bitemporal fork cutting both the system-time axis (optional `system_time` or `position`, defaulting to Head)
+    /// and the valid-time axis (inclusive upper bound `valid_time`).
+    Bitemporal { system_time: Option<Timestamp>, position: Option<u64>, valid_time: Timestamp },
+}
+
+impl ForkFrom {
+    pub const fn valid_time(self) -> Option<Timestamp> {
+        match self {
+            Self::Bitemporal { valid_time, .. } => Some(valid_time),
+            Self::Head | Self::AsOf(_) | Self::Position(_) | Self::Exact { .. } => None,
+        }
+    }
 }
 
 /// The system times a database can be forked or restored at, `from` its history floor `through` its head.

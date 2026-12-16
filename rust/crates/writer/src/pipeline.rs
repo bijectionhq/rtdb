@@ -649,6 +649,18 @@ impl WriterCore {
 
         let mut fold = home.meta.census_fold().clone();
         fold.advance_at(time, moment_time)?;
+        if let Some(deferred_cut) = fold.deferred_boundary() {
+            let masked = self.erasure().masked(home);
+            fold = rtdb_fold_persisted::persisted::rebuild_census(
+                &masked,
+                &self.buffers,
+                &self.options.memory,
+                deferred_cut,
+                home.meta.census_register().clone(),
+            ).await?;
+            fold.start_moments(moment_time);
+            fold.advance_at(time, moment_time)?;
+        }
         let catalog = home.snapshot().table_catalog();
         let placed_masks = home.meta.source_erasures(&masks);
         let totals = fold.aggregate_with_erases(home.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;

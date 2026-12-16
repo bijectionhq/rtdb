@@ -201,7 +201,7 @@ impl Lineage {
             self.fork_pins.pin_fork(kept.child, PinnedRoot { at: rtdb_value::coord::Lsn(restore.through), root: restore.root })?;
         }
         self.record_restore(restore);
-        self.caps.push(ForkCap { at, position, system_time: cap });
+        self.caps.push(ForkCap { at, position, system_time: cap, valid_time: None });
         Ok(())
     }
 
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn a_restore_caps_every_file_before_its_record_and_keeps_the_fold_monotone() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(300) }));
+        assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(300), valid_time: None }));
         let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
         let kept = at(9, 900).restored(kept)?;
         assert_eq!(kept.lineage().fork_pins.fork_pin(&[7; 16]).map(|pin| (pin.at.0, pin.root)), Some((9, [9; 32])),
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(restored.lineage().id(), rtdb_keys::names::LineageId([1; 16]), "a restore in place keeps its fork family");
         let tied = at(9, 900).restored(restore(900))?;
-        assert_eq!(tied.lineage().inherited_cap(Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(900) }));
+        assert_eq!(tied.lineage().inherited_cap(Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(900), valid_time: None }));
         for invalid in [restore(901), Restore { position: 10, ..restore(300) }, Restore { at: 9, ..restore(300) }] {
             assert_eq!(at(9, 900).restored(invalid).unwrap_err().code, crate::errors::RESTORE_PAST_HEAD);
         }

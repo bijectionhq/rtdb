@@ -8,7 +8,7 @@
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
 use rtdb_database::attached::AWAKE_IDLE_FOOTPRINT;
-use std::{collections::{HashMap, VecDeque}, sync::Arc};
+use std::{collections::{BTreeMap, HashMap, VecDeque}, sync::Arc};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -208,13 +208,96 @@ impl Bucket {
     fn take(&mut self) { self.tokens -= 1.0; }
 }
 
+struct Waiter {
+    id: u64,
+    notify: Arc<Notify>,
+}
+
 struct State {
     activations: usize,
     queued: usize,
     geneses: Bucket,
     prefixes: HashMap<u8, Bucket>,
+    /// Per-database FIFO queues of waiting activations, drained in Deficit Round-Robin order.
+    waiters: BTreeMap<Uuid, VecDeque<Waiter>>,
+    /// Active databases with queued waiters in Deficit Round-Robin rotation order.
+    rr_order: VecDeque<Uuid>,
+    /// Deficit credits per waiting database.
+    deficits: HashMap<Uuid, u64>,
+    next_waiter_id: u64,
+    /// Targeted waiter chosen by [`State::wake_next_fair`] for the next freed activation slot.
+    granted_waiter: Option<u64>,
     /// The newest decisions, oldest first, at most [`MAX_OBSERVED`] ([`Admission::observed`]).
     observed: VecDeque<Observed>,
+}
+
+impl State {
+    fn enqueue_waiter(&mut self, database: Uuid) -> (u64, Arc<Notify>) {
+        let id = self.next_waiter_id;
+        self.next_waiter_id = self.next_waiter_id.wrapping_add(1);
+        let notify = Arc::new(Notify::new());
+        let queue = self.waiters.entry(database).or_default();
+        let first_for_db = queue.is_empty();
+        queue.push_back(Waiter { id, notify: Arc::clone(&notify) });
+        if first_for_db {
+            self.rr_order.push_back(database);
+            self.deficits.entry(database).or_insert(0);
+        }
+        self.queued += 1;
+        (id, notify)
+    }
+
+    fn has_waiter(&self, waiter_id: u64) -> bool {
+        self.waiters.values().any(|queue| queue.iter().any(|w| w.id == waiter_id))
+    }
+
+    fn take_waiter(&mut self, database: Uuid, waiter_id: u64) -> bool {
+        let Some(queue) = self.waiters.get_mut(&database) else { return false };
+        let Some(pos) = queue.iter().position(|w| w.id == waiter_id) else { return false };
+        queue.remove(pos);
+        self.queued = self.queued.saturating_sub(1);
+        if queue.is_empty() {
+            self.waiters.remove(&database);
+            self.rr_order.retain(|db| *db != database);
+            self.deficits.remove(&database);
+        }
+        true
+    }
+
+    fn remove_waiter(&mut self, database: Uuid, waiter_id: u64) {
+        self.take_waiter(database, waiter_id);
+        if self.granted_waiter == Some(waiter_id) {
+            self.granted_waiter = None;
+            self.wake_next_fair();
+        }
+    }
+
+    /// Wakes exactly one waiter from the next database in Deficit Round-Robin order,
+    /// avoiding thundering-herd wakeups and preventing one DB's burst from starving siblings.
+    fn wake_next_fair(&mut self) {
+        while let Some(db) = self.rr_order.pop_front() {
+            let Some(queue) = self.waiters.get(&db) else {
+                self.deficits.remove(&db);
+                continue;
+            };
+            let Some(front) = queue.front() else {
+                self.waiters.remove(&db);
+                self.deficits.remove(&db);
+                continue;
+            };
+            let deficit = self.deficits.entry(db).or_insert(0);
+            *deficit = deficit.saturating_add(1);
+            if *deficit >= 1 {
+                *deficit -= 1;
+                self.granted_waiter = Some(front.id);
+                front.notify.notify_one();
+                self.rr_order.push_back(db);
+                return;
+            }
+            self.rr_order.push_back(db);
+        }
+        self.granted_waiter = None;
+    }
 }
 
 /// One decision for a database's activation. A queued request is observed at each decision.
@@ -228,13 +311,12 @@ pub struct Observed {
 /// The most decisions [`Admission`] keeps for observation.
 const MAX_OBSERVED: usize = 256;
 
-/// Monitor Object: the node's admission state, which queued requests wait on. One lock, and every release or refill
-/// is a reason to re-evaluate, so a waiter arriving later may reach a different verdict.
+/// Monitor Object: the node's admission state, which queued requests wait on via a fair per-DB
+/// Deficit Round-Robin wake queue. Every release wakes only the next fair database's front waiter.
 pub struct Admission {
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
     options: AdmissionOptions,
     state: Mutex<State>,
-    changed: Notify,
 }
 
 /// One admitted activation, counted until it installs or fails.
@@ -244,8 +326,23 @@ pub struct Admitted<'a> {
 
 impl Drop for Admitted<'_> {
     fn drop(&mut self) {
-        self.admission.state.lock().activations -= 1;
-        self.admission.changed.notify_waiters();
+        let mut state = self.admission.state.lock();
+        state.activations -= 1;
+        state.wake_next_fair();
+    }
+}
+
+struct WaiterGuard<'a> {
+    admission: &'a Admission,
+    database: Uuid,
+    entry: Option<(u64, Arc<Notify>)>,
+}
+
+impl Drop for WaiterGuard<'_> {
+    fn drop(&mut self) {
+        if let Some((id, _)) = self.entry.take() {
+            self.admission.state.lock().remove_waiter(self.database, id);
+        }
     }
 }
 
@@ -258,22 +355,26 @@ impl Admission {
                 activations: 0, queued: 0,
                 geneses: Bucket::new(options.geneses_per_second, now),
                 prefixes: HashMap::new(),
+                waiters: BTreeMap::new(),
+                rr_order: VecDeque::new(),
+                deficits: HashMap::new(),
+                next_waiter_id: 1,
+                granted_waiter: None,
                 observed: VecDeque::new(),
             }),
             options,
-            changed: Notify::new(),
         }
     }
 
     /// Admits an activation under a storage prefix, reevaluating `load` until admitted, refused or the wait expires.
+    /// Queued waiters are woken in fair per-database Deficit Round-Robin order with targeted single-waiter wakeups.
     pub async fn admit(&self, activation: Activation, database: Uuid, prefix: u8, load: impl Fn() -> Load)
         -> std::result::Result<Admitted<'_>, ResidencyOverload>
     {
         let deadline = self.monotonic.now().into_tokio() + self.options.queue_within;
-        let mut queued = false;
+        let mut guard = WaiterGuard { admission: self, database, entry: None };
         loop {
-            let changed = self.changed.notified();
-            let decision = self.step(activation, database, prefix, load(), &mut queued);
+            let decision = self.step(activation, database, prefix, load(), &mut guard.entry);
             match decision {
                 Decision::Admit => return Ok(Admitted { admission: self }),
                 Decision::Refuse(cause) => return Err(cause),
@@ -281,17 +382,25 @@ impl Admission {
             }
             let now = self.monotonic.now().into_tokio();
             if now >= deadline {
-                self.dequeue(&mut queued);
+                drop(guard);
                 return Err(ResidencyOverload::WakesInFlight);
             }
+            let notify = Arc::clone(&guard.entry.as_ref().expect("queued waiter registered").1);
             // A pace refills with time, not with a release: look again within a tick even if nothing notifies.
             let tick = Duration::from_millis(50).min(deadline - now);
-            let _ = tokio::time::timeout(tick, changed).await;
+            let _ = tokio::time::timeout(tick, notify.notified()).await;
         }
     }
 
     /// The newest decisions this node took, oldest first.
     pub fn observed(&self) -> Vec<Observed> { self.state.lock().observed.iter().copied().collect() }
+
+    pub(crate) fn options(&self) -> AdmissionOptions { self.options }
+
+    /// Whether the node's current load would refuse an activation with `ResidencyOverload::AwakeState`.
+    pub(crate) fn is_awake_pressured(&self, load: Load) -> bool {
+        load.memory_available <= self.options.memory_per_open || load.open >= self.options.max_open
+    }
 
     pub(super) fn utilization(&self, load: Load, memory_limit: u64) -> f64 {
         let options = &self.options;
@@ -315,22 +424,36 @@ impl Admission {
         memory_used.max(open_used).max(wake_used).max(writes_used).max(genesis_used)
     }
 
-    fn dequeue(&self, queued: &mut bool) {
-        if std::mem::take(queued) {
-            self.state.lock().queued -= 1;
-        }
-    }
-
     /// One decision under the lock, and its effect on the state.
-    fn step(&self, activation: Activation, database: Uuid, prefix: u8, load: Load, queued: &mut bool) -> Decision {
+    fn step(
+        &self, activation: Activation, database: Uuid, prefix: u8, load: Load,
+        waiter: &mut Option<(u64, Arc<Notify>)>,
+    ) -> Decision {
         let options = &self.options;
         let now = self.monotonic.now().into_tokio();
         let mut state = self.state.lock();
         let state = &mut *state;
+        // Respect a pending fair DRR wakeup grant so a timer tick on another waiter cannot steal a sibling DB's slot.
+        if let Some(granted_id) = state.granted_waiter {
+            let is_granted = waiter.as_ref().is_some_and(|(id, _)| *id == granted_id);
+            if !is_granted && state.has_waiter(granted_id) {
+                if waiter.is_none() {
+                    if state.queued >= options.max_queued {
+                        return Decision::Refuse(ResidencyOverload::WakesInFlight);
+                    }
+                    *waiter = Some(state.enqueue_waiter(database));
+                }
+                return Decision::Queue(Short::Activations);
+            }
+            if !is_granted {
+                state.granted_waiter = None;
+            }
+        }
         let genesis = state.geneses.pace(options.geneses_per_second, now);
         let prefix_bucket = state.prefixes.entry(prefix).or_insert_with(|| Bucket::new(options.prefix_reads_per_second, now));
         let prefix_pace = prefix_bucket.pace(options.prefix_reads_per_second, now);
         let max_activations = options.max_activations.max(1);
+        let is_queued = waiter.is_some();
         let budgets = Budgets {
             memory_available: load.memory_available,
             memory_per_open: options.memory_per_open,
@@ -342,7 +465,7 @@ impl Admission {
             max_activations,
             failover_reserved: options.failover_reserved(),
             genesis, prefix: prefix_pace,
-            queued: state.queued - usize::from(*queued),
+            queued: state.queued.saturating_sub(usize::from(is_queued)),
             max_queued: options.max_queued,
         };
         let decision = decide(activation, &budgets);
@@ -353,15 +476,21 @@ impl Admission {
                 state.geneses.take();
                 if let Some(bucket) = state.prefixes.get_mut(&prefix) { bucket.take(); }
                 state.activations += 1;
-                if std::mem::take(queued) { state.queued -= 1; }
+                if let Some((id, _)) = waiter.take() {
+                    state.take_waiter(database, id);
+                    if state.granted_waiter == Some(id) {
+                        state.granted_waiter = None;
+                    }
+                }
             }
             Decision::Refuse(_) => {
-                if std::mem::take(queued) { state.queued -= 1; }
+                if let Some((id, _)) = waiter.take() {
+                    state.remove_waiter(database, id);
+                }
             }
             Decision::Queue(_) => {
-                if !*queued {
-                    *queued = true;
-                    state.queued += 1;
+                if waiter.is_none() {
+                    *waiter = Some(state.enqueue_waiter(database));
                 }
             }
         }
@@ -543,5 +672,63 @@ mod tests {
         }, rtdb_effects::system::monotonic());
         let _held = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
         assert_eq!(admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.err(), Some(ResidencyOverload::WakesInFlight));
+    }
+
+    #[tokio::test]
+    async fn deficit_round_robin_wake_queue_prevents_noisy_db_from_starving_sibling() {
+        let admission = Arc::new(Admission::new(AdmissionOptions {
+            max_activations: 1,
+            failover_share: 0.0,
+            geneses_per_second: 1_000.0,
+            prefix_reads_per_second: 1_000.0,
+            max_queued: 64,
+            queue_within: Duration::from_secs(5),
+            ..AdmissionOptions::default()
+        }, rtdb_effects::system::monotonic()));
+        let noisy_db = Uuid::from_u128(0xAA);
+        let sibling_db = Uuid::from_u128(0xBB);
+
+        // Hold the sole activation slot so subsequent requests enqueue.
+        let initial = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let mut tasks = Vec::new();
+
+        // Noisy DB bursts 6 queued requests first, followed by 3 from sibling DB.
+        for _ in 0..6 {
+            let adm = Arc::clone(&admission);
+            let order = Arc::clone(&order);
+            tasks.push(tokio::spawn(async move {
+                let lease = adm.admit(Activation::Failover, noisy_db, 1, load).await.unwrap();
+                order.lock().push(noisy_db);
+                tokio::task::yield_now().await;
+                drop(lease);
+            }));
+        }
+        // Let noisy_db tasks enqueue first.
+        for _ in 0..10 { tokio::task::yield_now().await; }
+        for _ in 0..3 {
+            let adm = Arc::clone(&admission);
+            let order = Arc::clone(&order);
+            tasks.push(tokio::spawn(async move {
+                let lease = adm.admit(Activation::Failover, sibling_db, 2, load).await.unwrap();
+                order.lock().push(sibling_db);
+                tokio::task::yield_now().await;
+                drop(lease);
+            }));
+        }
+        // Wait until all 9 waiters are enqueued.
+        while admission.state.lock().queued < 9 {
+            tokio::task::yield_now().await;
+        }
+        // Release the initial slot and let DRR drain all 9 queued activations.
+        drop(initial);
+        for task in tasks { task.await.unwrap(); }
+
+        let served = order.lock().clone();
+        assert_eq!(served.len(), 9);
+        // Under DRR, sibling_db receives all 3 of its turns within the first 6 activations (alternating A, B, A, B, A, B),
+        // rather than starving behind all 6 of noisy_db's burst requests!
+        let sibling_in_first_six = served[..6].iter().filter(|&&id| id == sibling_db).count();
+        assert_eq!(sibling_in_first_six, 3, "sibling DB must not be starved by noisy DB burst: {served:?}");
     }
 }

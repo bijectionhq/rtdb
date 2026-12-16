@@ -1331,7 +1331,7 @@ async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_ca
         cancellation: &execution.context.cancellation,
         basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
     let keys = [events[0].iid].into();
-    let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(rtdb_catalog::ForkCap { at: 2, position: 1, system_time: Timestamp(150) }));
+    let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(rtdb_catalog::ForkCap { at: 2, position: 1, system_time: Timestamp(150), valid_time: None }));
     let mut visited = Vec::new();
     primary_point_events(&request, &entry.slug, &capped, Some(IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
         visited.push((event.header.system_from, event.header.op));

@@ -234,8 +234,8 @@ impl NodeServing {
     /// Starts the serving region of a wake or handoff that answered `Writing`, unless it already serves.
     async fn serving(&self, db: Db, kind: WakeKind, outcome: Result<Outcome>, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         if matches!(&outcome, Ok(Outcome::Writing { .. })) {
-            let hold = self.serve_seated(db, kind).await?;
-            return self.confirm_use(db, hold).await;
+            let (hold, seat_version) = self.serve_seated(db, kind).await?;
+            return self.confirm_use(db, hold, Some(seat_version)).await;
         }
         Ok((self.verdict(db, outcome, budget).await?, None))
     }
@@ -255,7 +255,7 @@ impl NodeServing {
             };
             if let Some(entered) = entered {
                 return Some(match entered {
-                    Ok(attachment) => self.confirm_use(db, InUse { residency: self.me.clone(), db_id, attachment }).await,
+                    Ok(attachment) => self.confirm_use(db, InUse { residency: self.me.clone(), db_id, attachment }, None).await,
                     Err(error) => Err(error),
                 });
             }
@@ -278,8 +278,17 @@ impl NodeServing {
         })
     }
 
-    async fn confirm_use(&self, db: Db, hold: InUse) -> Result<(Verdict, Option<InUse>)> {
-        let verdict = self.writing_verdict(db).await?;
+    async fn confirm_use(&self, db: Db, hold: InUse, verified_epoch: Option<u64>) -> Result<(Verdict, Option<InUse>)> {
+        let verdict = match verified_epoch {
+            Some(writer_epoch) => Verdict::Accept {
+                scope: rtdb_cell_records::records::ServingScope {
+                    r#ref: rtdb_cell_records::records::ScopeRef { database_id: db, writer_epoch },
+                    pool: self.seats.pool().clone(),
+                    cell: self.seats.cell().clone(),
+                },
+            },
+            None => self.writing_verdict(db).await?,
+        };
         let hold = matches!(verdict, Verdict::Accept { .. }).then_some(hold);
         Ok((verdict, hold))
     }
@@ -347,8 +356,65 @@ impl NodeServing {
     }
 
     /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.
+    /// Under awake-state pressure (`open >= max_open` or `memory_available <= memory_per_open`), parks
+    /// oldest-idle serving seats first before refusing `ResidencyOverload::AwakeState`.
     async fn admit(&self, activation: Activation, db: Db) -> std::result::Result<Admitted<'_>, ResidencyOverload> {
-        self.admission.admit(activation, db.0, store_prefix(db.0), || self.load()).await
+        if self.admission.is_awake_pressured(self.load()) {
+            self.evict_idle_for_pressure(db).await;
+        }
+        match self.admission.admit(activation, db.0, store_prefix(db.0), || self.load()).await {
+            Ok(admitted) => Ok(admitted),
+            Err(ResidencyOverload::AwakeState) => {
+                if self.evict_idle_for_pressure(db).await > 0 {
+                    self.admission.admit(activation, db.0, store_prefix(db.0), || self.load()).await
+                } else {
+                    Err(ResidencyOverload::AwakeState)
+                }
+            }
+            Err(cause) => Err(cause),
+        }
+    }
+
+    /// Parks oldest-idle serving databases (`Usage::Serving(0)`) to relieve open-slot or memory pressure
+    /// before refusing `ResidencyOverload::AwakeState`.
+    pub(crate) async fn evict_idle_for_pressure(&self, exclude: Db) -> usize {
+        let exclude_id = DatabaseId::from(exclude.0);
+        let victims = self.residency.holdings.lock().lru_idle_victims();
+        let mut evicted = 0usize;
+        for victim in victims {
+            if victim == exclude_id {
+                continue;
+            }
+            if evicted > 0 && !self.admission.is_awake_pressured(self.load()) {
+                break;
+            }
+            let Some(transient_erase) = self.residency.holdings.lock().get(&victim).map(|(_, att)| att.erase_only.is_some()) else {
+                continue;
+            };
+            if !transient_erase && let Err(error) = self.plan_jobs(victim).await {
+                tracing::warn!(db_id = %victim, code = %error.code.name, "Skipping pressure eviction: maintenance demand publish failed");
+                continue;
+            }
+            match self.park_idle(victim, transient_erase).await {
+                Ok(true) => {
+                    evicted += 1;
+                    if !self.admission.is_awake_pressured(self.load()) {
+                        break;
+                    }
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(db_id = %victim, code = %error.code.name, "Pressure eviction of an idle seat failed");
+                }
+            }
+        }
+        evicted
+    }
+
+    /// Effective `idle_park` duration, tightened adaptively as node open-slot utilization rises above 75%.
+    pub(crate) fn effective_idle_park(&self) -> Duration {
+        let open = self.residency.holdings.lock().len();
+        adaptive_idle_park(self.idle_park, open, self.admission.options().max_open)
     }
 
     /// The node's own load, as admission reads it.
@@ -411,13 +477,14 @@ impl NodeServing {
     /// Starts the serving region over the writer of `db` seated here (`Tenancy::held`), unless it already serves:
     /// the node's open slot is reserved after the seat, and a refused slot or attach releases the seat, leaving the
     /// head `Hot{me}` with no writer for the next wake to seal onward.
-    async fn serve_seated(&self, db: Db, kind: WakeKind) -> Result<InUse> {
+    async fn serve_seated(&self, db: Db, kind: WakeKind) -> Result<(InUse, u64)> {
         let db_id = DatabaseId::from(db.0);
         let tenancy = self.acts.residency().get(db).ok_or_else(not_held)?;
         let turn = tenancy.lock_turn().await;
         let seated = tenancy.held().ok_or_else(not_held)?;
+        let seat_version = seated.seat_version;
         if self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| Arc::ptr_eq(&current.seat, &seated.seat)) {
-            return self.use_holding_for(db_id, kind)?.ok_or_else(not_held);
+            return Ok((self.use_holding_for(db_id, kind)?.ok_or_else(not_held)?, seat_version));
         }
         let started = async {
             let permit = self.attachments.reserve_open()?.ok_or_else(|| {
@@ -437,7 +504,7 @@ impl NodeServing {
             self.seats.release(db).await;
         }
         drop(turn);
-        started
+        started.map(|hold| (hold, seat_version))
     }
 
     /// Starts the serving region over `serving`, a writer of `db` just seated here: its progress reaches the writer
@@ -457,10 +524,20 @@ impl NodeServing {
         self.attachments.attach(catalog_name(db_id), Arc::clone(serving.handle()), placement, permit, access, self.seats.pool().to_string(), feed_key).await?;
         let now = self.monotonic.now().into_tokio();
         let transient_erase = erase_only.is_some();
-        let attached = self.residency.holdings.lock().attach(db_id, &serving, ServingAttachment {
-            erase_only, usage: Usage::Serving(1), due: None, appended: None, idle_since: None,
-            jobs: JobPlan::Deferred { recovering: rolled },
-        }, now);
+        let attached = {
+            let mut holdings = self.residency.holdings.lock();
+            let attached = holdings.attach(db_id, &serving, ServingAttachment {
+                erase_only, usage: Usage::Serving(1), due: None, appended: None, idle_since: None,
+                jobs: JobPlan::Deferred { recovering: rolled },
+            }, now);
+            if attached {
+                let effective = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
+                if effective < self.idle_park {
+                    holdings.tighten_idle_deadlines(effective, now);
+                }
+            }
+            attached
+        };
         if !attached { return Err(not_held()); }
         let hold = InUse { residency: self.me.clone(), db_id, attachment: hold_attachment };
         self.residency.rescheduled.notify_one();
@@ -554,7 +631,7 @@ impl NodeServing {
             // A failed refresh that left a writer can retry through the usual idle-park tick.
             let kind = if seated.transient_erase() { WakeKind::Erasure } else { WakeKind::Demand };
             match self.serve_seated(db, kind).await {
-                Ok(hold) => drop(hold),
+                Ok((hold, _)) => drop(hold),
                 Err(error) => tracing::warn!(%db, %error, "Recovery refresh could not start the writer's idle retry"),
             }
         }
@@ -618,13 +695,14 @@ impl NodeServing {
         let now = self.monotonic.now().into_tokio();
         let (usage, transient_erase, park_due) = {
             let holdings = self.residency.holdings.lock();
+            let effective_idle = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
             let Some((_, tenancy)) = holdings.get(&db_id) else { return; };
             let transient_erase = tenancy.erase_only.is_some();
             let park_due = (tenancy.usage == Usage::Serving(0)).then(|| {
                 if transient_erase {
                     now
                 } else {
-                    tenancy.idle_since.map_or(now, |since| since + self.idle_park)
+                    tenancy.idle_since.map_or(now, |since| since + effective_idle)
                 }
             });
             (tenancy.usage, transient_erase, park_due)
@@ -650,6 +728,7 @@ impl NodeServing {
         let now = self.monotonic.now().into_tokio();
         let notify = {
             let mut holdings = self.residency.holdings.lock();
+            let effective_idle = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
             let Some((seated, tenancy)) = holdings.get(&db_id) else { return };
             let maintenance_due = seated.seat.writer().status().roll_due.into_iter()
                 .chain(again.then_some(now + self.tick))
@@ -659,7 +738,7 @@ impl NodeServing {
                 None
             } else {
                 (tenancy.usage == Usage::Serving(0))
-                    .then(|| tenancy.idle_since.map_or(now, |since| since + self.idle_park))
+                    .then(|| tenancy.idle_since.map_or(now, |since| since + effective_idle))
             };
             maintenance_due.into_iter().chain(park_due).min()
                 .is_some_and(|next| holdings.schedule(db_id, next))
@@ -717,6 +796,22 @@ impl NodeServing {
         self.needs_reseal(db)
     }
 
+}
+
+/// High-water open-slot utilization above which `idle_park` tightens adaptively.
+const IDLE_PARK_HIGH_WATER: f64 = 0.75;
+
+/// Tightens `base` idle-park delay smoothly once open-slot utilization exceeds 75%,
+/// flooring at `MIN_TICK.min(base)` when saturated and never exceeding `base`.
+pub(crate) fn adaptive_idle_park(base: Duration, open: usize, max_open: usize) -> Duration {
+    let utilization = if max_open == 0 { 1.0 } else { (open as f64) / (max_open as f64) };
+    if utilization <= IDLE_PARK_HIGH_WATER {
+        return base;
+    }
+    let pressure = ((utilization - IDLE_PARK_HIGH_WATER) / (1.0 - IDLE_PARK_HIGH_WATER)).clamp(0.0, 1.0);
+    let scale = (1.0 - 0.95 * pressure).clamp(0.05, 1.0);
+    let floor = MIN_TICK.min(base);
+    base.mul_f64(scale).max(floor).min(base)
 }
 
 /// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`
@@ -827,6 +922,49 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
     assert_eq!(holdings.next_due(), Some(deadline));
     assert!(holdings.leave(db, &second, now));
     assert_eq!(holdings.take_due(now), vec![db]);
+}
+
+#[cfg(test)]
+#[test]
+fn adaptive_idle_park_tightens_above_high_water_mark() {
+    let base = Duration::from_secs(60);
+    assert_eq!(adaptive_idle_park(base, 0, 100), base);
+    assert_eq!(adaptive_idle_park(base, 75, 100), base);
+    let at_80 = adaptive_idle_park(base, 80, 100);
+    let at_90 = adaptive_idle_park(base, 90, 100);
+    let at_100 = adaptive_idle_park(base, 100, 100);
+    assert!(at_80 < base);
+    assert!(at_90 < at_80);
+    assert!(at_100 < at_90);
+    assert!(at_100 >= MIN_TICK);
+    let short = Duration::from_millis(2);
+    assert!(adaptive_idle_park(short, 100, 100) <= short);
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn lru_idle_victims_orders_oldest_idle_first_and_skips_active_and_parking_seats() {
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+    let ids = [1, 2, 3, 4].map(DatabaseId::from_log_number);
+    let residency = Residency::new(10, 10);
+    let base = Instant::now();
+    for (idx, id) in ids.iter().enumerate() {
+        cell.create(id.uuid()).await;
+        let idle_at = match idx {
+            0 => base + Duration::from_secs(30),
+            1 => base + Duration::from_secs(10),
+            2 => base + Duration::from_secs(20),
+            _ => base + Duration::from_secs(5),
+        };
+        attach_for_test(&residency, *id, Arc::new(Seat::new(cell.reader(id.uuid()).await)), None, idle_at);
+    }
+    // Mark ids[3] (oldest idle at +5s) as actively serving a request so it must NOT be evicted.
+    let _active = residency.holdings.lock().enter(ids[3], false).unwrap().unwrap();
+    assert_eq!(residency.holdings.lock().lru_idle_victims(), vec![ids[1], ids[2], ids[0]]);
+
+    // Mark ids[1] as Parking so it is excluded too.
+    residency.holdings.lock().get_mut(&ids[1]).unwrap().1.usage = Usage::Parking;
+    assert_eq!(residency.holdings.lock().lru_idle_victims(), vec![ids[2], ids[0]]);
 }
 
 #[cfg(test)]

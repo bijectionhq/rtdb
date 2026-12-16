@@ -56,8 +56,40 @@ pub type ForkEdges = BTreeMap<String, ForkEdge>;
 pub enum Birth {
     /// A fork of the parent's publication at position `at`, read as of `as_of` when its cut was a time.
     Fork { at: u64, as_of: Option<i64> },
+    /// A bitemporal fork of the parent's publication at position `at`, capped at `(valid_time, as_of)`.
+    BitemporalFork { at: u64, as_of: Option<i64>, valid_time: i64 },
     /// The parent's declared-loss successor.
     DeclaredLoss,
+}
+
+impl Birth {
+    pub const fn fork(at: u64, as_of: Option<i64>, valid_time: Option<i64>) -> Self {
+        match valid_time {
+            Some(valid_time) => Self::BitemporalFork { at, as_of, valid_time },
+            None => Self::Fork { at, as_of },
+        }
+    }
+
+    pub const fn fork_at(self) -> Option<u64> {
+        match self {
+            Self::Fork { at, .. } | Self::BitemporalFork { at, .. } => Some(at),
+            Self::DeclaredLoss => None,
+        }
+    }
+
+    pub const fn as_of(self) -> Option<i64> {
+        match self {
+            Self::Fork { as_of, .. } | Self::BitemporalFork { as_of, .. } => as_of,
+            Self::DeclaredLoss => None,
+        }
+    }
+
+    pub const fn valid_time(self) -> Option<i64> {
+        match self {
+            Self::BitemporalFork { valid_time, .. } => Some(valid_time),
+            Self::Fork { .. } | Self::DeclaredLoss => None,
+        }
+    }
 }
 
 /// The database one was born of, and how.
@@ -538,7 +570,7 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<
 pub async fn record_child(
     store: &UnitStore, parent: Uuid, child: Uuid, birth: Birth, t_birth_hi: Option<Timestamp>,
 ) -> Result<()> {
-    let Birth::Fork { at, .. } = birth else {
+    let Some(at) = birth.fork_at() else {
         return Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A declared-loss birth requires its inherited cut"));
     };
     record_parent(store, child, Parent { database: parent, birth, source_through: at, t_birth_hi }).await
@@ -706,7 +738,7 @@ pub async fn child_birth(store: &UnitStore, parent: Uuid, child: Uuid) -> Result
     let child = lineage(store, child).await?;
     if child.unlinked { return Ok(ChildBirth::NotForked); }
     Ok(match child.born_of {
-        Some(Parent { database, birth: Birth::Fork { at, as_of }, .. }) if database == parent => ChildBirth::Forked { at, as_of },
+        Some(Parent { database, birth: Birth::Fork { at, as_of } | Birth::BitemporalFork { at, as_of, .. }, .. }) if database == parent => ChildBirth::Forked { at, as_of },
         Some(_) => ChildBirth::NotForked,
         None => ChildBirth::Unrecorded,
     })

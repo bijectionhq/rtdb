@@ -955,7 +955,7 @@ mod tests {
         let indexes = restored.snapshot().trie_catalog().restoring_indexes();
         for table in [docs(), other()] {
             assert_eq!(indexes.table(&table), 1);
-            assert_eq!(restored.snapshot().trie_entries(&table)[0].fork_cap, Some(rtdb_catalog::ForkCap { at: 5, position: 1, system_time: Timestamp(1) }));
+            assert_eq!(restored.snapshot().trie_entries(&table)[0].fork_cap, Some(rtdb_catalog::ForkCap { at: 5, position: 1, system_time: Timestamp(1), valid_time: None }));
         }
     }
 
