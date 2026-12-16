@@ -8,3 +8,15 @@ The key-bucket adapter supplies Logkeeper's S3 and KMS clients over the same out
 The adapter uses native ETags for conditional object operations and native version IDs for inventory and retention.
 It stages bounded multipart chunks and completes them with a create-only precondition.
 Truncated version listings require an advancing native cursor before they can establish a complete census.
+
+== Local MinIO contract
+
+Run `dev/s3-contract-minio.sh` with a disposable local MinIO server to check provider compatibility.
+The script starts its own server and reports the production open probe, blob operations, and register operations separately.
+The open test expects RTDB to refuse a bucket without the required multipart-abort lifecycle action.
+The blob operations test bypasses only that lifecycle check.
+
+MinIO revision `9e49d5e7a648` failed the blob operations contract.
+A DELETE carrying the old object's ETag in `If-Match` reported success and removed the replacement.
+The contract requires a conflict and leaves the replacement and its ETag intact.
+A separate read before DELETE cannot enforce this condition because a concurrent writer can replace the object between requests.
