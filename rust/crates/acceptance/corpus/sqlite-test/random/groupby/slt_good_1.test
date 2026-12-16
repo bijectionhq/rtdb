@@ -1,40 +1,40 @@
 hash-threshold 8
 
 statement ok
-CREATE TABLE tab0(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab0(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab1(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab1(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-CREATE TABLE tab2(col0 INTEGER, col1 INTEGER, col2 INTEGER)
+CREATE TABLE tab2(_id BIGINT, col0 INTEGER, col1 INTEGER, col2 INTEGER)
 
 statement ok
-INSERT INTO tab0 VALUES(83,0,38)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (1, CAST(83 AS INTEGER), CAST(0 AS INTEGER), CAST(38 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(26,0,79)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (2, CAST(26 AS INTEGER), CAST(0 AS INTEGER), CAST(79 AS INTEGER))
 
 statement ok
-INSERT INTO tab0 VALUES(43,81,24)
+INSERT INTO tab0 (_id, col0, col1, col2) VALUES (3, CAST(43 AS INTEGER), CAST(81 AS INTEGER), CAST(24 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(22,6,8)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (1, CAST(22 AS INTEGER), CAST(6 AS INTEGER), CAST(8 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(28,57,45)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (2, CAST(28 AS INTEGER), CAST(57 AS INTEGER), CAST(45 AS INTEGER))
 
 statement ok
-INSERT INTO tab1 VALUES(82,44,71)
+INSERT INTO tab1 (_id, col0, col1, col2) VALUES (3, CAST(82 AS INTEGER), CAST(44 AS INTEGER), CAST(71 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(15,61,87)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (1, CAST(15 AS INTEGER), CAST(61 AS INTEGER), CAST(87 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(91,59,79)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (2, CAST(91 AS INTEGER), CAST(59 AS INTEGER), CAST(79 AS INTEGER))
 
 statement ok
-INSERT INTO tab2 VALUES(92,41,58)
+INSERT INTO tab2 (_id, col0, col1, col2) VALUES (3, CAST(92 AS INTEGER), CAST(41 AS INTEGER), CAST(58 AS INTEGER))
 
 query I rowsort
 SELECT DISTINCT - 53 AS col1 FROM tab2 AS cor0 GROUP BY cor0.col2
@@ -474,7 +474,7 @@ SELECT DISTINCT 20 AS col2 FROM tab2 AS cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( + 3, 40 * cor0.col0 ) AS col1 FROM tab1 AS cor0 GROUP BY cor0.col2
+SELECT + COALESCE ( + 3, 40 * MIN ( cor0.col0 ) ) AS col1 FROM tab1 AS cor0 GROUP BY cor0.col2
 ----
 3
 3
@@ -1365,7 +1365,7 @@ SELECT 67 AS col0 FROM tab1 cor0 CROSS JOIN tab1 AS cor1 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT + COALESCE ( 29, + tab1.col1 ) AS col0 FROM tab1, tab0 AS cor0, tab2 AS cor1 GROUP BY cor1.col2
+SELECT DISTINCT + COALESCE ( 29, + MIN ( tab1.col1 ) ) AS col0 FROM tab1, tab0 AS cor0, tab2 AS cor1 GROUP BY cor1.col2
 ----
 29
 
@@ -1763,7 +1763,7 @@ SELECT cor0.col0 FROM tab2 AS cor0 GROUP BY col1, col0, cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT + COALESCE ( - 85, + cor0.col2 + 58 ) FROM tab2 AS cor0 GROUP BY cor0.col1
+SELECT DISTINCT + COALESCE ( - 85, + MIN ( cor0.col2 ) + 58 ) FROM tab2 AS cor0 GROUP BY cor0.col1
 ----
 -85
 
@@ -2900,7 +2900,7 @@ SELECT ALL - cor0.col1 AS col1 FROM tab2 AS cor0 GROUP BY col1 HAVING NOT ( cor0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - + COALESCE ( - 95, + tab0.col0 ) AS col1 FROM tab0 GROUP BY tab0.col2
+SELECT DISTINCT - + COALESCE ( - 95, + MIN ( tab0.col0 ) ) AS col1 FROM tab0 GROUP BY tab0.col2
 ----
 95
 
@@ -3902,7 +3902,7 @@ SELECT + 59 FROM tab1 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT COALESCE ( cor0.col2, + 58, cor0.col1 * cor0.col0 ) col1 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT COALESCE ( cor0.col2, + 58, MIN ( cor0.col1 ) * MIN ( cor0.col0 ) ) col1 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 58
 79
@@ -3969,7 +3969,7 @@ NULL
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-549
-SELECT COALESCE ( + 1, cor0.col0 ) + - CAST ( NULL AS REAL ) FROM tab1, tab0 AS cor0, tab1 AS cor1 GROUP BY cor0.col1
+SELECT COALESCE ( + 1, MIN ( cor0.col0 ) ) + - CAST ( NULL AS REAL ) FROM tab1, tab0 AS cor0, tab1 AS cor1 GROUP BY cor0.col1
 ----
 NULL
 NULL
@@ -4237,7 +4237,7 @@ SELECT ALL 47 FROM tab2, tab2 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( 89, cor0.col1 * + cor0.col1 ) FROM tab0 cor0 GROUP BY cor0.col2, cor0.col2, cor0.col0
+SELECT + COALESCE ( 89, MIN ( cor0.col1 ) * + MIN ( cor0.col1 ) ) FROM tab0 cor0 GROUP BY cor0.col2, cor0.col2, cor0.col0
 ----
 89
 89
@@ -5463,7 +5463,7 @@ SELECT DISTINCT + cor0.col0 * - 69 col0 FROM tab2, tab1 AS cor0, tab0 AS cor1 GR
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - COALESCE ( - COALESCE ( + col0, tab1.col0 ), 76, + col1 ) AS col1 FROM tab1 GROUP BY col0
+SELECT - COALESCE ( - COALESCE ( + col0, tab1.col0 ), 76, + MIN ( col1 ) ) AS col1 FROM tab1 GROUP BY col0
 ----
 22
 28
@@ -5825,7 +5825,7 @@ SELECT + - 27 AS col1 FROM tab2 GROUP BY tab2.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - NULLIF ( + col2, cor0.col2 ) * - COALESCE ( 78, + cor0.col1 ) FROM tab0 AS cor0 GROUP BY cor0.col2
+SELECT - NULLIF ( + col2, cor0.col2 ) * - COALESCE ( 78, + MIN ( cor0.col1 ) ) FROM tab0 AS cor0 GROUP BY cor0.col2
 ----
 NULL
 NULL
@@ -7750,7 +7750,7 @@ SELECT DISTINCT cor0.col1 + cor0.col1 FROM tab2 cor0 GROUP BY col2, col0, cor0.c
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - COALESCE ( - COALESCE ( 69, col2, + 41, cor0.col1 ), - cor0.col2, 80 ) * cor0.col0 + 76 FROM tab0 cor0 GROUP BY cor0.col2, cor0.col0
+SELECT DISTINCT - COALESCE ( - COALESCE ( 69, col2, + 41, MIN ( cor0.col1 ) ), - cor0.col2, 80 ) * cor0.col0 + 76 FROM tab0 cor0 GROUP BY cor0.col2, cor0.col0
 ----
 1870
 3043
@@ -8606,7 +8606,7 @@ SELECT DISTINCT - 94 + - tab0.col2 FROM tab0 GROUP BY tab0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - COALESCE ( + COALESCE ( - 21, tab1.col0 ), + cor0.col0 ) * - cor0.col2 FROM tab1, tab2 AS cor0 GROUP BY cor0.col2
+SELECT - COALESCE ( + COALESCE ( - 21, MIN ( tab1.col0 ) ), + MIN ( cor0.col0 ) ) * - cor0.col2 FROM tab1, tab2 AS cor0 GROUP BY cor0.col2
 ----
 -1218
 -1659
@@ -10179,7 +10179,7 @@ SELECT ALL 14 * - COALESCE ( - 87, tab0.col2 ) AS col2 FROM tab0 GROUP BY tab0.c
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT CASE - 75 WHEN - 96 THEN - cor0.col1 * - ( cor0.col0 ) WHEN cor0.col0 THEN NULL END FROM tab1 AS cor0 GROUP BY cor0.col0
+SELECT CASE - 75 WHEN - 96 THEN - MIN ( cor0.col1 ) * - ( cor0.col0 ) WHEN cor0.col0 THEN NULL END FROM tab1 AS cor0 GROUP BY cor0.col0
 ----
 NULL
 NULL
@@ -11681,7 +11681,7 @@ SELECT ALL - 42 AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL COALESCE ( 72, + cor0.col2 + - 8 ) FROM tab1 cor0 CROSS JOIN tab0 AS cor1 GROUP BY cor0.col0
+SELECT ALL COALESCE ( 72, + MIN ( cor0.col2 ) + - 8 ) FROM tab1 cor0 CROSS JOIN tab0 AS cor1 GROUP BY cor0.col0
 ----
 72
 72
@@ -12881,7 +12881,7 @@ SELECT ( - cor0.col1 ) + + 59 * + cor0.col1 + 1 AS col0 FROM tab1 AS cor0 GROUP 
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( + cor0.col1, 84, cor0.col0 + cor0.col2 ) * - 62 AS col0 FROM tab2 cor0 GROUP BY cor0.col1
+SELECT COALESCE ( + cor0.col1, 84, MIN ( cor0.col0 ) + MIN ( cor0.col2 ) ) * - 62 AS col0 FROM tab2 cor0 GROUP BY cor0.col1
 ----
 -2542
 -3658
@@ -14339,7 +14339,7 @@ SELECT ALL 35 AS col0 FROM tab1 AS cor0 GROUP BY col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL - + COALESCE ( + 64, + col2 ) + + tab0.col0 FROM tab0 GROUP BY tab0.col0
+SELECT ALL - + COALESCE ( + 64, + MIN ( col2 ) ) + + tab0.col0 FROM tab0 GROUP BY tab0.col0
 ----
 -21
 -38
@@ -15474,7 +15474,7 @@ SELECT + 3 FROM tab2, tab1 AS cor0 GROUP BY tab2.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( + 55, - tab0.col2 + + tab0.col2 ) FROM tab0 GROUP BY tab0.col1
+SELECT COALESCE ( + 55, - MIN ( tab0.col2 ) + + MIN ( tab0.col2 ) ) FROM tab0 GROUP BY tab0.col1
 ----
 55
 55
@@ -15567,7 +15567,7 @@ SELECT + cor0.col2 FROM tab1, tab1 AS cor0, tab1 AS cor1 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL - COALESCE ( + 57, + cor0.col2 * cor0.col1 ) FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT ALL - COALESCE ( + 57, + MIN ( cor0.col2 ) * cor0.col1 ) FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 -57
 -57
@@ -15617,7 +15617,7 @@ SELECT DISTINCT - cor0.col0 * - ( 99 ) AS col0 FROM tab0 AS cor0 GROUP BY cor0.c
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT COALESCE ( - 26, - col2 * cor0.col0 ) col1 FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT DISTINCT COALESCE ( - 26, - MIN ( col2 ) * MIN ( cor0.col0 ) ) col1 FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 -26
 
@@ -16674,7 +16674,7 @@ SELECT + + cor0.col2 * cor0.col2 + - 4 FROM tab1, tab0 cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( 47, - 49 * cor0.col1, col0 * cor0.col1, + col2 + cor0.col0 * - cor0.col1 ) FROM tab0 AS cor0 GROUP BY cor0.col0
+SELECT + COALESCE ( 47, - 49 * MIN ( cor0.col1 ), col0 * MIN ( cor0.col1 ), + MIN ( col2 ) + cor0.col0 * - MIN ( cor0.col1 ) ) FROM tab0 AS cor0 GROUP BY cor0.col0
 ----
 47
 47
@@ -16749,7 +16749,7 @@ SELECT - - 7 col2 FROM tab0 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( - 22, col2 ) FROM tab2 GROUP BY col1
+SELECT COALESCE ( - 22, MIN ( col2 ) ) FROM tab2 GROUP BY col1
 ----
 -22
 -22
@@ -17180,7 +17180,7 @@ SELECT + 80 FROM tab1 AS cor0 CROSS JOIN tab1 AS cor1 GROUP BY cor1.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - CASE - cor0.col1 WHEN COALESCE ( + 63, cor0.col2 * col2 ) + cor0.col1 THEN cor0.col1 END AS col1 FROM tab1 AS cor0 GROUP BY cor0.col1
+SELECT DISTINCT - CASE - cor0.col1 WHEN COALESCE ( + 63, MIN ( cor0.col2 ) * MIN ( col2 ) ) + cor0.col1 THEN cor0.col1 END AS col1 FROM tab1 AS cor0 GROUP BY cor0.col1
 ----
 NULL
 
@@ -17268,7 +17268,7 @@ SELECT ALL COALESCE ( 57, - col2 DIV col0 + + ( 49 ) * cor0.col1 ) AS col0 FROM 
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-2339
-SELECT ALL COALESCE ( 57, - col2 / col0 + + ( 49 ) * cor0.col1 ) AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col0
+SELECT ALL COALESCE ( 57, - MIN ( col2 ) / col0 + + ( 49 ) * cor0.col1 ) AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1, cor0.col0
 ----
 57
 57
@@ -17734,7 +17734,7 @@ SELECT DISTINCT - cor0.col0 DIV - 73 + COALESCE ( 83, + cor0.col0 + + cor0.col2,
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-2404
-SELECT DISTINCT - cor0.col0 / - 73 + COALESCE ( 83, + cor0.col0 + + cor0.col2, cor0.col2 * - cor0.col0 - - cor0.col2 ) FROM tab1 cor0 GROUP BY cor0.col0
+SELECT DISTINCT - cor0.col0 / - 73 + COALESCE ( 83, + cor0.col0 + + MIN ( cor0.col2 ), MIN ( cor0.col2 ) * - cor0.col0 - - MIN ( cor0.col2 ) ) FROM tab1 cor0 GROUP BY cor0.col0
 ----
 83
 84
@@ -18077,7 +18077,7 @@ SELECT - 91 / 55 + + cor0.col0 FROM tab0 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL COALESCE ( - 13, + cor1.col2, - cor1.col2 ) FROM tab0 AS cor0 CROSS JOIN tab0 AS cor1 GROUP BY cor1.col1
+SELECT ALL COALESCE ( - 13, + MIN ( cor1.col2 ), - MIN ( cor1.col2 ) ) FROM tab0 AS cor0 CROSS JOIN tab0 AS cor1 GROUP BY cor1.col1
 ----
 -13
 -13
@@ -18271,7 +18271,7 @@ SELECT DISTINCT + COALESCE ( + 98, cor0.col2, + cor0.col2 DIV 71 + col1 * - cor0
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-2470
-SELECT DISTINCT + COALESCE ( + 98, cor0.col2, + cor0.col2 / 71 + col1 * - cor0.col2 ) FROM tab2 AS cor0 GROUP BY cor0.col1
+SELECT DISTINCT + COALESCE ( + 98, MIN ( cor0.col2 ), + MIN ( cor0.col2 ) / 71 + col1 * - MIN ( cor0.col2 ) ) FROM tab2 AS cor0 GROUP BY cor0.col1
 ----
 98
 
@@ -19341,7 +19341,7 @@ SELECT DISTINCT + 3 AS col2 FROM tab0 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT COALESCE ( + 75, - cor0.col2 + - cor0.col0, + cor0.col2 ) AS col2 FROM tab2 AS cor0 GROUP BY cor0.col1, cor0.col2
+SELECT DISTINCT COALESCE ( + 75, - cor0.col2 + - MIN ( cor0.col0 ), + cor0.col2 ) AS col2 FROM tab2 AS cor0 GROUP BY cor0.col1, cor0.col2
 ----
 75
 
@@ -20252,7 +20252,7 @@ SELECT ALL - COALESCE ( tab0.col0, tab0.col0 * tab0.col0 ) FROM tab0 GROUP BY ta
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( 30, cor0.col1 * - cor0.col1, NULLIF ( - cor0.col2, - cor0.col1 * - CASE - col0 WHEN cor0.col2 THEN cor0.col2 WHEN - ( 78 ) THEN cor0.col0 * - cor0.col0 ELSE NULL END + cor0.col0 * cor0.col2 ) ) AS col1 FROM tab1 cor0 GROUP BY cor0.col2, cor0.col0
+SELECT COALESCE ( 30, MIN ( cor0.col1 ) * - MIN ( cor0.col1 ), NULLIF ( - cor0.col2, - MIN ( cor0.col1 ) * - CASE - col0 WHEN cor0.col2 THEN cor0.col2 WHEN - ( 78 ) THEN cor0.col0 * - cor0.col0 ELSE NULL END + cor0.col0 * cor0.col2 ) ) AS col1 FROM tab1 cor0 GROUP BY cor0.col2, cor0.col0
 ----
 30
 30
@@ -21643,7 +21643,7 @@ SELECT tab1.col0 col1 FROM tab1 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT + COALESCE ( - 43, + cor0.col1 - + cor0.col2, + 80 + + cor0.col1 ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT DISTINCT + COALESCE ( - 43, + MIN ( cor0.col1 ) - + cor0.col2, + 80 + + MIN ( cor0.col1 ) ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 -43
 
@@ -22063,7 +22063,7 @@ SELECT ALL + tab2.col0 * + 25 FROM tab2 GROUP BY tab2.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT col2 * COALESCE ( - 62 * - 77, col0 + NULLIF ( cor0.col1 - cor0.col0, - col0 - - cor0.col1 ) ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT col2 * COALESCE ( - 62 * - 77, MIN ( col0 ) + NULLIF ( MIN ( cor0.col1 ) - MIN ( cor0.col0 ), - MIN ( col0 ) - - MIN ( cor0.col1 ) ) ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 276892
 377146
@@ -22757,7 +22757,7 @@ SELECT DISTINCT COALESCE ( + 5, cor0.col2 + - col2, cor0.col0 * - cor0.col0, cor
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-3085
-SELECT DISTINCT COALESCE ( + 5, cor0.col2 + - col2, cor0.col0 * - cor0.col0, cor0.col0 / 56 ) AS col2 FROM tab0 AS cor0 GROUP BY cor0.col0
+SELECT DISTINCT COALESCE ( + 5, MIN ( cor0.col2 ) + - MIN ( col2 ), cor0.col0 * - cor0.col0, cor0.col0 / 56 ) AS col2 FROM tab0 AS cor0 GROUP BY cor0.col0
 ----
 5
 
@@ -23034,7 +23034,7 @@ SELECT + cor0.col2 * COALESCE ( 49, cor0.col0 - col0, cor0.col1 DIV + cor0.col0 
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort label-3125
-SELECT + cor0.col2 * COALESCE ( 49, cor0.col0 - col0, cor0.col1 / + cor0.col0 ) col2 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT + cor0.col2 * COALESCE ( 49, MIN ( cor0.col0 ) - MIN ( col0 ), MIN ( cor0.col1 ) / + MIN ( cor0.col0 ) ) col2 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 2842
 3871
@@ -23266,7 +23266,7 @@ SELECT + 30 * cor0.col2 + cor0.col1 * NULLIF ( + cor0.col2, cor0.col2 * 58 ) FRO
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( 3, - cor0.col1 * + cor0.col1, 76, + cor0.col0 * 65 ) FROM tab1 AS cor0 GROUP BY cor0.col2
+SELECT COALESCE ( 3, - MIN ( cor0.col1 ) * + MIN ( cor0.col1 ), 76, + MIN ( cor0.col0 ) * 65 ) FROM tab1 AS cor0 GROUP BY cor0.col2
 ----
 3
 3
@@ -23875,7 +23875,7 @@ SELECT ALL + col1 AS col1 FROM tab0 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT cor0.col2 + - cor0.col0 * + NULLIF ( COALESCE ( cor0.col2, - 37, + ( - cor0.col0 ) + cor0.col1 ) - + 9, - 15 ) AS col0 FROM tab0 cor0 GROUP BY cor0.col0, cor0.col2
+SELECT cor0.col2 + - cor0.col0 * + NULLIF ( COALESCE ( cor0.col2, - 37, + ( - cor0.col0 ) + MIN ( cor0.col1 ) ) - + 9, - 15 ) AS col0 FROM tab0 cor0 GROUP BY cor0.col0, cor0.col2
 ----
 -1741
 -2369
@@ -24221,7 +24221,7 @@ SELECT + COALESCE ( 34, + cor1.col0 DIV - cor0.col2, CASE + 87 WHEN - cor0.col2 
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort label-3283
-SELECT + COALESCE ( 34, + cor1.col0 / - cor0.col2, CASE + 87 WHEN - cor0.col2 * cor0.col1 + + 5 THEN - cor1.col2 * - cor0.col2 ELSE NULL END - cor1.col1, - cor0.col0 * cor0.col1 + cor1.col1 ) col2 FROM tab1 AS cor0 CROSS JOIN tab0 AS cor1 GROUP BY cor1.col1
+SELECT + COALESCE ( 34, + MIN ( cor1.col0 ) / - MIN ( cor0.col2 ), CASE + 87 WHEN - MIN ( cor0.col2 ) * MIN ( cor0.col1 ) + + 5 THEN - MIN ( cor1.col2 ) * - MIN ( cor0.col2 ) ELSE NULL END - cor1.col1, - MIN ( cor0.col0 ) * MIN ( cor0.col1 ) + cor1.col1 ) col2 FROM tab1 AS cor0 CROSS JOIN tab0 AS cor1 GROUP BY cor1.col1
 ----
 34
 34
@@ -25193,7 +25193,7 @@ SELECT - tab2.col2 AS col1 FROM tab2 GROUP BY col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT - COALESCE ( + 60, cor0.col2 * + cor0.col2 + 52, 31 + - col0 ) col0 FROM tab0 AS cor0 GROUP BY cor0.col0
+SELECT DISTINCT - COALESCE ( + 60, MIN ( cor0.col2 ) * + MIN ( cor0.col2 ) + 52, 31 + - col0 ) col0 FROM tab0 AS cor0 GROUP BY cor0.col0
 ----
 -60
 
@@ -25333,7 +25333,7 @@ SELECT ALL + 57 FROM tab1 GROUP BY tab1.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT COALESCE ( - 98, + cor0.col2 + cor0.col1, col1 + + cor0.col2, - cor0.col1 ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col0
+SELECT DISTINCT COALESCE ( - 98, + MIN ( cor0.col2 ) + MIN ( cor0.col1 ), MIN ( col1 ) + + MIN ( cor0.col2 ), - MIN ( cor0.col1 ) ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col0
 ----
 -98
 
@@ -26069,7 +26069,7 @@ SELECT ALL + 43 FROM tab2 AS cor0 CROSS JOIN tab1 AS cor1 GROUP BY cor0.col2, co
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT cor0.col2 * COALESCE ( + 40, + cor0.col0 + cor0.col0 ) FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT DISTINCT cor0.col2 * COALESCE ( + 40, + MIN ( cor0.col0 ) + MIN ( cor0.col0 ) ) FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 2320
 3160
@@ -26663,7 +26663,7 @@ SELECT ALL + ( + COALESCE ( 27, cor0.col2 DIV cor0.col1, - 39 + cor0.col0 ) ) AS
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-3616
-SELECT ALL + ( + COALESCE ( 27, cor0.col2 / cor0.col1, - 39 + cor0.col0 ) ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col1
+SELECT ALL + ( + COALESCE ( 27, MIN ( cor0.col2 ) / cor0.col1, - 39 + MIN ( cor0.col0 ) ) ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col1
 ----
 27
 27
@@ -27665,7 +27665,7 @@ SELECT cor0.col0 * + cor0.col0 FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT + NULLIF ( + cor0.col2, - cor0.col2 * COALESCE ( 9, + cor0.col0 * cor0.col1 ) ) * cor0.col2 col1 FROM tab2 AS cor0 GROUP BY col2
+SELECT DISTINCT + NULLIF ( + cor0.col2, - cor0.col2 * COALESCE ( 9, + MIN ( cor0.col0 ) * MIN ( cor0.col1 ) ) ) * cor0.col2 col1 FROM tab2 AS cor0 GROUP BY col2
 ----
 3364
 6241
@@ -27816,7 +27816,7 @@ SELECT ALL tab2.col2 FROM tab2 GROUP BY col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + COALESCE ( 74, - cor0.col2, - cor0.col0 * cor0.col2 ) AS col0 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT ALL + COALESCE ( 74, - cor0.col2, - MIN ( cor0.col0 ) * cor0.col2 ) AS col0 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 74
 74
@@ -27840,7 +27840,7 @@ SELECT COALESCE ( 77, - cor0.col2 + + cor0.col1 DIV - 24, - cor0.col1 - - cor0.c
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort label-3776
-SELECT COALESCE ( 77, - cor0.col2 + + cor0.col1 / - 24, - cor0.col1 - - cor0.col2 ) col0 FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT COALESCE ( 77, - MIN ( cor0.col2 ) + + cor0.col1 / - 24, - cor0.col1 - - MIN ( cor0.col2 ) ) col0 FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 77
 77
@@ -28505,7 +28505,7 @@ SELECT COALESCE ( 51, - col0 + - cor0.col1, - CASE - cor0.col1 WHEN + cor0.col1 
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-3865
-SELECT COALESCE ( 51, - col0 + - cor0.col1, - CASE - cor0.col1 WHEN + cor0.col1 + - 44 THEN NULL WHEN cor0.col2 THEN + cor0.col1 + - CASE + COALESCE ( + col0, - col1 ) WHEN COALESCE ( + cor0.col1, cor0.col0 / CAST ( 7 AS INTEGER ) ) * + cor0.col1 THEN + cor0.col0 END * - cor0.col0 WHEN cor0.col1 THEN NULL WHEN cor0.col0 THEN NULL END ) * 78 FROM tab2 cor0 GROUP BY cor0.col2
+SELECT COALESCE ( 51, - MIN ( col0 ) + - MIN ( cor0.col1 ), - CASE - MIN ( cor0.col1 ) WHEN + MIN ( cor0.col1 ) + - 44 THEN NULL WHEN cor0.col2 THEN + MIN ( cor0.col1 ) + - CASE + COALESCE ( + MIN ( col0 ), - MIN ( col1 ) ) WHEN COALESCE ( + MIN ( cor0.col1 ), MIN ( cor0.col0 ) / CAST ( 7 AS INTEGER ) ) * + MIN ( cor0.col1 ) THEN + MIN ( cor0.col0 ) END * - MIN ( cor0.col0 ) WHEN MIN ( cor0.col1 ) THEN NULL WHEN MIN ( cor0.col0 ) THEN NULL END ) * 78 FROM tab2 cor0 GROUP BY cor0.col2
 ----
 3978
 3978
@@ -28696,7 +28696,7 @@ SELECT DISTINCT - col1 - col2 AS col0 FROM tab0 cor0 GROUP BY cor0.col1, cor0.co
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( - 38, cor0.col2, col1 + 90 * + cor0.col1 ) FROM tab1 AS cor0 GROUP BY cor0.col0
+SELECT + COALESCE ( - 38, MIN ( cor0.col2 ), MIN ( col1 ) + 90 * + MIN ( cor0.col1 ) ) FROM tab1 AS cor0 GROUP BY cor0.col0
 ----
 -38
 -38
@@ -28986,7 +28986,7 @@ SELECT + 55 AS col0 FROM tab2 GROUP BY tab2.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT + COALESCE ( - 85, + cor0.col2 + + 3 * + cor0.col0, 58, + cor0.col1 + ( cor0.col2 - cor0.col0 ) ) FROM tab2 AS cor0 GROUP BY cor0.col1
+SELECT DISTINCT + COALESCE ( - 85, + MIN ( cor0.col2 ) + + 3 * + MIN ( cor0.col0 ), 58, + cor0.col1 + ( MIN ( cor0.col2 ) - MIN ( cor0.col0 ) ) ) FROM tab2 AS cor0 GROUP BY cor0.col1
 ----
 -85
 
@@ -29631,7 +29631,7 @@ SELECT COALESCE ( cor0.col2, + 58, cor0.col1 DIV cor0.col0 ) col1 FROM tab2 AS c
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort label-4018
-SELECT COALESCE ( cor0.col2, + 58, cor0.col1 / cor0.col0 ) col1 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT COALESCE ( cor0.col2, + 58, MIN ( cor0.col1 ) / MIN ( cor0.col0 ) ) col1 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 58
 79
@@ -29982,7 +29982,7 @@ SELECT COALESCE ( 76, - tab1.col1 DIV - col0 ) FROM tab1 GROUP BY tab1.col1
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-4068
-SELECT COALESCE ( 76, - tab1.col1 / - col0 ) FROM tab1 GROUP BY tab1.col1
+SELECT COALESCE ( 76, - tab1.col1 / - MIN ( col0 ) ) FROM tab1 GROUP BY tab1.col1
 ----
 76
 76
@@ -29999,7 +29999,7 @@ SELECT + cor0.col0 DIV + COALESCE ( - 39, cor0.col2 ) AS col2 FROM tab1 AS cor0 
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-4069
-SELECT + cor0.col0 / + COALESCE ( - 39, cor0.col2 ) AS col2 FROM tab1 AS cor0 GROUP BY cor0.col0
+SELECT + cor0.col0 / + COALESCE ( - 39, MIN ( cor0.col2 ) ) AS col2 FROM tab1 AS cor0 GROUP BY cor0.col0
 ----
 -2
 0
@@ -30258,7 +30258,7 @@ SELECT ALL - cor0.col0 FROM tab0 AS cor0 CROSS JOIN tab2 AS cor1 GROUP BY cor0.c
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT ( - COALESCE ( + 12, - tab2.col1 ) ) FROM tab2 GROUP BY col2
+SELECT DISTINCT ( - COALESCE ( + 12, - MIN ( tab2.col1 ) ) ) FROM tab2 GROUP BY col2
 ----
 -12
 
@@ -30505,7 +30505,7 @@ SELECT DISTINCT + 10 FROM tab1 GROUP BY tab1.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( 32, - cor0.col2 * cor0.col1, + cor0.col0 ) FROM tab1 AS cor0 GROUP BY col0
+SELECT + COALESCE ( 32, - MIN ( cor0.col2 ) * MIN ( cor0.col1 ), + cor0.col0 ) FROM tab1 AS cor0 GROUP BY col0
 ----
 32
 32
@@ -31117,7 +31117,7 @@ SELECT - 93 + 49 FROM tab2 GROUP BY tab2.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( 62, cor0.col1 ) AS col2 FROM tab0 cor0 CROSS JOIN tab2 AS cor1 GROUP BY cor1.col0
+SELECT COALESCE ( 62, MIN ( cor0.col1 ) ) AS col2 FROM tab0 cor0 CROSS JOIN tab2 AS cor1 GROUP BY cor1.col0
 ----
 62
 62
@@ -31196,7 +31196,7 @@ SELECT ALL - 78 FROM tab0 AS cor0 CROSS JOIN tab1 AS cor1 GROUP BY cor1.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( 29, - col1 + NULLIF ( + cor0.col0 + - 92, - cor0.col1 ) * 75, + 9, + cor0.col1 + + cor0.col0 ) + + cor0.col1 AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT COALESCE ( 29, - col1 + NULLIF ( + MIN ( cor0.col0 ) + - 92, - cor0.col1 ) * 75, + 9, + cor0.col1 + + MIN ( cor0.col0 ) ) + + cor0.col1 AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 110
 29
@@ -31265,7 +31265,7 @@ SELECT ALL 57 * - 24 FROM tab1 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( - 54, cor0.col0 + - cor0.col1 ) AS col1 FROM tab0 AS cor0 GROUP BY cor0.col0
+SELECT COALESCE ( - 54, cor0.col0 + - MIN ( cor0.col1 ) ) AS col1 FROM tab0 AS cor0 GROUP BY cor0.col0
 ----
 -54
 -54
@@ -31342,7 +31342,7 @@ SELECT DISTINCT - cor0.col2 * CASE 41 WHEN + 82 THEN col1 DIV 13 ELSE 38 END AS 
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-4254
-SELECT DISTINCT - cor0.col2 * CASE 41 WHEN + 82 THEN col1 / 13 ELSE 38 END AS col0 FROM tab1 AS cor0 GROUP BY cor0.col2
+SELECT DISTINCT - cor0.col2 * CASE 41 WHEN + 82 THEN MIN ( col1 ) / 13 ELSE 38 END AS col0 FROM tab1 AS cor0 GROUP BY cor0.col2
 ----
 -1710
 -2698
@@ -31449,7 +31449,7 @@ NULL
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-4268
-SELECT DISTINCT COALESCE ( - 46, cor0.col1, + cor0.col2, cor0.col2 * cor0.col1 - + col0 ) * + CAST ( NULL AS INTEGER ) AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT DISTINCT COALESCE ( - 46, cor0.col1, + MIN ( cor0.col2 ), MIN ( cor0.col2 ) * cor0.col1 - + MIN ( col0 ) ) * + CAST ( NULL AS INTEGER ) AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 NULL
 
@@ -31529,7 +31529,7 @@ SELECT - 13 FROM tab0 GROUP BY tab0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT CASE 75 WHEN - 96 THEN - cor0.col1 * - ( cor0.col0 ) WHEN cor0.col0 THEN NULL END FROM tab1 AS cor0 GROUP BY cor0.col0
+SELECT CASE 75 WHEN - 96 THEN - MIN ( cor0.col1 ) * - ( cor0.col0 ) WHEN cor0.col0 THEN NULL END FROM tab1 AS cor0 GROUP BY cor0.col0
 ----
 NULL
 NULL
@@ -31740,7 +31740,7 @@ SELECT 63 * col0 FROM tab1 GROUP BY col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( + 47, col2 ) AS col2 FROM tab0 GROUP BY tab0.col1
+SELECT COALESCE ( + 47, MIN ( col2 ) ) AS col2 FROM tab0 GROUP BY tab0.col1
 ----
 47
 47
@@ -33644,7 +33644,7 @@ SELECT ALL cor0.col0 + 76 AS col2 FROM tab1 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - COALESCE ( 11, + cor0.col0 * cor0.col2 ) FROM tab1 AS cor0 GROUP BY col2
+SELECT DISTINCT - COALESCE ( 11, + MIN ( cor0.col0 ) * cor0.col2 ) FROM tab1 AS cor0 GROUP BY col2
 ----
 -11
 
@@ -35206,7 +35206,7 @@ SELECT col1 AS col2 FROM tab0 cor0 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( 96, - cor0.col2 ) AS col2 FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT COALESCE ( 96, - MIN ( cor0.col2 ) ) AS col2 FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 96
 96
@@ -35685,7 +35685,7 @@ SELECT ALL 52 AS col2 FROM tab2 GROUP BY tab2.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL COALESCE ( 63, col2, cor0.col2 * + cor0.col0 + cor0.col0 * cor0.col1 ) AS col1 FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col0
+SELECT ALL COALESCE ( 63, MIN ( col2 ), MIN ( cor0.col2 ) * + cor0.col0 + cor0.col0 * MIN ( cor0.col1 ) ) AS col1 FROM tab0 AS cor0 GROUP BY cor0.col0, cor0.col0
 ----
 63
 63
@@ -36595,7 +36595,7 @@ SELECT - cor0.col2 * + cor0.col2 AS col1 FROM tab2 AS cor0 GROUP BY col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT tab1.col1 AS col2 FROM tab1 GROUP BY tab1.col1 HAVING NULL NOT IN ( col2 )
+SELECT DISTINCT tab1.col1 AS col2 FROM tab1 GROUP BY tab1.col1 HAVING NULL NOT IN ( tab1.col1 )
 ----
 
 query I rowsort
@@ -38145,7 +38145,7 @@ SELECT - 7 * 50 FROM tab0 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( - 60, - cor0.col2 ) + - 72 * 82 AS col2 FROM tab2 AS cor0 GROUP BY col0
+SELECT COALESCE ( - 60, - MIN ( cor0.col2 ) ) + - 72 * 82 AS col2 FROM tab2 AS cor0 GROUP BY col0
 ----
 -5964
 -5964
@@ -38699,7 +38699,7 @@ SELECT 16 FROM tab0 cor0 GROUP BY cor0.col2, cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL - COALESCE ( 19, cor0.col1 ) FROM tab1 AS cor0 GROUP BY cor0.col2
+SELECT ALL - COALESCE ( 19, MIN ( cor0.col1 ) ) FROM tab1 AS cor0 GROUP BY cor0.col2
 ----
 -19
 -19
@@ -38940,7 +38940,7 @@ SELECT + 13 AS col1 FROM tab2 GROUP BY tab2.col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT DISTINCT + COALESCE ( + 83, + col0 ) col2 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT DISTINCT + COALESCE ( + 83, + MIN ( col0 ) ) col2 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 83
 
@@ -39129,7 +39129,7 @@ SELECT ALL - col0 * ( - 87 ) + + 89 col2 FROM tab2 cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - COALESCE ( 90, cor1.col1 + 31 ) FROM tab2 AS cor0 CROSS JOIN tab2 cor1 GROUP BY cor1.col0, cor0.col1
+SELECT - COALESCE ( 90, MIN ( cor1.col1 ) + 31 ) FROM tab2 AS cor0 CROSS JOIN tab2 cor1 GROUP BY cor1.col0, cor0.col1
 ----
 9 values hashing to f6f26b9a04da14807208b93d507095c5
 
@@ -39394,7 +39394,7 @@ SELECT DISTINCT 69 + 36 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - COALESCE ( + 39, col1 + - 65 ) FROM tab2 AS cor0 GROUP BY col2, cor0.col2
+SELECT - COALESCE ( + 39, MIN ( col1 ) + - 65 ) FROM tab2 AS cor0 GROUP BY col2, cor0.col2
 ----
 -39
 -39
@@ -40213,7 +40213,7 @@ SELECT DISTINCT 36 AS col0 FROM tab1 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + NULLIF ( COALESCE ( cor0.col0, 94, cor0.col1 * cor0.col0 + + cor0.col0 * 33 ), + 90 ) FROM tab2 AS cor0 GROUP BY cor0.col0, col0
+SELECT + NULLIF ( COALESCE ( cor0.col0, 94, MIN ( cor0.col1 ) * cor0.col0 + + cor0.col0 * 33 ), + 90 ) FROM tab2 AS cor0 GROUP BY cor0.col0, col0
 ----
 15
 91
@@ -41026,7 +41026,7 @@ SELECT + 13 AS col2 FROM tab0 AS cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + COALESCE ( + 26, + cor0.col1, + 66, + col2 ) FROM tab2 AS cor0 GROUP BY col1
+SELECT ALL + COALESCE ( + 26, + cor0.col1, + 66, + MIN ( col2 ) ) FROM tab2 AS cor0 GROUP BY col1
 ----
 26
 26
@@ -41175,7 +41175,7 @@ SELECT ALL 84 AS col1 FROM tab0 AS cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - COALESCE ( + 11, cor0.col1 + + cor0.col2, 62 ) FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT - COALESCE ( + 11, MIN ( cor0.col1 ) + + cor0.col2, 62 ) FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 -11
 -11
@@ -42483,7 +42483,7 @@ SELECT ALL 85 FROM tab1 AS cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT 66 + COALESCE ( + 68, + cor0.col2 * + 81 ) FROM tab1 AS cor0 GROUP BY col1
+SELECT 66 + COALESCE ( + 68, + MIN ( cor0.col2 ) * + 81 ) FROM tab1 AS cor0 GROUP BY col1
 ----
 134
 134
@@ -44161,7 +44161,7 @@ SELECT DISTINCT + COALESCE ( 96, col0, cor0.col1 + cor0.col2 DIV - cor0.col0 ) A
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-6014
-SELECT DISTINCT + COALESCE ( 96, col0, cor0.col1 + cor0.col2 / - cor0.col0 ) AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT DISTINCT + COALESCE ( 96, MIN ( col0 ), cor0.col1 + MIN ( cor0.col2 ) / - MIN ( cor0.col0 ) ) AS col0 FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 96
 
@@ -46461,7 +46461,7 @@ SELECT 91 - cor0.col0 FROM tab0 cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( - 71, cor0.col2 ) AS col2 FROM tab2 AS cor0 GROUP BY cor0.col0
+SELECT + COALESCE ( - 71, MIN ( cor0.col2 ) ) AS col2 FROM tab2 AS cor0 GROUP BY cor0.col0
 ----
 -71
 -71
@@ -46736,7 +46736,7 @@ SELECT DISTINCT - cor0.col0 * + COALESCE ( 19, - col0 * + cor0.col0 + cor0.col1,
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL + COALESCE ( - 92, - cor0.col2 ) FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT ALL + COALESCE ( - 92, - MIN ( cor0.col2 ) ) FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 -92
 -92
@@ -47071,7 +47071,7 @@ SELECT ( COALESCE ( - cor0.col0, 56 + + cor0.col0 ) ) FROM tab2 AS cor0 GROUP BY
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT COALESCE ( + 98, cor0.col1, cor0.col2 * - 54, 94 - - cor0.col1 ) FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col1, col0
+SELECT DISTINCT COALESCE ( + 98, cor0.col1, MIN ( cor0.col2 ) * - 54, 94 - - cor0.col1 ) FROM tab2 AS cor0 GROUP BY cor0.col0, cor0.col1, col0
 ----
 98
 
@@ -47631,7 +47631,7 @@ SELECT cor0.col1 AS col0 FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col1, cor0.c
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( - 20, cor0.col2 ) FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT + COALESCE ( - 20, MIN ( cor0.col2 ) ) FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 -20
 -20
@@ -47762,7 +47762,7 @@ SELECT DISTINCT 89 AS col2 FROM tab0 AS cor0 GROUP BY cor0.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT - + COALESCE ( 91, tab0.col2 ) * 85 FROM tab0 GROUP BY tab0.col0
+SELECT DISTINCT - + COALESCE ( 91, MIN ( tab0.col2 ) ) * 85 FROM tab0 GROUP BY tab0.col0
 ----
 -7735
 
@@ -48107,7 +48107,7 @@ NULL
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT ALL cor0.col0 col1 FROM tab1 AS cor0 GROUP BY cor0.col0 HAVING NULL NOT BETWEEN col1 AND NULL
+SELECT ALL cor0.col0 col1 FROM tab1 AS cor0 GROUP BY cor0.col0 HAVING NULL NOT BETWEEN cor0.col0 AND NULL
 ----
 
 query I rowsort
@@ -48406,7 +48406,7 @@ SELECT ALL + 65 / - 76 AS col2 FROM tab0, tab2 cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT cor0.col0 + COALESCE ( + ( 74 ), - cor0.col0 * 18, + cor0.col0 + + cor0.col1 ) FROM tab2 AS cor0 GROUP BY cor0.col0
+SELECT DISTINCT cor0.col0 + COALESCE ( + ( 74 ), - cor0.col0 * 18, + cor0.col0 + + MIN ( cor0.col1 ) ) FROM tab2 AS cor0 GROUP BY cor0.col0
 ----
 165
 166
@@ -49259,7 +49259,7 @@ SELECT DISTINCT - - COALESCE ( col1, CAST( + 52 AS SIGNED ) + 63, + tab0.col0 * 
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-6699
-SELECT DISTINCT - - COALESCE ( col1, CAST ( + 52 AS INTEGER ) + 63, + tab0.col0 * tab0.col0 ) FROM tab0 GROUP BY col1
+SELECT DISTINCT - - COALESCE ( col1, CAST ( + 52 AS INTEGER ) + 63, + MIN ( tab0.col0 ) * MIN ( tab0.col0 ) ) FROM tab0 GROUP BY col1
 ----
 0
 81
@@ -50390,7 +50390,7 @@ SELECT ALL + cor0.col2 / cor0.col2 AS col0 FROM tab0 AS cor0 GROUP BY cor0.col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL COALESCE ( 94, col0 * - CASE - cor0.col2 WHEN col2 + cor0.col2 * cor0.col1 THEN NULL WHEN + col2 THEN NULL ELSE - cor0.col2 END - col2 ) * cor0.col2 + cor0.col2 * cor0.col2 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT ALL COALESCE ( 94, MIN ( col0 ) * - CASE - cor0.col2 WHEN col2 + cor0.col2 * MIN ( cor0.col1 ) THEN NULL WHEN + col2 THEN NULL ELSE - cor0.col2 END - col2 ) * cor0.col2 + cor0.col2 * cor0.col2 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 13667
 15747
@@ -51261,7 +51261,7 @@ SELECT ALL col0 AS col1 FROM tab1 cor0 GROUP BY cor0.col0
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT ALL COALESCE ( 78, - cor1.col2 * - 62 - + 55 ) col2 FROM tab1 AS cor0 CROSS JOIN tab1 AS cor1 GROUP BY cor0.col2
+SELECT ALL COALESCE ( 78, - MIN ( cor1.col2 ) * - 62 - + 55 ) col2 FROM tab1 AS cor0 CROSS JOIN tab1 AS cor1 GROUP BY cor0.col2
 ----
 78
 78
@@ -52077,7 +52077,7 @@ SELECT + col2 FROM tab2 AS cor0 GROUP BY cor0.col1, cor0.col2
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT ALL - cor0.col1 + COALESCE ( 55, - col1, - cor0.col2 ) col1 FROM tab0 AS cor0 GROUP BY cor0.col1
+SELECT ALL - cor0.col1 + COALESCE ( 55, - col1, - MIN ( cor0.col2 ) ) col1 FROM tab0 AS cor0 GROUP BY cor0.col1
 ----
 -26
 55
@@ -52779,7 +52779,7 @@ SELECT DISTINCT + - 12 col1 FROM tab1 GROUP BY tab1.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL COALESCE ( - 16, cor0.col1 * cor0.col2 ) AS col0 FROM tab1 AS cor0 GROUP BY cor0.col1
+SELECT ALL COALESCE ( - 16, cor0.col1 * MIN ( cor0.col2 ) ) AS col0 FROM tab1 AS cor0 GROUP BY cor0.col1
 ----
 -16
 -16
@@ -53711,7 +53711,7 @@ SELECT DISTINCT 47 - - cor0.col0 FROM tab2 AS cor0 GROUP BY cor0.col0
 62
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col1, cor0.col0
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col2, cor0.col1, cor0.col0
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -54270,7 +54270,7 @@ SELECT + cor0.col2 - cor0.col2 AS col1 FROM tab0 AS cor0 GROUP BY cor0.col2
 0
 
 query III rowsort
-SELECT DISTINCT * FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2
+SELECT DISTINCT * EXCLUDE (_id) FROM tab1 AS cor0 GROUP BY cor0.col1, cor0.col0, cor0.col2
 ----
 9 values hashing to bbcd4a6dd8965cff3d718a5b7154e488
 
@@ -55236,7 +55236,7 @@ SELECT cor0.col2 AS col1 FROM tab0 AS cor0 GROUP BY cor0.col2, col1, cor0.col1
 
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort
-SELECT COALESCE ( 6, - cor0.col2 * 9, + cor0.col2 * cor0.col1, cor0.col2 + + cor0.col1 ) col1 FROM tab2 AS cor0 GROUP BY col0
+SELECT COALESCE ( 6, - MIN ( cor0.col2 ) * 9, + MIN ( cor0.col2 ) * MIN ( cor0.col1 ), MIN ( cor0.col2 ) + + MIN ( cor0.col1 ) ) col1 FROM tab2 AS cor0 GROUP BY col0
 ----
 6
 6
@@ -58496,7 +58496,7 @@ SELECT + cor0.col0 FROM tab1 AS cor0 GROUP BY cor0.col0, cor0.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL COALESCE ( + 24, col0 * cor0.col2 ) AS col1 FROM tab0 AS cor0 GROUP BY cor0.col0
+SELECT ALL COALESCE ( + 24, col0 * MIN ( cor0.col2 ) ) AS col1 FROM tab0 AS cor0 GROUP BY cor0.col0
 ----
 24
 24
@@ -59046,7 +59046,7 @@ SELECT 26 FROM tab0 GROUP BY col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT + COALESCE ( - 67, + cor0.col1 * col0 ) FROM tab0 AS cor0 GROUP BY cor0.col2
+SELECT + COALESCE ( - 67, + MIN ( cor0.col1 ) * MIN ( col0 ) ) FROM tab0 AS cor0 GROUP BY cor0.col2
 ----
 -67
 -67
@@ -59914,7 +59914,7 @@ SELECT col0 + + 52 * + COALESCE ( 15, cor0.col2 + cor0.col2 DIV 65, cor0.col1 + 
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL requires AS when renaming output columns
 query I rowsort label-8135
-SELECT col0 + + 52 * + COALESCE ( 15, cor0.col2 + cor0.col2 / 65, cor0.col1 + - 53 ) col1 FROM tab0 AS cor0 GROUP BY col0
+SELECT col0 + + 52 * + COALESCE ( 15, MIN ( cor0.col2 ) + MIN ( cor0.col2 ) / 65, MIN ( cor0.col1 ) + - 53 ) col1 FROM tab0 AS cor0 GROUP BY col0
 ----
 806
 823
@@ -61440,7 +61440,7 @@ SELECT DISTINCT + cor0.col0 * 33 - cor0.col0 AS col0 FROM tab0 AS cor0 GROUP BY 
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - COALESCE ( 40, - cor0.col1 ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col2
+SELECT - COALESCE ( 40, - MIN ( cor0.col1 ) ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col2
 ----
 -40
 -40
@@ -61504,7 +61504,7 @@ SELECT DISTINCT col2 * + 77 FROM tab2 GROUP BY col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( - 94, - cor0.col1 * cor0.col2 ) FROM tab2 AS cor0 GROUP BY cor0.col2, col0
+SELECT COALESCE ( - 94, - MIN ( cor0.col1 ) * cor0.col2 ) FROM tab2 AS cor0 GROUP BY cor0.col2, col0
 ----
 -94
 -94
@@ -62441,7 +62441,7 @@ SELECT ALL - 25 / 28 col1 FROM tab0 GROUP BY tab0.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - COALESCE ( 93, cor0.col1, 38 ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col0
+SELECT - COALESCE ( 93, MIN ( cor0.col1 ), 38 ) AS col1 FROM tab2 AS cor0 GROUP BY cor0.col0
 ----
 -93
 -93
@@ -64932,7 +64932,7 @@ SELECT ALL + - tab0.col0 AS col1 FROM tab0 GROUP BY tab0.col0
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT - COALESCE ( - 22, - tab1.col0 * 21 ) * 21 FROM tab1 GROUP BY tab1.col1
+SELECT - COALESCE ( - 22, - MIN ( tab1.col0 ) * 21 ) * 21 FROM tab1 GROUP BY tab1.col1
 ----
 462
 462
@@ -69087,7 +69087,7 @@ SELECT + - tab0.col2 AS col0 FROM tab0 GROUP BY col2
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( + 29, cor0.col0, + cor0.col2 * cor0.col1 - + cor0.col1 ) FROM tab0 AS cor0 GROUP BY cor0.col0
+SELECT COALESCE ( + 29, cor0.col0, + MIN ( cor0.col2 ) * MIN ( cor0.col1 ) - + MIN ( cor0.col1 ) ) FROM tab0 AS cor0 GROUP BY cor0.col0
 ----
 29
 29
@@ -71040,7 +71040,7 @@ SELECT ALL - 87 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT COALESCE ( + 42, col2 + cor0.col2 * col0 ) AS col2 FROM tab1 AS cor0 GROUP BY cor0.col1
+SELECT COALESCE ( + 42, MIN ( col2 ) + MIN ( cor0.col2 ) * MIN ( col0 ) ) AS col2 FROM tab1 AS cor0 GROUP BY cor0.col1
 ----
 42
 42
@@ -71062,7 +71062,7 @@ SELECT 32 AS col0 FROM tab2 cor0 GROUP BY cor0.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT ALL - COALESCE ( 57, cor0.col0, COALESCE ( CASE col0 WHEN - col0 THEN NULL WHEN cor0.col0 * cor0.col2 THEN NULL WHEN + col0 THEN - cor0.col1 END, - 93, cor0.col2 ) ) + + col2 * - cor0.col2 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col2
+SELECT ALL - COALESCE ( 57, MIN ( cor0.col0 ), COALESCE ( CASE MIN ( col0 ) WHEN - MIN ( col0 ) THEN NULL WHEN MIN ( cor0.col0 ) * cor0.col2 THEN NULL WHEN + MIN ( col0 ) THEN - MIN ( cor0.col1 ) END, - 93, cor0.col2 ) ) + + col2 * - cor0.col2 AS col1 FROM tab1 AS cor0 GROUP BY cor0.col2
 ----
 -121
 -2082
@@ -71548,7 +71548,7 @@ SELECT DISTINCT 98 AS col1 FROM tab2 AS cor0 GROUP BY cor0.col1
 
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort
-SELECT DISTINCT COALESCE ( 71, cor0.col2 + - cor0.col2 ) FROM tab2 AS cor0 GROUP BY cor0.col1
+SELECT DISTINCT COALESCE ( 71, MIN ( cor0.col2 ) + - MIN ( cor0.col2 ) ) FROM tab2 AS cor0 GROUP BY cor0.col1
 ----
 71
 
@@ -72988,7 +72988,7 @@ SELECT + COALESCE ( 21, + cor0.col0, - CAST( NULL AS SIGNED ), cor0.col2 + cor0.
 skipif mysql # not compatible
 skipif postgresql # PostgreSQL has strict column usage for GROUP BY clauses
 query I rowsort label-9945
-SELECT + COALESCE ( 21, + cor0.col0, - CAST ( NULL AS INTEGER ), cor0.col2 + cor0.col1 ) FROM tab2 AS cor0 GROUP BY cor0.col0
+SELECT + COALESCE ( 21, + cor0.col0, - CAST ( NULL AS INTEGER ), MIN ( cor0.col2 ) + MIN ( cor0.col1 ) ) FROM tab2 AS cor0 GROUP BY cor0.col0
 ----
 21
 21
