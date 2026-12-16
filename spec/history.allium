@@ -150,6 +150,10 @@
 -- A published run's sealed `PageDirectory` (`RTDBDIR3`) may carry salted per-page `PageZoneMap` summaries (IFC label/place bitset, erasure-unit bloom and single-unit salted commitment, `all_erased_before_epoch`, and bitemporal valid-time min-max bounds) alongside optional salted audit commitments while remaining backward-compatible with `RTDBDIR1` and `RTDBDIR2` fixtures.
 -- Zone-map pruning skips unreadable, out-of-window, or all-erased pages in O(1) before fetching or decompressing them with zero false negatives, and stores no raw plaintext labels or un-erased PII because its salt lives strictly inside the erasure-puncturable directory.
 -- Native columnar `TimeSeriesBlock` storage (`RTDBTS01`) encodes `valid: "instant"` series with delta-of-delta zigzag varint timestamps, typed columnar buffers with validity bitmaps, and word-packed `RetractionBitmap` overlays supporting O(1) point checks, O(log N) range scans/retractions, and O(W) bitwise OR batch retraction merges.
+-- A persisted point lookup stops at the latest live row for the instant, including a null value.
+-- Scans intersect inclusive timestamp bounds with the reader's half-open valid-time window for every returned row.
+-- Inclusive reads and retractions can reach the greatest representable timestamp even when a page's exclusive upper bound saturates.
+-- Retraction counts include only newly retracted rows, excluding retractions already stored in the immutable block.
 
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.
 value DatabaseId {

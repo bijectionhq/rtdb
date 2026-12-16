@@ -7,7 +7,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{
     timeseries::{RetractionBitmap, TimeSeriesBlock, TimeSeriesValue},
-    zone_map::{PageZoneMap, ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
+    zone_map::{PageZoneMap, ZoneMapDecision, ZoneMapFilter, derive_zone_map_salt},
 };
 use rtdb_layout::FIXED;
 use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
@@ -30,6 +30,19 @@ pub struct PersistedTimeSeriesBlock {
 impl PersistedTimeSeriesBlock {
     pub fn may_match(&self, filter: &ZoneMapFilter<'_>) -> bool {
         self.zone_map.may_match(Some(&self.zone_map_salt), filter)
+    }
+
+    /// The inclusive last instant has no representable exclusive successor.
+    /// A saturated page end can cover either of the last two instants.
+    fn decision_for_span(&self, first: i64, last: i64, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
+        let map = &self.zone_map;
+        if map.is_empty() {
+            return ZoneMapDecision::SkipEmpty;
+        }
+        if map.min_valid_from > last || (map.max_valid_to != i64::MAX && map.max_valid_to <= first) {
+            return ZoneMapDecision::SkipValidTime;
+        }
+        map.evaluate(Some(&self.zone_map_salt), filter)
     }
 
     pub async fn load(
@@ -88,7 +101,7 @@ impl PersistedTimeSeriesStore {
             row_count: block.len(),
             zone_map_salt,
             zone_map,
-            overlay_retractions: RetractionBitmap::new(block.len()),
+            overlay_retractions: block.retractions().clone(),
         });
         Ok(len)
     }
@@ -102,22 +115,11 @@ impl PersistedTimeSeriesStore {
         filter: &ZoneMapFilter<'_>,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Option<TimeSeriesValue>> {
-        let point_filter = ZoneMapFilter {
-            valid_range: Some(match filter.valid_range {
-                Some(existing) => {
-                    let point = ValidTimeRange::point(t);
-                    ValidTimeRange {
-                        from: existing.from.max(point.from),
-                        to: existing.to.min(point.to),
-                    }
-                }
-                None => ValidTimeRange::point(t),
-            }),
-            ..*filter
-        };
-
+        if filter.valid_range.is_some_and(|range| t < range.from || t >= range.to) {
+            return Ok(None);
+        }
         for entry in self.blocks.iter().rev() {
-            let decision = entry.zone_map.evaluate(Some(&entry.zone_map_salt), &point_filter);
+            let decision = entry.decision_for_span(t, t, filter);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
             }
@@ -128,8 +130,8 @@ impl PersistedTimeSeriesStore {
                 s.record_decoded();
             }
             let (block, _charge) = entry.load(storage, memory).await?;
-            if let Some(val) = block.point_at(t) {
-                return Ok(Some(val.to_owned()));
+            if let Some(row) = block.point_entry_at(t) {
+                return Ok(row.map(|value| value.to_owned()));
             }
         }
         Ok(None)
@@ -146,24 +148,18 @@ impl PersistedTimeSeriesStore {
         filter: &ZoneMapFilter<'_>,
         mut stats: Option<&mut ZoneMapPruningStats>,
     ) -> Result<Vec<(i64, Option<TimeSeriesValue>)>> {
+        let (t0, t1) = match filter.valid_range {
+            Some(range) if range.from >= range.to => return Ok(Vec::new()),
+            Some(range) => (t0.max(range.from), t1.min(range.to - 1)),
+            None => (t0, t1),
+        };
         if t0 > t1 {
             return Ok(Vec::new());
         }
-        let scan_window = ValidTimeRange { from: t0, to: t1.saturating_add(1) };
-        let scan_filter = ZoneMapFilter {
-            valid_range: Some(match filter.valid_range {
-                Some(existing) => ValidTimeRange {
-                    from: existing.from.max(scan_window.from),
-                    to: existing.to.min(scan_window.to),
-                },
-                None => scan_window,
-            }),
-            ..*filter
-        };
 
         let mut results = Vec::new();
         for entry in &self.blocks {
-            let decision = entry.zone_map.evaluate(Some(&entry.zone_map_salt), &scan_filter);
+            let decision = entry.decision_for_span(t0, t1, filter);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
             }
@@ -192,12 +188,9 @@ impl PersistedTimeSeriesStore {
         let Some((&min_ts, &max_ts)) = timestamps.iter().min().zip(timestamps.iter().max()) else {
             return Ok(0);
         };
-        let window = ValidTimeRange { from: min_ts, to: max_ts.saturating_add(1) };
-        let filter = ZoneMapFilter::unrestricted().with_valid_range(window);
-
         let mut total_retracted = 0usize;
         for entry in &mut self.blocks {
-            if !entry.may_match(&filter) {
+            if !entry.decision_for_span(min_ts, max_ts, &ZoneMapFilter::unrestricted()).may_match() {
                 continue;
             }
             let (block, _charge) = entry.load(storage, memory).await?;
@@ -218,12 +211,9 @@ impl PersistedTimeSeriesStore {
         if t0 > t1 {
             return Ok(0);
         }
-        let window = ValidTimeRange { from: t0, to: t1.saturating_add(1) };
-        let filter = ZoneMapFilter::unrestricted().with_valid_range(window);
-
         let mut total_retracted = 0usize;
         for entry in &mut self.blocks {
-            if !entry.may_match(&filter) {
+            if !entry.decision_for_span(t0, t1, &ZoneMapFilter::unrestricted()).may_match() {
                 continue;
             }
             let (block, _charge) = entry.load(storage, memory).await?;
@@ -240,10 +230,75 @@ impl PersistedTimeSeriesStore {
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_format::zone_map::{ClosedUnitsFilter, label_bit};
+    use rtdb_format::zone_map::{ClosedUnitsFilter, ValidTimeRange, label_bit};
     use rtdb_value::unit_digest::UnitDigest;
 
     use super::*;
+
+    async fn persist(blocks: &[TimeSeriesBlock]) -> (PersistedTimeSeriesStore, Arc<BufferPool>, Arc<MemoryBudget>) {
+        let storage = Arc::new(BufferPool::new(
+            rtdb_unit_store::memory::writer(), 8 << 20, rtdb_effects::system::monotonic(),
+        ));
+        let mut store = PersistedTimeSeriesStore::new();
+        for (i, block) in blocks.iter().enumerate() {
+            let key = ObjectKey::new(&format!("~objects/ts/series-{i}")).unwrap();
+            store.persist_block(&storage, key, block, &[0x99; 32], &[], &[]).await.unwrap();
+        }
+        (store, storage, MemoryBudget::new(16 << 20))
+    }
+
+    #[tokio::test]
+    async fn persisted_series_latest_null_shadows_an_older_value() {
+        let older = TimeSeriesBlock::from_i64(vec![5], vec![17]).unwrap();
+        let newer = TimeSeriesBlock::from_opt_i64(vec![5], &[None]).unwrap();
+        let (store, storage, memory) = persist(&[older, newer]).await;
+        let filter = ZoneMapFilter::unrestricted();
+        let mut stats = ZoneMapPruningStats::default();
+        assert_eq!(store.point_at(&storage, &memory, 5, &filter, Some(&mut stats)).await.unwrap(), None);
+        assert_eq!(stats.pages_decoded, 1);
+    }
+
+    #[tokio::test]
+    async fn persisted_series_clips_rows_inside_a_partially_matching_page() {
+        let block = TimeSeriesBlock::from_i64(vec![1, 2, 3, 4], vec![10, 20, 30, 40]).unwrap();
+        let (store, storage, memory) = persist(&[block]).await;
+        let filter = ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(2, 4).unwrap());
+        assert_eq!(
+            store.range_scan(&storage, &memory, 1, 4, &filter, None).await.unwrap(),
+            vec![(2, Some(TimeSeriesValue::Int64(20))), (3, Some(TimeSeriesValue::Int64(30)))]
+        );
+        let mut stats = ZoneMapPruningStats::default();
+        assert_eq!(store.point_at(&storage, &memory, 4, &filter, Some(&mut stats)).await.unwrap(), None);
+        assert!(store.range_scan(&storage, &memory, 0, 1, &filter, Some(&mut stats)).await.unwrap().is_empty());
+        assert_eq!(stats.pages_decoded, 0);
+    }
+
+    #[tokio::test]
+    async fn persisted_series_includes_the_last_instant_in_reads_and_retractions() {
+        let end = i64::MAX;
+        let block = TimeSeriesBlock::from_i64(vec![end], vec![42]).unwrap();
+        let (mut store, storage, memory) = persist(&[block]).await;
+        let filter = ZoneMapFilter::unrestricted();
+        let value = Some(TimeSeriesValue::Int64(42));
+        assert_eq!(store.point_at(&storage, &memory, end, &filter, None).await.unwrap(), value);
+        assert_eq!(store.range_scan(&storage, &memory, end - 1, end, &filter, None).await.unwrap(), vec![(end, value)]);
+        let mut other = store.clone();
+        assert_eq!(store.retract_range(&storage, &memory, end, end).await.unwrap(), 1);
+        assert_eq!(other.retract_batch(&storage, &memory, &[end]).await.unwrap(), 1);
+        for series in [store, other] {
+            assert_eq!(series.point_at(&storage, &memory, end, &filter, None).await.unwrap(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn persisted_series_does_not_count_stored_retractions_again() {
+        let mut block = TimeSeriesBlock::from_i64(vec![1, 2], vec![10, 20]).unwrap();
+        assert_eq!(block.retract_point(1), 1);
+        let (mut store, storage, memory) = persist(&[block]).await;
+        let mut other = store.clone();
+        assert_eq!(store.retract_range(&storage, &memory, 1, 2).await.unwrap(), 1);
+        assert_eq!(other.retract_batch(&storage, &memory, &[1, 2]).await.unwrap(), 1);
+    }
 
     #[tokio::test]
     async fn persisted_timeseries_blocks_compress_prune_and_match_btreemap_across_retractions() {
