@@ -321,10 +321,7 @@ impl Expr {
                 LogicalType::join_all(&types)
             }
             Self::Between { operand,low,high,.. } => boolean_type(operand.data_type_with(builtins).nullable() || low.data_type_with(builtins).nullable() || high.data_type_with(builtins).nullable()),
-            Self::Coalesce(args) => {
-                let types: Vec<_> = args.iter().map(|arg| arg.data_type_with(builtins)).collect();
-                LogicalType::join_all(&types)
-            }
+            Self::Coalesce(args) => rtdb_lang::types::coalesce_type(args.iter().map(|arg| arg.data_type_with(builtins))),
             Self::List(args) => {
                 let types: Vec<_> = args.iter().map(|arg| arg.data_type_with(builtins)).collect();
                 LogicalType::list(LogicalType::join_all(&types))

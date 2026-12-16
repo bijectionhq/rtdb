@@ -80,3 +80,22 @@ fn strict_scalar_functions_with_pure_null_report_null_type_and_text_oid() {
     assert_eq!(Expr::call(rtdb_plan::ScalarId::Round, vec![Expr::Literal(V::F64(1.5)), Expr::Literal(V::Null)]).unwrap().data_type(), L::Null);
     assert_eq!(Expr::call(rtdb_plan::ScalarId::Round, vec![Expr::Literal(V::Null), Expr::Literal(V::I64(2))]).unwrap().data_type(), L::Null);
 }
+
+#[test]
+fn coalesce_only_joins_reachable_result_types() {
+    let narrow = L::Scalar(S::I32);
+    let wide = L::Scalar(S::I64);
+    let input = |ty| Expr::Parameter { index: 0, data_type: ty };
+    let fallback = Expr::Literal(V::I64(1));
+    for (args, expected) in [
+        (vec![Expr::Literal(V::I32(85)), fallback.clone()], narrow.clone()),
+        (vec![input(narrow.clone().maybe()), fallback.clone()], narrow.join(&wide)),
+        (vec![Expr::Literal(V::Null), fallback.clone()], wide.clone()),
+        (vec![input(narrow.clone().maybe()), Expr::Literal(V::Null)], narrow.clone().maybe()),
+        (vec![input(L::Nothing), fallback], wide),
+        (vec![Expr::Literal(V::Null)], L::Null),
+    ] {
+        assert_eq!(Expr::Coalesce(args.clone()).data_type(), expected);
+        assert_eq!(Expr::call_named("coalesce", args).unwrap().data_type(), expected);
+    }
+}

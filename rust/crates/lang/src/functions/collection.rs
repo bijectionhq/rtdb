@@ -366,7 +366,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("coalesce"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: ResultRule::Derived(|args| Ok(LogicalType::join_all(args))),
+                result: ResultRule::Derived(|args| Ok(crate::types::coalesce_type(args.iter().cloned()))),
                 kernel: Kernel::Elementwise(eval_coalesce),
                 volatility: Volatility::Immutable,
             }]),

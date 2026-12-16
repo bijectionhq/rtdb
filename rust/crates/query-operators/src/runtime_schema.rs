@@ -303,13 +303,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
 }
 
 fn coalesce_type(args: &[Expr], input: &Schema, emitter: &Emitter<'_>) -> Result<L> {
-    let mut result = L::Nothing;
-    for (index,arg) in args.iter().enumerate() {
-        let ty = expression_type(arg, input, emitter)?;
-        for leg in ty.legs() { if leg != L::Null || index + 1 == args.len() { result = result.join(&leg); } }
-        if !ty.nullable() { break; }
-    }
-    Ok(if result == L::Nothing { L::Null } else { result })
+    rtdb_lang::types::try_coalesce_type(args.iter().map(|arg| expression_type(arg, input, emitter)))
 }
 
 fn typed(data_type: L) -> Expr { Expr::column(ColumnId(0), data_type) }

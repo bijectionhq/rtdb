@@ -8,6 +8,28 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+/// Only reachable COALESCE arguments contribute result types.
+/// An unbound parameter cannot rule out later arguments.
+pub fn try_coalesce_type<E>(
+    types: impl IntoIterator<Item = std::result::Result<LogicalType, E>>,
+) -> std::result::Result<LogicalType, E> {
+    let mut result = LogicalType::Nothing;
+    for ty in types {
+        let ty = ty?;
+        if ty == LogicalType::Nothing { continue; }
+        for leg in ty.legs() {
+            if leg != LogicalType::Null { result = result.join(&leg); }
+        }
+        if !ty.nullable() { return Ok(result); }
+    }
+    Ok(result.maybe())
+}
+
+pub fn coalesce_type(types: impl IntoIterator<Item = LogicalType>) -> LogicalType {
+    let Ok(result) = try_coalesce_type(types.into_iter().map(Ok::<_, std::convert::Infallible>));
+    result
+}
+
 /// Temporal field selector shared by `EXTRACT`, `DATE_TRUNC`, and `rtdb-plan`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum TemporalField {
