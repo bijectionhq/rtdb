@@ -115,8 +115,12 @@ pub struct TenantQosStats {
     pub throttled: u64,
 }
 
+#[derive(Debug)]
+struct Registration;
+
 #[derive(Clone, Debug)]
 struct TenantRecord {
+    registration: Arc<Registration>,
     qos: TenantQos,
     usage: ResourceDemand,
     deficit: f64,
@@ -164,6 +168,7 @@ impl QosGovernor {
             None => {
                 self.total_weight = self.total_weight.saturating_add(u64::from(qos.weight));
                 self.tenants.insert(tenant, TenantRecord {
+                    registration: Arc::new(Registration),
                     qos,
                     usage: ResourceDemand::default(),
                     deficit: 0.0,
@@ -450,13 +455,14 @@ pub struct SharedQosGovernor {
 #[derive(Debug)]
 pub struct QosLease {
     governor: Arc<SharedQosGovernor>,
+    registration: Arc<Registration>,
     tenant: DatabaseId,
     demand: ResourceDemand,
 }
 
 impl Drop for QosLease {
     fn drop(&mut self) {
-        self.governor.release(self.tenant, self.demand);
+        self.governor.release(self);
     }
 }
 
@@ -474,16 +480,23 @@ impl SharedQosGovernor {
     }
 
     pub fn admit_lease(self: &Arc<Self>, tenant: DatabaseId, demand: ResourceDemand) -> Result<QosLease> {
-        self.inner.lock().unwrap_or_else(|p| p.into_inner()).admit(tenant, demand)?;
-        Ok(QosLease { governor: Arc::clone(self), tenant, demand })
+        let mut governor = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        governor.admit(tenant, demand)?;
+        let registration = Arc::clone(&governor.tenants[&tenant].registration);
+        Ok(QosLease { governor: Arc::clone(self), registration, tenant, demand })
     }
 
     pub fn admit_request(self: &Arc<Self>, tenant: DatabaseId) -> Result<QosLease> {
         self.admit_lease(tenant, ResourceDemand::request(1))
     }
 
-    pub fn release(&self, tenant: DatabaseId, demand: ResourceDemand) {
-        self.inner.lock().unwrap_or_else(|p| p.into_inner()).release(tenant, demand);
+    fn release(&self, lease: &QosLease) {
+        let mut governor = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if governor.tenants.get(&lease.tenant).is_some_and(|entry| {
+            Arc::ptr_eq(&entry.registration, &lease.registration)
+        }) {
+            governor.release(lease.tenant, lease.demand);
+        }
     }
 
     pub fn stats(&self, tenant: DatabaseId) -> Option<TenantQosStats> {
@@ -602,6 +615,26 @@ mod tests {
         }
         // DRR alternates fairly: B gets all 3 of its tasks within the first 6 slots despite A's 10-task burst!
         assert_eq!(served, vec![db(1), db(2), db(1), db(2), db(1), db(2)]);
+    }
+
+    #[test]
+    fn a_retired_lease_cannot_release_a_reopened_tenants_capacity() {
+        let gov = SharedQosGovernor::new(ResourceCapacities {
+            memory_bytes: 1_000,
+            cpu_work_units: 100,
+            log_append_bytes_per_sec: 1_000,
+            active_requests: 1,
+        });
+        let retired = gov.admit_request(db(1)).unwrap();
+        gov.deregister(db(1));
+        let current = gov.admit_request(db(1)).unwrap();
+        drop(retired);
+        assert_eq!(gov.stats(db(1)).unwrap().usage.active_requests, 1);
+        assert!(gov.admit_request(db(2)).is_err());
+        gov.register(db(1), TenantQos::default());
+        drop(current);
+        assert_eq!(gov.stats(db(1)).unwrap().usage.active_requests, 0);
+        assert!(gov.admit_request(db(2)).is_ok());
     }
 
     #[test]
