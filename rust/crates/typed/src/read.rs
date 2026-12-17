@@ -45,6 +45,7 @@ use crate::recorded_answer::AnswerErasure;
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, JoinCursor, LeafOrder, Nearness, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
 
+mod analytics;
 mod empty_range;
 mod held;
 mod minimum;
@@ -1676,33 +1677,65 @@ fn aggregate_page(
             })?;
             if let Some(work) = &mut work { work.examined(count, true); }
         } else {
+            let residual = query.predicate.row_filter().filter(|_| !plan.predicate_in_ranges);
+            let selection = analytics::Selection::new(def, residual);
+            let mut scratch = 0;
             let mut examined = 0;
-            'ranges: for range in &ranges {
+            for range in &ranges {
                 let read = read.at(range)?;
                 let mut remaining = range.clone();
-                while let Some(entry) = read.first_counted_key(&remaining) {
-                    let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
-                        crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
-                    ))?;
-                    if !complete && examined == SECTION_PAGE_WORK {
-                        resume = Some(SectionCursor {
-                            cut: cut.basis, context,
-                            position: SectionPosition::Aggregate { next: remaining.0.max(prefix.key.to_vec()) },
-                        });
-                        break 'ranges;
+                let mut exhausted = false;
+                while !exhausted {
+                    let mut batch = Vec::new();
+                    let mut bytes = 0usize;
+                    while batch.len() < analytics::ROWS {
+                        let Some(entry) = read.first_counted_key(&remaining) else {
+                            exhausted = true;
+                            break;
+                        };
+                        let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
+                            crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
+                        ))?;
+                        if !complete && examined == SECTION_PAGE_WORK {
+                            resume = Some(SectionCursor {
+                                cut: cut.basis, context,
+                                position: SectionPosition::Aggregate { next: remaining.0.clone().max(prefix.key.to_vec()) },
+                            });
+                            break;
+                        }
+                        let end = successor(prefix.key);
+                        let bounded_end = if remaining.1.is_empty() || (!end.is_empty() && end < remaining.1) {
+                            end.clone()
+                        } else { remaining.1.clone() };
+                        let selected = (remaining.0.clone().max(prefix.key.to_vec()), bounded_end);
+                        let candidate = analytics::Candidate { prefix, range: selected };
+                        let next = bytes.saturating_add(candidate.scratch());
+                        // A single large prefix stays scalar. Leave the first
+                        // unbuffered key untouched for the next iteration.
+                        if next > analytics::BYTES && !batch.is_empty() { break; }
+                        if next > scratch {
+                            charge((next - scratch) as u64)?;
+                            scratch = next;
+                        }
+                        bytes = next;
+                        batch.push(candidate);
+                        examined += 1;
+                        if end.is_empty() || (!remaining.1.is_empty() && end >= remaining.1) {
+                            exhausted = true;
+                            break;
+                        }
+                        remaining.0 = end;
                     }
-                    examined += 1;
-                    let end = successor(prefix.key);
-                    let bounded_end = if remaining.1.is_empty() || (!end.is_empty() && end < remaining.1) {
-                        end.clone()
-                    } else { remaining.1.clone() };
-                    let selected = (remaining.0.max(prefix.key.to_vec()), bounded_end);
-                    if plan.predicate_in_ranges || query.predicate.row_filter().is_none_or(|filter| prefix.matches(filter)) {
-                        let rows = rows_in(read, &selected);
+                    if batch.is_empty() { break; }
+                    let mask = selection.mask(def, &batch)?;
+                    let mut selected_rows = Vec::new();
+                    for i in mask.set_indices() {
+                        let analytics::Candidate { prefix, range: selected } = &batch[i];
+                        let rows = rows_in(read, selected);
                         let added = u64::try_from(rows).map_err(|_| invalid_count())?;
                         count = count.checked_add(added).ok_or_else(invalid_count)?;
                         if let Some(work) = &mut work { work.examined(added, true); }
-                        if rows > 0 && let Some(groups) = &mut groups {
+                        if rows > 0 && groups.is_some() {
                             let rows = i64::try_from(rows).map_err(|_| invalid_count())?;
                             if let Some(input) = group_inputs.get_mut(&prefix.fields) {
                                 *input = input.checked_add(rows).ok_or_else(invalid_count)?;
@@ -1714,12 +1747,15 @@ fn aggregate_page(
                                 charge(bytes.saturating_mul(2) as u64)?;
                                 group_inputs.insert(prefix.fields.clone(), rows);
                             }
-                            groups.push_repeated(&prefix.fields, rows);
+                            selected_rows.push((&prefix.fields, rows));
                         }
                     }
-                    if end.is_empty() || (!remaining.1.is_empty() && end >= remaining.1) { break; }
-                    remaining = (end, remaining.1);
+                    if let Some(groups) = &mut groups {
+                        groups.push_section(&selected_rows).ok_or_else(invalid_count)?;
+                    }
+                    if resume.is_some() { break; }
                 }
+                if resume.is_some() { break; }
             }
         }
     }

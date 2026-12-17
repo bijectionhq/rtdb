@@ -542,6 +542,62 @@ impl<'a> AggregateFold<'a> {
         }
     }
 
+    /// One group lookup per consecutive key run. Project one measure at a
+    /// time and keep the original prefix order, including across batches.
+    /// Only integer sums are eligible for the ordered section path.
+    pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, i64)]) -> Option<()> {
+        use arrow_array::{Array, Int64Array};
+
+        let mut start = 0;
+        while start < rows.len() {
+            let first = rows[start].0;
+            let mut end = start + 1;
+            while end < rows.len() && self.keys.iter().all(|key| first.get(key) == rows[end].0.get(key)) {
+                end += 1;
+            }
+            let run = &rows[start..end];
+            let key = self.keys.iter().map(|name| first.get(name).cloned().unwrap_or(Value::Null)).collect();
+            let slots = self.groups.entry(key).or_insert_with(|| self.empty.clone());
+            for (measure, slot) in self.measures.iter().zip(slots) {
+                match (measure, slot) {
+                    (Measure::Count, MeasureFold::Count(total)) => {
+                        *total = run.iter().try_fold(*total, |sum, (_, weight)| sum.checked_add(*weight))?;
+                    }
+                    (Measure::Sum(name), MeasureFold::IntegerSum(total)) => {
+                        if let [(fields, weight)] = run {
+                            if let Some(Value::Int64(n)) = fields.get(name) {
+                                *total = Some(total.unwrap_or_default().checked_add(i128::from(*n) * i128::from(*weight))?);
+                            }
+                            continue;
+                        }
+                        let values: Int64Array = run.iter().map(|(fields, _)| match fields.get(name) {
+                            Some(Value::Int64(n)) => Some(*n),
+                            _ => None,
+                        }).collect();
+                        let add = |sum: i128, i: usize| {
+                            sum.checked_add(i128::from(values.value(i)) * i128::from(run[i].1))
+                        };
+                        if values.null_count() < run.len() {
+                            let prior = total.unwrap_or_default();
+                            *total = Some(match values.nulls() {
+                                None => (0..run.len()).try_fold(prior, add)?,
+                                Some(valid) => valid.inner().set_indices().try_fold(prior, add)?,
+                            });
+                        }
+                    }
+                    (Measure::Min(name) | Measure::Max(name), fold) => {
+                        let values = run.iter().filter_map(|(fields, _)| fields.get(name).filter(|v| !v.is_null()));
+                        let best = if matches!(measure, Measure::Min(_)) { values.min() } else { values.max() };
+                        fold.push(best, 1);
+                    }
+                    _ => unreachable!("ordered section measures exclude floating sums"),
+                }
+            }
+            start = end;
+        }
+        Some(())
+    }
+
     pub fn finish(self) -> Vec<Group> {
         self.groups.into_iter().map(|(key, measures)| Group {
             key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
@@ -614,6 +670,30 @@ mod tests {
             expires: false,
             place_by: None,
         }
+    }
+
+    #[test]
+    fn section_runs_match_scalar_weights_across_fragments_and_null_keys() {
+        let def = def();
+        let shape = Shape::Aggregate {
+            group_by: vec!["body".into()],
+            measures: vec![Measure::Count, Measure::Sum("n".into()), Measure::Min("n".into()), Measure::Max("n".into())],
+        };
+        let Shape::Aggregate { group_by, measures } = &shape else { unreachable!() };
+        let fields = |key, n| BTreeMap::from([("body".into(), key), ("n".into(), n)]);
+        let a = fields(Value::Null, Value::Int64(i64::MAX));
+        let b = fields(Value::Null, Value::Int64(1));
+        let c = fields(Value::Utf8("empty".into()), Value::Null);
+        let d = fields(Value::Null, Value::Int64(-1));
+        let mut scalar = AggregateFold::new(&def, group_by, measures);
+        let mut merger = AggregateMerger::new(&shape).unwrap();
+        for page in [vec![(&a, 1), (&b, 2), (&c, 3), (&c, 4)], vec![(&d, 2)]] {
+            let mut section = AggregateFold::new(&def, group_by, measures);
+            section.push_section(&page).unwrap();
+            for (fields, weight) in page { scalar.push_repeated(fields, weight); }
+            assert!(merger.push_bounded(AggregateFragment::Groups(section.finish_fragment()), 2).unwrap());
+        }
+        assert_eq!(merger.finish(), MergedAggregate::Groups(scalar.finish()));
     }
 
     fn row(id: &[u8], place: &[u8], n: i64, body: &str) -> (Row, ()) {
