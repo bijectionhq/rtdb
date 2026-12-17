@@ -1253,8 +1253,16 @@ pub async fn put_birth_root(
     witnessed: Option<Witnessed>,
 ) -> Result<()> {
     let root = cold.decode()?;
+    let born = match &root {
+        ColdRoot::Fork(_) => birth_object(store, child).await?,
+        _ => None,
+    };
+    let settled = born.as_ref().is_some_and(|birth| birth.object() == cold.object());
     let source = match &root {
-        ColdRoot::Fork(fork) => Some(registered_fork_version(store, child, cold, fork).await?),
+        // The birth object is published only after the selected version is written to the child's manifest.
+        ColdRoot::Fork(_) if settled => Some(rtdb_lineage::lineage::lineage(store, child).await?.born_of
+            .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered)?),
+        ColdRoot::Fork(fork) => Some(registered_fork_version(store, cold, fork).await?),
         ColdRoot::Empty { lost, .. } => lost.map(|_| Version(0)),
         ColdRoot::Imported(imported) => imported.lost.map(|_| imported.birth_version()),
         ColdRoot::Root(_) => return Err(Anomaly::from_code(
@@ -1293,6 +1301,17 @@ pub async fn put_birth_root(
     if let ColdRoot::Imported(imported) = &root && imported.owner != child {
         rtdb_lineage::lineage::reference_birth_root(store, imported.owner, child, 0, imported.root_publish.root).await?;
     }
+    if let ColdRoot::Fork(fork) = &root && let ForkCut::DeclaredLoss { lost, .. } = fork.cut && fork.parent != lost
+        && !settled && let Err(refused) = registered_inherited_loss(store, lost, fork).await
+    {
+        // The lost birth's reference held the catalog until this child's own was durable. Released before then, the
+        // catalog may already be collected, so the child is not born and its reference must not pin what remains.
+        // A child an earlier attempt bore keeps the reference that attempt settled.
+        if born.is_none() {
+            rtdb_lineage::lineage::release_birth_root(store, fork.catalog_owner(), child).await?;
+        }
+        return Err(refused);
+    }
     birth_object_path(child)?.write(store, cold.object().encode()?).await?;
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
     // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
@@ -1301,23 +1320,10 @@ pub async fn put_birth_root(
 }
 
 /// Opens the selected prefix before a new edge or birth reference can keep it alive.
-async fn registered_fork_version(store: &UnitStore, child: Uuid, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
-    if birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object()) {
-        // The birth object is published only after the selected version is written to the child's manifest.
-        return rtdb_lineage::lineage::lineage(store, child).await?.born_of
-            .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered);
-    }
-
+async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &ForkRoot) -> Result<Version> {
     if let ForkCut::DeclaredLoss { lost, .. } = fork.cut {
         if fork.parent != lost {
-            let birth = retained::RegisteredForkBirth::current(store, lost).await?.ok_or_else(retained::unregistered)?;
-            let mut inherited = birth.fork().clone();
-            inherited.cut = inherited.loss_cut(lost);
-            inherited.birth_time = fork.birth_time;
-            inherited.custody_edep = fork.custody_edep;
-            if &inherited != fork {
-                return Err(retained::unregistered());
-            }
+            registered_inherited_loss(store, lost, fork).await?;
             return inherited_loss_version(store, lost).await;
         }
         if fork.shared.is_some() {
@@ -1340,6 +1346,19 @@ async fn registered_fork_version(store: &UnitStore, child: Uuid, cold: &ColdImag
     }
 }
 
+/// Requires `fork` to be the birth of a successor of `lost`, which still reads the catalog it was itself born on.
+async fn registered_inherited_loss(store: &UnitStore, lost: Uuid, fork: &ForkRoot) -> Result<()> {
+    let birth = retained::RegisteredForkBirth::current(store, lost).await?.ok_or_else(retained::unregistered)?;
+    let mut inherited = birth.fork().clone();
+    inherited.cut = inherited.loss_cut(lost);
+    inherited.birth_time = fork.birth_time;
+    inherited.custody_edep = fork.custody_edep;
+    if &inherited != fork {
+        return Err(retained::unregistered());
+    }
+    Ok(())
+}
+
 async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version> {
     rtdb_lineage::lineage::lineage(store, lost).await?
         .born_of.map(|parent| Version(parent.source_through))
@@ -1349,7 +1368,8 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 /// Writes the root a declared-loss successor of `lost`, which no checkpoint covers, is born on, before the cell adopts
 /// or creates its head, and returns it with the basis that head takes: `lost`'s own birth basis.
 /// A fork child's successor inherits `lost`'s fork root, cut `DeclaredLoss` naming `lost`, on the same
-/// `Fork { parent, cap }`, with the fork edge in that parent's manifest; one created empty is created empty again,
+/// `Fork { parent, cap }`. It opens no edge on that parent, which never lists it as a child: `lost`'s birth reference
+/// holds the catalog until the successor's own does ([`put_birth_root`]). One created empty is created empty again,
 /// naming `lost` too.
 /// A regional replacement's successor inherits its imported root, naming `lost` and reading `lost`'s imported catalog.
 /// Each is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
@@ -1361,11 +1381,6 @@ pub async fn put_unflushed_loss_successor(
         (ColdRoot::Empty { window, census, custody_edep: inherited, .. }, RootBasis::Empty) =>
             ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost), census, custody_edep: inherited.max(custody_edep) }, RootBasis::Empty)?,
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
-            retained::RegisteredForkBirth::require(store, lost, &fork).await?;
-            if fork.filtered.is_none() {
-                rtdb_lineage::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
-                rtdb_lineage::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
-            }
             fork.birth_time = witnessed.upper();
             fork.custody_edep = fork.custody_edep.max(custody_edep);
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: fork.loss_cut(lost), ..fork }), birth.basis.clone())?

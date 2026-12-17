@@ -615,7 +615,9 @@ impl Committed {
                 ).await?;
                 let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
                 if let rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
-                    head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
+                    let losses = birth.unflushed_losses(catalogs.store.as_ref()).await?;
+                    let losses: Vec<_> = losses.into_iter().map(Uuid::into_bytes).collect();
+                    head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()).inheriting_losses(&losses));
                 }
                 let first_lsn = next(birth.image().through)?;
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;

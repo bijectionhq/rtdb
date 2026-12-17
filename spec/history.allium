@@ -83,6 +83,9 @@
 -- An inherited birth catalog has an exact reverse reference under its owner.
 -- An uncapped fork or flushed loss records the selected Version alongside the physical checkpoint used to authenticate its source.
 -- A declared-loss successor of an unflushed fork inherits the registered birth of the lost child.
+-- It opens no edge on the fork parent, which lists the lost child and never the successor.
+-- The lost child's birth reference holds the catalog until the successor's own reference is durable, and the successor's birth object is written only after the lost birth is found still registered.
+-- A lost birth released before then refuses the successor as retired.
 -- For an unprojected exact fork each successive loss root keeps the original version, recorded time, system-time cap and valid-time limit alongside the immediate loss predecessor.
 -- The registered predecessor determines the inherited selection before publication, and reopening needs no predecessor birth object.
 -- The format 6 parent manifest records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
@@ -644,6 +647,9 @@ rule RecordInPlaceRestore {
     -- A cut ordered below that root caps inherited files through the root's version frontier.
     -- A composed child's head keeps the pinned log position and starts at the source root's line time.
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
+    -- A database shares an ancestor's line through the least cut of every birth between them.
+    -- The folded ancestry of an unflushed loss successor lists each lost database it continues ahead of the fork parent, at the cut they all inherited.
+    -- A version above that cut belongs to one line only, whatever position another line gave it.
     -- For a fork, the signed inherited restore floor version equals the version selected in folded ancestry, and replay checks that equality.
     -- Before a fork writes its first frame, cold restore uses the folded inherited version as the head and the lower bound.
     -- An unprojected child establishes that floor through its registered birth reference to the parent catalog.

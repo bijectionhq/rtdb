@@ -2654,7 +2654,7 @@ async fn an_unflushed_bitemporal_fork_keeps_its_cut_across_successive_losses() {
     let error = put_birth_root(cell.store.as_ref(), COPY, &missing, None).await.unwrap_err();
     assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
 
-    let mut lost = CHILD;
+    let (mut lost, mut succeeded) = (CHILD, Vec::new());
     for successor in [Uuid::from_u128(0x3002), Uuid::from_u128(0x3003)] {
         let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(lost)).witness().await.unwrap();
         let (cold, basis) = put_unflushed_loss_successor(cell.store.as_ref(), lost, successor, witnessed, None).await.unwrap();
@@ -2668,6 +2668,10 @@ async fn an_unflushed_bitemporal_fork_keeps_its_cut_across_successive_losses() {
         assert_eq!(meta.inherited_birth_version(), Some(first.basis.version()));
         let cap = meta.inherited_cap(first.basis.version()).unwrap();
         assert_eq!((cap.system_time, cap.valid_time), (first.system_time, Some(Timestamp(75))));
+        succeeded.insert(0, lost);
+        let inherited: Vec<_> = meta.ancestors().iter().map(|ancestor| (Uuid::from_bytes(ancestor.database_id), ancestor.forked_at)).collect();
+        let expected: Vec<_> = succeeded.iter().chain([&DATABASE]).map(|database| (*database, first.basis.position())).collect();
+        assert_eq!(inherited, expected, "every lost database shares the original cut");
         lost = successor;
     }
 }
@@ -2683,6 +2687,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold, None).await.unwrap();
     let child = handle.sibling(CHILD).adopt_fork(cold.root.clone(), forked.basis()).await.unwrap();
+    rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
     let Head::Cold(logkeeper_contract::ColdImage { basis: child_root_basis, .. }) = child.value.clone() else { panic!("a fork child is born parked") };
 
     let (point, _root) = rtdb_fold_persisted::durable_roots::durable_point(cell.store.as_ref(), CHILD).await.unwrap().expect("a birth root was written");
@@ -2700,8 +2705,52 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     assert_eq!(cell.storage.loss_links([CHILD]).await.unwrap(), [(CHILD, successor)].into(), "the successor is born of the loss");
     let parent = rtdb_lineage::lineage::lineage(cell.store.as_ref(), successor).await.unwrap().born_of.unwrap();
     assert_eq!(parent.t_birth_hi, Some(witnessed.upper()));
-    assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_lineage::lineage::edge_key(successor)),
-        "the edge to the parent the basis names is in its manifest");
+    let store = cell.store.as_ref();
+    assert!(rtdb_lineage::lineage::edges(store, DATABASE).await.unwrap().is_empty(),
+        "the fork parent never lists the successor as a child, so nothing would close an edge to it");
+    assert_eq!(rtdb_lineage::lineage::birth_root_reference(store, DATABASE, successor).await.unwrap(),
+        rtdb_lineage::lineage::birth_root_reference(store, DATABASE, CHILD).await.unwrap(), "the successor's own reference keeps the catalog");
+    let listed = rtdb_lineage::lineage::family_edges(store, DATABASE, rtdb_lineage::lineage::FamilyEdges::Start, 128).await.unwrap();
+    assert_eq!(listed.members, [CHILD], "the fork parent's family still lists whole");
+}
+
+#[tokio::test]
+async fn an_unflushed_lost_forks_erase_still_hides_what_its_successor_inherits() {
+    use rtdb_fold_persisted::durable_roots::{put_birth_root, put_unflushed_loss_successor};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut parent = wake(&cell, &handle, cold).await;
+    parent.apply_transaction(&put(1, 1, "erased in the lost fork")).await.unwrap();
+    parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+    let forked = parent.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    for child in [CHILD, COPY] {
+        let birth = parent.forks().shared_birth(child, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
+        handle.sibling(child).adopt_fork(birth.root, birth.basis).await.unwrap();
+    }
+
+    let mut lost = wake_db(&cell, &handle, CHILD).await;
+    lost.apply_transaction(&super::erase(3, 1)).await.unwrap();
+    assert_eq!(super::visible_docs(&lost).await, 1);
+    drop(lost);
+
+    let successor = Uuid::from_u128(0x3002);
+    let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(CHILD)).witness().await.unwrap();
+    let (cold, basis) = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, witnessed, None).await.unwrap();
+    handle.sibling(successor).adopt_fork(cold.root, basis).await.unwrap();
+    let mut born = wake_db(&cell, &handle, successor).await;
+    born.erasure_work().refresh_ledgers_now().await.unwrap();
+    assert!(born.erasure_reader.read_mark().unwrap().newest(*CHILD.as_bytes()).is_some(), "the lost fork's ledger is in its chain");
+    assert_eq!(born.family_ancestors(), [CHILD, DATABASE], "a fence the lost fork issued gates it");
+    assert_eq!(super::visible_docs(&born).await, 1, "the acknowledged erase outlives the loss");
+    born.apply_transaction(&put(4, 1, "written again")).await.unwrap();
+    assert_eq!(super::visible_docs(&born).await, 2, "a later version of the row is the successor's own");
+
+    let mut sibling = wake_db(&cell, &handle, COPY).await;
+    sibling.erasure_work().refresh_ledgers_now().await.unwrap();
+    assert_eq!(super::visible_docs(&sibling).await, 2, "a fork's erase reaches no sibling");
 }
 
 #[tokio::test]

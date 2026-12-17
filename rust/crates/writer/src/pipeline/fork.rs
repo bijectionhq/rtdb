@@ -690,14 +690,22 @@ impl Forks<'_> {
                 self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,
             ).await?;
             let (point, _) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
-            let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
-            // The successor continues the lost database's history, so it keeps its window.
-            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
-            let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
-            rtdb_fold_persisted::durable_roots::put_birth_root(
-                self.database.store.as_ref(), child, &cold, Some(witnessed),
-            ).await?;
-            Ok((cold, basis.basis()))
+            let born = async {
+                let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
+                // The successor continues the lost database's history, so it keeps its window.
+                let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
+                let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
+                rtdb_fold_persisted::durable_roots::put_birth_root(
+                    self.database.store.as_ref(), child, &cold, Some(witnessed),
+                ).await?;
+                Ok((cold, basis.basis()))
+            }.await;
+            if born.is_err() {
+                // No due item closes this edge, and a successor that was not born is not a child whose disposal would.
+                // One an earlier attempt bore keeps the catalog by its birth reference.
+                rtdb_lineage::lineage::close_edge(self.database.store.as_ref(), self.database.options.database, child).await?;
+            }
+            born
         }).await
     }
 

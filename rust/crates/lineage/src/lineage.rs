@@ -797,18 +797,38 @@ pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>>
     Ok(found)
 }
 
-/// The declared losses along a lineage: for each of `seeds`, and each successor found transitively, the children
-/// its loss index lists whose own manifest records them born of it as `DeclaredLoss`. The child's manifest and parent's index are written
-/// before the successor exists and both name it, so no other object can place a database in a lineage through a loss,
-/// and both stay for as long as the successor does.
-/// A loss's successor is a fork of the lost database id, so the predecessor of any database in a chain is already one
-/// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
+/// The lost databases `successor` continues above `source`, the database whose root it was born on, nearest first.
+/// A loss of a database that never flushed inherits that database's own birth, so the root it reads is `source`'s and
+/// names none of them.
+pub async fn unflushed_losses(store: &UnitStore, successor: Uuid, source: Uuid) -> Result<Vec<Uuid>> {
+    let mut lost = Vec::new();
+    let mut ancestry = Ancestry::of(store, successor);
+    while let Some(Inherited { birth, .. }) = ancestry.parent().await?
+        && birth.birth == Birth::DeclaredLoss && birth.database != source
+    {
+        lost.push(birth.database);
+    }
+    Ok(lost)
+}
+
+/// The declared losses along a lineage, followed both ways from each of `seeds`: the predecessor whose loss bore it,
+/// by its own manifest, and the children its loss index lists whose manifests record them born of it as
+/// `DeclaredLoss`. The child's manifest and parent's index are written before the successor exists and both name it, so
+/// no other object can place a database in a lineage through a loss, and both stay for as long as the successor does.
+/// The predecessor is read from the manifest because a root need not name it: a successor of a fork that never flushed
+/// is born on the fork parent's root, and one of an empty or imported database on a root with no ancestors.
 pub async fn loss_links(store: &UnitStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
     let mut links = LossLinks::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut pending: Vec<Uuid> = seeds.into_iter().collect();
     while let Some(from) = pending.pop() {
         if !seen.insert(from) { continue; }
+        if let Some(Parent { database: lost, birth: Birth::DeclaredLoss, .. }) = lineage(store, from).await?.born_of
+            && has_child(store, lost, from).await?
+        {
+            links.insert((lost, from));
+            pending.push(lost);
+        }
         for child in indexed(store, from, LOSSES).await? {
             if has_child(store, from, child).await?
                 && matches!(lineage(store, child).await?.born_of, Some(Parent { database, birth: Birth::DeclaredLoss, .. }) if database == from)
@@ -1117,5 +1137,65 @@ mod tests {
         let birth = lineage(&store, successor).await.unwrap().born_of.unwrap();
         assert_eq!((birth.database, birth.birth, birth.source_through), (lost, Birth::DeclaredLoss, 7));
         assert_eq!(loss_links(&store, [lost]).await.unwrap(), BTreeSet::from([(lost, successor)]));
+    }
+
+    #[tokio::test]
+    async fn an_ancestry_shares_each_line_only_through_the_least_cut_it_crossed() {
+        let store = rtdb_unit_store::memory::units();
+        let [founder, early, late, nested, sibling, successor] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
+        let fork = |at| Birth::Fork { at, as_of: None };
+        record_child(&store, founder, early, fork(5), None).await.unwrap();
+        record_child(&store, founder, late, fork(9), None).await.unwrap();
+        record_child(&store, early, nested, fork(12), None).await.unwrap();
+        record_child(&store, early, sibling, fork(5), None).await.unwrap();
+        record_loss(&store, nested, successor, 12, None).await.unwrap();
+
+        for (database, expected) in [
+            (founder, vec![]),
+            (early, vec![(founder, 5)]),
+            (late, vec![(founder, 9)]),
+            (nested, vec![(early, 12), (founder, 5)]),
+            (sibling, vec![(early, 5), (founder, 5)]),
+            (successor, vec![(nested, 12), (early, 12), (founder, 5)]),
+        ] {
+            let mut ancestry = Ancestry::of(&store, database);
+            let (mut crossed, mut child) = (Vec::new(), database);
+            while let Some(inherited) = ancestry.parent().await.unwrap() {
+                assert_eq!(inherited.child, child);
+                child = inherited.birth.database;
+                crossed.push((child, inherited.through));
+            }
+            assert_eq!(crossed, expected, "{database}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_ancestry_refuses_a_parent_cycle() {
+        let store = rtdb_unit_store::memory::units();
+        let [first, second] = [1, 2].map(Uuid::from_u128);
+        record_child(&store, first, second, FORK, None).await.unwrap();
+        record_child(&store, second, first, FORK, None).await.unwrap();
+        let mut ancestry = Ancestry::of(&store, first);
+        assert_eq!(ancestry.parent().await.unwrap().unwrap().birth.database, second);
+        assert_eq!(ancestry.parent().await.unwrap_err().code, crate::errors::LINEAGE_CYCLE);
+    }
+
+    #[tokio::test]
+    async fn a_successor_reaches_every_loss_above_the_root_it_was_born_on() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, lost, again, last, stranger] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
+        record_child(&store, parent, lost, FORK, None).await.unwrap();
+        record_child(&store, parent, stranger, FORK, None).await.unwrap();
+        record_loss(&store, lost, again, 7, None).await.unwrap();
+        record_loss(&store, again, last, 7, None).await.unwrap();
+
+        let links = LossLinks::from([(lost, again), (again, last)]);
+        assert_eq!(loss_links(&store, [last, parent]).await.unwrap(), links, "the birth root names only the fork parent");
+        assert_eq!(through_losses(last, vec![parent], &links), [again, lost, parent]);
+        assert!(loss_links(&store, [stranger, parent]).await.unwrap().is_empty(), "a sibling fork crosses no loss");
+
+        assert_eq!(unflushed_losses(&store, last, parent).await.unwrap(), [again, lost]);
+        assert_eq!(unflushed_losses(&store, last, lost).await.unwrap(), [again], "a checkpointed loss is the root's own database");
+        assert!(unflushed_losses(&store, lost, parent).await.unwrap().is_empty(), "a fork succeeds no loss");
     }
 }

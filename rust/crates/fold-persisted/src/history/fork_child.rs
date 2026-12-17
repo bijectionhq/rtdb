@@ -622,6 +622,33 @@ mod tests {
     }
 
     #[test]
+    fn a_fork_inherits_through_the_lost_databases_that_never_flushed() -> Result<()> {
+        use rtdb_fold_core::{ancestry::Ancestor, erasure::{EraseMark, LedgerBoundary, LedgerTarget, Slot}};
+        const LOST: [u8; 16] = [3; 16];
+        const AGAIN: [u8; 16] = [4; 16];
+        const GRANDCHILD: [u8; 16] = [5; 16];
+        let birth = DbHead::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), HeadLimits::default())?;
+        let child = birth.clone().succeeding_loss(AGAIN).inheriting_losses(&[AGAIN, LOST]);
+        let at = |database_id, forked_at| Ancestor { database_id, forked_at };
+        assert_eq!(child.ancestors(), [at(AGAIN, 1), at(LOST, 1), at(PARENT, 1)]);
+        assert_eq!(child.inherited_birth_version(), birth.inherited_birth_version(), "a loss moves no birth cut");
+
+        let source = |version, time| EraseMark { time: Timestamp(time), version, ordinal: 0 };
+        let exact = |version, time| LedgerBoundary {
+            issuer: LOST, version: Version(5), time: Timestamp(500), target: LedgerTarget::Exact(std::sync::Arc::new([source(version, time)].into())),
+        };
+        assert_eq!(child.ledger_erase_slot(&exact(1, 100), source(1, 100)), Some(Slot::Tombstone), "a version it inherited");
+        assert_eq!(birth.ledger_erase_slot(&exact(1, 100), source(1, 100)), None, "an unnamed issuer shares no version");
+        assert_eq!(child.ledger_erase_slot(&exact(4, 400), source(4, 400)), None,
+            "the lost line's version 4 is another version than this line's");
+
+        let grandchild = DbHead::fork_child(&child, CHILD, GRANDCHILD, 3, None, lineage(3), HeadLimits::default())?;
+        assert_eq!(grandchild.ancestors(), [at(CHILD, 3), at(AGAIN, 1), at(LOST, 1), at(PARENT, 1)]);
+        assert_eq!(grandchild.shared_ancestor_through(LOST), Some(1));
+        Ok(())
+    }
+
+    #[test]
     fn a_tied_erase_above_the_fork_cut_uses_its_receiving_reflection() -> Result<()> {
         let parent = DbHead::genesis(PARENT).advance(timed(1, 100))?.advance(timed(2, 100))?;
         let child = DbHead::fork_child(&parent, PARENT, CHILD, 2, Some(timed(1, 100)), lineage(2), HeadLimits::default())?

@@ -2956,3 +2956,48 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - `verification/rtdb/shell_tests/trust.py`, the mutant that builds `TenantMember::Local(principal.user_id()?)` needs the new shape.
 - generated prerequisite: `tools/crate-graph/persisted-names.json` gains `rtdb.admission.v1.Local.incarnation=3` and `rtdb.cell.v1.IdentitySelector.Local.incarnation=3` (regenerate; not hand-edited).
 - Verify: `cargo test --locked -p rtdb-domain --lib tenant`, `cargo test --locked -p rtdb-auth`, `cargo test --locked -p rtdb-trust --lib`, `cargo test --locked -p rtdb-wire --lib admission`, `cargo test --locked -p rtdb-cell-records --lib`, `cargo test --locked -p rtdb-keys --lib family_head::recovery`, then `cargo check --locked --workspace --all-targets`.
+
+## P5-05-ancestry-least-cut One ancestry walk decides every shared prefix
+
+- status: todo
+- note: Phase 5 lane 05. Source only; nothing was proved, run or checked.
+- files: `rust/crates/lineage/src/lineage.rs` (`Ancestry`, `Inherited`), `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`shared_ancestor_through`, `inheriting_losses`), `rust/crates/erasure/src/passes/erasure/plan.rs` (`SourceCuts::read`).
+- model: births are a partial map `parent : Db -> Option (Db x Cut)`, acyclic. A version of database `d` is inherited from its parent iff it is at or below the birth cut, otherwise `d` wrote it.
+- obligation:
+  1. `Ancestry::of(d)` yields `(a, c)` exactly when `a` is a strict ancestor of `d`, with `c` the minimum cut on the path, and `d` and `a` hold the same version at `v` for every `v <= c`.
+  2. Above `c` the two lines share no version: equal positions name different versions.
+  3. `shared_ancestor_through(a) = some c` in the folded ancestry of `d` agrees with (1) for every `a`, including each lost database that never flushed. Regional replacements are outside (3): their folded ancestry is empty.
+  4. The walk refuses a cyclic map and answers no prefix for it.
+- refinement map: `parent d` is `lineage/<d>/manifest` `born_of` (`database`, `source_through`); the folded list is `Lineage::ancestors`.
+- maps-to: `spec/history.allium` lineage birth lines.
+- negative controls: answer the last cut crossed in place of the least (founder forked at 5, then the child at 12: the grandchild would share the founder through 12, must fail); list a lost database with the fork parent's root position in place of the selected cut (a capped fork, must fail).
+- regression source (unrun): `lineage::tests::{an_ancestry_shares_each_line_only_through_the_least_cut_it_crossed, an_ancestry_refuses_a_parent_cycle}`.
+- Verify: none yet.
+
+## P5-05-unflushed-loss-erase-chain An acknowledged erase of a lost fork that never flushed still covers its successor
+
+- status: todo
+- note: Phase 5 lane 05. Source only; nothing was proved, run or checked.
+- files: `rust/crates/lineage/src/lineage.rs` (`loss_links`, `through_losses`, `unflushed_losses`), `rust/crates/tx/src/replay.rs` (`Committed::from_cold`), `rust/crates/writer/src/pipeline/erasure/hold.rs` (`family_ancestors`).
+- obligation: let `S` succeed `F` by declared loss, directly or through further losses of databases that never flushed. Then `F` is in the chain of `S` and of every descendant of `S`; every erase `F` acknowledged hides each version `S` inherited that the erase covers on `F`'s line; it hides no version `S` writes after its birth except by a unit closure or a whole-row boundary at or after that version's time; and a fence instance `F` issued gates `S`.
+- paired histories: (a) `R` forks `F`, `F` erases an inherited row and is lost unflushed, `S` must not read the row; (b) the same with a sibling fork `G` of `R`, which must still read it; (c) `S` writes the row again, and that version is kept.
+- premise: `F`'s ledger and manifest outlive `S`. `has_live_children` holds `F`'s disposal while `S` is linked.
+- maps-to: `spec/erasure.allium` family masking lines; `spec/history.allium` lineage birth lines.
+- negative controls: seed `loss_links` from the folded ancestors and the loss index alone, as before this task (history (a) must fail); omit `inheriting_losses` (an erase of exact versions and the fence gate must fail).
+- regression source (unrun): `writer` `seated::an_unflushed_lost_forks_erase_still_hides_what_its_successor_inherits`, `lineage::tests::a_successor_reaches_every_loss_above_the_root_it_was_born_on`, `fork_child::tests::a_fork_inherits_through_the_lost_databases_that_never_flushed`.
+- Verify: none yet.
+
+## P5-05-loss-birth-handover A loss successor's birth reference takes over the catalog with no gap and no leaked edge
+
+- status: todo
+- note: Phase 5 lane 05. Source only; nothing was proved, run or checked. No regression source injects a release between the reference and the recheck.
+- files: `rust/crates/fold-persisted/src/durable_roots.rs` (`put_birth_root`, `registered_inherited_loss`, `put_unflushed_loss_successor`), `rust/crates/writer/src/pipeline/fork.rs` (`fork_lost`).
+- obligation:
+  1. Safety: if the birth object of `S`, the successor of an unflushed `F`, exists, then at every instant since `F`'s birth the catalog `S` reads was named by `F`'s or `S`'s registered birth reference.
+  2. No leak: no step of an unflushed loss adds an edge to `F`'s fork parent. In every reachable state each open edge `(p, c)` has a closer: `c`'s adoption or disposal, the abort of its fork, or `p`'s release of a pinned fork.
+- interleavings to cover: release of `F`'s reference before `S`'s is written, between that write and the recheck, and after the recheck; a crash after each write followed by a retry with another witnessed time.
+- maps-to: `spec/history.allium` registered birth lines; `spec/reclamation.allium` edge claims.
+- negative controls: write the birth object before the recheck (safety must fail); open the edge on `F`'s fork parent (no leak must fail: family hold capture is fenced and the parent's disposal never ends).
+- known counterexamples to (2), not repaired: a crash in `fork_lost` between the pin and the birth of a successor never retried; `restore_to` with a kept fork when the restore fails after `root_edge` and is never retried.
+- regression source (unrun): `writer` `seated::{a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_and_is_born_of_the_loss, fork_birth_open_and_unflushed_loss_require_the_registered_birth}`.
+- Verify: none yet.

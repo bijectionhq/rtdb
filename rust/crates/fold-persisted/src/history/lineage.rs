@@ -22,10 +22,10 @@ pub(crate) struct Lineage {
     /// The number of fork edges since the last materialized ancestor.
     pub(crate) depth: u32,
     /// The database this one succeeds as its declared loss: it serves only once that database's checked `End` names it
-    /// as its lost successor. A successor of a fork child that never flushed inherits the child's fork parent's root, so
-    /// the lost database is not its first ancestor.
+    /// as its lost successor. A successor of a fork child that never flushed reads the child's fork parent's root, and
+    /// its birth lists the child ahead of that parent ([`DbHead::inheriting_losses`](crate::history::DbHead)).
     pub(crate) succeeds_loss: Option<[u8; 16]>,
-    /// This database id's fork ancestors, parent first.
+    /// The databases whose line this one inherits, nearest first: its fork ancestors and the lost databases between.
     pub(crate) ancestors: Vec<Ancestor>,
     /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.

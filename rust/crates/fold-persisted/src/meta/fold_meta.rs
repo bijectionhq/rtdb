@@ -408,6 +408,19 @@ impl DbHead {
         self
     }
 
+    /// This fork birth with `lost`, the databases it succeeds that never flushed, nearest first, ahead of the parent
+    /// whose root they left it. Each inherited through the same cut, so it shares this line exactly as far as that
+    /// parent does: an erase it issued reaches the versions it inherited, and none this line writes at its positions.
+    pub fn inheriting_losses(mut self, lost: &[[u8; 16]]) -> Self {
+        let lineage = &mut self.index_mut().lineage;
+        if let Some(forked_at) = lineage.ancestors.first().map(|parent| parent.forked_at) {
+            lineage.ancestors = lost.iter().map(|&database_id| Ancestor { database_id, forked_at })
+                .chain(lineage.ancestors.iter().copied())
+                .collect();
+        }
+        self
+    }
+
     /// A fork child's ancestors: `parent`, forked from at `at`, then the parent's own.
     pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &DbHead) -> Self {
         let index = self.index_mut();

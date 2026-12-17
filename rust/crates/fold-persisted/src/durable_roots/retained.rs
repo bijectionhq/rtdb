@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::catalog::{BoundedCatalog, root_ref};
 
-use super::{ColdImage, ColdRoot, ForkRoot, RootNamed, RootRef, birth_object, object_at};
+use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_object, object_at};
 
 /// Evidence that this exact catalog can be selected for a fork or a restore.
 /// A root object's presence or checkpoint alone is insufficient.
@@ -154,6 +154,15 @@ impl RegisteredForkBirth {
     pub fn fork(&self) -> &ForkRoot { &self.fork }
 
     pub fn image(&self) -> &ColdImage { &self.image }
+
+    /// The lost databases this birth succeeds that left no root of their own, nearest first. The catalog it opens
+    /// belongs to their fork parent and names none of them.
+    pub async fn unflushed_losses(&self, store: &UnitStore) -> Result<Vec<Uuid>> {
+        match self.fork.cut {
+            ForkCut::DeclaredLoss { .. } => lineage::unflushed_losses(store, self.database, self.fork.parent).await,
+            ForkCut::Head | ForkCut::Exact { .. } => Ok(Vec::new()),
+        }
+    }
 
     /// The exact parent catalog held by this child's registered, unprojected birth.
     pub(crate) fn inherited_parent_root(&self) -> Result<Option<RegisteredRetainedRoot>> {
