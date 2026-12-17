@@ -228,6 +228,7 @@ pub enum RetryAction {
 pub struct SubmittingMachine {
     key: SubmissionKey,
     budget_end: Timestamp,
+    retry_floor: Timestamp,
     standing: Standing,
     backoff: Duration,
     last_non_deciding: Option<(Kind, Option<Duration>)>,
@@ -250,6 +251,7 @@ impl SubmittingMachine {
         Self {
             key,
             budget_end,
+            retry_floor: now,
             standing: Standing::Clean,
             backoff: Self::INITIAL_BACKOFF,
             last_non_deciding: None,
@@ -281,7 +283,7 @@ impl SubmittingMachine {
         if cancelled {
             return Err(self.finish_cancelled());
         }
-        if now >= self.budget_end {
+        if now.max(self.retry_floor) >= self.budget_end {
             return Err(self.finish_budget_lapsed());
         }
         Ok(())
@@ -312,8 +314,10 @@ impl SubmittingMachine {
         self.plan_pause(now, reply)
     }
 
-    /// Advances exponential backoff after a planned retry wait completes without cancellation.
-    pub fn on_wait_completed(&mut self) {
+    /// Charge the elapsed monotonic wait even when the wall clock stalls or moves backwards.
+    pub fn on_wait_completed(&mut self, elapsed: Duration) {
+        let micros = i64::try_from(elapsed.as_micros()).unwrap_or(i64::MAX);
+        self.retry_floor = Timestamp(self.retry_floor.0.saturating_add(micros));
         self.backoff = self.backoff.saturating_mul(2).min(MAX_BACKOFF);
     }
 
@@ -325,7 +329,8 @@ impl SubmittingMachine {
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
         self.last_non_deciding = Some((reply.kind.clone(), reply.retry_after()));
         let wait = reply.retry_after().map_or(self.backoff, |floor| self.backoff.max(floor));
-        let remaining = self.budget_end.0.saturating_sub(now.0);
+        self.retry_floor = self.retry_floor.max(now);
+        let remaining = self.budget_end.0.saturating_sub(self.retry_floor.0);
         if remaining <= 0 || wait >= Duration::from_micros(remaining as u64) {
             return RetryAction::Stop(self.finish_budget_lapsed());
         }
@@ -449,12 +454,13 @@ impl Submitting {
             RetryAction::Stop(error) => return Err(error),
             RetryAction::Wait(wait) => wait,
         };
+        let start = monotonic.now();
         tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(self.machine.on_wait_cancelled()),
             _ = monotonic.sleep(wait) => {}
         }
-        self.machine.on_wait_completed();
+        self.machine.on_wait_completed(monotonic.now().saturating_duration_since(start).max(wait));
         Ok(())
     }
 }
@@ -533,6 +539,39 @@ mod tests {
         assert_eq!(Submitting::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(1))).budget_end(), Timestamp(2_000_000));
         assert_eq!(Submitting::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(10))).budget_end(), Timestamp(5_000_000));
         assert_eq!(Submitting::new(key, Timestamp(1_000_000), None).budget_end(), Timestamp(5_000_000));
+    }
+
+    #[test]
+    fn a_late_retry_wakeup_exhausts_the_budget_without_counting_elapsed_wall_time_twice() {
+        let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(60_000) };
+        let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
+        let busy = overloaded(Duration::from_millis(20));
+        assert!(matches!(machine.on_not_decided(Timestamp(0), &busy), RetryAction::Wait(_)));
+        machine.on_wait_completed(Duration::from_millis(20));
+        assert!(matches!(machine.on_not_decided(Timestamp(20_000), &busy), RetryAction::Wait(_)));
+        machine.on_wait_completed(Duration::from_millis(40));
+        let error = machine.admit(Timestamp(10_000), false).unwrap_err();
+        assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+    }
+
+    #[tokio::test]
+    async fn completed_retry_waits_consume_the_budget_even_when_wall_time_stalls() {
+        let wall = SteppingClock::new(0);
+        let timer = SteppingClock::new(0);
+        let cancel = CancellationToken::new();
+        let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(60_000) };
+        let mut sub = Submitting::new(key.clone(), Timestamp(0), None);
+        let busy = overloaded(Duration::from_millis(40));
+        sub.not_decided(&busy, &wall, &timer, &cancel).await.unwrap();
+        let error = sub.not_decided(&busy, &wall, &timer, &cancel).await.unwrap_err();
+        assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+        assert_eq!(error.retry_after(), Some(Duration::from_millis(40)));
+
+        let mut sub = Submitting::new(key, Timestamp(0), None);
+        sub.in_doubt(&link_lost(), &wall, &timer, &cancel).await.unwrap();
+        sub.in_doubt(&link_lost(), &wall, &timer, &cancel).await.unwrap();
+        let error = sub.in_doubt(&link_lost(), &wall, &timer, &cancel).await.unwrap_err();
+        assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
     }
 
     #[tokio::test]
@@ -735,7 +774,7 @@ mod tests {
                                     break err;
                                 }
                                 now += wait.as_micros() as i64;
-                                machine.on_wait_completed();
+                                machine.on_wait_completed(wait);
                                 assert_eq!(machine.backoff(), prev_backoff.saturating_mul(2).min(MAX_BACKOFF));
                             }
                         }
@@ -774,7 +813,7 @@ mod tests {
                                     break err;
                                 }
                                 now += wait.as_micros() as i64;
-                                machine.on_wait_completed();
+                                machine.on_wait_completed(wait);
                                 assert_eq!(machine.backoff(), prev_backoff.saturating_mul(2).min(MAX_BACKOFF));
                             }
                         }
