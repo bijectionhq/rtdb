@@ -3,6 +3,7 @@
 //! circuit on error, including any output already produced in this step.
 
 pub mod relational;
+pub mod top_k;
 
 use std::collections::BTreeMap;
 

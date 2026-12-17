@@ -1,0 +1,759 @@
+//! Bounded native top-k incremental maintenance for exact row-local rankings.
+//!
+//! Retains at most `limit + lookahead` best entries in a deterministic total
+//! order (`score`, then unique `key` tiebreaker), together with a sound lower
+//! bound (`cutoff`) on every unseen entry when the source was not exhausted.
+//!
+//! * Unseen entrants strictly worse than `cutoff` stay quiet (`TopKStep::Quiet`).
+//! * Deletions or score drops inside top-`k` promote deterministically from the
+//!   lookahead buffer while `entries.len() >= limit`.
+//! * Lookahead exhaustion or a score drop that leaves fewer than `limit`
+//!   certified entries poisons the state and returns `TopKStep::NeedsRefill`
+//!   rather than serving a short `k - 1` list or stale order.
+//! * Approximate vector and fused-approximate plans are explicitly classified
+//!   as [`RankedMaintenance::RecomputeOnly`] and never enter top-k maintenance.
+
+use std::{
+    cmp::Ordering,
+    collections::BTreeMap,
+};
+
+use crate::{model::F64, read::ExactFallback};
+
+/// Maximum retained entries (`limit + lookahead`) one bounded top-k operator holds.
+pub const MAX_MAINTAINED_TOP_K: usize = 5_120;
+
+/// Rank direction before deterministic tiebreaking on `K`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TopKOrder {
+    /// Smaller scores rank first (spatial distance, spatial leaf order, vector cosine distance).
+    Ascending,
+    /// Larger scores rank first (BM25 text score, RRF fused score).
+    Descending,
+}
+
+/// Why a bounded top-k maintainer cannot step incrementally and requires native recomputation/refill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefillReason {
+    /// Deletions emptied the lookahead buffer below `limit` while unseen entries exist beyond `cutoff`.
+    LookaheadExhausted,
+    /// A resident entry's score moved at or past `cutoff`, leaving fewer than `limit` certified entries.
+    ScoreDropBelowCutoff,
+    /// Retained state exceeded the operator's memory ceiling.
+    MemoryBound,
+    /// An erasure closure or unit-bearing write invalidated retained state (unit-exclusion rule).
+    ErasureInvalidated,
+    /// A database restore ended the stream's baseline.
+    RestoreInvalidated,
+    /// The initial seed had duplicate keys or an invalid cutoff ordering.
+    InvalidSeed,
+    /// The operator was already poisoned by an earlier refill/refusal and must be discarded.
+    Poisoned,
+}
+
+impl std::fmt::Display for RefillReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Maintained top-k requires refill: {self:?}")
+    }
+}
+
+impl std::error::Error for RefillReason {}
+
+/// Classification of a ranked or spatial query's incremental watch semantics,
+/// explicitly separating bounded maintained answers from wake-only witnesses
+/// and recomputed approximate plans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RankedMaintenance {
+    /// Exact row-local ranking maintained with a bounded lookahead buffer (`limit + lookahead`).
+    MaintainedTopK { limit: usize, lookahead: usize },
+    /// Narrowed dependency witness only; wakes the watcher to recompute natively at the new cut.
+    /// `calibrated` is true iff router lifecycle and calibration commits must wake watchers.
+    WakeOnlyWitness { calibrated: bool },
+    /// Full native recomputation on wake; never claims silent maintenance or unsupported recall.
+    /// Structurally disjoint from `ExactFallback`: `approximate == true` always.
+    RecomputeOnly { approximate: bool, calibrated: bool },
+}
+
+/// Logical ranked query family passed to [`classify_ranked_maintenance`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RankedPlanKind {
+    /// BM25 text ranking: scores depend on corpus statistics (`N`, `avgdl`, `df`).
+    Text,
+    /// Explicitly exact vector ranking (`Nearness::Exact` or `recall == 1.0`).
+    VectorExact,
+    /// Approximate request answered exactly by fallback (`ReaderLabels` or `NoActiveRouter`).
+    VectorExactFallback(ExactFallback),
+    /// Approximate vector ranking served via learned router cells (`exact == false`).
+    VectorApproximate,
+    /// Exact spatial distance ranking (`Near` / `Knn`).
+    SpatialDistance,
+    /// Exact spatial region ordering (`Within` / `Intersects`).
+    SpatialRegion,
+    /// Multi-component fusion (`Shape::Fuse`).
+    Fused {
+        has_approximate_vector: bool,
+        has_router_dependent_vector: bool,
+    },
+}
+
+/// Eligibility inputs for classifying a ranked/spatial watch plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RankedPlanEligibility {
+    pub kind: RankedPlanKind,
+    pub limit: usize,
+    pub lookahead: usize,
+    /// True iff the plan is a single-read, atemporal, non-custody, non-expiring,
+    /// non-paged selection whose row scores are computable from admitted row images.
+    pub row_local_eligible: bool,
+}
+
+/// Classify a ranked/spatial plan into maintained top-k, wake-only witness, or recompute-only.
+///
+/// Laws enforced:
+/// - Approximate vector plans (`VectorApproximate`) and fused plans with any approximate
+///   vector component ALWAYS return `RecomputeOnly { approximate: true, calibrated: true }`,
+///   never `MaintainedTopK`.
+/// - `VectorExact` and `VectorExactFallback(ExactFallback::ReaderLabels)` have `calibrated: false`
+///   because no learned router can ever serve them.
+/// - `VectorExactFallback(ExactFallback::NoActiveRouter)` has `calibrated: true` because a future
+///   router activation can change the answer.
+/// - Text BM25 and exact fused plans return `WakeOnlyWitness` because scores depend on corpus
+///   statistics or multi-component RRF ranks rather than row-local score alone.
+/// - Exact spatial distance/region plans are eligible for `MaintainedTopK` when `row_local_eligible`
+///   and `limit + lookahead <= MAX_MAINTAINED_TOP_K`, otherwise `WakeOnlyWitness { calibrated: false }`.
+pub fn classify_ranked_maintenance(plan: RankedPlanEligibility) -> RankedMaintenance {
+    match plan.kind {
+        RankedPlanKind::VectorApproximate => RankedMaintenance::RecomputeOnly {
+            approximate: true,
+            calibrated: true,
+        },
+        RankedPlanKind::Fused { has_approximate_vector: true, .. } => RankedMaintenance::RecomputeOnly {
+            approximate: true,
+            calibrated: true,
+        },
+        RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector } => {
+            RankedMaintenance::WakeOnlyWitness { calibrated: has_router_dependent_vector }
+        }
+        RankedPlanKind::VectorExact => RankedMaintenance::WakeOnlyWitness { calibrated: false },
+        RankedPlanKind::VectorExactFallback(ExactFallback::ReaderLabels) => {
+            RankedMaintenance::WakeOnlyWitness { calibrated: false }
+        }
+        RankedPlanKind::VectorExactFallback(ExactFallback::NoActiveRouter) => {
+            RankedMaintenance::WakeOnlyWitness { calibrated: true }
+        }
+        RankedPlanKind::Text => RankedMaintenance::WakeOnlyWitness { calibrated: false },
+        RankedPlanKind::SpatialDistance | RankedPlanKind::SpatialRegion => {
+            let total = plan.limit.saturating_add(plan.lookahead);
+            if plan.row_local_eligible && plan.limit > 0 && plan.lookahead > 0 && total <= MAX_MAINTAINED_TOP_K {
+                RankedMaintenance::MaintainedTopK { limit: plan.limit, lookahead: plan.lookahead }
+            } else {
+                RankedMaintenance::WakeOnlyWitness { calibrated: false }
+            }
+        }
+    }
+}
+
+/// Exact vector report counters tracked beside a row-local exact top-k buffer.
+/// Any admitted vector insert or delete changes `examined` (and `beyond` when
+/// past `within`), so an exact vector reply never claims silence on unseen rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExactVectorCounter {
+    pub examined: u64,
+    pub beyond: u64,
+    pub within: Option<F64>,
+}
+
+impl ExactVectorCounter {
+    pub fn new(examined: u64, beyond: u64, within: Option<F64>) -> Self {
+        Self { examined, beyond, within }
+    }
+
+    pub fn record_insert(&mut self, distance: F64) -> Result<(), RefillReason> {
+        self.examined = self.examined.checked_add(1).ok_or(RefillReason::Poisoned)?;
+        if self.within.is_some_and(|ceiling| distance > ceiling) {
+            self.beyond = self.beyond.checked_add(1).ok_or(RefillReason::Poisoned)?;
+        }
+        Ok(())
+    }
+
+    pub fn record_delete(&mut self, distance: F64) -> Result<(), RefillReason> {
+        self.examined = self.examined.checked_sub(1).ok_or(RefillReason::Poisoned)?;
+        if self.within.is_some_and(|ceiling| distance > ceiling) {
+            self.beyond = self.beyond.checked_sub(1).ok_or(RefillReason::Poisoned)?;
+        }
+        Ok(())
+    }
+}
+
+/// Deterministic rank key ordered by `order` on `score` and ascending on `key`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankedKey<S, K> {
+    order: TopKOrder,
+    pub score: S,
+    pub key: K,
+}
+
+impl<S, K> RankedKey<S, K> {
+    pub fn new(order: TopKOrder, score: S, key: K) -> Self {
+        Self { order, score, key }
+    }
+}
+
+impl<S: Ord, K: Ord> Ord for RankedKey<S, K> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        debug_assert_eq!(self.order, other.order, "ranked keys in one window share one direction");
+        let score_cmp = match self.order {
+            TopKOrder::Ascending => self.score.cmp(&other.score),
+            TopKOrder::Descending => other.score.cmp(&self.score),
+        };
+        score_cmp.then_with(|| self.key.cmp(&other.key))
+    }
+}
+
+impl<S: Ord, K: Ord> PartialOrd for RankedKey<S, K> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// One admitted row change in a commit batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TopKChange<S, K, R> {
+    Upsert { key: K, score: S, row: R },
+    Delete { key: K },
+}
+
+/// One published top-k row delta (`+1` inserted/updated in top-k, `-1` evicted/retracted from top-k).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TopKDelta<S, K, R> {
+    pub key: K,
+    pub score: S,
+    pub row: R,
+    pub weight: i64,
+}
+
+/// Result of stepping [`MaintainedTopK`] with one consolidated commit batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TopKStep<S, K, R> {
+    /// Neither the top-`k` sequence (including scores, order, payloads) nor `truncated` changed.
+    Quiet,
+    /// Top-`k` or `truncated` changed; carries exact signed deltas and the new complete top-`k`.
+    Changed {
+        deltas: Vec<TopKDelta<S, K, R>>,
+        top: Vec<(K, S, R)>,
+        truncated: bool,
+    },
+    /// Bounded maintenance cannot certify the next top-`k`; caller must refill/recompute natively.
+    NeedsRefill(RefillReason),
+}
+
+/// Passive bounded top-k operator with lookahead buffer and moving cutoff.
+pub struct MaintainedTopK<S, K, R> {
+    order: TopKOrder,
+    limit: usize,
+    lookahead: usize,
+    max_bytes: u64,
+    retained_bytes: u64,
+    entries: BTreeMap<RankedKey<S, K>, R>,
+    by_key: BTreeMap<K, S>,
+    complete: bool,
+    cutoff: Option<RankedKey<S, K>>,
+    poisoned: Option<RefillReason>,
+}
+
+impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, R> {
+    /// Seed a bounded top-k operator from admitted baseline rows.
+    ///
+    /// * `exhausted == true`: `items` contains every matching row of the source; no unseen rows exist
+    ///   unless `items.len() > limit + lookahead`, in which case excess entries set `cutoff`.
+    /// * `exhausted == false`: `unseen_cutoff` MUST name a sound lower bound (`<=` every unseen row)
+    ///   in rank order. Every seeded row at or past `unseen_cutoff` is excluded and tightens `cutoff`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn seed<F>(
+        order: TopKOrder,
+        limit: usize,
+        lookahead: usize,
+        max_bytes: u64,
+        items: impl IntoIterator<Item = (K, S, R)>,
+        exhausted: bool,
+        unseen_cutoff: Option<(S, K)>,
+        measure_bytes: F,
+    ) -> Result<Self, RefillReason>
+    where
+        F: Fn(&K, &S, &R) -> u64,
+    {
+        let capacity = limit.saturating_add(lookahead);
+        if capacity > MAX_MAINTAINED_TOP_K {
+            return Err(RefillReason::MemoryBound);
+        }
+        let mut cutoff = match (exhausted, unseen_cutoff) {
+            (true, _) => None,
+            (false, Some((score, key))) => Some(RankedKey::new(order, score, key)),
+            (false, None) => return Err(RefillReason::InvalidSeed),
+        };
+        let mut complete = exhausted;
+        let mut entries = BTreeMap::new();
+        let mut by_key = BTreeMap::new();
+        let mut retained_bytes = 0u64;
+
+        for (key, score, row) in items {
+            if by_key.contains_key(&key) {
+                return Err(RefillReason::InvalidSeed);
+            }
+            let rk = RankedKey::new(order, score.clone(), key.clone());
+            if let Some(bound) = &cutoff && rk >= *bound {
+                continue;
+            }
+            let size = entry_bytes(&measure_bytes, &key, &score, &row);
+            entries.insert(rk, row);
+            by_key.insert(key, score);
+            retained_bytes = retained_bytes.saturating_add(size);
+            if entries.len() > capacity
+                && let Some((evicted_rk, evicted_row)) = entries.pop_last()
+            {
+                let evicted_size = entry_bytes(&measure_bytes, &evicted_rk.key, &evicted_rk.score, &evicted_row);
+                by_key.remove(&evicted_rk.key);
+                retained_bytes = retained_bytes.saturating_sub(evicted_size);
+                complete = false;
+                cutoff = Some(match cutoff.take() {
+                    Some(existing) => existing.min(evicted_rk),
+                    None => evicted_rk,
+                });
+            }
+            if retained_bytes > max_bytes {
+                return Err(RefillReason::MemoryBound);
+            }
+        }
+
+        if !complete && entries.len() < limit {
+            return Err(RefillReason::LookaheadExhausted);
+        }
+
+        Ok(Self {
+            order,
+            limit,
+            lookahead,
+            max_bytes,
+            retained_bytes,
+            entries,
+            by_key,
+            complete,
+            cutoff,
+            poisoned: None,
+        })
+    }
+
+    pub fn order(&self) -> TopKOrder { self.order }
+
+    pub fn limit(&self) -> usize { self.limit }
+
+    pub fn lookahead(&self) -> usize { self.lookahead }
+
+    pub fn retained_bytes(&self) -> u64 { self.retained_bytes }
+
+    pub fn buffered_len(&self) -> usize { self.entries.len() }
+
+    pub fn is_complete(&self) -> bool { self.complete }
+
+    pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
+
+    pub fn cutoff(&self) -> Option<(&S, &K)> {
+        self.cutoff.as_ref().map(|bound| (&bound.score, &bound.key))
+    }
+
+    /// True iff the source holds at least one matching row beyond the top-`limit` page.
+    pub fn truncated(&self) -> bool {
+        !self.complete || self.entries.len() > self.limit
+    }
+
+    /// Current certified top-`k` rows in deterministic rank order. Empty if poisoned.
+    pub fn snapshot(&self) -> Vec<(K, S, R)> {
+        if self.poisoned.is_some() {
+            return Vec::new();
+        }
+        self.entries
+            .iter()
+            .take(self.limit)
+            .map(|(rk, row)| (rk.key.clone(), rk.score.clone(), row.clone()))
+            .collect()
+    }
+
+    /// Immediately zero all retained entries and poison on erasure closure.
+    pub fn invalidate_erasure(&mut self) {
+        self.poison(RefillReason::ErasureInvalidated);
+    }
+
+    /// Immediately zero all retained entries and poison on database restore.
+    pub fn invalidate_restore(&mut self) {
+        self.poison(RefillReason::RestoreInvalidated);
+    }
+
+    fn poison(&mut self, reason: RefillReason) {
+        self.entries.clear();
+        self.by_key.clear();
+        self.retained_bytes = 0;
+        self.cutoff = None;
+        self.complete = false;
+        self.poisoned = Some(reason);
+    }
+
+    /// Apply one consolidated commit batch atomically.
+    ///
+    /// Multiple changes to the same key within one batch consolidate in order
+    /// (last change wins). If the resulting state exhausts lookahead or exceeds
+    /// `max_bytes`, all retained state is cleared and poisoned before returning
+    /// [`TopKStep::NeedsRefill`].
+    pub fn apply_batch<F>(
+        &mut self,
+        changes: impl IntoIterator<Item = TopKChange<S, K, R>>,
+        measure_bytes: F,
+    ) -> TopKStep<S, K, R>
+    where
+        F: Fn(&K, &S, &R) -> u64,
+    {
+        if self.poisoned.is_some() {
+            return TopKStep::NeedsRefill(RefillReason::Poisoned);
+        }
+
+        // Consolidate per-key changes in batch order so an insert+delete or
+        // multi-update of one key in a single commit is applied once.
+        let mut consolidated: BTreeMap<K, Option<(S, R)>> = BTreeMap::new();
+        for change in changes {
+            match change {
+                TopKChange::Upsert { key, score, row } => {
+                    consolidated.insert(key, Some((score, row)));
+                }
+                TopKChange::Delete { key } => {
+                    consolidated.insert(key, None);
+                }
+            }
+        }
+        if consolidated.is_empty() {
+            return TopKStep::Quiet;
+        }
+
+        let prev_top = self.snapshot();
+        let prev_truncated = self.truncated();
+        let capacity = self.limit.saturating_add(self.lookahead);
+        let mut dropped_below_cutoff = false;
+
+        for (key, next) in consolidated {
+            let was_resident = if let Some(old_score) = self.by_key.remove(&key) {
+                let old_rk = RankedKey::new(self.order, old_score, key.clone());
+                if let Some(old_row) = self.entries.remove(&old_rk) {
+                    let old_size = entry_bytes(&measure_bytes, &old_rk.key, &old_rk.score, &old_row);
+                    self.retained_bytes = self.retained_bytes.saturating_sub(old_size);
+                }
+                true
+            } else {
+                false
+            };
+
+            let Some((score, row)) = next else {
+                continue;
+            };
+            let rk = RankedKey::new(self.order, score.clone(), key.clone());
+            if !self.complete
+                && let Some(bound) = &self.cutoff
+                && rk >= *bound
+            {
+                if was_resident {
+                    dropped_below_cutoff = true;
+                }
+                continue;
+            }
+            let size = entry_bytes(&measure_bytes, &key, &score, &row);
+            self.entries.insert(rk, row);
+            self.by_key.insert(key, score);
+            self.retained_bytes = self.retained_bytes.saturating_add(size);
+        }
+
+        while self.entries.len() > capacity {
+            let Some((evicted_rk, evicted_row)) = self.entries.pop_last() else { break };
+            let evicted_size = entry_bytes(&measure_bytes, &evicted_rk.key, &evicted_rk.score, &evicted_row);
+            self.by_key.remove(&evicted_rk.key);
+            self.retained_bytes = self.retained_bytes.saturating_sub(evicted_size);
+            self.complete = false;
+            self.cutoff = Some(match self.cutoff.take() {
+                Some(existing) => existing.min(evicted_rk),
+                None => evicted_rk,
+            });
+        }
+
+        if self.retained_bytes > self.max_bytes {
+            self.poison(RefillReason::MemoryBound);
+            return TopKStep::NeedsRefill(RefillReason::MemoryBound);
+        }
+
+        if !self.complete && self.entries.len() < self.limit {
+            let reason = if dropped_below_cutoff {
+                RefillReason::ScoreDropBelowCutoff
+            } else {
+                RefillReason::LookaheadExhausted
+            };
+            self.poison(reason);
+            return TopKStep::NeedsRefill(reason);
+        }
+
+        let next_top = self.snapshot();
+        let next_truncated = self.truncated();
+        if prev_top == next_top && prev_truncated == next_truncated {
+            return TopKStep::Quiet;
+        }
+
+        let mut deltas = Vec::new();
+        for (key, score, row) in &prev_top {
+            if !next_top.iter().any(|(nk, ns, nr)| nk == key && ns == score && nr == row) {
+                deltas.push(TopKDelta { key: key.clone(), score: score.clone(), row: row.clone(), weight: -1 });
+            }
+        }
+        for (key, score, row) in &next_top {
+            if !prev_top.iter().any(|(pk, ps, pr)| pk == key && ps == score && pr == row) {
+                deltas.push(TopKDelta { key: key.clone(), score: score.clone(), row: row.clone(), weight: 1 });
+            }
+        }
+
+        TopKStep::Changed { deltas, top: next_top, truncated: next_truncated }
+    }
+}
+
+fn entry_bytes<S, K, R>(measure: &impl Fn(&K, &S, &R) -> u64, key: &K, score: &S, row: &R) -> u64 {
+    let overhead = (std::mem::size_of::<K>() + std::mem::size_of::<S>() + std::mem::size_of::<R>() + 64) as u64;
+    overhead.saturating_add(measure(key, score, row))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat_bytes(_: &String, _: &F64, row: &String) -> u64 {
+        row.len() as u64
+    }
+
+    fn item(key: &str, score: f64, payload: &str) -> (String, F64, String) {
+        (key.to_owned(), F64(score), payload.to_owned())
+    }
+
+    fn full_top_k(order: TopKOrder, limit: usize, state: &BTreeMap<String, (F64, String)>) -> (Vec<(String, F64, String)>, bool) {
+        let mut all: Vec<_> = state
+            .iter()
+            .map(|(k, (s, r))| (RankedKey::new(order, *s, k.clone()), r.clone()))
+            .collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        let truncated = all.len() > limit;
+        let top = all.into_iter().take(limit).map(|(rk, r)| (rk.key, rk.score, r)).collect();
+        (top, truncated)
+    }
+
+    #[test]
+    fn ties_at_k_and_lookahead_promote_deterministically_and_exhaustion_refills() {
+        // Items k=2 and k+1=3 tie at distance 10.0; tiebreaker key orders "b" < "c" < "d".
+        let seed = vec![
+            item("a", 5.0, "doc-a"),
+            item("b", 10.0, "doc-b"),
+            item("c", 10.0, "doc-c"),
+            item("d", 10.0, "doc-d"),
+        ];
+        // limit=2, lookahead=1 -> buffers ["a", "b", "c"], cutoff=("d", 10.0), !complete.
+        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, 1 << 20, seed, true, None, flat_bytes).unwrap();
+        assert!(!top.is_complete());
+        assert!(top.truncated());
+        assert_eq!(top.cutoff(), Some((&F64(10.0), &"d".to_owned())));
+        assert_eq!(top.snapshot(), vec![item("a", 5.0, "doc-a"), item("b", 10.0, "doc-b")]);
+
+        // Unseen entrant strictly worse than cutoff ("e" at 10.0 > "d" at 10.0, or "z" at 25.0) stays quiet.
+        assert_eq!(
+            top.apply_batch([
+                TopKChange::Upsert { key: "e".into(), score: F64(10.0), row: "doc-e".into() },
+                TopKChange::Upsert { key: "z".into(), score: F64(25.0), row: "doc-z".into() },
+            ], flat_bytes),
+            TopKStep::Quiet,
+        );
+
+        // Deleting rank 2 ("b") promotes tied lookahead item "c" cleanly; never returns short k-1 list.
+        let step = top.apply_batch([TopKChange::Delete { key: "b".into() }], flat_bytes);
+        assert_eq!(
+            step,
+            TopKStep::Changed {
+                deltas: vec![
+                    TopKDelta { key: "b".into(), score: F64(10.0), row: "doc-b".into(), weight: -1 },
+                    TopKDelta { key: "c".into(), score: F64(10.0), row: "doc-c".into(), weight: 1 },
+                ],
+                top: vec![item("a", 5.0, "doc-a"), item("c", 10.0, "doc-c")],
+                truncated: true,
+            }
+        );
+
+        // One more deletion exhausts the lookahead buffer while unseen "d" exists -> NeedsRefill, never k-1!
+        assert_eq!(
+            top.apply_batch([TopKChange::Delete { key: "c".into() }], flat_bytes),
+            TopKStep::NeedsRefill(RefillReason::LookaheadExhausted),
+        );
+        assert!(top.is_poisoned());
+        assert!(top.snapshot().is_empty());
+        assert_eq!(top.retained_bytes(), 0);
+        // Subsequent steps remain poisoned.
+        assert_eq!(
+            top.apply_batch([TopKChange::Upsert { key: "x".into(), score: F64(1.0), row: "x".into() }], flat_bytes),
+            TopKStep::NeedsRefill(RefillReason::Poisoned),
+        );
+    }
+
+    #[test]
+    fn unseen_entrant_rising_past_k_and_score_drop_below_cutoff_behave_soundly() {
+        let seed = vec![
+            item("a", 10.0, "a"),
+            item("b", 20.0, "b"),
+            item("c", 30.0, "c"),
+            item("d", 40.0, "d"),
+        ];
+        // limit=2, lookahead=1 -> buffers ["a"(10), "b"(20), "c"(30)], cutoff=("d", 40).
+        let mut top = MaintainedTopK::seed(TopKOrder::Ascending, 2, 1, 1 << 20, seed, true, None, flat_bytes).unwrap();
+
+        // Previously unseen entrant rises to 15.0 -> enters rank 2, pushes "b"(20) to lookahead, evicts "c"(30) tightening cutoff to ("c", 30).
+        let step = top.apply_batch(
+            [TopKChange::Upsert { key: "u".into(), score: F64(15.0), row: "u".into() }],
+            flat_bytes,
+        );
+        assert_eq!(
+            step,
+            TopKStep::Changed {
+                deltas: vec![
+                    TopKDelta { key: "b".into(), score: F64(20.0), row: "b".into(), weight: -1 },
+                    TopKDelta { key: "u".into(), score: F64(15.0), row: "u".into(), weight: 1 },
+                ],
+                top: vec![item("a", 10.0, "a"), item("u", 15.0, "u")],
+                truncated: true,
+            }
+        );
+        assert_eq!(top.cutoff(), Some((&F64(30.0), &"c".to_owned())));
+
+        // Score drop of rank 1 ("a") below cutoff (35.0 >= 30.0): lookahead "b"(20) fills rank 2 cleanly!
+        let drop_promoted = top.apply_batch(
+            [TopKChange::Upsert { key: "a".into(), score: F64(35.0), row: "a".into() }],
+            flat_bytes,
+        );
+        assert_eq!(
+            drop_promoted,
+            TopKStep::Changed {
+                deltas: vec![
+                    TopKDelta { key: "a".into(), score: F64(10.0), row: "a".into(), weight: -1 },
+                    TopKDelta { key: "b".into(), score: F64(20.0), row: "b".into(), weight: 1 },
+                ],
+                top: vec![item("u", 15.0, "u"), item("b", 20.0, "b")],
+                truncated: true,
+            }
+        );
+
+        // Next score drop of "u" below cutoff leaves only 1 certified item < cutoff -> ScoreDropBelowCutoff!
+        assert_eq!(
+            top.apply_batch(
+                [TopKChange::Upsert { key: "u".into(), score: F64(50.0), row: "u".into() }],
+                flat_bytes,
+            ),
+            TopKStep::NeedsRefill(RefillReason::ScoreDropBelowCutoff),
+        );
+    }
+
+    #[test]
+    fn complete_buffer_reports_truncation_flip_and_matches_snapshot_across_batches() {
+        let mut truth = BTreeMap::from([
+            ("a".to_owned(), (F64(9.0), "a1".to_owned())),
+            ("b".to_owned(), (F64(7.0), "b1".to_owned())),
+            ("c".to_owned(), (F64(5.0), "c1".to_owned())),
+        ]);
+        let initial: Vec<_> = truth.iter().map(|(k, (s, r))| (k.clone(), *s, r.clone())).collect();
+        let mut top = MaintainedTopK::seed(TopKOrder::Descending, 2, 2, 1 << 20, initial, true, None, flat_bytes).unwrap();
+        assert!(top.is_complete());
+        assert!(top.truncated());
+
+        // Deleting "c" flips truncated true -> false even though top-2 rows stayed ["a", "b"].
+        truth.remove("c");
+        let step = top.apply_batch([TopKChange::Delete { key: "c".into() }], flat_bytes);
+        let (expected_top, expected_trunc) = full_top_k(TopKOrder::Descending, 2, &truth);
+        assert_eq!(step, TopKStep::Changed { deltas: Vec::new(), top: expected_top.clone(), truncated: expected_trunc });
+        assert!(!top.truncated());
+
+        // Multi-op consolidated batch: insert+delete same key, score tie, payload edit in place.
+        truth.insert("d".to_owned(), (F64(9.0), "d1".to_owned()));
+        truth.insert("a".to_owned(), (F64(9.0), "a2".to_owned()));
+        let step = top.apply_batch([
+            TopKChange::Upsert { key: "temp".into(), score: F64(100.0), row: "tmp".into() },
+            TopKChange::Delete { key: "temp".into() },
+            TopKChange::Upsert { key: "d".into(), score: F64(9.0), row: "d1".into() },
+            TopKChange::Upsert { key: "a".into(), score: F64(9.0), row: "a2".into() },
+        ], flat_bytes);
+        let (expected_top, expected_trunc) = full_top_k(TopKOrder::Descending, 2, &truth);
+        match step {
+            TopKStep::Changed { top: actual, truncated, .. } => {
+                assert_eq!(actual, expected_top);
+                assert_eq!(truncated, expected_trunc);
+            }
+            other => panic!("expected Changed, got {other:?}"),
+        }
+
+        // Erasure invalidation zeroes state and poisons immediately.
+        top.invalidate_erasure();
+        assert!(top.is_poisoned());
+        assert_eq!(top.retained_bytes(), 0);
+        assert!(top.snapshot().is_empty());
+    }
+
+    #[test]
+    fn classification_never_maintains_approximate_plans_and_separates_calibration() {
+        let check = |kind, row_local_eligible| classify_ranked_maintenance(RankedPlanEligibility {
+            kind,
+            limit: 16,
+            lookahead: 8,
+            row_local_eligible,
+        });
+
+        assert_eq!(
+            check(RankedPlanKind::VectorApproximate, true),
+            RankedMaintenance::RecomputeOnly { approximate: true, calibrated: true },
+        );
+        assert_eq!(
+            check(RankedPlanKind::Fused { has_approximate_vector: true, has_router_dependent_vector: true }, true),
+            RankedMaintenance::RecomputeOnly { approximate: true, calibrated: true },
+        );
+        assert_eq!(
+            check(RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector: false }, true),
+            RankedMaintenance::WakeOnlyWitness { calibrated: false },
+        );
+        assert_eq!(
+            check(RankedPlanKind::VectorExact, true),
+            RankedMaintenance::WakeOnlyWitness { calibrated: false },
+        );
+        assert_eq!(
+            check(RankedPlanKind::VectorExactFallback(ExactFallback::ReaderLabels), true),
+            RankedMaintenance::WakeOnlyWitness { calibrated: false },
+        );
+        assert_eq!(
+            check(RankedPlanKind::VectorExactFallback(ExactFallback::NoActiveRouter), true),
+            RankedMaintenance::WakeOnlyWitness { calibrated: true },
+        );
+        assert_eq!(
+            check(RankedPlanKind::Text, true),
+            RankedMaintenance::WakeOnlyWitness { calibrated: false },
+        );
+        assert_eq!(
+            check(RankedPlanKind::SpatialDistance, true),
+            RankedMaintenance::MaintainedTopK { limit: 16, lookahead: 8 },
+        );
+        assert_eq!(
+            check(RankedPlanKind::SpatialRegion, false),
+            RankedMaintenance::WakeOnlyWitness { calibrated: false },
+        );
+    }
+
+    #[test]
+    fn exact_vector_counter_tracks_examined_and_beyond_honestly() {
+        let mut counter = ExactVectorCounter::new(2, 1, Some(F64(0.5)));
+        counter.record_insert(F64(0.8)).unwrap();
+        assert_eq!((counter.examined, counter.beyond), (3, 2));
+        counter.record_insert(F64(0.2)).unwrap();
+        assert_eq!((counter.examined, counter.beyond), (4, 2));
+        counter.record_delete(F64(0.8)).unwrap();
+        assert_eq!((counter.examined, counter.beyond), (3, 1));
+    }
+}
