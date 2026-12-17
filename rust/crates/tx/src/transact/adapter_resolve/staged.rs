@@ -34,6 +34,8 @@ impl TransactState {
                     && changes.wholesale.is_none()
                     && changes.expiring.is_empty()
                     && changes.images.iter().all(|(at, row)| at.0 <= through && (at.0 <= *since || !predicate.matches(row)))
+                    // A redacted address in the prefix is never read again once certified: certify no guard over one.
+                    && changes.redacted.is_none()
                 {
                     guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
                 }
