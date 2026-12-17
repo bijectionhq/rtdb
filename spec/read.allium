@@ -1075,6 +1075,7 @@ entity PoolRead {
     names_exact: Boolean
     consistency: ReadConsistency
     served_by_writer: Boolean
+    -- Only a delivered profiled page reports its serving route, unchanged through relays.
     served_by_replica: Boolean
     answered_cut: Integer?
     writer_head_at_call: Integer

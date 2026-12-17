@@ -630,6 +630,11 @@ Only Logkeeper catch-up advances the replica.
 The position supplies neither a segment LSN nor quorum evidence.
 Polling continues between reads and after transient failures with the existing backoff.
 A replacement handle starts with no pending hint.
+On a successful profiled page each QueryWork reports served_by_replica from the serving attachment.
+True includes both a node's own followed handle and a dedicated follower.
+False indicates catalog execution.
+Missing work or a missing field leaves the route unknown.
+The relay preserves the field, so a client racing exact copies observes only the selected page and cannot infer total attempts or fleet size.
 A follower's role is its certificate's, never its configuration's: the issuance function certifies the task role `rtdb.<cell>.<pool>.follower` as `PoolRole::Follower`, the one role a certificate names (`urn:rtdb:role:follower`), `rtdb-host::assemble` refuses `rtdb.host/certificate-role` to start a follower under a member's certificate or a node, worker or control process under a follower's, `Mover::read_follower` relays only to a peer certified as a follower, and `rtdb-cell::peer::admits` refuses every peer request from one.
 Its AWS deploy is the `rtdb-pool` `<pool>-follower` service, sized by the read demand its pool's nodes publish, from zero to its pool class's ceiling (`control-plane.md`, "Follower count"), under a role granted a node's reads and no write but its own member record; it opens its pool's session-state key and never stages it.
 A follower's `FollowerAdapter` refuses writes, change feeds and linearizable reads `FOLLOWER_READS_ONLY`; its peer `FollowerHandler` (`rtdb-edge::relay`) accepts relays only from its pool's current nodes, and none once it drains.

@@ -782,6 +782,11 @@ impl ReadCall {
                     }
                 }
             }
+            // Stamp only completed query work, before validation and delivery.
+            // A relay forwards this page without substituting its own route.
+            for work in &mut page.work {
+                work.served_by_replica = Some(matches!(&self.database, Reading::Replica { .. }));
+            }
             page.speculative = speculative;
             Ok(page)
         }.await;
@@ -2293,6 +2298,7 @@ mod tests {
             let work = std::mem::take(&mut profiled.work);
             assert_eq!(profiled, plain);
             let [work] = work.as_slice() else { panic!("expected one query work report") };
+            assert_eq!(work.served_by_replica, Some(false));
             assert_eq!(work.access, proto::query_work::AccessPath::PlaceSeek as i32);
             assert_eq!((work.rows_examined, work.rows_returned), (0, 0));
         }
@@ -2757,12 +2763,14 @@ mod tests {
                     covering_seal: None,
                 };
                 async move {
-                    Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await
+                    let request = ReadRequest { report_work: true, ..typed_read() };
+                    Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await
                 }
             };
             let mut chunks = read_on(basis).await.unwrap().chunks;
             let page = chunks.next().await.unwrap().unwrap();
             assert_eq!(page.cut.unwrap().position, basis.position());
+            assert_eq!(page.work[0].served_by_replica, Some(true));
             assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(0))));
             let ahead = rtdb_value::coord::Cut::new(basis.database_id(), applied.position() + 1);
             assert_eq!(read_on(ahead).await.err(), basis_ahead_refusal());
