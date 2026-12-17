@@ -478,7 +478,7 @@ impl MemoryDatabase {
                     });
                 }
                 for event in state.tables.values_mut().flat_map(|table| table.rows.values_mut().flatten()) {
-                    if versions.contains(&event.version) { event.operation = EventOperation::Erased; }
+                    if versions.contains(&event.version) { event.operation.purge(); }
                 }
                 for section in state.sections.values_mut() {
                     if section.entries().any(|signed| versions.contains(&signed.version)) {

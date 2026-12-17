@@ -207,7 +207,7 @@ async fn project_change_window<A>(
                 }
                 AdapterChange::Put { cells, valid } => row_change(ChangeAction::Put(into_row(*valid, cells)?))?,
                 AdapterChange::Delete => row_change(ChangeAction::Delete)?,
-                AdapterChange::Erase { .. } | AdapterChange::ErasedImage => row_change(ChangeAction::Erased)?,
+                AdapterChange::Erase { .. } | AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => row_change(ChangeAction::Erased)?,
             };
             let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
             let images = match &change {
@@ -1089,6 +1089,27 @@ mod tests {
             assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &[5; 32]);
             assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
             assert!(page.rows.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_masked_removal_names_its_row_at_its_own_position() {
+        let mut interests = InterestIndex::default();
+        interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
+        let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+            admission: None,
+            at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
+            change: AdapterChange::ErasedRemoval, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
+        }], Vec::new());
+
+        for event_pages in [None, Some(ChangeLimits::default())] {
+            let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages };
+            let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+                else { panic!("the change page") };
+            let [event] = page.groups[0].events.as_slice() else { panic!("the removal") };
+            assert_eq!(event.event, Some(proto::row_event::Event::Erased(proto::Empty {})));
+            assert_eq!((event.place.as_ref(), event.id.as_ref()), (&b"home"[..], &b"gone"[..]));
+            assert!(event.before.is_empty() && event.writer_receipt.as_ref().unwrap().write_admission.is_none());
         }
     }
 

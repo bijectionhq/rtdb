@@ -308,8 +308,11 @@ impl<'a> Reads<'a> {
         Ok(versions(self.point(table, iid)?))
     }
 
-    /// [`Self::history`] without the versions `erasures` hide, each judged by its system time and event ordinal.
-    pub(crate) fn unmasked_history(&self, table: &TableRef, id: &EntityId, erasures: &LineageErasures) -> Result<Vec<Version>> {
+    /// [`Self::history`] of a router model without the versions `erasures` hide, each judged by its system time and
+    /// event ordinal.
+    /// Dropping a hidden version uncovers the one before it, so this answers only whether any model image remains.
+    pub(crate) fn unmasked_router_models(&self, id: &EntityId, erasures: &LineageErasures) -> Result<Vec<Version>> {
+        let table = &crate::typed::routers::router_models_table();
         let events = self.point(table, self.entity_iid(table, id)?)?;
         Ok(events.iter()
             .filter(|event| matches!(event.operation, StoredOperation::Erase)

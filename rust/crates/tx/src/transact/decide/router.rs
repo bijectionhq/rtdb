@@ -117,7 +117,7 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
             (generation.taint(at)?, None)
         }
         RouterChange::Retire { id, erased_at } => {
-            let history = view.reads.unmasked_history(&router_models_table(), &router_row_id(id)?, erasures)?;
+            let history = view.reads.unmasked_router_models(&router_row_id(id)?, erasures)?;
             if db_writer::visible(&history, view.cut.system_time).is_some() {
                 return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The router model still has an admitted row"));
             }

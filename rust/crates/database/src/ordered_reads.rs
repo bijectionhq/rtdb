@@ -194,15 +194,18 @@ impl<'a> RangeErasures<'a> {
             })
     }
 
-    pub fn hides(&self, event: &StoredEvent) -> bool {
-        rtdb_fold_persisted::erasure::hides_stored_event(&self.masks, self.table, event)
+    pub fn hides(&self, event: &StoredEvent) -> bool { self.slot(event).is_some() }
+
+    /// What the current masks leave in place of `event`.
+    pub fn slot(&self, event: &StoredEvent) -> Option<Slot> {
+        rtdb_fold_persisted::erasure::stored_event_slot(&self.masks, self.table, event)
     }
 
     /// The point image at an erase's cut under the current masks, including tombstones at masked versions.
     pub(crate) fn visible_at<'e>(
         &self, events: &'e [StoredEvent], time: Timestamp, in_cut: impl Fn(&StoredEvent) -> bool,
     ) -> Option<&'e StoredEvent> {
-        visible(events, time, in_cut, |event| rtdb_fold_persisted::erasure::stored_event_slot(&self.masks, self.table, event))
+        visible(events, time, in_cut, |event| self.slot(event))
     }
 }
 
@@ -241,7 +244,7 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
 }
 
 /// The put visible at `at` in a newest-first history, masking erased events before cut/valid filtering.
-fn visible(
+pub(crate) fn visible(
     events: &[StoredEvent], at: Timestamp, in_cut: impl Fn(&StoredEvent) -> bool, slot: impl Fn(&StoredEvent) -> Option<Slot>,
 ) -> Option<&StoredEvent> {
     let mut erased_from = SeenRangeErase::default();

@@ -624,7 +624,6 @@ async fn row_is_visible(
     row: &RowAddress,
     scope: Option<&ReaderScope>,
 ) -> Result<bool> {
-    use rtdb_database::ordered_reads::SeenRangeErase;
     use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
     use rtdb_typed::model::{EXPIRES, PLACE};
     use rtdb_value::value::Value;
@@ -638,20 +637,7 @@ async fn row_is_visible(
     let histories = storage.range_histories(head, current, &row.table, &bounds, &mut budget).await?;
     for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
         if key != &row.row_key { continue; }
-        let mut seen_erase = SeenRangeErase::default();
-        let mut unmasked = Vec::new();
-        for event in events {
-            if matches!(event.operation, StoredOperation::Erase) {
-                seen_erase.observe(event);
-                continue;
-            }
-            if head.hides_stored_event(&row.table, event) || seen_erase.covers(event) {
-                continue;
-            }
-            unmasked.push(event);
-        }
-        return Ok(unmasked.into_iter().filter(|event| event.system_from <= current.system_time)
-            .find(|event| event.valid_time.contains(current.system_time))
+        return Ok(head.visible_event(&row.table, events, current.system_time)
             .is_some_and(|event| scope.is_none_or(|scope| {
                 rtdb_database::visibility::readable_row_image(head, &row.table, event, scope)
             }) && matches!(
@@ -675,5 +661,54 @@ mod tests {
     fn a_pending_cursor_keeps_the_home_fired_root() {
         assert_eq!(home_cursor_root(roots(1), false), Some([1; 32]));
         assert_eq!(home_cursor_root(RowDeadlineRoots::default(), false), None);
+    }
+
+    #[tokio::test]
+    async fn a_masked_newer_version_never_uncovers_an_earlier_row() {
+        use std::sync::Arc;
+        use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
+        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
+        use rtdb_value::{coord::Cut, id::TableRef, ordered::StructFields, place::row_key, position::{TransactionKey, TxId}, time::Interval, value::Value};
+
+        let database = [1; 16];
+        let table = TableRef::new("app", "jobs");
+        let key = row_key(b"queue", b"a");
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let row = RowAddress { table: table.clone(), row_key: key.clone() };
+        for deletes in [true, false] {
+            let base = CapturedHead::empty_in_memory(database);
+            let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+            let memory = MemoryBudget::new(1 << 20);
+            let mut head = base.clone();
+            let mut newest = None;
+            for version in 1..=2 {
+                let transaction = TransactionKey { tx_id: TxId(version), system_time: Timestamp(version * 10) };
+                let mut batch = TransactionBuffer::new(rows.snapshot(), transaction, Arc::clone(&memory)).unwrap();
+                if let Some(iid) = newest.map(|event: rtdb_value::time::EventHeader| event.iid).filter(|_| deletes) {
+                    batch.delete_iid(&table, iid, Interval::ALL).unwrap();
+                } else {
+                    batch.put_byte_key(table.clone(), StructFields::from([
+                        ("_id".into(), Value::Binary(key.clone())),
+                        (rtdb_typed::model::PLACE.into(), Value::Binary(b"queue".to_vec())),
+                    ]), Interval::ALL).unwrap();
+                }
+                newest = Some(batch.last_buffered_event(&table).unwrap());
+                rows.apply(&batch.stage().unwrap()).unwrap();
+                let through = TimedCut { basis: Cut::new(database, version as u64), system_time: Timestamp(version * 10) };
+                head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+                    .with_meta(Arc::new(base.state().meta.advance(through).unwrap())));
+                assert_eq!(row_is_visible(&head, &storage, &row, None).await.unwrap(), version == 1 || !deletes);
+            }
+            let newest = newest.expect("the newer version");
+            let mut masks = LineageErasures::default();
+            masks.erase_version(&table, newest.iid, EraseMark {
+                time: newest.system_from, version: newest.version().transaction_version().0, ordinal: newest.ordinal(),
+            }, (Timestamp(30), 3));
+            let masked = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
+            assert!(!row_is_visible(&masked, &storage, &row, None).await.unwrap());
+        }
     }
 }

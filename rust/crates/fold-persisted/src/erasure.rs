@@ -120,16 +120,8 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
     stored_event_slot(masks, table, event).is_some()
 }
 
-/// Keeps the writer slot of a directly redacted assertion in the batch feed.
-pub fn masked_batch_write(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
-    match stored_event_mask(masks, table, &event) {
-        EventMask::Retain => Some(event),
-        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),
-        EventMask::Erase | EventMask::Delete => None,
-    }
-}
-
-/// A decoded event under the lineage mask. A masked assertion covers its original valid-time slice.
+/// A decoded event under the lineage mask.
+/// A masked assertion covers its original valid-time slice, and a masked delete keeps its removal.
 pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
     match stored_event_mask(masks, table, &event) {
         EventMask::Retain => Some(event),
@@ -215,6 +207,25 @@ mod tests {
         assert_eq!(masked_stored_event(&exact, &table, erased.clone()), Some(tombstone));
         assert_eq!(masked_event_op(&exact, &table, erased.header(), || Ok(Vec::new())).unwrap(), Some(EventOp::Redacted));
         assert_eq!(project_read_op(EventOp::Redacted, RowAccess::Hidden), EventOp::Delete);
+    }
+
+    #[test]
+    fn a_masked_delete_stays_a_delete_over_its_original_slice() {
+        let table = TableRef::new("app", "rows");
+        let delete = StoredEvent {
+            admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
+            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
+            commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), recency: None,
+            operation: StoredOperation::Delete,
+        };
+        let version = delete.header().version();
+        let mut masks = LineageErasures::default();
+        masks.erase_version(&table, delete.iid, rtdb_fold_core::erasure::EraseMark {
+            time: delete.system_from, version: version.transaction_version().0, ordinal: version.ordinal(),
+        }, (Timestamp(40), 5));
+        assert_eq!(masked_stored_event(&masks, &table, delete.clone()), Some(StoredEvent { admission: None, ..delete.clone() }));
+        assert_eq!(masked_event_op(&masks, &table, delete.header(), || Ok(Vec::new())).unwrap(), Some(EventOp::Delete));
+        assert_eq!(stored_event_slot(&masks, &table, &delete), Some(Slot::Tombstone));
     }
 
     #[test]

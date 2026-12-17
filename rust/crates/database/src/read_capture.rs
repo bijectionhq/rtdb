@@ -168,8 +168,14 @@ impl CapturedHead {
         rtdb_fold_persisted::read::check_erasure_pending(&self.0, cut.basis, tables).await
     }
 
-    pub fn hides_stored_event(&self, table: &TableRef, event: &rtdb_format::event::StoredEvent) -> bool {
-        rtdb_fold_persisted::erasure::hides_stored_event(self.0.snapshot().lineage_erasures(), table, event)
+    /// The put of one row's newest-first history visible at `at` under this head's masks.
+    /// A masked version still covers every earlier version over its own valid-time slice.
+    pub fn visible_event<'e>(
+        &self, table: &TableRef, events: &'e [rtdb_format::event::StoredEvent], at: Timestamp,
+    ) -> Option<&'e rtdb_format::event::StoredEvent> {
+        crate::ordered_reads::visible(events, at, |_| true, |event| {
+            rtdb_fold_persisted::erasure::stored_event_slot(self.0.snapshot().lineage_erasures(), table, event)
+        })
     }
 
     pub fn restore_coverage(&self, through: u64) -> rtdb_fold_persisted::history::RestoreCoverage {

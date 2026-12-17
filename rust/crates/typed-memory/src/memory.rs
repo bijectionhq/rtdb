@@ -360,6 +360,14 @@ enum EventOperation {
     Erased,
 }
 
+impl EventOperation {
+    /// Drops the payload of a masked version and keeps its place in the row's order.
+    /// A purged delete stays a delete: only a put's image is masked to a later change of the row.
+    fn purge(&mut self) {
+        if let Self::Put(_) = self { *self = Self::Erased; }
+    }
+}
+
 fn erasure_fingerprint(erased: &BTreeSet<UnitDigest>) -> Digest {
     erased.iter().fold(Sha256::new(), |digest, unit| digest.chain_update(unit.0)).finalize().into()
 }
