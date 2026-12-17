@@ -289,6 +289,8 @@ mod tests {
         /// Replies that decide nothing, answered in order before any lookup, then `repeat` while it is set.
         scripted: std::collections::VecDeque<Anomaly>,
         repeat: Option<Anomaly>,
+        /// The reply to a fresh key once `decisions` is exhausted.
+        undecided: Option<Anomaly>,
     }
 
     #[derive(Default)]
@@ -321,6 +323,7 @@ mod tests {
                 return Ok(replay);
             }
             if let Some(refusal) = writer.refusal.take() { return Err(refusal); }
+            if writer.decisions.is_empty() && let Some(reply) = writer.undecided.clone() { return Err(reply); }
             let outcome = writer.decisions.pop_front().unwrap();
             let applies = outcome == Outcome::Then;
             let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
@@ -566,6 +569,24 @@ mod tests {
         let ended = commit(&writer, read, None).await.err().unwrap();
         assert_eq!(ended.kind, Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied, "the unrecorded conflict says nothing about the held send");
+    }
+
+    #[tokio::test]
+    async fn an_unrecorded_claim_conflict_after_a_lost_send_then_an_overload_reports_the_outcome_unknown() {
+        let writer = FakeWriter::default();
+        {
+            let mut receipts = writer.0.lock().unwrap();
+            receipts.decisions = [Outcome::Otherwise { failed: vec![0] }].into();
+            receipts.hold_next = true;
+            receipts.undecided = Some(overloaded());
+        }
+        let mut resolutions = Resolutions::default();
+        let mut submitting = Submitting::new(client_key(), now(), Some(Duration::from_millis(80)));
+        let ended = complete_write(&writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, &mut resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new())
+            .await.err().unwrap();
+        assert_eq!(resolutions.0, 2, "the conflict re-resolved the unread transaction under the same key");
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied, "the held first send may still be decided");
     }
 
     #[tokio::test]
