@@ -71,7 +71,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, census_moment\\)\\?, floor, &addresses, kept_owner\\)\\?;\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
+        "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, census_moment\\)\\?, floor, &addresses, kept_owner\\)\\?\\s*\\.with_structural_change\\(crate::record_effect::structural_change\\(!metadata\\.defines\\(\\)\\.is_empty\\(\\), effects\\)\\);\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
       }
     },
     {

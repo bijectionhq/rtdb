@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::history::{CountedGroup, GroupCount};
+use rtdb_fold_persisted::history::{CountedGroup, GroupCount, StructuralMask};
 use rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, unit_digest::UnitDigest, value::Value};
 
 use crate::erased_units::marker_table;
@@ -97,6 +97,34 @@ impl Effect {
     }
 }
 
+/// The structural epochs a committed record advances (spec/writer.allium `StructuralEpochs`): the catalog when it
+/// defines or drops a table or fixes a placement class, erasure when it erases, and the epoch of every `sys.*` table
+/// family its rows write, a `sys.grants*` row advancing the grant bucket of its place. The leader's resolve and every
+/// replica's apply stage the same record, so they advance alike.
+pub fn structural_change(defines: bool, effects: &[Effect]) -> StructuralMask {
+    let bucket_key = |id: &EntityId| match id {
+        EntityId::Binary(key) => rtdb_value::place::split_key(key).map_or_else(|| key.clone(), |(place, _)| place.to_vec()),
+        id => id.handle_bytes(),
+    };
+    let mut mask = if defines { StructuralMask::CATALOG_ONLY } else { StructuralMask::default() };
+    for effect in effects {
+        if matches!(effect, Effect::Place { .. }) {
+            mask = mask.union(StructuralMask::CATALOG_ONLY);
+        }
+        if effect.records_erasure() {
+            mask = mask.union(StructuralMask::ERASURE_ONLY);
+        }
+        let written = match effect {
+            Effect::EraseIid { table, id, .. } => Some((table, bucket_key(id))),
+            effect => effect.row_key().map(|(table, id)| (table, bucket_key(&id))),
+        };
+        if let Some((table, key)) = written {
+            mask = mask.union(StructuralMask::of_row_write(table, &key));
+        }
+    }
+    mask
+}
+
 /// The unit digests closed by marker puts or named by a member's `Effect::FamilyErase`.
 /// The single-log fold uses these digests when recording an erase ledger entry.
 /// A scoped Xact carries its closure independently in `Effect::Closure` (R56 K6).
@@ -134,5 +162,24 @@ mod tests {
         let resolution = [Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![UnitDigest::of(b"a").0, UnitDigest::of(b"b").0] }];
         assert_eq!(closed_by(&resolution), vec![UnitDigest::of(b"a"), UnitDigest::of(b"b")]);
         assert!(closed_by(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_record_advances_the_epochs_of_what_it_defines_erases_and_writes_in_sys_tables() {
+        use rtdb_fold_persisted::history::GrantBucket;
+
+        let row = |table: TableRef, place: &[u8]| Effect::Delete {
+            table, id: EntityId::Binary(rtdb_value::place::row_key(place, b"row")), valid: Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp::MAX).unwrap(),
+        };
+        let grants = row(TableRef::new("sys", "grants"), b"principal:alice");
+        let stops = row(TableRef::new("sys", "stops"), b"home");
+        let app = row(TableRef::new("app", "grants"), b"principal:alice");
+        let erase = Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![[1; 32]] };
+
+        assert!(structural_change(false, std::slice::from_ref(&app)).is_empty());
+        assert_eq!(structural_change(true, &[]), StructuralMask::CATALOG_ONLY);
+        assert_eq!(structural_change(false, &[grants, stops, erase, app]),
+            StructuralMask::grant(GrantBucket::of_key(b"principal:alice"))
+                .union(StructuralMask::CONTROL_ONLY).union(StructuralMask::ERASURE_ONLY));
     }
 }

@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The monotonic structural epochs of a database's committed head and the bounded history of their advances.
+// The base point holds the epochs in force from its version; each later change advances by one every field its mask names, at its version.
+message StructuralEpochHistory {
+  message Epochs {
+    uint64 catalog = 1;
+    uint64 program = 2;
+    uint64 erasure = 3;
+    uint64 control = 4;
+    // Exactly 64 grant buckets.
+    repeated uint64 grant_buckets = 5;
+  }
+  message Change {
+    uint64 version = 1;
+    // Bit 0 catalog, bit 1 program, bit 2 erasure, bit 3 control.
+    uint32 fields = 2;
+    // Bit i advances grant bucket i.
+    fixed64 grant_buckets = 3;
+  }
+  uint64 base_version = 1;
+  Epochs base = 2;
+  repeated Change changes = 3;
+}

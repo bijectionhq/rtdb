@@ -154,6 +154,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FencesEnrolled>().expect("unique schema family");
     inventory.add_lazy::<crate::history::ReactionRetirements>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::StructuralEpochHistory>().expect("unique schema family");
     inventory.add::<crate::history::TextSamplePublished>().expect("unique schema family");
     inventory.add::<crate::history::StagingRoot>().expect("unique schema family");
     inventory.add::<crate::history::HeadCut>().expect("unique schema family");
@@ -470,6 +471,38 @@ mod tests {
         other.0[0] ^= 1;
         let error = reopened.admit_schemas(SchemaAdmitted::from_single(TxBatch::NAME, other), &inventory).err().unwrap();
         assert!(error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
+        Ok(())
+    }
+
+    #[test]
+    fn structural_epochs_survive_a_checkpoint_and_restores_advance_every_epoch() -> Result<()> {
+        use crate::{BaseHead, history::{GrantBucket, RestoreRecord, StructuralEpochHistory, StructuralMask}};
+        use rtdb_value::{coord::{Cut as Basis, TimedCut}, schema::Schema, timestamp::Timestamp};
+
+        let inventory = base_inventory();
+        let cut = |position: u64| TimedCut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64 * 10) };
+        let fresh = DbHead::genesis([1; 16]);
+        assert!(BaseHead.checkpoint(&fresh, &inventory)?.section(StructuralEpochHistory::NAME).is_none());
+        let alice = GrantBucket::of_key(b"alice");
+        let head = fresh
+            .advance(cut(1))?.with_structural_change(StructuralMask::CATALOG_ONLY)
+            .advance(cut(2))?.with_structural_change(StructuralMask::grant(alice).union(StructuralMask::CONTROL_ONLY))
+            .advance(cut(3))?.with_structural_change(StructuralMask::default());
+        let epochs = *head.index().structural_epochs();
+        assert_eq!((epochs.catalog, epochs.control, epochs.grant(alice)), (1, 1, 1));
+
+        let reopened = BaseHead.open(&BaseHead.checkpoint(&head, &inventory)?, &inventory, Version(0))?;
+        assert_eq!(reopened.index().structural_epochs(), &epochs);
+        assert_eq!(reopened.index().structural_epochs_at(Version(1))?.catalog, 1);
+        assert_eq!(reopened.index().structural_epochs_at(Version(1))?.control, 0);
+
+        let restored = reopened.restored(RestoreRecord {
+            position: 1, cap: Timestamp(10), marker_commit: Some(Timestamp(100)), at: 4, through: 3, root: [9; 32],
+            kept: None, scope_change: None, previous_marker: None,
+        })?.advance(cut(4))?;
+        let after = *restored.index().structural_epochs();
+        assert_eq!((after.catalog, after.program, after.control, after.grant(alice)), (2, 1, 2, 2));
+        assert_eq!(restored.index().structural_epochs_at(Version(3))?, epochs);
         Ok(())
     }
 

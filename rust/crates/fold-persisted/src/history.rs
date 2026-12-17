@@ -44,6 +44,7 @@ mod placement_values;
 pub use placement_values::{PlaceOwner, PlacedRange};
 mod snapshots;
 mod staging;
+pub mod structural_epochs;
 mod text_epochs;
 mod text_sample;
 mod unit_scope;
@@ -56,6 +57,7 @@ pub use text_epochs::{
     CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects, record_masked_text_subjects,
 };
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
+pub use structural_epochs::{EpochExpectation, EpochMismatch, GrantBucket, StructuralEpochHistory, StructuralEpochs, StructuralMask};
 pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
@@ -146,6 +148,8 @@ pub struct IndexHead {
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) live: LiveRows,
     pub(crate) limits: crate::meta::HeadLimits,
+    /// The monotonic structural epochs and the bounded history of their advances (spec/writer.allium).
+    pub(crate) structural_epochs: StructuralEpochHistory,
 }
 
 #[derive(Clone, Debug)]
@@ -298,6 +302,7 @@ impl IndexHead {
         GlobalGenerations::NAME,
         OwnerCounterSnapshot::NAME,
         CustodyEdepHistory::NAME,
+        StructuralEpochHistory::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
@@ -332,10 +337,27 @@ impl IndexHead {
             revocations: PrincipalRevocationCheckpoint::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
+            structural_epochs: StructuralEpochHistory::default(),
         }
     }
 
     pub fn cut(&self) -> TimedCut { self.cut }
+
+    /// The structural epochs at this head.
+    pub fn structural_epochs(&self) -> &StructuralEpochs { self.structural_epochs.head() }
+
+    /// The structural epochs in force at `version`, which the caller's head has applied: those at the head for the
+    /// head's own version or a later control record's, and those its bounded history kept for an earlier one, refused
+    /// `CutRetired` once the history no longer reaches back to it.
+    pub fn structural_epochs_at(&self, version: Version) -> Result<StructuralEpochs> {
+        self.structural_epochs.at(version).ok_or_else(|| Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_RETIRED,
+            "The structural epoch history no longer reaches back to this cut"))
+    }
+
+    /// Advances the structural epochs `mask` names, by a change committed at this head's version.
+    pub(crate) fn advance_structural_epochs(&mut self, mask: StructuralMask) {
+        self.structural_epochs.advance(self.cut.basis.version(), mask);
+    }
 
     pub fn row_addresses(&self, versions: std::ops::RangeInclusive<rtdb_value::coord::Version>)
         -> impl Iterator<Item = &RowAddresses>
@@ -572,6 +594,9 @@ impl IndexHead {
                 let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
                 self.erasure.record_lineage_masks(self.cut.basis.version(), &erases);
                 self.text_epochs = TextEpochs::default();
+                if !erases.is_empty() {
+                    self.advance_structural_epochs(StructuralMask::ERASURE_ONLY);
+                }
             }
             IndexFamily::RowAddresses(record) => self.record_row_addresses(record)?,
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
@@ -708,6 +733,9 @@ impl IndexHead {
         if !self.fence_floors.0.is_empty() {
             sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
         }
+        if self.structural_epochs != StructuralEpochHistory::default() {
+            sections.push(Framed::encode(&self.structural_epochs)?.into_untyped());
+        }
         Ok(sections)
     }
 
@@ -755,6 +783,7 @@ impl IndexHead {
         if !owner_counters.is_empty() {
             require_admitted_family::<OwnerCounterSnapshot>(&admitted)?;
         }
+        let structural_epochs: StructuralEpochHistory = snapshots.decode_section()?.unwrap_or_default();
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
@@ -777,6 +806,7 @@ impl IndexHead {
             revocations: snapshots.decode_section()?.unwrap_or_default(),
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
+            structural_epochs,
         })
     }
 
@@ -926,6 +956,16 @@ impl Head<HostRegisters> {
             return Ok(None);
         }
         self.index.admitted.repeat_for_birth(&families).map(Some)
+    }
+
+    /// This head with the structural epochs `mask` names advanced by the record committed at its cut. The leader's
+    /// resolve and every replica's apply stage each record through the same call, so leaders and followers advance
+    /// alike.
+    pub fn with_structural_change(mut self, mask: StructuralMask) -> Self {
+        if !mask.is_empty() {
+            self.index_mut().advance_structural_epochs(mask);
+        }
+        self
     }
 
     /// Applies the same signed address section to the transaction's staged or replayed head.

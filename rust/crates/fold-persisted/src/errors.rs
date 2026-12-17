@@ -113,6 +113,10 @@ pub const SCHEMA_TYPE: Code = Code::new("rtdb/schema-type", Kind::Incorrect(Inco
 pub const SCHEMA_TYPE_CHANGE: Code = Code::new("rtdb/schema-type-change", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCOPED_HOLD: Code = Code::new("rtdb/scoped-hold", Kind::NotFound(NotFoundKind::NotFound));
 pub const SCOPED_HOLD_QUOTA: Code = Code::new("rtdb/scoped-hold-quota", Kind::Busy(BusyKind::Busy));
+/// A fresh decision or read whose structural epoch expectation differs from the epochs in force; nothing was applied.
+pub const STRUCTURAL_EPOCHS_MOVED: Code = Code::new("rtdb.epochs/moved", Kind::Conflict(ConflictKind::HeadMoved));
+/// A read at a cut older than the structural epoch history keeps.
+pub const STRUCTURAL_EPOCHS_RETIRED: Code = Code::new("rtdb.epochs/retired", Kind::NotFound(NotFoundKind::CutRetired));
 pub const SHARD_PLACES: Code = Code::new("rtdb.catalog/shard-places", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SKETCH_READ_BOUND: Code =
     Code::new("rtdb.catalog/sketch-read-bound", Kind::Incorrect(IncorrectKind::Invalid));

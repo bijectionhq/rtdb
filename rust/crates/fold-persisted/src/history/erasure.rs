@@ -358,6 +358,9 @@ impl DbHead {
         let index = next.index_mut();
         index.erasure.record_lineage_masks(at, erases);
         index.text_epochs = super::TextEpochs::default();
+        if !erases.is_empty() {
+            index.structural_epochs.advance(at, super::StructuralMask::ERASURE_ONLY);
+        }
         next
     }
 }

@@ -675,7 +675,8 @@ fn stage_over(
         // Scoped SQL binds to declared columns, independent of the rows it can see.
         buffer.record_sql_declaration(table, &columns)?;
     }
-    let mut meta = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?;
+    let mut meta = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?
+        .with_structural_change(crate::record_effect::structural_change(!metadata.defines().is_empty(), effects));
     if let Some(edit) = metadata.staging() {
         let section = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
         meta = meta.fold_control(&section, cut.basis.position())?;

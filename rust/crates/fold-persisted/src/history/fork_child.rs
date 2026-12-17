@@ -179,6 +179,7 @@ impl DbHead {
 
             live, // (1)
             limits: _, // (2)
+            structural_epochs, // (1): the child starts above every epoch the parent published, advanced in full
         } = &**index;
         let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
         if head.basis.version() > root.version {
@@ -260,6 +261,7 @@ impl DbHead {
             global_generations: global_generations.through(selected.basis.version()),
             custody_edep: custody_edep.through(selected.basis.version()),
             live,
+            structural_epochs: super::StructuralEpochHistory::inherited(structural_epochs.head().advanced(super::StructuralMask::ALL)),
             ..fresh
         };
         let rest = HostRegisters(

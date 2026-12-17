@@ -926,3 +926,55 @@ entity CensusFencedAppend {
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
 -- An expired segment retains its definite expired refusal across recovery until rolled by the caller or cell.
+
+---- Structural epochs
+
+-- A database's committed head carries monotonic structural epochs: catalog, program, erasure, control and 64 hashed grant buckets.
+-- Each epoch counts the committed changes to one family of structural state.
+-- A record that defines or drops a table, or fixes a placement class, advances catalog.
+-- A record that erases advances erasure, and so does a lineage mask that takes effect on the head.
+-- A record whose rows write a `sys.catalog*`, `sys.program*` or `sys.erasure*` table advances that family's epoch.
+-- A record whose rows write `sys.stops`, `sys.limits` or `sys.host_entries` advances control.
+-- A record whose rows write a `sys.grants*` table advances the grant bucket of each written row's place: 64-bit FNV-1a of the place, modulo 64.
+-- A record advances each epoch at most once, however many of its rows touch that family.
+-- The epochs advance as the head stages each committed record, and the leader's resolve and every replica's apply stage it alike, so leaders, followers and recovery agree on every epoch at every version.
+-- The head's root images persist the epochs, so they never restart from zero on a reopen, a failover or a follower attach.
+-- A restore advances every epoch, because the state it rewinds to differs from every state a client observed since.
+-- A fork child or loss successor starts with its parent's head epochs advanced in every field, so no successor reuses an epoch its parent published.
+-- The head keeps a bounded history of its last 128 epoch advances, so the epochs in force at an earlier applied version are known until that history no longer reaches back to it, which is refused CutRetired.
+
+value StructuralEpochs {
+    catalog: Integer
+    program: Integer
+    erasure: Integer
+    control: Integer
+    grant_buckets: List<Integer>
+}
+
+entity StructuralEpochAdvance {
+    -- One committed record staged over a head whose epochs were `before`.
+    before: StructuralEpochs
+    after: StructuralEpochs
+    advanced_catalog: Boolean
+    advanced_program: Boolean
+    advanced_erasure: Boolean
+    advanced_control: Boolean
+
+    invariant StructuralEpochsNeverRegress {
+        after.catalog >= before.catalog
+            and after.program >= before.program
+            and after.erasure >= before.erasure
+            and after.control >= before.control
+    }
+
+    invariant StructuralEpochsAdvanceByOne {
+        (advanced_catalog implies after.catalog == before.catalog + 1)
+            and (not advanced_catalog implies after.catalog == before.catalog)
+            and (advanced_program implies after.program == before.program + 1)
+            and (not advanced_program implies after.program == before.program)
+            and (advanced_erasure implies after.erasure == before.erasure + 1)
+            and (not advanced_erasure implies after.erasure == before.erasure)
+            and (advanced_control implies after.control == before.control + 1)
+            and (not advanced_control implies after.control == before.control)
+    }
+}

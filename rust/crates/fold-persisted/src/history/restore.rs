@@ -204,6 +204,7 @@ impl IndexHead {
             fence_floors, // keep entries and seals; clear confirmations
             live: _, // keep: the marker's census section replaces it
             limits: _, // keep: configuration
+            structural_epochs, // keep and advance every epoch: they never rewind, and the restored state differs from every observed one
         } = self;
         lineage.restore(restore)?;
         definitions.restore(position, changed);
@@ -217,6 +218,7 @@ impl IndexHead {
         fence_floors.0.reset_confirmations();
         lineage.record_undone_receipts(at, undone);
         retention.end_undone_claims(database, position, cap);
+        structural_epochs.advance(rtdb_value::coord::Version(at), super::StructuralMask::ALL);
         Ok(())
     }
 }

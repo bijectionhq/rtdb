@@ -2066,6 +2066,28 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
 }
 
 #[tokio::test]
+async fn structural_epochs_advance_with_commits_and_survive_a_writer_reopen() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let defined = *writer.head().meta.index().structural_epochs();
+    assert!(defined.catalog >= 1, "{defined:?}");
+    let subject = submission(&cell, &writer, 3, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
+    submit(&mut writer, epoch, subject).await;
+    assert_eq!(writer.head().meta.index().structural_epochs(), &defined);
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    let erased_at = submit(&mut writer, epoch, erase).await.basis.version();
+    let erased = *writer.head().meta.index().structural_epochs();
+    assert_eq!((erased.catalog, erased.erasure), (defined.catalog, defined.erasure + 1));
+    drop(writer);
+
+    let reopened = cell.writer(DATABASE, 2).await;
+    assert_eq!(reopened.head().meta.index().structural_epochs(), &erased);
+    let before_erase = rtdb_value::coord::Version(erased_at.0 - 1);
+    assert_eq!(reopened.head().meta.index().structural_epochs_at(before_erase).unwrap(), defined);
+}
+
+#[tokio::test]
 async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
     use rtdb_tx::adapter::AdapterSubmitOptions;
 
