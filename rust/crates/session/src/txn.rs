@@ -9,6 +9,8 @@
 //!   under one stable [`SubmissionKey`] within `min(statement_deadline, not_after)` and ends in
 //!   `Interrupted::{Cancelled, DeadlineExceeded, CompletionUnknown}`, the last non-deciding reply's
 //!   `retry_after` kept as a diagnostic.
+//! - [`Standing::InDoubt`] is absorbing within the call: only a recorded decision under the key answers it, so every
+//!   undecided end after a send of unknown fate reports `MAY_HAVE_APPLIED` ([`Submitting::settle`]).
 
 use std::future::Future;
 use std::time::Duration;
@@ -203,7 +205,12 @@ impl SubmissionKey {
     }
 }
 
-/// Whether a send's fate is currently unknown (`InDoubt`) or proved not in flight (`Clean`).
+/// Whether every send of the call so far is known not to have applied (`Clean`), or one of them may still apply
+/// (`InDoubt`).
+///
+/// `InDoubt` is absorbing: a reply that decided nothing says nothing about an earlier send, which may still be in
+/// flight to the writer and decided after that reply. Only a recorded decision under the key (a receipt, or the key
+/// held by another body's decision) answers the logical operation, and the call ends with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
     Clean,
@@ -296,15 +303,10 @@ impl SubmittingMachine {
         self.finish_cancelled()
     }
 
-    /// A claim conflict on an unread transaction: a non-deciding reply under the key, so nothing is in flight.
-    pub fn on_claim_conflict(&mut self) {
-        self.standing = Standing::Clean;
-    }
-
-    /// A reply that decided nothing under the key (overload, lost seat, window pending): returns `Clean` and
-    /// plans the bounded retry wait or budget-lapse stop.
+    /// A reply that decided nothing under the key (overload, fenced epoch, lost seat, window pending): the send it
+    /// answers did not apply, but an earlier send of unknown fate may still, so the standing is kept. Plans the bounded
+    /// retry wait or budget-lapse stop.
     pub fn on_not_decided(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
-        self.standing = Standing::Clean;
         self.plan_pause(now, reply)
     }
 
@@ -325,6 +327,15 @@ impl SubmittingMachine {
     /// Produces the terminal cancellation anomaly when cancelled during a retry wait.
     pub fn on_wait_cancelled(&self) -> Anomaly {
         self.finish_cancelled()
+    }
+
+    /// The call ends undecided with `error`: from `InDoubt` an earlier send may still apply, so the error keeps its
+    /// reason and reports the key's outcome unknown (`MAY_HAVE_APPLIED`, resolve first).
+    pub fn settle(&self, error: Anomaly) -> Anomaly {
+        match self.standing {
+            Standing::Clean => error,
+            Standing::InDoubt => error.with_prior_use_unknown(),
+        }
     }
 
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
@@ -383,7 +394,8 @@ impl SubmittingMachine {
 /// [`Self::send`] around it, and [`Self::not_decided`] or [`Self::in_doubt`] after a reply that decided nothing. Every
 /// wait stays within `budget_end = min(statement deadline, not_after)`; no task, timer or queue outlives the call, and
 /// the key never reaches `TxnState`, the image or a reply. The loop ends undecided in one `Interrupted` leaf:
-/// `Cancelled` or `DeadlineExceeded` from `Clean`, `CompletionUnknown` with a send outstanding.
+/// `Cancelled` or `DeadlineExceeded` from `Clean`, `CompletionUnknown` once any send's fate was unknown. Any other
+/// undecided end passes through [`Self::settle`].
 pub struct Submitting {
     machine: SubmittingMachine,
 }
@@ -424,13 +436,14 @@ impl Submitting {
         }
     }
 
-    /// A claim conflict on an unread transaction: a non-deciding reply under the key, so nothing is in flight.
-    pub fn claim_conflict(&mut self) {
-        self.machine.on_claim_conflict();
+    /// The call ends undecided with `error`, which reports the key's outcome unknown once any send's fate was unknown.
+    pub fn settle(&self, error: Anomaly) -> Anomaly {
+        self.machine.settle(error)
     }
 
-    /// A reply that decided nothing under the key, issued after the writer's ledger lookup (overload, lost seat, window
-    /// pending): nothing is in flight. Waits before the next send, or ends when that wait would cross the budget.
+    /// A reply that decided nothing under the key (overload, fenced epoch, lost seat, window pending): the send it
+    /// answers did not apply, and an earlier send of unknown fate stays in doubt. Waits before the next send, or ends
+    /// when that wait would cross the budget.
     pub async fn not_decided(
         &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
     ) -> Result<()> {
@@ -620,7 +633,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn submitting_returns_to_clean_on_non_deciding_reply_after_in_doubt() {
+    async fn a_non_deciding_reply_after_a_lost_send_keeps_the_outcome_unknown() {
         let clock = SteppingClock::new(0);
         let key = SubmissionKey::Session { nonce: [9u8; 16], not_after: Timestamp(1_000_000) };
         let mut sub = Submitting::new(key, Timestamp(0), None);
@@ -628,9 +641,40 @@ mod tests {
         sub.in_doubt(&link_lost(), &clock, &clock, &cancel).await.unwrap();
         assert_eq!(sub.standing(), Standing::InDoubt);
         let ended = sub.not_decided(&overloaded(Duration::from_secs(5)), &clock, &clock, &cancel).await.unwrap_err();
-        assert_eq!(sub.standing(), Standing::Clean);
-        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
-        assert_eq!(ended.effect(), OutcomeEffect::NotApplied);
+        assert_eq!(sub.standing(), Standing::InDoubt, "the lost send may still be decided after the overload reply");
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(ended.retry_after(), Some(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_fenced_resend_or_a_cancel_after_a_lost_send_keeps_the_outcome_unknown() {
+        let key = SubmissionKey::Session { nonce: [3u8; 16], not_after: Timestamp(10_000_000) };
+        let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
+        machine.admit(Timestamp(0), false).unwrap();
+        assert!(matches!(machine.on_in_doubt(Timestamp(1_000), &link_lost()), RetryAction::Wait(_)));
+        machine.on_wait_completed(SubmittingMachine::INITIAL_BACKOFF);
+        machine.admit(Timestamp(20_000), false).unwrap();
+        let fenced = Anomaly::from_code(Code::new("rtdb.test/fenced", Kind::Conflict(ConflictKind::Fenced)), "fenced");
+        assert!(matches!(machine.on_not_decided(Timestamp(21_000), &fenced), RetryAction::Wait(_)));
+        assert_eq!(machine.standing(), Standing::InDoubt);
+        let cancelled = machine.on_wait_cancelled();
+        assert_eq!(cancelled.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(cancelled.effect(), OutcomeEffect::MayHaveApplied);
+    }
+
+    #[test]
+    fn an_undecided_end_keeps_its_reason_and_reports_the_outcome_unknown_only_after_a_lost_send() {
+        let key = SubmissionKey::Session { nonce: [4u8; 16], not_after: Timestamp(10_000_000) };
+        let refusal = || Anomaly::from_code(Code::new("rtdb.test/erasure-behind", Kind::Busy(BusyKind::ErasureBehind)), "behind");
+        let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
+        let clean = machine.settle(refusal());
+        assert_eq!((clean.effect(), clean.prior_use_unknown()), (OutcomeEffect::NotApplied, false));
+        assert!(matches!(machine.on_in_doubt(Timestamp(0), &link_lost()), RetryAction::Wait(_)));
+        let unknown = machine.settle(refusal());
+        assert_eq!(unknown.kind, Kind::Busy(BusyKind::ErasureBehind));
+        assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(unknown.retry(), rtdb_value::error::Retry::ResolveFirst);
     }
 
     #[tokio::test]
@@ -744,13 +788,11 @@ mod tests {
                         assert_eq!(err.retry_after(), last_retry_after);
                         break err;
                     }
-                    // Claim conflict -> Clean, immediate re-resolve on next admit (now already advanced).
+                    // An unrecorded claim conflict decides nothing: the standing is kept, the next admit re-resolves.
                     1 | 2 => {
-                        machine.on_claim_conflict();
-                        expected_standing = Standing::Clean;
-                        assert_eq!(machine.standing(), Standing::Clean);
+                        assert_eq!(machine.standing(), expected_standing);
                     }
-                    // Not-decided reply -> Clean + bounded wait or DeadlineExceeded.
+                    // Not-decided reply -> standing kept + bounded wait, or the lapse its standing reports.
                     3 | 4 | 5 => {
                         let floor = if next_u64(&mut rng) % 2 == 0 {
                             Some(Duration::from_millis(1 + (next_u64(&mut rng) % 300)))
@@ -765,18 +807,21 @@ mod tests {
                             ),
                         };
                         last_retry_after = floor;
-                        expected_standing = Standing::Clean;
                         let prev_backoff = machine.backoff();
+                        let (lapsed, cancelled_kind, effect) = match expected_standing {
+                            Standing::Clean => (InterruptedKind::DeadlineExceeded, InterruptedKind::Cancelled, OutcomeEffect::NotApplied),
+                            Standing::InDoubt => (InterruptedKind::CompletionUnknown, InterruptedKind::CompletionUnknown, OutcomeEffect::MayHaveApplied),
+                        };
                         match machine.on_not_decided(Timestamp(now), &reply) {
                             RetryAction::Stop(err) => {
-                                assert_eq!(machine.standing(), Standing::Clean);
-                                assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
-                                assert_eq!(err.effect(), OutcomeEffect::NotApplied);
+                                assert_eq!(machine.standing(), expected_standing);
+                                assert_eq!(err.kind, Kind::Interrupted(lapsed));
+                                assert_eq!(err.effect(), effect);
                                 assert_eq!(err.retry_after(), last_retry_after);
                                 break err;
                             }
                             RetryAction::Wait(wait) => {
-                                assert_eq!(machine.standing(), Standing::Clean);
+                                assert_eq!(machine.standing(), expected_standing);
                                 assert!(wait >= prev_backoff);
                                 if let Some(d) = floor {
                                     assert!(wait >= d);
@@ -784,8 +829,8 @@ mod tests {
                                 assert!(now + (wait.as_micros() as i64) < machine.budget_end().0);
                                 if next_u64(&mut rng) % 15 == 0 {
                                     let err = machine.on_wait_cancelled();
-                                    assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::Cancelled));
-                                    assert_eq!(err.effect(), OutcomeEffect::NotApplied);
+                                    assert_eq!(err.kind, Kind::Interrupted(cancelled_kind));
+                                    assert_eq!(err.effect(), effect);
                                     break err;
                                 }
                                 now += wait.as_micros() as i64;

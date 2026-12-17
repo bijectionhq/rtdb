@@ -624,7 +624,12 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A bound put resolves its points only in the selected arm and appends the carrier with any create-only live bindings in one decision.
 -- An existing carrier premise and its registration let the carrier owner decide the attachment from its own fold.
 -- A binding verdict records the binding point on the carrier share when installing positive fold state.
--- A commit ending undecided ends Cancelled or DeadlineExceeded when no send is outstanding, and CompletionUnknown when one may be.
+-- A commit's standing is clean until a send's fate is unknown: a lost or interrupted reply, a cancellation while a send is outstanding, or a retryable reply whose own effect is MAY_HAVE_APPLIED.
+-- Once in doubt, the standing holds for the rest of the commit call: a later reply that decided nothing under the key (overload, a fenced epoch, a route refusal, an unrecorded claim conflict) answers only its own send, and an earlier send may still reach the writer and be decided after that reply.
+-- Only a decision recorded under the key ends the commit from doubt: its receipt answers the write, and a key the writer decided for another body answers it as that decision's abort.
+-- A commit ending undecided ends Cancelled or DeadlineExceeded while its standing is clean, and CompletionUnknown once it is in doubt.
+-- Any other refusal that ends a commit in doubt keeps its reason and marks the key's prior use unknown, so it reports MAY_HAVE_APPLIED and asks the caller to resolve before retrying.
+-- pgwire reports such a refusal as statement completion unknown (40003); Flight SQL and the C ABI carry its MAY_HAVE_APPLIED effect in the typed error beside the reason's own code.
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.

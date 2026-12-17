@@ -67,18 +67,23 @@ pub(crate) fn cancelled() -> Anomaly {
     Anomaly::from_code(QUERY_CANCELLED, "query cancelled during execution")
 }
 
-/// The SQLSTATE an error reports, derived totally from `error.kind`.
+/// The SQLSTATE an error reports: `40003` (statement completion unknown) for a refusal that leaves its write's outcome
+/// unknown, whatever its reason, so a client never reads a retryable not-applied state for a write that may have
+/// applied; otherwise derived totally from `error.kind`. The reason stays in the frame's message and detail.
 pub(crate) fn state(error: &Anomaly) -> &'static str {
+    if error.prior_use_unknown() {
+        return crate::sqlstate::sqlstate(&Kind::Interrupted(InterruptedKind::CompletionUnknown)).as_str();
+    }
     crate::sqlstate::sqlstate(&error.kind).as_str()
 }
 
 /// The SQLSTATE of an error frame about to be sent, logging uncaught internal failures.
 pub(crate) fn frame_state(error: &Anomaly) -> &'static str {
-    let state = crate::sqlstate::sqlstate(&error.kind).as_str();
+    let reported = state(error);
     if crate::sqlstate::is_uncaught(&error.kind) {
         tracing::error!(code = %error.code, kind = ?error.kind, "Uncaught exception processing message: {error}");
     }
-    state
+    reported
 }
 
 #[cfg(test)]
@@ -106,6 +111,16 @@ mod tests {
         let ended = delivered.into_anomaly();
         assert_eq!(ended.code, CONNECTION_ERROR);
         assert_eq!(ended.kind, refused.into_anomaly().kind);
+    }
+
+    #[test]
+    fn a_refusal_that_leaves_its_write_outcome_unknown_reports_completion_unknown() {
+        let serial = Anomaly::from_code(Code::new("test/serial", Kind::Conflict(ConflictKind::SerializationFailure)), "retry");
+        assert_eq!(state(&serial), "40001");
+        assert_eq!(state(&serial.clone().with_prior_use_unknown()), "40003");
+        assert_eq!(frame_state(&serial.with_prior_use_unknown()), "40003");
+        let busy = Anomaly::from_code(Code::new("test/behind", Kind::Busy(BusyKind::ErasureBehind)), "behind");
+        assert_eq!(state(&busy.with_prior_use_unknown()), "40003");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, InterruptedKind, Kind, Result, Retry},
+        error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, InterruptedKind, Kind, OutcomeEffect, Result, Retry},
         id::Place,
         labels::DecisionVisibility,
         position::{TransactionKey, TxId},
@@ -66,14 +66,16 @@ pub trait ResolveAttempt: Send {
 }
 
 /// Has `writer` decide the write under `submitting`'s one key, scoped to `user`, and answers its outcome: a key the
-/// writer decided for another body is answered as that decision's abort.
+/// writer decided for another body is answered as that decision's abort. A call that ends without a decision under the
+/// key after any send of unknown fate reports the key's outcome unknown, keeping the reason it ended with.
 #[allow(clippy::too_many_arguments)]
 pub async fn complete_write(
     writer: &dyn Writer, submitting: &mut Submitting, user: Option<&str>, fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
     first: FirstAttempt, fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
-    let (key, decided) = decide(writer, submitting, user, fingerprint, admitted, first, fresh, clocks, memory, cancellation).await?;
+    let decided = decide(writer, submitting, user, fingerprint, admitted, first, fresh, clocks, memory, cancellation).await;
+    let (key, decided) = decided.map_err(|error| submitting.settle(error))?;
     match decided {
         Decided::TakenKey(anchor) => {
             let original = writer.tx_status_at(&key, anchor, cancellation).await?;
@@ -109,6 +111,7 @@ enum Decided {
 /// `not_after` on every request, re-resolving unread claim conflicts under the same key and resubmitting non-deciding
 /// replies through [`submit`] (Pass N §3.1, N-2, N-6: one key per logical transaction, no attempt keys). Every request
 /// carries the provenance of the Permit that `admitted` the write, which the writer commits with its events.
+/// An unrecorded claim conflict decides nothing under the key: it leaves an earlier send of unknown fate in doubt.
 #[allow(clippy::too_many_arguments)]
 async fn decide(
     writer: &dyn Writer, submitting: &mut Submitting, user: Option<&str>, fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
@@ -151,7 +154,6 @@ async fn decide(
             None => return Ok((key, Decided::TakenKey(anchor))),
             Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
                 if read { return Err(read_conflict()); }
-                submitting.claim_conflict();
             }
             Some(receipt) => return Ok((key, Decided::Receipt(receipt))),
         }
@@ -193,10 +195,12 @@ async fn submit(
     }
 }
 
-/// Whether the writer may have decided the request that drew `error`.
+/// Whether the writer may have decided the request that drew `error`: an interrupted send, or a retryable reply whose own
+/// effect is `MAY_HAVE_APPLIED` (a peer or log failure, an outcome the replying owner could not establish).
 fn is_in_doubt(error: &Anomaly, cancellation: &CancellationToken) -> bool {
     matches!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown))
         || (error.category() == AnomalyCategory::Interrupted && !cancellation.is_cancelled())
+        || (error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.kind.retry(), Retry::Now | Retry::Later))
 }
 
 fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
@@ -276,6 +280,13 @@ mod tests {
         down: bool,
         /// The anchor of every receipt lookup, in order.
         anchors: Vec<Place>,
+        /// Holds the next request undelivered and answers its send with an unknown outcome.
+        hold_next: bool,
+        /// Requests held undelivered, which the test may deliver late.
+        held: Vec<OrderedTransaction>,
+        /// Replies that decide nothing, answered in order before any lookup, then `repeat` while it is set.
+        scripted: std::collections::VecDeque<Anomaly>,
+        repeat: Option<Anomaly>,
     }
 
     #[derive(Default)]
@@ -291,8 +302,14 @@ mod tests {
     #[async_trait]
     impl Writer for FakeWriter {
         async fn transact(&self, request: OrderedTransaction, _: &CancellationToken) -> Result<OrderedReceipt> {
-            let request = request.into_kernel_request();
             let mut writer = self.0.lock().unwrap();
+            if writer.hold_next {
+                writer.hold_next = false;
+                writer.held.push(request);
+                return Err(unknown_outcome());
+            }
+            if let Some(reply) = writer.scripted.pop_front().or_else(|| writer.repeat.clone()) { return Err(reply); }
+            let request = request.into_kernel_request();
             if writer.down { return Err(unknown_outcome()); }
             let fingerprint = request.request_digest.unwrap();
             if let Some((decided, receipt)) = writer.decided.get(&request.key) {
@@ -473,5 +490,115 @@ mod tests {
         run(&writer, &mut Resolutions::default()).await.unwrap();
         let other = decide(&writer, &mut submitting(client_key()), Some("alice"), [8; 32], None, FirstAttempt::None, &mut Resolutions::default(), clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await;
         assert!(matches!(other, Ok((_, Decided::TakenKey(Place::Home)))));
+    }
+
+    async fn commit(writer: &FakeWriter, first: FirstAttempt, timeout: Option<Duration>) -> Result<TransactionResult> {
+        let mut submitting = Submitting::new(client_key(), now(), timeout);
+        complete_write(writer, &mut submitting, Some("alice"), [9; 32], None, first, &mut Resolutions::default(), clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
+    }
+
+    fn overloaded() -> Anomaly {
+        Anomaly::overloaded(rtdb_value::error::Overload::Connections, "limit reached")
+    }
+
+    #[tokio::test]
+    async fn an_overloaded_resend_after_a_held_send_reports_the_outcome_unknown_and_the_held_send_may_still_apply() {
+        let writer = FakeWriter::default();
+        {
+            let mut receipts = writer.0.lock().unwrap();
+            receipts.decisions = [Outcome::Then].into();
+            receipts.hold_next = true;
+            receipts.repeat = Some(overloaded());
+        }
+        let ended = commit(&writer, FirstAttempt::None, Some(Duration::from_millis(50))).await.err().expect("no send was decided");
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
+
+        let held = {
+            let mut receipts = writer.0.lock().unwrap();
+            receipts.repeat = None;
+            receipts.held.pop().expect("the first send was held")
+        };
+        let late = writer.transact(held, &CancellationToken::new()).await.unwrap();
+        assert_eq!(late.outcome, Outcome::Then, "the held send applies after the call ended");
+        assert_eq!(writer.0.lock().unwrap().applied, 1);
+    }
+
+    #[tokio::test]
+    async fn a_fenced_resend_after_a_lost_send_reports_the_outcome_unknown() {
+        let writer = FakeWriter::default();
+        {
+            let mut receipts = writer.0.lock().unwrap();
+            receipts.hold_next = true;
+            receipts.repeat = Some(Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "another epoch holds the database"));
+        }
+        let ended = commit(&writer, FirstAttempt::None, Some(Duration::from_millis(50))).await.err().unwrap();
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
+    }
+
+    #[tokio::test]
+    async fn a_terminal_refusal_after_a_lost_send_keeps_its_reason_and_reports_the_outcome_unknown() {
+        let writer = FakeWriter::default();
+        {
+            let mut receipts = writer.0.lock().unwrap();
+            receipts.hold_next = true;
+            receipts.scripted = [Anomaly::from_code(Kind::Busy(BusyKind::ErasureBehind).code(), "erasure behind")].into();
+        }
+        let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
+        assert_eq!(ended.kind, Kind::Busy(BusyKind::ErasureBehind));
+        assert!(ended.prior_use_unknown());
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(ended.retry(), Retry::ResolveFirst);
+    }
+
+    #[tokio::test]
+    async fn a_read_conflict_after_a_lost_send_reports_the_outcome_unknown() {
+        let writer = FakeWriter::default();
+        {
+            let mut receipts = writer.0.lock().unwrap();
+            receipts.decisions = [Outcome::Otherwise { failed: vec![0] }].into();
+            receipts.hold_next = true;
+        }
+        let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
+        let ended = commit(&writer, read, None).await.err().unwrap();
+        assert_eq!(ended.kind, Kind::Conflict(ConflictKind::SerializationFailure));
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied, "the unrecorded conflict says nothing about the held send");
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_reply_puts_its_send_in_doubt() {
+        let writer = FakeWriter::default();
+        {
+            let mut receipts = writer.0.lock().unwrap();
+            receipts.scripted = [Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::PeerIo).code(), "peer io")].into();
+            receipts.repeat = Some(overloaded());
+        }
+        let ended = commit(&writer, FirstAttempt::None, Some(Duration::from_millis(50))).await.err().unwrap();
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
+    }
+
+    #[tokio::test]
+    async fn a_recorded_receipt_after_a_lost_send_and_an_overload_answers_the_write() {
+        let writer = FakeWriter::default();
+        {
+            let mut receipts = writer.0.lock().unwrap();
+            receipts.decisions = [Outcome::Then].into();
+            receipts.hold_next = true;
+            receipts.scripted = [overloaded()].into();
+        }
+        let answered = commit(&writer, FirstAttempt::None, None).await.unwrap();
+        assert!(matches!(answered, TransactionResult::Committed { .. }));
+        assert_eq!(writer.0.lock().unwrap().applied, 1);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_before_any_lost_send_keeps_its_not_applied_effect() {
+        let writer = FakeWriter::default();
+        writer.0.lock().unwrap().scripted = [Anomaly::from_code(Kind::Busy(BusyKind::ErasureBehind).code(), "erasure behind")].into();
+        let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
+        assert!(!ended.prior_use_unknown());
+        assert_eq!(ended.effect(), OutcomeEffect::NotApplied);
     }
 }
