@@ -639,8 +639,8 @@ impl<'de> Deserialize<'de> for GcsChildResponse {
     }
 }
 
-fn gcs_size(meta: &GcsObjectMeta, key: &ObjectKey) -> Result<u64> {
-    meta.size.as_deref().and_then(|size| size.parse().ok()).ok_or_else(|| Error::invalid_object_size(key))
+fn gcs_size(size: Option<&str>, key: &ObjectKey) -> Result<u64> {
+    size.and_then(|size| size.parse().ok()).ok_or_else(|| Error::invalid_object_size(key))
 }
 
 fn gcs_tag(meta: &GcsObjectMeta, key: &ObjectKey) -> Result<Tag> {
@@ -790,7 +790,7 @@ impl BlobStore for GcsBlobStore {
                 key: key.to_string(),
                 message: error.to_string(),
             })?;
-            let size = gcs_size(&meta, key)?;
+            let size = gcs_size(meta.size.as_deref(), key)?;
             let tag = gcs_tag(&meta, key)?;
             let version = meta.generation.map(|generation| PhysicalObjectVersion {
                 namespace: store.gcs_namespace.clone(),
@@ -837,7 +837,7 @@ impl BlobStore for GcsBlobStore {
                 let raw_name = item.name.as_deref();
                 let Some(logical) = ObjectKey::from_provider_listing(raw_name, store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
                 let tag = gcs_tag(&item, &logical)?;
-                let size = gcs_size(&item, &logical)?;
+                let size = gcs_size(item.size.as_deref(), &logical)?;
                 let version = item.generation.map(|generation| PhysicalObjectVersion {
                     namespace: store.gcs_namespace.clone(),
                     key: raw_name.expect("validated listing name").to_owned(),
@@ -1101,7 +1101,7 @@ impl GcsBlobStore {
             key: key.to_string(),
             message: error.to_string(),
         })?;
-        if gcs_size(&meta, key)? != size {
+        if gcs_size(meta.size.as_deref(), key)? != size {
             return Err(session_error(key, "GCS finalized a different size from the staged object"));
         }
         Ok(CreateOutcome::Created(gcs_tag(&meta, key)?))
@@ -1159,7 +1159,7 @@ impl VersionInventory for GcsBlobStore {
             for item in items {
                 let raw_name = item.name.as_deref();
                 let Some(logical) = ObjectKey::from_provider_listing(raw_name, store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-                let size = gcs_size(&item, &logical)?;
+                let size = gcs_size(item.size.as_deref(), &logical)?;
                 let generation = item.generation.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
                     key: logical.to_string(), message: "GCS version inventory lacks a generation".into(),
                 })?;
@@ -1387,11 +1387,11 @@ mod tests {
     fn gcs_size_preserves_zero_and_refuses_missing_or_invalid_evidence() {
         let key = super::ObjectKey::new("object").unwrap();
         for size in [serde_json::Value::Null, "-1".into(), "unavailable".into()] {
-            let meta = serde_json::from_value(serde_json::json!({ "size": size })).unwrap();
-            assert!(super::gcs_size(&meta, &key).is_err());
+            let meta: GcsObjectMeta = serde_json::from_value(serde_json::json!({ "size": size })).unwrap();
+            assert!(super::gcs_size(meta.size.as_deref(), &key).is_err());
         }
-        let empty = serde_json::from_value(serde_json::json!({ "size": "0" })).unwrap();
-        assert_eq!(super::gcs_size(&empty, &key).unwrap(), 0);
+        let empty: GcsObjectMeta = serde_json::from_value(serde_json::json!({ "size": "0" })).unwrap();
+        assert_eq!(super::gcs_size(empty.size.as_deref(), &key).unwrap(), 0);
     }
 
     use super::*;
