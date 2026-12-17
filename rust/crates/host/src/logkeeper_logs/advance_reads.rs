@@ -1,4 +1,4 @@
-//! The keeper advance reads a node shares among the pool-feed subscribers on it (Bijection audit 7 S10).
+//! The keeper advance reads a node shares among the pool-feed subscribers on it.
 //!
 //! Every caught-up subscriber of a range waits at the same cursor of the same owner, and every subscriber reading the
 //! same advance reads the same database head. [`AdvanceReads`] holds one read in flight for each: one held tail read per

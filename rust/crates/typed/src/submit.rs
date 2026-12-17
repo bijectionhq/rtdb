@@ -605,9 +605,11 @@ impl ScopedUnique {
         Some(Self { table, index, scope, evidence: ScopedEvidence::Held { held_at, tuples } })
     }
 
+    /// The address names an internal table by schema alone. Which internal table serves as a projection is the
+    /// client's declaration, and the judge checks its structure (`judge::scoped_unique_fits`): defined, labelled by
+    /// place, with an ordered index. No table name carries meaning here.
     fn valid_address(table: &TableName, index: &str, scope: &[u8]) -> bool {
-        table.schema == "sys" && table.name.starts_with("family_claim_") && !index.is_empty()
-            && !scope.is_empty() && scope.len() <= crate::model::MAX_KEY_BYTES
+        table.schema == "sys" && !index.is_empty() && !scope.is_empty() && scope.len() <= crate::model::MAX_KEY_BYTES
     }
 
     pub fn table(&self) -> &TableName { &self.table }
@@ -1839,6 +1841,16 @@ impl Write {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scoped_address_is_judged_by_schema_and_shape_never_by_table_name() {
+        let address = |schema: &str, name: &str| ScopedUnique::awaiting(TableName::new(schema, name).unwrap(), "by_claim".into(), b"scope".to_vec());
+        assert!(address("sys", "family_claim_handles").is_some());
+        assert!(address("sys", "handles").is_some(), "an internal projection needs no application naming convention");
+        assert!(address("app", "family_claim_handles").is_none(), "only the internal schema holds projections");
+        assert!(ScopedUnique::awaiting(TableName::new("sys", "handles").unwrap(), String::new(), b"scope".to_vec()).is_none());
+        assert!(ScopedUnique::awaiting(TableName::new("sys", "handles").unwrap(), "by_claim".into(), Vec::new()).is_none());
+    }
 
     #[test]
     fn deadline_slot_preview_uses_the_selected_receipt_and_keeps_the_exact_event_guard() {

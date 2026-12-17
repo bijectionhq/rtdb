@@ -1,5 +1,5 @@
 //! Pool membership: a versioned log of advertisement changes, sharded checkpoints of it, and a summary record of
-//! every member's lease and load (Pass C §3.3; Bijection audit 7 S9).
+//! every member's lease and load (Pass C §3.3).
 //!
 //! - The membership log (`ControlFamily::MembershipHistory(MembershipHistory::Delta)`) holds one create-only entry per log version: the members that
 //!   joined, changed their advertisement, or left. Its key is the linearization point: two refreshers that race for a

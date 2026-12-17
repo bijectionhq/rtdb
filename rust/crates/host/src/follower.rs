@@ -1,5 +1,5 @@
 //! The read follower process (`rtdb run` with a `follower` process section): it serves the pool reads its pool's
-//! nodes relay to it (Bijection audit 7 S7). It writes, holds and moves no database.
+//! nodes relay to it. It writes, holds and moves no database.
 //!
 //! A follower runs only under a certificate the issuance function issued to a read follower (`PoolRole::Follower`,
 //! checked at assembly), and advertises `MemberRole::Follower` in its pool's membership; a node places a database's reads on the
@@ -10,7 +10,7 @@
 //! it, or refused `rtdb/basis-ahead`. Its scope check reads the database's own log.
 //! A certified head read always uses its exact cut.
 //!
-//! Its pool sizes its followers from the read demand its nodes publish (Bijection R13b, `crate::read_demand`), between
+//! Its pool sizes its followers from the read demand its nodes publish (`crate::read_demand`), between
 //! its pool class's floor, zero, and ceiling (`rtdb-pool`); a follower counts nothing. Scaled in, a follower drains
 //! ([`drain`]): it takes no new relayed read, advertises itself draining, and finishes the reads in flight.
 

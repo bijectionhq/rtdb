@@ -1,4 +1,4 @@
-//! The read demand a pool scales its followers on (Bijection R13b and R49).
+//! The read demand a pool scales its followers on.
 //!
 //! Every client read a pool node routes reaches [`PoolAdapter::reader`](crate::process) once, after
 //! [`ReadConsistency::of`](rtdb_database::ReadConsistency::of) has decided it is bounded and minted its
