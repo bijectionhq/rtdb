@@ -1,131 +1,253 @@
 //! Physical choices over already admitted inputs. No plan is part of a logical cursor.
 
-/// Build direction for a binary equality probe. Both indexed paths restore left-major
-/// order in a mask per left slot before exposing matches to the page operator.
+use std::{cell::Cell, ops::Range};
+
+/// How a binary equality probe finds the right slots equal to one left key.
+/// Every strategy yields a left slot's matches in ascending right ordinal,
+/// so the operator's left-major order never depends on the choice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum JoinStrategy {
+    /// Compare every right slot. No workspace.
     Nested,
-    IndexLeft,
-    IndexRight,
+    /// Binary search an already ordered right vector. No workspace.
+    Seek,
+    /// Advance one cursor over an ordered right vector while the left keys
+    /// ascend, then search the run end. No workspace.
+    Merge,
+    /// Sort the right ordinals by key and ordinal, then binary search them.
+    Sorted,
 }
 
-/// Workspace for 64 original ordinals and 64 right-match masks.
-pub const JOIN_SCRATCH_BYTES: usize = 64 * (size_of::<usize>() + size_of::<u64>());
+/// The most right ordinals `Sorted` keeps. The enclosing operator caps each
+/// input at its own window, which bounds this workspace.
+pub const JOIN_SCRATCH_BYTES: usize = crate::query::equijoin::SIDE_LIMIT * size_of::<usize>();
 
-/// Compare an all-pairs scan with sorting one side and locating equal runs on it.
-/// Inputs are the exact lengths after admission, including duplicates and nulls.
-/// Emitting matches costs up to left * right for every strategy, independently
-/// of the search cost. Never reserve output from a uniform-key assumption.
-pub fn join_strategy(left: usize, right: usize, scratch_bytes: usize) -> JoinStrategy {
-    if left == 0 || right == 0 || left > 64 || right > 64 || scratch_bytes < JOIN_SCRATCH_BYTES {
+/// Exact properties of two admitted vectors, including duplicates and nulls.
+/// An ordered right vector is non-decreasing with nulls first. An ordered left
+/// vector is non-decreasing over its present keys. Nulls never probe.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JoinInputs {
+    pub left: usize,
+    pub right: usize,
+    pub left_ordered: bool,
+    pub right_ordered: bool,
+}
+
+impl JoinInputs {
+    pub fn of<K: Ord>(left: &[Option<K>], right: &[Option<K>]) -> Self {
+        let mut present = left.iter().flatten();
+        let left_ordered = present.next().is_none_or(|first| {
+            present.try_fold(first, |last, key| (last <= key).then_some(key)).is_some()
+        });
+        Self {
+            left: left.len(),
+            right: right.len(),
+            left_ordered,
+            right_ordered: right.is_sorted(),
+        }
+    }
+}
+
+/// Bytes of ordinal workspace `Sorted` allocates for this right length.
+pub const fn sorted_workspace(right: usize) -> usize {
+    right.saturating_mul(size_of::<usize>())
+}
+
+/// Compare search costs over the exact admitted lengths. Emitting matches
+/// costs up to left * right for every strategy, independently of the search
+/// cost. Never reserve output from a uniform-key assumption. The checks for
+/// order are linear and are part of every choice.
+pub fn join_strategy(inputs: JoinInputs, scratch_bytes: usize) -> JoinStrategy {
+    let JoinInputs { left, right, left_ordered, right_ordered } = inputs;
+    if left == 0 || right == 0 {
         return JoinStrategy::Nested;
     }
-    let (build, probe, indexed) = if left < right {
-        (left, right, JoinStrategy::IndexLeft)
-    } else {
-        (right, left, JoinStrategy::IndexRight)
-    };
-    // One sort and two partition points per probe. This models comparisons,
-    // not a CPU ceiling. The enclosing operator caps both inputs separately.
-    let depth = (usize::BITS - build.leading_zeros()) as usize;
-    if (build + 2 * probe) * depth < left * right { indexed } else { JoinStrategy::Nested }
+    // Two partition points per probe. This models comparisons, not a CPU
+    // ceiling.
+    let depth = (usize::BITS - right.leading_zeros()) as usize;
+    let direct = left.saturating_mul(right);
+    let seek = left.saturating_mul(2 * depth);
+    let mut best = (direct, JoinStrategy::Nested);
+    let mut consider = |cost: usize, strategy| if cost < best.0 { best = (cost, strategy) };
+    if right_ordered {
+        consider(seek, JoinStrategy::Seek);
+        if left_ordered {
+            consider(right.saturating_add(left.saturating_mul(depth)), JoinStrategy::Merge);
+        }
+    } else if scratch_bytes >= sorted_workspace(right) {
+        consider(right.saturating_mul(depth).saturating_add(seek), JoinStrategy::Sorted);
+    }
+    best.1
+}
+
+/// The right ordinals equal to one left key, ascending.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Run<'a> {
+    /// Contiguous ordinals of an ordered right vector.
+    Slots(Range<usize>),
+    /// A slice of the sorted ordinal workspace.
+    Ordinals(&'a [usize]),
+    /// Ordinals found by direct comparison.
+    Listed(Vec<usize>),
+}
+
+impl Run<'_> {
+    pub fn len(&self) -> usize {
+        match self {
+            Run::Slots(slots) => slots.len(),
+            Run::Ordinals(ordinals) => ordinals.len(),
+            Run::Listed(ordinals) => ordinals.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The `nth` match in ascending right order.
+    pub fn get(&self, nth: usize) -> Option<usize> {
+        match self {
+            Run::Slots(slots) => slots.clone().nth(nth),
+            Run::Ordinals(ordinals) => ordinals.get(nth).copied(),
+            Run::Listed(ordinals) => ordinals.get(nth).copied(),
+        }
+    }
 }
 
 /// A request-local probe over admitted slots. Null never equals null.
-/// A direct probe borrows its inputs and needs no index workspace.
+/// Only `Sorted` allocates workspace. The others borrow their inputs.
 pub struct JoinMatches<'a, K> {
     left: &'a [Option<K>],
     right: &'a [Option<K>],
-    masks: Option<Vec<u64>>,
     strategy: JoinStrategy,
-    workspace_bytes: usize,
+    order: Vec<usize>,
+    // Merge only: no right slot below this one equals a later left key.
+    cursor: Cell<usize>,
 }
 
 impl<'a, K: Ord> JoinMatches<'a, K> {
     pub fn new(left: &'a [Option<K>], right: &'a [Option<K>], scratch_bytes: usize) -> Self {
-        let strategy = join_strategy(left.len(), right.len(), scratch_bytes);
-        let (build, probe) = match strategy {
-            JoinStrategy::Nested => return Self { left, right, masks: None, strategy, workspace_bytes: 0 },
-            JoinStrategy::IndexLeft => (left, right),
-            JoinStrategy::IndexRight => (right, left),
-        };
-        // The ordinals and masks allocated here, never the pair output.
-        let workspace_bytes = build.len() * size_of::<usize>() + left.len() * size_of::<u64>();
-        let mut order: Vec<_> = (0..build.len()).collect();
-        order.sort_unstable_by_key(|&slot| &build[slot]);
-        let mut masks = vec![0u64; left.len()];
-        for (slot, key) in probe.iter().enumerate() {
-            if key.is_none() { continue; }
-            let start = order.partition_point(|&i| &build[i] < key);
-            let end = order.partition_point(|&i| &build[i] <= key);
-            for &hit in &order[start..end] {
-                let (l, r) = if strategy == JoinStrategy::IndexLeft { (hit, slot) } else { (slot, hit) };
-                masks[l] |= 1u64 << r;
-            }
+        let strategy = join_strategy(JoinInputs::of(left, right), scratch_bytes);
+        let mut order = Vec::new();
+        if strategy == JoinStrategy::Sorted {
+            order.extend((0..right.len()).filter(|&slot| right[slot].is_some()));
+            order.sort_unstable_by(|&a, &b| right[a].cmp(&right[b]).then(a.cmp(&b)));
         }
-        Self { left, right, masks: Some(masks), strategy, workspace_bytes }
+        Self { left, right, strategy, order, cursor: Cell::new(0) }
     }
 
-    /// The build direction this request actually used.
-    pub fn strategy(&self) -> JoinStrategy { self.strategy }
+    pub fn strategy(&self) -> JoinStrategy {
+        self.strategy
+    }
 
-    /// Index workspace allocated for this request. Zero for a direct probe.
-    pub fn workspace_bytes(&self) -> usize { self.workspace_bytes }
+    /// Workspace this request allocated, independent of allocator overhead.
+    pub fn workspace_bytes(&self) -> usize {
+        sorted_workspace(self.order.capacity())
+    }
+
+    /// Matches of one left slot. `Merge` expects ascending left ordinals
+    /// across calls and stays correct, only slower, when they restart.
+    pub fn run(&self, left_ordinal: usize) -> Run<'_> {
+        let Some(key) = self.left.get(left_ordinal).and_then(Option::as_ref) else {
+            return Run::Slots(0..0);
+        };
+        let probe = Some(key);
+        match self.strategy {
+            JoinStrategy::Nested => Run::Listed((0..self.right.len())
+                .filter(|&slot| self.right[slot].as_ref() == probe).collect()),
+            JoinStrategy::Seek => {
+                let start = self.right.partition_point(|slot| slot.as_ref() < probe);
+                let end = start + self.right[start..].partition_point(|slot| slot.as_ref() <= probe);
+                Run::Slots(start..end)
+            },
+            JoinStrategy::Merge => {
+                let mut start = self.cursor.get();
+                if start > 0 && self.right[start - 1].as_ref() >= probe {
+                    start = self.right.partition_point(|slot| slot.as_ref() < probe);
+                }
+                while start < self.right.len() && self.right[start].as_ref() < probe {
+                    start += 1;
+                }
+                self.cursor.set(start);
+                let end = start + self.right[start..].partition_point(|slot| slot.as_ref() <= probe);
+                Run::Slots(start..end)
+            },
+            JoinStrategy::Sorted => {
+                let start = self.order.partition_point(|&slot| self.right[slot].as_ref() < probe);
+                let end = start + self.order[start..].partition_point(|&slot| self.right[slot].as_ref() <= probe);
+                Run::Ordinals(&self.order[start..end])
+            },
+        }
+    }
 
     pub fn matches(&self, left_ordinal: usize) -> impl Iterator<Item = usize> + '_ {
-        let key = self.left.get(left_ordinal).and_then(Option::as_ref);
-        let mut mask = self.masks.as_ref().map(|masks| masks.get(left_ordinal).copied().unwrap_or_default());
-        let mut direct = self.right.iter().enumerate();
-        std::iter::from_fn(move || {
-            let key = key?;
-            if let Some(bits) = &mut mask {
-                if *bits == 0 { return None; }
-                let slot = bits.trailing_zeros() as usize;
-                *bits &= *bits - 1;
-                Some(slot)
-            } else {
-                direct.find_map(|(slot, other)| (other.as_ref() == Some(key)).then_some(slot))
-            }
-        })
+        let run = self.run(left_ordinal);
+        (0..run.len()).map_while(move |nth| run.get(nth))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{JOIN_SCRATCH_BYTES, JoinMatches, JoinStrategy, join_strategy};
+    use super::{JOIN_SCRATCH_BYTES, JoinInputs, JoinMatches, JoinStrategy, join_strategy, sorted_workspace};
+
+    fn pairs(left: &[Option<&str>], right: &[Option<&str>], bytes: usize) -> (JoinStrategy, Vec<(usize, usize)>) {
+        let plan = JoinMatches::new(left, right, bytes);
+        let found = (0..left.len()).flat_map(|l| plan.matches(l).map(move |r| (l, r))).collect();
+        (plan.strategy(), found)
+    }
 
     #[test]
-    fn switching_build_direction_or_workspace_preserves_duplicate_and_null_slots() {
-        let mut keys = [Some("hot"); 64];
+    fn every_strategy_preserves_duplicate_and_null_slots_in_right_order() {
+        let mut keys = vec![Some("hot"); 1024];
         keys[1] = None;
         keys[4] = Some("cold");
-        for (left, right) in [(16, 64), (64, 16), (64, 64)] {
-            let pairs = |bytes| {
-                let plan = JoinMatches::new(&keys[..left], &keys[..right], bytes);
-                (0..left).flat_map(|l| plan.matches(l).map(move |r| (l, r))).collect::<Vec<_>>()
+        let mut ordered = keys.clone();
+        ordered.sort();
+        for (left, right) in [(16, 1024), (1024, 16), (1024, 1024), (5, 65)] {
+            let (strategy, direct) = pairs(&keys[..left], &keys[..right], 0);
+            assert_eq!(direct.len(), (left - 2) * (right - 2) + 1, "{strategy:?}");
+            let (sorted, indexed) = pairs(&keys[..left], &keys[..right], JOIN_SCRATCH_BYTES);
+            assert_eq!(direct, indexed, "{sorted:?}");
+            // Reordering the right input reorders ordinals, not the left-major shape.
+            let (seek, merged) = pairs(&ordered[..left], &ordered[..right], 0);
+            assert!(matches!(seek, JoinStrategy::Seek | JoinStrategy::Merge | JoinStrategy::Nested));
+            let (nested, scanned) = {
+                let plan = JoinMatches { strategy: JoinStrategy::Nested, ..JoinMatches::new(&ordered[..left], &ordered[..right], 0) };
+                (plan.strategy(), (0..left).flat_map(|l| plan.matches(l).map(move |r| (l, r))).collect::<Vec<_>>())
             };
-            let direct = pairs(0);
-            let indexed = pairs(JOIN_SCRATCH_BYTES);
-            let plan = JoinMatches::new(&keys[..left], &keys[..right], JOIN_SCRATCH_BYTES);
-            assert_ne!(plan.strategy(), JoinStrategy::Nested);
-            assert!(plan.workspace_bytes() <= JOIN_SCRATCH_BYTES);
-            assert_eq!(JoinMatches::new(&keys[..left], &keys[..right], 0).workspace_bytes(), 0);
-            assert_eq!(direct.len(), (left - 2) * (right - 2) + 1);
-            assert_eq!(direct.last(), Some(&(left - 1, right - 1)));
-            assert_eq!(direct[..7], indexed[..7]);
-            assert_eq!(indexed[7..], direct[7..]);
+            assert_eq!(nested, JoinStrategy::Nested);
+            assert_eq!(merged, scanned);
         }
     }
 
     #[test]
-    fn search_cost_and_scratch_choose_only_admissible_builds() {
+    fn merge_restarts_when_the_caller_resumes_behind_its_cursor() {
+        let left = [Some("a"), Some("b"), Some("b"), Some("c")];
+        let right = [None, Some("a"), Some("b"), Some("b"), Some("c")];
+        let plan = JoinMatches::new(&left, &right, 0);
+        assert_eq!(plan.strategy(), JoinStrategy::Merge);
+        assert_eq!(plan.matches(3).collect::<Vec<_>>(), [4]);
+        assert_eq!(plan.matches(1).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(plan.matches(2).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(plan.matches(0).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn search_cost_order_and_workspace_choose_only_admissible_strategies() {
+        let inputs = |left, right, left_ordered, right_ordered| JoinInputs { left, right, left_ordered, right_ordered };
         let bytes = JOIN_SCRATCH_BYTES;
-        assert_eq!(join_strategy(0, 64, bytes), JoinStrategy::Nested);
-        assert_eq!(join_strategy(2, 64, bytes), JoinStrategy::Nested);
-        assert_eq!(join_strategy(16, 64, bytes), JoinStrategy::IndexLeft);
-        assert_eq!(join_strategy(64, 16, bytes), JoinStrategy::IndexRight);
-        assert_eq!(join_strategy(64, 64, bytes), JoinStrategy::IndexRight);
-        assert_eq!(join_strategy(64, 64, bytes - 1), JoinStrategy::Nested);
-        assert_eq!(join_strategy(usize::MAX, 64, bytes), JoinStrategy::Nested);
+        assert_eq!(join_strategy(inputs(0, 64, true, true), bytes), JoinStrategy::Nested);
+        assert_eq!(join_strategy(inputs(2, 4, false, false), bytes), JoinStrategy::Nested);
+        assert_eq!(join_strategy(inputs(64, 1024, false, true), 0), JoinStrategy::Seek);
+        assert_eq!(join_strategy(inputs(1024, 1024, true, true), 0), JoinStrategy::Merge);
+        assert_eq!(join_strategy(inputs(1024, 1024, false, false), bytes), JoinStrategy::Sorted);
+        assert_eq!(join_strategy(inputs(1024, 1024, false, false), sorted_workspace(1024) - 1), JoinStrategy::Nested);
+        assert_eq!(join_strategy(inputs(64, 1024, false, false), bytes), JoinStrategy::Sorted);
+        assert_eq!(join_strategy(inputs(usize::MAX, 64, false, false), bytes), JoinStrategy::Nested);
+        let mut left = [Some("b"), None, Some("a")];
+        assert!(!JoinInputs::of(&left, &[]).left_ordered);
+        left.swap(0, 2);
+        assert!(JoinInputs::of(&left, &[Some("a"), None]).left_ordered);
+        assert!(!JoinInputs::of(&left, &[Some("a"), None]).right_ordered);
     }
 }

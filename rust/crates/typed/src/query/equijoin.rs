@@ -1,12 +1,18 @@
 //! Passive equality join over two ordered vectors from admitted reads.
 //! The caller retains both reads (including misses), binds their cut and
 //! order to the continuation and projects only the selected row ordinals.
+//! Larger inputs are windows of a resumable caller. Nothing here admits a row.
 use super::{AggregateFold, Group, Measure};
-use crate::{errors::INVALID_PREDICATE, model::Value, planning::{JoinMatches, JoinStrategy}};
+use crate::{
+    errors::INVALID_PREDICATE,
+    model::Value,
+    planning::{JoinMatches, JoinStrategy, Run},
+};
 use rtdb_value::error::{Anomaly, Result};
 use std::collections::BTreeMap;
 
-pub const SIDE_LIMIT: usize = 64;
+/// Admitted slots per side and pairs per page in one invocation.
+pub const SIDE_LIMIT: usize = 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mode {
@@ -22,26 +28,32 @@ pub struct Pair {
     pub right: Option<usize>,
 }
 
-#[derive(Debug)]
-pub struct Page {
-    pub pairs: Vec<Pair>,
-    /// Number of emitted pairs in this left window, independent of plan.
-    pub resume: Option<usize>,
-    pub receipt: Receipt,
+/// The next pair: a left ordinal and the number of its pairs already
+/// emitted. It depends only on the inputs and the logical order, never on
+/// the strategy.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Resume {
+    pub left: usize,
+    pub emitted: usize,
 }
 
-/// What this request did, for diagnostics only. Every field is a function of
-/// the two admitted vectors, the offset and the workspace. No estimate, no
-/// row outside either input and no part of the logical position.
+/// What the operator did for this page. Operator telemetry only: it never
+/// enters a cursor or seal and describes admitted inputs only.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Receipt {
     pub strategy: JoinStrategy,
-    /// Index workspace actually allocated. Excludes the pair output.
     pub workspace_bytes: usize,
-    /// Pairs visited, including a replayed prefix and the pair that stopped the page.
+    /// Pairs visited for this page, including any replayed prefix.
     pub enumerated: usize,
-    /// Pairs recomputed before the offset and not emitted again.
+    /// Pairs a strategy recomputed without emitting them to reach the resume.
     pub replayed: usize,
+}
+
+#[derive(Debug)]
+pub struct Page {
+    pub pairs: Vec<Pair>,
+    pub resume: Option<Resume>,
+    pub receipt: Receipt,
 }
 
 /// Only the physical probes lose duplicates. Null and absent fields have
@@ -56,51 +68,71 @@ pub fn probes<'a>(left: &[Option<&'a str>]) -> Result<Vec<&'a str>> {
     Ok(keys)
 }
 
+/// Pairs one left slot emits once its right run is known. Semi and anti
+/// need only whether the run is empty.
+pub fn emissions(mode: Mode, matches: usize) -> usize {
+    match mode {
+        Mode::Inner => matches,
+        Mode::Left => matches.max(1),
+        Mode::Semi => usize::from(matches > 0),
+        Mode::Anti => usize::from(matches == 0),
+    }
+}
+
+/// The right ordinal of a left slot's `nth` pair, if the mode emits it.
+fn partner(mode: Mode, run: &Run<'_>, nth: usize) -> Option<usize> {
+    match mode {
+        Mode::Inner | Mode::Left => run.get(nth),
+        Mode::Semi | Mode::Anti => None,
+    }
+}
+
 /// Every pair of the join in left-major, right-ascending order, whatever the
 /// physical strategy. Unmatched left rows of left and anti joins, and each
 /// matched left row of a semi join, carry no right partner.
 fn pairs<'m>(mode: Mode, index: &'m JoinMatches<'m, &'m str>, left: usize) -> impl Iterator<Item = Pair> + 'm {
     (0..left).flat_map(move |ordinal| {
-        let mut matches = index.matches(ordinal).peekable();
-        let found = matches.peek().is_some();
-        let emit_left_only = match mode {
-            Mode::Inner => false,
-            Mode::Left | Mode::Anti => !found,
-            Mode::Semi => found,
-        };
-        let emit_matches = matches!(mode, Mode::Inner | Mode::Left);
-        matches.take(if emit_matches { SIDE_LIMIT } else { 0 }).map(Some)
-            .chain(emit_left_only.then_some(None))
-            .map(move |right| Pair { left: ordinal, right })
+        let run = index.run(ordinal);
+        (0..emissions(mode, run.len())).map(move |nth| Pair { left: ordinal, right: partner(mode, &run, nth) })
     })
 }
 
 pub fn page(
     mode: Mode, left: &[Option<&str>], right: &[Option<&str>],
-    skip: usize, limit: usize, scratch_bytes: usize,
+    from: Resume, limit: usize, scratch_bytes: usize,
 ) -> Result<Page> {
     if left.len() > SIDE_LIMIT || right.len() > SIDE_LIMIT || !(1..=SIDE_LIMIT).contains(&limit) {
         return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
     }
+    let stale = || Anomaly::from_code(INVALID_PREDICATE, "Stale equality join position");
+    if from != Resume::default() && from.left >= left.len() {
+        return Err(stale());
+    }
     let index = JoinMatches::new(left, right, scratch_bytes);
-    let mut pairs = Vec::with_capacity(limit);
-    let mut seen = 0;
-    let receipt = |seen: usize| Receipt {
-        strategy: index.strategy(), workspace_bytes: index.workspace_bytes(), enumerated: seen, replayed: seen.min(skip),
-    };
-    for pair in self::pairs(mode, &index, left.len()) {
-        if pairs.len() == limit {
-            return Ok(Page { pairs, resume: Some(seen), receipt: receipt(seen + 1) });
+    let strategy = index.strategy();
+    let mut receipt = Receipt { strategy, workspace_bytes: index.workspace_bytes(), enumerated: 0, replayed: 0 };
+    let mut pairs = Vec::with_capacity(limit.min(left.len().saturating_mul(right.len().max(1))));
+    for ordinal in from.left..left.len() {
+        let run = index.run(ordinal);
+        let count = emissions(mode, run.len());
+        let skip = if ordinal == from.left { from.emitted } else { 0 };
+        // A position always names a pair still to emit.
+        if skip > 0 && skip >= count {
+            return Err(stale());
         }
-        if seen >= skip {
-            pairs.push(pair);
+        if strategy == JoinStrategy::Nested {
+            receipt.replayed += skip;
+            receipt.enumerated += skip;
         }
-        seen += 1;
+        for nth in skip..count {
+            if pairs.len() == limit {
+                return Ok(Page { pairs, resume: Some(Resume { left: ordinal, emitted: nth }), receipt });
+            }
+            pairs.push(Pair { left: ordinal, right: partner(mode, &run, nth) });
+            receipt.enumerated += 1;
+        }
     }
-    if skip != 0 && pairs.is_empty() {
-        return Err(Anomaly::from_code(INVALID_PREDICATE, "Stale equality join offset"));
-    }
-    Ok(Page { pairs, resume: None, receipt: receipt(seen) })
+    Ok(Page { pairs, resume: None, receipt })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -203,9 +235,23 @@ pub fn fold(
 
 #[cfg(test)]
 mod tests {
-    use super::{Column, JoinedGroup, JoinedMeasure, Mode, Pair, Side, fold, page, probes};
-    use crate::{model::Value, planning::JoinStrategy};
+    use super::{Column, JoinedGroup, JoinedMeasure, Mode, Pair, Resume, SIDE_LIMIT, Side, fold, page, probes};
+    use crate::{model::Value, planning::{JOIN_SCRATCH_BYTES, JoinStrategy}};
     use std::collections::BTreeMap;
+
+    fn all(mode: Mode, left: &[Option<&str>], right: &[Option<&str>], size: usize, bytes: &[usize]) -> Vec<Pair> {
+        let mut out = Vec::new();
+        let mut from = Resume::default();
+        for step in 0.. {
+            let next = page(mode, left, right, from, size, bytes[step % bytes.len()]).unwrap();
+            out.extend(next.pairs);
+            match next.resume {
+                Some(resume) => from = resume,
+                None => return out,
+            }
+        }
+        unreachable!()
+    }
 
     #[test]
     fn duplicate_product_preserves_left_and_right_order() {
@@ -218,35 +264,59 @@ mod tests {
             (Mode::Semi, vec![(0, None), (2, None)]),
             (Mode::Anti, vec![(1, None), (3, None)]),
         ] {
-            let first = page(mode, &left, &right, 0, 1, 0).unwrap();
-            let rest = page(mode, &left, &right, first.resume.unwrap(), 64, 65536).unwrap();
-            assert_eq!(rest.resume, None);
-            assert_eq!(first.pairs.into_iter().chain(rest.pairs).collect::<Vec<_>>(),
-                expected.into_iter().map(|(left, right)| Pair { left, right }).collect::<Vec<_>>());
+            let expected: Vec<_> = expected.into_iter().map(|(left, right)| Pair { left, right }).collect();
+            assert_eq!(all(mode, &left, &right, 1, &[0, JOIN_SCRATCH_BYTES]), expected);
+            assert_eq!(all(mode, &left, &right, 64, &[JOIN_SCRATCH_BYTES]), expected);
+        }
+    }
+
+    #[test]
+    fn one_key_past_the_old_ceiling_pages_without_refusal() {
+        // 65 and 1024 visible partners of one key under a one-row left window.
+        for width in [65, SIDE_LIMIT] {
+            let right = vec![Some("hot"); width];
+            let left = [Some("hot")];
+            let pairs = all(Mode::Inner, &left, &right, 7, &[0, JOIN_SCRATCH_BYTES]);
+            assert_eq!(pairs.len(), width);
+            assert!(pairs.iter().enumerate().all(|(nth, pair)| pair.right == Some(nth)));
+            assert_eq!(all(Mode::Anti, &left, &right, 1, &[0]), []);
+            assert_eq!(all(Mode::Semi, &left, &right, 1, &[0]), [Pair { left: 0, right: None }]);
         }
     }
 
     #[test]
     fn changing_strategy_inside_a_dense_product() {
         let keys = [Some("a"); 64];
-        let first = page(Mode::Inner, &keys, &keys, 0, 63, 0).unwrap();
-        let next = page(Mode::Inner, &keys, &keys, first.resume.unwrap(), 2, 65536).unwrap();
+        let first = page(Mode::Inner, &keys, &keys, Resume::default(), 63, 0).unwrap();
+        assert_eq!(first.resume, Some(Resume { left: 0, emitted: 63 }));
+        let next = page(Mode::Inner, &keys, &keys, first.resume.unwrap(), 2, JOIN_SCRATCH_BYTES).unwrap();
         assert_eq!(next.pairs, [Pair { left: 0, right: Some(63) }, Pair { left: 1, right: Some(0) }]);
-        assert_eq!(next.resume, Some(65));
-        assert_eq!(first.receipt.strategy, JoinStrategy::Nested);
-        assert_eq!((first.receipt.enumerated, first.receipt.replayed, first.receipt.workspace_bytes), (64, 0, 0));
-        assert_eq!(next.receipt.strategy, JoinStrategy::IndexRight);
-        assert_eq!((next.receipt.enumerated, next.receipt.replayed), (66, 63));
-        assert!(next.receipt.workspace_bytes > 0);
+        assert_eq!(next.resume, Some(Resume { left: 1, emitted: 1 }));
+        assert_eq!(first.receipt.strategy, JoinStrategy::Merge);
+        assert_eq!((next.receipt.enumerated, next.receipt.replayed, next.receipt.workspace_bytes), (2, 0, 0));
+        // Only a direct scan re-enumerates the emitted prefix of its run.
+        let (left, right) = ([Some("b"), Some("a")], [Some("b"), Some("a"), Some("b")]);
+        let first = page(Mode::Inner, &left, &right, Resume::default(), 1, 0).unwrap();
+        let rest = page(Mode::Inner, &left, &right, first.resume.unwrap(), 2, 0).unwrap();
+        assert_eq!(rest.receipt.strategy, JoinStrategy::Nested);
+        assert_eq!(rest.pairs, [Pair { left: 0, right: Some(2) }, Pair { left: 1, right: Some(1) }]);
+        assert_eq!((rest.receipt.enumerated, rest.receipt.replayed), (3, 1));
+        let wide = vec![Some("a"); SIDE_LIMIT];
+        let split = all(Mode::Inner, &wide[..64], &wide, SIDE_LIMIT, &[0, JOIN_SCRATCH_BYTES]);
+        assert_eq!(split.len(), 64 * SIDE_LIMIT);
+        assert_eq!(split[SIDE_LIMIT], Pair { left: 1, right: Some(0) });
     }
 
     #[test]
-    fn removed_last_match_changes_scoped_absence() {
+    fn positions_name_a_pair_still_to_emit() {
         let left = [Some("x")];
-        assert!(page(Mode::Anti, &left, &left, 0, 1, 0).unwrap().pairs.is_empty());
-        assert_eq!(page(Mode::Anti, &left, &[], 0, 1, 0).unwrap().pairs.len(), 1);
-        assert!(page(Mode::Inner, &left, &[], 1, 1, 0).is_err());
-        assert!(page(Mode::Left, &left, &[None; 65], 0, 1, 0).is_err());
+        assert!(page(Mode::Anti, &left, &left, Resume::default(), 1, 0).unwrap().pairs.is_empty());
+        assert_eq!(page(Mode::Anti, &left, &[], Resume::default(), 1, 0).unwrap().pairs.len(), 1);
+        assert!(page(Mode::Inner, &left, &[], Resume { left: 0, emitted: 1 }, 1, 0).is_err());
+        assert!(page(Mode::Inner, &left, &left, Resume { left: 1, emitted: 0 }, 1, 0).is_err());
+        assert!(page(Mode::Semi, &left, &left, Resume { left: 0, emitted: 1 }, 1, 0).is_err());
+        assert!(page(Mode::Left, &left, &vec![None; SIDE_LIMIT + 1], Resume::default(), 1, 0).is_err());
+        assert!(page(Mode::Left, &left, &left, Resume::default(), SIDE_LIMIT + 1, 0).is_err());
     }
 
     fn rows(values: &[(&str, Value)]) -> Vec<BTreeMap<String, Value>> {
