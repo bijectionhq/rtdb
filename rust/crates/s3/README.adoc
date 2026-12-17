@@ -7,17 +7,22 @@ The key-bucket adapter supplies Logkeeper's S3 and KMS clients over the same out
 
 The adapter uses native ETags for conditional object operations and native version IDs for inventory and retention.
 It stages bounded multipart chunks and completes them with a create-only precondition.
-Truncated version listings require an advancing native cursor before they can establish a complete census.
+Version listings track the last physical object key separately from the native key marker.
+The adapter sends the marker back unchanged because a provider can append routing data that sorts differently from the listed key.
+During erasure, a repeated provider cursor or a repeated physical key and version pair stops the scan before any delete on that page.
 
 == Local MinIO contract
 
-Run `dev/s3-contract-minio.sh` with a disposable local MinIO server to check provider compatibility.
-The script starts its own server and reports the production open probe, blob operations, and register operations separately.
+With `minio` on your path, run `dev/s3-contract-minio.sh` to check provider compatibility.
+The script starts a disposable loopback TLS server and reports the production open probe, blob operations, version pagination, exact erasure, and register operations separately.
+It runs all five cases and exits unsuccessfully if any case fails or selects no test.
 The open test expects RTDB to refuse a bucket without the required multipart-abort lifecycle action.
-The blob operations test bypasses only that lifecycle check.
+The blob operations, pagination, and erasure tests bypass only that lifecycle check.
 
 MinIO revisions `9e49d5e7a648` and `7aac2a2c5b7c` failed the blob operations contract.
-On `7aac2a2c5b7c` the register contract passed and production open refused the missing multipart-abort rule as expected.
-A DELETE carrying the old object's ETag in `If-Match` reported success and removed the replacement.
+On `7aac2a2c5b7c` the register, version pagination, and exact erasure cases passed.
+Production open refused the missing multipart-abort rule as expected.
+An independent signed HTTP check on that revision returned 412 for a PUT carrying the old object's ETag in `If-Match`.
+A DELETE with the same stale condition returned 204 and created a delete marker, so the subsequent GET returned 404.
 The contract requires a conflict and leaves the replacement and its ETag intact.
 A separate read before DELETE cannot enforce this condition because a concurrent writer can replace the object between requests.
