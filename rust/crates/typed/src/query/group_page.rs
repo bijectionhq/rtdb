@@ -49,7 +49,7 @@ fn term(group: &Group, term: GroupTerm) -> &Value {
     }
 }
 
-fn nulls_last(a: &Value, b: &Value, descending: bool) -> Ordering {
+pub(super) fn nulls_last(a: &Value, b: &Value, descending: bool) -> Ordering {
     match (a.is_null(), b.is_null()) {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Greater,
@@ -67,17 +67,12 @@ fn compare(order: &[GroupOrder], a: &Group, b: &Group) -> Ordering {
         .unwrap_or(Ordering::Equal)
 }
 
-/// `width` is the key and measure arity every group shares. Duplicate keys
-/// mean the input is not one complete fold and refuse. An `after` key absent
-/// from the groups refuses: the caller restarts at an admitted snapshot. The
-/// caller already holds every group, so `size` needs no bound of its own.
-pub fn order_groups(
-    mut groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder], after: Option<&[Value]>, size: usize,
-) -> Result<GroupPage> {
+/// Validate and order complete groups in the total order `order`, breaking
+/// every tie by the full group key ascending with nulls last.
+pub fn sort_complete_groups(
+    mut groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder],
+) -> Result<Vec<Group>> {
     let (keys, measures) = width;
-    if size == 0 {
-        return Err(invalid("A group page holds at least one group"));
-    }
     if order.iter().any(|order| match order.term {
         GroupTerm::Key(at) => at >= keys,
         GroupTerm::Measure(at) => at >= measures,
@@ -93,6 +88,20 @@ pub fn order_groups(
     }
     // Distinct keys leave no tie, so sorting in place needs no scratch copy.
     groups.sort_unstable_by(|a, b| compare(order, a, b));
+    Ok(groups)
+}
+
+/// `width` is the key and measure arity every group shares. Duplicate keys
+/// mean the input is not one complete fold and refuse. An `after` key absent
+/// from the groups refuses: the caller restarts at an admitted snapshot. The
+/// caller already holds every group, so `size` needs no bound of its own.
+pub fn order_groups(
+    groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder], after: Option<&[Value]>, size: usize,
+) -> Result<GroupPage> {
+    if size == 0 {
+        return Err(invalid("A group page holds at least one group"));
+    }
+    let mut groups = sort_complete_groups(groups, width, order)?;
     let start = match after {
         None => 0,
         Some(after) => 1 + groups.iter().position(|group| group.key == after)

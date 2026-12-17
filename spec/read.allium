@@ -45,6 +45,8 @@
 -- Exact fallback and recall-bounded approximation are mutually exclusive, and recall-bounded rankings forbid paged continuation.
 -- Moving-present valid time and live-present expiry preserve clock-bound dependency across composition, and erasure-unit sensitivity preserves erasure-bound dependency.
 -- Physical choices over admitted inputs (join strategy, right access, probe access, relationship order, predicate staging and index seek choice) preserve all delivered properties and never enter a cursor or answer.
+-- When a grouped equality join's total output order aligns with an order-preserving leading prefix of the base index and no measure or global bound requires the whole input first, pages stream by partition seek (non-null partitions before any null partition) instead of refolding earlier partitions.
+-- Non-seekable complete group pages slice an immutable ordered snapshot by group key, so retried and concurrent reads at one cursor return identical pages and never mutate shared state.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
 -- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.

@@ -18,6 +18,7 @@ mod aggregate;
 pub mod equijoin;
 pub mod group_page;
 pub mod join_chain;
+pub mod resumable;
 mod ranked;
 mod section;
 mod fuse;
