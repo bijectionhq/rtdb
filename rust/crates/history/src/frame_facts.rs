@@ -5,14 +5,12 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 
 use crate::certificate::Invalid;
 use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
-use crate::lineage::{Birth, ForkOrigin, LossStart};
 
 /// A signed opening bound to the position at which the writer sealed it.
 #[derive(Debug)]
 pub struct VerifiedOpening {
     at: Lsn,
     opening: FrameOpening,
-    singleton_birth_of: Option<[u8; 16]>,
 }
 
 impl VerifiedOpening {
@@ -21,17 +19,11 @@ impl VerifiedOpening {
         replication: Replication,
     ) -> std::result::Result<Self, Invalid> {
         crate::writer_evidence::authenticate_frame(genesis, seal, &opening, path, at, replication)?;
-        let singleton_birth_of = (opening.header.is_genesis() && genesis.base == at && seal.last == at
-            && seal.previous_last == genesis.predecessor_end() && path.index == 0)
-            .then(|| genesis.db.db.0.to_be_bytes());
-        Ok(Self { at, opening, singleton_birth_of })
+        Ok(Self { at, opening })
     }
 
     pub fn at(&self) -> Lsn { self.at }
 
-    pub fn opens_birth_of(&self, database: [u8; 16]) -> bool {
-        self.singleton_birth_of == Some(database)
-    }
     pub fn opening(&self) -> &FrameOpening { &self.opening }
     pub fn into_opening(self) -> FrameOpening { self.opening }
 }
@@ -64,9 +56,6 @@ pub trait FrameFacts: Send + Sync {
     fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;
     /// The lineage identity from an authenticated birth frame.
     fn birth(&self, frame: &VerifiedOpening) -> Result<Option<crate::lineage::Birth>>;
-
-    /// The first independent version named by a signed loss successor birth.
-    fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>>;
 }
 
 pub struct AlignedFacts;
@@ -105,19 +94,6 @@ impl FrameFacts for AlignedFacts {
         let header = &frame.opening().header;
         require_aligned(header)?;
         Ok(header.birth())
-    }
-
-    fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>> {
-        require_aligned(&frame.opening().header)?;
-        let FrameHeader::Genesis { birth: Birth::Forked(fork), coordinates, .. } = &frame.opening().header else {
-            return Ok(None);
-        };
-        if !matches!(fork.origin(), ForkOrigin::SucceedsLoss { start: LossStart::At(_), .. })
-            || !frame.opens_birth_of(fork.child().0)
-        {
-            return Ok(None);
-        }
-        Ok(coordinates.version(frame.at()).ok().filter(|first| first.0 > frame.at().0))
     }
 }
 

@@ -1626,11 +1626,12 @@ class WriterShellTests(ShellCase):
     def test_a_fork_child_of_shards_caps_at_its_root_frontier_and_starts_its_line_above_it(self):
         """SHARD-v2 R60 P1 §4: a composed fork child's cap judges inherited files on the version line, and its own line starts above."""
         line = "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)"
-        replay = "a fork child's replay fixes its line from its birth root's cap, as D′'s from F′ (SHARD-v2 R60 P1 §4, RV2)"
+        replay = "a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4)"
         for law, original, replacement in (
             (line, "(capped.0 >= first.0).then(", "(capped.0 > first.0).then("),
             (line, "Version(capped.0.saturating_add(1))", "Version(first.0)"),
-            (replay, "succession.or_else(|| state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0)))", "succession"),
+            (replay, "if let Some(first) = state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0)) {",
+             "if let Some(first) = None::<rtdb_value::coord::Version> {"),
         ):
             self.check_rejected_replacements("r60-birth", law, original, (replacement,))
 

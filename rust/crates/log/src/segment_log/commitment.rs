@@ -50,17 +50,6 @@ pub trait RecordProtection: Send + Sync {
         Err(rtdb_format::log_record::extension_unsupported())
     }
 
-    fn successor_genesis(&self, header: &FrameHeader) -> Result<Option<rtdb_history::frame_header::SuccessorGenesis>> {
-        if header.is_successor_genesis() { header.coordinates()?; }
-        Ok(None)
-    }
-
-    fn encode_successor_genesis(
-        &self, _: rtdb_history::frame_header::SuccessorGenesis, _: logkeeper_contract::SegmentId, _: [u8; 32],
-    ) -> Result<FrameHeader> {
-        Err(rtdb_history::frame_header::extension_unsupported())
-    }
-
     async fn seal(
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;

@@ -268,7 +268,8 @@ entity HistoryFold {
     invariant RestoreChainReachesBirthOrFloor {
         -- Every in-place restore chains by version to its predecessor back to genesis birth or the restorable floor.
         -- The signed marker frame binds its physical home log position and version.
-        -- A predecessor version resolves to the retained restore opening at its log position or to the authenticated loss birth at F′.
+        -- A predecessor version resolves to the retained restore opening at its log position; any other predecessor is unsealable.
+        -- No birth stands in for a predecessor: every birth head starts with no restore mark, a loss successor's included.
         for link in restores:
             link.cap < link.marker
     }
@@ -592,10 +593,8 @@ rule RecordInPlaceRestore {
     -- The restore record is a durable end for each session and hold claim whose target lies in (cap, marker), and never for a fork or recovery claim: a linked fork child keeps its birth cut and its fork pin.
     -- A feed cursor hold so ended ends with its feed at the marker and is never retargeted to the cap.
     -- Open (06, M30): the fold keeps an ended hold's pin until release or witnessed expiry, so its floor stays (conservative), and its consumer cannot re-enroll the same name below the old cursor; removing it in the fold changes replayed fold digests and waits for a scoped reset.
-    -- A restore's predecessor version resolves through the retained restore index to a signed opening at its home LSN or names the first version F′ of a loss successor's birth.
-    -- When the oldest entry names F′, the chain ends at that database's authenticated Exact singleton birth.
-    -- Only that birth holds F′, and it identifies the predecessor incarnation.
-    -- The aligned interpreter reads F′ from a SucceedsLoss birth with a surviving start cut whose aligned version is strictly above its physical log position.
+    -- A restore's predecessor version resolves through the retained restore index to a signed opening at its home LSN, strictly below the marker that names it, or the chain is unsealable.
+    -- A chain ends at birth, when its oldest entry names no predecessor, or at the authenticated restorable floor.
     -- History uses the same AsOf judgment for reads, fork admission, a child's pinned opening, and restore.
     -- Time-pin admission and the projected restorable version floor use that same map, treating the cap of a refused interval as the version held by the pin.
     -- A restore requested by time selects the greatest surviving version at or below the checked head whose recorded data time is at or before the asked time.

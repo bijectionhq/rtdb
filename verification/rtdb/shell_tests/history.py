@@ -1780,9 +1780,6 @@ class HistoryShellTests(ShellCase):
              "fn home_version(&self, frame: &VerifiedOpening) -> Result<Version>;",
              ("fn home_version(&self, frame: &VerifiedOpening, roster: &Roster) -> Result<Version>;",
               "fn home_version(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<Version>;")),
-            ("frame-facts", "each fact takes exactly one verified opening",
-             "fn succession_first(&self, frame: &VerifiedOpening) -> Result<Option<Version>>;",
-             ("fn succession_first(&self, frame: &FrameOpening) -> Result<Option<Version>>;",)),
             ("frame-facts", "L6 fence time takes exactly one verified opening",
              "fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;",
              ("fn fence_time(&self, frame: &VerifiedOpening, catalog: &Catalog) -> Result<FenceTime>;",
@@ -2049,9 +2046,10 @@ class HistoryShellTests(ShellCase):
              "hash.update([0x01]);\n    hash.update(left);", ("hash.update([0x00]);\n    hash.update(left);",)),
             ("the trail's peaks merge once per trailing set bit of its size (R79 §3.1)",
              "for _ in 0..self.size.trailing_ones() {", ("for _ in 0..self.size.count_ones() {",)),
-            ("the variant byte carries PLACED only for continuing placed frames and the critical successor genesis (R79 revised §3.1)",
+            ("the variant byte carries PLACED only for continuing placed frames (R79 §3.1)",
              "[variant] if variant == CONTINUING | PLACED => (true, true, false),",
-             ("[variant] if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",)),
+             ("[variant] if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",
+              "[variant] if variant == GENESIS | PLACED => (false, true, false),\n            [variant] if variant == CONTINUING | PLACED => (true, true, false),")),
         ):
             self.check_rejected_replacements("mark-fold", law, original, mutants)
 

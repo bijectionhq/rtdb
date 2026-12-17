@@ -145,32 +145,15 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_loss_successor_restore_chain_ends_at_its_signed_birth_at_f_prime(self):
-        """SHARD-v2 R60 RV2: D′'s first restore names F′, which no Restored frame holds; the chain ends at its signed birth."""
-        producer = "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)"
-        floors = "a predecessor at the successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2)"
-        verifier = 'a successor-birth end is authenticated and its F′ is the link the chain expects (SHARD-v2 R60 RV2)'
-        birth = 'a successor birth is the Exact birth batch of this database whose frame places F′ above its log position (SHARD-v2 R60 RV2)'
-        aligned = "an ordinary loss succession opens the aligned version of its signed singleton birth above its physical position"
+    def test_a_restore_predecessor_is_only_an_indexed_restored_opening_strictly_below(self):
+        """Engine audit A9: a restore's predecessor marker resolves to a Restored opening through the retained restore index or is
+        unsealable, and it lies strictly below the marker that names it. No birth stands in for a missing marker."""
+        producer = "a restore's predecessor is the Restored opening the retained restore index resolves, and nothing else is (A9)"
+        floors = "a restore's predecessor marker lies strictly below the marker that names it (A9)"
         for shell, law, original, replacement in (
-            ("restore-chain", aligned, "|| !frame.opens_birth_of(fork.child().0)", ""),
-            ("restore-chain", aligned, "first.0 > frame.at().0", "first.0 >= frame.at().0"),
-            ("restore-chain", aligned, "start: LossStart::At(_), ..", ".."),
-            ("restore-chain", aligned, "coordinates.version(frame.at()).ok()", "coordinates.version(Lsn(1)).ok()"),
-            ("restore-scales", "a composed successor starts strictly above its physical birth position",
-             "if self.first.0 <= self.at.0", "if self.first.0 < self.at.0"),
-            ("restore-scales", "replay ties the signed successor to the exact registered composed root and first version",
-             "if fork.composed_root() != self.expected_composed_birth", "if false"),
-            ("restore-scales", "replay ties the signed successor to the exact registered composed root and first version",
-             "&& meta.birth_succession() != Some(frame_version)", "&& false"),
-            ("restore-scales", producer, "if log.facts().succession_first(&opening)? == Some(version) {",
-             "if log.facts().succession_first(&opening)?.is_some() {"),
-            ("restore-scales", floors, "rtdb_cell_records::seal_history::Predecessor::Succession(_) => None,",
-             "rtdb_cell_records::seal_history::Predecessor::Succession(birth) => Some(birth.witness.genesis.base),"),
-            ("restore-chain", verifier, "if expected != ExpectedLink::Marker(first) {", "if false {"),
-            ("restore-chain", birth, " || birth.child().0.as_slice() != database_id {", " {"),
-            ("restore-chain", birth, "facts.succession_first(&header).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?",
-             "header.opening().header.coordinates().and_then(|coordinates| coordinates.version(genesis.base)).map(Some).map_err(|error| frame_fact_error(error, SealRefused::Discontinuous))?"),
+            ("restore-scales", producer, ".ok_or(HistoryError::Unsealable)", ".ok_or(HistoryError::Discontinuous)"),
+            ("restore-scales", floors, "if previous >= entry.marker_position() { return Err(HistoryError::Discontinuous); }",
+             "if previous > entry.marker_position() { return Err(HistoryError::Discontinuous); }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

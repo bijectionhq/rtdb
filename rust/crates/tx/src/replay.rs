@@ -99,7 +99,6 @@ pub struct Committed {
     /// The parent root this database id was forked from, when its first record is `Forked`.
     pub forked: Option<(Uuid, ForkPin)>,
     expected_fork_filter_digest: Option<[u8; 32]>,
-    expected_composed_birth: Option<[u8; 32]>,
     pub records: Vec<Record>,
     pub entry_sections: Vec<rtdb_history::Entry>,
     record_charges: VecDeque<u64>,
@@ -357,7 +356,6 @@ struct PreparedFold {
     stream_fixed: bool,
     forked: Option<(Uuid, ForkPin)>,
     expected_fork_filter_digest: Option<[u8; 32]>,
-    expected_composed_birth: Option<[u8; 32]>,
     root_publishes: Option<(Option<RootPublished>, RootPublished)>,
     root_catalog: Option<Arc<BoundedCatalog>>,
     cut: Option<PendingCut>,
@@ -371,7 +369,6 @@ impl<'a> ApplyCandidate<'a> {
             transactions: prefix.transactions.clone(), prepared_census: prefix.prepared_census.clone(),
             stream: prefix.stream, stream_fixed: prefix.stream_fixed, forked: prefix.forked,
             expected_fork_filter_digest: prefix.expected_fork_filter_digest,
-            expected_composed_birth: prefix.expected_composed_birth,
             root_publishes: prefix.root_publishes.clone(), root_catalog: prefix.root_catalog.clone(),
             cut: prefix.cut.clone(), opened_before_publish: prefix.opened_before_publish, witnessed: prefix.witnessed.clone(),
         };
@@ -389,7 +386,6 @@ impl Drop for ApplyCandidate<'_> {
         prefix.stream_fixed = previous.stream_fixed;
         prefix.forked = previous.forked;
         prefix.expected_fork_filter_digest = previous.expected_fork_filter_digest;
-        prefix.expected_composed_birth = previous.expected_composed_birth;
         prefix.root_publishes = previous.root_publishes;
         prefix.root_catalog = previous.root_catalog;
         prefix.cut = previous.cut;
@@ -568,7 +564,6 @@ impl Committed {
             epoch: WriterEpoch(0),
             forked: None,
             expected_fork_filter_digest: None,
-            expected_composed_birth: None,
             records: Vec::new(),
             entry_sections: Vec::new(),
             record_charges: VecDeque::new(),
@@ -622,25 +617,17 @@ impl Committed {
                 if let rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
                     head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
-                let succession = head.meta.birth_succession();
-                if succession.is_some() && (!head.meta.placed() || fork.shared.is_none()
-                    || !matches!(fork.cut, rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { .. }))
-                {
-                    return Err(invalid("The fork catalog does not admit a composed loss successor"));
-                }
                 let first_lsn = next(birth.image().through)?;
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
-                // SHARD-v2 R60 RV2: the successor `D′` of a lost home of shards places its first frame at `F′`, through the aligned
-                // offset its birth fixes (A6), above every version the lost line used. Other shared forks must start
-                // above their inherited cut and caps, including a one-stream fork of a parent with an aligned offset.
-                if let Some(first) = succession.or_else(|| state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0))) {
+                // Shared forks start above their inherited cut and caps, including a one-stream fork of a parent with an
+                // aligned offset.
+                if let Some(first) = state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0)) {
                     state.stream = FrameCoordinates::aligned_at(first_lsn, first)?;
                     state.stream_fixed = true;
                 }
                 let first = state.stream.version(first_lsn)?;
                 state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;
                 state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
-                state.expected_composed_birth = succession.map(|_| fork.catalog_root().digest);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
                 state.root_catalog = Some(Arc::clone(state.transactions.head().catalog()));
@@ -844,9 +831,9 @@ impl Committed {
             (None, None) => imported_birth(db_log.database, catalogs, floor).await.map_err(|error| ReplayError::failed(error, None))?,
             _ => None,
         };
-        let (head, expected_fork_filter_digest, expected_composed_birth) = match (&root, forked) {
+        let (head, expected_fork_filter_digest) = match (&root, forked) {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
-                .map_err(|error| ReplayError::failed(error, None))?, None, None),
+                .map_err(|error| ReplayError::failed(error, None))?, None),
             (None, Some((parent, pin))) => {
                 let cold = rtdb_fold_persisted::durable_roots::birth_object(catalogs.store.as_ref(), db_log.database).await
                     .and_then(|image| image.ok_or_else(|| invalid("A fork child has no birth root")))
@@ -858,12 +845,12 @@ impl Committed {
                 }
                 let birth = Self::from_cold(db_log.database, catalogs, receipt_retention, &cold).await
                     .map_err(|error| ReplayError::failed(error, None))?;
-                (birth.transactions.head().clone(), birth.expected_fork_filter_digest, birth.expected_composed_birth)
+                (birth.transactions.head().clone(), birth.expected_fork_filter_digest)
             }
             (None, None) => match imported.as_ref().and_then(|cold| cold.imported()) {
                 Some(imported) => (rtdb_fold_persisted::catalog::roots::open_imported_birth(db_log.database, imported, catalogs).await
-                    .map_err(|error| ReplayError::failed(error, None))?, None, None),
-                None => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None, None),
+                    .map_err(|error| ReplayError::failed(error, None))?, None),
+                None => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None),
             },
         };
         let opened_root = imported.as_ref().and_then(|cold| cold.imported()).map(imported_root);
@@ -896,7 +883,6 @@ impl Committed {
             .map_err(|error| ReplayError::failed(error, None))?;
         state.frame_facts = db_log.facts();
         state.expected_fork_filter_digest = expected_fork_filter_digest;
-        state.expected_composed_birth = expected_composed_birth;
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
@@ -1290,7 +1276,7 @@ impl Committed {
 
     /// Check the entire group before consuming any sections. None leaves every frame available for ordinary replay.
     pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
-        if frames.is_empty() || self.prepared_census.is_some() || !self.stream_fixed || self.expected_composed_birth.is_some() {
+        if frames.is_empty() || self.prepared_census.is_some() || !self.stream_fixed {
             return Ok(None);
         }
         let (mut head, mut epoch) = (self.head, self.epoch);
@@ -1405,9 +1391,6 @@ impl Committed {
         {
             return Err(invalid("A segment that continues a sealed one must open with its boundary cut"));
         }
-        if is_unwritten_birth && self.expected_composed_birth.is_some() && entry.fork.is_none() {
-            return Err(invalid("The composed birth has no signed successor genesis"));
-        }
         if let Some(fork) = entry.fork {
             let parent = Uuid::from(fork.parent());
             let catalog = fork.catalog();
@@ -1424,11 +1407,6 @@ impl Committed {
             {
                 return Err(invalid("A fork child's genesis must name its inherited catalog"));
             }
-            if fork.composed_root() != self.expected_composed_birth
-                || self.expected_composed_birth.is_some() && meta.birth_succession() != Some(frame_version)
-            {
-                return Err(invalid("The genesis does not bind the registered composed birth root and first version"));
-            }
             if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
@@ -1437,7 +1415,6 @@ impl Committed {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
             }
             self.expected_fork_filter_digest = None;
-            self.expected_composed_birth = None;
             self.forked = Some((parent, ForkPin { root_lsn: catalog.through, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
         }
         let mut receipt = None;

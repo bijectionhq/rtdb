@@ -34,16 +34,6 @@ pub enum ChainEnd {
     More(Version),
     Birth,
     Floor(crate::floor_evidence::FloorEvidence),
-    /// The oldest entry's predecessor is `F′`, the first version of a loss successor's own line, which its signed `SucceedsLoss`
-    /// birth places and no `Restored` frame holds (SHARD-v2 R60 RV2): the chain ends at that birth.
-    Succession(SealedBirth),
-}
-
-/// What a restore's predecessor version names (SHARD-v2 R60 RV2, engine audit A9): the signed opening of a `Restored` at its own
-/// home LSN, resolved through the retained restore index, or a loss successor's signed birth, whose first version it is.
-pub enum Predecessor {
-    Restored(SealedRestore),
-    Succession(SealedBirth),
 }
 
 pub struct RestoreChainPage {
@@ -149,10 +139,7 @@ impl SealHistory {
             let entry = if let Some(head_last) = last.as_ref().filter(|entry| entry.marker_version() == marker) {
                 head_last.clone()
             } else {
-                match self.predecessor(log, marker).await? {
-                    Predecessor::Restored(entry) => entry,
-                    Predecessor::Succession(birth) => return Ok(RestoreChainPage { entries, end: ChainEnd::Succession(birth) }),
-                }
+                self.predecessor(log, marker).await?
             };
             if newer.is_some_and(|newer| entry.marker_position() >= newer) {
                 return Err(HistoryError::Discontinuous);
@@ -164,20 +151,11 @@ impl SealHistory {
         Ok(RestoreChainPage { entries, end: ChainEnd::Birth })
     }
 
-    /// What `version`, a restore's predecessor, names (SHARD-v2 R60 RV2, engine audit A9): the signed opening of the `Restored` the
-    /// retained restore index resolves it to, at its own home LSN, or, where none is indexed, the database's signed birth when that
-    /// birth is a loss successor whose signed first version is `version`. Anything else is unsealable.
-    pub async fn predecessor(&self, log: &DatabaseLog, version: Version) -> Result<Predecessor, HistoryError> {
-        if let Some(restore) = rtdb_reclaim_ledger::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version, log.facts()).await? {
-            return Ok(Predecessor::Restored(restore));
-        }
-        if let Some(birth) = self.kept_any_birth(log).await? {
-            let opening = birth.frame.verify(&birth.witness, birth.witness.genesis.base)?;
-            if log.facts().succession_first(&opening)? == Some(version) {
-                return Ok(Predecessor::Succession(birth));
-            }
-        }
-        Err(HistoryError::Unsealable)
+    /// The signed opening of the `Restored` that `version`, a restore's predecessor, names (engine audit A9), at its own home LSN,
+    /// resolved through the retained restore index. Anything else is unsealable.
+    pub async fn predecessor(&self, log: &DatabaseLog, version: Version) -> Result<SealedRestore, HistoryError> {
+        rtdb_reclaim_ledger::receipt_seals::restore_marker(self.store.as_ref(), &self.domain, &log.db, version, log.facts()).await?
+            .ok_or(HistoryError::Unsealable)
     }
 
     async fn read_page(

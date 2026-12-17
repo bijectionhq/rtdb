@@ -6342,3 +6342,16 @@ No shell law duplicates a `tools/crate-graph` rule: the only shell that reads a 
 | NEW | A quorum-confirmed directory covers the first claim and only a complete miss releases the caller's key. Controls use a local head, exclude equality or collapse an error into a miss. | `authz-receipt-birth`, `lean-AuthzReceiptScope.json` |
 | NEW | Retirement requires strictly later witnessed time and conditional deletion of the original claim. The control retires at equality. | `authz-receipt-birth` |
 | NEW | Every matching member transaction checks signed writer events for masks before authority. The control admits a masked member as owner. | `authz-firing-gate` |
+
+## Composed loss successor retirement (kernel3 lane 11)
+
+The composed loss successor of "Revision R critical successor genesis" had no producer: no caller constructed `HeaderInput::SuccessorGenesis`, no `RecordProtection` encoded one, and `DbHead::with_succession` and `DbHead::with_carried_holds` had only test callers. Every birth head starts with no restore mark (`fork_child_at_root_with_valid_time` drops the parent's restores, `imported_birth` resets the lineage), so `birth_succession` was `None` and no `Restored` could name `F′` as its predecessor. The rows below supersede that section.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| The critical composed loss arm supplies F′ strictly above the physical position. | **GONE BY DESIGN** | `SuccessorGenesis`, `HeaderInput::SuccessorGenesis`, `RecordProtection::{successor_genesis, encode_successor_genesis}`, `ForkGenesis.composed_root` and replay's `expected_composed_birth` are deleted. The `restore-scales` rules and their `log.py` mutants go with them. |
+| A signed aligned loss birth with a surviving prefix opens its own F′ above its physical position (S3E P1, R3). | **GONE BY DESIGN** | No restore chain ends at a birth. `AlignedFacts::succession_first`, `VerifiedOpening::opens_birth_of`, `Predecessor::Succession`, `ChainEnd::Succession`, `verify_succession_birth` and `RestoreChainPage.succession` (field 5, now reserved) are deleted. An imported birth's aligned offset stays checked by `rtdb-tx` `agrees_with_header` (Imported arm) and `GenesisAppend::Imported`. |
+| A restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is. | **REBOUND** | `restore-scales` binds `SealHistory::predecessor` to the indexed `Restored` opening or `Unsealable`, and `floors.rs` to a predecessor strictly below the marker that names it. Mutants change the refusal or admit an equal marker (`log.py`). |
+| Only continuing frames may carry PLACED. | **RESTORED** | The decoder refuses `GENESIS \| PLACED` as a malformed header. `mark-fold` binds the variant arms; a new mutant re-admits the placed genesis arm (`history.py`). |
+| A fork child's replay fixes its line from its birth root's cap, as D′'s from F′. | **REBOUND** | `r60-birth` binds `fork_line_start` alone. The mutant drops the line start (`writer.py`). |
+| The Exact singleton birth must authenticate before a caller reads its lineage or first version. | **KEPT** | `inherited-restore` binds the singleton batch in `verified` and `decode_birth`. `frame-facts` no longer carries `singleton_birth_of`, whose only reader was `succession_first`. |

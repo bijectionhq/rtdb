@@ -196,7 +196,7 @@
         "rust/crates/cell-records/src/seal_history.rs"
       ],
       "require": {
-        "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)": "if let Some\\(restore\\) = rtdb_reclaim_ledger::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\? \\{\\s*return Ok\\(Predecessor::Restored\\(restore\\)\\);\\s*\\}\\s*if let Some\\(birth\\) = self\\.kept_any_birth\\(log\\)\\.await\\? \\{\\s*let opening = birth\\.frame\\.verify\\(&birth\\.witness, birth\\.witness\\.genesis\\.base\\)\\?;\\s*if log\\.facts\\(\\)\\.succession_first\\(&opening\\)\\? == Some\\(version\\) \\{\\s*return Ok\\(Predecessor::Succession\\(birth\\)\\);\\s*\\}\\s*\\}\\s*Err\\(HistoryError::Unsealable\\)"
+        "a restore's predecessor is the Restored opening the retained restore index resolves, and nothing else is (A9)": "pub async fn predecessor\\(&self, log: &DatabaseLog, version: Version\\) -> Result<SealedRestore, HistoryError> \\{\\s*rtdb_reclaim_ledger::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\?\\s*\\.ok_or\\(HistoryError::Unsealable\\)\\s*\\}"
       }
     },
     {
@@ -204,7 +204,7 @@
         "rust/crates/cell/src/head_access/floors.rs"
       ],
       "require": {
-        "a predecessor at the successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2)": "Some\\(version\\) => match history\\.predecessor\\(log, version\\)\\.await\\? \\{\\s+rtdb_cell_records::seal_history::Predecessor::Restored\\(previous\\) => \\{\\s+let previous = previous\\.marker_position\\(\\);\\s+if previous >= entry\\.marker_position\\(\\) \\{ return Err\\(HistoryError::Discontinuous\\); \\}\\s+Some\\(previous\\)\\s+\\}\\s+rtdb_cell_records::seal_history::Predecessor::Succession\\(_\\) => None,"
+        "a restore's predecessor marker lies strictly below the marker that names it (A9)": "Some\\(version\\) => \\{\\s+let previous = history\\.predecessor\\(log, version\\)\\.await\\?\\.marker_position\\(\\);\\s+if previous >= entry\\.marker_position\\(\\) \\{ return Err\\(HistoryError::Discontinuous\\); \\}\\s+Some\\(previous\\)\\s+\\}"
       }
     },
     {
@@ -213,22 +213,6 @@
       ],
       "require": {
         "an unchanged restore and its optional kept fork use the recorded frontier version": "self\\.fork\\(db,\\s+kept,\\s+\\&name,\\s+frontier\\.0,\\s+None,\\s+window,\\s+None\\)\\.await\\?;\\s+Some\\(kept\\)\\s+\\}\\s+None\\s+=>\\s+None,\\s+\\};\\s+if\\s+target_position\\s+==\\s+frontier\\s+\\&\\&\\s+custody_edep\\.is_none\\(\\)\\s+\\{\\s+let\\s+epoch\\s+=\\s+writer_epoch\\.0;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/history/src/frame_header.rs"
-      ],
-      "require": {
-        "a composed successor starts strictly above its physical birth position": "impl SuccessorGenesis \\{[\\s\\S]*?if self\\.first\\.0 <= self\\.at\\.0 \\{ return Err\\(malformed\\(\\)\\); \\}\\s*FrameCoordinates::aligned_at\\(self\\.at, self\\.first\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/replay.rs"
-      ],
-      "require": {
-        "replay ties the signed successor to the exact registered composed root and first version": "state\\.expected_composed_birth = succession\\.map\\(\\|_\\| fork\\.catalog_root\\(\\)\\.digest\\);[\\s\\S]*?if fork\\.composed_root\\(\\) != self\\.expected_composed_birth\\s*\\|\\| self\\.expected_composed_birth\\.is_some\\(\\) && meta\\.birth_succession\\(\\) != Some\\(frame_version\\)"
       }
     },
     {

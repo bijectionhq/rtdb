@@ -72,16 +72,12 @@ pub(crate) struct ChainRestore {
 
 impl ChainRestore {
     async fn of(entry: &rtdb_log::sealed_frame::SealedRestore, history: &SealHistory, log: &DatabaseLog) -> std::result::Result<Self, HistoryError> {
-        // A predecessor at a loss successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2): it has no Restored frame.
         let previous_marker = match entry.previous_marker() {
-            Some(version) => match history.predecessor(log, version).await? {
-                rtdb_cell_records::seal_history::Predecessor::Restored(previous) => {
-                    let previous = previous.marker_position();
-                    if previous >= entry.marker_position() { return Err(HistoryError::Discontinuous); }
-                    Some(previous)
-                }
-                rtdb_cell_records::seal_history::Predecessor::Succession(_) => None,
-            },
+            Some(version) => {
+                let previous = history.predecessor(log, version).await?.marker_position();
+                if previous >= entry.marker_position() { return Err(HistoryError::Discontinuous); }
+                Some(previous)
+            }
             None => None,
         };
         Ok(Self {
@@ -203,8 +199,7 @@ impl HeadAccess {
             }
             match page.end {
                 rtdb_cell_records::seal_history::ChainEnd::More(next) => from = Some(next.0),
-                rtdb_cell_records::seal_history::ChainEnd::Birth | rtdb_cell_records::seal_history::ChainEnd::Floor(_)
-                | rtdb_cell_records::seal_history::ChainEnd::Succession(_) => break,
+                rtdb_cell_records::seal_history::ChainEnd::Birth | rtdb_cell_records::seal_history::ChainEnd::Floor(_) => break,
             }
         }
 

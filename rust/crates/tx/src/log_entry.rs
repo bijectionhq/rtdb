@@ -183,13 +183,7 @@ impl RecordLog for SegmentLog {
             return Err(invalid_genesis());
         }
         let (record, fork, sections) = if header.is_genesis() {
-            let body = match self.successor_genesis(&header)? {
-                Some(birth) if birth.at == at && birth.birth.child().0 == self.database.into_bytes() =>
-                    decode_successor_body(&framed.record, birth)?,
-                Some(_) => return Err(invalid_genesis()),
-                None => decode_body(&framed.record, &header, at)?,
-            };
-            match body {
+            match decode_body(&framed.record, &header, at)? {
                 OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) | OpenedBody::Imported(_, sections) =>
                     (Record::Beacon, None, sections),
                 OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections),
@@ -349,7 +343,7 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<Opene
         Some(Birth::Forked(birth)) if imported_birth(birth) && !names_fork_catalog(bytes)? => Ok(OpenedBody::Imported(
             birth, genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
         )),
-        Some(Birth::Forked(birth)) => decode_fork_body(bytes, birth, None),
+        Some(Birth::Forked(birth)) => decode_fork_body(bytes, birth),
         None => {
             header.coordinates()?;
             match decode_continuing_body(bytes)? {
@@ -375,23 +369,13 @@ fn names_fork_catalog(bytes: &[u8]) -> Result<bool> {
     Ok(entry.sections().iter().any(|section| !genesis_qualifier(section.family())))
 }
 
-pub fn decode_successor_body(bytes: &[u8], birth: rtdb_history::frame_header::SuccessorGenesis) -> Result<OpenedBody> {
-    let body = decode_fork_body(bytes, birth.birth, Some(birth.composed_root))?;
-    let OpenedBody::Forked { genesis, opening: None, .. } = &body else { return Err(invalid_genesis()); };
-    if genesis.catalog().through.0.checked_add(1) != Some(birth.at.0) { return Err(invalid_genesis()); }
-    Ok(body)
-}
-
-fn decode_fork_body(
-    bytes: &[u8], birth: rtdb_history::lineage::ForkedBirth, composed_root: Option<[u8; 32]>,
-) -> Result<OpenedBody> {
+fn decode_fork_body(bytes: &[u8], birth: rtdb_history::lineage::ForkedBirth) -> Result<OpenedBody> {
     let entry = HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?;
     let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
         .partition(|section| genesis_qualifier(section.family()));
     let sections = genesis_qualifiers(&HistoryEntry::new(qualifiers)?, true)?;
     let lineage = HistoryEntry::new(lineage)?;
     let (genesis, opening) = ForkGenesis::decode(birth, &lineage).map_err(|_| invalid_genesis())?;
-    let genesis = composed_root.map_or(genesis, |root| genesis.with_composed_root(root));
     Ok(OpenedBody::Forked { genesis, opening, sections })
 }
 

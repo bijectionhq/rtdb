@@ -10,28 +10,11 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timesta
 /// Aligned header fields supplied by the appender before committing to the payload.
 pub enum HeaderInput<'a> {
     Genesis { birth: Birth, filter: Option<&'a ForkFilter> },
-    SuccessorGenesis(SuccessorGenesis),
     Idle {
         time: Timestamp, rounds: Vec<IdleRound>, tail: BTreeMap<SegmentId, SegmentHeader>,
     },
     Continuing { time: ContinuingTime },
     Restored { fields: RestoredControlFields },
-}
-
-/// The neutral lineage and birth root authenticated by a placed genesis.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SuccessorGenesis {
-    pub birth: crate::lineage::ForkedBirth,
-    pub at: Lsn,
-    pub first: Version,
-    pub composed_root: [u8; 32],
-}
-
-impl SuccessorGenesis {
-    pub fn coordinates(self) -> Result<FrameCoordinates> {
-        if self.first.0 <= self.at.0 { return Err(malformed()); }
-        FrameCoordinates::aligned_at(self.at, self.first)
-    }
 }
 
 /// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
@@ -348,7 +331,7 @@ const CONTROL_MARK: u8 = 0x10 | HEADER_CONTROL;
 const CONTROL_XACT: u8 = 0x20 | HEADER_CONTROL;
 /// R79 §3.1: bit 0x80 of the variant byte.
 /// It marks versioned Home frames from the first `Place`, every Control frame, and every frame of a non-home owner's own database.
-/// Composed loss successors use the bit with the genesis variant.
+/// Only the continuing variant carries it: a genesis is never placed.
 const PLACED: u8 = 0x80;
 const TIME: u8 = 0x03;
 // Coordinate bit 0x04 is reserved (former custody commitment).
@@ -440,11 +423,7 @@ impl ContinuingHeader {
 
 impl FrameHeader {
     pub fn is_genesis(&self) -> bool {
-        matches!(self, Self::Genesis { .. }) || self.is_successor_genesis()
-    }
-
-    pub fn is_successor_genesis(&self) -> bool {
-        matches!(self, Self::Extension { tag, .. } if *tag == GENESIS | PLACED)
+        matches!(self, Self::Genesis { .. })
     }
 
     /// Whether this opening requires the frame extension's interpreter.
@@ -624,7 +603,6 @@ impl FrameHeader {
         let (continuing, placed, idle) = match take::<1>(&mut bytes)? {
             [GENESIS] => (false, false, false),
             [CONTINUING] => (true, false, false),
-            [variant] if variant == GENESIS | PLACED => (false, true, false),
             [variant] if variant == CONTINUING | PLACED => (true, true, false),
             [variant] if variant == CONTINUING | IDLE_BEACON => (true, false, true),
             _ => return Err(malformed()),
@@ -684,8 +662,7 @@ impl FrameHeader {
     }
 
     fn opaque(bytes: &[u8], digest: [u8; 32]) -> Result<Self> {
-        let limit = if bytes[1] == GENESIS | PLACED { GENESIS_FRAME_HEADER_MAX_BYTES } else { CONTINUING_FRAME_HEADER_MAX_BYTES };
-        if bytes.len() > limit {
+        if bytes.len() > CONTINUING_FRAME_HEADER_MAX_BYTES {
             return Err(malformed());
         }
         Ok(Self::Extension { tag: bytes[1], digest, bytes: ExtensionBytes(bytes.to_vec()) })
@@ -1251,7 +1228,7 @@ mod tests {
     }
 
     #[test]
-    fn placed_is_bit_0x80_and_separates_critical_genesis_from_continuing() {
+    fn placed_is_bit_0x80_and_only_the_continuing_variant_carries_it() {
         let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::aligned(2));
         let mut bytes = header.encode().unwrap();
         bytes[1] |= PLACED;
@@ -1263,10 +1240,8 @@ mod tests {
         assert_ne!(placed.commitment(&[4; 32]).unwrap(), header.commitment(&[4; 32]).unwrap());
         let mut genesis_bytes = genesis(created(), FrameCoordinates::default()).encode().unwrap();
         genesis_bytes[1] |= PLACED;
-        let critical = FrameHeader::decode_genesis(&genesis_bytes).unwrap();
-        assert!(critical.is_successor_genesis());
-        assert_eq!(critical.encode().unwrap(), genesis_bytes);
-        assert_eq!(critical.coordinates().unwrap_err().code, crate::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(FrameHeader::decode(&genesis_bytes).unwrap_err().code, crate::errors::FRAME_HEADER);
+        assert_eq!(FrameHeader::decode_genesis(&genesis_bytes).unwrap_err().code, crate::errors::FRAME_HEADER);
         assert_eq!(FrameHeader::decode_continuing(&genesis_bytes).unwrap_err().code, crate::errors::FRAME_HEADER);
     }
 }
