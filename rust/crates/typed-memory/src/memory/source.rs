@@ -75,6 +75,11 @@ impl Admission for Budget {
     }
 
     fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
+
+    fn headroom(&self) -> Option<u64> {
+        let room = self.limit.available_bytes() as u64;
+        Some(self.ceiling.map_or(room, |ceiling| room.min(ceiling.saturating_sub(self.charged()))))
+    }
 }
 
 pub struct HeldSections {

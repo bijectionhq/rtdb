@@ -241,6 +241,14 @@ impl rtdb_typed::read::Admission for Admission {
     fn charged(&self) -> u64 { self.charged }
     fn release(&mut self, bytes: u64) { Admission::release(self, bytes) }
     fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
+    fn headroom(&self) -> Option<u64> {
+        let room = match &self.scope {
+            Scope::Unpublished(_) => self.staging_room(),
+            Scope::Read | Scope::Typed => self.reserved().saturating_sub(self.charged)
+                .saturating_add(self.reservation.budget().available_bytes() as u64),
+        };
+        Some(self.ceiling.map_or(room, |ceiling| room.min(ceiling.saturating_sub(self.charged))))
+    }
 }
 
 #[cfg(test)]
@@ -366,11 +374,15 @@ mod tests {
     fn a_speculative_ceiling_bounds_the_rows_a_typed_read_fetches() {
         let mut typed = Admission::typed_read(&MemoryBudget::new(100)).unwrap();
         typed.charge(10).unwrap();
+        assert_eq!(rtdb_typed::read::Admission::headroom(&typed), Some(90));
         typed.ceiling = Some(20);
+        assert_eq!(rtdb_typed::read::Admission::headroom(&typed), Some(10));
         assert!(typed.hold_prefetched(11).is_err());
         typed.hold_prefetched(10).unwrap();
+        assert_eq!(rtdb_typed::read::Admission::headroom(&typed), Some(0));
         typed.ceiling = None;
         typed.hold_prefetched(80).unwrap();
         assert_eq!(typed.charged(), 100);
+        assert_eq!(rtdb_typed::read::Admission::headroom(&typed), Some(0));
     }
 }

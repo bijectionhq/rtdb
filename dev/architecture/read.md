@@ -1004,7 +1004,9 @@ No strategy enters a cursor, so every resumed window chooses again from its own 
 ### Operator state
 
 Operators charge the state they hold to one `rtdb_typed::read::Admission` before they allocate it.
-A native read passes its own budget, and a caller that runs passive operators over rows it already admitted passes one `rtdb_typed::workspace::Workspace` to every operator of the request.
+A native read passes its own budget, and a caller that runs passive operators over rows it already admitted passes one `rtdb_typed::workspace::Workspace` or hierarchical `rtdb_typed::workspace::Account` to every operator of the request.
+`Account` issues owned RAII `Hold` leases that release charged bytes exactly once on completion, refusal, retry or async cancellation, and `RetainedBudget` bounds standing state (retained continuation pages, maintained views) under `RetainedEntry` leases outside any single request future.
+`Admission::headroom` exposes remaining admitted headroom without consulting undisclosed rows so adaptive operators can size windows safely.
 `AggregateFold`, `AggregateMerger` and `JoinReduction` charge each new group's key, map entry, accumulators and finished answer, and each extremum and floating sum as it grows.
 `JoinReduction::window` also charges its matching scratch and returns it when the window is folded.
 `RankedWindow` charges a hit's projected copy before it makes it and returns the hit it evicts, so a page holds its hits, one lookahead and at most one copy more.
@@ -1032,6 +1034,7 @@ An ungrouped join is the reduction by its output columns with one count, which i
 `group_page::order_groups` pages either form, and every page folds the join again at the same cut.
 
 `rtdb_typed::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
+`rtdb_typed::planning::adaptive_right_window` sizes a right-side batch or run page from remaining disclosed headroom and observed disclosed row width in the request, always admitting at least one row so wide tables shrink windows instead of failing at a rigid 1,024-row batch while an individually oversized row still refuses `ResourceExhausted`.
 A batched window settles each probe strictly below its last key, so a hot key truncates it.
 An unsettled probe starts a new batched window over the unsettled probes from the least of them in key order, so windows advance in key order whatever the left order and each settles its least probe or proves it hot; a hot probe then reads its run; this happens unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.
 After `m` consecutive batches that each settled nothing, the next batch waits for `2^m - 1` runs.

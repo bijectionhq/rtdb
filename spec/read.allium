@@ -280,6 +280,7 @@ entity TypedRead {
     -- This precedes residuals, deduplication and staged edits and gives no authorization or absence evidence.
     -- Equality join probes a batched right window has not settled are read again as one batched window over the unsettled probes from the least of them, windows advancing in key order whatever the left order, or as that probe's own run when a batch from it settled nothing or room or probes number fewer than two.
     -- A per-row protected right relation never reads a membership batch or grouped existence: a unique key without a residual reads points, and a non-unique key or residual predicate reads each probe's own exact-prefix run.
+    -- Right-side batches and run pages may size their row and disclosed-byte window adaptively from remaining disclosed headroom and observed row width in the request, always admitting at least one row so a single oversized row refuses rather than loops.
     -- After consecutive batches that each settled nothing, the next batch waits for a doubling number of runs, so hot keys add at most a logarithmic number of reads beyond their runs.
     -- The access is chosen from this request's admitted reads only, consults no statistic, never enters a position or seal and changes no pair, order, refusal or covered probe.
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
@@ -372,6 +373,7 @@ entity TypedRead {
     -- Fetched rows count by the memory they hold, and operator state adds to them rather than being absorbed by them.
     -- Each further valid-time slice of a fetched row is charged before it is copied.
     -- Only admitted inputs are charged, so a budget refusal never depends on a row the reader may not see.
+    -- Compositional request and standing-state accounts release every held byte exactly once on completion, refusal, retry, eviction or cancellation.
     -- A change page's applied-batch read charges its rows, batch times and identities to the caller's memory budget under one per-read ceiling, and refuses ResourceExhausted past either.
     -- Retained read results hold their reservation through response projection.
     -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.

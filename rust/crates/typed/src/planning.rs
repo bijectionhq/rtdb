@@ -250,6 +250,51 @@ pub fn probe_access(inputs: ProbeInputs) -> ProbeAccess {
     if unsettled < 2 || room < 2 || runs < backoff { ProbeAccess::Run } else { ProbeAccess::Batch }
 }
 
+/// Exact disclosed inputs for sizing one right-side equality join window.
+/// Consults no hidden rows or global statistics, and never enters a cursor or seal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RightWindowInputs {
+    /// Remaining disclosed memory headroom in the request's account.
+    pub remaining_bytes: u64,
+    /// Caller's maximum row count for this read (clamped to `1..=SIDE_LIMIT`).
+    pub max_rows: usize,
+    /// Mean disclosed bytes per right row observed earlier in this request, if any.
+    pub observed_row_bytes: Option<u64>,
+    /// Maximum scan/read byte cap for one side read (e.g., `PageWork::DEFAULT_BYTES`).
+    pub max_read_bytes: u64,
+}
+
+/// Adaptive row limit and disclosed-row byte target for one right-side read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RightWindow {
+    /// Row limit for the right side read (`1..=SIDE_LIMIT`).
+    pub rows: usize,
+    /// Disclosed-row byte target at which a multi-row window stops early with `done = false`.
+    /// Row 0 is always admitted if it fits remaining memory, even when wider than `target_bytes`.
+    pub target_bytes: u64,
+}
+
+/// Size one right-side batch or run page from disclosed request headroom and observed row width.
+/// Reserves half the remaining account (and at most half the side-read byte budget) so keys,
+/// lowering and output rows retain room beside the window. Always admits at least one row so a
+/// caller either makes progress or refuses `ResourceExhausted` on that row.
+pub fn adaptive_right_window(inputs: RightWindowInputs) -> RightWindow {
+    let cap = inputs.max_rows.clamp(1, crate::query::equijoin::SIDE_LIMIT);
+    let read_half = inputs.max_read_bytes / 2;
+    let mem_half = inputs.remaining_bytes / 2;
+    let target_bytes = match (read_half > 0, mem_half > 0) {
+        (true, true) => mem_half.min(read_half),
+        (false, true) => mem_half,
+        (true, false) => inputs.remaining_bytes.min(read_half).max(inputs.remaining_bytes.min(1)),
+        (false, false) => inputs.remaining_bytes.min(1),
+    };
+    let rows = match inputs.observed_row_bytes.filter(|&bytes| bytes > 0) {
+        Some(width) => usize::try_from((target_bytes / width).clamp(1, cap as u64)).unwrap_or(cap),
+        None => cap,
+    };
+    RightWindow { rows, target_bytes }
+}
+
 /// The right ordinals equal to one left key, ascending.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Run<'a> {
@@ -540,6 +585,47 @@ mod tests {
         assert_eq!(
             join_access(JoinAccessInputs::from_properties(Mode::Anti, &scoped, true, false, false)),
             JoinAccess::Points
+        );
+    }
+
+    #[test]
+    fn adaptive_right_window_shrinks_for_wide_rows_and_keeps_one_row_minimum() {
+        use super::{RightWindow, RightWindowInputs, adaptive_right_window};
+        let mb = 1u64 << 20;
+        // Narrow/unknown rows use the caller cap while capping per-window bytes at half the read budget.
+        assert_eq!(
+            adaptive_right_window(RightWindowInputs {
+                remaining_bytes: 64 * mb, max_rows: 1024, observed_row_bytes: None, max_read_bytes: 16 * mb,
+            }),
+            RightWindow { rows: 1024, target_bytes: 8 * mb },
+        );
+        // Wide observed rows shrink row count deterministically without consulting hidden data.
+        assert_eq!(
+            adaptive_right_window(RightWindowInputs {
+                remaining_bytes: 64 * mb, max_rows: 1024, observed_row_bytes: Some(1 * mb), max_read_bytes: 16 * mb,
+            }),
+            RightWindow { rows: 8, target_bytes: 8 * mb },
+        );
+        // Tighter workspace headroom dominates when smaller than half the read budget.
+        assert_eq!(
+            adaptive_right_window(RightWindowInputs {
+                remaining_bytes: 4 * mb, max_rows: 1024, observed_row_bytes: Some(512 << 10), max_read_bytes: 16 * mb,
+            }),
+            RightWindow { rows: 4, target_bytes: 2 * mb },
+        );
+        // A single row wider than target_bytes still requests 1 row so it either fits remaining_bytes or refuses.
+        assert_eq!(
+            adaptive_right_window(RightWindowInputs {
+                remaining_bytes: 10 * mb, max_rows: 1024, observed_row_bytes: Some(8 * mb), max_read_bytes: 16 * mb,
+            }),
+            RightWindow { rows: 1, target_bytes: 5 * mb },
+        );
+        // Zero headroom or zero max_rows never panics or yields rows == 0.
+        assert_eq!(
+            adaptive_right_window(RightWindowInputs {
+                remaining_bytes: 0, max_rows: 0, observed_row_bytes: Some(1024), max_read_bytes: 0,
+            }),
+            RightWindow { rows: 1, target_bytes: 0 },
         );
     }
 }

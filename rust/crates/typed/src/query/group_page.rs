@@ -32,6 +32,12 @@ pub struct GroupPage {
     pub resume: Option<Vec<Value>>,
 }
 
+/// The bytes one finished [`Group`] holds in memory, its own slot included.
+pub fn group_bytes(group: &Group) -> u64 {
+    group.key.iter().chain(&group.measures)
+        .fold(std::mem::size_of_val(group), |held, value| held.saturating_add(value.held_bytes())) as u64
+}
+
 fn invalid(detail: &'static str) -> Anomaly {
     Anomaly::from_code(INVALID_PREDICATE, detail)
 }
@@ -222,5 +228,6 @@ mod tests {
         assert!(order_groups(vec![group("a", None)], (1, 1), &order, None, 0).is_err());
         let last = order_groups(vec![group("a", None)], (1, 1), &order, Some(&[Value::Utf8("a".into())]), 4).unwrap();
         assert_eq!(last, super::GroupPage { groups: Vec::new(), resume: None });
+        assert!(super::group_bytes(&group("long-region-name", Some(1))) > super::group_bytes(&group("a", Some(1))));
     }
 }

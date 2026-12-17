@@ -353,6 +353,10 @@ pub trait Admission: Send {
     /// A temporary cap on [`Admission::charged`], set only by a speculative step ([`crate::optimizer::Speculation`]).
     fn ceiling(&mut self) -> &mut Option<u64>;
 
+    /// Bytes still admissible against this account's active limits, when bounded and known.
+    /// A subsequent [`Self::charge`] still checks every ceiling and shared parent limit.
+    fn headroom(&self) -> Option<u64> { None }
+
     /// Charges `bytes`, refusing with nothing charged past the ceiling or the read's own budget.
     fn charge(&mut self, bytes: u64) -> Result<()> {
         let charged = self.charged();

@@ -89,6 +89,11 @@ impl Instants {
     }
 
     pub fn as_slice(&self) -> &[i64] { &self.0 }
+
+    /// The bytes this instant grid occupies in memory.
+    pub fn held_bytes(&self) -> u64 {
+        (std::mem::size_of::<Self>() + self.0.len().saturating_mul(std::mem::size_of::<i64>())) as u64
+    }
 }
 
 /// How a reading was made. The samples it used are [`Reading::before`] and [`Reading::after`].
@@ -116,6 +121,13 @@ pub struct Reading {
     pub before: Option<i64>,
     /// The sample used at or after the instant. An observed reading names its one sample on both sides.
     pub after: Option<i64>,
+}
+
+impl Reading {
+    /// The bytes this reading occupies in memory.
+    pub fn held_bytes(&self) -> u64 {
+        (std::mem::size_of::<Self>() + self.value.heap_bytes()) as u64
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -267,6 +279,8 @@ mod tests {
         assert!(Instants::listed(vec![]).is_err());
         assert!(Instants::listed(vec![2, 2]).is_err());
         assert!(Instants::listed(vec![2, i64::MAX]).is_err());
+        assert!(Instants::listed(vec![1, 2]).unwrap().held_bytes() > Instants::listed(vec![1]).unwrap().held_bytes());
+        assert!(missing(1).held_bytes() >= std::mem::size_of::<Reading>() as u64);
     }
 
     #[test]
