@@ -1716,14 +1716,23 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
     let FrameStanding::Owed { held, late, erase_by, .. } = collector().review_frames(&log, DATABASE, position).await.unwrap() else {
         panic!("the open segment still holds the erased frames");
     };
-    assert_eq!((held, late, erase_by), (FramesHeld::Undropped, false, entry.erase_by));
+    assert_eq!((held, late, erase_by), (FramesHeld::OpenSegment, false, entry.erase_by));
     assert!(!recorded().await);
+    let found = || async {
+        EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap().frames_held(DATABASE)
+    };
+    let first = found().await.expect("the review records what holds the frames");
+    assert_eq!(first.1, FramesHeld::OpenSegment);
+    cell.advance_by(1_000_000);
+    collector().review_frames(&log, DATABASE, position).await.unwrap();
+    assert_eq!(found().await, Some(first), "an unchanged finding keeps its first time");
 
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
     cell.advance_by(60_000_000);
     assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
     assert!(recorded().await);
+    assert_eq!(found().await, None, "destruction ends the hold");
     assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
 }
 
@@ -1746,14 +1755,14 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
     cell.set_keeper_interval(margin, margin + 1);
 
     let log = cell.logs.observer(DATABASE);
-    let FrameStanding::Owed { held: FramesHeld::Undropped, late: true, erase_by, .. } =
+    let FrameStanding::Owed { held: FramesHeld::OpenSegment, late: true, erase_by, .. } =
         collector.review_frames(&log, DATABASE, position).await.unwrap()
     else {
         panic!("the open segment holds the frames at the margin");
     };
     let metric = rtdb_erasure::incidents::FRAMES_HELD_LATE_TOTAL;
     let raised = cell.incidents.count(metric);
-    collector.raise_frames_held(DATABASE, position, DATABASE, erase_by, FramesHeld::Undropped, None);
+    collector.raise_frames_held(DATABASE, position, DATABASE, erase_by, FramesHeld::OpenSegment, None);
     assert_eq!(cell.incidents.count(metric), raised + 1);
     let evidence = EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
     assert!(!evidence.frames_destroyed(DATABASE));

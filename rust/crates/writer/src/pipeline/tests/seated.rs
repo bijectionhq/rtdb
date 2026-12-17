@@ -79,6 +79,14 @@ impl SegmentKeyReconciliation for MemoryKeyTombstones {
             }
         })
     }
+
+    fn unretired(&self, db: logkeeper_contract::DbId) -> BoxFuture<'_, Result<Vec<SegmentId>>> {
+        Box::pin(async move {
+            use logkeeper_contract::SegmentKeys;
+            let listed = self.0.list(db).await.map_err(|_| rtdb_log::log_error(Refusal::Unreachable))?;
+            Ok(listed.into_iter().map(|key| key.segment).collect())
+        })
+    }
 }
 
 impl Mem {
@@ -1102,6 +1110,72 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&reopened).await.unwrap();
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
+}
+
+/// P6-10-ended-log-keys: no keeper describes the last segment of an ended log, so the chain cannot name an older one
+/// whose key is still live. The complete key listing finds that key, and only its destruction closes the log.
+#[tokio::test]
+async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecessor() {
+    use logkeeper_contract::{Key32, SealEnvelope};
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, SegmentRetirementState};
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (_, cold) = born(&cell, &world).await;
+    let reading = world.log(&cell, KEY, DATABASE);
+    let mut writer = wake(&cell, &reading, cold).await;
+    writer.apply_transaction(&put(1, 1, "on the last segment")).await.unwrap();
+    let last = writer.db_log.seat().unwrap().segment();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let end = cold.value.recorded();
+
+    let hidden = SegmentId(77);
+    let (keys, verifier) = world.roles();
+    keys.plant(&reading.db, hidden, HeadVersion(1), &Key32::new([7; 32])).unwrap();
+    reading.maintenance.drop_segment(&last, cold.value.checkpoint().unwrap()).await.unwrap();
+    assert!(matches!(reading.segments.genesis(last.id, &last.genesis.members).await, Err(Refusal::NotFound)));
+    reading.heads.seal(SealEnvelope::new(&reading.db, cold.version, rtdb_log::terminal::drop_seal(end))).await.unwrap();
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    records.write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: end.0 }).await.unwrap();
+    let ending = records.tombstones(DATABASE).await.unwrap().pop().unwrap();
+
+    // Without the key listing the named segment settles, and the log stays open: an older key may be live.
+    let unlisted = DatabaseLog::over(Arc::new(world.handle(&cell, KEY)), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    assert!(!records.retire_terminal_segments(&unlisted, &ending).await.unwrap());
+    let rows = records.segment_retirements(DATABASE).await.unwrap();
+    assert!(matches!(rows.as_slice(), [(id, row)] if *id == Uuid::from_u128(last.id.0)
+        && matches!(row.state, SegmentRetirementState::Settled(_)) && !row.extent.begins_log));
+    assert_eq!(records.log_keys_retired(DATABASE).await.unwrap(), None);
+    assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
+    assert!(world.roles().0.has_live(hidden));
+
+    records.retire_terminal_segments(&reading, &ending).await.unwrap();
+    assert!(world.roles().0.is_deleted(hidden));
+    assert_eq!(records.log_keys_retired(DATABASE).await.unwrap().unwrap().end, end.0);
+    assert!(records.prepare_disposal_completion(&ending, false).await.unwrap());
+}
+
+/// C10-1: a live log names the open segment, a sealed one, and a gap no keeper describes as three different holds.
+#[tokio::test]
+async fn a_live_log_tells_an_open_segment_from_a_sealed_one_and_from_unread_history() {
+    use rtdb_log::database_scope::HeldSegment;
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (handle, sealed, second) = s1_undropped_under_a_covering_root(&cell, &world).await;
+    let open = second.db_log.seat().unwrap().segment();
+    let head = handle.head().await.unwrap().value;
+
+    assert_eq!(handle.held_segment(&head, open.genesis.base).await.unwrap(), HeldSegment::Open);
+    assert_eq!(handle.held_segment(&head, sealed.genesis.base).await.unwrap(), HeldSegment::Sealed);
+
+    let faults = Arc::new(FaultLog::new(world.handle(&cell, KEY)));
+    let (keys, verifier) = world.roles();
+    let unread = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Unreachable));
+    assert_eq!(unread.held_segment(&head, sealed.genesis.base).await.unwrap(), HeldSegment::Undescribed, "silence is not a drop");
 }
 
 #[tokio::test]

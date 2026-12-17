@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement};
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
-use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, MemberDischarge, PurgeFacts, Retirement};
+use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, MemberDischarge, PurgeFacts, Retirement};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     coord::{Cut as Basis, DatabaseId, TimedCut, Version},
@@ -109,6 +109,7 @@ impl<'a> ErasureRecords<'a> {
         let databases = std::iter::once(issuer).chain(databases.into_iter().filter(|&db| db != issuer)).collect();
         let count = |holds: fn(&MemberLog) -> bool| purge.logs.values().filter(|log| holds(log)).count() as u64;
         let (logged, frames_destroyed) = (count(|log| log.logged), count(|log| log.frames_destroyed));
+        let log_holds = purge.logs.iter().filter_map(|(&database, log)| log.hold(DatabaseId::from_uuid(database))).collect();
         let evidence = purge.progress;
         let evidence = PurgeFacts {
             erased, observed, databases,
@@ -117,7 +118,7 @@ impl<'a> ErasureRecords<'a> {
             audited: &evidence.audited, routers: &routers, kept_totals,
             family_mask_digest: Some(family_mask_digest),
             durable: Some(DurablePurge {
-                logged, frames_destroyed, log_databases: purge.logs.len() as u64,
+                logged, frames_destroyed, log_databases: purge.logs.len() as u64, log_holds,
                 punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
                 keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged,
                 recovery_history: self.store.has_recovery_history(), settlement,
@@ -264,6 +265,25 @@ struct MemberPurge {
 struct MemberLog {
     logged: bool,
     frames_destroyed: bool,
+    /// What the last review found holding the frames, while they are not destroyed.
+    found: Option<(i64, FramesHeld)>,
+}
+
+impl MemberLog {
+    fn read(progress: &EraseEvidence, database: Uuid, logged: bool) -> Self {
+        Self { logged, frames_destroyed: progress.frames_destroyed(database), found: progress.frames_held(database) }
+    }
+
+    /// Why the log still holds the receipt's Log line, or `None` once it does not.
+    fn hold(&self, database: DatabaseId) -> Option<LogHold> {
+        let (held, since) = match (self.frames_destroyed, self.found) {
+            (true, _) if self.logged => return None,
+            (true, _) => (FramesHeld::Unlogged, None),
+            (false, Some((since, held))) => (held, Some(Timestamp(since))),
+            (false, None) => (FramesHeld::Unreviewed, None),
+        };
+        Some(LogHold { database, held, since })
+    }
 }
 
 impl MemberPurge {
@@ -271,13 +291,13 @@ impl MemberPurge {
         let mut logs = BTreeMap::new();
         for &database in progress.covered.keys() {
             let unlogged = erase_ledger::unlogged_punctures(records.store, records.domain, records.issuer, database).await?;
-            logs.insert(database, MemberLog { logged: !unlogged.contains(position), frames_destroyed: progress.frames_destroyed(database) });
+            logs.insert(database, MemberLog::read(&progress, database, !unlogged.contains(position)));
         }
         let covered = progress.covered.keys().copied();
         for database in crate::passes::erasure::frames::lost_databases(records.store, records.issuer, covered).await? {
             // A lost log takes no further record, so only the destruction of its frames is owed.
             logs.entry(database).and_modify(|log: &mut MemberLog| log.logged = true)
-                .or_insert(MemberLog { logged: true, frames_destroyed: progress.frames_destroyed(database) });
+                .or_insert_with(|| MemberLog::read(&progress, database, true));
         }
         let landings_judged = progress.landings_judged();
         Ok(Self { progress, logs, landings_judged })
@@ -310,6 +330,7 @@ impl MemberPurge {
             self.logs.entry(database).and_modify(|held| {
                 held.logged &= log.logged;
                 held.frames_destroyed &= log.frames_destroyed;
+                held.found = held.found.max(log.found);
             }).or_insert(log);
         }
         Ok(())
@@ -320,6 +341,20 @@ impl MemberPurge {
 mod tests {
     use super::*;
     use rtdb_keys::names::{KeyringId, LineageId};
+
+    /// P6-10-log-hold-reason: a log gives a reason exactly while it holds the Log line open.
+    #[test]
+    fn a_log_names_why_it_is_pending_until_it_is_logged_and_destroyed() {
+        let (db, id) = (Uuid::from_u128(1), DatabaseId([0; 16]));
+        let mut progress = EraseEvidence::default();
+        let hold = |progress: &EraseEvidence, logged| MemberLog::read(progress, db, logged).hold(id).map(|hold| (hold.held, hold.since));
+        assert_eq!(hold(&progress, true), Some((FramesHeld::Unreviewed, None)), "no review is not destruction");
+        progress.held_frames.insert(*db.as_bytes(), (5, FramesHeld::HistoryUnread));
+        assert_eq!(hold(&progress, true), Some((FramesHeld::HistoryUnread, Some(Timestamp(5)))));
+        progress.destroyed_frames.insert(*db.as_bytes(), 9);
+        assert_eq!(hold(&progress, false), Some((FramesHeld::Unlogged, None)));
+        assert_eq!(hold(&progress, true), None);
+    }
 
     #[test]
     fn durable_settlement_reports_the_family_discharge_in_the_correct_log_coordinates() {

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use proto::purge_receipt::{DurableSettlement as WireSettlement, MemberSettlement, member_settlement::Discharge};
 use rtdb_index::kept_total::KeptTotalIdentity;
-use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, PurgeOutcome, Retirement, StoreSurface, SurfaceLine, SurfaceState};
+use rtdb_typed::purge::{DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, Retirement, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -78,10 +78,61 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
             floor: retired.floor,
             digest: Bytes::copy_from_slice(&retired.digest),
         }),
+        log_holds: evidence.log_holds.iter().map(|hold| proto::purge_receipt::LogHold {
+            database_id: Bytes::copy_from_slice(&hold.database.0),
+            reason: hold_reason(hold.held) as i32,
+            since_micros: hold.since.map(|at| at.0),
+        }).collect(),
     }
 }
 
+fn hold_reason(held: FramesHeld) -> proto::LogHoldReason {
+    match held {
+        FramesHeld::Unlogged => proto::LogHoldReason::Unlogged,
+        FramesHeld::Unreviewed => proto::LogHoldReason::Unreviewed,
+        FramesHeld::Unrewritten => proto::LogHoldReason::Unrewritten,
+        FramesHeld::Unpublished => proto::LogHoldReason::Unpublished,
+        FramesHeld::OpenSegment => proto::LogHoldReason::OpenSegment,
+        FramesHeld::Undropped => proto::LogHoldReason::Undropped,
+        FramesHeld::HistoryUnread => proto::LogHoldReason::HistoryUnread,
+        FramesHeld::KeyTombstone => proto::LogHoldReason::KeyTombstone,
+        FramesHeld::KeyLease => proto::LogHoldReason::KeyLease,
+        FramesHeld::LossUnreleased => proto::LogHoldReason::LossUnreleased,
+        FramesHeld::DeclaredLoss => proto::LogHoldReason::DeclaredLoss,
+    }
+}
 
+/// The holds of a pending log line: one per database, in order, each a database the receipt names. A receipt whose log
+/// line settled names none.
+fn log_holds_from_wire(
+    holds: &[proto::purge_receipt::LogHold], surfaces: &[SurfaceLine], databases: &[DatabaseId],
+) -> Result<Vec<LogHold>, Status> {
+    use proto::LogHoldReason;
+    let invalid = || invalid_request_status("invalid log hold in purge receipt");
+    let pending = surfaces.iter().any(|line| line.surface == StoreSurface::Log && line.state == SurfaceState::Pending);
+    let holds = holds.iter().map(|hold| {
+        let database = DatabaseId::from_slice(&hold.database_id).filter(|database| databases.contains(database)).ok_or_else(invalid)?;
+        let held = match LogHoldReason::try_from(hold.reason).map_err(|_| invalid())? {
+            LogHoldReason::Unspecified => return Err(invalid()),
+            LogHoldReason::Unlogged => FramesHeld::Unlogged,
+            LogHoldReason::Unreviewed => FramesHeld::Unreviewed,
+            LogHoldReason::Unrewritten => FramesHeld::Unrewritten,
+            LogHoldReason::Unpublished => FramesHeld::Unpublished,
+            LogHoldReason::OpenSegment => FramesHeld::OpenSegment,
+            LogHoldReason::Undropped => FramesHeld::Undropped,
+            LogHoldReason::HistoryUnread => FramesHeld::HistoryUnread,
+            LogHoldReason::KeyTombstone => FramesHeld::KeyTombstone,
+            LogHoldReason::KeyLease => FramesHeld::KeyLease,
+            LogHoldReason::LossUnreleased => FramesHeld::LossUnreleased,
+            LogHoldReason::DeclaredLoss => FramesHeld::DeclaredLoss,
+        };
+        Ok(LogHold { database, held, since: hold.since_micros.map(Timestamp) })
+    }).collect::<Result<Vec<_>, _>>()?;
+    if holds.windows(2).any(|pair| pair[0].database >= pair[1].database) || (!holds.is_empty() && !pending) {
+        return Err(invalid());
+    }
+    Ok(holds)
+}
 
 /// Decode the typed payload of a receipt. The transport seal is verified separately by the evidence codec.
 pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> {
@@ -98,6 +149,7 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
     if databases.first() != Some(&database) {
         return Err(invalid());
     }
+    let log_holds = log_holds_from_wire(&receipt.log_holds, &surfaces, &databases)?;
     let kept_totals = receipt.kept_totals.iter().map(|total| {
         let table = total.table.as_ref().ok_or_else(invalid)?;
         Ok(KeptTotalIdentity {
@@ -124,6 +176,7 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
             audit: receipt.audit.as_ref().try_into().map_err(|_| invalid())?,
             kept_totals,
             durable_settlement,
+            log_holds,
             family_mask_digest: if receipt.family_mask_digest.is_empty() { None } else {
                 Some(receipt.family_mask_digest.as_ref().try_into().map_err(|_| invalid())?)
             },
@@ -220,6 +273,42 @@ mod tests {
             line.surface = surface;
             assert!(surface_from_wire(&line).is_err(), "surface {surface}");
         }
+    }
+
+    /// P6-10-log-hold-reason: every reason survives the wire, and a settled log line refuses to carry one.
+    #[test]
+    fn a_log_hold_round_trips_only_beside_a_pending_log_line() {
+        let [root, child] = [1, 2].map(|id| DatabaseId([id; 16]));
+        let log = |state| [SurfaceLine { surface: StoreSurface::Log, state, deleted: 0, punctured: 0, digest: [0; 32], settled: None }];
+        let wire = |database: DatabaseId, held| proto::purge_receipt::LogHold {
+            database_id: Bytes::copy_from_slice(&database.0), reason: hold_reason(held) as i32, since_micros: Some(5),
+        };
+        let held = [
+            FramesHeld::Unlogged,
+            FramesHeld::Unreviewed,
+            FramesHeld::Unrewritten,
+            FramesHeld::Unpublished,
+            FramesHeld::OpenSegment,
+            FramesHeld::Undropped,
+            FramesHeld::HistoryUnread,
+            FramesHeld::KeyTombstone,
+            FramesHeld::KeyLease,
+            FramesHeld::LossUnreleased,
+            FramesHeld::DeclaredLoss,
+        ];
+        for held in held {
+            let expected = LogHold { database: root, held, since: Some(Timestamp(5)) };
+            assert_eq!(log_holds_from_wire(&[wire(root, held)], &log(SurfaceState::Pending), &[root]).unwrap(), [expected]);
+            assert!(log_holds_from_wire(&[wire(root, held)], &log(SurfaceState::Punctured), &[root]).is_err());
+        }
+        let [first, second] = [root, child].map(|database| wire(database, FramesHeld::HistoryUnread));
+        let pending = log(SurfaceState::Pending);
+        assert!(log_holds_from_wire(&[first.clone(), second.clone()], &pending, &[root, child]).is_ok());
+        assert!(log_holds_from_wire(&[second.clone(), first.clone()], &pending, &[root, child]).is_err(), "out of order");
+        assert!(log_holds_from_wire(&[first.clone(), first.clone()], &pending, &[root, child]).is_err(), "named twice");
+        assert!(log_holds_from_wire(&[second], &pending, &[root]).is_err(), "a database the receipt does not name");
+        let unspecified = proto::purge_receipt::LogHold { reason: 0, ..first };
+        assert!(log_holds_from_wire(&[unspecified], &pending, &[root]).is_err());
     }
 
     #[test]
@@ -321,6 +410,7 @@ mod tests {
                 index: "events_by_place".into(), generation: 3, projection: [7; 32],
             }].into(),
             family_mask_digest: Some([8; 32]),
+            log_holds: Vec::new(),
             retired: Some(Retirement { floor: 16, digest: [9; 32] }),
             durable_settlement: Some(DurableSettlement {
                 members: [

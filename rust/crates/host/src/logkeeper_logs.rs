@@ -53,6 +53,25 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
             }
         })
     }
+
+    fn unretired(
+        &self, db: logkeeper_contract::DbId,
+    ) -> logkeeper_contract::BoxFuture<'_, Result<Vec<logkeeper_contract::SegmentId>>> {
+        use logkeeper_contract::{Refusal, SegmentId};
+
+        Box::pin(async move {
+            let prefix = format!("db/{:032x}/seg/", db.0);
+            let paths = self.0.unretired(&prefix).await.map_err(|error| rtdb_log::log_error(match error {
+                keyhome::Error::Denied { operation, object } => Refusal::StorageDenied { operation, object },
+                _ => Refusal::Unreachable,
+            }))?;
+            paths.iter().map(|path| {
+                path.strip_prefix(&prefix).filter(|name| name.len() == 32)
+                    .and_then(|name| u128::from_str_radix(name, 16).ok()).map(SegmentId)
+                    .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
+            }).collect()
+        })
+    }
 }
 
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over

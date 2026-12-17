@@ -1,11 +1,26 @@
-use logkeeper_contract::{EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef};
+use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef};
 
 use super::DatabaseLog;
 
 pub enum TerminalSegments {
     Unconfirmed,
     Empty,
-    Local(Vec<TerminalSegment>),
+    Local { segments: Vec<TerminalSegment>, ended: EndedLog },
+}
+
+/// Proof that a checked head of the database was a final `End`. Only [`DatabaseLog::terminal_segments`] makes one.
+pub struct EndedLog {
+    db: DbRef,
+}
+
+impl EndedLog {
+    pub(super) fn db(&self) -> &DbRef { &self.db }
+}
+
+/// Whether a keeper set leaves a segment undescribed. Silence counts, and it is never evidence that the segment was
+/// dropped: an ended log's keys are deleted by name, and a live log only reports the gap.
+pub(super) fn undescribed(refusal: &Refusal) -> bool {
+    matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. } | Refusal::Unreachable)
 }
 
 /// One local extent reached from the checked terminal head.
@@ -96,7 +111,7 @@ impl DatabaseLog {
                     let older = match self.segments.genesis(*id, members).await {
                         Ok(older) if older.id == *id && older.genesis.base == *base && older.members() == members.as_slice() => LocalLink::Opened(older),
                         Ok(_) => return Err(Refusal::Corrupted),
-                        Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => LocalLink::Named { id: *id, base: *base },
+                        Err(refusal) if undescribed(&refusal) => LocalLink::Named { id: *id, base: *base },
                         Err(error) => return Err(error),
                     };
                     (Some(older), *end)
@@ -109,14 +124,14 @@ impl DatabaseLog {
             local.push(TerminalSegment { link: LocalLink::Opened(current), end: through });
             (segment, through) = previous;
         }
-        Ok(TerminalSegments::Local(local))
+        Ok(TerminalSegments::Local { segments: local, ended: EndedLog { db: self.db.clone() } })
     }
 
     async fn describe_terminal_segment(&self, header: &SegmentHeader) -> ReadResult<LocalLink> {
         match self.segments.genesis(header.id(), &header.members).await {
             Ok(segment) if segment.genesis.header() == *header => Ok(LocalLink::Opened(segment)),
             Ok(_) => Err(Refusal::Corrupted),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(LocalLink::Named { id: header.id(), base: header.base }),
+            Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named { id: header.id(), base: header.base }),
             Err(error) => Err(error),
         }
     }

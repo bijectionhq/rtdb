@@ -22,11 +22,26 @@ use crate::recovery_history::SegmentShipper;
 pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
 mod terminal_segments;
-pub use terminal_segments::{TerminalSegment, TerminalSegments};
+pub use terminal_segments::{EndedLog, TerminalSegment, TerminalSegments};
 
-/// Reconciles only a tombstone already present at the exact segment-key object.
+/// What the chain below a checked head says of the segment holding one position. No answer is proof that a segment is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldSegment {
+    /// The head's own segment, which its writer still appends to.
+    Open,
+    Sealed,
+    /// No keeper describes a segment between the head and the position.
+    Undescribed,
+}
+
+/// Judges segment keys by what both regions hold of them, never by whether a keeper answers for the segment.
 pub trait SegmentKeyReconciliation: Send + Sync {
+    /// Follows only a tombstone already present at the exact segment-key object.
     fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone>;
+
+    /// Every segment key of `db` that is not tombstoned in both regions, an unreadable one included. It fails unless
+    /// both regions answer, so an empty answer proves that neither opens a segment of `db`.
+    fn unretired(&self, db: logkeeper_contract::DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>>;
 }
 
 /// A fresh check of the Cell generation the local writer was enrolled under.
@@ -317,12 +332,31 @@ impl DatabaseLog {
 
     /// Deletes the exact key proved local by the checked ending and its predecessor walk.
     pub async fn drop_terminal_segment(&self, segment: &TerminalSegment) -> Result<RegionalSegmentDrop> {
-        use logkeeper_contract::SegmentKeyError;
-
         if segment.opened().is_some_and(|opened| !opened.db().same_database(&self.db)) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
         let id = segment.id();
+        self.delete_segment_key(id).await?;
+        Ok(self.regional_segment_drop(id))
+    }
+
+    /// Deletes every key of this ended log that is left in either region, and answers whether none is. This reaches a
+    /// segment behind a predecessor no keeper describes, which the chain cannot name. `ended` proves the final head:
+    /// no later genesis of the database can install a segment. The caller has admitted the release of the whole log.
+    pub async fn retire_remaining_keys(&self, ended: &EndedLog) -> Result<bool> {
+        if !ended.db().same_database(&self.db) {
+            return Err(crate::log_error(Refusal::InvalidBasis));
+        }
+        let Some(port) = &self.segment_key_reconciliation else { return Ok(false) };
+        for segment in port.unretired(self.db.db).await? {
+            self.delete_segment_key(segment).await?;
+        }
+        Ok(port.unretired(self.db.db).await?.is_empty())
+    }
+
+    async fn delete_segment_key(&self, id: SegmentId) -> Result<()> {
+        use logkeeper_contract::SegmentKeyError;
+
         self.segment_keys.delete(&self.db, id).await.map_err(|error| {
             let refusal = match error {
                 SegmentKeyError::Busy(_) => Refusal::Busy,
@@ -333,8 +367,7 @@ impl DatabaseLog {
                 | SegmentKeyError::Unavailable(_) => Refusal::Unreachable,
             };
             crate::log_error(refusal)
-        })?;
-        Ok(self.regional_segment_drop(id))
+        })
     }
 
     /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged.
@@ -934,6 +967,33 @@ impl DatabaseLog {
     /// The segment responsible for `at` on the current predecessor chain, including below the replay tail.
     pub async fn segment_holding(&self, at: Lsn) -> ReadResult<Option<SegmentRef>> {
         self.segment_holding_from(&self.head().await?.value, at).await
+    }
+
+    /// What holds `at` below the checked `head`. A position before the log's own first segment is judged by that segment.
+    pub async fn held_segment(&self, head: &Head, at: Lsn) -> ReadResult<HeldSegment> {
+        let (mut segment, mut held) = match head {
+            Head::Hot { genesis, .. } => (SegmentRef::new(genesis.clone()), HeldSegment::Open),
+            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => (SegmentRef::new((**last).clone()), HeldSegment::Sealed),
+            parked => {
+                let Some(checkpoint) = parked.checkpoint() else { return Ok(HeldSegment::Undescribed) };
+                let header = checkpoint.genesis();
+                match self.segments.genesis(header.id(), &header.members).await {
+                    Ok(segment) => (segment, HeldSegment::Sealed),
+                    Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
+                    Err(refusal) => return Err(refusal),
+                }
+            }
+        };
+        while at < segment.genesis.base {
+            segment = match self.segments.predecessor(&segment).await {
+                Ok(Some(older)) => older,
+                Ok(None) => return Ok(held),
+                Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
+                Err(refusal) => return Err(refusal),
+            };
+            held = HeldSegment::Sealed;
+        }
+        Ok(held)
     }
 
     /// Reopens one exact segment, including empty predecessors that share their successor's base.

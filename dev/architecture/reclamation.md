@@ -56,7 +56,10 @@ Keeper byte removal is best effort.
 When the drop's second admission refuses the sole new sender as still needed, RTDB retains the fenced extent as withdrawn.
 A sender register orders that withdrawal against competing retries, which must register before sending and leave the extent pending after a refusal.
 A fresh admission can reopen a withdrawn extent as pending.
-The checked dropped ending can initiate a terminal delete only for an exact local extent opened by its predecessor walk.
+The checked dropped ending initiates a terminal delete for each local segment its predecessor walk opens or names.
+When the walk does not account for the whole ended log, the pass lists every segment key under the database that is not tombstoned in both regions, deletes those keys and lists again.
+An empty second listing is recorded at `log-keys-retired/<db>` with the lease deadline read after it, and it settles the log up to its end.
+A live log is never deleted by listing.
 Only settled segment identities enter the writer's forget callback.
 Collection advances through contiguous settled segment extents and stops at the first gap, pending or withdrawn extent, or outstanding lease.
 An overlapping settled extent cannot establish collection of a withdrawn extent's copy.
@@ -132,6 +135,8 @@ A claim also names the databases whose staging still holds one of the erase's un
 When a rewrite claim finds no matching content and no lost pages, the pass records zero work under the claim.
 The pass publishes the counts for a landed swap before auditing or checking recovery-region settlement.
 Coverage and regional settlement still require their own evidence.
+While the Log line is pending, the receipt names for each database what holds it, from the newest finding of the hourly frame review.
+A finding is a report and settles nothing.
 The erase pass records the retired log's terminal position once keeper time establishes that the receipt's key lease deadline has elapsed.
 The receipt uses durable coverage and does not wake members to apply a local resolution.
 A member resolves locally only when it writes or flushes (ordered apply at N = 1, a scoped derived erase once switched).

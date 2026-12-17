@@ -25,6 +25,7 @@ use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_cell_membership::outcome::Outcome;
 use crate::decide::Place;
 use rtdb_cell_due::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
+use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::acts::{Handed, LifecycleActs, WakeBasis};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
@@ -148,6 +149,21 @@ fn certified_predecessor(db: Db, subject: &HotWriter, fenced: QuorumFenced) -> R
     }
 }
 
+/// The pool `member` is placed in, where that is not `here`.
+async fn member_pool(registers: &DueStore, cell: &Cell, here: &Pool, member: Db) -> Result<Option<Pool>> {
+    let route = registers.control_records().read_route(cell, member).await?;
+    Ok(route.map(|route| route.value.pool).filter(|pool| pool != here))
+}
+
+/// Arms the passes of `pool` that retry `member`'s drops, and that flush and drop at its writer wherever it is seated.
+/// Both are keyed by `member`, so they follow it if it moves and are not held as another database's.
+async fn arm_member_drops(registers: &DueStore, pool: &Pool, member: Db, kinds: &[DueKind]) -> Result<()> {
+    for &kind in kinds {
+        registers.timers().arm(&DueMarker::of_db(pool.clone(), 0, kind, member), "erase-frames").await?;
+    }
+    Ok(())
+}
+
 /// Production [`PoolDueWork`] wired over node storage, [`DisposalRunner`], [`PoolLog`], and [`LifecycleActs`].
 pub struct NodePoolDueWork {
     cell: Cell,
@@ -162,8 +178,14 @@ pub struct NodePoolDueWork {
 
 impl NodePoolDueWork {
     /// Retries `member`'s admitted segment drops, and parks a cold member again so that its last segment is covered and
-    /// dropped. A hot member's writer rolls within a segment's lifetime and drops what it rolled, so it is left to serve.
+    /// dropped. A hot member's current writer flushes and drops what it already rolled. Nothing rolls it early, so its
+    /// lease and sessions stand, and the open segment leaves at its own roll within a segment's lifetime.
+    /// A member placed in another pool is driven there: the obligations follow it, and the issuer's next review reads
+    /// the journal they leave. An ended member has no route and is driven here.
     async fn drive_frame_drops(&self, member: Db) -> Result<()> {
+        if let Some(pool) = member_pool(&self.registers, &self.cell, &self.pool, member).await? {
+            return arm_member_drops(&self.registers, &pool, member, &[DueKind::Collect, DueKind::Maintenance]).await;
+        }
         self.collect(member).await?;
         let head = match self.log.database(member.0).head().await {
             Ok(head) => head,
@@ -172,6 +194,7 @@ impl NodePoolDueWork {
         };
         match (&head.value, &self.family_peers) {
             (Head::Cold(..), Some(mover)) => mover.prune_history_here(member, true).await,
+            (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.pool, member, &[DueKind::Maintenance]).await,
             _ => Ok(()),
         }
     }
@@ -855,6 +878,32 @@ mod tests {
     use rtdb_value::{coord::Version, id::{Iid, TableRef}};
 
     use super::*;
+
+    /// P6-10-cross-pool-drive: a member in another pool is driven by dues of its own pool, keyed by the member. One keyed
+    /// by the issuer would be held there as a database that lives elsewhere.
+    #[tokio::test]
+    async fn a_member_of_another_pool_is_driven_by_its_own_pools_dues() {
+        let registers = DueStore::in_memory();
+        let (cell, here, there) = (Cell::new("cell"), Pool::new("issuer"), Pool::new("member"));
+        let (near, far, ended) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)), Db(Uuid::from_u128(3)));
+        let records = registers.control_records();
+        records.publish_unnamed_route(&cell, &here, near).await.unwrap();
+        records.publish_unnamed_route(&cell, &there, far).await.unwrap();
+        assert_eq!(member_pool(&registers, &cell, &here, near).await.unwrap(), None);
+        assert_eq!(member_pool(&registers, &cell, &here, ended).await.unwrap(), None, "a member with no route is driven here");
+        let pool = member_pool(&registers, &cell, &here, far).await.unwrap().unwrap();
+        assert_eq!(pool, there);
+
+        let kinds = [DueKind::Collect, DueKind::Maintenance];
+        for _ in 0..2 {
+            arm_member_drops(&registers, &pool, far, &kinds).await.unwrap();
+        }
+        let timers = registers.timers();
+        let armed: BTreeSet<_> = timers.markers_of(&there, &far.to_string()).await.unwrap().into_iter()
+            .map(|marker| (marker.kind, marker.db())).collect();
+        assert_eq!(armed, kinds.map(|kind| (kind, Some(far))).into());
+        assert!(timers.markers_of(&here, &far.to_string()).await.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {

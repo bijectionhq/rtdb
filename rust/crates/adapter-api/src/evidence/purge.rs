@@ -166,6 +166,15 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
         hash.update(retired.floor.to_be_bytes());
         put_bytes(&mut hash, &retired.digest);
     }
+    if !receipt.log_holds.is_empty() {
+        hash.update(b"log-holds\0");
+        hash.update((receipt.log_holds.len() as u64).to_be_bytes());
+        for hold in &receipt.log_holds {
+            put_bytes(&mut hash, &hold.database_id);
+            hash.update(hold.reason.to_be_bytes());
+            put_optional(&mut hash, hold.since_micros);
+        }
+    }
     hash.finalize().into()
 }
 
@@ -217,6 +226,7 @@ mod tests {
             }],
             family_mask_digest: Bytes::from_static(&[7; 32]),
             retired: None,
+            log_holds: Vec::new(),
             durable_settlement: Some(proto::purge_receipt::DurableSettlement {
                 members: vec![proto::purge_receipt::MemberSettlement {
                     database_id: Bytes::from_static(&[2; 16]),

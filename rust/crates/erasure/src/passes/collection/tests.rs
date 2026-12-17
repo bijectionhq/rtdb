@@ -1043,7 +1043,7 @@ mod erase_retirement {
                     digest: [3; 32], settled: Some(Timestamp(25)),
                 }).collect(),
                 key_posture: [4; 32], databases: members.keys().copied().collect(), held, audit: [5; 32],
-                kept_totals: Default::default(), retired: None,
+                kept_totals: Default::default(), log_holds: Vec::new(), retired: None,
                 family_mask_digest: Some(erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects)),
                 durable_settlement: Some(DurableSettlement { members, key_shredded_positions: [position].into() }),
             },

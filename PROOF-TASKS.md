@@ -2725,9 +2725,55 @@ Model reseal as replacement by an injective generation unit and prove that closi
   5. Deadline, conditional. Under fair due firing, keeper witnesses that advance, a hot writer that rolls within `D_SEG` and no outstanding claim, `framesDestroyed(e)` holds by `erase_by`. Without those premises the only conclusion is an incident inside the margin.
 - refinement map: journal row to the Logkeeper `Step.dropKey` of its segment; `Settled(until)` to the tombstone held in both regions with every holder's lease ended by `until`.
 - negative controls: count a `Pending` row as destroyed; judge a lease by the witness's upper bound; take the newest root's `through` from before `t_e`; read the Cold head before the witness, with a wake and a commit between the two reads; derive the Log line from `logged` alone; drop a lost database from the counted logs.
-- premise: propositions 1 and 4 rest on RTDB's own C1 `InstantsStrictlyIncrease`, kept by the writer's clamp, across a member's wake, failover and fork birth. The closed-head case of 1 also needs a writer that wakes after a witness to stamp no frame at or before that witness's lower bound. By reading, `decide_group` gives it for submits: the assigned time is at or above the greatest clock of a signed quorum, from a fresh round or from the ceiling the append is acknowledged under. It also needs that quorum to share a keeper with the witness's, or both to bound true time. The other record kinds were not traced.
+- premise: propositions 1 and 4 rest on RTDB's own C1 `InstantsStrictlyIncrease`, kept by the writer's clamp, across a member's wake, failover and fork birth. The closed-head case of 1 also needs a writer that wakes after a witness to stamp no frame at or before that witness's lower bound. By reading, `decide_group` gives it for submits: the assigned time is at or above the greatest clock of a signed quorum, from a fresh round or from the ceiling the append is acknowledged under. It also needs that quorum to share a keeper with the witness's, or both to bound true time. `P6-10-unstamped-records` covers the records that carry no time.
 - maps-to: `spec/reclamation.allium` `EraseFrameDestruction`, `SegmentRetirement`; `spec/erasure.allium` "Logical and physical completion"; `spec/rtdb.allium` `PhysicalErasure`.
 - regression sources (unrun): `only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers`, `the_log_line_settles_only_once_every_covered_frame_is_destroyed`, `an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_dropped`, `frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owed`, `frame_destruction_is_one_due_per_member_at_the_issuer`.
+- Verify: none yet.
+
+## P6-10-ended-log-keys A complete key listing closes an ended log that the chain cannot name
+
+- status: todo (implementation only, Phase 6 lane 10; nothing proved, model-checked or run).
+- files: `rust/crates/log/src/database_scope.rs` (`SegmentKeyReconciliation::unretired`, `retire_remaining_keys`), `rust/crates/log/src/database_scope/terminal_segments.rs` (`EndedLog`, `undescribed`), `rust/crates/host/src/logkeeper_logs.rs` (`SegmentKeyHome::unretired`), `rust/crates/reclaim-ledger/src/collection.rs` (`LogKeysRetired`, `ended_log_deadline`, `retire_local_segments`).
+- depends on: Logkeeper `KEY-PREFIX-RETIRED` (`KeyHome::unretired`, Logkeeper `034ab6d9`).
+- propositions:
+  1. Sound record. If `LogKeysRetired { end, lease_deadline }` is stored for `d`, then the head of `d` is a final `End` at `end`, and for every segment `S` ever installed for `d`, `K_S` is tombstoned in both regions and every lease on it is past by `lease_deadline`.
+  2. Authority. No key is deleted through the listing before the disposal or the loss release of `d` is admitted, so no live reader claim rests on `d`'s log.
+  3. Crash. A pass cut at any point between the first delete and the record leaves a state from which the next pass reaches the same record or stays pending. A record is never written from the listing that preceded the deletes.
+  4. Order. The lease deadline is read after the empty listing.
+- refinement map: each listed delete to `Step.dropKey` of an installed segment or `Step.dropOrphan` of one never installed; the record to `forall S, installed S -> keys S = .deleted`.
+- separating histories: H1 fork `S1 (base 8) <- S2 (base 11)`, the keepers of `S2`'s predecessor gone, `S1` live: the tile never closes and the listing finds `S1`. H2 the tombstone of `S1` reached the serving region only: the listing names `S1`. H3 the recovery region does not answer: nothing is recorded. H4 a genesis attempt that lost to the `End` creates a key after the listing: it holds no committed record.
+- negative controls: record from the first listing; read the deadline before the listing; accept a record whose `end` is not the recorded end; run it on a Hot or Cold head; skip an unreadable key.
+- maps-to: `spec/reclamation.allium` `EraseFrameDestruction`.
+- regression sources (unrun): `an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecessor`, `an_unread_predecessor_closes_the_log_only_through_the_complete_key_listing`; Logkeeper `an_unretired_listing_names_every_object_not_tombstoned_in_both_buckets`.
+- limit: object versions, bucket backups and the ciphertext of a segment with no known extent are outside this evidence.
+- Verify: none yet.
+
+## P6-10-unstamped-records No record without a commit time repeats erased bytes above the frame bound
+
+- status: todo (implementation only, Phase 6 lane 10; nothing proved, model-checked or run).
+- files: `rust/crates/erasure/src/passes/erasure/frames.rs` (`frames_through`), `rust/crates/erasure/src/progress.rs` (`covered_from`), `rust/crates/writer/src/pipeline/writer.rs` (`append_control`, `reserve_control`), `rust/crates/catalog/proto/publication.proto` (`Summary`, `File.unit_filter`).
+- state: a frame is stamped (`t`) or a control record. Let `b` be the root or closed-head bound of `P5-10-log-frame-destruction`, and `c` the first covered root of the member.
+- propositions:
+  1. Every control record above `b` was appended after a commit of time `>= t_e`, or after a witness whose lower bound exceeds `t_e`.
+  2. Of the control records above `b`, only a `CatalogPublish` planned before the rewrite can contain bytes derived from a row the erase reached: an iid prefix of `Summary`, or the unit filter. `Beacon`, `FlushCut`, `RootPublish`, `Punctured`, `Removed` and `SketchesDropped` carry positions, digests, times and table ids. A reservation's footprint is the caller's own request, made after `t_e`.
+  3. No `CatalogPublish` above `c` names a file that holds a closed unit. Hence `max b c` bounds every frame that repeats erased bytes.
+- open premise: (3) needs that a publication planned over a pre-rewrite file is refused once the erase's entry is durable, for every job kind. It was read for derived files (`PlannedMark`) and not for every data-file publication. The proof must discharge it or name the kind that escapes.
+- negative controls: use `b` alone with a publication in flight over the rewrite; use the newest coverage (safe, but a hot log then never settles); settle a member with no coverage record.
+- regression sources (unrun): `the_newest_hold_stands_until_the_frames_are_destroyed_and_the_first_coverage_bounds_them`. No source drives a publication across a rewrite.
+- Verify: none yet.
+
+## P6-10-log-hold-reason A reason never reports a destruction
+
+- status: todo (implementation only, Phase 6 lane 10; nothing proved or run).
+- files: `rust/crates/typed/src/purge.rs` (`FramesHeld`, `LogHold`), `rust/crates/erasure/src/settlement.rs` (`MemberLog::hold`), `rust/crates/adapter-api/src/typed/purge.rs` (`log_holds_from_wire`), `rust/crates/adapter-api/src/evidence/purge.rs` (`receipt_digest`), `rust/crates/cell/src/node_dues.rs` (`drive_frame_drops`).
+- propositions:
+  1. `log_holds` is empty iff the Log line is `Punctured`, and otherwise names exactly the databases not both logged and destroyed.
+  2. No `FramesHeld` fact is read by `frames_destroyed`, `frames_through` or the archive check. It can be deleted without changing any settlement.
+  3. `HistoryUnread` is reported for every refusal that leaves a predecessor undescribed, `Unreachable` included, and never implies a drop.
+  4. The signed digest binds every hold, and an empty list adds no bytes to it.
+- liveness, conditional: with fair dues in the member's pool, a writer that rolls within `D_SEG` and no outstanding claim, a hot or cross-pool member settles before `erase_by`. A live reader claim outranks the deadline and is reported.
+- negative controls: key the cross-pool due by the issuer (the member's pool holds it back for ever); map `Unreachable` to a drop; roll a hot writer to meet the deadline.
+- regression sources (unrun): `a_log_hold_round_trips_only_beside_a_pending_log_line`, `a_log_names_why_it_is_pending_until_it_is_logged_and_destroyed`, `a_live_log_tells_an_open_segment_from_a_sealed_one_and_from_unread_history`, `a_member_of_another_pool_is_driven_by_its_own_pools_dues`, `an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_dropped`.
 - Verify: none yet.
 
 ## P5-10-lost-log-destruction A released loss destroys the lost log before its lineage goes
@@ -2738,11 +2784,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   1. Naming. A committed `End{Lost}` selects a control record whose `segment` is the hot genesis the loss was judged over, in the same CAS.
   2. Order. No key of the lost log is deleted through this path before the release is admitted, so the successor rests on a published root that covers the durable point, or has ended.
   3. Completeness. `lost_log = Settled(d)` implies the lost segment's key and the key of every local segment up to `end` are tombstoned in both regions, with every lease past by `d`.
-  5. Unread predecessor. A segment named by its checked successor and never opened is journalled as beginning the log only if its base is 1 and the database has no recorded parent. Then no segment holding a frame lies before it. For any other database the tile stays open: `born_of.source_through` is a version, not the log cut.
+  5. Unread predecessor. A segment named by its checked successor and never opened is never journalled as beginning the log, so the tile stays open. `P6-10-ended-log-keys` closes such a log.
   4. Retention. `lineage::remove` of a released loss implies (3), unless the log has no scoped register or no head.
-- negative controls: journal every unread predecessor as beginning the log; compare its base with one past `born_of.source_through`; judge the tile without requiring the lost segment's row (its extent can be empty); retire before the successor is rooted; remove the lineage record on a pending row.
+- negative controls: journal an unread predecessor as beginning the log; judge the tile without requiring the lost segment's row (its extent can be empty); retire before the successor is rooted; remove the lineage record on a pending row.
 - maps-to: `spec/reclamation.allium` `EraseFrameDestruction`; `spec/log.allium` `RecordDeclaredLoss`.
-- regression sources (unrun): `a_loss_record_yields_only_the_segment_it_carries`, `a_lost_segment_with_no_durable_position_holds_the_tile_until_it_settles`, `an_unread_predecessor_closes_the_tile_only_from_the_first_own_position`. No source drives a loss with scoped registers through release to settlement.
+- regression sources (unrun): `a_loss_record_yields_only_the_segment_it_carries`, `a_lost_segment_with_no_durable_position_holds_the_tile_until_it_settles`, `an_unread_predecessor_closes_the_log_only_through_the_complete_key_listing`. No source drives a loss with scoped registers through release to settlement.
 - Verify: none yet.
 
 ## P4-04-durable-prefix-visibility The cuts of `DurablePrefixCuts` refine Logkeeper's synced positions, and an idle writer's commit becomes provable by every quorum

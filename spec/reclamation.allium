@@ -190,6 +190,9 @@ rule EraseFrameDestruction {
     -- P5-10: the frames an erase covers in a member's log are those at or before the erase's time t_e.
     -- Commit times increase along a log, so the lowest published root whose time is at or past t_e bounds them.
     -- A Cold or End head also bounds them at its recorded position when it is read after a keeper witness whose lower bound is past t_e.
+    -- A control record carries no commit time (N13-13). One above that bound was appended after a commit at or past t_e, so it holds no request at or before t_e.
+    -- A catalog publication planned before the rewrite can still repeat the row bounds and unit filter of a file the erase reached.
+    -- The bound is therefore raised to the first root the erase recorded as covered, and no frame counts as destroyed before that coverage is recorded.
     -- They are destroyed once the settled and lapsed prefix of the segment journal passes that bound, or once the member's disposal receipt is past its lease deadline.
     -- A member still parked at its birth, with no journalled segment and no checkpoint of its own, holds no frame.
     -- Destroyed means that the segment's key is destroyed in both regions and no lease on it is left, so no holder of the bytes can read a frame.
@@ -199,13 +202,20 @@ rule EraseFrameDestruction {
     -- The issuer owns each follow-up, so a member's disposal does not remove it.
     -- The first review runs at the purge target or at the start of the deadline margin, whichever is earlier, then hourly until the margin, and wakes no database.
     -- Inside the margin the follow-up retries admitted drops and parks a cold member again, then reviews once more.
-    -- A hot member rolls its segment within the segment lifetime, which the margin exceeds, so it is not interrupted.
-    -- Frames still held after that raise rtdb_erasure_frames_held_late_total with the hold (unpublished root, undropped segment, unacknowledged key tombstone, live key lease or declared loss) and the refusal, and the follow-up backs off and runs again.
+    -- A hot member's current writer, on any node, flushes and drops the segments it already rolled. Nothing rolls it early, so its lease and sessions stand, and the open segment leaves at its own roll within the segment lifetime, which the margin exceeds.
+    -- A member placed in another pool is driven by dues of that pool keyed by the member, because a pool holds back the dues of a database that lives elsewhere.
+    -- Each review that finds a new reason records it as a progress fact (FramesHeld) with the keeper-witnessed time, and the purge receipt names the newest one for every database that holds the Log line.
+    -- The reasons are: puncture not logged, not reviewed, not rewritten, unpublished root, open segment, undropped segment, unread history, unacknowledged key tombstone, live key lease, unreleased loss, and a loss that names no segment.
+    -- A reason is a report. It is evidence of no destruction, and silence of the keepers reads as unread history, never as a drop.
+    -- A live log behind unread history is not deleted by listing: a covered drop must first keep evidence from the frames, and the keepers may return.
+    -- Frames still held after that raise rtdb_erasure_frames_held_late_total with the hold and the refusal, and the follow-up backs off and runs again.
     -- A member whose log ended in a declared loss counts only once its whole log is destroyed, because the lost segment can hold frames past the recorded end.
     -- The control record committed with the loss names the lost segment.
     -- Once the successor has its own published root or has ended, and the release is admitted, the lost segment and every sealed predecessor still live are dropped under the same journal.
-    -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis no keeper answers for is still named by its checked successor, and its key is deleted by that name.
-    -- What lies before such a predecessor is unknown unless the database has no recorded parent and the predecessor starts at position 1, so an older segment the journal does not hold stays a reported hold.
+    -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis no keeper answers for, silence included, is still named by its checked successor, and its key is deleted by that name.
+    -- What lies before such a predecessor has no name, whatever its base and whatever the database was born from.
+    -- The log of a released or dropped database is over, so every key left under its name may be deleted. Where the chain does not account for the whole log, the pass lists every key not tombstoned in both regions, unreadable ones included, deletes them and lists again.
+    -- An empty second listing is recorded (LogKeysRetired) with a lease deadline read after it, and stands for the whole log up to its end. A region that does not answer records nothing.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
     when: EraseFrameReview(erase, member, frames_through, destroyed_through)
 

@@ -50,6 +50,10 @@ impl SegmentKeyReconciliation for AcknowledgedKey {
             if db == self.db && segment == self.segment { KeyTombstone::Retired } else { KeyTombstone::Pending }
         })
     }
+
+    fn unretired(&self, _: DbId) -> BoxFuture<'_, rtdb_value::error::Result<Vec<SegmentId>>> {
+        panic!("shipping a segment lists no keys")
+    }
 }
 
 struct SealedKeeperRecords {

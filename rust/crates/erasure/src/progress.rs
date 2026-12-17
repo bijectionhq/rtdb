@@ -77,6 +77,9 @@ pub enum EraseProgress {
     /// Every log frame of `db` at or before the erase's time lies at or below `through`, and each segment holding one is
     /// dropped: its key tombstoned in both regions and its key leases past by keeper time.
     FramesDestroyed { db: [u8; 16], through: u64 },
+    /// A review found `held` holding frames of `db`, first at the keeper-witnessed `since_micros`. Recorded again only when
+    /// the reason changes. It is a report and evidence of nothing: `FramesDestroyed` alone ends it.
+    FramesHeld { db: [u8; 16], held: rtdb_typed::purge::FramesHeld, since_micros: i64 },
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -84,6 +87,8 @@ pub enum EraseProgress {
 pub struct EraseEvidence {
     /// The newest root through which each database was covered.
     pub covered: BTreeMap<Uuid, u64>,
+    /// The oldest root through which each database was covered: the first one to hold no file the erase reached.
+    pub covered_from: BTreeMap<Uuid, u64>,
     /// The digest names of the objects the audit read clean.
     pub audited: BTreeSet<String>,
     /// The files patched, objects punctured and sketch pages punctured, summed over every pass that recorded its work.
@@ -119,6 +124,8 @@ pub struct EraseEvidence {
     pub disposed: BTreeMap<[u8; 16], u64>,
     /// The databases whose frames at or before the erase are destroyed, with the log position that bounds them.
     pub destroyed_frames: BTreeMap<[u8; 16], u64>,
+    /// What the newest review to change its finding found holding each database's frames, with that review's time.
+    pub held_frames: BTreeMap<[u8; 16], (i64, rtdb_typed::purge::FramesHeld)>,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
 }
@@ -145,6 +152,11 @@ impl EraseEvidence {
     /// Whether `database`'s frames at or before the erase are destroyed: by recorded covered drops, or by its settled disposal.
     pub fn frames_destroyed(&self, database: Uuid) -> bool {
         self.destroyed_frames.contains_key(database.as_bytes()) || self.disposed.contains_key(database.as_bytes())
+    }
+
+    /// What the last review found holding `database`'s frames, while their destruction is not recorded.
+    pub fn frames_held(&self, database: Uuid) -> Option<(i64, rtdb_typed::purge::FramesHeld)> {
+        self.held_frames.get(database.as_bytes()).copied().filter(|_| !self.frames_destroyed(database))
     }
 
     /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
@@ -321,6 +333,8 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Covered { db, through } => {
                     let entry = out.covered.entry(Uuid::from_bytes(db)).or_default();
                     *entry = (*entry).max(through);
+                    let first = out.covered_from.entry(Uuid::from_bytes(db)).or_insert(through);
+                    *first = (*first).min(through);
                 }
                 EraseProgress::Audited { object } => { out.audited.insert(object); }
                 EraseProgress::AuditedBatch { objects } => { out.audited.extend(objects); }
@@ -352,6 +366,10 @@ impl<'a> EraseProgressRecords<'a> {
                 }
                 EraseProgress::Disposed { db, end } => { out.disposed.insert(db, end); }
                 EraseProgress::FramesDestroyed { db, through } => { out.destroyed_frames.insert(db, through); }
+                EraseProgress::FramesHeld { db, held, since_micros } => {
+                    let found = out.held_frames.entry(db).or_insert((since_micros, held));
+                    *found = (*found).max((since_micros, held));
+                }
             }
         }
         Ok(out)
@@ -389,6 +407,7 @@ impl<'a> EraseProgressRecords<'a> {
                 | EraseProgress::RouterRetired(_)
                 | EraseProgress::RewriteClaimed { .. }
                 | EraseProgress::FramesDestroyed { .. }
+                | EraseProgress::FramesHeld { .. }
                 | EraseProgress::Disposed { .. } => {}
             }
         }
@@ -664,6 +683,35 @@ mod tests {
         assert_eq!(reader.audited(issuer, 8).await.unwrap(), expected);
         assert_eq!(reader.evidence(issuer, 8).await.unwrap().audited, expected);
         assert!(reader.is_audited(issuer, 8, objects.last().unwrap()).await.unwrap());
+    }
+
+    /// P6-10-log-hold-reason: the newest finding stands whatever order the store lists them in, and destruction ends it.
+    #[tokio::test]
+    async fn the_newest_hold_stands_until_the_frames_are_destroyed_and_the_first_coverage_bounds_them() {
+        use rtdb_typed::purge::FramesHeld;
+
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(8);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let db = *issuer.as_bytes();
+        for (since_micros, held) in [(30, FramesHeld::HistoryUnread), (10, FramesHeld::OpenSegment), (20, FramesHeld::KeyTombstone)] {
+            writer.write(issuer, 7, &EraseProgress::FramesHeld { db, held, since_micros }).await.unwrap();
+        }
+        for through in [19, 11] {
+            writer.write(issuer, 7, &EraseProgress::Covered { db, through }).await.unwrap();
+        }
+        keys.publish().await.unwrap();
+        let reader = EraseProgressRecords::new(units.as_ref(), "test");
+        let evidence = reader.evidence(issuer, 7).await.unwrap();
+        assert_eq!(evidence.frames_held(issuer), Some((30, FramesHeld::HistoryUnread)));
+        assert!(!evidence.frames_destroyed(issuer), "a finding destroys nothing");
+        assert_eq!((evidence.covered[&issuer], evidence.covered_from[&issuer]), (19, 11));
+
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        EraseProgressRecords::new(sealing.as_ref(), "test").write(issuer, 7, &EraseProgress::FramesDestroyed { db, through: 19 }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert_eq!(reader.evidence(issuer, 7).await.unwrap().frames_held(issuer), None);
     }
 
     #[tokio::test]

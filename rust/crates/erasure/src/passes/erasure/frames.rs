@@ -7,7 +7,7 @@
 
 use logkeeper_contract::{Head, Lsn, Refusal, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
-use rtdb_log::{DatabaseLog, Witnessed};
+use rtdb_log::{DatabaseLog, Witnessed, database_scope::HeldSegment};
 use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirementState, segment_collection_frontier};
 
 use super::*;
@@ -16,20 +16,7 @@ use crate::progress::{EraseProgress, EraseProgressRecords};
 /// How often frames that are still held are reviewed before the erase's deadline margin. A review wakes no database.
 const FRAME_REVIEW: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-/// What holds a member's frames.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FramesHeld {
-    /// No published root covers the erase's time yet, so nothing bounds the frames it covers.
-    Unpublished,
-    /// A segment holding a covered frame has no settled drop: it is open, its writer is suspended, or a claim needs it.
-    Undropped,
-    /// A drop was sent and the regions have not both acknowledged the key's tombstone.
-    KeyTombstone,
-    /// The key is tombstoned and a lease on it is not yet past by keeper time.
-    KeyLease,
-    /// The member's log ended in a declared loss that does not name the segment it gave up, so no drop can be sent.
-    DeclaredLoss,
-}
+pub use rtdb_typed::purge::FramesHeld;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameStanding {
@@ -86,13 +73,22 @@ impl Collector {
             Err(Refusal::NotFound) => None,
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        let held = match self.frames_through(log, head.as_ref(), entry.t_e, now).await? {
+        let covered = evidence.covered_from.get(&member).copied();
+        let held = match self.frames_through(log, head.as_ref(), entry.t_e, covered, now).await? {
             Ok(through) => {
-                self.record_frames_destroyed(issuer, position, member, through).await?;
+                self.record(issuer, position, &EraseProgress::FramesDestroyed { db: *member.as_bytes(), through }).await?;
                 return Ok(FrameStanding::Settled);
             }
             Err(held) => held,
         };
+        if evidence.frames_held(member).is_none_or(|(_, found)| found != held) {
+            let finding = EraseProgress::FramesHeld { db: *member.as_bytes(), held, since_micros: now.upper().0 };
+            // The finding only explains the pending receipt, so failing to store it must not stop the review that raises it.
+            if let Err(error) = self.record(issuer, position, &finding).await {
+                tracing::warn!(%issuer, position, database = %member, ?held, code = %error.code.name,
+                    "Could not record what holds an erase's log frames");
+            }
+        }
         let paging = paging_from(entry.erase_by);
         let next = now.upper().0.saturating_add(i64::try_from(FRAME_REVIEW.as_micros()).unwrap_or(i64::MAX));
         Ok(FrameStanding::Owed {
@@ -102,19 +98,30 @@ impl Collector {
 
     /// The position that bounds the member's frames at or before `t_e`, once every one of them is destroyed.
     async fn frames_through(
-        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, t_e: Timestamp, now: Witnessed,
+        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, t_e: Timestamp, covered: Option<u64>, now: Witnessed,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
         let (store, member) = (self.storage.store().as_ref(), log.database());
         let records = CollectionRecords::new(store);
         if let Some(disposal) = records.disposal_settled(member).await? {
             return Ok(if disposal.lease_deadline.judge(now) == Verdict::Past { Ok(disposal.end) } else { Err(FramesHeld::KeyLease) });
         }
+        // The complete key listing of an ended log proves every frame it ever held destroyed.
+        if let Some(whole) = records.log_keys_retired(member).await? {
+            return Ok(if whole.lease_deadline.judge(now) == Verdict::Past { Ok(whole.end) } else { Err(FramesHeld::KeyLease) });
+        }
         // The lost segment may hold frames past the recorded end, so only the destruction of the whole log counts.
         if let Some(head) = head && rtdb_log::lost_end::LostEnd::is_lost(&head.value) {
             return Ok(match records.lost_log(log, head).await? {
                 LostLog::Settled(until) if until.judge(now) == Verdict::Past => Ok(head.value.recorded().0),
                 LostLog::Settled(_) => Err(FramesHeld::KeyLease),
-                LostLog::Held => Err(FramesHeld::Undropped),
+                LostLog::Held if !records.has_final_retirement(member).await? && !records.is_disposed(member).await? => {
+                    Err(FramesHeld::LossUnreleased)
+                }
+                LostLog::Held => {
+                    let pending = records.segment_retirements(member).await?.iter()
+                        .any(|(_, record)| record.state == SegmentRetirementState::Pending);
+                    Err(if pending { FramesHeld::KeyTombstone } else { FramesHeld::Undropped })
+                }
                 LostLog::Unnamed => Err(FramesHeld::DeclaredLoss),
             });
         }
@@ -141,22 +148,40 @@ impl Collector {
         let Some(through) = rooted.into_iter().chain(closed.map(|head| head.recorded().0)).min() else {
             return Ok(Err(FramesHeld::Unpublished));
         };
-        Ok(frames_destroyed(through, now, retirements).map(|()| through))
+        // A control record carries no commit time. One above that bound was appended after the erase's time, and a catalog
+        // publication planned before the rewrite can still repeat the row bounds and unit filter of a file the erase
+        // reached. The first covered root holds no such file, so nothing after it repeats them.
+        let Some(covered) = covered else { return Ok(Err(FramesHeld::Unrewritten)) };
+        let through = through.max(covered);
+        let undestroyed = segment_collection_frontier(Lsn(0), now, retirements.clone());
+        Ok(match frames_destroyed(through, now, retirements) {
+            Ok(()) => Ok(through),
+            Err(FramesHeld::Undropped) => Err(match head {
+                Some(head) => match log.held_segment(&head.value, undestroyed).await.map_err(rtdb_log::log_error)? {
+                    HeldSegment::Open => FramesHeld::OpenSegment,
+                    HeldSegment::Sealed => FramesHeld::Undropped,
+                    HeldSegment::Undescribed => FramesHeld::HistoryUnread,
+                },
+                None => FramesHeld::Undropped,
+            }),
+            Err(held) => Err(held),
+        })
     }
 
-    async fn record_frames_destroyed(&self, issuer: Uuid, position: u64, member: Uuid, through: u64) -> Result<()> {
+    /// Writes one progress fact about the erase at `position` under the issuer's publication keyring.
+    async fn record(&self, issuer: Uuid, position: u64, fact: &EraseProgress) -> Result<()> {
         let plan = ErasePlan::over(&self.storage);
         let lineage = match plan.member(issuer).await? {
             Some(own) => self.storage.open_head(&own.catalog)?.map(|meta| meta.lineage_id()),
             None => None,
         };
         let lineage = lineage.ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_PROGRESS,
-            "The issuer has no root to record the destruction of a member's frames under"))?;
+            "The issuer has no root to record a member's frames under"))?;
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, 0));
         EraseProgressRecords::new(marking.as_ref(), self.storage.domain_name())
-            .write(issuer, position, &EraseProgress::FramesDestroyed { db: *member.as_bytes(), through }).await?;
+            .write(issuer, position, fact).await?;
         marks.publish().await?;
         Ok(())
     }

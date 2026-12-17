@@ -9,6 +9,7 @@
 //!   writer before `RootPublish`, naming objects through typed [`RetiredObject`].
 //! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): exact drop bookkeeping and regional settlement.
 //! - `collection/segment-drop-senders/<db>/<segment>`: orders a withdrawal against competing sends.
+//! - [`LogKeysRetired`] (`collection/log-keys-retired/<db>`): create-only proof that no key of an ended log is left.
 //! - [`FinalRetirement`] (`collection/final-retirement/<db>`): create-only, one per database, written only by the
 //!   disposer's `Retire` arm.
 //! - [`Claim`] (`collection/claims/<db>/<claimant>/<ring>/<object>`): create-only upload protection with multiple
@@ -91,6 +92,7 @@ pub enum CollectionKey {
     Retirement { database: Uuid, at: u64, root_prefix: [u8; 8] },
     SegmentRetirement { database: Uuid, segment: Uuid },
     SegmentDropSenders { database: Uuid, segment: Uuid },
+    LogKeysRetired { database: Uuid },
     RetirementSeals { database: Uuid, at: u64, root_prefix: [u8; 8] },
     FinalRetirement { database: Uuid },
     HeldAnswerFloor { database: Uuid },
@@ -108,6 +110,7 @@ impl CollectionKey {
             | Self::Retirement { database, .. }
             | Self::SegmentRetirement { database, .. }
             | Self::SegmentDropSenders { database, .. }
+            | Self::LogKeysRetired { database }
             | Self::RetirementSeals { database, .. }
             | Self::FinalRetirement { database }
             | Self::HeldAnswerFloor { database }
@@ -127,6 +130,7 @@ impl CollectionKey {
             }
             Self::SegmentRetirement { database, segment } => format!("segment-drops/{}/{}", database.simple(), segment.simple()),
             Self::SegmentDropSenders { database, segment } => format!("segment-drop-senders/{}/{}", database.simple(), segment.simple()),
+            Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
             Self::RetirementSeals { database, at, root_prefix } => {
                 format!("punctures/{}/{at:020}-{}", database.simple(), hex(root_prefix))
             }
@@ -179,6 +183,10 @@ impl CollectionKey {
                 } else {
                     Self::SegmentDropSenders { database, segment }
                 }
+            }
+            "log-keys-retired" => {
+                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-log database"))?;
+                Self::LogKeysRetired { database }
             }
             "punctures" => {
                 let (db_seg, name_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing puncture-seals name"))?;
@@ -586,6 +594,15 @@ pub struct DisposalSettled {
     pub lease_deadline: rtdb_log::WitnessedDeadline,
 }
 
+/// No key of this database's ended log is left in either region: the complete key listing read after its final head named
+/// none. It accounts for segments the predecessor chain cannot name. Its leases end by `lease_deadline`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogKeysRetired {
+    pub end: u64,
+    pub lease_deadline: rtdb_log::WitnessedDeadline,
+}
+
 impl Tombstone {
     pub fn parent(&self) -> Option<Uuid> {
         self.admission.parent
@@ -743,25 +760,24 @@ pub fn segment_collection_frontier(
     logkeeper_contract::Lsn(through.min(unsettled).max(already_collected.0))
 }
 
-/// The first log position a database could write, where its lineage alone proves it. A database with no recorded parent
-/// starts at 1. Any other starts past the log cut it was born at, which its lineage does not record: `source_through` is
-/// a version, and the birth object that holds the cut is swept before an ended log is retired.
-fn first_own_position(born: Option<&lineage::Parent>) -> Option<u64> {
-    born.is_none().then_some(1)
-}
-
-/// The extent of one segment of an ended log. A segment whose genesis no keeper answers for begins the log only when it
-/// starts at the proven first position, since nothing of the database's own lies before that. Otherwise the tile stays
-/// open rather than claim that no older segment exists.
-fn terminal_extent(candidate: &rtdb_log::database_scope::TerminalSegment, first_own: Option<u64>) -> SegmentExtent {
+/// The extent of one segment of an ended log. A segment whose genesis no keeper answers for never begins the log: what
+/// lies before it is unknown, so only [`LogKeysRetired`] accounts for such a log.
+fn terminal_extent(candidate: &rtdb_log::database_scope::TerminalSegment) -> SegmentExtent {
     match candidate.opened() {
         Some(segment) => SegmentExtent::fenced(&segment.genesis, candidate.end()),
-        None => named_extent(candidate.base().0, candidate.end().0, first_own),
+        None => SegmentExtent { base: candidate.base().0, end: candidate.end().0, begins_log: false },
     }
 }
 
-fn named_extent(base: u64, end: u64, first_own: Option<u64>) -> SegmentExtent {
-    SegmentExtent { base, end, begins_log: first_own == Some(base) }
+/// The deadline by which every lease on a key of a log ended at `end` is over, once all its keys are destroyed. Either
+/// the complete key listing proved that, or settled drops tile the log from its first segment to `end`.
+fn ended_log_deadline(
+    end: u64, retirements: Vec<(Uuid, SegmentRetirement)>, whole: Option<LogKeysRetired>,
+) -> Option<rtdb_log::WitnessedDeadline> {
+    match whole {
+        Some(whole) => (whole.end == end).then_some(whole.lease_deadline),
+        None => tiled_log_deadline(end, retirements),
+    }
 }
 
 /// What the drop journal says of a log that ended in a declared loss.
@@ -1359,29 +1375,28 @@ impl<'a> CollectionRecords<'a> {
     pub async fn lost_log(&self, log: &DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<LostLog> {
         let Some(lost) = log.lost_segment(head).await.map_err(rtdb_log::log_error)? else { return Ok(LostLog::Unnamed) };
         let lost = Uuid::from_u128(lost.id.0);
+        let whole = self.log_keys_retired(log.database()).await?;
         let retirements = self.segment_retirements(log.database()).await?;
         // With no durable position of its own the lost segment's extent is empty, and the tile closes without it.
-        if !retirements.iter().any(|(segment, _)| *segment == lost) {
+        if whole.is_none() && !retirements.iter().any(|(segment, _)| *segment == lost) {
             return Ok(LostLog::Held);
         }
-        Ok(tiled_log_deadline(head.value.recorded().0, retirements).map_or(LostLog::Held, LostLog::Settled))
+        Ok(ended_log_deadline(head.value.recorded().0, retirements, whole).map_or(LostLog::Held, LostLog::Settled))
     }
 
     /// Whether the local log is proven empty. Every extent it opens is journalled before its key is deleted.
     async fn retire_local_segments(&self, log: &DatabaseLog, end: u64) -> Result<bool> {
-        let local = match log.terminal_segments(Lsn(end)).await.map_err(rtdb_log::log_error)? {
+        let (local, ended) = match log.terminal_segments(Lsn(end)).await.map_err(rtdb_log::log_error)? {
             TerminalSegments::Unconfirmed => return Ok(false),
             TerminalSegments::Empty => return Ok(true),
-            TerminalSegments::Local(local) => local,
+            TerminalSegments::Local { segments, ended } => (segments, ended),
         };
-        let born = lineage::lineage(self.store, log.database()).await?.born_of;
-        let first_own = first_own_position(born.as_ref());
         let journalled: BTreeMap<_, _> = self.segment_retirements(log.database()).await?.into_iter()
             .map(|(segment, record)| (segment, record.extent)).collect();
         let mut pending = Vec::new();
         for candidate in local {
             let id = Uuid::from_u128(candidate.id().0);
-            let found = terminal_extent(&candidate, first_own);
+            let found = terminal_extent(&candidate);
             // A keeper can answer for a genesis on one pass and not on another. The journal keeps its first answer, and
             // an admitted extent outranks one known only by name.
             let extent = journalled.get(&id).copied()
@@ -1396,7 +1411,36 @@ impl<'a> CollectionRecords<'a> {
             let acknowledgement = log.drop_terminal_segment(&candidate).await?;
             self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
         }
+        // The walk names what the chain still reaches. Where that does not tile the log, the key listing names the rest.
+        let whole = self.log_keys_retired(log.database()).await?;
+        if ended_log_deadline(end, self.segment_retirements(log.database()).await?, whole).is_none()
+            && log.retire_remaining_keys(&ended).await?
+        {
+            // Read after the listing, so it bounds a lease taken on any key before the listing found it gone.
+            let lease_deadline = log.segment_key_lease_deadline().await?;
+            self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
+        }
         Ok(false)
+    }
+
+    pub async fn log_keys_retired(&self, database: Uuid) -> Result<Option<LogKeysRetired>> {
+        match self.store.read_object(&CollectionKey::LogKeysRetired { database }.encode()?, ObjectRead::Fresh).await {
+            Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|_| malformed_retirement()),
+            Err(StorageError::MissingObject(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The first record stands: a later listing of the same ended log proves the same fact with a later deadline.
+    async fn record_log_keys_retired(&self, database: Uuid, record: LogKeysRetired) -> Result<()> {
+        let bytes = serde_json::to_vec(&record).map(Bytes::from).map_err(|_| malformed_retirement())?;
+        match self.store.create(&CollectionKey::LogKeysRetired { database }.encode()?, bytes).await? {
+            CreateOutcome::Created(_) => Ok(()),
+            CreateOutcome::Occupied => match self.log_keys_retired(database).await? {
+                Some(held) if held.end == record.end => Ok(()),
+                _ => Err(malformed_retirement()),
+            },
+        }
     }
 
     // --- FinalRetirement (create-only, one per database, Disposer::Retire only) ---
@@ -1589,11 +1633,12 @@ impl<'a> CollectionRecords<'a> {
             DisposalEnd::Unborn => 0,
             DisposalEnd::DeclaredLoss => return Ok(false),
         };
+        let whole = self.log_keys_retired(database).await?;
         let retirements = self.segment_retirements(database).await?;
         let lease_deadline = if empty_log && retirements.is_empty() {
             rtdb_log::WitnessedDeadline::from_micros(i64::MIN)
         } else {
-            let Some(deadline) = tiled_log_deadline(end, retirements) else { return Ok(false) };
+            let Some(deadline) = ended_log_deadline(end, retirements, whole) else { return Ok(false) };
             deadline
         };
         self.write_disposal_completion(CollectionKey::DisposalReady { database }, DisposalSettled { end, lease_deadline }).await?;
@@ -1632,7 +1677,7 @@ impl<'a> CollectionRecords<'a> {
                 delete_missing_ok(self.store, &object.key).await?;
             }
         }
-        Ok(())
+        delete_missing_ok(self.store, &CollectionKey::LogKeysRetired { database }.encode()?).await
     }
 
     /// Deletes the tombstone of a disposed `child` once `parent`'s lineage manifest and birth record no longer name it.
@@ -1659,25 +1704,34 @@ mod tests {
     use std::sync::Arc;
     use super::*;
 
-    /// F5-10: with every keeper gone, a sealed predecessor known only by name closes the tile when nothing lies before it.
-    /// F5-11: a fork's recorded birth version is no log position, so one equal to the segment's base proves nothing.
-    #[test]
-    fn an_unread_predecessor_closes_the_tile_only_from_the_first_own_position() {
-        let settled = SegmentRetirementState::Settled(rtdb_log::WitnessedDeadline::from_micros(5));
-        let tile = |base, first_own| {
-            let row = |id, extent| (Uuid::from_u128(id), SegmentRetirement { format: COLLECTION_FORMAT, extent, state: settled });
-            tiled_log_deadline(20, vec![
-                row(1, named_extent(base, 10, first_own)),
+    /// P6-10-ended-log-keys: a predecessor known only by name never closes the tile, whatever its base. The complete key
+    /// listing closes the log, at the end it was read for and no other.
+    #[tokio::test]
+    async fn an_unread_predecessor_closes_the_log_only_through_the_complete_key_listing() {
+        let until = rtdb_log::WitnessedDeadline::from_micros;
+        let rows = |base| {
+            let row = |id, extent| (Uuid::from_u128(id), SegmentRetirement {
+                format: COLLECTION_FORMAT, extent, state: SegmentRetirementState::Settled(until(5)),
+            });
+            vec![
+                row(1, SegmentExtent { base, end: 10, begins_log: false }),
                 row(2, SegmentExtent { base: 11, end: 20, begins_log: false }),
-            ])
+            ]
         };
-        let founder = first_own_position(None);
-        assert!(tile(1, founder).is_some(), "a founder's log starts at 1");
-        assert!(tile(6, founder).is_none(), "an older segment is not accounted for");
-        let born = lineage::Parent {
-            database: Uuid::from_u128(9), birth: lineage::Birth::Fork { at: 7, as_of: None }, source_through: 7, t_birth_hi: None,
-        };
-        assert!(tile(8, first_own_position(Some(&born))).is_none(), "version 7 is not the log cut the fork was born at");
+        let whole = LogKeysRetired { end: 20, lease_deadline: until(9) };
+        for base in [1, 6] {
+            assert_eq!(ended_log_deadline(20, rows(base), None), None, "an older segment may still have its key");
+            assert_eq!(ended_log_deadline(20, rows(base), Some(whole)), Some(until(9)));
+        }
+        assert_eq!(ended_log_deadline(21, rows(1), Some(whole)), None, "the listing was read for another end");
+
+        let store = rtdb_unit_store::memory::units();
+        let (records, db) = (CollectionRecords::new(&store), Uuid::from_u128(3));
+        assert_eq!(records.log_keys_retired(db).await.unwrap(), None);
+        records.record_log_keys_retired(db, whole).await.unwrap();
+        records.record_log_keys_retired(db, LogKeysRetired { lease_deadline: until(40), ..whole }).await.unwrap();
+        assert_eq!(records.log_keys_retired(db).await.unwrap(), Some(whole), "a second pass keeps the first deadline");
+        assert!(records.record_log_keys_retired(db, LogKeysRetired { end: 21, ..whole }).await.is_err());
     }
 
     /// P5-10-lost-log-destruction: a segment lost above the durable point has an empty extent, and its drop still counts.
@@ -1705,6 +1759,7 @@ mod tests {
         let cases = [
             CollectionKey::RootRegister { database: db },
             CollectionKey::SegmentDropSenders { database: db, segment: job },
+            CollectionKey::LogKeysRetired { database: db },
             CollectionKey::Retirement { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::RetirementSeals { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::FinalRetirement { database: db },

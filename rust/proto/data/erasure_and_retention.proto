@@ -92,6 +92,34 @@ enum PurgeSurface {
   PURGE_SURFACE_REPLICA = 15;
 }
 
+// Why one database's log still holds the log surface's line pending. Each
+// value names missing evidence and never claims a destruction.
+enum LogHoldReason {
+  LOG_HOLD_REASON_UNSPECIFIED = 0;
+  // The log does not carry the erase's puncture yet.
+  LOG_HOLD_REASON_UNLOGGED = 1;
+  // No review of the frames has recorded a finding.
+  LOG_HOLD_REASON_UNREVIEWED = 2;
+  // No pass has recorded the rewrite of the database's files.
+  LOG_HOLD_REASON_UNREWRITTEN = 3;
+  // No published root covers the erase's time.
+  LOG_HOLD_REASON_UNPUBLISHED = 4;
+  // The segment the writer appends to holds a covered frame.
+  LOG_HOLD_REASON_OPEN_SEGMENT = 5;
+  // A sealed segment holding a covered frame is still needed or not dropped.
+  LOG_HOLD_REASON_UNDROPPED = 6;
+  // No keeper describes the history that leads to a covered frame.
+  LOG_HOLD_REASON_HISTORY_UNREAD = 7;
+  // A segment key's tombstone is not acknowledged by both regions.
+  LOG_HOLD_REASON_KEY_TOMBSTONE = 8;
+  // A lease on a destroyed segment key is not past.
+  LOG_HOLD_REASON_KEY_LEASE = 9;
+  // The log ended in a declared loss its successor still rests on.
+  LOG_HOLD_REASON_LOSS_UNRELEASED = 10;
+  // The log ended in a declared loss that does not name its lost segment.
+  LOG_HOLD_REASON_DECLARED_LOSS = 11;
+}
+
 // One surface's line of a purge receipt.
 message SurfacePurge {
   reserved 5, 6;
@@ -164,6 +192,14 @@ message PurgeReceipt {
     // Exactly 32 bytes. Commits to the retired ledger entries and closed-unit digests.
     bytes digest = 2;
   }
+  message LogHold {
+    // Exactly 16 bytes, one of the receipt's databases.
+    bytes database_id = 1;
+    LogHoldReason reason = 2;
+    // The keeper-witnessed time of the review that first found this reason.
+    // Absent where no review did.
+    optional sint64 since_micros = 3;
+  }
   bytes erasure = 1;
   // The commit that masked the units, at the fork-family root.
   Cut erased = 2;
@@ -191,7 +227,7 @@ message PurgeReceipt {
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
   // (rtdb_adapter_api::evidence::purge::receipt_digest). An empty kept_totals list
-  // and absent durable_settlement, family_mask_digest or retired contribute no bytes to that content. Empty when the call was not
+  // or log_holds list and absent durable_settlement, family_mask_digest or retired contribute no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
   // Distinct totals that kept erased contributions, in owner and projection order.
@@ -203,6 +239,9 @@ message PurgeReceipt {
   bytes family_mask_digest = 16;
   // Retirement evidence, present only after the family purge receipt has been archived and the erase retired.
   Retirement retired = 17;
+  // What still holds the log surface's line, in database order, at most one
+  // entry per database. Empty unless that line is pending.
+  repeated LogHold log_holds = 18;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros

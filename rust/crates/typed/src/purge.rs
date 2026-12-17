@@ -118,6 +118,43 @@ mod settlement_members {
     }
 }
 
+/// Why the log of one database still holds an erase's Log line open. Each names missing evidence, never a destruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FramesHeld {
+    /// The log does not carry the erase's puncture yet.
+    Unlogged,
+    /// No review of the frames has recorded a finding.
+    Unreviewed,
+    /// No pass has recorded the rewrite of the database's files, whose publications can repeat what the erase reached.
+    Unrewritten,
+    /// No published root covers the erase's time yet, so nothing bounds the frames it covers.
+    Unpublished,
+    /// The segment the writer appends to holds a covered frame. It can be dropped only after it rolls.
+    OpenSegment,
+    /// A sealed segment holding a covered frame has no settled drop: a root, a reader's claim or a suspended writer needs it.
+    Undropped,
+    /// No keeper describes the history between the head and the first undestroyed frame. Its keys may still exist, and a
+    /// live log is not deleted by listing.
+    HistoryUnread,
+    /// A drop was sent and the regions have not both acknowledged the key's tombstone.
+    KeyTombstone,
+    /// The key is tombstoned and a lease on it is not yet past by keeper time.
+    KeyLease,
+    /// The log ended in a declared loss whose release is not admitted, because its successor still rests on it.
+    LossUnreleased,
+    /// The log ended in a declared loss that does not name the segment it gave up, so no drop can be sent.
+    DeclaredLoss,
+}
+
+/// What holds one database's frames, and since when a review has found it so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogHold {
+    pub database: DatabaseId,
+    pub held: FramesHeld,
+    /// The keeper-witnessed time of the review that first found this reason; `None` where no review did.
+    pub since: Option<Timestamp>,
+}
+
 /// Commitment to erase entries removed below a signed lineage floor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retirement {
@@ -144,6 +181,9 @@ pub struct PurgeEvidence {
     pub durable_settlement: Option<DurableSettlement>,
     /// Digest of the committed family mask authenticated alongside hosted settlement.
     pub family_mask_digest: Option<[u8; 32]>,
+    /// What still holds the Log line, one entry per database and in database order. Empty once the line has settled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log_holds: Vec<LogHold>,
     #[serde(skip)]
     pub retired: Option<Retirement>,
 }
@@ -171,6 +211,8 @@ pub struct DurablePurge<'a> {
     /// and its leases are past. Keepers may still hold ciphertext.
     pub frames_destroyed: u64,
     pub log_databases: u64,
+    /// One for every database not counted in both, in database order.
+    pub log_holds: Vec<LogHold>,
     pub punctured: u64,
     pub landed: &'a BTreeSet<String>,
     pub judged: &'a BTreeSet<String>,
@@ -274,9 +316,11 @@ impl PurgeFacts<'_> {
             })));
             surfaces.push(routers);
         }
+        let (durable_settlement, log_holds) = self.durable
+            .map_or_else(Default::default, |durable| (Some(durable.settlement), durable.log_holds));
         PurgeEvidence {
             surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
-            durable_settlement: self.durable.map(|durable| durable.settlement),
+            durable_settlement, log_holds,
             family_mask_digest: self.family_mask_digest,
             retired: None,
         }
@@ -298,7 +342,7 @@ mod tests {
                 observed: Timestamp(90), databases: vec![DatabaseId([1; 16])], held: 0, backups: 0, pages: 0, derived: 0, sections: 0,
                 settled: Some(Timestamp(80)), audited: &none, routers: &routers, kept_totals: BTreeSet::new(),
                 durable: Some(DurablePurge {
-                    logged, frames_destroyed, log_databases: 2, punctured: 1, landed: &none, judged: &none, keyrings: [0; 32],
+                    logged, frames_destroyed, log_databases: 2, log_holds: Vec::new(), punctured: 1, landed: &none, judged: &none, keyrings: [0; 32],
                     landings_judged: true, recovery_history: true,
                     settlement: DurableSettlement { members: Default::default(), key_shredded_positions: [7].into() },
                 }),
