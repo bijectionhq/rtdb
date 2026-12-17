@@ -89,6 +89,10 @@ pub struct Seat {
     attributed_to: Option<uuid::Uuid>,
     pipeline_occupancy: Arc<PipelineOccupancy>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
+    /// The clock the head lease is measured on, which keeps counting while the host is suspended
+    /// ([`rtdb_effects::Monotonic::through_suspend`]). `runtime_now` stops during a suspend, so it never ends the lease;
+    /// a seat without this clock holds no head lease.
+    lease_now: Option<Box<dyn Fn() -> Option<Duration> + Send + Sync>>,
     /// A seat with this gate sends only after its current segment's registration is acknowledged.
     registration: Option<Mutex<SegmentRegistration>>,
     cell_write_fence: Option<Arc<dyn crate::database_scope::CellWriteFence>>,
@@ -113,7 +117,8 @@ pub struct Stand {
     fence_seen: Arc<AtomicBool>,
     /// An append whose outcome requires a fence and recovery of this segment's final end.
     unknown_seen: Arc<AtomicBool>,
-    acknowledged_send: Arc<Mutex<Option<MonotonicInstant>>>,
+    /// The latest send, on the seat's lease clock, of an append a quorum acknowledged.
+    acknowledged_send: Arc<Mutex<Option<Duration>>>,
 }
 
 impl Stand {
@@ -247,6 +252,7 @@ impl Seat {
             attributed_to: None,
             pipeline_occupancy: Arc::default(),
             runtime_now: Box::new(runtime_now),
+            lease_now: None,
             registration: None,
             cell_write_fence: None,
             rolled_without_capability: Mutex::default(),
@@ -254,6 +260,13 @@ impl Seat {
             #[cfg(feature = "test-fixtures")]
             stamp_rounds: AtomicI64::new(0),
         }
+    }
+
+    /// Measures this seat's head lease on `now`, a clock that keeps counting while the host is suspended
+    /// ([`rtdb_effects::Monotonic::through_suspend`]); without it the seat holds no head lease.
+    pub fn with_lease_clock(mut self, now: impl Fn() -> Option<Duration> + Send + Sync + 'static) -> Self {
+        self.lease_now = Some(Box::new(now));
+        self
     }
 
     /// Enables the registration gate before the seat is shared.
@@ -342,8 +355,10 @@ impl Seat {
     /// A successor's fence needs an intersecting quorum, so at least one keeper must have seen a full quiet window.
     /// The writer starts at send, before every such receipt, and keeps that time only once a quorum acknowledges.
     /// With rate error `d` on each clock, the fastest keeper's `q` can take `q * (1-d)/(1+d)` on the slowest writer.
-    /// The check adds the clock-rate drift margin and timer precision to the writer's monotonic elapsed time from local
-    /// send time. It compares no clocks across machines.
+    /// The check adds the clock-rate drift margin and timer precision to the writer's elapsed time from local send time,
+    /// measured on the seat's lease clock, which counts a host suspend: a writer that resumes after its keepers' quiet
+    /// window passed holds no lease. It compares no clocks across machines. The deadline returned is on the scheduling
+    /// clock as of this call, for pacing only.
     pub fn has_head_lease(&self, quiet_ms: u64) -> Option<MonotonicInstant> {
         let held = self.held.try_read().ok()?;
         let writer = held.as_ref()?;
@@ -351,10 +366,11 @@ impl Seat {
         if stand.fence_seen() || stand.unknown_seen() { return None; }
         let rate_drift_ms = (u128::from(quiet_ms) * 2 * u128::from(CLOCK_RATE_DRIFT_PPM)).div_ceil(1_000_000) as u64;
         let margin = Duration::from_millis(rate_drift_ms.saturating_add(1));
+        let lease_now = self.lease_now.as_ref()?;
         let sent = (*lock(&stand.acknowledged_send))?;
-        let elapsed = (self.runtime_now)().checked_duration_since(sent)?;
+        let elapsed = lease_now()?.checked_sub(sent)?;
         let quiet = Duration::from_millis(quiet_ms);
-        let deadline = sent.checked_add(quiet)?;
+        let deadline = (self.runtime_now)().checked_add(quiet.checked_sub(elapsed)?)?;
         (elapsed.checked_add(margin)? < quiet && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()).then_some(deadline)
     }
 
@@ -507,7 +523,7 @@ impl Seat {
                 .ok_or(WriteError::Definite(Refusal::Busy))
         }).transpose()?;
         let database = self.demand_database(&stand);
-        let sent = (self.runtime_now)();
+        let sent = self.lease_now.as_ref().and_then(|now| now());
         let nonempty = !records.is_empty();
         let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));
         if nonempty && let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
@@ -533,7 +549,7 @@ impl Seat {
                     Err(WriteError::Definite(_)) => {}
                 }
             }
-            if appended.is_ok() && nonempty {
+            if appended.is_ok() && nonempty && let Some(sent) = sent {
                 let mut last = lock(&stand.acknowledged_send);
                 *last = (*last).max(Some(sent));
             }
@@ -1516,7 +1532,9 @@ mod tests {
                 let monotonic = Arc::clone(&monotonic);
                 move || monotonic.now().into_std()
             };
-            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic, |_| Duration::from_millis(100))), Vec::new(), now);
+            let lease = Arc::clone(&monotonic);
+            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic, |_| Duration::from_millis(100))), Vec::new(), now)
+                .with_lease_clock(move || lease.through_suspend());
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other).await.unwrap();
             assert!(writer.has_head_lease(100).is_none());
         });
@@ -1535,7 +1553,8 @@ mod tests {
                 let monotonic = Arc::clone(&monotonic);
                 move || monotonic.now().into_std()
             };
-            let writer = Seat::new(capability, Vec::new(), now);
+            let lease = Arc::clone(&monotonic);
+            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend());
             let segment = writer.segment();
             assert!(writer.has_head_lease(100).is_none());
 
@@ -1555,6 +1574,54 @@ mod tests {
             assert!(writer.has_head_lease(100).is_some());
             Maintenance::fence(&log, &segment).await.unwrap();
             assert!(!writer.unfenced(&log).await);
+            assert!(writer.has_head_lease(100).is_none());
+        });
+    }
+
+    /// A host suspend stops the scheduling clock but not the lease clock. A writer that resumes after its keepers'
+    /// quiet window has passed holds no head lease, though its ticks say almost nothing elapsed: a successor may have
+    /// fenced and committed meanwhile. Control: on the scheduling clock alone the lease would still hold.
+    #[test]
+    fn a_suspend_longer_than_the_quiet_window_ends_the_head_lease() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (_, _, capability) = hot_writer().await;
+            let now = {
+                let monotonic = Arc::clone(&monotonic);
+                move || monotonic.now().into_std()
+            };
+            let suspended = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let lease = {
+                let (monotonic, suspended) = (Arc::clone(&monotonic), Arc::clone(&suspended));
+                move || monotonic.through_suspend()
+                    .map(|elapsed| elapsed + Duration::from_millis(suspended.load(std::sync::atomic::Ordering::SeqCst)))
+            };
+            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(lease);
+            let sent = monotonic.now().into_std();
+            writer.append(writer.segment().genesis.base, record(), AppendKind::Other).await.unwrap();
+            assert!(writer.has_head_lease(100).is_some());
+            suspended.store(200, std::sync::atomic::Ordering::SeqCst);
+            assert!(monotonic.now().into_std() < sent + Duration::from_millis(100), "the ticks did not move");
+            assert!(writer.has_head_lease(100).is_none(), "the suspend ended the lease");
+        });
+    }
+
+    /// Absent evidence of elapsed time through a suspend never grants a lease: the seat answers reads by confirmation.
+    #[test]
+    fn a_seat_without_a_lease_clock_holds_no_head_lease() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (_, _, capability) = hot_writer().await;
+            let writer = Seat::new(capability, Vec::new(), move || monotonic.now().into_std());
+            writer.append(writer.segment().genesis.base, record(), AppendKind::Other).await.unwrap();
             assert!(writer.has_head_lease(100).is_none());
         });
     }

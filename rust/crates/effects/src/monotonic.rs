@@ -8,8 +8,12 @@ use std::{
 
 pub type Pause<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 
-/// The single monotonic instant used for spans, timers, leases, waits, and query CPU windows.
+/// The single monotonic instant used for spans, timers, waits, and query CPU windows.
 /// Never persisted.
+///
+/// A tick stops while the host is suspended (Linux `CLOCK_MONOTONIC`, Apple `mach_absolute_time`), so it may only
+/// schedule, wait, or end an interval whose holder loses nothing by overstaying it. A holder's safety interval (a head
+/// lease) ends on [`Monotonic::through_suspend`], which keeps counting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tick(tokio::time::Instant);
 
@@ -90,11 +94,23 @@ pub trait Monotonic: Send + Sync {
         let deadline = self.now().saturating_add(duration);
         self.sleep_until(deadline)
     }
+
+    /// Time since an arbitrary fixed origin on a clock that keeps counting while the host is suspended, at the rate of
+    /// [`Self::now`]: what a holder measures a safety interval on, so that a suspend never lengthens what it holds.
+    /// Readings of one port are comparable with each other only. `None` when the port has no such clock, and a holder
+    /// then holds nothing: absent evidence of elapsed time never extends an interval.
+    fn through_suspend(&self) -> Option<Duration> {
+        None
+    }
 }
 
 impl<M: Monotonic + ?Sized> Monotonic for &M {
     fn now(&self) -> Tick {
         (**self).now()
+    }
+
+    fn through_suspend(&self) -> Option<Duration> {
+        (**self).through_suspend()
     }
 
     fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
@@ -113,6 +129,10 @@ impl<M: Monotonic + ?Sized> Monotonic for &M {
 impl<M: Monotonic + ?Sized> Monotonic for Arc<M> {
     fn now(&self) -> Tick {
         (**self).now()
+    }
+
+    fn through_suspend(&self) -> Option<Duration> {
+        (**self).through_suspend()
     }
 
     fn sleep_until(&self, deadline: Tick) -> Pause<'_> {

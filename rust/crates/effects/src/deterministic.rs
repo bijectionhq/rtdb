@@ -997,6 +997,11 @@ impl Monotonic for VirtualTime {
         Tick::from_tokio(tokio::time::Instant::now())
     }
 
+    /// Virtual time never suspends: elapsed virtual time since this port's origin.
+    fn through_suspend(&self) -> Option<Duration> {
+        Some(tokio::time::Instant::now().saturating_duration_since(self.origin))
+    }
+
     fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
         Box::pin(tokio::time::sleep_until(deadline.into_tokio()))
     }

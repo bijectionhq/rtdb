@@ -39,6 +39,24 @@ impl Monotonic for SystemEffects {
     fn cooperate(&self) -> Pause<'_> {
         Box::pin(tokio::task::consume_budget())
     }
+
+    /// `CLOCK_BOOTTIME` on Linux and `CLOCK_MONOTONIC` on Apple platforms, which keeps counting through sleep: the
+    /// clock Logkeeper's `keyhome::BootClock` reads for key leases. This crate also builds for WASI, where `keyhome`
+    /// does not, so it reads the clock itself; elsewhere there is none.
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    fn through_suspend(&self) -> Option<Duration> {
+        #[cfg(target_os = "linux")]
+        let clock = libc::CLOCK_BOOTTIME;
+        #[cfg(target_vendor = "apple")]
+        let clock = libc::CLOCK_MONOTONIC;
+        let mut spec = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `spec` is a valid, writable timespec.
+        let status = unsafe { libc::clock_gettime(clock, &mut spec) };
+        if status != 0 {
+            return None;
+        }
+        Some(Duration::new(u64::try_from(spec.tv_sec).ok()?, u32::try_from(spec.tv_nsec).ok()?))
+    }
 }
 
 impl WallClock for SystemEffects {
