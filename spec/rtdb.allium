@@ -43,9 +43,9 @@ entity LogAppend {
 
 entity LogSegment {
     appends: List<LogAppend>
-    -- The highest epoch fenced into the segment, the step at which a quorum was fenced, and its keeper-witnessed instant.
+    -- The highest epoch fenced into the segment, the recovered end of a fenced quorum (the highest position its signed replies name), and the fence's keeper-witnessed instant.
     fenced_epoch: Integer
-    fence_step: Integer?
+    fenced_end: Integer?
     fenced_at: Integer?
     -- The last keeper-witnessed acknowledgement to the fenced predecessor, and the quiet period a fence waits out.
     predecessor_last_ack: Integer?
@@ -57,18 +57,21 @@ entity LogSegment {
     invariant PrefixDurable {
         -- Every effective append survives restart, unless a certified loss ended the segment below it.
         -- It says nothing of an append that was refused or that only a minority stored: a later epoch may commit another record at that position.
+        -- It holds while fewer than a quorum of the segment's members were ever lost; the loss of more is a declared loss or an outage, never a survived one.
+        -- A trimmed position is read from the verified checkpoint that covers it.
         for a in appends:
             (a.effective_step != null and (lost_end == null or a.position <= lost_end)) implies a.survives_restart
     }
 
     invariant FencedAppendExclusive {
-        -- Only effective appends are acknowledged, at most one epoch has an effective append at a position, and no append of a fenced epoch becomes effective after its fence.
+        -- Only effective appends are acknowledged, at most one epoch has an effective append at a position, and no append of a fenced epoch above the recovered end is ever effective.
         -- It ranges over effective appends only. Epoch 1 stores p at one keeper and is fenced, then epoch 2 commits p: both sent an append at p, and that run is lawful.
+        -- The fence bounds positions, not time. Keeper a admits 9, then a and b are fenced with end 9, then c admits 9: 9 becomes effective after the fence, and the successor keeps it.
         (for a in appends: a.acknowledged implies a.effective_step != null)
         and (for a in appends: for b in appends:
             (a.position == b.position and a.effective_step != null and b.effective_step != null) implies a.epoch == b.epoch)
         and (for a in appends:
-            (fence_step != null and a.epoch < fenced_epoch and a.effective_step != null) implies a.effective_step < fence_step)
+            (fenced_end != null and a.epoch < fenced_epoch and a.effective_step != null) implies a.position <= fenced_end)
     }
 
     invariant FenceRequiresQuiet {
@@ -365,8 +368,9 @@ invariant EncoderIdentity {
 --
 -- Export class.
 -- Cert, Rep and NextOk are three premises; none implies another, and each has its own separating history.
--- Cert bounds what the predecessor committed: a quorum of fenced members, each signed reply's accepted at most E, and one member at exactly E (Step.sealTo hcert; Rust fence_recover, FenceCertificate::admits, law::transition input Recovered::Fenced).
--- Rep makes the certified prefix survive one keeper's loss: a quorum of members not gone holds at least E before the CAS (Step.sealTo hrep; Rust fence_recover's repair loop, holding >= quorum).
+-- Cert bounds what the predecessor committed: a quorum of fenced members, each of which admitted at most E, and one member that holds E (Step.sealTo hcert; Rust fence_recover, FenceCertificate::admits, law::transition input Recovered::Fenced).
+-- Rep makes the certified prefix survive the loss of fewer than a quorum of members: in one recovery round before the CAS, each member of a quorum answered that it holds at least E, and was not gone when it answered (Step.sealTo hrep, Replicated; Rust fence_recover's repair loop, holding >= quorum).
+--   Both are facts of each member's own reply that stay true until the CAS. Neither says who is present at the CAS: a member may answer, lose its disk, and the CAS still win, so losses are counted from the start of the round.
 -- NextOk binds the successor to E: Hot at base E + 1 with an equal chain at E and never installed, Cold with an equal root chain at E, End with expected_end = E (Step.sealTo hnext, Step.wake, EndColdOk; Rust law::transition NextShape, EndMismatch, seal_plan::successor_with_replication).
 -- FencedLog.cover_bounds_earlier needs Cert, quorum intersection and LK-3, and neither NextOk nor Rep (quorum_fence_bounds_commits, t1c_committed_le_end, t1a_acked_le_end).
 -- Successor continuity (an acknowledged record is the successor's history at its position), used by Writer/Safety.acks_survive_takeover, needs NextOk and LK-1 on top of Cert: Cert places the record at or below E, and NextOk with ChainInjective makes the successor's history agree there (t1a_acked_in_history, t1b_acked_positions_unique).

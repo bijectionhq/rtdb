@@ -3037,10 +3037,30 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - note: Phase 5 lane 01. Source reading only; nothing was proved, run or checked. Proof implementation belongs to the RTDB proof owner.
-- files: `verification/rtdb/RTDB/System/Assumptions/DeclaredLoss.lean` (`no_quorum_after_declared_loss`), Logkeeper `loss_freezes_appends`, `loss_no_commit_after`.
+- files: `verification/rtdb/RTDB/System/Assumptions/DeclaredLoss.lean` (`no_quorum_after_declared_loss`), Logkeeper `loss_freezes_appends`, `loss_no_commit_after`, `loss_freezes_effective` (`Ideal/Readable.lean`, Logkeeper `768bb04c`, never compiled and not in the current pin).
 - defect: `no_quorum_after_declared_loss` bounds the members that respond at one instant. A commit counts admissions over time, so its conclusion does not exclude the adverse history below.
 - obligation: Replace it with a statement over admissions. Let `admits k p t` say that member `k` admits position `p` at step `t`, and `effectiveAt p t` that a quorum has admitted `p` by `t`. Assume that after `declared` no named member admits (`LossAttestationSound`) and that every other member was fenced at or before `declared` (LK-10 `hev`). Then `∀ p t, effectiveAt p t → effectiveAt p declared`.
-  This is `spec/rtdb.allium` `QuorumGoneAfterDeclaration`, and the image of Logkeeper `loss_no_commit_after`. Prefer to derive it from that theorem under the loss image of `P4-11-loss-image`.
+  This is `spec/rtdb.allium` `QuorumGoneAfterDeclaration`, and the image of Logkeeper `loss_freezes_effective`, which takes each member's evidence at an instant of its own. Prefer to derive it from that theorem under the loss image of `P4-11-loss-image`.
+- exact statement, which replaces `no_quorum_after_declared_loss` and its inventory text in the same commit (no theorem consumes the old one):
+  ```lean
+  /-- A quorum has admitted `position` by step `at`. Members may have admitted it at different steps. -/
+  def EffectiveAt {Keeper : Type} (budget : Nat) (members : List Keeper)
+      (admits : Keeper → Nat → Nat → Prop) (position at : Nat) : Prop :=
+    ∃ voters : Keeper → Bool, budget < members.countP voters ∧
+      ∀ keeper ∈ members, voters keeper = true → ∃ step ≤ at, admits keeper position step
+
+  theorem loss_freezes_effective {Keeper : Type} {budget : Nat} {members : List Keeper}
+      {admits : Keeper → Nat → Nat → Prop} {named fenced : Keeper → Prop} {declared : Nat}
+      (accounted : ∀ keeper ∈ members, named keeper ∨ fenced keeper)
+      (silent : ∀ keeper ∈ members, named keeper →
+        ∀ position step, declared < step → ¬ admits keeper position step)
+      (refuses : ∀ keeper ∈ members, fenced keeper →
+        ∀ position step, declared < step → ¬ admits keeper position step) :
+      ∀ position at, EffectiveAt budget members admits position at →
+        EffectiveAt budget members admits position declared
+  ```
+  `silent` is the external `LossAttestationSound` (X-4). `refuses` is fence permanence (LK-3) for a member fenced at or before `declared`. Keep the two apart: only the first is an assumption about the world.
+  A member that is neither named nor fenced has no hypothesis, so its silence at one instant proves nothing. A single keeper is `budget = 0`, `members = [k]`, and the statement holds unchanged.
 - not a conclusion: that the writer learns nothing after the declaration. An acknowledgement of a position effective before it may still arrive, and the position may lie above the lost end.
 - separating histories, members `a`, `b`, `c`:
   - adverse: `a` admits 9; `a` and `b` stop for good; the evidence names both; `c` is neither named nor fenced; End is declared; `c` admits 9. At every instant at most one member responds, yet 9 becomes effective after End.
@@ -3054,6 +3074,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - status: todo
 - note: Phase 5 lane 01. Source reading only; nothing was proved, run or checked.
 - obligation: `LogSegment.PrefixDurable` and `FencedAppendExclusive` are images of `FencedLog` (`effective`, `acknowledged`, `appended_effective`, `cover_bounds_earlier`, `epochs_unique`, `definite_fence`) and of `P5-01-sealed-prefix-readable`. Show that a reachable `Ideal.Sys` satisfies both.
+  - `PrefixDurable`: `effective_readable` before the seal, `sealed_prefix_readable` and `effective_is_history` after it, under fewer than a quorum of members ever `gone`.
+  - `FencedAppendExclusive`: clause 1 is `Step.commit.hacc`; clause 2 is `effective_positions_unique`, which takes `base ≤ p` because every member of a new segment counts the inherited positions from its genesis; clause 3 is `quorum_fence_bounds_admitted` with `fenced_end = E`.
+  - These theorems are in Logkeeper `Ideal/{Readable,QuorumFence}.lean` at `768bb04c`, written and never compiled.
+- corrected: clause 3 said that no append of a fenced epoch becomes effective after the fence. `a` admits 9, `a` and `b` are fenced with end 9, and `c`, outside that quorum, admits 9: position 9 becomes effective after the fence. The run is lawful and the successor keeps 9, so the clause now bounds the position. `definite_fence` is not affected: it needs that no member admitted the attempt's first position before the quorum was fenced.
+- mutation-control: state clause 3 with steps in place of positions. The run just named must refute it.
 - mutation-control: quantify either premise over every append sent. The lawful run in which epoch 1 stores 5 at one keeper, is fenced, and epoch 2 commits 5 must refute it. A premise that run refutes makes every guarantee above it vacuous.
 - deleted: `LogSegment.WitnessedTimeMonotonic`. No guarantee took it, and two keepers' witnessed times are not ordered. `InstantsStrictlyIncrease` is the writer's own clamp (`pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_clock_regression`, unexecuted here).
 - maps-to: `spec/rtdb.allium` `LogAppend`, `LogSegment`, Provider contract refinement map and LK-8.
@@ -3063,7 +3088,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - note: Phase 5 lane 01. Source reading only; nothing was proved, run or checked. The theorem belongs in Logkeeper `Ideal` (`RTDB-EXPORT` item 1); this task is its RTDB consumer.
-- obligation: For a reachable `s` with `s.sealed S = some sr`, if fewer than a quorum of `S`'s members became `gone` since the seal and `S` is not dropped, some member that is not gone holds every position at or below `sr.E` with the writer's record. The hypothesis it needs is `Step.sealTo.hrep`.
+- obligation: For a reachable `s` with `s.sealed S = some sr`, if fewer than a quorum of `S`'s members became `gone` since the seal's recovery round began and `S` is not dropped, some member that is not gone holds every position at or below `sr.E` with the writer's record. The hypothesis it needs is `Step.sealTo.hrep`.
+  Logkeeper states it as `sealed_prefix_readable` and `sealed_prefix_is_history` in `Ideal/Readable.lean` (`768bb04c`, never compiled, task `READABLE-PREFIX`). This task consumes them after the pin moves and a Logkeeper build checks them.
+- corrected: the losses were counted from the seal. `a` and `b` answer the round at `E`, `b` loses its disk, the CAS wins, then `a` is lost. Only one member was lost since the seal, and `E` is unreadable.
 - separating histories: certified and not replicated, `E` held by one fenced member that is then wiped (all agreement theorems hold, the position is unreadable); replicated and not certified, a quorum holds through `E'` while a committed position lies above `E'` (readable, and an acknowledged record is lost).
 - maps-to: `spec/rtdb.allium` LK-6r, `PrefixDurable`; consumers `ExactRecovery`, `DurableAcknowledgement`.
 - Verify: none yet.
