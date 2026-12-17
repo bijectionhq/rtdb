@@ -33,7 +33,7 @@ use aws_sdk_s3::{
 use base64::Engine as _;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use logkeeper_net::{CompleteS3Listing, Continuation, ListError, list_page};
+use logkeeper_net::{CompleteS3Read, Continuation, ListError, list_page};
 use logkeeper_proto::TaggedObject;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
@@ -172,7 +172,10 @@ impl S3BlobStore {
                 if let Some(r) = &range {
                     req = req.range(format!("bytes={}-{}", r.start, r.end - 1));
                 }
-                let out = req.send().await.map_err(|error| map_sdk_error(&key_owned, error))?;
+                let out = match &range {
+                    Some(_) => req.send().await,
+                    None => req.customize().interceptor(CompleteS3Read).send().await,
+                }.map_err(|error| map_sdk_error(&key_owned, error))?;
                 let version = out
                     .version_id()
                     .filter(|v| crate::valid_object_version(v.as_bytes()))
@@ -213,6 +216,7 @@ impl S3BlobStore {
         let result = self.io.run_async(ctx, async move {
             let response = client.get_object().bucket(bucket).key(physical.as_str())
                 .set_if_none_match(known.map(|tag| tag.0))
+                .customize().interceptor(CompleteS3Read)
                 .send().await;
             match response {
                 Ok(out) => {
@@ -348,6 +352,7 @@ async fn open_probed(
                 let versioning_out = client
                     .get_bucket_versioning()
                     .bucket(&config.bucket)
+                    .customize().interceptor(CompleteS3Read)
                     .send()
                     .await
                     .map_err(|error| {
@@ -366,6 +371,7 @@ async fn open_probed(
                 let (has_retention, holds_observed) = match client
                     .get_object_lock_configuration()
                     .bucket(&config.bucket)
+                    .customize().interceptor(CompleteS3Read)
                     .send()
                     .await
                 {
@@ -391,6 +397,7 @@ async fn open_probed(
                 let lifecycle = client
                     .get_bucket_lifecycle_configuration()
                     .bucket(&config.bucket)
+                    .customize().interceptor(CompleteS3Read)
                     .send()
                     .await
                     .map_err(|error| {
@@ -676,7 +683,7 @@ async fn list_version_page(
             request = request.version_id_marker(version);
         }
     }
-    let page = request.customize().interceptor(CompleteS3Listing).send().await.map_err(|error| map_sdk_error(request_key, error))?;
+    let page = request.customize().interceptor(CompleteS3Read).send().await.map_err(|error| map_sdk_error(request_key, error))?;
     if !version_request_matches(&page, bucket, physical_prefix, markers, max_keys) {
         return Err(Error::Remote {
             key: request_key.to_string(),
@@ -926,7 +933,7 @@ impl BlobStore for S3BlobStore {
             let page = self.client.list_objects_v2().bucket(&self.bucket).prefix(&directory)
                 .delimiter("/").max_keys(limit.get() as i32)
                 .set_continuation_token(continuation.clone())
-                .customize().interceptor(CompleteS3Listing)
+                .customize().interceptor(CompleteS3Read)
                 .send().await.map_err(|error| map_sdk_error(prefix, error))?;
             if page.encoding_type().is_some() {
                 return Err(Error::Remote {

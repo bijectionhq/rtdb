@@ -26,15 +26,26 @@ impl S3CredentialPort for TestCredentials {
 
 #[tokio::test]
 async fn s3_probes_and_streams_signed_registers_over_pinned_memory_network() {
-    probe_and_exercise_registers(true).await;
+    probe_and_exercise_registers(Lifecycle::Complete).await;
 }
 
 #[tokio::test]
 async fn s3_refuses_a_missing_lifecycle_rule() {
-    probe_and_exercise_registers(false).await;
+    probe_and_exercise_registers(Lifecycle::Missing).await;
 }
 
-async fn probe_and_exercise_registers(has_lifecycle: bool) {
+#[tokio::test]
+async fn s3_refuses_a_partial_lifecycle_response_even_with_the_rule() {
+    probe_and_exercise_registers(Lifecycle::Partial).await;
+}
+
+enum Lifecycle {
+    Complete,
+    Missing,
+    Partial,
+}
+
+async fn probe_and_exercise_registers(reply: Lifecycle) {
     let host = "s3.example";
     let mut ca_params = CertificateParams::default();
     ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -71,13 +82,18 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
             "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>",
             "</AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>",
         );
+        let (status, lifecycle) = match reply {
+            Lifecycle::Complete => ("200 OK", lifecycle),
+            Lifecycle::Missing => ("200 OK", "<LifecycleConfiguration/>"),
+            Lifecycle::Partial => ("206 Partial Content", lifecycle),
+        };
         let mut replies = vec![
             ("HEAD /test-bucket", "200 OK", "x-amz-bucket-region: us-east-1\r\n", "", None),
             ("GET /test-bucket?versioning", "200 OK", "", versioning, None),
             ("GET /test-bucket?object-lock", "200 OK", "", lock, None),
-            ("GET /test-bucket?lifecycle", "200 OK", "", if has_lifecycle { lifecycle } else { "<LifecycleConfiguration/>" }, None),
+            ("GET /test-bucket?lifecycle", status, "", lifecycle, None),
         ];
-        if has_lifecycle {
+        if matches!(reply, Lifecycle::Complete) {
             replies.extend([
                 ("PUT /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\n", "", Some("if-none-match: *")),
                 ("GET /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\n", "rtdb", None),
@@ -110,6 +126,9 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
                     "<ListBucketResult><IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>", None),
                 ("GET /test-bucket?versions", "206 Partial Content", "",
                     "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>", None),
+                ("GET /test-bucket/registers/one", "206 Partial Content", "etag: \"fixture\"\r\nContent-Range: bytes 0-1/4\r\nConnection: close\r\n", "rt", None),
+                ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\nConnection: close\r\n", "rt", None),
+                ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\n", "rt", Some("range: bytes=0-1")),
             ]);
         }
         for (request, status, headers, body, condition) in replies {
@@ -140,6 +159,11 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
                 body.len(),
             );
             connection.write_all(response.as_bytes()).await.unwrap();
+            if headers.contains("Connection: close\r\n") {
+                connection.shutdown().await.unwrap();
+                connection = listener.accept().await.unwrap()
+                    .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
+            }
         }
     };
     let exercise = async {
@@ -149,7 +173,7 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
         assert!(matches!(missing_region, Err(Error::ProbeRefused { .. })));
         config.region = Some("us-east-1".into());
         let opened = config.open(http, Arc::new(TestCredentials), IoRegion::new(), &StorageRoot::root()).await;
-        if !has_lifecycle {
+        if !matches!(reply, Lifecycle::Complete) {
             assert!(matches!(opened, Err(Error::ProbeRefused { .. })));
             return;
         }
@@ -192,6 +216,11 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
         assert!(matches!(flat, Err(Error::Remote { .. })), "{flat:?}");
         assert!(matches!(direct, Err(Error::Remote { .. })), "{direct:?}");
         assert!(matches!(versions, Err(Error::Remote { .. })), "{versions:?}");
+        let register = provider.registers.get_tagged(&key, &ctx).await;
+        let whole = provider.immutable.read(&key, None, &ctx).await;
+        assert_eq!(provider.immutable.read(&key, Some(0..2), &ctx).await.unwrap(), "rt");
+        assert!(matches!(register, Err(Error::Remote { .. })), "{register:?}");
+        assert!(matches!(whole, Err(Error::Remote { .. })), "{whole:?}");
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }
