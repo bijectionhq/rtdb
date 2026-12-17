@@ -95,7 +95,13 @@ pub enum Shape {
     Count,
     Aggregate { group_by: Vec<String>, measures: Vec<Measure> },
     Text { index: String, query: String, project: Projection, limit: u32, #[serde(default)] after: Option<RankedCursor> },
-    Vector { index: String, vector: Vec<F32>, near: Option<Nearness>, project: Projection, limit: u32, after: Option<RankedCursor> },
+    /// `within` admits only hits at most that cosine distance (`1 − cos`) from `vector`, after the row filter and before
+    /// the top-k window. It is closed and lies in `[0, 2]`.
+    Vector {
+        index: String, vector: Vec<F32>, near: Option<Nearness>, project: Projection, limit: u32, after: Option<RankedCursor>,
+        #[serde(default)]
+        within: Option<F64>,
+    },
     Spatial { index: String, area: SpatialArea, project: Projection, limit: u32, after: Option<RankedCursor> },
     Total { index: String, group: Vec<Value>, frame: Option<TotalFrame> },
     Fuse { components: Vec<FuseComponent>, project: Projection, limit: u32, after: Option<RankedCursor> },
@@ -193,6 +199,14 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFo
     Joined { left: RankedPage<R, D>, right: Vec<RankedPage<R, D>>, right_def: Box<TableDef>, resume: Option<JoinCursor> },
     Described(crate::read::Described),
     EmptyRange { first_occupied: Option<rtdb_value::coord::Version> },
+}
+
+/// A cosine-distance ceiling is finite and lies in `[0, 2]`.
+pub(crate) fn check_within(within: Option<F64>) -> std::result::Result<(), String> {
+    match within {
+        Some(within) if !(0.0..=2.0).contains(&within.0) => Err("A vector distance ceiling lies in [0, 2]".into()),
+        _ => Ok(()),
+    }
 }
 
 /// The row limit a zero or oversized request selects.
@@ -395,8 +409,9 @@ impl Query {
                 project(projection)?;
                 index(name, &|kind| matches!(kind, IndexKind::Text { .. }))
             }
-            Shape::Vector { index: name, vector, near, project: projection, .. } => {
+            Shape::Vector { index: name, vector, near, project: projection, within, .. } => {
                 project(projection)?;
+                check_within(*within)?;
                 index(name, &|kind| matches!(kind, IndexKind::Vector { .. }))?;
                 let IndexKind::Vector { column, .. } = &def.index(name).expect("the index was found").kind else { unreachable!() };
                 if vector.iter().any(|value| !value.0.is_finite()) || vector.iter().all(|value| value.0 == 0.0) {
@@ -474,7 +489,7 @@ impl Query {
     fn vector_rank_in<'q, R: Clone>(
         &'q self, def: &'q TableDef, cut: TimedCut, generation: Option<[u8; 32]>,
     ) -> rtdb_value::error::Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
-        let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { unreachable!() };
+        let Shape::Vector { index, vector, near, project, limit, after, within } = &self.shape else { unreachable!() };
         let Some(IndexKind::Vector { column, filter_fields, recall, .. }) = def.index(index).map(|index| &index.kind) else {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The vector query has no declared index"));
         };
@@ -482,25 +497,26 @@ impl Query {
         let window = match generation {
             Some(generation) => {
                 let cursor_layout = if def.valid_time && !matches!(self.predicate.valid, crate::filter::ValidSelect::At(_)) { 4u8 } else { 1u8 };
-                let ranking = self.ranked_digest(cut, project, *limit, (cursor_layout, index, vector, mode));
+                let ranking = self.ranked_digest(cut, project, *limit, (cursor_layout, index, vector, mode, within));
                 RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
             }
             None => RankedWindow::replay(RankOrder::Ascending, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         };
         let candidates = VectorCandidates::new(&self.predicate, filter_fields, cut.system_time.0, vector.len(), &self.staged);
         Ok((candidates, VectorRanking {
-            column, components: vector, predicate: &self.predicate, mode, window, examined: 0, budget: if mode.requires_exact() { vector::VectorBudget::Exact } else { vector::VectorBudget::Flat },
+            column, components: vector, predicate: &self.predicate, mode, window, examined: 0, within: *within, beyond: 0,
+            budget: if mode.requires_exact() { vector::VectorBudget::Exact } else { vector::VectorBudget::Flat },
         }))
     }
 
     pub(crate) fn exact_vector_replay<'q>(&'q self, def: &'q TableDef, cut: Cut) -> Option<VectorRanking<'q, ()>> {
-        let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { return None; };
+        let Shape::Vector { index, vector, near, project, limit, after, within } = &self.shape else { return None; };
         let Some(IndexKind::Vector { column, recall, .. }) = def.index(index).map(|index| &index.kind) else { return None; };
         let mode = Nearness::resolve(*near, *recall);
         let window = RankedWindow::replay(RankOrder::Ascending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid);
         Some(VectorRanking {
             column, components: vector, predicate: &self.predicate, mode,
-            window, examined: 0, budget: vector::VectorBudget::Exact,
+            window, examined: 0, within: *within, beyond: 0, budget: vector::VectorBudget::Exact,
         })
     }
 }
@@ -833,6 +849,7 @@ mod tests {
     fn vector_query(near: Option<Nearness>) -> Query {
         let mut read = query(Shape::Vector {
             index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near, project: Projection::All, limit: 1, after: None,
+            within: None,
         });
         read.predicate.places.insert(b"q".to_vec());
         read
@@ -892,7 +909,7 @@ mod tests {
         visible.push(vector_row(b"a", b"p", [1.0, 0.0]));
         let mut read = vector_query(Some(Nearness::Exact));
         let (first, served) = vector_page(&read, &visible, &[]).unwrap();
-        assert_eq!(served, VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 5002 });
+        assert_eq!(served, VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 5002, beyond: 0 });
         assert_eq!(first.rows[0].0.0.place.as_slice(), b"p");
         assert_eq!(first.rows[0].1, F64(0.0));
         let cursor = first.resume.unwrap();
@@ -919,7 +936,7 @@ mod tests {
         visible.push(vector_row(b"winner", b"p", [1.0, 0.0]));
         let (page, served) = vector_page(&vector_query(Some(mode)), &visible, &[]).unwrap();
         assert_eq!(page.rows[0].0.0.id, b"winner");
-        assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 257 });
+        assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 257, beyond: 0 });
     }
 
     #[test]
@@ -953,6 +970,65 @@ mod tests {
         assert_eq!(error.expected_calibration_bound(), None);
     }
 
+    fn with_ceiling(mut read: Query, ceiling: f64, limit: u32) -> Query {
+        let Shape::Vector { within, limit: page, .. } = &mut read.shape else { unreachable!() };
+        *within = Some(F64(ceiling));
+        *page = limit;
+        read
+    }
+
+    #[test]
+    fn a_distance_ceiling_filters_before_the_window_and_binds_the_cursor() {
+        // 200 candidates beyond the ceiling rank ahead of nothing: the page fills from the three within it.
+        let mut visible: Vec<_> = (0u16..200).map(|id| vector_row(&id.to_be_bytes(), b"p", [-1.0, 0.0])).collect();
+        visible.push(vector_row(b"near", b"p", [1.0, 0.0]));
+        visible.push(vector_row(b"edge", b"p", [0.0, 1.0]));
+        visible.push(vector_row(b"tied", b"q", [0.0, 2.0]));
+        let read = with_ceiling(vector_query(Some(Nearness::Exact)), 1.0, 2);
+        assert!(read.check(&vector_def()).is_ok());
+        let (first, served) = vector_page(&read, &visible, &[]).unwrap();
+        let ids: Vec<_> = first.rows.iter().map(|((row, ()), _)| row.id.clone()).collect();
+        assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()], "distance exactly at the ceiling is included");
+        assert_eq!(served, VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 203, beyond: 200 });
+        let mut next = read.clone();
+        let Shape::Vector { after, .. } = &mut next.shape else { unreachable!() };
+        *after = first.resume.clone();
+        let (second, _) = vector_page(&next, &visible, &[]).unwrap();
+        assert_eq!(second.rows.iter().map(|((row, ()), _)| row.id.clone()).collect::<Vec<_>>(), [b"tied".to_vec()]);
+        assert!(second.resume.is_none());
+        // The same cursor under another ceiling names another ranking.
+        let mut moved = with_ceiling(vector_query(Some(Nearness::Exact)), 1.5, 2);
+        let Shape::Vector { after, .. } = &mut moved.shape else { unreachable!() };
+        *after = first.resume;
+        let invalid = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate);
+        assert_eq!(moved.vector_rank::<()>(&vector_def(), cut(7), [3; 32]).err().unwrap().kind, invalid);
+        for ceiling in [-0.1, 2.1, f64::NAN] {
+            assert!(with_ceiling(vector_query(None), ceiling, 1).check(&vector_def()).is_err());
+        }
+    }
+
+    #[test]
+    fn omitted_cells_beyond_the_ceiling_make_a_calibrated_page_exact() {
+        let read = with_ceiling(vector_query(Some(Nearness::Approximate { recall: F64(0.95) })), 0.25, 4);
+        let definition = vector_def();
+        let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated();
+        ranking.add(&vector_row(b"a", b"p", [1.0, 0.0]).0, &(), None).unwrap();
+        ranking.add(&vector_row(b"b", b"p", [0.0, 1.0]).0, &(), None).unwrap();
+        // One hit cannot certify recall for four, but every omitted candidate lies beyond the ceiling.
+        assert!(!ranking.certifies_first_page(0.5));
+        assert!(ranking.excludes_omitted(0.5) && !ranking.excludes_omitted(0.25));
+        let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(0.5)).unwrap() else { unreachable!() };
+        assert_eq!(page.rows.len(), 1);
+        assert!(served.exact);
+        assert_eq!((served.bound, served.examined, served.beyond), (F64(0.5), 2, 1));
+        // An omitted cell that can still hold a hit within the ceiling refuses as uncertified.
+        let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated();
+        ranking.add(&vector_row(b"a", b"p", [1.0, 0.0]).0, &(), None).unwrap();
+        assert!(ranking.finish_calibrated(Some(0.25)).is_err());
+    }
+
     #[test]
     fn calibrated_vector_ranking_caps_only_the_passing_rows_from_each_flat_place() {
         let mut read = vector_query(None);
@@ -982,7 +1058,7 @@ mod tests {
         let (page, served) = vector_page(&read, &visible, &staged).unwrap();
         assert_eq!(page.rows[0].0.0.id.as_slice(), b"c");
         assert_eq!(page.rows[0].1, F64(0.0));
-        assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 3 });
+        assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 3, beyond: 0 });
 
         let large: Vec<_> = (0u16..257).map(|id| vector_row(&id.to_be_bytes(), b"p", [1.0, 0.0])).collect();
         assert_eq!(vector_page(&read, &large, &[]).unwrap_err().code.name, rtdb_index::errors::VECTOR_WORK.name);

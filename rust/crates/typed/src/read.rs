@@ -814,7 +814,8 @@ async fn evaluate_pages<S: SectionSource>(
         admission.charge((hits
             * (std::mem::size_of::<crate::query::FusedHit<AdapterRow>>() + components.len() * std::mem::size_of::<Option<u32>>())) as u64)?;
         let mut fused = inputs[0].clone();
-        fused.answer = query.fuse_rank(cut, Some(generation.finalize().into()),
+        let column = |table: &TableName, index: &str| definitions.get(table).and_then(|defined| vector_column(&defined.def, index));
+        fused.answer = query.fuse_rank(cut, Some(generation.finalize().into()), column,
             inputs.iter().map(|input| input.answer.clone()))?;
         if let Some(telemetry) = merged_work.get_mut(number) { telemetry.returned(&fused.answer); }
         answers.push(fused);
@@ -2332,7 +2333,10 @@ async fn vector_ann_answer<S: RankedPageSource>(
     }
     let mut omitted_bound = None;
     for (bound, place, path, required) in cells {
-        if calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_first_page(bound) {
+        // Cells are ordered by their distance lower bound, so once one lies beyond the ceiling every later one does.
+        if ranking.excludes_omitted(bound)
+            || (calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_first_page(bound))
+        {
             omitted_bound = Some(bound);
             break;
         }
@@ -2384,6 +2388,14 @@ async fn text_answer<S: SectionSource>(
     text_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
 }
 
+/// The stored vector column a vector projection of `def` ranks.
+fn vector_column(def: &TableDef, index: &str) -> Option<String> {
+    match def.index(index).map(|index| &index.kind) {
+        Some(IndexKind::Vector { column, .. }) => Some(column.clone()),
+        _ => None,
+    }
+}
+
 /// Replay the original logical cursor against the assigned clock and the predecessor's signed rank sources.
 pub async fn replay_ranked<S: RankedPageSource>(
     source: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
@@ -2404,7 +2416,9 @@ pub async fn replay_ranked<S: RankedPageSource>(
                     _ => unreachable!("fusion uses text and vector ranks"),
                 });
             }
-            query.fuse_rank(cut, None, answers)
+            query.fuse_rank(cut, None, |table: &TableName, index: &str| {
+                (*table == defined.def.table).then(|| vector_column(&defined.def, index)).flatten()
+            }, answers)
         }
         _ => Err(invalid_predicate("The observation does not name a signed ranked read")),
     }

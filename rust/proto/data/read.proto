@@ -236,6 +236,9 @@ message Query {
     }
     // Selects an exact read at this cut, including when ReadRequest.at is omitted.
     RankedCursor after = 7;
+    // Closed ceiling on cosine distance (1 - cos) in [0, 2], applied after the filter and before the top hits.
+    // In a fusion it also bounds every hit of the component's table.
+    optional double within = 8;
   }
   // Weighted reciprocal-rank fusion of 2 to 32 rankings at the read's cut.
   // The enclosing Query has no predicate or staged overlay for this shape.

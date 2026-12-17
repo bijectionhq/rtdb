@@ -1755,7 +1755,7 @@ mod tests {
                 families: Default::default(), valid: ValidSelect::All,
                 filter: Some(Filter::Compare { column: Column::Field("part".into()), op: Compare::Eq, value: Value::Binary(b"match".to_vec()) }),
             },
-            shape: Shape::Vector { index: "by_part".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 0, after: None },
+            shape: Shape::Vector { index: "by_part".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 0, after: None, within: None },
             staged: Staged::default(),
             section_after: None,
         };

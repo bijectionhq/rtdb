@@ -699,7 +699,9 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
         Nearness::Exact => (Mode::Exact, 1.0),
         Nearness::Approximate { recall } => (Mode::Approximate, recall.0),
     };
-    proto::VectorServed { mode: mode as i32, recall_target, exact: served.exact, bound: served.bound.0, examined: served.examined }
+    proto::VectorServed {
+        mode: mode as i32, recall_target, exact: served.exact, bound: served.bound.0, examined: served.examined, beyond: served.beyond,
+    }
 }
 
 fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
@@ -822,6 +824,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
             project: projection(vector.project.as_ref()),
             limit: vector.limit,
             after: vector.after.as_ref().map(ranked_cursor).transpose()?,
+            within: vector.within.map(F64),
         },
         Wire::Spatial(spatial) => Shape::Spatial {
             index: spatial.index.clone(),
@@ -853,7 +856,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                         FuseRank::Text { index: probe.index.clone(), query: probe.query.clone() },
                     Rank::Vector(probe) if probe.after.is_none() && probe.project.is_none() && probe.limit == 0 =>
                         FuseRank::Vector { index: probe.index.clone(), vector: probe.vector.iter().copied().map(F32).collect(),
-                            near: nearness(probe.nearness.as_ref())? },
+                            near: nearness(probe.nearness.as_ref())?, within: probe.within.map(F64) },
                     _ => return Err(invalid("fusion components use the fusion projection, cut and depth")),
                 };
                 Ok(FuseComponent {

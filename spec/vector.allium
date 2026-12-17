@@ -85,6 +85,9 @@ rule StreamCoveredVectorPartition {
     -- The first-page certification uses a strict bound that allows for rounding into the float32 router domain.
     -- Other reads use the flat section, including recall one and reads with null or residual versions.
     -- Typed nearest reads route only over places the reader admits whole (read TypedRead).
+    -- A typed distance ceiling admits a scored candidate only at most that cosine distance, after the filter and before the window.
+    -- It counts excluded candidates, binds the cursor, and stops probing at the first cell whose bound exceeds it;
+    -- that read is exact under the ceiling. In a fusion the ceiling bounds every hit of its table.
     -- The SQL resolver and final sort retain visibility, expression evaluation, offset and fetch.
     when: VectorPartitionStreamed(gen, stream)
     requires: gen.present

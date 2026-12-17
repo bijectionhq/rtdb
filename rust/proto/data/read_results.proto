@@ -176,6 +176,8 @@ message VectorServed {
   double bound = 4;
   // Number of candidates scored, including candidates before the cursor.
   uint64 examined = 5;
+  // Scored candidates the query's distance ceiling excluded before ranking. Each is counted in examined.
+  uint64 beyond = 6;
 }
 
 // The single staged index whose coverage a writer is asked to observe.

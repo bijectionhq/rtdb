@@ -1,4 +1,8 @@
 //! Weighted reciprocal-rank fusion at one authorized cut.
+//!
+//! A vector component's distance ceiling bounds every hit of its table: a row it would exclude, or one without a
+//! stored vector, cannot enter the fusion through another component. Each component still ranks its own top 128
+//! before that bound applies, and reports `truncated` when its ranking continued past that depth.
 
 use std::collections::BTreeMap;
 
@@ -6,7 +10,8 @@ use rtdb_value::{coord::TimedCut, error::{Anomaly, ConflictKind, Kind, Result}};
 use serde::{Deserialize, Serialize};
 
 use super::{Answer, Nearness, Projection, Query, RankOrder, RankedPage, RankedWindow, Shape, Staged};
-use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
+use crate::{filter::Predicate, model::{F32, F64, Row, TableName, Value}};
+use rtdb_index::router::cosine_distance;
 
 pub const MAX_FUSE_COMPONENTS: usize = 32;
 /// The depth of every component's ranking, whatever the fused limit or page.
@@ -16,7 +21,11 @@ const RANK_OFFSET: f64 = 60.0;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FuseRank {
     Text { index: String, query: String },
-    Vector { index: String, vector: Vec<F32>, near: Option<Nearness> },
+    Vector {
+        index: String, vector: Vec<F32>, near: Option<Nearness>,
+        #[serde(default)]
+        within: Option<F64>,
+    },
 }
 
 impl FuseRank {
@@ -43,8 +52,8 @@ impl FuseComponent {
             FuseRank::Text { index, query } => Shape::Text {
                 index: index.clone(), query: query.clone(), project, limit, after: None,
             },
-            FuseRank::Vector { index, vector, near } => Shape::Vector {
-                index: index.clone(), vector: vector.clone(), near: *near, project, limit, after: None,
+            FuseRank::Vector { index, vector, near, within } => Shape::Vector {
+                index: index.clone(), vector: vector.clone(), near: *near, project, limit, after: None, within: *within,
             },
         };
         Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None }
@@ -99,6 +108,11 @@ impl Query {
         if *limit > MAX_FUSE_WINDOW {
             return Err("A fused page holds at most 128 hits".into());
         }
+        for component in components {
+            if let FuseRank::Vector { within, .. } = &component.rank {
+                super::check_within(*within)?;
+            }
+        }
         if components.iter().any(|component| !component.weight.0.is_finite() || component.weight.0 < 0.0)
             || components.iter().all(|component| component.weight.0 == 0.0)
         {
@@ -122,10 +136,33 @@ impl Query {
         components.iter().all(|component| component.predicate == self.predicate && component.staged == components[0].staged)
     }
 
+    /// The ceilings that bound the hits of each table: the stored vector column of each ceilinged vector
+    /// component, resolved by `column` from the component's table and index, with its probe and ceiling.
+    fn fuse_ceilings<'q>(
+        components: &'q [FuseComponent], column: impl Fn(&TableName, &str) -> Option<String>,
+    ) -> Result<Vec<(&'q TableName, String, &'q [F32], f64)>> {
+        components.iter().filter_map(|component| {
+            let FuseRank::Vector { index, vector, within: Some(within), .. } = &component.rank else { return None };
+            let table = &component.predicate.table;
+            Some(column(table, index).map(|column| (table, column, vector.as_slice(), within.0)).ok_or_else(|| {
+                Anomaly::from_code(crate::errors::INVALID_PREDICATE, "A fusion vector component names no vector projection")
+            }))
+        }).collect()
+    }
+
     pub(crate) fn fuse_rank<R: Clone + Eq>(
-        &self, cut: TimedCut, generation: Option<[u8; 32]>, answers: impl IntoIterator<Item = Answer<(Row, R)>>,
+        &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
+        answers: impl IntoIterator<Item = Answer<(Row, R)>>,
     ) -> Result<Answer<(Row, R)>> {
         let Shape::Fuse { components, project, limit, after } = &self.shape else { unreachable!() };
+        let ceilings = Self::fuse_ceilings(components, column)?;
+        let within_ceilings = |table: &TableName, row: &Row| ceilings.iter()
+            .filter(|(bounded, ..)| *bounded == table)
+            .all(|(_, column, probe, within)| match row.columns.get(column) {
+                Some(Value::Vector(stored)) => cosine_distance(stored.iter().map(|value| value.0), probe.iter().map(|value| value.0))
+                    .is_some_and(|distance| distance <= *within),
+                _ => false,
+            });
         let mut candidates = BTreeMap::new();
         let mut footprints = Vec::with_capacity(components.len());
         let mut served = Vec::with_capacity(components.len());
@@ -162,6 +199,7 @@ impl Query {
             }
         }
         let candidates: Vec<_> = candidates.into_iter().filter_map(|(key, (image, ranks))| {
+            if !within_ceilings(&key.0, &image.0) { return None; }
             let score = fusion_score(components.iter().zip(&ranks).map(|(component, rank)| (component.weight, *rank)))?;
             Some((key, image, score, ranks))
         }).collect();
@@ -198,6 +236,59 @@ mod tests {
     use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
 
+    fn unranked(_: &TableName, _: &str) -> Option<String> { None }
+
+    #[test]
+    fn a_vector_ceiling_bounds_text_hits_of_its_table_and_excludes_rows_without_a_vector() {
+        let predicate = Predicate {
+            table: TableName::new("app", "docs").unwrap(), places: [b"one".to_vec()].into(), families: Default::default(),
+            valid: crate::filter::ValidSelect::All, filter: None,
+        };
+        let text = FuseComponent {
+            predicate: predicate.clone(), rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
+            weight: F64(1.0), staged: Staged::default(),
+        };
+        let vector = FuseComponent {
+            predicate: predicate.clone(),
+            rank: FuseRank::Vector { index: "near".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact), within: Some(F64(1.0)) },
+            weight: F64(1.0), staged: Staged::default(),
+        };
+        let query = Query {
+            predicate: predicate.clone(),
+            shape: Shape::Fuse { components: vec![text, vector], project: Projection::All, limit: 8, after: None },
+            staged: Staged::default(), section_after: None,
+        };
+        let row = |id: &[u8], stored: Option<[f32; 2]>| Row {
+            id: id.to_vec(), place: b"one".to_vec(), units: Default::default(),
+            valid: crate::model::ValidTime { from: 0, to: None }, expires: None,
+            columns: stored.map(|stored| ("v".to_owned(), Value::Vector(stored.map(F32).to_vec()))).into_iter().collect(),
+        };
+        // Distance 0 (near), exactly 1 (closed), 2 (beyond) and no stored vector.
+        let near = row(b"near", Some([1.0, 0.0]));
+        let edge = row(b"edge", Some([0.0, 1.0]));
+        let far = row(b"far", Some([-1.0, 0.0]));
+        let missing = row(b"missing", None);
+        let text_window = Answer::Ranked(RankedPage {
+            rows: [&far, &missing, &edge, &near].into_iter().map(|row| ((row.clone(), ()), F64(1.0))).collect(),
+            resume: None, footprint: (&predicate).into(),
+        });
+        let vector_window = Answer::Nearest {
+            page: RankedPage { rows: vec![((near.clone(), ()), F64(0.0))], resume: None, footprint: (&predicate).into() },
+            served: crate::query::VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 4, beyond: 1 },
+        };
+        let column = |table: &TableName, index: &str| (table.table == "docs" && index == "near").then(|| "v".to_owned());
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let Answer::Fused { page, .. } = query.fuse_rank(cut, None, column, [text_window, vector_window]).unwrap()
+            else { unreachable!() };
+        let ids: Vec<_> = page.rows.iter().map(|(hit, _)| hit.row.0.id.clone()).collect();
+        assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()]);
+        let error = query.fuse_rank(cut, None, unranked, [
+            Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&predicate).into() }),
+            Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&predicate).into() }),
+        ]).unwrap_err();
+        assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
+    }
+
     #[test]
     fn overlapping_fusion_images_must_agree_before_projection() {
         let table = TableName::new("app", "docs").unwrap();
@@ -229,15 +320,15 @@ mod tests {
         });
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let error = Kind::Conflict(ConflictKind::FusionImageConflict);
-        assert!(query.fuse_rank(cut, None, [answer(image(1), 0), answer(image(2), 0)])
+        assert!(query.fuse_rank(cut, None, unranked, [answer(image(1), 0), answer(image(2), 0)])
             .unwrap_err().is(&error));
         let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
         components.reverse();
-        assert!(query.fuse_rank(cut, None, [answer(image(2), 0), answer(image(1), 0)])
+        assert!(query.fuse_rank(cut, None, unranked, [answer(image(2), 0), answer(image(1), 0)])
             .unwrap_err().is(&error));
-        assert!(query.fuse_rank(cut, None, [answer(image(1), 0), answer(image(1), 1)])
+        assert!(query.fuse_rank(cut, None, unranked, [answer(image(1), 0), answer(image(1), 1)])
             .unwrap_err().is(&error));
-        let Answer::Fused { page, .. } = query.fuse_rank(cut, None, [
+        let Answer::Fused { page, .. } = query.fuse_rank(cut, None, unranked, [
             answer(image(1), 0), answer(image(1), 0),
         ]).unwrap() else { unreachable!() };
         assert!(page.rows[0].0.row.0.columns.is_empty());
@@ -319,8 +410,8 @@ mod tests {
         let canonical: f64 = 0.3 / 63.0 + 0.3 / 62.0 + 0.3 / 61.0;
         assert_ne!(canonical, 0.3 / 61.0 + 0.3 / 62.0 + 0.3 / 63.0);
         let forward = fused((0..3).map(|_| component(&docs, 0.3)).collect(), 4);
-        let hits = page(forward.fuse_rank(cut, None, windows.iter().map(|ids| window(&docs, ids))).unwrap());
-        let reversed = page(forward.fuse_rank(cut, None, windows.iter().rev().map(|ids| window(&docs, ids))).unwrap());
+        let hits = page(forward.fuse_rank(cut, None, unranked, windows.iter().map(|ids| window(&docs, ids))).unwrap());
+        let reversed = page(forward.fuse_rank(cut, None, unranked, windows.iter().rev().map(|ids| window(&docs, ids))).unwrap());
         assert_eq!(hits.rows[0].0.row.0.id, b"x");
         assert_eq!(hits.rows[0].0.ranks, [Some(1), Some(2), Some(3)]);
         assert_eq!(hits.rows[0].1.0.to_bits(), canonical.to_bits());
@@ -334,7 +425,7 @@ mod tests {
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let mut query = fused(vec![component(&second, 1.0), component(&first, 1.0)], 1);
         let inputs = || [window(&second, &["same"]), window(&first, &["same"])];
-        let head = page(query.fuse_rank(cut, Some([1; 32]), inputs()).unwrap());
+        let head = page(query.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap());
         assert_eq!(head.rows.len(), 1);
         assert_eq!(head.rows[0].0.table, first.table);
         assert_eq!(head.rows[0].0.ranks, [None, Some(1)]);
@@ -343,7 +434,7 @@ mod tests {
 
         let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
         *after = Some(cursor);
-        let tail = page(query.fuse_rank(cut, Some([1; 32]), inputs()).unwrap());
+        let tail = page(query.fuse_rank(cut, Some([1; 32]), unranked, inputs()).unwrap());
         assert_eq!(tail.rows.len(), 1);
         assert_eq!(tail.rows[0].0.table, second.table);
         assert_eq!(tail.rows[0].0.ranks, [Some(1), None]);
@@ -351,9 +442,9 @@ mod tests {
         assert!(tail.resume.is_none());
 
         let changed = || [window(&second, &["same", "other"]), window(&first, &["same"])];
-        let error = query.fuse_rank(cut, Some([1; 32]), changed()).unwrap_err();
+        let error = query.fuse_rank(cut, Some([1; 32]), unranked, changed()).unwrap_err();
         assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
-        let error = query.fuse_rank(cut, Some([2; 32]), inputs()).unwrap_err();
+        let error = query.fuse_rank(cut, Some([2; 32]), unranked, inputs()).unwrap_err();
         assert!(error.is(&Kind::Conflict(ConflictKind::RankedContinuationStale)));
     }
 
@@ -375,7 +466,7 @@ mod tests {
                 version: rtdb_value::coord::Version(0), ordinal: 0, valid_from: 0,
             },
         });
-        let Answer::Fused { truncated, .. } = query.fuse_rank(cut, None, [window(&docs, &["x"]), continued]).unwrap()
+        let Answer::Fused { truncated, .. } = query.fuse_rank(cut, None, unranked, [window(&docs, &["x"]), continued]).unwrap()
             else { unreachable!() };
         assert_eq!(truncated, [false, true]);
     }
@@ -408,7 +499,7 @@ mod tests {
                 footprint.derived = Some(DerivedFootprint::ranges(section.clone(), Vec::new()));
                 Answer::<(Row, ())>::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint })
             });
-            query.fuse_rank(cut, Some([1; 32]), inputs).unwrap()
+            query.fuse_rank(cut, Some([1; 32]), unranked, inputs).unwrap()
         };
         let Answer::Fused { page, footprints, .. } = rank(&query) else { unreachable!() };
         assert_eq!(page.footprint.derived.unwrap().sections().collect::<Vec<_>>(), sections.iter().collect::<Vec<_>>());

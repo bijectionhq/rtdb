@@ -1528,7 +1528,7 @@ fn notes_fusion(
     Shape::Fuse {
         components: vec![
             component(FuseRank::Text { index: text_index.into(), query: "fox".into() }),
-            component(FuseRank::Vector { index: vector_index.into(), vector, near }),
+            component(FuseRank::Vector { index: vector_index.into(), vector, near, within: None }),
         ],
         project: Projection::All, limit: 1, after: None,
     }
@@ -2004,7 +2004,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Vector {
-        index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 1, after: None,
+        index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 1, after: None, within: None,
     });
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("wanted".into()),
@@ -3604,7 +3604,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
     let near = Some(Nearness::Approximate { recall: F64(0.9) });
     let mut observations = Vec::new();
     for shape in [
-        Shape::Vector { index: "vectors".into(), vector: vector.clone(), near, project: Projection::All, limit: 1, after: None },
+        Shape::Vector { index: "vectors".into(), vector: vector.clone(), near, project: Projection::All, limit: 1, after: None, within: None },
         notes_fusion("words", "vectors", vector, near),
     ] {
         let mut query = notes_query(shape);
@@ -3686,7 +3686,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
     let mut guards = Vec::new();
     for shape in [
         Shape::Text { index: "words".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None },
-        Shape::Vector { index: "vectors".into(), vector: vector.clone(), near, project: Projection::All, limit: 1, after: None },
+        Shape::Vector { index: "vectors".into(), vector: vector.clone(), near, project: Projection::All, limit: 1, after: None, within: None },
         notes_fusion("words", "vectors", vector, near),
     ] {
         let mut query = notes_query(shape);

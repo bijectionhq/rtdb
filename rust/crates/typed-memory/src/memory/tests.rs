@@ -2672,7 +2672,7 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
     let mut query = Query {
         shape: Shape::Vector {
             index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(mode),
-            project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 1, after: None,
+            project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 1, after: None, within: None,
         },
         ..text()
     };
@@ -2753,7 +2753,7 @@ fn scoped_vector_query(places: &[&[u8]], staged: rtdb_typed::query::Staged) -> Q
         shape: Shape::Vector {
             index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)],
             near: Some(Nearness::Approximate { recall: F64(0.9) }),
-            project: Projection::All, limit: 2, after: None,
+            project: Projection::All, limit: 2, after: None, within: None,
         },
         staged,
         ..text()
@@ -2888,7 +2888,7 @@ fn a_place_scoped_vector_rank_ignores_unadmitted_places_in_its_candidates_and_pa
         Mutation::Put { table, row }
     }, Shape::Vector {
         index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
-        project: Projection::All, limit: 2, after: None,
+        project: Projection::All, limit: 2, after: None, within: None,
     });
 }
 
@@ -2995,7 +2995,7 @@ fn a_place_scoped_vector_rank_never_opens_an_unadmitted_place_between_admitted_o
         Mutation::Put { table, row }
     }, Shape::Vector {
         index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
-        project: Projection::All, limit: 3, after: None,
+        project: Projection::All, limit: 3, after: None, within: None,
     });
 }
 

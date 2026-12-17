@@ -343,6 +343,7 @@ fn codec_round_trips_every_typed_query_shape() {
             project: project.clone(),
             limit: 5,
             after: Some(ranked()),
+            within: Some(F64(0.4)),
         },
         Shape::Spatial {
             index: "points".into(),
@@ -371,7 +372,7 @@ fn codec_round_trips_every_typed_query_shape() {
                 FuseComponent {
                     predicate: Predicate { table: TableName::new("app", "embeddings").unwrap(), ..selection_predicate() },
                     rank: FuseRank::Vector { index: "embeddings".into(), vector: vec![F32(1.0)],
-                        near: Some(Nearness::Approximate { recall: F64(0.75) }) },
+                        near: Some(Nearness::Approximate { recall: F64(0.75) }), within: None },
                     weight: F64(0.75), staged: Default::default(),
                 },
             ],
@@ -638,6 +639,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         exact: false,
         bound: F64(0.6),
         examined: 7,
+        beyond: 3,
     };
     let fused = RankedPage {
         rows: vec![(

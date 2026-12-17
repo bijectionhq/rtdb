@@ -386,6 +386,7 @@ pub fn query_to_wire(
             project,
             limit,
             after,
+            within,
         } => q::Shape::Vector(q::Vector {
             index: index.clone(),
             vector: vector.iter().map(|value| value.0).collect(),
@@ -393,6 +394,7 @@ pub fn query_to_wire(
             limit: *limit,
             nearness: near.map(nearness_to_wire),
             after: after.as_ref().map(ranked_cursor_to_wire),
+            within: within.map(|within| within.0),
         }),
         Shape::Spatial {
             index,
@@ -442,9 +444,10 @@ pub fn query_to_wire(
                     FuseRank::Text { index, query } => Rank::Text(q::Text {
                         index: index.clone(), query: query.clone(), limit: 0, project: None, after: None,
                     }),
-                    FuseRank::Vector { index, vector, near } => Rank::Vector(q::Vector {
+                    FuseRank::Vector { index, vector, near, within } => Rank::Vector(q::Vector {
                         index: index.clone(), vector: vector.iter().map(|value| value.0).collect(),
                         limit: 0, nearness: near.map(nearness_to_wire), project: None, after: None,
+                        within: within.map(|within| within.0),
                     }),
                 };
                 Ok(Component { table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,

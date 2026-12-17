@@ -131,6 +131,9 @@ pub struct VectorRanking<'q, R> {
     pub(super) mode: Nearness,
     pub(super) window: RankedWindow<'q, R>,
     pub(super) examined: u64,
+    /// The closed cosine-distance ceiling, applied after the row filter and before the window.
+    pub(super) within: Option<F64>,
+    pub(super) beyond: u64,
     pub(super) budget: VectorBudget,
 }
 
@@ -158,6 +161,12 @@ impl<R: Clone> VectorRanking<'_, R> {
             Nearness::Approximate { recall } => calibration.cells(self.window.page_size(), recall.0, leaves),
             Nearness::Exact => leaves,
         }
+    }
+
+    /// Whether every candidate at or past `omitted_bound` lies beyond the distance ceiling, so the omitted cells
+    /// cannot hold a hit and the ranking is exact under the ceiling whatever its recall target.
+    pub fn excludes_omitted(&self, omitted_bound: f64) -> bool {
+        self.within.is_some_and(|within| omitted_bound > within.0)
     }
 
     /// Certifies the fixed candidate ranking independently of a page cursor.
@@ -189,6 +198,10 @@ impl<R: Clone> VectorRanking<'_, R> {
             return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
         }
         self.examined += 1;
+        if self.within.is_some_and(|within| distance > within) {
+            self.beyond += 1;
+            return Ok(());
+        }
         if let VectorBudget::Calibrated(first_page) = &mut self.budget {
             first_page.observe(distance.0);
         }
@@ -202,12 +215,18 @@ impl<R: Clone> VectorRanking<'_, R> {
     pub fn finish(self) -> Answer<(Row, R)> {
         Answer::Nearest {
             page: self.window.finish(),
-            served: VectorServed { mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined },
+            served: VectorServed { mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined, beyond: self.beyond },
         }
     }
 
     pub fn finish_calibrated(self, omitted_bound: Option<f64>) -> Result<Answer<(Row, R)>> {
         let Some(bound) = omitted_bound else { return Ok(self.finish()); };
+        if self.excludes_omitted(bound) {
+            return Ok(Answer::Nearest {
+                page: self.window.finish(),
+                served: VectorServed { mode: self.mode, exact: true, bound: F64(bound), examined: self.examined, beyond: self.beyond },
+            });
+        }
         let uncertified = || Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
         let Nearness::Approximate { recall } = self.mode else { return Err(uncertified()); };
         if self.mode.requires_exact() { return Err(uncertified()); }
@@ -220,7 +239,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         }
         Ok(Answer::Nearest {
             page: self.window.finish(),
-            served: VectorServed { mode: self.mode, exact: false, bound: F64(bound), examined: self.examined },
+            served: VectorServed { mode: self.mode, exact: false, bound: F64(bound), examined: self.examined, beyond: self.beyond },
         })
     }
 }

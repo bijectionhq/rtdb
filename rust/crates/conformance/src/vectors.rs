@@ -1254,7 +1254,7 @@ impl Fixture {
                             near: None,
                             project: project.clone(),
                             limit: 32,
-                            after: None,
+                            after: None, within: None,
                         },
                     ),
                     expected(),
@@ -1289,7 +1289,7 @@ impl Fixture {
                                 },
                                 FuseComponent {
                                     predicate: predicate(&def, HERE),
-                                    rank: FuseRank::Vector { index: "by_embedding".into(), vector, near: None },
+                                    rank: FuseRank::Vector { index: "by_embedding".into(), vector, near: None, within: None },
                                     weight: F64(1.0), staged: Default::default(),
                                 },
                             ],

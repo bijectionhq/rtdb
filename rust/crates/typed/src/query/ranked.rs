@@ -104,6 +104,8 @@ pub struct VectorServed {
     pub exact: bool,
     pub bound: F64,
     pub examined: u64,
+    /// Examined candidates the read's distance ceiling excluded before ranking. Each is also counted in `examined`.
+    pub beyond: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

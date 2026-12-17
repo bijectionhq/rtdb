@@ -704,11 +704,15 @@ fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, S
             "an omitted-vector distance bound must lie in [0, 2]",
         ));
     }
+    if served.beyond > served.examined {
+        return Err(invalid("a vector answer cannot exclude more candidates than it examined"));
+    }
     Ok(VectorServed {
         mode,
         exact: served.exact,
         bound: F64(served.bound),
         examined: served.examined,
+        beyond: served.beyond,
     })
 }
 
@@ -818,6 +822,7 @@ mod tests {
                     exact: true,
                     bound: F64(2.0),
                     examined: 0,
+                    beyond: 0,
                 },
             },
             section_footprint: None,
