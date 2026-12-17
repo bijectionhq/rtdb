@@ -76,6 +76,7 @@
 -- S3 staged uploads with tokens that lack part checksums can be aborted or checked for prior completion, and must be restaged to complete.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.
 -- Each page must be flat and consistent with the requested scope, entry count and continuation state.
+-- S3 object, direct-child and version listings request literal names and refuse any declared key encoding before using names or markers.
 -- An S3 object or version page declaring zero capacity cannot establish absence, even when it reports no entries and no continuation.
 -- A truncated inventory page without an advancing continuation refuses the listing, including when S3 version inventory lacks a key marker.
 -- A complete object listing or cloud erasure refuses any continuation already observed in that traversal, including a non-adjacent repeat.

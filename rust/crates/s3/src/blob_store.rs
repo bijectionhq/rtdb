@@ -645,6 +645,7 @@ fn version_request_matches(
         && page.prefix().is_none_or(|value| value == prefix.unwrap_or_default())
         && page.key_marker().is_none_or(|key| key == markers.map_or("", |m| m.key.as_str()))
         && page.version_id_marker().is_none_or(|id| id == markers.and_then(|m| m.version.as_deref()).unwrap_or_default())
+        && page.encoding_type().is_none()
         && page.delimiter().is_none_or(str::is_empty)
         && page.common_prefixes().is_empty()
         && prefix.is_none_or(|prefix| {
@@ -871,6 +872,12 @@ impl BlobStore for S3BlobStore {
                 .delimiter("/").max_keys(limit.get() as i32)
                 .set_continuation_token(continuation.clone())
                 .send().await.map_err(|error| map_sdk_error(prefix, error))?;
+            if page.encoding_type().is_some() {
+                return Err(Error::Remote {
+                    key: prefix.to_string(),
+                    message: "S3 child listing returned an unrequested key encoding".into(),
+                });
+            }
             let bound = s3_child_request_matches(&page, &self.bucket, &directory, continuation.as_deref());
             let (tail, consistent) = s3_child_pagination(&page, bound);
             let entries = page.contents().iter().map(|object| ProviderChild::Object(object.key()))
@@ -1482,6 +1489,18 @@ mod tests {
                 ("POST /test-bucket/fork?uploads", "", "<InitiateMultipartUploadResult><UploadId>fixture-upload</UploadId></InitiateMultipartUploadResult>"),
                 ("PUT /test-bucket/fork?", "ETag: \"fixture-part\"\r\n", ""),
                 ("POST /test-bucket/fork?uploadId=fixture-upload", "", "<CompleteMultipartUploadResult><ETag>\"fixture-unit\"</ETag></CompleteMultipartUploadResult>"),
+                ("GET /test-bucket?list-type=2", "", concat!(
+                    "<ListBucketResult><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated>",
+                    "<Contents><Key>fork/a%20b</Key><Size>4</Size><ETag>&quot;data&quot;</ETag></Contents></ListBucketResult>",
+                )),
+                ("GET /test-bucket?list-type=2", "", concat!(
+                    "<ListBucketResult><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated>",
+                    "<Contents><Key>fork/a%20b</Key></Contents></ListBucketResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>fork</Key><VersionId>data</VersionId></Version></ListVersionsResult>",
+                )),
                 ("GET /test-bucket?versions", "", concat!(
                     "<ListVersionsResult><IsTruncated>false</IsTruncated>",
                     "<Version><Key>fork</Key><VersionId>data</VersionId><Size>4</Size></Version>",
@@ -1592,6 +1611,10 @@ mod tests {
             let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap();
             assert!(matches!(result, CreateOutcome::Created(_)));
             assert_eq!(parts.load(Ordering::SeqCst), 1);
+            assert!(matches!(store.list_page(Some(&key), None, 1, &ReadContext::foreground()).await, Err(Error::Remote { .. })));
+            let children = ChildRequest { limit: NonZeroUsize::new(1).unwrap(), cursor: None };
+            assert!(matches!(store.list_children(&key, children, &ReadContext::foreground()).await, Err(Error::Remote { .. })));
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
             assert!(matches!(store.list_versions(None, None, 1).await, Err(Error::Remote { .. })));
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
@@ -1649,6 +1672,7 @@ mod tests {
             request.clone().key_marker("dir/b").build(),
             request.clone().version_id_marker("one").build(),
             request.clone().delimiter("/").build(),
+            request.clone().encoding_type(aws_sdk_s3::types::EncodingType::Url).build(),
             request.common_prefixes(aws_sdk_s3::types::CommonPrefix::builder().prefix("dir/sub/").build()).build(),
         ] {
             assert!(!matches(page));
