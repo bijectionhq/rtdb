@@ -2,12 +2,14 @@
 //! [`KeeperBoundary`] implementations and decorators (Pass O §3.2, N10(b), N23).
 
 use bytes::Bytes;
-use logkeeper::{Condition, RegisterError, Objects};
+use logkeeper::{Condition, Objects, RegisterError};
+use logkeeper_proto::TaggedObject;
 
-/// Exercises absent read, create-only put, CAS conflict, CAS update, and readback over any
+/// Exercises absent read, create-only put, CAS conflict, CAS update, and conditional readback over any
 /// [`Objects`].
 pub async fn exercise_registers(store: &dyn Objects, key: &str) {
     assert_eq!(store.get(key).await.unwrap(), None);
+    assert_eq!(store.get_if_changed(key, None).await.unwrap(), TaggedObject::Missing);
 
     let t1 = store
         .put_if(key, Bytes::from_static(b"v1"), Condition::Absent)
@@ -23,6 +25,7 @@ pub async fn exercise_registers(store: &dyn Objects, key: &str) {
     let (body, observed) = store.get(key).await.unwrap().unwrap();
     assert_eq!(body, Bytes::from_static(b"v1"));
     assert_eq!(observed, t1);
+    assert_eq!(store.get_if_changed(key, Some(&t1)).await.unwrap(), TaggedObject::Unchanged);
 
     let t2 = store
         .put_if(key, Bytes::from_static(b"v2"), Condition::Matches(t1.clone()))
@@ -30,13 +33,15 @@ pub async fn exercise_registers(store: &dyn Objects, key: &str) {
         .unwrap();
     assert_eq!(
         store
-            .put_if(key, Bytes::from_static(b"stale"), Condition::Matches(t1))
+            .put_if(key, Bytes::from_static(b"stale"), Condition::Matches(t1.clone()))
             .await,
         Err(RegisterError::Lost)
     );
     let (body2, observed2) = store.get(key).await.unwrap().unwrap();
     assert_eq!(body2, Bytes::from_static(b"v2"));
     assert_eq!(observed2, t2);
+    assert_eq!(store.get_if_changed(key, Some(&t2)).await.unwrap(), TaggedObject::Unchanged);
+    assert_eq!(store.get_if_changed(key, Some(&t1)).await.unwrap(), TaggedObject::Changed(body2, t2));
 }
 
 #[cfg(test)]
