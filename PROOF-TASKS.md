@@ -3449,3 +3449,125 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - regression source (unrun): `dependency.rs` `a_dependency_names_its_table_and_row_and_widens_past_its_bound`; `mask.rs` `an_erase_closes_the_dependencies_of_the_receipts_before_it`, `a_withheld_answer_is_closed_whatever_the_ledger_holds`, `an_inherited_erase_closes_dependencies_below_its_reflection`; `read_set/tests.rs` `a_count_is_a_read_of_the_rows_it_counted_on_every_shard`, `an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own`; `plan.rs` `a_line_orders_an_inherited_erase_at_its_own_reflection`, `a_receipt_file_attached_to_a_closed_unit_is_searched_and_its_versions_become_tombstones`; `memory/tests.rs` `an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table`, `an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased`; `writer/src/pipeline/tests/adapter.rs` `a_conditional_erase_withholds_its_branch_from_every_retry`.
 - stale text checks, by reading: bulk closures left the source, so these Codex-owned checks name text that is gone: `shells/bulk-retire-after-resolution.json`, `shells/bulk-mask-refuses-write.json`, `shells/lazy-mask-per-unit.json` (LF1), `shells/erased-units.json` (the four `read_into` and entry-field checks), `shells/placed-erase-receipt.json` (the page-name and create-only checks), `shells/predicate-erasure.json` (the `read_into` deadline check), `shell_tests/history.py` `test_r106_bulk_closure_mutants` and its `close_bulk` mutant, `SHELL-LAWS.md` BK2 and the shell list in `spec/README.md`. `shells/bulk-mask-before-unfence.json` was not read.
 - Verify: none yet.
+
+## P7-11-ideal-to-terminal-log Compose Logkeeper `Ideal.Sys` into `RTDB.Writer.TerminalLog` and `RTDB.System.Multi.Logkeeper`
+
+- status: todo
+- note: Phase 7 lane 11 (formal composition). Source reading and Bijection-side composition prototype only; nothing compiled, proved, tested, linted or generated. Refines and connects `FencedLog and TerminalLog from Logkeeper Ideal.Sys` (`PROOF-TASKS.md:2305`), `P6-04-placement-is-the-tenure`, `RTDB.Serve.Placement` replacement (Lane 10, `C13-12`) and Logkeeper `RTDB-EXPORT`.
+- files: `verification/rtdb/RTDB/Writer/Port.lean` (`FencedLog`, `TerminalLog`), `verification/rtdb/RTDB/Log/Logkeeper.lean`, `verification/rtdb/RTDB/System/Multi/Logkeeper.lean` (`logkeeper_chain_injective`, `logkeeper_replay_page_matches_history`), `verification/rtdb/RTDB/Writer/Safety.lean`, `verification/rtdb/RTDB/Serve/Placement.lean` (replace stale `CanRoll` token with `(database, writer_epoch)` tenure), `verification/rtdb/RTDB/System/Constitution.lean`. Reference prototype already landed in Bijection `verification/lean/Bijection/Laws/Adapter/FormalComposition.lean` (`idealTerminalLog`, `effective_survives_to_replay_page`).
+- definitions:
+  ```lean
+  /-- Consumer partition of installed Hot segments into (owner, epoch) tenures. -/
+  structure TenurePartition (s : Logkeeper.Ideal.Sys K W R X) where
+    ownerOf : Nat → Nat
+    epochOf : Nat → Nat
+    opener : Nat → Option Nat
+    opener_installed : ∀ e S, opener e = some S →
+      (∃ t, s.installed S = some t) ∧ epochOf S = e
+    segment_in_tenure : ∀ S t, s.installed S = some t →
+      ∃ S0 t0, opener (epochOf S) = some S0 ∧ s.installed S0 = some t0 ∧
+        t0 ≤ t ∧ ownerOf S = ownerOf S0
+    epoch_order : ∀ S1 S2 t1 t2, s.installed S1 = some t1 → s.installed S2 = some t2 →
+      epochOf S1 < epochOf S2 → t1 < t2
+  ```
+- obligation:
+  1. **Single-hypothesis export.** Construct `idealTerminalLog : RTDB.Writer.TerminalLog` from `RTDB.System.Assumptions` (discharging `ChainInjective` via `logkeeper_chain_injective` from `aCrypto.hashInjective`), `Reachable`, `TenurePartition state` and `segOf : Nat → Nat`, with zero axioms and zero extra log premises.
+  2. **All eleven `TerminalLog` / `FencedLog` laws discharged.** `cover_bounds_earlier` from Cert + `quorum_intersect` only (`Inv.order`, `Inv.committed_le_E`); `after_cover` from `gen_base_pos` + `Inv.inst_inj` / `Inv.order` / `Inv.sealed_shape`; `definite_fence` from `quorum_intersect`; `epochs_unique` from `TenurePartition.segment_in_tenure`; `head_covers_acks` from `t2i_fresh_read_covers_acks`; `seal_exact` from `g0.base = z + 1`; `end_terminal` from `EndedBy state .terminal` + `Inv.head_ok` + `Inv.committed_le_E` + `Inv.sealed_shape` (explicitly excluding declared losses).
+  3. **Effective append to replay page.** Prove `effective_survives_to_replay_page`: any effective position (`Committed s S position`) on an unlost installed segment `S` (`final.lost S = none`) appears as `(s.log S position, position) ∈ response.records.zipIdx (response.after + 1)` for every later `RTDB.Log.Logkeeper.VerifiedPage` covering `position`.
+  4. **Tenure replacement (`C13-12`).** Replace `RTDB.Serve.Placement`'s version-only `CanRoll` with `(database, writer_epoch)` continuity matching Lane 10 (`AttachmentGeneration`), proving that same-writer self-seals preserve `epochOf` while takeover (including ABA on the same node), park + cold wake on the same node, pool move, committed restore and cancelled private restore never continue the prior tenure.
+- refinement map: `TenurePartition.ownerOf` / `epochOf` to `AttachmentGeneration.{database, writer_epoch}` and `ScopedHead`'s recorded `writer_epoch`; `opener e` to the first Hot `HeadVersion` that opened tenure `e` (`Sys.hotAt`); `effective` to `Logkeeper.Ideal.Committed` at `g.base ≤ index`; `ended z` to `EndedBy s .terminal ∧ s.frontier = z`.
+- maps-to: `spec/rtdb.allium` § Provider contract (export class LK-1, LK-3 to LK-9), `SerialHistory`, `DurableAcknowledgement`; `spec/log.allium` `HeldSeatAnswersOnlyForItsTenure`, `HeadSealIsTheOnlyAuthorityChange`; Logkeeper `verification/PROOF-TASKS.md` `RTDB-EXPORT`.
+- negative controls:
+  - (a) Half-quorum (`2` of `4`) breaks `quorum_intersect`, breaking `definite_fence` and `cover_bounds_earlier`.
+  - (b) Admitting a declared loss (`s.lost S = some L`) into `TerminalLog.ended` breaks `end_terminal`.
+  - (c) `RTDB.Serve.Placement.CanRoll` comparing only `before.version < after.version` falsely joins tenures across takeover, cold wake on the same node and restore (`C13-12`).
+  - (d) `sealTo` without `hcert` breaks `cover_bounds_earlier`; `sealTo` without `hnext` breaks `effective_survives_to_replay_page` and `effective_positions_unique`.
+  - (e) `retryingLog` (`RTDB.Writer.Controls`) is not the image of `idealTerminalLog`.
+- Verify: `lake build RTDB.Writer.Port RTDB.Log.Logkeeper RTDB.System.Multi.Logkeeper RTDB.Writer.Safety RTDB.Serve.Placement` from `verification/rtdb`.
+
+## P7-11-head-settlement-and-register-algebra Compose Logkeeper `HeadSettlement` (`HeadTrace`), Regime I–III mutation settlement and register identity into RTDB
+
+- status: todo
+- note: Phase 7 lane 11 (formal composition). Source inspection only; nothing compiled, proved, tested, linted or generated. Composes Logkeeper `HeadTrace` ↔ `Logkeeper.HeadSettlement` (`Logkeeper.Composition`), Lane 01 (`01-contract.md`: 5-concept durable mutation algebra and `F7-01-1`), Lane 02 (`02-contract.md`: `WriteId` register identity and `A→B→A`), Lane 08 (`C13-4`, `C13-5`: provider single-send, multipart and `DeleteOutcome`) and `P6-06-cancelled-restore` (`C13-13`).
+- files: new `verification/rtdb/RTDB/Log/Seal.lean` (extending M29), `verification/rtdb/RTDB/Reclaim/PlacedRegister.lean`, `verification/rtdb/RTDB/Serve/SealEvidence.lean`, `verification/rtdb/RTDB/Serve/RestoreChain.lean`, `verification/rtdb/RTDB/Reclaim/Provider.lean`. Production sources: `rust/crates/store/src/register.rs`, `rust/crates/log/src/scoped_head.rs`, `rust/crates/blob/src/publish.rs`, `rust/crates/{s3,azure,gcs}/src/blob_store.rs`.
+- obligation:
+  1. **`Ideal.Sys` head history discharges `HeadSettlement` premises.** Lift Logkeeper's `HeadTrace` invariant (`head_trace_ends_final`, `head_trace_last_seal`, `head_trace_settle_landed_installs_hot`, `head_trace_settled_lost_never_landed`) into `RTDB.Log.Seal`, so `HeadSettlement.EndsFinal` and `HeadSettlement.LastSeal` are discharged theorems rather than free hypotheses over non-cancelled histories.
+  2. **Cancelled private restore boundary (`C13-13`, `P6-06-cancelled-restore`).** State explicitly that `ScopedHeadRegisters::cancel_*_restore` rewrites the base `HeadRecord` version under a fresh 16-byte `Uuid::new_v4()` header nonce; prove that pre-cancel conditional writes (tagged with pre-cancel bytes) fail `412` on content-tagged S3, GCS and Azure, so `HeadSettlement` applies cleanly to the surviving post-cancel linear history and no pre-cancel private writer ever enters `Residency` or `LocalCatalog`.
+  3. **Three mutation regimes (`01-contract.md`, `02-contract.md`, `F13-P7-1`).** Formalize the unified `MutationSends` monotone doubt latch (`in_doubt = true ∧ reply = Conflict → Unknown`) and separate:
+     - Regime I (immutable create-only, deterministic `(size, sha256)`, `settle_immutable`);
+     - Regime II (mutable tagged register with mandatory non-nil `WriteId`, decomposed by `(can_replace, can_delete)` per `02-contract.md` Rev 1 / `F13-P7-1`, proving `no_aba_replace`, `no_aba_delete`, `no_false_unchanged` on S3 content-hashed ETags);
+     - Regime III (monotone-versioned head/keyhome/witness with `HeadSettlement` and tightened `settle_unknown_annex` requiring `observed = expected + 1 ∧ ¬Head::End ∧ nonce unchanged` per `F7-01-1` / `02-contract.md` §4).
+  4. **Provider settlement (`C13-4`, `C13-5`).** Require single-send on `complete_multipart`, `create`, `replace` and `delete_tagged`; prohibit mapping `NoSuchUpload` / empty uncommitted block list to confirmed abort without verifying object absence; prohibit mapping HTTP `404` on `delete_tagged` to `Deleted` (require 3-way `Deleted | Missing | Conflict`).
+- refinement map: `HeadTrace` to `ScopedHeadRegisters` post-cancel CAS sequence; `WriteId` to `rtdb_store::register::WriteId` inside `Envelope<T>`; `MutationSends` to `logkeeper_proto::MutationSends` / `PreparedWrite::in_doubt`; provider outcomes to `CreateOutcome`, `ReplaceOutcome`, `DeleteOutcome`.
+- maps-to: `spec/log.allium` `HeadSealIsTheOnlyAuthorityChange`, `UnknownSealSettledByTheHead`; `spec/storage.allium`; `spec/rtdb.allium` `ConditionalCasAtomic`, `ImmutablePublication`; Logkeeper `SEAL-UNKNOWN-SETTLED`.
+- negative controls:
+  - (a) Deterministic `{format, value}` without `WriteId` allows delayed `replace` and `delete_tagged` after `A → B → A` or `A → delete → A`, and causes `read_if_changed` to return false `Unchanged` (`C13-1`).
+  - (b) Cancelled restore reusing the pre-cancel header bytes breaks single-write `History` uniqueness and admits delayed pre-cancel puts (`C13-13`).
+  - (c) `settle_unknown_annex` answering `Landed` on `Head::End` (`F7-01-1`) or on `observed.version > expected + 1` (`02-contract.md` §4) falsely confirms a lost annex write.
+  - (d) Retrying an ambiguous `PreparedWrite` with a fresh `WriteId` or ignoring `in_doubt` on a later `Conflict` misclassifies a landed write as `NotApplied` (`C13-2`).
+  - (e) `delete_tagged` mapping HTTP `404` to `Deleted` conflates own deletion with `tag → B → deleted` (`C13-5`); `abort_multipart` mapping `NoSuchUpload` to `Ok(())` hides a completed upload (`C13-4`).
+- Verify: `lake build RTDB.Log.Seal RTDB.Reclaim.PlacedRegister RTDB.Serve.SealEvidence RTDB.Serve.RestoreChain` from `verification/rtdb`.
+
+## P7-11-authenticated-time-and-x7-composition Compose Logkeeper `DurableTime` and X-7 `ClockBounds` into RTDB time, leases and B3 consumers
+
+- status: todo
+- note: Phase 7 lane 11 (formal composition). Source inspection only; nothing compiled, proved, tested, linted or generated. Composes `Logkeeper.DurableTime`, `Logkeeper.Composition`, `03-contract.md` (`ClockBounds`, `RealTimeBounds`, five keeper signing gates G1–G5, `F13-P7-2`), Lane 04 (`04-draft.md`: five lease/expiry/retention/horizon domains), `P6-11-commit-time-after-intake` and Bijection `Bijection.Laws.Adapter.FormalComposition` (`b3_funded_close_exact`, `irreversible_expiry_requires_ahead_margin`).
+- files: `verification/rtdb/RTDB/System/Params.lean`, `verification/rtdb/RTDB/System/Assumptions.lean`, `verification/rtdb/RTDB/System/Assumptions/RecordedTime.lean`, `verification/rtdb/RTDB/Writer/AppendWitness.lean`, `verification/rtdb/RTDB/Serve/Lease.lean`, `verification/rtdb/RTDB/Erase/Timed.lean`. Production sources: `rust/crates/log/src/time.rs`, `rust/crates/writer/src/pipeline/{writer.rs, writer/decisions.rs, read_pins.rs, expiry.rs, flush.rs}`, `rust/crates/value/src/lapse.rs`, `rust/crates/history/src/{history_pin.rs, row_deadline.rs}`, `rust/crates/tx/src/ledger.rs`, `rust/crates/cell-due/src/due_runner/firing.rs`.
+- obligation:
+  1. **Explicit directional X-7 parameter (`ClockBounds`).** Add `ClockBounds { maxBehind, maxAhead, maxRatePpm }` with `0 ≤ maxBehind ≤ maxAhead ≤ MAX_WITNESS_STEP` to `RTDB.System.Params` / `RTDB.System.Assumptions` as the explicit X-7 parameter (discharging keeper-side G1–G5 local compliance up to fault bound `f` per `03-contract.md` §1–§2).
+  2. **Quorum true-time soundness & consistency (`03-contract.md` §3, `F13-P7-2`).** Prove for sorted distinct-member / distinct-zone nonce-bound answers `a[0] ≤ … ≤ a[n-1]` over `[t_begin, t_end]` with at most `f < n` faulty keepers:
+     - `earliest_end_us := a[n - 1 - f] - maxAhead ≤ t_end`;
+     - `t_begin ≤ a[f] + maxBehind =: latest_begin_us`;
+     - `cluster_consistency_necessary`: under X-7(`f`), some contiguous window of size `n - f` has span `≤ D_max + maxAhead + maxBehind`;
+     - outlier pre-dropping (if any) MUST count dropped answers against `f` (`dropped ≤ f` with remaining budget `f - dropped`, closing `F13-P7-2c`); offline `Witnessed::check` MUST accept every honest witness accepted online (`F13-P7-2a`); G4/G5 MUST use suspend-counting `CLOCK_BOOTTIME` (`F13-P7-2b`).
+  3. **Exact true-time B3 composition (zero `+ error` leak).** Combine `P6-11-commit-time-after-intake` (`not_before` disables `use_append_witness` and forces a post-arrival nonce round) with `KeeperTime::witness()` widening `witnessed.upper() = a[f] + maxBehind` and `grant_at_floor` assigning `t_effect ≥ witnessed.upper()`. Prove that `t_effect < auth.cutoff` implies `∃ w < auth.cutoff, DurableAt members synced q w` in **exact real time** (matching `Bijection.Laws.Adapter.FormalComposition.b3_funded_close_exact`), and that `use_append_witness` (`before`-only writes without `not_before`) subtracts `maxBehind` from its keeper ceiling (`assigned - maxBehind`).
+  4. **Pre-sync stamp exclusion.** Prove `Stamps::fresh_real_time_bounds` rejects zero-nonce pre-sync append stamps (`Appended.stamps`), and `not_durable_before_real` yields a lower bound (`raw - maxAhead`) only.
+  5. **Irreversible expiry, leases, pins, retention & retry horizons (Lane 04, zero double-counting).** Prove that `Witnessed::lower()` (`earliest_end_us`) and `KeeperTime::lower()` already incorporate `maxAhead` so `lapsed` / `Verdict::Past` (`lo_safe ≥ deadline`) implies `deadline ≤ t_end` without double-counting, while local-clock holds (`L_KEY` on `BootClock`, `run_claimed` monotonic lease) additionally incorporate `maxRatePpm` rate inflation and monotone/boot clocks immune to host wall-clock backwards jumps.
+- refinement map: `ClockBounds` to `logkeeper_law::clock::ClockBounds`; `earliest_end_us` / `latest_begin_us` to `rtdb_log::time::Witnessed::{lower, upper}`; `t_effect` to `tx::system_time::assign` over `grant_at_floor`.
+- maps-to: `spec/rtdb.allium` X-5, X-7, `ClockInterval.RateBounded`, `ClockInterval.CountsSuspension`; `spec/writer.allium`; `spec/reclamation.allium`; `spec/transaction.allium`; Logkeeper `DURABLE-TIME`; Bijection B3 (`Bijection.Laws.Adapter.Cutoff`, `FormalComposition`).
+- negative controls:
+  - (a) More than `f` slow clocks (or common skew exceeding `maxBehind`) admits `t_effect < cutoff` when `t_durable ≥ cutoff`.
+  - (b) Fast clock or restarted-keeper `+1s` reservation without `maxAhead` fires irreversible expiry/GC/pin-lapse before `deadline`.
+  - (c) Backwards wall-clock jump on host `run_claimed` extends an expired lease when wall time is used instead of monotonic/boot elapsed time (`04-draft.md`).
+  - (d) Pre-sync `Appended.stamps` accepted as durability evidence breaks B3 (`control_signed_before_sync`).
+  - (e) `Witnessed::inliers` dropping `> f` outliers before running rank bounds fails to detect `DisagreementExceeded` (`F13-P7-2c`).
+  - (f) `use_append_witness` passing raw `assigned` instead of `assigned - maxBehind` lets a slow keeper accept above real-time `before`.
+- Verify: `lake build RTDB.System.Params RTDB.System.Assumptions RTDB.System.Assumptions.RecordedTime RTDB.Writer.AppendWitness RTDB.Serve.Lease RTDB.Erase.Timed` from `verification/rtdb`.
+
+## P7-11-successor-readability-and-key-custody Compose Logkeeper `OpenableReadable` and `SuccessorReadable` with RTDB recovery and durable birth references
+
+- status: todo
+- note: Phase 7 lane 11 (formal composition). Source inspection only; nothing compiled, proved, tested, linted or generated. Composes Logkeeper `sealed_prefix_openable_or_erased`, Lane 09 (`09-draft.md`: per-member `created`, `trimBase`, `Step.createMember`, `Step.trim`, `SuccessorReadable`, removal of destructive `NotFound`/`Punctured` guesses, `C13-11`) and Lane 07 (`07-draft.md`: durable birth-reference ownership and elimination of 5-minute timer-only edge release, `C13-10`).
+- files: `verification/rtdb/RTDB/Log/Logkeeper.lean`, `verification/rtdb/RTDB/Recovery/Cover.lean`, `verification/rtdb/RTDB/Recovery/Successor.lean`, `verification/rtdb/RTDB/Recovery/Image.lean`, `verification/rtdb/RTDB/Serve/ForkBirthRetention.lean`, `verification/rtdb/RTDB/Erase/Keys.lean`. Production sources: `rust/crates/log/src/{segment_log.rs, database_scope.rs, recovery_history/segments.rs}`, `rust/crates/writer/src/recovery.rs`, `rust/crates/lineage/src/lineage.rs`, `rust/crates/cell/src/lifecycle/{seats/birth.rs, seats/fork.rs, acts/birth.rs, acts/terminal.rs}`.
+- obligation:
+  1. **Successor readability & key-custody dichotomy (`C13-11`).** Lift Logkeeper's `sealed_prefix_openable_or_erased` and Lane 09's `SuccessorReadable` (`CheckpointCovers s p ∨ SegmentOpenable s S p`, incorporating per-member `created k S`, per-member `trimBase k S`, live `K_S` and unbroken predecessor chain) into `RTDB.Recovery.Cover` and `RTDB.Recovery.Successor` across every head transition (`Birth`, `Wake`, `Roll/Move`, `Park`, `ColdMove`, `Trim`, `DropKey+Drop`, `Terminal`, `Split`, `DeclaredLoss`).
+  2. **No destructive guesses on unreadable history.** Prove that `SegmentLog::page`, `DatabaseLog::parked_undropped`, `recovery::walk_through` and `SegmentShipper::read_chunk` never translate `Unreachable`, `NotFound` or `Punctured` (on an uncovered segment or live `K_S`) into `Trimmed` or "already dropped"; uneven trim across keepers returns the minimum `trimBase` so no readable position is skipped.
+  3. **Durable birth-reference ownership (`C13-10`).** In `RTDB.Serve.ForkBirthRetention`, prove that a parent's `owner/birth-roots/<child>` reference and `ForkEdge` are released ONLY after durable completion: either `child`'s head is durably installed (so collection reaches `child`'s lineage as a live root) OR `child` is durably fenced (`HeadSlot::RetiredUnborn` / `lineage::refuse_birth` / disjoint admitted owner), NEVER solely on a 300s wall-clock timer while `adopt_fork` may still succeed.
+- refinement map: `SegmentOpenable` to `Log::read` + live `K_S` + `trimBase ≤ p ≤ acc`; `CheckpointCovers` to verified published root in `UnitSpace` (`through ≥ p`); durable birth closure to `HeadSlot::RetiredUnborn` / `EndKind::Unborn` / live `child` head in `lineage` + `cell/disposal`.
+- maps-to: `spec/log.allium`; `spec/history.allium`; `spec/reclamation.allium`; `spec/rtdb.allium` `PrefixDurable`, `DestroyedKeyUnreadableInEveryRegion`; Logkeeper `READABLE-PREFIX`.
+- negative controls:
+  - (a) Deleting `K_S` (`Step.dropKey`) or trimming (`Step.trim`) without a verified covering checkpoint (`sr.E ≤ c.through` / `through ≤ c.through`) breaks `SuccessorReadable` even when `acc k S ≥ p`.
+  - (b) Mapping `Refusal::NotFound` or `Refusal::Punctured` on an active/uncovered tail segment to `SegmentLogError::Trimmed` skips unread history.
+  - (c) Returning maximum instead of minimum `Trimmed { base }` across keepers skips `[min_base .. max_base)`.
+  - (d) Closing a `ForkEdge` on a 300s timer before `adopt_fork` runs allows parent GC to delete objects referenced by a subsequently born child (`C13-10`).
+  - (e) Counting member losses from the seal CAS state `r` rather than the recovery round start `b` breaks `sealed_prefix_readable`.
+- Verify: `lake build RTDB.Log.Logkeeper RTDB.Recovery.Cover RTDB.Recovery.Successor RTDB.Serve.ForkBirthRetention RTDB.Erase.Keys` from `verification/rtdb`.
+
+## P7-11-trust-assumption-register Closed register of remaining external and correspondence trust assumptions
+
+- status: todo
+- note: Phase 7 lane 11 (formal composition). Companion audit requirement for `RTDB.Env` and `RTDB.System.Constitution`: every non-discharged assumption across Logkeeper, RTDB and Bijection must appear as an explicit typed parameter (never a hidden axiom or unconstrained `Prop`).
+- files: `verification/rtdb/RTDB/Env.lean`, `verification/rtdb/RTDB/System/Constitution.lean`, `verification/rtdb/RTDB/System/Assumptions.lean`.
+- obligation: Maintain exact one-to-one traceability between every external / correspondence assumption below and its typed parameter in `RTDB.Env` / `RTDB.System.Assumptions`:
+  1. **X-1 (Cryptography):** Signature unforgeability (keeper, writer, holder-fence keys), SHA-256 / chain collision resistance (`ChainInjective H`), AEAD ciphertext/tag authenticity (`Opens`), and 128-bit random `WriteId` / seal-nonce collision-freeness (`FreshWriteId` + S3 ETag injectivity `A-s3-etag-injective`).
+  2. **X-2 (Object-store conditional atomicity & provider refusal definiteness):** Single-send `If-None-Match: *` / `If-Match: tag` atomicity across S3, GCS and Azure; `409`/`412`/`429` returned only for writes that did not and will not apply; immutable published object bytes persist until retired.
+  3. **X-3 (Keeper durable sync & release ordering):** Completed WAL/directory `fsync` survives crashes; `Committer` sends a keeper reply only after the sync it depends on completes (`wait_ticket_settled`); an emptied disk restarts under a fresh `KeeperId` (T-identity) and answers `NotFound` for prior segments.
+  4. **X-4 (Operator declared-loss attestation):** Every member named in a `LossEvidence` attestation is permanently gone and admits no further appends after attestation.
+  5. **X-5 (Monotonic / boot clock rate & suspension):** Host and keeper monotonic/boot clocks run within `max_rate_ppm` of true time and count host/VM suspension (`CLOCK_BOOTTIME`, `ClockInterval.CountsSuspension`).
+  6. **X-6 (Key residency & destruction):** Segment keys stay in process memory (`HolderFence` unexported, zeroized on drop) and key-home destruction removes key material across every regional copy (`DestroyedKeyUnreadableInEveryRegion`).
+  7. **X-7 (Enforceable keeper clock discipline & quorum fault bound):** OS clock discipline (`adjtimex` `!STA_UNSYNC` & `|wall - real| ≤ maxerror`) holds on all but at most `f` answering keepers/zones in any time round, bounding honest signed times inside `[t - max_behind_us, t + max_ahead_us]`; common-mode failure of all independent time sources beyond `ClockBounds` remains irreducible external trust.
+  8. **Fault budget outside declared loss:** Fewer than a quorum of a segment's members are permanently lost from the start of a seal's recovery round (or ever, for an unsealed segment).
+  9. **Typed retry & reclamation protocol discipline (Lanes 05, 06):** Callers never mint a fresh bounded `RetryKey` to retry an `Unknown` non-idempotent mutation; folded `witnessed_lower` survives failover, fork and restore monotonically above every reclaimed horizon.
+  10. **Model-to-Rust correspondence:** Each Rust step in Logkeeper (`CONTRACT.md` §9.1–§9.3), RTDB and Bijection refines its Lean transition outside mechanically linked Verus/Link areas.
+- maps-to: `spec/rtdb.allium` § Provider contract (X-1 to X-7); Logkeeper `docs/endgame/CONTRACT.md` §9.4; Bijection `verification/kernel-boundaries-and-guarantees.md`.
+- Verify: `lake build RTDB.Env RTDB.System.Constitution` from `verification/rtdb`.
