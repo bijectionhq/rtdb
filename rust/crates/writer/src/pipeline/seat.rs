@@ -489,6 +489,17 @@ impl WriterCore {
         (continues && self.seat.phase.prefix()?.head == end).then_some(end)
     }
 
+    /// Owes the chain's erase jobs over files the replayed log published and no root names. The writer that published them
+    /// kept the mark they were masked under in memory alone, and a job that ran before it stopped passed them over, since
+    /// a job walks the files of registered roots. The mark is lost, so they are owed from the start of every ledger and
+    /// run for the next root, which names the files. A publication the opened root already holds owes nothing here, so a
+    /// failover between a root and the next publication runs no job.
+    fn owe_erases_over_replayed_files(&mut self) {
+        if self.state().holds_unrooted_publication() {
+            self.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
+        }
+    }
+
     /// Withholds the newest root of the state a writer opens with, `image` among its sources, when neither the root
     /// register publishes it nor a genesis of the retained segments names it as the root its database woke from. A
     /// failover opens from the newest certified root object listed, and an erase may have overtaken that root before its
@@ -1033,6 +1044,7 @@ impl SeatLifecycle<'_> {
         if self.database.state().epoch > writer_epoch.epoch {
             return Err(rtdb_log::no_writer());
         }
+        self.database.owe_erases_over_replayed_files();
         self.database.withhold_unpublished_root(&root).await?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         let unwritten = self.database.state().head == opened;

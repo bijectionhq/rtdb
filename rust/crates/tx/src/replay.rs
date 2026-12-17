@@ -119,6 +119,8 @@ pub struct Committed {
     /// and the publications before that `RootPublish` are already in the root. Cleared by a later `FlushCut` or the
     /// `RootPublish`.
     opened_before_publish: bool,
+    /// Whether a catalog publication was applied that neither the opened root nor a later `RootPublish` names.
+    unrooted_publication: bool,
     /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
     /// state resumes its time.
     pub witnessed: Option<logkeeper_contract::TimeWitness>,
@@ -360,6 +362,7 @@ struct PreparedFold {
     root_catalog: Option<Arc<BoundedCatalog>>,
     cut: Option<PendingCut>,
     opened_before_publish: bool,
+    unrooted_publication: bool,
     witnessed: Option<logkeeper_contract::TimeWitness>,
 }
 
@@ -370,7 +373,8 @@ impl<'a> ApplyCandidate<'a> {
             stream: prefix.stream, stream_fixed: prefix.stream_fixed, forked: prefix.forked,
             expected_fork_filter_digest: prefix.expected_fork_filter_digest,
             root_publishes: prefix.root_publishes.clone(), root_catalog: prefix.root_catalog.clone(),
-            cut: prefix.cut.clone(), opened_before_publish: prefix.opened_before_publish, witnessed: prefix.witnessed.clone(),
+            cut: prefix.cut.clone(), opened_before_publish: prefix.opened_before_publish,
+            unrooted_publication: prefix.unrooted_publication, witnessed: prefix.witnessed.clone(),
         };
         Self { prefix, previous: Some(previous) }
     }
@@ -390,6 +394,7 @@ impl Drop for ApplyCandidate<'_> {
         prefix.root_catalog = previous.root_catalog;
         prefix.cut = previous.cut;
         prefix.opened_before_publish = previous.opened_before_publish;
+        prefix.unrooted_publication = previous.unrooted_publication;
         prefix.witnessed = previous.witnessed;
     }
 }
@@ -576,6 +581,7 @@ impl Committed {
             cut: None,
             root_catalog,
             opened_before_publish: false,
+            unrooted_publication: false,
             witnessed: None,
             tail: None,
             archived_frames: BTreeMap::new(),
@@ -976,6 +982,10 @@ impl Committed {
     pub fn newest_root(&self) -> Option<&RootPublished> {
         self.root_publishes.as_ref().map(|(_, newest)| newest).or(self.root.as_ref())
     }
+
+    /// Whether the log above the newest root published files that root does not name. No erase job finds them: each walks
+    /// the files of registered roots.
+    pub fn holds_unrooted_publication(&self) -> bool { self.unrooted_publication }
 
     /// The position through which the opened root already holds every record's effect.
     fn rooted_through(&self) -> Option<u64> {
@@ -1520,6 +1530,7 @@ impl Committed {
                             return Err(invalid("A publication drops versions a hold or the history floor still keeps"));
                         }
                         self.step_catalog(frame_version, CatalogEvent::Publish(publication))?;
+                        self.unrooted_publication = true;
                     }
                 }
                 <rtdb_fold_persisted::sections::Removed as rtdb_value::schema::Schema>::NAME => {
@@ -1670,6 +1681,7 @@ impl Committed {
                         let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, root_reader_pin(&head, &root_publish));
                         self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
                         self.root_catalog = Some(image);
+                        self.unrooted_publication = false;
                         self.root_publishes = Some(match self.root_publishes.take() {
                             Some((_, current)) => (Some(current), newest),
                             None => (None, newest),

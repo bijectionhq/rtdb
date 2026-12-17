@@ -72,11 +72,18 @@ Every path that writes rows into files of its own follows one rule, because no e
 | --- | --- |
 | Flush and checkpoint | Resolves family erases, checks `root_erasure_current` before `RootPublish` and runs `cover_unrooted` after it |
 | Compaction and other derived files | `publish_derived` refuses `rtdb/publish-ledger-overtaken`, and the next root covers the entry |
+| Writer opening over a log tail | Where the tail published files no root names, owes the chain's jobs from the start of every ledger to its next root |
 | Writerless boundary root | Masks, registers the root pending, checks `masking_current`, writes the object, runs the jobs, then publishes |
 | Filtered fork | Masks, checks `masking_current`, and arms the jobs once the birth object is listed and before the child's head is adopted |
 | Regional import | Projects the certified image and carries the erases applied to it as `ImportedRoot::owed`, which every reader of the birth root masks by |
 | Shared fork and loss successor | Write no row files, so the erase reaches the parent's |
 | Recovery export | Copies sealed objects and records as they are; the import above owes their erases |
+
+The mark a writer's published files were masked under is kept in memory until a root names them, so it is lost when the writer stops first.
+A job that ran in between passed those files over.
+A later run of the job would reach them once a root names them, but nothing guarantees that run in time.
+The next writer sees such a publication when it replays the log, and runs every erase of the chain over the root that names it.
+A publication the opened root already holds owes nothing, so most failovers run no job for this.
 
 The writerless boundary root does not wait for the lost database to resolve a family erase, because no writer of it will.
 The mask redacts a closed unit's versions whether or not the erase is resolved, and the successor keeps the issuer in its chain and resolves it there.

@@ -3681,6 +3681,72 @@ async fn a_root_whose_erase_jobs_neither_ran_nor_were_armed_is_not_registered_as
     }
 }
 
+/// F02-1: a writer publishes a flush's files, an erase's job runs, and the writer dies before any root names the files.
+/// The job passed them over, so the successor owes it to its first root: while no job can run that root stays withheld,
+/// and once one does no file opens on the erased row. The control dies after its root named the same files: the job
+/// reached them, and the successor's root owes nothing.
+#[tokio::test]
+async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_and_never_rooted() {
+    for rooted in [false, true] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, cold) = born(&cell, &log).await;
+        let mut first = wake(&cell, &handle, cold).await;
+        first.apply_transaction(&put(1, 1, "rooted")).await.unwrap();
+        first.flush_writer().flush().await.unwrap().expect("live rows are due");
+
+        let before = super::unit_names(&cell).await;
+        first.apply_transaction(&super::put_subject(2, 1)).await.unwrap();
+        if rooted {
+            first.flush_writer().flush().await.unwrap().expect("live rows are due");
+        } else {
+            let epoch = first.authority().unwrap();
+            let upload = first.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+            first.flush_writer().append_tables(epoch, upload.upload().await.unwrap()).await.unwrap().expect("the tables publish");
+        }
+        assert_eq!(first.state().holds_unrooted_publication(), !rooted);
+        let holding = written_holding_subject(&cell, &before).await;
+        assert!(!holding.is_empty(), "the flush wrote the row");
+        first.apply_transaction(&erase_subject(3)).await.unwrap();
+        let time = first.keeper_time_source().unwrap();
+        first.options.reclaim.run_erasures(&time, DATABASE).await.unwrap();
+        assert_eq!(still_holding_subject(&cell, &holding).await.is_empty(), rooted, "a job reaches only files a root names");
+        let Head::Hot { writer: failed, .. } = handle.head().await.unwrap().value else { panic!("an awake head") };
+        drop(first);
+
+        log.silence(failed);
+        let next = log.log(&cell, [2; 32], DATABASE);
+        let current = next.head().await.unwrap();
+        let (won, writer) = seal_hot(&next, current.version).await;
+        let won = Won::failover(next, writer, cell.store.as_ref(), won).await.unwrap();
+        let mut second = writer_database(&cell).await;
+        let jobs = Arc::clone(&second.options.reclaim);
+        second.options.reclaim = Arc::new(RefusedJobs(Arc::clone(&jobs)));
+        second.options.due_reporter = None;
+        second.seat_lifecycle().open_writer(won).await.unwrap();
+        second.flush_writer().flush().await.unwrap();
+        assert_eq!(second.withheld_root().is_none(), rooted, "a root over files a job may have missed is not published");
+
+        second.options.reclaim = jobs;
+        second.reclaim_keys().await.unwrap();
+        assert!(second.withheld_root().is_none());
+        assert_eq!(still_holding_subject(&cell, &holding).await, Vec::<String>::new());
+        assert_eq!(super::visible_docs(&second).await, 2, "the rows no erase hides are kept");
+    }
+}
+
+/// Those of `names` that still open on the erased row. A unit an erase job punctured does not open.
+async fn still_holding_subject(cell: &Cell, names: &[String]) -> Vec<String> {
+    let mut holding = Vec::new();
+    for name in names {
+        let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();
+        if cell.domain.read_object(&key, ObjectRead::Whole).await.is_ok_and(|bytes| super::holds_subject(&bytes)) {
+            holding.push(name.clone());
+        }
+    }
+    holding
+}
+
 /// 13 N13-10: a database with nothing to write and a catalog its newest root already names still replaces a withheld
 /// root in its next reclaim pass. The control pass, with nothing withheld, cuts nothing.
 #[tokio::test]
