@@ -630,7 +630,8 @@ rule RecoverWriterlessBoundary {
     -- The hot segment's quorum is gone and no writer published a boundary root at sealed_through, so the loss has no point that covers it.
     -- The cell derives that point from sealed evidence alone (Logkeeper SPEC 4 WB1-WB4), under the declared loss's turn and after its quiet window:
     -- a reader opens the head's recorded cut, replays the newest root and the sealed predecessor's records through exactly sealed_through, projects every row and version into files and a catalog of the database's own, and certifies the root with Logkeeper Checkpoint::boundary over the fence the hot genesis carries.
-    -- It reads nothing above sealed_through, appends to no segment, and refuses LOSS_BOUNDARY_AMBIGUOUS on a foreign or unadmitted predecessor, and LOSS_BOUNDARY_PENDING while the predecessor's keepers do not answer; no root object is written on a refusal.
+    -- It reads nothing above sealed_through, appends to no segment, and writes no root object on a refusal.
+    -- The reader's open refuses first, with its own codes, when the predecessor's keepers do not answer or its genesis is not the one the hot genesis signed. LOSS_BOUNDARY_AMBIGUOUS then covers a head with no sealed predecessor and a fence that does not certify the cut, and LOSS_BOUNDARY_PENDING a record the masking fold cannot read.
     -- It publishes under the hot segment's own writer epoch, so a loss refused NotLost leaves a live writer unfenced in the root register. The root is registered pending before its object lands and published after.
     -- A retry after the root object lands finds the point covering and derives nothing.
     when: LossDeclaredBelowBoundary(log, recovered)

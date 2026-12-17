@@ -511,7 +511,9 @@ impl DatabaseOpener {
     /// (Logkeeper SPEC §4 WB1–WB4): the checkpoint through the end of the segment a quorum sealed below it, built from
     /// that segment's live keepers alone and published under `epoch`, the writer epoch `head` was observed at. A
     /// declared loss then rests on it. Refuses [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`] and
-    /// [`crate::errors::LOSS_BOUNDARY_PENDING`] with no root object written.
+    /// [`crate::errors::LOSS_BOUNDARY_PENDING`], or, when the open itself cannot read or verify the sealed segment, the
+    /// reader's own refusal (`crate::errors::PREDECESSOR_UNSIGNED`, `GENESIS_MISSING` or the log's), always with no root
+    /// object written.
     pub async fn writerless_boundary(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>, epoch: u64,
     ) -> Result<logkeeper_contract::Checkpoint> {
