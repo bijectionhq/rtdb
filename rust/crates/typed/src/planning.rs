@@ -120,18 +120,24 @@ pub struct JoinAccessInputs {
     /// relation is an ordinary committed table and the key is readable in
     /// the clear by the frame.
     pub measurable: bool,
+    /// The right side carries a residual predicate. A point lookup tests
+    /// none, and a grouped read tests one only over its covering index, so
+    /// only the batched range reads the side under its own predicate.
+    pub residual: bool,
 }
 
-/// Choose the right side's access. Per-row disclosure with a unique point
-/// reads points. A semi or anti join over a measurable, unstaged relation
+/// Choose the right side's access. A residual predicate reads the batched
+/// range. Otherwise per-row disclosure with a unique point reads points. A semi or anti join over a measurable, unstaged relation
 /// reads grouped existence, which keeps one entry per matched probe however
 /// hot the key, so fanout never changes its work. Everything else reads the
 /// batched range, whose staged overlay and truncation rules are the
 /// operator's. Changing fanout, staging or authority between two calls may
 /// change the choice; it never changes pairs, order or refusals.
 pub fn join_access(inputs: JoinAccessInputs) -> JoinAccess {
-    let JoinAccessInputs { rows, per_row, unique_point, staged, measurable } = inputs;
-    if per_row && unique_point {
+    let JoinAccessInputs { rows, per_row, unique_point, staged, measurable, residual } = inputs;
+    if residual {
+        JoinAccess::Batch
+    } else if per_row && unique_point {
         JoinAccess::Points
     } else if !rows && !per_row && !staged && measurable {
         JoinAccess::Existence
@@ -445,7 +451,9 @@ mod tests {
 
     #[test]
     fn access_reads_existence_only_for_unstaged_measurable_semi_and_anti() {
-        let semi = JoinAccessInputs { rows: false, per_row: false, unique_point: false, staged: false, measurable: true };
+        let semi = JoinAccessInputs {
+            rows: false, per_row: false, unique_point: false, staged: false, measurable: true, residual: false,
+        };
         assert_eq!(join_access(semi), JoinAccess::Existence);
         // A staged right write must be read with its overlay.
         assert_eq!(join_access(JoinAccessInputs { staged: true, ..semi }), JoinAccess::Batch);
@@ -461,5 +469,8 @@ mod tests {
             }
         }
         assert_eq!(join_access(JoinAccessInputs { unique_point: false, ..point }), JoinAccess::Batch);
+        // A residual predicate is tested only by the batched range's own read.
+        assert_eq!(join_access(JoinAccessInputs { residual: true, ..semi }), JoinAccess::Batch);
+        assert_eq!(join_access(JoinAccessInputs { residual: true, ..point }), JoinAccess::Batch);
     }
 }
