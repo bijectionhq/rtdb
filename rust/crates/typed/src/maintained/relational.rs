@@ -360,7 +360,10 @@ impl MaintainedRelation {
         let joins = spec.steps.iter().map(|step| DeltaJoin::new(delta_join_kind(step.mode))).collect();
         let partner_scopes = vec![PartnerScope::Complete; spec.steps.len()];
         let reductions = spec.measures.iter().map(RelationMeasure::reduction).collect();
-        let groups = Groups::with_limit(reductions, spec.group_limit)?;
+        let mut groups = Groups::with_limit(reductions, spec.group_limit)?;
+        if spec.group_by.is_empty() && spec.empty_global {
+            groups.finish(Some(Vec::new()), |_, _, _| {})?;
+        }
         Ok(Self { spec, stages, joins, partner_scopes, groups, poisoned: false })
     }
 
@@ -465,7 +468,9 @@ impl MaintainedRelation {
                     continue;
                 }
                 let tuple = ComposedTuple::base(row);
-                if stage0.is_trivial() || stage0.holds(&|col: &TupleColumn| tuple.value(col)) {
+                if stage0.is_trivial()
+                    || stage0.holds_checked(&|col: &TupleColumn| tuple.value(col)).map_err(|_| Refusal::Overflow)?
+                {
                     consolidate_entry(&mut current_delta, tuple, weight)?;
                 }
             }
@@ -520,7 +525,11 @@ impl MaintainedRelation {
                 let left_tuple = left.expect("Every emitted join tuple has a left prefix");
                 let right_row = right.and_then(|wrapped| wrapped.relations.first().and_then(Option::as_ref));
                 let next_tuple = left_tuple.extend(right_row, emits_right);
-                if !post_filter.is_trivial() && !post_filter.holds(&|col: &TupleColumn| next_tuple.value(col)) {
+                if !post_filter.is_trivial()
+                    && !post_filter
+                        .holds_checked(&|col: &TupleColumn| next_tuple.value(col))
+                        .map_err(|_| Refusal::Overflow)?
+                {
                     return Ok(());
                 }
                 let entry_cost = composed_tuple_bytes(&next_tuple)
@@ -978,5 +987,40 @@ mod tests {
         assert_eq!(rel.apply_batch(untracked), Err(Refusal::KeyOutOfScope));
         assert!(rel.is_poisoned());
         assert_eq!(rel.snapshot_groups(), Err(Refusal::Poisoned));
+    }
+
+    #[test]
+    fn empty_global_group_is_present_before_first_batch() {
+        let spec = RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![],
+            measures: vec![RelationMeasure::Count, RelationMeasure::Sum(col(0, "amount"))],
+            empty_global: true,
+            group_limit: 16,
+            max_bytes: OPERATOR_STATE_BYTES,
+        };
+        let mut rel = MaintainedRelation::new(spec).unwrap();
+        let expected_empty = vec![Group {
+            key: vec![],
+            measures: vec![Value::Int64(0), Value::Null],
+        }];
+        assert_eq!(rel.group_count(), 1);
+        assert_eq!(rel.snapshot_groups().unwrap(), expected_empty);
+        assert_eq!(rel.page(&[], None, 10).unwrap().groups, expected_empty);
+
+        let mut insert = RelationBatch::new();
+        insert.change(0, row(&[("id", text("o1")), ("amount", Value::Int64(42))]), 1).unwrap();
+        let deltas = rel.apply_batch(insert).unwrap();
+        assert_eq!(deltas.len(), 2);
+        assert_eq!(
+            rel.snapshot_groups().unwrap(),
+            vec![Group { key: vec![], measures: vec![Value::Int64(1), Value::Int64(42)] }]
+        );
+
+        let mut remove = RelationBatch::new();
+        remove.delete(0, [row(&[("id", text("o1")), ("amount", Value::Int64(42))])]).unwrap();
+        rel.apply_batch(remove).unwrap();
+        assert_eq!(rel.snapshot_groups().unwrap(), expected_empty);
     }
 }
