@@ -191,11 +191,9 @@ impl Schema for Lineage {
                 child: Some(child.to_vec()),
                 name: Some(name.clone()),
             }).collect(),
-            undone_receipts: self.undone_receipts.iter().map(|(iid, used)| proto::UndoneReceiptEntry {
-                iid: Some(iid.as_bytes().to_vec()),
-                marker: Some(used.marker),
-                position: Some(used.position),
-                system_time: Some(used.system_time.0),
+            inherited_undone: self.inherited_undone.iter().map(|span| proto::UndoneSpanEntry {
+                cap: Some(span.cap),
+                marker: Some(span.marker),
             }).collect(),
         }.encode_to_vec();
         let mut cap_valid_times = Vec::new();
@@ -239,18 +237,16 @@ impl Schema for Lineage {
                 return Err(invalid("A lineage snapshot names a kept fork twice"));
             }
         }
-        let mut undone_receipts = Map::new();
-        for undone in snapshot.undone_receipts {
-            let iid = Iid(id16(undone.iid, "an undone receipt")?);
-            let used = super::lineage::UndoneUse {
-                marker: required(undone.marker, "an undone receipt's marker")?,
-                position: required(undone.position, "an undone receipt's position")?,
-                system_time: Timestamp(required(undone.system_time, "an undone receipt's system time")?),
+        let inherited_undone = snapshot.inherited_undone.into_iter().map(|span| {
+            let span = super::lineage::UndoneSpan {
+                cap: required(span.cap, "an inherited restore's cap")?,
+                marker: required(span.marker, "an inherited restore's marker")?,
             };
-            if undone_receipts.insert(iid, used).is_some() {
-                return Err(invalid("A lineage snapshot names an undone receipt twice"));
+            if span.cap >= span.marker {
+                return Err(invalid("An inherited restore's cap must precede its marker"));
             }
-        }
+            Ok(span)
+        }).collect::<Result<Vec<_>>>()?;
         Ok(Self {
             id: LineageId(id16(snapshot.id, "the lineage id")?),
             edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
@@ -274,7 +270,7 @@ impl Schema for Lineage {
                 marker_commit: mark.marker_commit_micros.map(Timestamp),
             })).collect::<Result<_>>()?,
             kept_names,
-            undone_receipts,
+            inherited_undone,
         })
     }
 }
@@ -1133,15 +1129,11 @@ mod tests {
             position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(300 + 1_000)), at: 10, through: 9, root: [9; 32],
             kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
         })?;
-        lineage.record_undone_receipts(10, &[
-            rtdb_history::lineage::UndoneReceipt { iid: Iid([7; 16]), position: 5, system_time: 500 },
-            rtdb_history::lineage::UndoneReceipt { iid: Iid([8; 16]), position: 6, system_time: 600 },
-        ]);
+        lineage.inherited_undone.push(super::super::lineage::UndoneSpan { cap: 0, marker: 2 });
         let decoded = Lineage::try_decode(&lineage.encode()?)?;
-        assert_eq!(decoded.undone_receipts, lineage.undone_receipts);
-        assert_eq!(decoded.undone_receipt(Iid([7; 16])).map(|used| (used.marker, used.position, used.system_time)),
-            Some((10, 5, Timestamp(500))), "a reopened checkpoint answers the undone use it recorded");
-        assert_eq!(decoded.undone_receipt(Iid([9; 16])), None);
+        assert_eq!(decoded.inherited_undone, lineage.inherited_undone);
+        assert!(decoded.receipt_undone(1) && decoded.receipt_undone(5), "a reopened checkpoint judges inherited and own restores");
+        assert!(!decoded.receipt_undone(2) && !decoded.receipt_undone(3));
         assert_eq!(decoded.id.0, lineage.id.0);
         assert_eq!(decoded.edge, lineage.edge);
         assert_eq!((decoded.depth, decoded.succeeds_loss), (lineage.depth, lineage.succeeds_loss));

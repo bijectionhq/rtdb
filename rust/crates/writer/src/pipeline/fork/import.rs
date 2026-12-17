@@ -125,7 +125,10 @@ impl WriterCore {
         let version = cut.basis.version();
         let catalog = Arc::new(head.catalog().reincarnate(database_id(replacement), version));
         let mut head = head.with_catalog(catalog);
+        // The projection reads the source's files under the source's caps, so a row a restore undid stays undone. The files
+        // it writes are the replacement's own, and the recorded fold caps none of them.
         head.meta = Arc::new(meta.clone());
+        let meta = meta.materialized_through(version.0);
 
         // Every row and version at the cut, in the replacement's own files and catalog.
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(

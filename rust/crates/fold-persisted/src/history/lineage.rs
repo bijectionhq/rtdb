@@ -2,8 +2,7 @@
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
 use rtdb_history::basis::RestoreLink;
-use rtdb_history::lineage::UndoneReceipt;
-use {rtdb_value::{coord::Version, id::Iid, timestamp::Timestamp}, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
+use {rtdb_value::coord::Version, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
 
@@ -37,22 +36,18 @@ pub(crate) struct Lineage {
     pub(crate) evicted_restore: Vec<RestoreLink>,
     /// The name each kept restore's fork is bound to, by the fork.
     pub(crate) kept_names: Map<[u8; 16], String>,
-    /// Each `rtdb$receipts` row an in-place restore undid, by iid, with the use it records ([`UndoneUse`]): durable evidence
-    /// that its key was used before that restore's marker, which a lookup missing the row on the surviving line answers
-    /// exactly as it answers a redacted row (X-E1, `spec/history.allium` `UndoneReceiptReadsAsRedacted`). Body-free: it
-    /// names no key, namespace, fingerprint or outcome. Kept for the life of the id, as a receipt row is, whatever restore
-    /// links eviction drops.
-    pub(crate) undone_receipts: Map<Iid, UndoneUse>,
+    /// The undone intervals of the restores this database's inherited history passed through before its birth: those of
+    /// the parent, source or lost database it continues. They judge inherited `rtdb$receipts` rows alone
+    /// ([`Self::receipt_undone`]); every other inherited row the restores undid is hidden by its file's cap or was
+    /// dropped when its file was rewritten. One for each restore done, however many receipts it undid.
+    pub(crate) inherited_undone: Vec<UndoneSpan>,
 }
 
-/// The use an in-place restore undid of one `rtdb$receipts` row: the marker of the first restore that undid it, and the
-/// position and system time of its recording, which a retry under its key answers as [`crate::persisted::ReceiptVersion::Redacted`]
-/// answers a redacted row's.
+/// The positions strictly between a restore's cap and its marker: what that restore undid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UndoneUse {
-    pub marker: u64,
-    pub position: u64,
-    pub system_time: Timestamp,
+pub(crate) struct UndoneSpan {
+    pub(crate) cap: u64,
+    pub(crate) marker: u64,
 }
 
 impl Lineage {
@@ -60,22 +55,29 @@ impl Lineage {
         Self {
             id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(),
             fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(), kept_names: Map::new(),
-            undone_receipts: Map::new(),
+            inherited_undone: Vec::new(),
         }
     }
 
-    /// Records the receipts the restore whose marker is `marker` undid. A receipt an earlier restore undid keeps that
-    /// restore's use: its row was already absent from the line the later restore undid.
-    pub(crate) fn record_undone_receipts(&mut self, marker: u64, undone: &[UndoneReceipt]) {
-        for receipt in undone {
-            if !self.undone_receipts.contains_key(&receipt.iid) {
-                self.undone_receipts.insert(receipt.iid, UndoneUse {
-                    marker, position: receipt.position, system_time: Timestamp(receipt.system_time),
-                });
-            }
-        }
+    /// The undone intervals of every restore this history passed through, its own (kept and evicted) and those it
+    /// inherited.
+    fn undone_spans(&self) -> impl Iterator<Item = UndoneSpan> + '_ {
+        self.restore_links().map(|link| UndoneSpan { cap: link.cap.0, marker: link.marker.0 })
+            .chain(self.inherited_undone.iter().copied())
     }
 
+    /// The undone intervals a database born from this history inherits: all of them, whatever its cut, since the head's cut
+    /// stays below the marker of a restore no transaction followed. Each marker lies at or below the root the birth opens,
+    /// and the child's own line starts above that root, so none judges a receipt the child records. A nested interval is
+    /// kept as well: it names the cap its own restore left ([`Self::receipt_cap`]).
+    pub(crate) fn heritable_undone(&self) -> Vec<UndoneSpan> { self.undone_spans().collect() }
+
+    /// Whether a restore undid the `rtdb$receipts` row recorded at `position`. The row itself is the evidence that its key
+    /// was used: no restore hides it ([`Self::receipt_cap`]), and a lookup answers an undone one as a redacted one
+    /// (`spec/history.allium` `UndoneReceiptReadsAsRedacted`).
+    pub(crate) fn receipt_undone(&self, position: u64) -> bool {
+        self.undone_spans().any(|span| span.cap < position && position < span.marker)
+    }
 
     pub(crate) fn clear_caps(&mut self, at: u64) { self.caps.retain(|cap| cap.at > at); }
 
@@ -105,8 +107,19 @@ impl Lineage {
     pub fn fork_caps(&self) -> &[ForkCap] { &self.caps }
 
     /// The tightest `(system_time, position, valid_time)` cut of every fork or restore whose basis root holds this file.
-    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> {
-        let mut iter = self.caps.iter().filter(|cap| capped_at.0 <= cap.at);
+    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { self.tightest_cap(capped_at, |_| true) }
+
+    /// The cap over a file of `rtdb$receipts`: that of the forks alone. A restore leaves every receipt row in place, since
+    /// the row is the only evidence that its key was used. A restore's cap is the one its undone interval names, and
+    /// what it would have hidden is judged by [`Self::receipt_undone`] instead.
+    pub(crate) fn receipt_cap(&self, capped_at: Version) -> Option<ForkCap> {
+        self.tightest_cap(capped_at, |cap| {
+            cap.valid_time.is_some() || !self.undone_spans().any(|span| (span.cap, span.marker) == (cap.position, cap.at))
+        })
+    }
+
+    fn tightest_cap(&self, capped_at: Version, applies: impl Fn(&ForkCap) -> bool) -> Option<ForkCap> {
+        let mut iter = self.caps.iter().filter(|cap| capped_at.0 <= cap.at && applies(cap));
         let first = *iter.next()?;
         Some(iter.fold(first, |acc, cap| {
             let tighter_system = if (cap.system_time, cap.position) < (acc.system_time, acc.position) {

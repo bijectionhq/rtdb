@@ -183,6 +183,43 @@ async fn a_sealed_replacement_reads_equal_the_image_at_the_cut() {
     }
 }
 
+/// F5-6 and the projection's caps (Phase 5 lane 08, unrun): a replacement of a source restored in place serves none of the rows
+/// the restore undid and refuses their keys at their recorded positions, whether the marker is in the image's base or its
+/// suffix. Control: a key below the cap replays.
+#[tokio::test]
+async fn a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_keys_used() {
+    for flushed in [false, true] {
+        let source_cell = Cell::new();
+        source_cell.create(DATABASE).await;
+        let mut writer = source_cell.writer(DATABASE, 1).await;
+        let kept = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+        let undone = writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
+        source_cell.reach(undone.system_time.0 + 1_000);
+        writer.forks().restore_to(kept.system_time, None).await.unwrap();
+        writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
+        if flushed { writer.flush_writer().flush().await.unwrap().expect("live rows are due"); }
+        let image = certified(&source_cell, committed_cut(&source_cell).await).await;
+
+        let cell = partner().await;
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+        let source = source_cell.reader(DATABASE).await;
+        let mut replacement = cell.writer(REPLACEMENT, 1).await;
+        let rows = rows_at(&replacement, docs(), replacement.head().cut()).await;
+        assert_eq!(rows.len(), 2, "the undone row is in neither");
+        assert_eq!(rows, rows_at(&source, docs(), source.head().cut()).await);
+        assert!(replacement.head().meta.fork_caps().is_empty(), "its own files carry no cap");
+
+        let refused = replacement.apply_transaction(&put(2, 2, "undone")).await.unwrap_err();
+        assert_eq!(refused.code, Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable {
+            position: undone.basis.position(),
+        }).code());
+        let replay = replacement.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.basis.position(), kept.basis.position());
+    }
+}
+
 #[tokio::test]
 async fn the_suffix_fold_preserves_versions_and_times() {
     let (source_cell, image, receipts) = source().await;

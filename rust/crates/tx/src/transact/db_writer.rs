@@ -361,11 +361,6 @@ impl<'a> Reads<'a> {
         self.set.count(&key).ok_or_else(need_reads)
     }
 
-    /// The iid `rtdb$receipts` keys `(anchor, namespace, key)` under in this head's lineage, as the prefetch reads it.
-    pub(crate) fn receipt_iid(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Iid {
-        self.lineage_keys.table(&receipts_table()).at(anchor, &anchored_receipt_id(anchor, namespace, key))
-    }
-
     /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
     /// erase left of it once it covered a unit the receipt depends on.
     pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<super::receipts::Retained<ReceiptRow>>> {

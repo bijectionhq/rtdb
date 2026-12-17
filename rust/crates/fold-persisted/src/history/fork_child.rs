@@ -58,13 +58,20 @@ impl DbHead {
     /// It keeps its fork family's lineage id, so the inherited lineage keys still derive its iids, and everything the
     /// image's history defines at the cut: definitions, admitted schemas, census, erasure, window and pins.
     /// It drops what names the source Cell's fork family members and writers: the fork edge and ancestors, whose files
-    /// the projection rewrote as `database`'s own, their caps, the source's fork pins, in-place restores and scoped
-    /// holds, and the fence admissions the source's writers held.
+    /// the projection rewrites as `database`'s own, the source's fork pins, in-place restores and scoped holds, and the
+    /// fence admissions the source's writers held. It keeps the undone intervals of those restores, which judge the
+    /// receipts it carries, and the source's caps, which the projection reads the source's files under: the caller drops
+    /// them ([`Self::materialized_through`]) from the fold it records once every file is rewritten.
     pub fn imported_birth(&self, database: [u8; 16], predecessor: [u8; 16]) -> Result<Self> {
         let mut next = self.rebase_fork_birth(database)?;
         let index = next.index_mut();
-        let id = index.lineage.id;
-        index.lineage = Lineage { id, succeeds_loss: Some(predecessor), ..Lineage::genesis(database) };
+        index.lineage = Lineage {
+            id: index.lineage.id,
+            succeeds_loss: Some(predecessor),
+            inherited_undone: index.lineage.heritable_undone(),
+            caps: std::mem::take(&mut index.lineage.caps),
+            ..Lineage::genesis(database)
+        };
         index.retention.scoped = Map::new();
         Ok(next)
     }
@@ -150,7 +157,7 @@ impl DbHead {
                 evicted_restore: _, // (2)
                 fork_pins: _, // (2)
                 kept_names: _, // (2)
-                undone_receipts: _, // (2): the child's receipts are its own; a ticket or key of the parent names no use of the child
+                inherited_undone: _, // (3): with the parent's own, they judge the receipt rows the child inherits
             },
             definitions: Definitions {
                 tables: definitions, // (1)
@@ -252,7 +259,10 @@ impl DbHead {
         erasure_at_birth.kept_counts = parent.kept_carries_as_of(through, |_, _| true).into_iter().collect();
         let index = IndexHead {
             witness: *witness,
-            lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
+            lineage: Lineage {
+                id: *lineage, depth: fork_depth, caps: fork_caps,
+                inherited_undone: index.lineage.heritable_undone(), ..fresh.lineage.clone()
+            },
             definitions: Definitions { tables: definitions, changed: None },
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, raised: *raised, ..Retention::default() },
@@ -381,6 +391,43 @@ mod tests {
         let root = BirthRoot { version: Version(2), time: Timestamp(300) };
         let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, None, None, lineage(3), HeadLimits::default()).unwrap_err();
         assert_eq!(error.code, crate::errors::FORK_PAST_PIN);
+        Ok(())
+    }
+
+    /// F5-6 (Phase 5 lane 08, unrun): a fork child, and through it a declared-loss successor, and a regional replacement
+    /// judge the receipts they inherit by the restores of the history they continue; nested and inherited restores survive
+    /// another birth, and a filtered child, which inherits no receipt, keeps none.
+    #[test]
+    fn every_birth_inherits_the_undone_intervals_of_its_history() -> Result<()> {
+        use crate::history::RestoreRecord;
+
+        let restore = |position, at, previous_marker| RestoreRecord {
+            position, cap: Timestamp(100 * position as i64), marker_commit: Some(Timestamp(100 * at as i64)), at, through: at - 1,
+            root: [9; 32], kept: None, scope_change: None, previous_marker,
+        };
+        let restored = parent()?.advance(timed(7, 700))?.restored(restore(5, 10, None))?
+            .advance(timed(12, 1_200))?.restored(restore(3, 13, Some(10)))?.advance(timed(14, 1_400))?;
+        let undone = |meta: &DbHead| (1..=15).filter(|position| meta.receipt_undone(*position)).collect::<Vec<_>>();
+        let expected = (4..=12).collect::<Vec<u64>>();
+        assert_eq!(undone(&restored), expected);
+
+        let root = BirthRoot { version: Version(14), time: Timestamp(1_400) };
+        let child = DbHead::fork_child_at_root(&restored, PARENT, CHILD, Lsn(14), root, None, None, lineage(14), HeadLimits::default())?;
+        assert!(child.restores().is_empty(), "the parent's restores are no restores of the child");
+        assert_eq!(undone(&child), expected);
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        assert_eq!(child.inherited_file_cap(&receipts, Version(9)), None, "an inherited restore still caps no receipt file");
+        assert!(child.inherited_cap(Version(9)).is_some());
+
+        let imported = child.imported_birth([3; 16], CHILD)?;
+        assert_eq!(undone(&imported), expected, "a replacement of a child judges by the whole history");
+        assert_eq!(imported.fork_caps(), child.fork_caps(), "the projection reads the source's files under its caps");
+        assert!(imported.materialized_through(14).fork_caps().is_empty(), "and records none");
+
+        let filtered = child.with_filtered_birth_census(crate::census::FilteredBirthCensus {
+            position: 14, time: Timestamp(1_400), aggregate: restored.census_fold().aggregate().clone(),
+        });
+        assert_eq!(undone(&filtered), Vec::<u64>::new());
         Ok(())
     }
 

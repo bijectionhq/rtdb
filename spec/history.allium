@@ -231,18 +231,10 @@ value RestoreLink {
     marker_commit_micros: Integer
 }
 
--- The use an in-place restore undid of one rtdb$receipts row, kept by the lineage: body-free.
-value UndoneUse {
-    iid: Bytes
+-- The versions strictly between a restore's cap and its marker, kept past the birth of a database that continues the restored history.
+value UndoneSpan {
+    cap: Version
     marker: Version
-    position: Version
-    system_time_micros: Integer
-}
-
--- The authenticated reference a Restored section carries to its undone receipt set.
-value UndoneReceiptSet {
-    root_digest: Bytes
-    count: Integer
 }
 
 value RootImage {
@@ -279,8 +271,8 @@ entity HistoryFold {
     -- Restore and fork take the retained register at their selected cap, and a floor raise keeps its predecessor value.
     -- Every later increase is greater than every earlier retained value.
     owner_edep: Map<Version, Integer>
-    -- X-E1: each receipt row an in-place restore undid, by iid, with the first undoing restore's marker; for the life of the id.
-    undone_uses: Map<Bytes, UndoneUse>
+    -- The undone intervals of the restores the inherited history passed through before this database's birth, one per restore.
+    inherited_undone: Set<UndoneSpan>
 
     invariant FoldMatchesImagePlusSuffix {
         -- Checkpoint + suffix law: installing any complete root image and replaying its admitted suffix yields the exact fold of the prefix.
@@ -611,8 +603,8 @@ rule RecordInPlaceRestore {
     -- Each succession declares one carry class for every register of the head: an in-place restore rewinds the definitions, global generations, owner counters, custody dependencies, text epochs and row addresses to the cap, clears total clearance, the pending staging publication and fence confirmations, ends the undone session and hold claims, and keeps every other register.
     -- One function names each register with its class and applies that class's operation, and the writer's restore, recovery replay and the index fold of a Restored section all restore through it, so no class can name an operation another path applies.
     -- The kept registers are forgetting state (erasure, grouped carries, generation floors, revocations), monotone evidence (the witness, admitted schemas, fence entries and seals), fork pins and configuration; the marker's census section replaces the live census.
-    -- Receipts are rows of rtdb$receipts with their occupancy postings, so they rewind with every row, and the restore undoes each receipt row with an event above the cap and no put or redaction at or below it, keeping its iid with the position and system time of its earliest event above the cap (UndoneReceiptSetIsAuthenticated).
-    -- The lineage keeps each undone receipt with the marker of the first restore that undid it, kept and evicted restores alike, through every checkpoint, and a later restore never renames it.
+    -- A restore rewinds every row except those of rtdb$receipts, whose rows stay in place: the row is the only evidence that its key was used, and no cap of a restore covers a file of that table in a read or a rewrite.
+    -- The restore record names no receipt, so its size and cost do not depend on how many receipts it undid.
     -- A ticket at or below the newest marker with no surviving receipt is refused ReservationRestored with MAY_HAVE_APPLIED, and a keyed retry whose receipt was undone answers as a redacted receipt (UndoneReceiptReadsAsRedacted), so an undone key is never decided afresh.
     -- The restore record is a durable end for each session and hold claim whose target lies in (cap, marker), and never for a fork or recovery claim: a linked fork child keeps its birth cut and its fork pin.
     -- A history pin's target is its feed or cursor position when it has one, else its time: it ends when that position lies above the cap, or that time after the cap's time.
@@ -692,33 +684,22 @@ rule RecordInPlaceRestore {
 }
 
 rule UndoneReceiptReadsAsRedacted {
-    -- N-T, X-E1. One observable answer, in the persisted and the embedded host alike, for a retry key whose receipt an in-place restore undid: the answer of a redacted receipt at the receipt's recorded position and time.
+    -- One observable answer, in the persisted and the embedded host alike, for a retry key whose receipt an in-place restore undid: the answer of a redacted receipt at the receipt's recorded position and time.
     -- Before its retention lapses a retry is RetryUnverifiable at that position (MAY_HAVE_APPLIED); after, KeyExpired; never a replay of the recorded outcome and never a fresh decision under the key.
+    -- The persisted host finds the row the restore left in place and judges its recorded position against the undone intervals of this history (find_receipt_at); the embedded host turns each comparable receipt recorded above the cap into a redacted one at its recorded position (undo_receipts).
+    -- The judgment reads every restore of the history: the kept ones, the links evicted past MAX_RESTORES, and those a database inherited at its birth.
+    -- A fork child, a declared-loss successor and a regional replacement inherit the receipt rows at or below their birth cut, so each also inherits the intervals that judge them; a filtered fork inherits neither.
     -- Undo and redaction commute on a receipt: erased then undone, undone then erased, undone by nested restores, each gives the same answer, since both keep only the position and time.
-    -- The undone use names no key, namespace, fingerprint, outcome or branch, so an erase covering the receipt leaves nothing in it to redact.
-    -- The persisted host answers it from the lineage's undone receipts when the row is absent on the surviving line (find_receipt_at); the embedded host turns each comparable receipt recorded above the cap into a redacted one at its recorded position (undo_receipts).
-    -- Eviction of the undoing restore's link past MAX_RESTORES, a checkpoint and its reopen, and a later restore keep the undone use.
-    -- A fork child's receipts are its own: a parent's undone use answers no key of the child.
-    when: UndoneReceiptFolded(fold, marker, use)
-    requires: use.marker == marker and use.position.value < marker.value
+    -- The undone row keeps its unit attachment, so an erase that covers a unit it depends on removes its body as it removes any other receipt's.
+    -- Exactness is paid for in the table: one receipt row for each key used, whether its receipt survives or not.
+    -- No bounded register can replace it, since a bounded summary cannot tell every used key from a fresh one and not_after is in the request, not in the key, so age alone never proves that a key is fresh.
+    -- The register itself holds one interval for each restore and is never evicted.
+    when: ReceiptLookedUp(fold, row)
+    requires: exists link in fold.restores where link.cap.value < row.position.value and row.position.value < link.marker.value
+        or exists span in fold.inherited_undone where span.cap.value < row.position.value and row.position.value < span.marker.value
 
     ensures:
-        fold.undone_uses = if fold.undone_uses.contains_key(use.iid) then fold.undone_uses
-            else fold.undone_uses.put(use.iid, use)
-}
-
-rule UndoneReceiptSetIsAuthenticated {
-    -- C08-4. A Restored section names its undone receipts only by reference: the digest of the root page of their canonical set and its size, so the restore stays one bounded log record whatever the size of the undone interval.
-    -- The canonical set lists each undone receipt's iid, position and system time, ascending and distinct by iid; it is written as content-addressed pages under the database's catalog before the append that names it, and the log tail holding that append claims its pages until a checkpoint folds the restore.
-    -- Replay reads every page by the digest its parent names and refuses a page at the wrong height, a leaf out of order across a page boundary, or a total that differs from the root's or the section's size; it never folds a short set.
-    -- An empty set has no reference, and a reference never names an empty set.
-    -- Completeness of the set against the undone interval is the writer's obligation (P4-08-undone-set-complete); replay does not re-derive it, since a later flush may rewrite what the restore capped.
-    when: UndoneSetRead(fold, marker, set, uses)
-    requires: set.count > 0 and uses.count == set.count
-
-    ensures:
-        for use in uses:
-            UndoneReceiptFolded(fold, marker, use)
+        ReceiptAnswered(fold, row, redacted_at: row.position)
 }
 
 -- The owner head folds each signed RowAddresses section at its own commit.

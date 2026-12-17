@@ -62,15 +62,5 @@ message Restored {
   optional RestoreScopeChange scope_change = 6;
   optional uint64 previous_marker = 7;
   optional sint64 marker_commit_micros = 8;
-  reserved 9;
-  // The rtdb$receipts rows the restore undid, its prior-use evidence: the digest and size of their canonical set, persisted
-  // before the append as content-addressed pages. Absent when the restore undid none.
-  optional UndoneReceiptSet undone_receipts = 10;
-}
-
-// The authenticated reference to a restore's undone receipt set: the digest of the root page of its canonical pages, which
-// lists every `(iid, position, system_time)` ascending and distinct by iid, and the number of receipts it lists.
-message UndoneReceiptSet {
-  optional bytes digest = 1;
-  optional uint64 count = 2;
+  reserved 9, 10;
 }

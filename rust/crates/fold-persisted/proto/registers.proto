@@ -72,13 +72,10 @@ message KeptNameEntry {
   optional string name = 2;
 }
 
-// A rtdb$receipts row an in-place restore undid, by iid, with the marker of the first restore that undid it and the position
-// and system time of its recording, which a retry under its key answers as a redacted row's.
-message UndoneReceiptEntry {
-  optional bytes iid = 1;
+// What one restore of an inherited history undid: the positions strictly between its cap and its marker.
+message UndoneSpanEntry {
+  optional uint64 cap = 1;
   optional uint64 marker = 2;
-  optional uint64 position = 3;
-  optional sint64 system_time = 4;
 }
 
 message LineageSnapshot {
@@ -93,7 +90,9 @@ message LineageSnapshot {
   repeated RestoreMarkEntry evicted_restore = 9;
   repeated KeptNameEntry kept_names = 10;
   // Tag 11 is the bitemporal cap valid-time extension decoded from the same bytes.
-  repeated UndoneReceiptEntry undone_receipts = 12;
+  reserved 12;
+  // The undone intervals of the history this database was born from, which judge its inherited rtdb$receipts rows.
+  repeated UndoneSpanEntry inherited_undone = 13;
 }
 
 message PublicationAddressEntry {

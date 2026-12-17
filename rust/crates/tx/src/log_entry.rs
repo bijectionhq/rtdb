@@ -1126,7 +1126,7 @@ mod tests {
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
             section_entry(&rtdb_history::lineage::Restored {
                 cap: 4, marker_commit_micros: 40, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
-                previous_marker: None, undone_receipts: None,
+                previous_marker: None,
             }),
         ];
         let head = QuorumHead { head: Lsn(committed + 2), last_masking: Lsn(last_masking(&tail)) };
@@ -1137,7 +1137,7 @@ mod tests {
     fn the_restored_header_binds_physical_position_cap_and_version() {
         let entry = section_entry(&rtdb_history::lineage::Restored {
             cap: 4, marker_commit_micros: 40, position: Version(30), at: rtdb_value::coord::Lsn(46), root: [1; 32], kept: None, scope_change: None,
-            previous_marker: None, undone_receipts: None,
+            previous_marker: None,
         });
         let fields = restored_control_fields(Lsn(47), FrameCoordinates::aligned(3), &entry.sections).unwrap().unwrap();
         assert_eq!((fields.marker_position, fields.cap_position, fields.marker_version), (Lsn(47), Version(30), Version(50)));

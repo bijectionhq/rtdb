@@ -2220,6 +2220,53 @@ async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_un
     assert_eq!(writer.head().cut(), before);
 }
 
+/// H1 to H3 and H5 (Phase 5 lane 08, unrun): a key whose receipt any of two nested restores undid is never applied again,
+/// before and after every capped file is rewritten and after a reopen, and its answer names its recorded position. Control: a
+/// key at the last cap replays, and a key never used applies.
+#[tokio::test]
+async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let mut requests = Vec::new();
+    let mut receipts = Vec::new();
+    for retry in 2..=4 {
+        let request = submission(&cell, &writer, retry, vec![], vec![put_value(&[retry], b"first line")]);
+        receipts.push(submit(&mut writer, epoch, request.clone()).await);
+        requests.push(request);
+    }
+    // To the second write: the third is undone.
+    cell.reach(receipts[2].system_time.0 + 1_000);
+    writer.forks().restore_to(receipts[1].system_time, None).await.unwrap();
+    let between = submission(&cell, &writer, 5, vec![], vec![put_value(&[5], b"second line")]);
+    receipts.push(submit(&mut writer, epoch, between.clone()).await);
+    requests.push(between);
+    // To the first write: the second, and the one between the two restores, are undone as well.
+    cell.reach(receipts[3].system_time.0 + 1_000);
+    writer.forks().restore_to(receipts[0].system_time, None).await.unwrap();
+
+    for rewritten in [false, true] {
+        if rewritten {
+            materialize(&cell, DATABASE, &mut writer, 200).await;
+            assert!(writer.head().meta.fork_caps().is_empty());
+            drop(writer);
+            writer = cell.writer(DATABASE, 1).await;
+        }
+        let before = writer.head().cut();
+        for (request, recorded) in requests.iter().zip(&receipts).skip(1) {
+            let answer = submit(&mut writer, epoch, request.clone()).await;
+            assert_eq!(answer.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: recorded.basis.version() })),
+                "rewritten: {rewritten}");
+        }
+        let kept = submit(&mut writer, epoch, requests[0].clone()).await;
+        assert!(kept.replayed);
+        assert_eq!((kept.basis, &kept.adapter), (receipts[0].basis, &receipts[0].adapter));
+        assert_eq!(writer.head().cut(), before, "no retry decided anything");
+    }
+    let fresh = submission(&cell, &writer, 6, vec![], vec![put_value(&[6], b"never used")]);
+    assert!(matches!(submit(&mut writer, epoch, fresh).await.adapter, Some(Evidence::Applied { .. })));
+}
+
 #[tokio::test]
 async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn() {
     use std::num::{NonZeroU32, NonZeroU64};

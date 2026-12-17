@@ -3,7 +3,7 @@ pub mod restore;
 
 use crate::fork_filter::ForkFilter;
 use fork_pins::PinnedRoot;
-pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, UndoneReceipt, UndoneReceiptSet, check_undone_receipts, restore_cap_time_micros};
+pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use prost::Message;
 use serde::{Deserialize, Serialize};

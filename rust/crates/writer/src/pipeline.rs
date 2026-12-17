@@ -427,23 +427,6 @@ impl WriterCore {
         Ok(digest)
     }
 
-    /// Persists the undone receipt set of the restore appended at `at` before the append names it, and claims its pages
-    /// for the log tail holding that append, as [`Self::persist_census_snapshot`] does: the `Restored` section carries only
-    /// the reference, so it stays one bounded record however many receipts the restore undid (X-E1, C08-4).
-    pub(in crate::pipeline) async fn persist_undone_receipts(
-        &self, writer_epoch: AppendAuthority, at: u64, undone: &[rtdb_history::lineage::UndoneReceipt],
-    ) -> Result<Option<rtdb_history::lineage::UndoneReceiptSet>> {
-        let publication = self.flush_read().publications_under(writer_epoch).publication();
-        let Some((set, keys)) = rtdb_fold_persisted::catalog::write_undone_receipts(
-            self.options.database, undone, self.catalogs.lineage_keys.object_names(), &publication.store,
-        ).await? else {
-            return Ok(None);
-        };
-        publication.keys.publish().await?;
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.options.database, at, &keys).await?;
-        Ok(Some(set))
-    }
-
     pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.refresh().await?;

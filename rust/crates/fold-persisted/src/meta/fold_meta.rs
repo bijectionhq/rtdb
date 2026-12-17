@@ -397,7 +397,10 @@ impl DbHead {
         self.census().filtered_birth()
     }
 
+    /// Marks this fold a filtered birth. It carries none of its parent's receipts, and its line is numbered from its own
+    /// log, so it inherits no undone interval.
     pub fn with_filtered_birth_census(mut self, census: crate::census::FilteredBirthCensus) -> Self {
+        self.index_mut().lineage.inherited_undone.clear();
         self.census_mut().filtered_birth = Some(Arc::new(census));
         self
     }
@@ -625,7 +628,12 @@ impl DbHead {
 
     /// The typed registry describes the schema at the system cut. Its rows start at the
     /// defining commit, even for tables whose data describes an earlier valid period.
+    /// A restore caps no file of `rtdb$receipts`: each row it undid stays, as the evidence that its key was used
+    /// ([`Self::receipt_undone`]). Reads and merges both take a file's cap from here, so a rewrite keeps the row too.
     pub fn inherited_file_cap(&self, table: &TableRef, capped_at: Version) -> Option<ForkCap> {
+        if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
+            return self.index.lineage.receipt_cap(capped_at);
+        }
         let mut cap = self.inherited_cap(capped_at)?;
         if cap.valid_time.is_some() && table == &crate::typed_definition::definitions() {
             cap.valid_time = None;
@@ -637,11 +645,9 @@ impl DbHead {
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.index.lineage.restore_coverage(floor) }
 
-    /// The use an in-place restore undid of the `rtdb$receipts` row at `iid`, if one did: its key was used before that
-    /// restore's marker, at the position and time it records.
-    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<crate::history::UndoneUse> {
-        self.index.lineage.undone_receipt(iid)
-    }
+    /// Whether an in-place restore, of this database or of the history it was born from, undid the `rtdb$receipts` row
+    /// recorded at `position`.
+    pub fn receipt_undone(&self, position: u64) -> bool { self.index.lineage.receipt_undone(position) }
 
     /// The latest restore marker at the cut, or birth for the first incarnation.
     pub fn incarnation_at(&self, position: u64) -> u64 {

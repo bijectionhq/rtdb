@@ -694,8 +694,8 @@ impl MemoryDatabase {
 
     /// The receipts a restore to `cap` undid keep their key occupied but no longer answer their outcome: an undone receipt
     /// reads exactly as a redacted one, at its recorded position (`spec/history.allium` `UndoneReceiptReadsAsRedacted`), so a
-    /// retry is `RetryUnverifiable` there and never decided afresh. The durable host answers the same from the lineage's undone
-    /// receipts (X-E1, `find_receipt_at`). A receipt already redacted keeps that answer, which is the same one; a receipt at or
+    /// retry is `RetryUnverifiable` there and never decided afresh. The durable host answers the same from the row its
+    /// restore left in place (`find_receipt_at`). A receipt already redacted keeps that answer, which is the same one; a receipt at or
     /// below the cap survives.
     fn undo_receipts(&mut self, cap: u64) {
         for receipt in self.receipts.values_mut() {

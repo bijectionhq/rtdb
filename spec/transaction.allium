@@ -398,10 +398,11 @@ rule CommitTransaction {
 -- The hosted write and terminal Publish compare retained receipts before admitting that ticket for fresh ordering.
 -- A surviving retained receipt replays without spending a turn or assigning a new position, including after restore.
 -- A missed receipt followed by a restored or succeeded ticket returns its typed reason with MAY_HAVE_APPLIED for the key.
--- An in-place restore rewinds receipt rows above its cap with every other row, and its Restored record names each receipt row it undid by iid, which the lineage keeps for the life of the database id.
--- Every retained-receipt lookup that misses on the surviving line and finds the key's iid undone answers ReceiptRestored, of the CutUndone kind and naming the restore marker, with key-relative MAY_HAVE_APPLIED, with or without a ticket (every SQL session commit included), and TxStatus answers the same.
+-- An in-place restore leaves every receipt row in place, and the row's position against the restored intervals says whether the restore undid it (history.allium UndoneReceiptReadsAsRedacted).
+-- Every retained-receipt lookup that finds an undone row answers it as a redacted receipt, RetryUnverifiable at its recorded position with key-relative MAY_HAVE_APPLIED, with or without a ticket (every SQL session commit included), and TxStatus answers the same.
 -- The undone receipt is evidence that the key was used, not that its effect survives, and it grants no fresh decision under that key: an APPLIED reported before the restore is answered MAY_HAVE_APPLIED and is never applied again under the same key.
--- The undone receipt is body-free: an iid names no key, namespace or outcome, so an erase covering the undone receipt leaves nothing to redact in it.
+-- A later not_after does not change the key, so it never turns an undone or lapsed key into a fresh one.
+-- The undone row keeps its body until an erase covers a unit it depends on, as every receipt row does, and no answer discloses it.
 -- The embedded engine keeps the same law by turning each receipt recorded above the cap into an occupied receipt without comparable body, answered RetryUnverifiable at its recorded position with MAY_HAVE_APPLIED.
 -- Reading an undone cut and redeeming a reservation grant keep their own effect and admission rules.
 -- The deciding writer's failed guard evidence binds database, caller, read scope, incarnation, predecessor and conflicting attempt.

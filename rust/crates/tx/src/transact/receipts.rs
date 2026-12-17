@@ -141,13 +141,16 @@ impl<T> Retained<T> {
 }
 
 impl Retained<&StoredReceipt> {
-    /// The time its receipt was recorded, which its retention runs from, whether or not its body survives.
-    pub(crate) fn system_time(&self) -> Timestamp {
+    /// The position and time its receipt was recorded at, whether or not its body survives.
+    fn recorded(&self) -> (u64, Timestamp) {
         match self {
-            Self::Body(stored) => stored.receipt.system_time,
-            Self::Redacted { system_time, .. } => *system_time,
+            Self::Body(stored) => (stored.receipt.basis.position(), stored.receipt.system_time),
+            Self::Redacted { position, system_time } => (*position, *system_time),
         }
     }
+
+    /// The time its receipt was recorded, which its retention runs from, whether or not its body survives.
+    pub(crate) fn system_time(&self) -> Timestamp { self.recorded().1 }
 }
 
 /// The committed receipt under `(namespace, key)`.
@@ -155,18 +158,20 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8;
     find_receipt_at(reads, Place::Home, key, namespace)
 }
 
-/// The receipt of `key` on the surviving line: its body, or the occupancy a family erase left of it. A key whose
-/// receipt an in-place restore undid has none there, yet answers exactly as a redacted row of it would: occupied at its
-/// recorded position and time, with no outcome, so a retry is `RetryUnverifiable` until its retention lapses and is never
-/// decided afresh (X-E1, `spec/history.allium` `UndoneReceiptReadsAsRedacted`). The embedded host answers the same
-/// (`MemoryDatabase::undo_receipts`). This is every retained-receipt lookup's one read.
+/// The receipt of `key`: its body, or the occupancy a family erase left of it. A restore leaves the row of a receipt it
+/// undid in place, and it answers exactly as a redacted row: occupied at its recorded position and time, with no outcome,
+/// so a retry is `RetryUnverifiable` until its retention lapses and is never decided afresh (`spec/history.allium`
+/// `UndoneReceiptReadsAsRedacted`). The embedded host answers the same (`MemoryDatabase::undo_receipts`). This is every
+/// retained-receipt lookup's one read.
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     validate_key(key)?;
-    let Some(row) = reads.receipt_at(anchor, namespace, key)? else {
-        return Ok(reads.head().meta.undone_receipt(reads.receipt_iid(anchor, namespace, key))
-            .map(|used| Retained::Redacted { position: used.position, system_time: used.system_time }));
-    };
-    row.try_map(|row| StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())).map(Some)
+    let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
+    let retained = row.try_map(|row| StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts()))?;
+    let (position, system_time) = retained.as_ref().recorded();
+    if reads.head().meta.receipt_undone(position) {
+        return Ok(Some(Retained::Redacted { position, system_time }));
+    }
+    Ok(Some(retained))
 }
 
 impl ResolvedTransact {

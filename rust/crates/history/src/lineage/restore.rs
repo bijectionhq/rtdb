@@ -3,7 +3,6 @@ use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::{DatabaseId, Lsn, Version},
     error::{Anomaly, Result},
-    id::Iid,
 };
 use serde::{Deserialize, Serialize};
 
@@ -77,37 +76,6 @@ pub struct Restored {
     pub kept: Option<KeptFork>,
     pub scope_change: Option<RestoreScopeChange>,
     pub previous_marker: Option<Version>,
-    /// The `rtdb$receipts` rows whose recording the restore undid: the durable evidence that each such key was used before
-    /// the marker. The section names only the authenticated reference to their canonical set ([`UndoneReceiptSet`]), so its
-    /// size is fixed however many receipts the restore undid; `None` when it undid none.
-    pub undone_receipts: Option<UndoneReceiptSet>,
-}
-
-/// One `rtdb$receipts` row an in-place restore undid: its lineage-keyed row identity, and the position and system time of
-/// its recording, as a redacted row answers them. Body-free: it names no key, namespace, fingerprint or outcome.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct UndoneReceipt {
-    pub iid: Iid,
-    pub position: u64,
-    pub system_time: i64,
-}
-
-/// The authenticated reference a `Restored` section carries to its undone receipts: the digest of the root page of their
-/// canonical set, persisted before the append as content-addressed pages, and the number of receipts it lists. A replay
-/// reads every page by digest and refuses a set whose order, page boundaries or size disagree; it never folds a short set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UndoneReceiptSet {
-    pub digest: [u8; 32],
-    pub count: u64,
-}
-
-/// The canonical order of one restore's undone receipts: ascending and distinct by iid, so one set has one encoding and one
-/// digest.
-pub fn check_undone_receipts(undone: &[UndoneReceipt]) -> Result<()> {
-    if !undone.is_sorted_by(|left, right| left.iid < right.iid) {
-        return Err(invalid("A restore's undone receipts must be ascending and distinct"));
-    }
-    Ok(())
 }
 
 impl Schema for Restored {
@@ -120,7 +88,6 @@ impl Schema for Restored {
         }
         let scope_change = self.scope_change.as_ref().map(encode_scope).transpose()?;
         check_marker_time(self.cap, self.marker_commit_micros)?;
-        check_undone_set(self.undone_receipts.as_ref())?;
         Ok(proto::Restored {
             cap: Some(self.cap),
             marker_commit_micros: Some(self.marker_commit_micros),
@@ -133,10 +100,6 @@ impl Schema for Restored {
             }),
             scope_change,
             previous_marker: self.previous_marker.map(|marker| marker.0),
-            undone_receipts: self.undone_receipts.map(|set| proto::UndoneReceiptSet {
-                digest: Some(set.digest.to_vec()),
-                count: Some(set.count),
-            }),
         }.encode_to_vec())
     }
 
@@ -168,13 +131,6 @@ impl TryFrom<proto::Restored> for Restored {
             Ok::<_, Anomaly>(KeptFork { child, name })
         }).transpose()?;
         let scope_change = restored.scope_change.map(decode_scope).transpose()?;
-        let undone_receipts = restored.undone_receipts.map(|set| {
-            let digest = set.digest.and_then(|bytes| bytes.try_into().ok())
-                .ok_or_else(|| invalid("An undone receipt set requires a 32-byte digest"))?;
-            let count = set.count.ok_or_else(|| invalid("An undone receipt set requires its size"))?;
-            Ok::<_, Anomaly>(UndoneReceiptSet { digest, count })
-        }).transpose()?;
-        check_undone_set(undone_receipts.as_ref())?;
         Ok(Self {
             cap,
             marker_commit_micros,
@@ -184,17 +140,8 @@ impl TryFrom<proto::Restored> for Restored {
             kept,
             scope_change,
             previous_marker: restored.previous_marker.map(Version),
-            undone_receipts,
         })
     }
-}
-
-/// A restore that undid no receipt names no set: an empty set has no reference, so absence and emptiness are one encoding.
-fn check_undone_set(set: Option<&UndoneReceiptSet>) -> Result<()> {
-    if set.is_some_and(|set| set.count == 0) {
-        return Err(invalid("A restore that undid no receipt names no undone set"));
-    }
-    Ok(())
 }
 
 impl RestoreScopeChange {
@@ -309,21 +256,8 @@ mod tests {
                 kept_database: Some([6; 16]),
             }),
             previous_marker: Some(Version(6)),
-            undone_receipts: Some(UndoneReceiptSet { digest: [8; 32], count: 2 }),
         };
         assert_eq!(Restored::try_decode(&base.encode().unwrap()).unwrap(), base);
-        assert!(Restored { undone_receipts: Some(UndoneReceiptSet { digest: [8; 32], count: 0 }), ..base.clone() }.encode().is_err());
-        let mut short_digest = proto::Restored::decode(base.encode().unwrap().as_slice()).unwrap();
-        short_digest.undone_receipts = Some(proto::UndoneReceiptSet { digest: Some(vec![8; 31]), count: Some(2) });
-        assert!(Restored::try_decode(&short_digest.encode_to_vec()).is_err());
-        let mut unsized_set = proto::Restored::decode(base.encode().unwrap().as_slice()).unwrap();
-        unsized_set.undone_receipts = Some(proto::UndoneReceiptSet { digest: Some(vec![8; 32]), count: None });
-        assert!(Restored::try_decode(&unsized_set.encode_to_vec()).is_err());
-        let receipt = |byte| UndoneReceipt { iid: Iid([byte; 16]), position: 4, system_time: 200 };
-        assert!(check_undone_receipts(&[receipt(1), receipt(2)]).is_ok());
-        assert!(check_undone_receipts(&[receipt(2), receipt(1)]).is_err());
-        assert!(check_undone_receipts(&[receipt(1), receipt(1)]).is_err());
-
         let zero_prev = Restored { previous_marker: Some(Version(0)), ..base.clone() };
         assert!(zero_prev.encode().is_err());
 
@@ -340,7 +274,7 @@ mod tests {
 
         assert!(Restored::try_decode(&proto::Restored {
             cap: None, position: Some(3), at: Some(9), root: Some(vec![9; 32]),
-            kept: None, scope_change: None, previous_marker: None, marker_commit_micros: Some(300), undone_receipts: None,
+            kept: None, scope_change: None, previous_marker: None, marker_commit_micros: Some(300),
         }.encode_to_vec()).is_err());
         let mut missing_commit = proto::Restored::decode(base.encode().unwrap().as_slice()).unwrap();
         missing_commit.marker_commit_micros = None;

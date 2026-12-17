@@ -573,14 +573,6 @@ impl BoundedCatalog {
         super::census_pages::read_snapshot(&self.store, database, digest).await
     }
 
-    /// Reads the undone receipt set a restore of `database` names, written by [`super::write_undone_receipts`] before its
-    /// append; refuses any page or size that disagrees with `set`.
-    pub async fn read_undone_receipts(
-        &self, database: uuid::Uuid, set: rtdb_history::lineage::UndoneReceiptSet,
-    ) -> Result<Vec<rtdb_history::lineage::UndoneReceipt>> {
-        super::undone_pages::read_set(&self.store, database, set).await
-    }
-
     pub(crate) fn check_census_digest(census: &crate::census::CensusFold, expected: Digest) -> Result<()> {
         let derived = super::census_pages::encode_snapshot(census, |_, _| {})?;
         if derived != expected {

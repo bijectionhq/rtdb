@@ -243,7 +243,6 @@ mod tests {
                 kept: None,
                 scope_change: None,
                 previous_marker: None,
-                undone_receipts: None,
             }).unwrap().into_untyped(),
         ]).unwrap();
         let encoded_record = sections.encode().unwrap();
