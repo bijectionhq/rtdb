@@ -636,9 +636,14 @@ enum MeasureFold {
 }
 
 impl MeasureFold {
+    /// Weights are signed live row counts, so their total absolute value
+    /// stays below 2^63 and an i128 integer subtotal cannot overflow
+    /// (Phase 1J `RelationalMaintenance.int64_sum_exact`). Saturation keeps
+    /// the fold total instead of aborting if that bound were ever broken: a
+    /// saturated count or sum finishes out of range rather than wrapping.
     fn push(&mut self, value: Option<&Value>, count: i64) {
         match (self, value) {
-            (Self::Count(total), _) => *total += count,
+            (Self::Count(total), _) => *total = total.saturating_add(count),
             (Self::IntegerSum(sum), Some(Value::Int64(value))) => {
                 // A saturated subtotal is outside Int64 and finishes as null.
                 *sum = Some(sum.unwrap_or_default().saturating_add(i128::from(*value) * i128::from(count)));
