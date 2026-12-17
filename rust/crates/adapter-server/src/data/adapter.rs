@@ -743,6 +743,7 @@ impl ReadCall {
                     Answer::SectionRows { .. } | Answer::SectionAggregate { resume: Some(_), .. } => true,
                     Answer::Ranked(page) | Answer::Nearest { page, .. } => page.resume.is_some(),
                     Answer::Fused { page, .. } => page.resume.is_some(),
+                    Answer::Joined { resume, .. } => resume.is_some(),
                     _ => false,
                 }
             }) {

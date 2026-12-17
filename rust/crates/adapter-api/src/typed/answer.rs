@@ -234,6 +234,21 @@ fn encode_answer<C, D>(
                 ..Default::default()
             }).collect(),
         }),
+        Answer::Joined { left, right, right_def, resume } => {
+            // Each side's page keeps its own dependency; no join page seals a selection witness.
+            let side = |def: &TableDef, page: &RankedPage<AdapterRow, D>| Ok::<_, Status>(Rows {
+                arrow_ipc: ranked_ipc(def, page)?,
+                resume: None,
+                ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
+                footprint: Some(component_footprint(&page.footprint)),
+            });
+            Wire::Joined(proto::answer::Joined {
+                left: Some(side(def, left)?),
+                right: right.iter().map(|page| side(right_def, page)).collect::<Result<_, _>>()?,
+                resume: resume.as_ref().map(super::encode::join_cursor_to_wire),
+                right_definition: Some(typed_wire::definition_to_wire(right_def, None)),
+            })
+        }
 
     };
     Ok(proto::Answer {
@@ -394,6 +409,27 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                     nearest.footprint.as_ref(),
                 )?,
                 served: vector_served(nearest.served.as_ref())?,
+            }
+        }
+        Wire::Joined(joined) => {
+            if summary.is_some() {
+                return Err(invalid("a spatial join carries only its sides' read evidence"));
+            }
+            let right_def = typed_wire::definition(
+                joined.right_definition.as_ref().ok_or_else(|| invalid("a spatial join names its right table's definition"))?,
+            )?.def;
+            let side = |def: &TableDef, rows: &proto::answer::Rows| {
+                if rows.resume.is_some() { return Err(invalid("a spatial join side carries only ranked read evidence")); }
+                ranked_page(def, &rows.arrow_ipc, rows.ranked_resume.as_ref(), rows.footprint.as_ref())
+            };
+            let left = side(def, joined.left.as_ref().ok_or_else(|| invalid("a spatial join holds its left page"))?)?;
+            let right = joined.right.iter().map(|rows| side(&right_def, rows)).collect::<Result<Vec<_>, _>>()?;
+            if left.resume.is_some() || left.rows.len() != right.len() || right.len() > rtdb_typed::query::JOIN_LEFT_ROWS as usize {
+                return Err(invalid("a spatial join pairs each left fact of its page with one right page"));
+            }
+            Answer::Joined {
+                left, right, right_def: Box::new(right_def),
+                resume: joined.resume.as_ref().map(typed_wire::join_cursor).transpose()?,
             }
         }
         Wire::Fused(fused) => {

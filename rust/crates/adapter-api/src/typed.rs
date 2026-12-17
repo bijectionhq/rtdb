@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, MAX_FUSE_COMPONENTS, VectorServed}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
 use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, labels::Visibility};
 use tonic::Status;
 
@@ -652,7 +652,11 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
             Some(proto::query::Shape::Fuse(fuse)) => fuse.components.as_slice(),
             _ => &[],
         };
-        query.staged.iter().chain(components.iter().filter_map(|component| component.staged.as_ref()))
+        let joined = match &query.shape {
+            Some(proto::query::Shape::SpatialJoin(join)) => join.right.as_ref().and_then(|right| right.staged.as_ref()),
+            _ => None,
+        };
+        query.staged.iter().chain(joined).chain(components.iter().filter_map(|component| component.staged.as_ref()))
     }).fold((0usize, 0usize), |(edits, bytes), staged| {
         (edits.saturating_add(staged.additions.len()).saturating_add(staged.retractions.len()), bytes.saturating_add(staged.encoded_len()))
     });
@@ -663,6 +667,7 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
     let total_edits: usize = decoded.iter().map(|q| {
         let fuse_edits: usize = match &q.query.shape {
             Shape::Fuse { components, .. } => components.iter().map(|c| c.staged.changes().count()).sum(),
+            Shape::SpatialJoin { right, .. } => right.staged.changes().count(),
             _ => 0,
         };
         q.query.staged.changes().count().saturating_add(fuse_edits)
@@ -867,6 +872,40 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                 after: fuse.after.as_ref().map(ranked_cursor).transpose()?,
             }
         }
+        Wire::SpatialJoin(join) => {
+            use proto::query::spatial_join::Area;
+            let right = join.right.as_ref().ok_or_else(|| invalid("a spatial join names its right side"))?;
+            Shape::SpatialJoin {
+                index: join.index.clone(),
+                area: match join.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
+                    Area::Within(within) => SpatialArea::Within {
+                        west: F64(within.west), south: F64(within.south), east: F64(within.east), north: F64(within.north),
+                    },
+                    Area::Near(near) => SpatialArea::Near { lon: F64(near.lon), lat: F64(near.lat), radius_m: F64(near.radius_m) },
+                    Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects {
+                        wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
+                    },
+                    Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
+                    Area::Knn(knn) => SpatialArea::Knn { lon: F64(knn.lon), lat: F64(knn.lat) },
+                },
+                right: JoinRight {
+                    predicate: Predicate {
+                        table: table(right.table.as_ref())?,
+                        places: right.places.iter().map(|place| place.to_vec()).collect(),
+                        families: right.families.iter().map(|family| family.to_vec()).collect(),
+                        valid: valid_select(right.valid.as_ref())?,
+                        filter: right.filter.as_ref().map(filter).transpose()?,
+                    },
+                    index: right.index.clone(),
+                    project: projection(right.project.as_ref()),
+                    staged: right.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+                },
+                distance_m: join.distance_m.map(F64),
+                project: projection(join.project.as_ref()),
+                limit: join.limit,
+                after: join.after.as_ref().map(join_cursor).transpose()?,
+            }
+        }
     };
     let section_after = query.section_after.as_ref().map(SealedSectionCursor::from_wire).transpose()?;
     if section_after.is_some() && !supports_section_cursor(&shape) {
@@ -957,6 +996,18 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
     })
 }
 
+pub fn join_cursor(cursor: &proto::query::JoinCursor) -> Result<rtdb_typed::query::JoinCursor, Status> {
+    let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a join cursor must name its cut"))?;
+    let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a join cursor database id must hold 16 bytes"))?;
+    Ok(rtdb_typed::query::JoinCursor {
+        cut: Cut::new(database, cut.position),
+        generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a join cursor generation must hold 32 bytes"))?,
+        left: cursor.left.as_ref().map(ranked_cursor).transpose()?,
+        skip: cursor.skip,
+        right: cursor.right.as_ref().map(ranked_cursor).transpose()?,
+    })
+}
+
 pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
     proto::RankedCursor {
         cut: Some(proto::Cut {
@@ -998,13 +1049,20 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Vector(vector)) => vector.after.as_ref(),
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
+            Some(Shape::SpatialJoin(_)) => None,
             Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
-        let intent = match (ranked, &query.section_after) {
-            (Some(after), None) => CursorCut::Ranked(ranked_cursor(after)?.cut),
-            (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::StrictScan(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
+        let joined = match &query.shape {
+            Some(Shape::SpatialJoin(join)) => join.after.as_ref(),
+            _ => None,
+        };
+        let intent = match (ranked, joined, &query.section_after) {
+            (Some(after), None, None) => CursorCut::Ranked(ranked_cursor(after)?.cut),
+            // A join cursor names the join's one cut, as a ranked cursor does.
+            (None, Some(after), None) => CursorCut::Ranked(join_cursor(after)?.cut),
+            (None, None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::StrictScan(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
                 CursorCut::Section(SealedSectionCursor::from_wire(after)?.cut()),
-            (None, None) => continue,
+            (None, None, None) => continue,
             _ => return Err(invalid("the section cursor must accompany a section-paged query")),
         };
         cuts.include(intent, request.database_id.as_deref()).map_err(|_| invalid(CUT_AGREEMENT))?;

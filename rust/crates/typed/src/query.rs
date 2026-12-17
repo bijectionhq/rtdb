@@ -18,6 +18,7 @@ mod ranked;
 mod section;
 mod fuse;
 mod spatial;
+mod spatial_join;
 mod staged;
 mod vector;
 
@@ -27,6 +28,7 @@ pub(crate) use ranked::check_ranked_cut;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, fusion_score};
 pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialProbe};
+pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
@@ -104,6 +106,12 @@ pub enum Shape {
     EmptyRange { index: String, after: rtdb_value::coord::Version, lower: Vec<u8>, upper: Vec<u8> },
     /// A committed physical-IID page that completes whole cells.
     StrictScan { cells: rtdb_domain::cell::CellRange, project: Projection, limit: u32 },
+    /// Pairs of a left spatial page, selected by `area` over `index`, with the facts of the right spatial index whose
+    /// geometry meets each left geometry, or lies within `distance_m` geodesic metres of it. At most `limit` pairs.
+    SpatialJoin {
+        index: String, area: SpatialArea, right: JoinRight, distance_m: Option<F64>, project: Projection, limit: u32,
+        after: Option<JoinCursor>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,6 +178,9 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFo
     Nearest { page: RankedPage<R, D>, served: VectorServed },
     /// `truncated` holds one flag per component: its ranking continued past the fusion depth.
     Fused { page: RankedPage<FusedHit<R>, D>, served: Vec<Option<VectorServed>>, truncated: Vec<bool>, footprints: Vec<ReadFootprint<D>> },
+    /// A spatial join page: the left facts it pairs, in the left page's order and projected, and for each the right
+    /// page of its matches. Each page keeps its own footprint; `left.resume` is unset and `resume` continues the join.
+    Joined { left: RankedPage<R, D>, right: Vec<RankedPage<R, D>>, right_def: Box<TableDef>, resume: Option<JoinCursor> },
     Described(crate::read::Described),
     EmptyRange { first_occupied: Option<rtdb_value::coord::Version> },
 }
@@ -361,6 +372,8 @@ impl Query {
                 Ok(())
             }
             Shape::Fuse { .. } => self.check_fuse(),
+            // Both sides are checked against their tables when the join is evaluated.
+            Shape::SpatialJoin { project: projection, .. } => project(projection),
         }
     }
 

@@ -76,9 +76,11 @@ Each admitted row has its own geometry allowance.
 The footprint covers the sought ranges, including empty ranges.
 Over a geometry column a region first drops, by the payload alone, every posting not where it meets its row (`SpatialProbe::meets_here`): another cell of a shape, or a point a cell seek passes.
 
+A spatial join (`Shape::SpatialJoin`, `crates/typed/src/query/spatial_join.rs`) pairs a left spatial page with a right spatial index at one cut. The evaluator reads the left page (at most 32 facts, every column) as an ordinary spatial read, then one ordinary right spatial read per left fact whose area is that fact's stored geometry with the join's distance. Each side therefore keeps its cover, once-per-read deduplication, exact predicate, labels, staged overlay and footprint, and no side scans a partition. `Answer::Joined` carries the projected left facts, one right page each with its own footprint, the right table's definition and a `JoinCursor`. The cursor resumes inside a left fact's right read when its matches fill the page, and otherwise after the completed left facts. It names the join's cut and a reader generation over the reader's scope and erasure mask, so a cursor holding only a skip still counts the same left page. Joins refuse indexed place sets on either side, and seal no selection witness or recorded answer; a speculative read refuses a join continuation.
+
 ## Remaining adapter requirements
 
 A typed read's adapter supplies a `SpatialArea` (`Within`, `Near`, `Knn` or `Intersects` with XY WKB and an optional distance) and fixes every declared partition field by equality or membership.
-A typed spatial index holds points and stored geometries. A box over a geometry column meets shapes exactly.
+A typed spatial index holds points and stored geometries. A box over a geometry column meets shapes exactly. A spatial join names both sides' tables, indexes and selections; a pair's right fact meets the left fact's geometry or lies within the join's distance of it.
 Postings a region drops before reading their rows spend no candidate; the section budget bounds them.
 A partitioned SQL spatial declaration still scans each owned place and filters covers after the partition values, because SQL predicate equality does not constrain its partition prefix.

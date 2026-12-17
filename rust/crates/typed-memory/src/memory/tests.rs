@@ -2395,6 +2395,137 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
     assert!(!rtdb_typed::model::canonical_geometry(&point_wkb_with_negative_zero()));
 }
 
+#[test]
+fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_inside_dense_matches() {
+    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+    use rtdb_typed::{model::F64, query::{JoinCursor, JoinRight, SpatialArea}};
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "shape".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_shape".into(),
+        kind: IndexKind::Spatial { column: "shape".into(), partition_fields: Vec::new() },
+    }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let wgs84 = GeometrySpace::wgs84_xy();
+    let ring = |w: f64, s: f64, e: f64, n: f64| vec![[w, s], [e, s], [e, n], [w, n], [w, s]];
+    let polygon = |w, s, e, n| Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(w, s, e, n)]), wgs84.clone());
+    let point = |lon, lat| Geometry::new(Kind::Point, Coords::Point([lon, lat]), wgs84.clone());
+    let shape = |id: u8, place: &[u8], geometry: &Geometry| {
+        let Mutation::Put { table, mut row } = put(id, "shape", b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        row.columns.insert("shape".into(), Term::Value(Value::Geometry(geometry.wkb())));
+        Mutation::Put { table, row }
+    };
+    // Left, in place one: a polygon with a hole, a line across the antimeridian and a point inside the hole.
+    let holed = Geometry::new(Kind::Polygon, Coords::Lines(vec![
+        ring(0.0, 0.0, 20.0, 20.0), ring(5.0, 5.0, 15.0, 15.0).into_iter().rev().collect(),
+    ]), wgs84.clone());
+    let seam = Geometry::new(Kind::LineString, Coords::Points(vec![[170.0, 1.0], [-170.0, 1.0]]), wgs84.clone());
+    // Right, in place two: two points at one position inside the polygon, a point in the hole, a box on the line's
+    // far side, a square that meets both the polygon and the point, and a point 55 km east of the polygon.
+    apply(&mut db, 2, vec![
+        shape(1, b"one", &holed), shape(2, b"one", &seam), shape(3, b"one", &point(10.0, 10.0)),
+        shape(11, b"two", &point(2.0, 2.0)), shape(16, b"two", &point(2.0, 2.0)), shape(12, b"two", &point(10.0, 10.0)),
+        shape(13, b"two", &polygon(-179.8, 0.5, -179.2, 1.5)), shape(14, b"two", &polygon(0.0, 0.0, 20.0, 20.0)),
+        shape(15, b"two", &point(20.5, 10.0)),
+    ]);
+
+    let join = |distance_m: Option<f64>, limit: u32| {
+        let mut query = Query {
+            shape: Shape::SpatialJoin {
+                index: "by_shape".into(),
+                area: SpatialArea::Within { west: F64(-180.0), south: F64(-90.0), east: F64(180.0), north: F64(90.0) },
+                right: JoinRight {
+                    predicate: Predicate { places: BTreeSet::from([b"two".to_vec()]), ..text().predicate },
+                    index: "by_shape".into(),
+                    project: Projection::Columns(["body".to_owned()].into_iter().collect()),
+                    staged: Default::default(),
+                },
+                distance_m: distance_m.map(F64),
+                project: Projection::Columns(["body".to_owned()].into_iter().collect()),
+                limit, after: None,
+            },
+            ..text()
+        };
+        query.predicate.places = BTreeSet::from([b"one".to_vec()]);
+        query
+    };
+    // Reads every page of a join, checking that no left page fact is repeated within a page.
+    let pairs = |db: &MemoryDatabase, scope: &ReaderScope, mut query: Query| {
+        let at = db.cut().basis.position();
+        let mut pairs = Vec::new();
+        let mut pages = 0;
+        loop {
+            let read = complete(db.read(&[query.clone()], Some(at), scope, 1 << 20, Timestamp(9), None))
+                .map_err(|refusal| format!("{refusal:?}"))?;
+            let Answer::Joined { left, right, resume, .. } = &read.result.answers[0].answer else { panic!("expected a join page") };
+            assert_eq!(left.rows.len(), right.len());
+            assert!(left.resume.is_none());
+            for (((row, _), _), page) in left.rows.iter().zip(right) {
+                assert!(!row.columns.contains_key("shape"));
+                pairs.extend(page.rows.iter().map(|((matched, _), _)| (row.id[0], matched.id[0])));
+            }
+            pages += 1;
+            assert!(pages <= 32);
+            let Shape::SpatialJoin { after, .. } = &mut query.shape else { unreachable!() };
+            match resume.clone() {
+                Some(resume) => *after = Some(resume),
+                None => return Ok::<_, String>((pairs, pages)),
+            }
+        }
+    };
+    let sorted = |mut pairs: Vec<(u8, u8)>| { pairs.sort_unstable(); pairs };
+    let unrestricted = ReaderScope::Unrestricted;
+    // Each pair appears once, however many cells the two shapes share. The hole excludes the point inside it from
+    // the polygon, the line meets the box across the antimeridian, and equal positions are both paired.
+    let expected = vec![(1, 11), (1, 14), (1, 16), (2, 13), (3, 12), (3, 14)];
+    let (whole, pages) = pairs(&db, &unrestricted, join(None, 100)).unwrap();
+    assert_eq!(pages, 1);
+    assert_eq!(sorted(whole.clone()), expected);
+    // Within 60 km of each left geometry, the point east of the polygon joins it too.
+    let (near, _) = pairs(&db, &unrestricted, join(Some(60_000.0), 100)).unwrap();
+    assert_eq!(sorted(near), [expected.clone(), vec![(1, 15)]].concat().into_iter().collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+    // One pair a page resumes inside the polygon's dense matches and repeats none, in the same order.
+    let (single, pages) = pairs(&db, &unrestricted, join(None, 1)).unwrap();
+    assert_eq!(single, whole);
+    assert_eq!(pages, expected.len());
+
+    // A reader who cannot read the right side's place is refused rather than served a partial join.
+    let scoped = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
+    assert!(pairs(&db, &scoped, join(None, 100)).is_err());
+
+    // A join cursor names its own left page and refuses a skip past it.
+    let mut past = join(None, 100);
+    let Shape::SpatialJoin { after, .. } = &mut past.shape else { unreachable!() };
+    *after = Some(JoinCursor { cut: db.cut().basis, generation: [0; 32], left: None, skip: 32, right: None });
+    assert!(pairs(&db, &unrestricted, past).is_err());
+    // A cursor that holds only a skip is still bound to its cut and reader generation.
+    let at = db.cut().basis.position();
+    let mut stale = join(None, 1);
+    let first = complete(db.read(&[stale.clone()], Some(at), &unrestricted, 1 << 20, Timestamp(9), None)).unwrap();
+    let Answer::Joined { resume, .. } = &first.result.answers[0].answer else { panic!("expected a join page") };
+    let Shape::SpatialJoin { after, .. } = &mut stale.shape else { unreachable!() };
+    *after = resume.clone();
+    let Some(JoinCursor { generation, .. }) = after.clone() else { panic!("a dense first page resumes") };
+    let mut forged = stale.clone();
+    let Shape::SpatialJoin { after: Some(cursor), .. } = &mut forged.shape else { unreachable!() };
+    cursor.generation = [generation[0] ^ 1; 32];
+    assert!(pairs(&db, &unrestricted, forged).is_err());
+
+    // Moving the square away and deleting the far box retracts their pairs.
+    apply(&mut db, 3, vec![
+        shape(14, b"two", &polygon(100.0, 70.0, 110.0, 75.0)),
+        Mutation::Delete { table: table(), place: b"two".to_vec(), id: vec![13] },
+    ]);
+    let (after_writes, _) = pairs(&db, &unrestricted, join(None, 100)).unwrap();
+    assert_eq!(sorted(after_writes), vec![(1, 11), (1, 16), (3, 12)]);
+    // The earlier page's cursor names the earlier cut and does not resume at the new one.
+    assert!(pairs(&db, &unrestricted, stale).is_err());
+}
+
 fn point_wkb_with_negative_zero() -> Vec<u8> {
     let mut wkb = vec![1, 1, 0, 0, 0];
     wkb.extend_from_slice(&(-0.0f64).to_le_bytes());

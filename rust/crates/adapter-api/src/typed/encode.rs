@@ -231,6 +231,20 @@ fn nearness_to_wire(near: Nearness) -> proto::query::vector::Nearness {
     }
 }
 
+pub(crate) fn join_cursor_to_wire(cursor: &rtdb_typed::query::JoinCursor) -> proto::query::JoinCursor {
+    proto::query::JoinCursor {
+        cut: Some(proto::Cut {
+            database_id: Bytes::copy_from_slice(&cursor.cut.database_id()),
+            position: cursor.cut.position(),
+            time_micros: None,
+        }),
+        generation: Bytes::copy_from_slice(&cursor.generation),
+        left: cursor.left.as_ref().map(ranked_cursor_to_wire),
+        skip: cursor.skip,
+        right: cursor.right.as_ref().map(ranked_cursor_to_wire),
+    }
+}
+
 fn staged_to_wire(staged: &Staged) -> Result<Option<proto::query::Staged>, Status> {
     if staged.is_empty() {
         return Ok(None);
@@ -437,6 +451,31 @@ pub fn query_to_wire(
             }).collect::<Result<Vec<_>, Status>>()?;
             q::Shape::Fuse(q::Fuse { components, project: projected(project), limit: *limit,
                 after: after.as_ref().map(ranked_cursor_to_wire) })
+        }
+        Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } => {
+            use q::spatial_join::{Area, Right};
+            let area = match area {
+                SpatialArea::Within { west, south, east, north } =>
+                    Area::Within(q::Within { west: west.0, south: south.0, east: east.0, north: north.0 }),
+                SpatialArea::Near { lon, lat, radius_m } => Area::Near(q::Near { lon: lon.0, lat: lat.0, radius_m: radius_m.0 }),
+                SpatialArea::Intersects { wkb, distance_m } => Area::Intersects(q::Intersects {
+                    wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
+                }),
+                SpatialArea::Knn { lon, lat } => Area::Knn(q::Knn { lon: lon.0, lat: lat.0 }),
+            };
+            let p = predicate_to_wire(&right.predicate);
+            q::Shape::SpatialJoin(q::SpatialJoin {
+                index: index.clone(),
+                area: Some(area),
+                right: Some(Right {
+                    table: p.table, places: p.places, filter: p.filter, families: p.families, valid: p.valid,
+                    staged: staged_to_wire(&right.staged)?, index: right.index.clone(), project: projected(&right.project),
+                }),
+                distance_m: distance_m.map(|distance| distance.0),
+                project: projected(project),
+                limit: *limit,
+                after: after.as_ref().map(join_cursor_to_wire),
+            })
         }
 
     };

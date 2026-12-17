@@ -82,7 +82,8 @@ impl Query {
             Shape::Fuse { components, .. } => (None, components.as_slice()),
             _ => (Some(&self.predicate), &[][..]),
         };
-        single.into_iter().chain(components.iter().map(|component| &component.predicate))
+        let joined = self.join_predicates().map(|[_, right]| right);
+        single.into_iter().chain(joined).chain(components.iter().map(|component| &component.predicate))
     }
 
     pub fn fuse_queries(&self) -> Option<impl ExactSizeIterator<Item = Query> + '_> {

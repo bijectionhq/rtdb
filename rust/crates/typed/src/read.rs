@@ -43,7 +43,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
 use crate::recorded_answer::AnswerErasure;
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LeafOrder, Nearness, Query, Rank, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, JoinCursor, LeafOrder, Nearness, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
 
 mod empty_range;
 mod minimum;
@@ -226,6 +226,8 @@ impl TypedAnswer {
         match &self.answer {
             Answer::Ranked(page) | Answer::Nearest { page, .. } => Some(&page.footprint),
             Answer::Fused { page, .. } => Some(&page.footprint),
+            // Each side of a join page carries its own footprint; the page as a whole seals no selection witness.
+            Answer::Joined { .. } => None,
             _ => self.section_footprint.as_ref(),
         }
     }
@@ -237,6 +239,7 @@ impl TypedAnswer {
         let footprint = match &mut self.answer {
             Answer::Ranked(page) | Answer::Nearest { page, .. } => &mut page.footprint,
             Answer::Fused { page, .. } => &mut page.footprint,
+            Answer::Joined { .. } => unreachable!("a spatial join selects no indexed membership"),
             _ => self.section_footprint.get_or_insert_with(|| ReadFootprint::from(predicate)),
         };
         let data = footprint.derived.take().unwrap_or_else(|| DerivedFootprint::rows(places, expiry));
@@ -722,6 +725,26 @@ async fn evaluate_pages<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
 ) -> Result<ReadResult> {
+    if queries.iter().any(|query| matches!(query.shape, Shape::SpatialJoin { .. })) {
+        // A join's right reads depend on its left page, so each query of the batch is answered in turn at the cut.
+        let mut answers = Vec::with_capacity(queries.len());
+        let mut fuse_inputs = BTreeMap::new();
+        let mut work = Vec::new();
+        for (number, query) in queries.iter().enumerate() {
+            let result = if matches!(query.shape, Shape::SpatialJoin { .. }) {
+                join_answer(captured, admission, definitions, query, cut, scope, erasures, incarnation, clock, report).await?
+            } else {
+                Box::pin(evaluate_pages(
+                    captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock, report,
+                )).await?
+            };
+            answers.extend(result.answers);
+            work.extend(result.work);
+            if let Some(inputs) = result.fuse_inputs.into_values().next() { fuse_inputs.insert(number, inputs); }
+        }
+        report.record(&work);
+        return Ok(ReadResult { answers, fuse_inputs, work });
+    }
     if !queries.iter().any(|query| matches!(query.shape, Shape::Fuse { .. })) {
         let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
         let result = answer_at(captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work).await;
@@ -791,6 +814,88 @@ async fn evaluate_pages<S: SectionSource>(
     }
     report.record(&merged_work);
     Ok(ReadResult { answers, fuse_inputs, work: merged_work })
+}
+
+/// One spatial join page: its left spatial page, then the right read of each left fact's geometry, at one cut. Each
+/// side is an ordinary spatial read with its own cover, deduplication, labels, staged overlay and footprint.
+#[allow(clippy::too_many_arguments)]
+async fn join_answer<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+) -> Result<ReadResult> {
+    let Shape::SpatialJoin { index, right, project, limit, after, .. } = &query.shape else { unreachable!() };
+    let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
+    let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
+    query.check_join(left_def, right_def).map_err(invalid_predicate)?;
+    // The reader's view and erasure mask bind a cursor's skip to the same left page.
+    let generation: [u8; 32] = Sha256::new_with_prefix(b"rtdb.typed-join.cursor.generation\0")
+        .chain_update(scope.read_fingerprint()).chain_update(erasures).finalize().into();
+    if let Some(after) = after { after.check(cut.basis, generation)?; }
+    let Some(IndexKind::Spatial { column, .. }) = left_def.index(index).map(|index| &index.kind) else {
+        return Err(invalid_predicate("No spatial projection"));
+    };
+    let mut parts = Vec::new();
+    let left = Box::pin(evaluate_pages(
+        captured, admission, definitions, std::slice::from_ref(&query.join_left()), cut, scope, erasures, incarnation, clock, report,
+    )).await?;
+    let mut answer = left.answers.into_iter().next().expect("one left answer");
+    parts.extend(left.work);
+    let Answer::Ranked(mut page) = std::mem::replace(&mut answer.answer, Answer::Count(0)) else {
+        return Err(invalid_predicate("A spatial join's left side answers a ranked page"));
+    };
+    let skip = after.as_ref().map_or(0, |after| after.skip as usize);
+    let total = page.rows.len();
+    if skip > total { return Err(invalid_predicate("A spatial join cursor names a left fact past its page")); }
+    let rows = page.rows.split_off(skip);
+    let left_after = after.as_ref().and_then(|after| after.left.clone());
+    let mut right_after = after.as_ref().and_then(|after| after.right.clone());
+    let mut remaining = *limit as usize;
+    let (mut kept, mut pages) = (Vec::new(), Vec::new());
+    // Where the page stops inside the left page: the next left fact and its right cursor.
+    let mut stopped = None;
+    for (number, (row, score)) in rows.into_iter().enumerate() {
+        let at = skip + number;
+        let right_page = match query.join_right(row.0.columns.get(column), right_after.take(), remaining as u32) {
+            Some(probe) => {
+                let read = Box::pin(evaluate_pages(
+                    captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock, report,
+                )).await?;
+                parts.extend(read.work);
+                match read.answers.into_iter().next().map(|answer| answer.answer) {
+                    Some(Answer::Ranked(page)) => page,
+                    _ => return Err(invalid_predicate("A spatial join's right side answers a ranked page")),
+                }
+            }
+            None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into() },
+        };
+        remaining -= right_page.rows.len().min(remaining);
+        let dense = right_page.resume.clone();
+        kept.push(((project.apply(row.0), row.1), score));
+        pages.push(right_page);
+        if let Some(dense) = dense {
+            // Dense matches: the next page resumes this left fact's right read.
+            stopped = Some((at, Some(dense)));
+            break;
+        }
+        if remaining == 0 {
+            stopped = Some((at + 1, None));
+            break;
+        }
+    }
+    let resume = match stopped {
+        Some((next, right)) if next < total || right.is_some() =>
+            Some(JoinCursor { cut: cut.basis, generation, left: left_after, skip: next as u32, right }),
+        // Every left fact of the page is complete: resume after the left page.
+        _ => page.resume.take().map(|left| JoinCursor { cut: cut.basis, generation, left: Some(left), skip: 0, right: None }),
+    };
+    page.resume = None;
+    page.rows = kept;
+    answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
+    answer.section_footprint = None;
+    answer.row_erasure = None;
+    let mut work = if clock.is_some() && !parts.is_empty() { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
+    if let Some(telemetry) = work.first_mut() { telemetry.returned(&answer.answer); }
+    Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
 }
 
 async fn answer_at<S: SectionSource>(
@@ -1235,7 +1340,8 @@ impl<'a> PageOperator<'a> {
             Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
                 | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } =>
                 unit.map_or(Self::Scalar, Self::Units),
-            Shape::StrictScan { .. } | Shape::Fuse { .. } => unreachable!("the evaluator handles these shapes before selecting a page operator"),
+            Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. } =>
+                unreachable!("the evaluator handles these shapes before selecting a page operator"),
         }
     }
 
@@ -2642,7 +2748,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         }).min()),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
-        | Shape::EmptyRange { .. } | Shape::StrictScan { .. } => unreachable!(),
+        | Shape::EmptyRange { .. } | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } => unreachable!(),
     }
 }
 

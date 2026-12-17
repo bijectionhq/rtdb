@@ -333,6 +333,16 @@ message Answer {
     // Columnar Arrow IPC stream of fused hits (table, row, score, component ranks, origin).
     bytes arrow_ipc = 5;
   }
+  // One spatial join page. right[i] holds the matches of left's i-th fact,
+  // in leaf order; each Rows keeps its own footprint. left.ranked_resume is
+  // unset: resume continues the join.
+  message Joined {
+    Rows left = 1;
+    repeated Rows right = 2;
+    Query.JoinCursor resume = 3;
+    // The right table's definition at the cut, which right's rows follow.
+    TableDef right_definition = 4;
+  }
   oneof answer {
     Rows rows = 1;
     uint64 count = 2;
@@ -345,6 +355,7 @@ message Answer {
     Described described = 25;
     EmptyRange empty_range = 28;
     FamilySubjectPage family_subjects = 29;
+    Joined joined = 30;
   }
   // Present for a section-served or witnessed count, group aggregate or total.
   ReadFootprint summary_footprint = 22;

@@ -100,6 +100,12 @@ pub fn check_footprints(
                 }
                 rows.footprint.as_ref()
             }
+            Some(Answer::Joined(joined)) => {
+                for side in &joined.right {
+                    admit(side.footprint.as_ref().and_then(|f| f.edep_evidence.as_ref()), opening)?;
+                }
+                joined.left.as_ref().and_then(|left| left.footprint.as_ref())
+            }
             Some(Answer::SectionPage(page)) => match &page.fragment {
                 Some(Fragment::Rows(rows)) => rows.footprint.as_ref(),
                 _ => None,

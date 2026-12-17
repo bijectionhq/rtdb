@@ -298,6 +298,50 @@ message Query {
     // Selects an exact read at this cut, including when ReadRequest.at is omitted.
     RankedCursor after = 8;
   }
+  // Pairs of a left spatial page with the facts of a right spatial index whose
+  // stored geometry meets each left geometry, or lies within distance_m geodesic
+  // metres of it. The enclosing Query's predicate and staged edits select the
+  // left side; the left page reads at most 32 facts in its own order. Each
+  // right read is an Intersects read of one left geometry at the same cut.
+  // Neither side may name an indexed place set.
+  message SpatialJoin {
+    message Right {
+      Table table = 1;
+      repeated bytes places = 2;
+      Filter filter = 3;
+      repeated bytes families = 4;
+      ValidSelect valid = 5;
+      Staged staged = 6;
+      string index = 7;
+      Projection project = 8;
+    }
+    string index = 1;
+    oneof area {
+      Within within = 2;
+      Near near = 3;
+      Intersects intersects = 4;
+      Knn knn = 5;
+    }
+    Right right = 6;
+    optional double distance_m = 7;
+    // Projects the left facts. Right facts use Right.project.
+    Projection project = 8;
+    // 1 to 4096 pairs.
+    uint32 limit = 9;
+    JoinCursor after = 10;
+  }
+  // Echo Answer.Joined.resume unchanged, at the same cut.
+  message JoinCursor {
+    // The left page the join reads; absent for the first.
+    RankedCursor left = 1;
+    // The left facts of that page already complete.
+    uint32 skip = 2;
+    // The right read of the next left fact, when its matches continue.
+    RankedCursor right = 3;
+    // The join's cut and reader generation, which bind skip to one left page.
+    Cut cut = 4;
+    bytes generation = 5;
+  }
   message Staged {
     message Key {
       bytes id = 1;
@@ -353,6 +397,7 @@ message Query {
     EmptyRange empty_range = 30;
     StrictScan strict_scan = 31;
     FamilySubjects family_subjects = 32;
+    SpatialJoin spatial_join = 33;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;

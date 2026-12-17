@@ -537,6 +537,14 @@ fn set_witness_edep(answer: &mut proto::Answer, dependency: Option<&proto::EdepE
             }
             rows.footprint.as_mut()
         }
+        Some(Answer::Joined(joined)) => {
+            for side in joined.right.iter_mut() {
+                if let Some(footprint) = &mut side.footprint {
+                    footprint.edep_evidence = dependency.cloned();
+                }
+            }
+            joined.left.as_mut().and_then(|left| left.footprint.as_mut())
+        }
         Some(Answer::SectionPage(page)) => match &mut page.fragment {
             Some(proto::answer::section_page::Fragment::Rows(rows)) => rows.footprint.as_mut(),
             _ => None,

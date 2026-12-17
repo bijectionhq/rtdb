@@ -93,3 +93,17 @@ rule TypedPointCoverSeeksEveryRankedMatch {
         for leaf in ranked_leaves:
             sought_leaves.contains(leaf)
 }
+
+rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
+    -- A join reads one left spatial page of at most 32 facts, every column, by its own area, labels, staged edits and continuation.
+    -- Each left fact's stored geometry is the Intersects area, with the join's distance, of one ordinary right spatial read at the same cut; a left fact without geometry pairs nothing.
+    -- Each side keeps its cover, its exact predicate, its once-per-read shape, its visibility, staged edits, valid time and erasure, and its own derived footprint.
+    -- Pairs follow the left page's order, then each right read's leaf order, and a page holds at most its limit of pairs.
+    -- A page that fills inside a left fact's matches resumes that fact's right read; otherwise it resumes after the left facts it completed, or after the left page when every one is complete.
+    -- The join cursor names the join's cut and reader generation, so a cursor holding only a skip resumes the same left page; its ranked cursors name the same cut. A join names no indexed place set on either side and seals no selection witness or recorded answer.
+    when: TypedSpatialJoinExecuted(left_facts, right_pages, pairs, limit)
+    requires: left_facts.count <= 32 and pairs.count <= limit and right_pages.count = left_facts.count
+
+    ensures:
+        pairs.count <= limit
+}

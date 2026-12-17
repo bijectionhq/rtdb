@@ -153,6 +153,13 @@ impl QueryWork {
         }
     }
 
+    /// A spatial join's work: its left page and every right read, served by the spatial index.
+    pub(super) fn joined(components: impl Iterator<Item = Self>) -> Self {
+        let mut work = Self::fused(components);
+        work.access = AccessPath::Spatial;
+        work
+    }
+
     pub(super) fn fused(mut components: impl Iterator<Item = Self>) -> Self {
         let mut work = components.next().expect("fusion has a first ranking");
         work.access = AccessPath::Fuse;
@@ -198,6 +205,7 @@ impl QueryWork {
             Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. } => rows.len(),
             Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.len(),
             Answer::Fused { page, .. } => page.rows.len(),
+            Answer::Joined { right, .. } => right.iter().map(|page| page.rows.len()).sum(),
             Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_)
                 | Answer::EmptyRange { .. } => 0,
         } as u64;

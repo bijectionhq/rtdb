@@ -465,6 +465,10 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
                 Some(proto::query::Shape::Fuse(fuse)) => {
                     for component in &fuse.components { table(component.table.as_ref())?; }
                 }
+                Some(proto::query::Shape::SpatialJoin(join)) => {
+                    table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
+                    table(join.right.as_ref().and_then(|right| right.table.as_ref()))?;
+                }
                 Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
                 None => return Err(invalid_request_status("a query names its shape")),
             }
@@ -478,7 +482,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         let requested_seal = request.seal_evidence();
         let has_staged = request.queries.iter().any(|query| {
             query.staged.is_some()
-                || matches!(&query.shape, Some(proto::query::Shape::Fuse(fuse)) if fuse.components.iter().any(|component| component.staged.is_some()))
+                || component_staged(query)
         });
         if request.require_audit_proof {
             require(
@@ -493,7 +497,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         if at == ReadAt::Speculative {
             require(!request.require_cut_evidence && !request.require_audit_proof && requested_seal == proto::SealKind::Covering
                 && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()
-                    && !matches!(&query.shape, Some(proto::query::Shape::Fuse(fuse)) if fuse.components.iter().any(|component| component.staged.is_some()))
+                    && !component_staged(query)
                     && !matches!(query.shape, Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_) | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
                 "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
         }
@@ -642,6 +646,10 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
                 Some(proto::query::Shape::Fuse(fuse)) => {
                     for component in &fuse.components { table(component.table.as_ref()).map_err(Malformed)?; }
                 }
+                Some(proto::query::Shape::SpatialJoin(join)) => {
+                    table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?;
+                    table(join.right.as_ref().and_then(|right| right.table.as_ref())).map_err(Malformed)?;
+                }
                 Some(_) => { table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?; }
                 None => return Err(Malformed(invalid_request_status("a query names its shape"))),
             }
@@ -649,7 +657,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
         if request.require_audit_proof {
             let has_staged = request.queries.iter().any(|query| {
                 query.staged.is_some()
-                    || matches!(&query.shape, Some(proto::query::Shape::Fuse(fuse)) if fuse.components.iter().any(|component| component.staged.is_some()))
+                    || component_staged(query)
             });
             require(!has_staged, "an audited sealed read forbids staged overlays").map_err(Malformed)?;
         }
@@ -817,6 +825,15 @@ impl TryFrom<proto::ReactionDebtRequest> for DecodedReactionDebt {
 
 pub fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
+}
+
+/// Whether a query's fusion components or spatial join right side carry staged edits.
+fn component_staged(query: &proto::Query) -> bool {
+    match &query.shape {
+        Some(proto::query::Shape::Fuse(fuse)) => fuse.components.iter().any(|component| component.staged.is_some()),
+        Some(proto::query::Shape::SpatialJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -1453,3 +1470,4 @@ mod tests {
         ));
     }
 }
+
