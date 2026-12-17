@@ -383,7 +383,7 @@ async fn arm_after_erase(registers: &DueStore, pool: &Pool, issuer: Db, after: &
     let target = Db(after.database);
     let timers = registers.timers();
     match &after.purpose {
-        AfterErasePurpose::RouterRetirement => {
+        AfterErasePurpose::RouterRetirement | AfterErasePurpose::DestroyFrames { .. } => {
             timers.arm_named(&DueMarker::after_erase(pool.clone(), target, after), armed_by, Some(&payload)).await
         }
         AfterErasePurpose::RewriteCondemned { cell, .. } => {

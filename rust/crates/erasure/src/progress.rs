@@ -74,6 +74,9 @@ pub enum EraseProgress {
     /// leases by keeper time, ended its log at `end` (SHARD-v2 R53): every file it held is gone, which discharges it in the
     /// purge receipt.
     Disposed { db: [u8; 16], end: u64 },
+    /// Every log frame of `db` at or before the erase's time lies at or below `through`, and each segment holding one is
+    /// dropped: its key tombstoned in both regions and its key leases past by keeper time.
+    FramesDestroyed { db: [u8; 16], through: u64 },
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -114,6 +117,8 @@ pub struct EraseEvidence {
     pub rewrite_retired: BTreeSet<[u8; 16]>,
     /// The databases of the family window whose settled disposal a pass recorded, with the end of each one's log.
     pub disposed: BTreeMap<[u8; 16], u64>,
+    /// The databases whose frames at or before the erase are destroyed, with the log position that bounds them.
+    pub destroyed_frames: BTreeMap<[u8; 16], u64>,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
 }
@@ -137,6 +142,11 @@ impl RewriteWork {
 }
 
 impl EraseEvidence {
+    /// Whether `database`'s frames at or before the erase are destroyed: by recorded covered drops, or by its settled disposal.
+    pub fn frames_destroyed(&self, database: Uuid) -> bool {
+        self.destroyed_frames.contains_key(database.as_bytes()) || self.disposed.contains_key(database.as_bytes())
+    }
+
     /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
     pub fn retired_routers(
         &self, issuer: [u8; 16], erased_at: Version, models: impl IntoIterator<Item = Iid>,
@@ -341,6 +351,7 @@ impl<'a> EraseProgressRecords<'a> {
                     if !staged.is_empty() { out.rewrite_staged.entry(pass).or_default().extend(staged); }
                 }
                 EraseProgress::Disposed { db, end } => { out.disposed.insert(db, end); }
+                EraseProgress::FramesDestroyed { db, through } => { out.destroyed_frames.insert(db, through); }
             }
         }
         Ok(out)
@@ -377,6 +388,7 @@ impl<'a> EraseProgressRecords<'a> {
                 | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
                 | EraseProgress::RouterRetired(_)
                 | EraseProgress::RewriteClaimed { .. }
+                | EraseProgress::FramesDestroyed { .. }
                 | EraseProgress::Disposed { .. } => {}
             }
         }

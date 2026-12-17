@@ -70,6 +70,9 @@ pub trait PoolDueWork: Send + Sync {
     /// witnessed among the erase's progress records (SHARD-v2 R52, R53). Refused retryably where no writer is held here,
     /// and while the owner's witness is not recorded. Route a remote owner through its current seat.
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
+    /// Reviews whether `member`'s log frames at or before the erase at `position` of `issuer` are destroyed, and near the
+    /// erase's deadline drives the drops still owed. `Done` only once the erase records their destruction.
+    async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome>;
     /// Witnessed lower bound for judging when the next scope visit is due.
     async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp>;
     /// Closes the issuer's legal-hold fences at its currently held writer.
@@ -168,6 +171,21 @@ pub struct NodePoolDueWork {
 }
 
 impl NodePoolDueWork {
+    /// Retries `member`'s admitted segment drops, and parks a cold member again so that its last segment is covered and
+    /// dropped. A hot member's writer rolls within a segment's lifetime and drops what it rolled, so it is left to serve.
+    async fn drive_frame_drops(&self, member: Db) -> Result<()> {
+        self.collect(member).await?;
+        let head = match self.log.database(member.0).head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok(()),
+            Err(error) => return Err(log_error(error)),
+        };
+        match (&head.value, &self.family_peers) {
+            (Head::Cold(..), Some(mover)) => mover.prune_history_here(member, true).await,
+            _ => Ok(()),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         wall: Arc<dyn WallClock>,
@@ -342,6 +360,29 @@ impl PoolDueWork for NodePoolDueWork {
         Ok(())
     }
 
+
+    async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome> {
+        use rtdb_erasure::FrameStanding;
+
+        let opener = self.databases.opener();
+        let storage = self.databases.collection().erasure(opener);
+        let log = self.log.database(member.0);
+        let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
+        match collector.review_frames(&log, issuer.0, position).await? {
+            FrameStanding::Settled => return Ok(FireOutcome::Done),
+            FrameStanding::Owed { late: false, review, .. } => {
+                return Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(review.0) });
+            }
+            FrameStanding::Owed { late: true, .. } => {}
+        }
+        let driven = self.drive_frame_drops(member).await;
+        let FrameStanding::Owed { held, erase_by, .. } = collector.review_frames(&log, issuer.0, position).await? else {
+            return Ok(FireOutcome::Done);
+        };
+        let code = driven.err().map(|error| error.code.name.to_owned());
+        let error = collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code);
+        Ok(FireOutcome::Failed { error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()) })
+    }
 
     async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(KeeperTime::new(&self.log.database(issuer.0)).witness().await?.lower())
@@ -614,6 +655,10 @@ impl NodeDueExecutor {
     /// runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
     /// reaches a writer does, under a transient erase-only seat that parks again once the follow-up ran.
     async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {
+        if let rtdb_cell_due::due::AfterErasePurpose::DestroyFrames { member, .. } = after.purpose {
+            require_base_erase_follow_up(issuer, after)?;
+            return self.work.destroy_frames(issuer, after.position, Db(member)).await;
+        }
         if !self.work.after_erase_owed(issuer, after).await? {
             return Ok(FireOutcome::Done);
         }

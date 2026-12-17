@@ -14,17 +14,17 @@ use super::collection::{DisposalProgress, Reclamation, disposal_evidence::{self,
 pub struct Collector {
     pub(super) storage: crate::ErasureStorage,
     pub(super) time: KeeperTime,
-    pub(super) rewrite_due: Option<std::sync::Arc<dyn crate::CondemnedRewriteDues>>,
+    pub(super) follow_ups: Option<std::sync::Arc<dyn crate::EraseFollowUpDues>>,
 }
 
 impl Collector {
     /// The disposal and erase passes over `storage`'s domain, judging deadlines on `time`.
     pub fn over(storage: &crate::ErasureStorage, time: KeeperTime) -> Self {
-        Self { storage: storage.clone(), time, rewrite_due: None }
+        Self { storage: storage.clone(), time, follow_ups: None }
     }
 
-    pub fn with_rewrite_due(mut self, due: std::sync::Arc<dyn crate::CondemnedRewriteDues>) -> Self {
-        self.rewrite_due = Some(due);
+    pub fn with_follow_ups(mut self, due: std::sync::Arc<dyn crate::EraseFollowUpDues>) -> Self {
+        self.follow_ups = Some(due);
         self
     }
 

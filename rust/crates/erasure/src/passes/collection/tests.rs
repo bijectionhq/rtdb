@@ -19,6 +19,41 @@ use super::{Collected, Disposal, Reclamation, disposal};
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
+/// P5-10-log-frame-destruction, C10-1 and C10-2: a drop the regions have not acknowledged, or whose key leases are not past,
+/// destroys nothing, and a pass that restarts reads the same answer from the journal.
+#[tokio::test]
+async fn only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers() {
+    use rtdb_log::WitnessedDeadline;
+    use rtdb_reclaim_ledger::collection::SegmentExtent;
+    use crate::passes::erasure::frames::{FramesHeld, frames_destroyed};
+
+    let (cell, store) = fixture();
+    let records = CollectionRecords::new(store.as_ref());
+    let [first, leased, tail] = [1, 2, 3].map(Uuid::from_u128);
+    let past = WitnessedDeadline::from_micros(0);
+    let now = cell.keeper_time(DATABASE).witness().await.unwrap();
+    let judge = |through| {
+        let records = &records;
+        async move {
+            let rows = records.segment_retirements(DATABASE).await.unwrap().into_iter().map(|(_, record)| record).collect();
+            frames_destroyed(through, now, rows)
+        }
+    };
+
+    assert_eq!(judge(12).await, Err(FramesHeld::Undropped));
+    records.record_segment_drop(DATABASE, first, SegmentExtent { base: 1, end: 10, begins_log: true }).await.unwrap();
+    assert_eq!(judge(5).await, Err(FramesHeld::KeyTombstone), "an admitted drop is not an acknowledged one");
+    records.settle_segment_drop(DATABASE, first, past).await.unwrap();
+    assert_eq!(judge(10).await, Ok(()));
+    assert_eq!(judge(12).await, Err(FramesHeld::Undropped), "the segment holding 11 and 12 is not dropped");
+
+    records.record_segment_drop(DATABASE, leased, SegmentExtent { base: 11, end: 20, begins_log: false }).await.unwrap();
+    records.settle_segment_drop(DATABASE, leased, WitnessedDeadline::from_micros(i64::MAX)).await.unwrap();
+    assert_eq!(judge(12).await, Err(FramesHeld::KeyLease));
+    records.record_segment_drop(DATABASE, tail, SegmentExtent { base: 21, end: 30, begins_log: false }).await.unwrap();
+    assert_eq!(judge(10).await, Ok(()), "a later segment holds no covered frame");
+}
+
 #[tokio::test]
 async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
     use logkeeper_contract::Lsn;

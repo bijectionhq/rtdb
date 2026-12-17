@@ -136,6 +136,8 @@ entity SegmentRetirement {
     -- The dropped extent also ends at or below a predecessor end the root register records as published (live and not pending).
     -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.
     -- Logkeeper admits a drop only after Checkpoint::verify fetches the named root (K6); it cannot see the register, so publication is RTDB's judgment.
+    -- Destruction has one evidence form: this journal.
+    -- A Pending or Withdrawn row, a punctured record, a logged Punctured section and a provider's refusal are each evidence of nothing destroyed.
     database: history/DatabaseId
     segment: Bytes
     first: Integer
@@ -179,6 +181,30 @@ entity SegmentRetirement {
 -- A collector re-reads the protections just before deleting and restarts on the newest root when a read root has gone.
 -- Progress (C10-3): a leased claim whose holder died ends only when a keeper witness passes its deadline, so ReclamationProgress needs keeper witnesses to keep advancing (WitnessedInstant.EventuallyAdvances, a recovery premise).
 -- An unleased claim (a registered root, an open fork edge, a birth reference) ends only by its owner's durable end record: a dead child's edge waits for its disposal, which no timer forces.
+-- A claim that outlives an erase's legal deadline wins over the deadline: the object or segment stays, the erase's Log line stays Pending, and an incident names the hold (EraseFrameDestruction).
+
+rule EraseFrameDestruction {
+    -- P5-10: the frames an erase covers in a member's log are those at or before the erase's time t_e.
+    -- Commit times increase along a log, so the lowest published root whose time is at or past t_e bounds them.
+    -- A Cold or End head also bounds them at its recorded position once a keeper-witnessed lower bound read after the head passes t_e.
+    -- They are destroyed once the settled and lapsed prefix of the segment journal passes that bound, or once the member's disposal receipt is past its lease deadline.
+    -- A member still parked at its birth, with no journalled segment and no checkpoint of its own, holds no frame.
+    -- The result is recorded once as an erase progress fact (FramesDestroyed), which a restart reads back and no later root or segment withdraws.
+    -- The erase pass arms one follow-up per reached member, and per database whose declared loss the family continues, before it records coverage.
+    -- The issuer owns each follow-up, so a member's disposal does not remove it.
+    -- The first review runs at the purge target or at the start of the deadline margin, whichever is earlier, then hourly until the margin, and wakes no database.
+    -- Inside the margin the follow-up retries admitted drops and parks a cold member again, then reviews once more.
+    -- A hot member rolls its segment within the segment lifetime, which the margin exceeds, so it is not interrupted.
+    -- Frames still held after that raise rtdb_erasure_frames_held_late_total with the hold (unpublished root, undropped segment, unacknowledged key tombstone, live key lease or declared loss) and the refusal, and the follow-up backs off and runs again.
+    -- A declared loss is a permanent hold today: its head names no segment, so no drop can be sent for one its journal does not settle.
+    -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
+    when: EraseFrameReview(erase, member, frames_through, destroyed_through)
+
+    requires: destroyed_through > frames_through
+
+    ensures: FramesDestroyed(erase, member, frames_through)
+}
+
 -- The currently admitted collection contract follows below.
 rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.

@@ -2731,13 +2731,22 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/erasure.allium` `ReceiptsRedactWhatErasureCovers` Open lines.
 - mutation-controls: a capacity refusal over a non-kept bound replayed after an erase refunded a counted row, with its original headroom.
 
-## P4-09-log-frame-destruction
+## P5-10-log-frame-destruction Destroyed frames are evidenced by settled drops alone
 
-- status: todo (owner guarantee missing; deadline is an external premise until then)
-- files: `rust/crates/writer/src/pipeline/cut_evidence.rs` (`puncture_segment_records`, `drop_parked_history`, `DropDisposition`), `rust/crates/writer/src/pipeline/flush.rs` (`log_punctures`), `rust/crates/typed/src/purge.rs` (`PurgeFacts::evidence`, the `Log` surface line); Logkeeper `keyhome` segment-key tombstone and `L_KEY`.
-- obligation: separate three predicates over an erase `e` with legal deadline `t_e + B`: `logical(e)` (family mask admitted), `logged(e)` (every log database carries a masking `Punctured` section for `e`, today's `Log` line `Punctured`), and `framesDestroyed(e)` (every segment based at or below `position(e)` has a `Dropped` disposition: every frame punctured and `K_S` tombstoned in both key-home regions after every holder's `L_KEY` lease lapsed). Prove `logged(e) → logical(e)` for log readers and recovery, and that neither implies `framesDestroyed(e)`. The deadline law `framesDestroyed(e)` by `t_e + B` is not provable today: it needs a deadline-driven covered drop (reclamation, lane 10) and stays an external premise (`spec/rtdb.allium` `PhysicalErasure`) until then.
-- maps-to: `spec/erasure.allium` "Logical and physical completion"; `spec/rtdb.allium` `PhysicalErasure`.
-- mutation-controls: `purged` derived from `logged` alone while a pre-erase segment's `K_S` is live; a `Pending` drop disposition counted as destruction; a frame counted destroyed before its holders' key leases lapse.
+- status: todo (implementation only, Phase 5 lane 10; nothing proved, model-checked or run). Replaces `P4-09-log-frame-destruction`.
+- files: `rust/crates/erasure/src/passes/erasure/frames.rs` (`frames_destroyed`, `frames_through`, `review_frames`, `lost_databases`), `rust/crates/erasure/src/settlement.rs` (`MemberLog`), `rust/crates/typed/src/purge.rs` (`PurgeFacts::evidence`, the `Log` line), `rust/crates/reclaim-ledger/src/collection.rs` (`segment_collection_frontier`, `SegmentRetirementState`), `rust/crates/cell/src/node_dues.rs` (`destroy_frames`, `drive_frame_drops`).
+- propositions:
+  1. Bound. For a member log whose commit times strictly increase, every frame with time `<= t_e` has position `<= through`, where `through` is that of a published root with `t_through >= t_e`, or the recorded position of a Cold or End head read before a witness whose lower bound exceeds `t_e`.
+  2. Frontier. `frames_destroyed(through, now, rows) = Ok` implies each position in `[first local, through]` lies in a `Settled` extent whose lease deadline is `Past` at `now`, and no `Pending` or `Withdrawn` extent overlaps it.
+  3. Separation. `logged(e)` implies neither `framesDestroyed(e)` nor the converse. The Log line is `Punctured` iff both hold for every counted log.
+  4. Stability. Once `FramesDestroyed { db, through }` is recorded it stays true: tombstones are never deleted, and no frame with time `<= t_e` is appended later.
+  5. Deadline, conditional. Under fair due firing, keeper witnesses that advance, a hot writer that rolls within `D_SEG` and no outstanding claim, `framesDestroyed(e)` holds by `erase_by`. Without those premises the only conclusion is an incident inside the margin.
+- refinement map: journal row to the Logkeeper `Step.dropKey` of its segment; `Settled(until)` to the tombstone held in both regions with every holder's lease ended by `until`.
+- negative controls: count a `Pending` row as destroyed; judge a lease by the witness's upper bound; take the newest root's `through` from before `t_e`; read the Cold head after the witness; derive the Log line from `logged` alone; drop a lost database from the counted logs.
+- open: propositions 1 and 4 assume commit times strictly increase across a member's wake, failover and fork birth. A declared-lost database's segments have no drop path, so proposition 5 excludes them.
+- maps-to: `spec/reclamation.allium` `EraseFrameDestruction`, `SegmentRetirement`; `spec/erasure.allium` "Logical and physical completion"; `spec/rtdb.allium` `PhysicalErasure`.
+- regression sources (unrun): `only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers`, `the_log_line_settles_only_once_every_covered_frame_is_destroyed`, `an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_dropped`, `frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owed`, `frame_destruction_is_one_due_per_member_at_the_issuer`.
+- Verify: none yet.
 
 ## P4-04-durable-prefix-visibility The cuts of `DurablePrefixCuts` refine Logkeeper's synced positions, and an idle writer's commit becomes provable by every quorum
 

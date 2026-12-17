@@ -114,6 +114,7 @@ incidents! {
     PassFailedNearDeadline, PASS_FAILED_NEAR_DEADLINE_TOTAL, "rtdb_erasure_pass_failed_near_deadline_total";
     DropUnreadableLate, DROP_UNREADABLE_LATE_TOTAL, "rtdb_erasure_drop_unreadable_late_total";
     SuspendedSegmentUnread, SUSPENDED_SEGMENT_UNREAD_TOTAL, "rtdb_erasure_suspended_segment_unread_total";
+    FramesHeldLate, FRAMES_HELD_LATE_TOTAL, "rtdb_erasure_frames_held_late_total";
 }
 
 pub fn classify_deadline_incident(verdict: DeadlineVerdict) -> Option<IncidentKind> {

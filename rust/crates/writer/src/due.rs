@@ -80,6 +80,9 @@ pub struct AfterErase {
 pub enum AfterErasePurpose {
     RouterRetirement,
     RewriteCondemned { issuer: Uuid, cell: String, due: Timestamp },
+    /// The issuer's erase waits for `member`'s log frames at or before the erase to be destroyed.
+    /// The issuer owns the follow-up, so it outlives the disposal of `member`.
+    DestroyFrames { member: Uuid, due: Timestamp },
 }
 
 impl AfterErase {
@@ -91,9 +94,13 @@ impl AfterErase {
         Self { position, database: reader, purpose: AfterErasePurpose::RewriteCondemned { issuer, cell, due } }
     }
 
+    pub fn destroy_frames(issuer: Uuid, position: u64, member: Uuid, due: Timestamp) -> Self {
+        Self { position, database: issuer, purpose: AfterErasePurpose::DestroyFrames { member, due } }
+    }
+
     pub fn issuer(&self) -> Uuid {
         match self.purpose {
-            AfterErasePurpose::RouterRetirement => self.database,
+            AfterErasePurpose::RouterRetirement | AfterErasePurpose::DestroyFrames { .. } => self.database,
             AfterErasePurpose::RewriteCondemned { issuer, .. } => issuer,
         }
     }
@@ -109,6 +116,7 @@ impl AfterErase {
 enum OwedAfterErase {
     RouterRetirement,
     RewriteCondemned,
+    DestroyFrames,
     KeptTotals,
     OwnerFence,
     PurgeLog,
@@ -125,6 +133,15 @@ struct AfterEraseWire {
     database: Uuid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rewrite: Option<RewriteCondemnedWire>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    frames: Option<DestroyFramesWire>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DestroyFramesWire {
+    member: Uuid,
+    due_micros: i64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -137,15 +154,18 @@ struct RewriteCondemnedWire {
 
 impl From<AfterErase> for AfterEraseWire {
     fn from(after: AfterErase) -> Self {
-        let (owed, rewrite) = match after.purpose {
-            AfterErasePurpose::RouterRetirement => (OwedAfterErase::RouterRetirement, None),
+        let (owed, rewrite, frames) = match after.purpose {
+            AfterErasePurpose::RouterRetirement => (OwedAfterErase::RouterRetirement, None, None),
             AfterErasePurpose::RewriteCondemned { issuer, cell, due } => (
-                OwedAfterErase::RewriteCondemned, Some(RewriteCondemnedWire { issuer, cell, due_micros: due.0 }),
+                OwedAfterErase::RewriteCondemned, Some(RewriteCondemnedWire { issuer, cell, due_micros: due.0 }), None,
+            ),
+            AfterErasePurpose::DestroyFrames { member, due } => (
+                OwedAfterErase::DestroyFrames, None, Some(DestroyFramesWire { member, due_micros: due.0 }),
             ),
         };
         Self {
             position: after.position, owed, owner: DueTarget::Unsharded,
-            placed: 0, database: after.database, rewrite,
+            placed: 0, database: after.database, rewrite, frames,
         }
     }
 }
@@ -154,14 +174,17 @@ impl TryFrom<AfterEraseWire> for AfterErase {
     type Error = &'static str;
 
     fn try_from(wire: AfterEraseWire) -> std::result::Result<Self, Self::Error> {
-        let AfterEraseWire { position, owed, owner, placed, database, rewrite } = wire;
+        let AfterEraseWire { position, owed, owner, placed, database, rewrite, frames } = wire;
         if !owner.is_unsharded() || placed != 0 {
             return Err("An erase follow-up requires the Home log");
         }
-        match (owed, rewrite) {
-            (OwedAfterErase::RouterRetirement, None) => Ok(Self::router_retirement(database, position)),
-            (OwedAfterErase::RewriteCondemned, Some(rewrite)) if rewrite.issuer != database && !rewrite.cell.is_empty() => {
+        match (owed, rewrite, frames) {
+            (OwedAfterErase::RouterRetirement, None, None) => Ok(Self::router_retirement(database, position)),
+            (OwedAfterErase::RewriteCondemned, Some(rewrite), None) if rewrite.issuer != database && !rewrite.cell.is_empty() => {
                 Ok(Self::rewrite_condemned(rewrite.issuer, position, database, rewrite.cell, Timestamp(rewrite.due_micros)))
+            }
+            (OwedAfterErase::DestroyFrames, None, Some(frames)) => {
+                Ok(Self::destroy_frames(database, position, frames.member, Timestamp(frames.due_micros)))
             }
             _ => Err("An erase follow-up lacks its purpose's evidence"),
         }
@@ -789,6 +812,19 @@ mod tests {
         let report = ReportPosition::sealed(5, Lsn(10));
         assert_eq!(serde_json::from_value::<ReportPosition>(value.clone()).unwrap(), report);
         assert_eq!(serde_json::to_value(report).unwrap(), value);
+    }
+
+    #[test]
+    fn a_frame_destruction_follow_up_belongs_to_the_issuer_and_keeps_its_member() {
+        let (issuer, member) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let after = AfterErase::destroy_frames(issuer, 9, member, Timestamp(50));
+        assert_eq!(after.issuer(), issuer);
+        let payload = serde_json::to_value(&after).unwrap();
+        assert_eq!(payload["frames"], serde_json::json!({ "member": member, "due_micros": 50 }));
+        assert_eq!(AfterErase::decode_invitation(&payload.to_string()).unwrap(), Some(after));
+        let mut bare = payload;
+        bare.as_object_mut().unwrap().remove("frames");
+        assert_eq!(AfterErase::decode_invitation(&bare.to_string()).unwrap(), None);
     }
 
     #[test]

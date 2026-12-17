@@ -12,6 +12,7 @@
 
 pub(crate) mod audit;
 mod content;
+pub(crate) mod frames;
 pub(crate) mod patch;
 pub(crate) mod plan;
 mod swap;
@@ -363,8 +364,18 @@ pub struct RewriteCondemned {
 }
 
 #[async_trait::async_trait]
-pub trait CondemnedRewriteDues: Send + Sync {
-    async fn arm(&self, work: RewriteCondemned) -> Result<()>;
+pub trait EraseFollowUpDues: Send + Sync {
+    async fn arm_rewrite(&self, work: RewriteCondemned) -> Result<()>;
+    async fn arm_frames(&self, work: DestroyFrames) -> Result<()>;
+}
+
+/// `member`'s log frames at or before this erase must be destroyed by the erase's deadline, first reviewed at `due`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DestroyFrames {
+    pub issuer: Uuid,
+    pub position: u64,
+    pub member: Uuid,
+    pub due: Timestamp,
 }
 
 impl EraseOutcome {
@@ -431,6 +442,9 @@ pub enum ErasureIncident {
     /// A suspended `database` has still not read its segment ending at `end`, so has not dropped it, within
     /// [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open.
     SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
+    /// Within [`DEADLINE_MARGIN`] of `erase_by`, frames of `database` at or before the erase at `position` of `issuer` are
+    /// not destroyed. `held` names what holds them, and `code` the refusal of the attempt to destroy them, if it had one.
+    FramesHeldLate { issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: frames::FramesHeld, code: Option<String> },
 }
 
 /// The family window one pass claims before its first rewrite (SHARD-v2 R53,
@@ -500,6 +514,11 @@ impl ErasureIncident {
                     "A suspended database's segment is still unread, so undropped, within the margin of an open erase's deadline");
                 (IncidentKind::SuspendedSegmentUnread, Some(*database))
             }
+            Self::FramesHeldLate { issuer, position, database, erase_by, held, code } => {
+                tracing::error!(metric = IncidentKind::FramesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
+                    ?held, ?code, "Log frames an erase covers are not destroyed within the margin of its deadline");
+                (IncidentKind::FramesHeldLate, Some(*database))
+            }
         };
         erasure_incidents::record(incidents, kind, database, format!("{self:?}"));
     }
@@ -540,9 +559,12 @@ fn still_owed(settled: &[(u64, Timestamp)], rest: &[u64]) -> Vec<(u64, Option<Ti
 /// Whether a fresh keeper upper bound puts `erase_by` within [`DEADLINE_MARGIN`].
 /// An unavailable round pages because the deadline may be near.
 pub(super) async fn within_margin(time: &KeeperTime, erase_by: Timestamp) -> bool {
-    let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
-    let paging_from = Timestamp(erase_by.0.saturating_sub(margin));
-    time.witness_scope().await.map_or(true, |now| now.upper() >= paging_from)
+    time.witness_scope().await.map_or(true, |now| now.upper() >= paging_from(erase_by))
+}
+
+/// When work still owed to an erase due at `erase_by` starts to raise incidents.
+fn paging_from(erase_by: Timestamp) -> Timestamp {
+    Timestamp(erase_by.0.saturating_sub(i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX)))
 }
 
 /// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
@@ -695,12 +717,19 @@ impl Collector {
                     return Err(error);
                 }
             };
-            if let Some(rewrite_due) = &self.rewrite_due {
-                let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
-                let due = Timestamp(entry.erase_by.0.saturating_sub(margin));
+            if let Some(follow_ups) = &self.follow_ups {
+                let due = paging_from(entry.erase_by);
+                let review = due.min(rtdb_history::erasure_time::purge_target(entry.t_e));
+                // Armed before coverage is recorded, so no covered member lacks the review of its frames.
+                if !outcome.reached.is_empty() {
+                    let lost = frames::lost_databases(self.storage.store().as_ref(), issuer, outcome.reached.iter().copied()).await?;
+                    for &member in outcome.reached.union(&lost) {
+                        follow_ups.arm_frames(DestroyFrames { issuer, position, member, due: review }).await?;
+                    }
+                }
                 for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
                     if plan.reads_condemned(member, issuer, position).await? {
-                        rewrite_due.arm(RewriteCondemned { issuer, position, reader: member.database, due }).await?;
+                        follow_ups.arm_rewrite(RewriteCondemned { issuer, position, reader: member.database, due }).await?;
                     }
                 }
             }

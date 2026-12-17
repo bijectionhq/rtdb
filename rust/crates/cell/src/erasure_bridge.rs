@@ -172,7 +172,7 @@ impl DomainReclaim for DomainCollection {
         let storage = self.erasure(opener);
         let collector = rtdb_erasure::Collector::over(&storage, time.clone());
         let collector = if let Some(reporter) = opener.due_reporter() {
-            collector.with_rewrite_due(Arc::new(RewriteDues { reporter: Arc::clone(reporter), cell: time.cell().as_str().to_owned() }))
+            collector.with_follow_ups(Arc::new(FollowUpDues { reporter: Arc::clone(reporter), cell: time.cell().as_str().to_owned() }))
         } else {
             collector
         };
@@ -193,15 +193,20 @@ impl DomainReclaim for DomainCollection {
     }
 }
 
-struct RewriteDues {
+struct FollowUpDues {
     reporter: Arc<dyn rtdb_writer::due::DueReporter>,
     cell: String,
 }
 
 #[async_trait::async_trait]
-impl rtdb_erasure::CondemnedRewriteDues for RewriteDues {
-    async fn arm(&self, work: rtdb_erasure::RewriteCondemned) -> Result<()> {
+impl rtdb_erasure::EraseFollowUpDues for FollowUpDues {
+    async fn arm_rewrite(&self, work: rtdb_erasure::RewriteCondemned) -> Result<()> {
         let due = rtdb_writer::due::AfterErase::rewrite_condemned(work.issuer, work.position, work.reader, self.cell.clone(), work.due);
+        self.reporter.arm_after_erase(work.issuer, due).await
+    }
+
+    async fn arm_frames(&self, work: rtdb_erasure::DestroyFrames) -> Result<()> {
+        let due = rtdb_writer::due::AfterErase::destroy_frames(work.issuer, work.position, work.member, work.due);
         self.reporter.arm_after_erase(work.issuer, due).await
     }
 }

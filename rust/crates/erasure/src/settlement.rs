@@ -107,7 +107,8 @@ impl<'a> ErasureRecords<'a> {
         let databases: BTreeSet<_> = purge.logs.keys().copied().map(DatabaseId::from_uuid)
             .chain(settlement.members.keys().copied()).collect();
         let databases = std::iter::once(issuer).chain(databases.into_iter().filter(|&db| db != issuer)).collect();
-        let logged = purge.logs.values().filter(|logged| **logged).count() as u64;
+        let count = |holds: fn(&MemberLog) -> bool| purge.logs.values().filter(|log| holds(log)).count() as u64;
+        let (logged, frames_destroyed) = (count(|log| log.logged), count(|log| log.frames_destroyed));
         let evidence = purge.progress;
         let evidence = PurgeFacts {
             erased, observed, databases,
@@ -116,7 +117,7 @@ impl<'a> ErasureRecords<'a> {
             audited: &evidence.audited, routers: &routers, kept_totals,
             family_mask_digest: Some(family_mask_digest),
             durable: Some(DurablePurge {
-                logged, log_databases: purge.logs.len() as u64,
+                logged, frames_destroyed, log_databases: purge.logs.len() as u64,
                 punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
                 keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged,
                 recovery_history: self.store.has_recovery_history(), settlement,
@@ -254,8 +255,15 @@ fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&F
 /// A stream can owe log punctures for more than one job and settles only when all of them are accounted for.
 struct MemberPurge {
     progress: EraseEvidence,
-    logs: BTreeMap<Uuid, bool>,
+    logs: BTreeMap<Uuid, MemberLog>,
     landings_judged: bool,
+}
+
+/// What one member's log holds of the erase. Neither fact is evidence for the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MemberLog {
+    logged: bool,
+    frames_destroyed: bool,
 }
 
 impl MemberPurge {
@@ -263,7 +271,13 @@ impl MemberPurge {
         let mut logs = BTreeMap::new();
         for &database in progress.covered.keys() {
             let unlogged = erase_ledger::unlogged_punctures(records.store, records.domain, records.issuer, database).await?;
-            logs.insert(database, !unlogged.contains(position));
+            logs.insert(database, MemberLog { logged: !unlogged.contains(position), frames_destroyed: progress.frames_destroyed(database) });
+        }
+        let covered = progress.covered.keys().copied();
+        for database in crate::passes::erasure::frames::lost_databases(records.store, records.issuer, covered).await? {
+            // A lost log takes no further record, so only the destruction of its frames is owed.
+            logs.entry(database).and_modify(|log: &mut MemberLog| log.logged = true)
+                .or_insert(MemberLog { logged: true, frames_destroyed: progress.frames_destroyed(database) });
         }
         let landings_judged = progress.landings_judged();
         Ok(Self { progress, logs, landings_judged })
@@ -292,8 +306,11 @@ impl MemberPurge {
         self.progress.landed.extend(member.progress.landed);
         self.progress.judged.extend(member.progress.judged);
         self.landings_judged &= member.landings_judged;
-        for (database, logged) in member.logs {
-            self.logs.entry(database).and_modify(|settled| *settled &= logged).or_insert(logged);
+        for (database, log) in member.logs {
+            self.logs.entry(database).and_modify(|held| {
+                held.logged &= log.logged;
+                held.frames_destroyed &= log.frames_destroyed;
+            }).or_insert(log);
         }
         Ok(())
     }
@@ -337,13 +354,14 @@ mod tests {
         let shared = Uuid::from_u128(11);
         let child = Uuid::from_u128(12);
         let ring = |id| KeyringId { lineage: LineageId([id; 16]), keyring: [id; 16] };
+        let log = |logged, frames_destroyed| MemberLog { logged, frames_destroyed };
         let mut purge = MemberPurge {
             progress: EraseEvidence {
                 patched: 1, punctured: 2, sketch_pages: 3, index_sections: 4, settled: Some(5),
                 audited: ["issuer".to_owned()].into(), keyrings: [ring(1)].into(),
                 landed: ["landing".to_owned()].into(), ..EraseEvidence::default()
             },
-            logs: BTreeMap::from([(issuer, true), (shared, false)]),
+            logs: BTreeMap::from([(issuer, log(true, true)), (shared, log(false, true))]),
             landings_judged: false,
         };
         purge.include(MemberPurge {
@@ -353,10 +371,10 @@ mod tests {
                 landed: ["landing".to_owned()].into(), judged: ["landing".to_owned()].into(),
                 ..EraseEvidence::default()
             },
-            logs: BTreeMap::from([(shared, true), (child, true)]),
+            logs: BTreeMap::from([(shared, log(true, false)), (child, log(true, true))]),
             landings_judged: true,
         }).unwrap();
-        assert_eq!(purge.logs, BTreeMap::from([(issuer, true), (shared, false), (child, true)]));
+        assert_eq!(purge.logs, BTreeMap::from([(issuer, log(true, true)), (shared, log(false, false)), (child, log(true, true))]));
         let progress = &purge.progress;
         assert_eq!((progress.patched, progress.punctured, progress.sketch_pages, progress.index_sections), (11, 22, 33, 44));
         assert_eq!(progress.keyrings, BTreeSet::from([ring(1), ring(2)]));

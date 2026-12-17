@@ -1633,11 +1633,13 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     struct RewriteDues(std::sync::Mutex<Vec<rtdb_erasure::RewriteCondemned>>);
 
     #[async_trait::async_trait]
-    impl rtdb_erasure::CondemnedRewriteDues for RewriteDues {
-        async fn arm(&self, work: rtdb_erasure::RewriteCondemned) -> rtdb_value::error::Result<()> {
+    impl rtdb_erasure::EraseFollowUpDues for RewriteDues {
+        async fn arm_rewrite(&self, work: rtdb_erasure::RewriteCondemned) -> rtdb_value::error::Result<()> {
             self.0.lock().unwrap().push(work);
             Ok(())
         }
+
+        async fn arm_frames(&self, _: rtdb_erasure::DestroyFrames) -> rtdb_value::error::Result<()> { Ok(()) }
     }
 
     let cell = Cell::new();
@@ -1654,7 +1656,7 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     let (pool, registers, cell_name, head) = retained_end(&cell, DATABASE, until).await;
     let ended = LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap();
     let dues = Arc::new(RewriteDues::default());
-    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_rewrite_due(dues.clone());
+    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_follow_ups(dues.clone());
     cell.set_keeper_interval(3_000, 3_001);
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     let origin = parent.cold_fork_point(CHILD, ForkFrom::Head).await.unwrap();
@@ -1688,6 +1690,73 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     assert!(!cell.stored(&original.key).await);
     assert_eq!(cell.incidents.count(rtdb_erasure::incidents::REACHED_PAST_DEADLINE_TOTAL), incidents);
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
+}
+
+/// The frames of an erase that reached no file are still held by the open segment, then by its drop, then destroyed.
+/// A second collector stands for a restart: it reads the same journal and the same progress record.
+#[tokio::test]
+async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_dropped() {
+    use rtdb_erasure::{FrameStanding, FramesHeld, progress::EraseProgressRecords};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let entry = rtdb_erase_ledger::erase_ledger::entry(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let recorded = || async {
+        EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap().frames_destroyed(DATABASE)
+    };
+
+    let FrameStanding::Owed { held, late, erase_by, .. } = collector().review_frames(&log, DATABASE, position).await.unwrap() else {
+        panic!("the open segment still holds the erased frames");
+    };
+    assert_eq!((held, late, erase_by), (FramesHeld::Undropped, false, entry.erase_by));
+    assert!(!recorded().await);
+
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    cell.advance_by(60_000_000);
+    assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
+    assert!(recorded().await);
+    assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
+}
+
+/// C10-1: at the deadline margin a held frame raises an incident that names what holds it, and records no destruction.
+#[tokio::test]
+async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owed() {
+    use rtdb_erasure::{FrameStanding, FramesHeld, progress::EraseProgressRecords};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, _) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let entry = rtdb_erase_ledger::erase_ledger::entry(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let margin = entry.erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64;
+    cell.set_keeper_interval(margin, margin + 1);
+
+    let log = cell.logs.observer(DATABASE);
+    let FrameStanding::Owed { held: FramesHeld::Undropped, late: true, erase_by, .. } =
+        collector.review_frames(&log, DATABASE, position).await.unwrap()
+    else {
+        panic!("the open segment holds the frames at the margin");
+    };
+    let metric = rtdb_erasure::incidents::FRAMES_HELD_LATE_TOTAL;
+    let raised = cell.incidents.count(metric);
+    collector.raise_frames_held(DATABASE, position, DATABASE, erase_by, FramesHeld::Undropped, None);
+    assert_eq!(cell.incidents.count(metric), raised + 1);
+    let evidence = EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    assert!(!evidence.frames_destroyed(DATABASE));
 }
 
 #[tokio::test]

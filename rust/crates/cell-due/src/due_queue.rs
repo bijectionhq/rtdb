@@ -206,13 +206,16 @@ impl DueMarker {
         Self { pool, at: pacing_millis(expiry.expires_at_micros), kind: DueKind::IndexExpiry, id: format!("{db}.{token}") }
     }
 
-    /// One marker per erase and target database.
+    /// One marker per erase and target database, and per member for the frames an issuer waits on.
     pub fn after_erase(pool: Pool, target: Db, after: &crate::due::AfterErase) -> Self {
         use crate::due::AfterErasePurpose;
         let (at, id) = match &after.purpose {
             AfterErasePurpose::RouterRetirement => (0, format!("{target}.{:016x}-r-u-0000000000000000", after.position)),
             AfterErasePurpose::RewriteCondemned { issuer, due, .. } => (
                 pacing_millis(due.0), format!("{target}.{:016x}-c-{}", after.position, issuer.simple()),
+            ),
+            AfterErasePurpose::DestroyFrames { member, due } => (
+                pacing_millis(due.0), format!("{target}.{:016x}-l-{}", after.position, member.simple()),
             ),
         };
         Self { pool, at, kind: DueKind::AfterErase, id }
@@ -226,7 +229,8 @@ impl DueMarker {
     fn is_after_erase(&self) -> bool {
         self.kind == DueKind::AfterErase && self.id.split_once('.').is_some_and(|(_, token)| {
             token.strip_suffix("-r-u-0000000000000000").is_some_and(|position| hex_token(position, 16))
-                || token.split_once("-c-").is_some_and(|(position, issuer)| hex_token(position, 16) && hex_token(issuer, 32))
+                || token.split_once("-c-").or_else(|| token.split_once("-l-"))
+                    .is_some_and(|(position, database)| hex_token(position, 16) && hex_token(database, 32))
         })
     }
 

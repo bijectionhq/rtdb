@@ -158,6 +158,31 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
 }
 
 #[tokio::test]
+async fn frame_destruction_is_one_due_per_member_at_the_issuer() {
+    use crate::due::AfterErase;
+    use rtdb_value::timestamp::Timestamp;
+
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let issuer = Db(Uuid::from_u128(90));
+    let after = |member| AfterErase::destroy_frames(issuer.0, 0x2a, Uuid::from_u128(member), Timestamp(25_001));
+    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+    for member in [90, 91, 91] {
+        reporter.arm_after_erase(issuer.0, after(member)).await.unwrap();
+    }
+    let marker = DueMarker::after_erase(pool.clone(), issuer, &after(91));
+    assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
+    assert_eq!((marker.at, marker.db()), (26, Some(issuer)));
+    assert!(!marker.names_after_erase(issuer, &after(90)));
+    let work: Vec<_> = registers.timers().due(&pool, &marker.prefix(), 26, 8).await.unwrap().into_iter()
+        .filter(|work| work.marker == marker).collect();
+    assert_eq!(work.len(), 1, "armed again, the review is the same due");
+    runner.fire_work(&work[0], false).await.unwrap();
+    assert_eq!(*exec.fired.lock(), vec![DuePurpose::AfterErase(after(91))]);
+}
+
+#[tokio::test]
 async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
     use crate::due::AfterErase;
     use rtdb_store::register::Cell;
