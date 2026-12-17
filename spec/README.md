@@ -22,7 +22,7 @@ Seven laws carry it, each an invariant group over shared state in that file:
 
 Each `guarantee` body is a conclusion over this state; its `premises:` line names the exact `RTDB.Env` invariants its theorem may take, its `class:` line separates safety from liveness and external conditioning, and an `Open:` line names a production divergence with its owning lane.
 `RTDB.Env` premises are `LogSegment` (prefix durability, fenced exclusive append, fence requires quiet, monotone witnessed time, certified lost end), `LossDeclaration` (attested silence), `StoredObject` and `ConditionalRegister`, `KeyGeneration` (every regional copy of the unversioned key home), `ClockInterval` (rate, skew, monotonicity), `WitnessedInstant` (keeper lower bound), `CapacityEnvelope` (availability), cryptography (`CollisionResistant`, `Signature`, `SaltedCommitment`), `StablePrincipal`, `DueAction` (weak fairness) and `EncoderIdentity`.
-`Clock` enters exactly three safety guarantees: `PhysicalErasure` (key-destruction leases), `DeclaredLoss` (the acknowledgement drain) and `SerialHistory`/`ExactCut` (the head lease of round-free reads).
+Host `Clock` rate enters safety at four sites: key-destruction leases (`PhysicalErasure`), the declared-loss quiet window (`DeclaredLoss`), the head lease of round-free reads (`SerialHistory`, `ExactCut`) and the plaintext delivery window against the erase in-flight bound (`LogicalErasure`); keeper-witnessed lower bounds are a separate premise for claim lapse, decision time questions and retry key horizons. The table at the clock premises in `rtdb.allium` names each site.
 
 ## Spec-to-proof traceability
 

@@ -179,10 +179,20 @@ invariant GenerationStatesDisjoint {
 }
 
 -- Clock and time witness (Clock, Keeper).
--- Clock enters safety in exactly three places: key-destruction leases (PhysicalErasure), the declared-loss drain (DeclaredLoss) and the head lease for round-free linearizable reads (SerialHistory, ExactCut).
--- Every other safety guarantee takes no Clock premise; deadlines and progress take it as liveness.
--- In particular, no outcome report becomes NOT_APPLIED by waiting out a retry key's horizon: InDoubt ends only on a deciding answer, so DefiniteOutcome takes no Clock premise.
--- A change that lets a clock reading end uncertainty, end a claim or admit a read is a fourth safety use and must be added here with its premise.
+-- Host Clock (ClockInterval: a local monotonic clock's rate or skew) and Keeper (WitnessedInstant: a keeper-witnessed lower bound of true time) are separate premises.
+-- Every safety use of either is listed here; anything else that lets a time reading end uncertainty, end a claim, release plaintext or admit a read is a new safety use and must be added here with its premise.
+--
+-- | Guarantee | Site | Premise |
+-- | PhysicalErasure | keyhome L_KEY over LeaseClock: keys/src/keyrings/leases.rs Leases and unit-store plaintext_cache never hold a key or plaintext past the lease | host Clock rate |
+-- | DeclaredLoss | cell/src/decide.rs QuietWindow: the successor takes its turn one quiet window after the loss evidence | host Clock rate |
+-- | SerialHistory, ExactCut | log/src/seat.rs has_head_lease with CLOCK_RATE_DRIFT_PPM; read confirmation in writer/src/pipeline/fresh.rs confirm_leased | host Clock rate, with LogSegment.FenceRequiresQuiet |
+-- | LogicalErasure | delivery/src/delivery.rs GRANT_WINDOW (host monotonic) shorter than fold-core EraseInflight::MIN (keeper time): plaintext delivered under a grant cannot outlive an erase's in-flight bound | host Clock rate against Keeper |
+-- | RetentionSafety | value lapse (lapsed, deadline): every leased claim lapses only when a keeper-witnessed lower bound passes its deadline | Keeper only |
+-- | SerializableDecision | log/src/time.rs WitnessedDeadline judge: row expiry and time-window questions, Verdict::Undetermined refusing | Keeper only |
+-- | KeyedRetryOnce | retry key horizon past not_after on the writer's keeper-witnessed lower bound refuses KeyExpired | Keeper only |
+--
+-- No outcome report becomes NOT_APPLIED by waiting out a retry key's horizon: InDoubt ends only on a deciding answer, so DefiniteOutcome takes neither premise.
+-- Deadlines and progress (ServiceProgress, ReclamationProgress) take host Clock as liveness.
 
 entity ClockInterval {
     -- One interval measured on a host clock against true elapsed time, in microseconds.
@@ -817,7 +827,7 @@ invariant UndoneRecordsAnswerMayHaveApplied {
 }
 
 -- A refusal is recorded under a retry key only if it is monotone in the order: a later order point could not have applied the operation.
--- Every expired and unverifiable status answers MAY_HAVE_APPLIED.
+-- Every expired and unverifiable status answers MAY_HAVE_APPLIED, from either standing: RetryUnverifiable proves the key was decided with an unknown body.
 -- At-most-once never extends to intent or to external effects: Bijection's task owner settles a task fact undone by restore as "may have executed".
 
 invariant AtMostOncePerNamespace {
@@ -875,7 +885,7 @@ invariant ObserverEquivalence {
 guarantee SerialHistory {
     -- At most one writer epoch appends at any order point and every committed record stands in one total order on its line; round-free linearizable reads under the head lease observe that order.
     -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
-    -- class: safety; Clock use 3 of 3 (head lease) for the linearizable reading only.
+    -- class: safety; host Clock (head lease) for the linearizable reading only.
     -- law: C1 (OneEpochPerPosition, InstantsStrictlyIncrease, VersionsNeverReused); log, writer, history; refined by the head register, one fenceable quorum segment per tenure and one seal rule (log.allium HeadSealIsTheOnlyAuthorityChange, HeadLeaseExcludesASuccessorFence).
     -- Open: Writer/Port.FencedLog and TerminalLog are assumed ports with no instance from Logkeeper Ideal.Sys (log contract owner, with its negative control retryingLog).
     (for l in Line:
@@ -926,7 +936,7 @@ guarantee ReferenceAnswer {
 guarantee ExactCut {
     -- A captured read observes one immutable cut at (v, s, m, σ), stays at it across continuation pages or refuses ERASED_SINCE_BASIS, returns a QueryClaim covering its dependencies even on an empty window, and refuses cuts strictly inside an in-place restore interval.
     -- premises: StoredObject.ReadableUntilRetired; for head-lease freshness also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded.
-    -- class: safety; Clock use 3 of 3 (head lease) for the freshness reading only.
+    -- class: safety; host Clock (head lease) for the freshness reading only.
     -- law: C3 refusal form + C6; read, history; 05 owns the call-site inventory of the family re-admission.
     for o in Observation:
         (for p in o.pages:
@@ -977,7 +987,7 @@ guarantee DeclaredLoss {
     -- The successor publishes only after every read the lost holder confirmed under its head lease (the quiet-window drain).
     -- Acknowledged writes above the cut are lost by design: no acknowledgement path consults the head lease, and DurableAcknowledgement holds only until the declared loss ends the id.
     -- premises: LogSegment.LostEndCertified, LossDeclaration.LossAttestationSound, LossDeclaration.QuorumGoneAfterDeclaration, LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded.
-    -- class: safety, conditioned on the external loss attestation; Clock use 2 of 3 (drain, Serve/Lease.declared_successor_closes_acks; log.allium DeclaredLossRestsOnAttestedSilence).
+    -- class: safety, conditioned on the external loss attestation; host Clock for the drain (Serve/Lease.declared_successor_closes_acks; log.allium DeclaredLossRestsOnAttestedSilence).
     -- law: C1 succession + C5 + C6 claim end; log, history, control-plane; 06 owns the shared succession record.
     for s in Succession:
         s.kind == declared_loss implies
@@ -990,9 +1000,10 @@ guarantee DeclaredLoss {
 
 guarantee KeyedRetryOnce {
     -- A submission with a retry key is applied at most once per (stable principal, exact birth, key), and a matching retry returns the recorded receipt; receipts rewind with an in-place restore, so an undone record never answers APPLIED.
-    -- premises: LogSegment.PrefixDurable, StablePrincipal.
+    -- premises: LogSegment.PrefixDurable, StablePrincipal, WitnessedInstant.WitnessIsALowerBound (key horizon).
     -- class: safety.
     -- law: C4 + C5 + C6; transaction, writer, control-plane.
+    -- Open: the SQL session's retry identity is (principal user id, nonce, kind) at the attached name's current birth, so a client key that outlives a name rebinding re-executes at the new birth; Native Transact binds births (host key_births) (02).
     -- Open: the session client key hashes an absent user as the empty principal (SubmissionKey wire_key), so the namespace is stable only where every path reaching it binds a non-anonymous principal (02, 13 X-A5).
     for l in Line:
         for a in l.records: for b in l.records:
@@ -1001,8 +1012,9 @@ guarantee KeyedRetryOnce {
 
 guarantee LogicalErasure {
     -- Once an erase commits at the family root, erased versions are excluded from every later read, capture, continuation, side index, census total and receipt answer of the issuer and its descendants, as if never written.
-    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication.
-    -- class: safety.
+    -- Keys and valid-time slices of erased addresses are permitted residue, in the embedded and persisted hosts alike (StoredOperation::Redacted): a key is an address, not erased content.
+    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
+    -- class: safety; host Clock against Keeper for the plaintext delivery window only.
     -- law: C7 logical_erasure from C2 + C3; erasure, read, index.
     -- Work charges are outside this instance: erased bytes may still cost until physical settlement.
     -- Receipts: every retained-receipt answer follows transaction.allium's one receipt rule, and a status by key of a row whose body erasure removed discloses no outcome.
@@ -1015,7 +1027,7 @@ guarantee LogicalErasure {
 guarantee PhysicalErasure {
     -- Erased pages are patched or rewritten, and superseded page keys and retired generation series are destroyed in every regional copy of the unversioned key home, the recovery region's included, once every holder's key lease has lapsed, before erasure settles.
     -- premises: KeyGeneration.DestroyedKeyUnreadableInEveryRegion, KeyGeneration.UnversionedKeyHome, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
-    -- class: safety; Clock use 1 of 3 (key-destruction leases).
+    -- class: safety; host Clock for key-destruction leases.
     -- law: C7 physical_erasure + C2; erasure, storage, reclamation.
     -- Open: the recovery region's copy is unmodelled in Erase/Physical (formal owners).
     (for s in ErasureSettlement:
