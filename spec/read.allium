@@ -11,8 +11,11 @@
 -- Semi and anti select one left occurrence on visible existence or nonexistence respectively.
 -- Within-window offsets count emitted pairs across strategies and require authentication against both inputs by the caller.
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.
--- A window is [from, to) in buckets [start, start + every) on multiples of every, at most 8192 buckets; an edge sample is in the later bucket.
--- Only non-empty buckets are answered, ascending; null, absent and NaN fields count as samples and measure nothing.
+-- A range [from, to) is cut into at most 8192 consecutive half-open panes, either of one width from an origin or between explicit edges; an edge sample is in the later pane.
+-- A window is a fixed number of consecutive panes, and it is answered only when all of them lie in the range, so a later range that starts at any pane edge continues the answer.
+-- A rolling window merges whole panes and never subtracts one, so it equals the same window folded alone.
+-- A window's state is charged before it is held, and state past the budget is ResourceExhausted.
+-- Only non-empty windows are answered, ascending; null, absent and NaN fields count as samples and measure nothing.
 -- Sums and sums of squares are exact and rounded once; extremum ties keep the earliest sample; nothing partial is answered.
 -- A resampled series never extrapolates: an instant without a deciding sample within the declared gap is missing, which is neither zero nor null.
 -- The nearest sample decides a resampled instant even when it holds no number, and the reading names the samples it used.
