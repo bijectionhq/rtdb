@@ -89,7 +89,15 @@
 -- Missing keys or missing or empty identifiers on matching entries refuse erasure.
 -- The literal null version is an explicit delete selector only.
 -- An empty exact inventory settles without an unqualified delete that could create a marker.
--- A version cursor cannot move to an earlier key and treats version identifiers within one key as opaque.
+-- Version pages cannot return a key earlier than the previous physical boundary or repeat its version.
+-- A key-only boundary excludes that entire key.
+-- A truncated nonempty page ends at its greatest physical key.
+-- With a version marker, the pair must identify the last data version or last delete marker at that key.
+-- The provider key marker may append opaque routing data to that proven key and is sent back unchanged.
+-- A key-only marker must equal the boundary key, and an empty truncated page uses its marker as the boundary.
+-- Version identifiers within one key remain opaque.
+-- Inventory continuations retain the physical boundary and refuse a position outside the requested directory.
+-- Erasure refuses a repeated provider marker pair or a repeated physical key and version pair before deleting from that page.
 -- S3 direct-child name listings read one provider page and retain the evidence of each usable name.
 -- Unclear continuation evidence leaves name coverage unknown.
 -- An echoed listing scope or request marker must agree with the authenticated request before it can establish coverage or advance the cursor.

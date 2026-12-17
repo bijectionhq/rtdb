@@ -569,37 +569,92 @@ fn s3_size(size: Option<i64>, key: &ObjectKey) -> Result<u64> {
 }
 
 struct VersionMarkers {
+    // The provider may append opaque routing data to the listed key.
     key: String,
     version: Option<String>,
+    position: String,
 }
 
 impl VersionMarkers {
-    fn decode(cursor: &ListContinuation) -> Self {
-        let cursor = cursor.as_str();
-        let (key, version) = cursor.split_once('\0').unwrap_or((cursor, ""));
-        Self {
-            key: key.to_owned(),
-            version: (!version.is_empty()).then(|| version.to_owned()),
+    fn decode(cursor: &ListContinuation, prefix: Option<&str>, key: &ObjectKey) -> Result<Self> {
+        let mut fields = cursor.as_str().split('\0');
+        match (fields.next(), fields.next(), fields.next(), fields.next()) {
+            (Some(marker), Some(version), Some(position), None)
+                if !position.is_empty() && prefix.is_none_or(|prefix| position.starts_with(prefix))
+                    && marker.starts_with(position) && (marker == position || !version.is_empty()) =>
+            {
+                Ok(Self {
+                    key: marker.to_owned(),
+                    version: (!version.is_empty()).then(|| version.to_owned()),
+                    position: position.to_owned(),
+                })
+            }
+            _ => Err(Error::Remote { key: key.to_string(), message: "invalid S3 version continuation".into() }),
         }
+    }
+
+    fn precedes(&self, name: &str, version: Option<&str>) -> bool {
+        name > self.position.as_str()
+            || (name == self.position && self.version.is_some() && version.is_some() && version != self.version.as_deref())
     }
 
     fn after(page: &ListObjectVersionsOutput, previous: Option<&Self>, key: &ObjectKey) -> Result<Option<Self>> {
+        let invalid = || Error::Remote {
+            key: key.to_string(),
+            message: "S3 version listing lacks an explicit end or an advancing marker".into(),
+        };
+        let mut last = None;
+        for entry in NativeVersion::listed(page) {
+            let name = entry.key.filter(|name| !name.is_empty()).ok_or_else(invalid)?;
+            if previous.is_some_and(|prior| !prior.precedes(name, entry.version)) {
+                return Err(invalid());
+            }
+            last = last.max(Some(name));
+        }
         let next = page.next_key_marker().filter(|marker| !marker.is_empty());
         let version = page.next_version_id_marker().filter(|marker| !marker.is_empty());
-        match (page.is_truncated(), next, version) {
-            (Some(false), None, None) => Ok(None),
-            (Some(true), Some(next), version) if previous.is_none_or(|previous| {
-                next > previous.key.as_str() || (next == previous.key && version != previous.version.as_deref())
-            }) => Ok(Some(Self { key: next.to_owned(), version: version.map(str::to_owned) })),
-            _ => Err(Error::Remote {
-                key: key.to_string(),
-                message: "S3 version listing lacks an explicit end or an advancing marker".into(),
-            }),
+        let marker = match (page.is_truncated(), next, version) {
+            (Some(false), None, None) => return Ok(None),
+            (Some(true), Some(marker), _) => marker,
+            _ => return Err(invalid()),
+        };
+        let position = last.unwrap_or(marker);
+        if previous.is_some_and(|prior| !prior.precedes(position, version)
+            || (prior.key == marker && prior.version.as_deref() == version)) {
+            return Err(invalid());
         }
+        // The SDK separates versions from delete markers. The boundary must
+        // end one of those sequences at the greatest physical key on the page.
+        if let (Some(name), Some(id)) = (last, version) {
+            let data = page.versions().last().is_some_and(|entry| entry.key() == Some(name) && entry.version_id() == Some(id));
+            let deleted = page.delete_markers().last().is_some_and(|entry| entry.key() == Some(name) && entry.version_id() == Some(id));
+            if !marker.starts_with(name) || !(data || deleted) {
+                return Err(invalid());
+            }
+        } else if marker != position {
+            return Err(invalid());
+        }
+        Ok(Some(Self { key: marker.to_owned(), version: version.map(str::to_owned), position: position.to_owned() }))
     }
 
     fn encode(&self) -> ListContinuation {
-        ListContinuation::new(format!("{}\0{}", self.key, self.version.as_deref().unwrap_or_default()))
+        ListContinuation::new(format!("{}\0{}\0{}", self.key, self.version.as_deref().unwrap_or_default(), self.position))
+    }
+}
+
+#[derive(Default)]
+struct VersionHistory {
+    markers: rtdb_blob::object::ListingCursors,
+    positions: rtdb_blob::object::ListingCursors,
+}
+
+impl VersionHistory {
+    fn observe(&mut self, next: &VersionMarkers, key: &ObjectKey) -> Result<()> {
+        let version = next.version.as_deref().unwrap_or_default();
+        let marker = ListContinuation::new(format!("{}\0{version}", next.key));
+        let position = ListContinuation::new(format!("{}\0{version}", next.position));
+        self.markers.observe(Some(&marker), Some(key))?;
+        self.positions.observe(Some(&position), Some(key))
     }
 }
 
@@ -1217,7 +1272,7 @@ impl VersionInventory for S3BlobStore {
         let s3_ns = self.s3_namespace.clone();
         let base_prefix = self.prefix.clone();
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
-        let markers = continuation.map(VersionMarkers::decode);
+        let markers = continuation.map(|cursor| VersionMarkers::decode(cursor, physical_prefix.as_deref(), &err_key)).transpose()?;
         let ctx = ReadContext::background();
         self.io
             .run_async(&ctx, async move {
@@ -1315,7 +1370,7 @@ impl BlobRetirement for S3BlobStore {
         self.io
             .run_async(&ctx, async move {
                 let mut markers = None;
-                let mut cursors = rtdb_blob::object::ListingCursors::default();
+                let mut history = VersionHistory::default();
                 let mut latest_hold: Option<Timestamp> = None;
 
                 loop {
@@ -1323,7 +1378,9 @@ impl BlobRetirement for S3BlobStore {
                         &client, &bucket, Some(physical.as_str()), 1000, markers.as_ref(), &key_owned,
                     ).await?;
                     let next = VersionMarkers::after(&page, markers.as_ref(), &key_owned)?;
-                    cursors.observe(next.as_ref().map(VersionMarkers::encode).as_ref(), Some(&key_owned))?;
+                    if let Some(cursor) = &next {
+                        history.observe(cursor, &key_owned)?;
+                    }
                     let mut targets = Vec::new();
                     for entry in NativeVersion::listed(&page) {
                         let name = entry.key.filter(|name| !name.is_empty()).ok_or_else(|| Error::Remote {
@@ -1561,7 +1618,7 @@ mod tests {
                 ("GET /test-bucket?versions", "", concat!(
                     "<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>fork</NextKeyMarker>",
                     "<NextVersionIdMarker>a</NextVersionIdMarker>",
-                    "<Version><Key>fork</Key><VersionId>live</VersionId></Version></ListVersionsResult>",
+                    "<Version><Key>fork</Key><VersionId>a</VersionId></Version></ListVersionsResult>",
                 )),
                 ("GET /test-bucket?versions", "", "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>"),
             ];
@@ -1659,7 +1716,7 @@ mod tests {
     fn version_listing_requires_matching_scope_and_request_markers() {
         let start = ListObjectVersionsOutput::builder().prefix("").key_marker("").version_id_marker("").build();
         assert!(version_request_matches(&start, "bucket", None, None, 1));
-        let markers = VersionMarkers { key: "dir/a".into(), version: Some("two".into()) };
+        let markers = VersionMarkers { key: "dir/a".into(), position: "dir/a".into(), version: Some("two".into()) };
         let request = ListObjectVersionsOutput::builder().name("bucket").prefix("dir/")
             .key_marker("dir/a").version_id_marker("two");
         let matches = |page| version_request_matches(&page, "bucket", Some("dir/"), Some(&markers), 1);
@@ -1694,9 +1751,69 @@ mod tests {
     }
 
     #[test]
+    fn version_inventory_refuses_incomplete_or_misplaced_continuations() {
+        let key = ObjectKey::new("dir").unwrap();
+        for token in [
+            "dir/item", "dir/item\0id", "dir/item\0id\0", "dir/item\0id\0dir/item\0extra",
+            "dir/item\0id\0dir/other", "other/item\0id\0other/item", "dir/item[cache]\0\0dir/item",
+        ] {
+            assert!(VersionMarkers::decode(&ListContinuation::new(token), Some("dir/"), &key).is_err());
+        }
+    }
+
+    #[test]
+    fn version_inventory_erasure_tracks_provider_and_physical_cycles() {
+        let key = ObjectKey::new("dir").unwrap();
+        let cursor = |position: &str, marker: &str, id: &str| VersionMarkers {
+            key: marker.into(), position: position.into(), version: Some(id.into()),
+        };
+        for repeated in [
+            cursor("dir/a", "dir/a[new]", "one"),
+            cursor("dir/a[old]", "dir/a[old]", "one"),
+        ] {
+            let mut history = VersionHistory::default();
+            history.observe(&cursor("dir/a", "dir/a[old]", "one"), &key).unwrap();
+            history.observe(&cursor("dir/a", "dir/a[other]", "two"), &key).unwrap();
+            assert!(history.observe(&repeated, &key).is_err());
+        }
+    }
+
+    #[test]
+    fn version_inventory_orders_listed_keys_independently_of_provider_marker_suffixes() {
+        use aws_sdk_s3::types::{DeleteMarkerEntry, ObjectVersion};
+
+        let key = ObjectKey::new("dir").unwrap();
+        let first = ListObjectVersionsOutput::builder().is_truncated(true)
+            .delete_markers(DeleteMarkerEntry::builder().key("dir/item").version_id("m").build())
+            .next_key_marker("dir/item[return]").next_version_id_marker("m").build();
+        let first = VersionMarkers::after(&first, None, &key).unwrap().unwrap();
+        let cursor = first.encode();
+        let previous = VersionMarkers::decode(&cursor, Some("dir/"), &key).unwrap();
+        assert_eq!(previous.key, "dir/item[return]");
+        let page = |name: &str, id: &str, marker: &str| ListObjectVersionsOutput::builder()
+            .is_truncated(true).next_key_marker(marker).next_version_id_marker(id)
+            .versions(ObjectVersion::builder().key(name).version_id(id).build()).build();
+        let advance = |page| VersionMarkers::after(&page, Some(&previous), &key);
+        let next = advance(page("dir/item", "a", "dir/item[cache]")).unwrap().unwrap();
+        assert_eq!(next.key, "dir/item[cache]");
+        assert_eq!(next.version.as_deref(), Some("a"));
+        assert!(advance(page("dir/item-neighbor", "b", "dir/item-neighbor")).is_ok());
+        assert!(advance(page("dir/item", "m", "dir/item[z]")).is_err());
+        assert!(advance(page("dir/i", "b", "dir/item[z]")).is_err());
+        assert!(advance(page("dir/item", "a", "dir/other")).is_err());
+        let replay = ListObjectVersionsOutput::builder().is_truncated(false)
+            .versions(ObjectVersion::builder().key("dir/item").version_id("m").build()).build();
+        assert!(advance(replay).is_err());
+        let wrong_id = ListObjectVersionsOutput::builder().is_truncated(true)
+            .versions(ObjectVersion::builder().key("dir/item").version_id("a").build())
+            .next_key_marker("dir/item").next_version_id_marker("missing").build();
+        assert!(advance(wrong_id).is_err());
+    }
+
+    #[test]
     fn version_inventory_rejects_a_regressing_key_but_accepts_another_version() {
         let key = ObjectKey::new("directory").unwrap();
-        let previous = VersionMarkers { key: "directory/b".into(), version: Some("two".into()) };
+        let previous = VersionMarkers { key: "directory/b".into(), position: "directory/b".into(), version: Some("two".into()) };
         let page = ListObjectVersionsOutput::builder().is_truncated(true).next_version_id_marker("one");
         let earlier = page.clone().next_key_marker("directory/a").build();
         assert!(VersionMarkers::after(&earlier, Some(&previous), &key).is_err());
@@ -1815,8 +1932,8 @@ mod tests {
                 .key("directory/key").version_id("marker-version").is_latest(true).build())
             .build();
         let cursor = VersionMarkers::after(&page, None, &ObjectKey::new("directory").unwrap()).unwrap().unwrap().encode();
-        assert_eq!(cursor.as_str(), "directory/key\0marker-version");
-        let markers = VersionMarkers::decode(&cursor);
+        assert_eq!(cursor.as_str(), "directory/key\0marker-version\0directory/key");
+        let markers = VersionMarkers::decode(&cursor, None, &ObjectKey::new("directory").unwrap()).unwrap();
         assert_eq!(markers.key, "directory/key");
         assert_eq!(markers.version.as_deref(), Some("marker-version"));
 
