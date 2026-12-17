@@ -314,11 +314,8 @@ fn guard_conflict<V: Predecessor>(
             let Some(redacted) = changes.redacted.filter(|at| since < *at) else { return Ok(known); };
             view.visibility.require(view.view.label_column(&predicate.table).is_some(), None)
                 .map_err(|_| Refusal::ProtectedRowUnreadable)?;
-            if predicate.row_filter().is_none() {
-                return Ok(known.into_iter().chain([redacted]).min());
-            }
-            // A filtered guard can use a proven earlier conflict. Otherwise its erased image is unavailable.
-            known.filter(|at| *at <= redacted).map(Some).ok_or(Refusal::EvidenceUnavailable)
+            // The erased image can no longer show whether a row filter selected it, so a filtered guard conflicts too.
+            Ok(known.into_iter().chain([redacted]).min())
         }
         Guard::Global { record, generation } => {
             if view.view.global_generation(record) != Some(*generation) {

@@ -2791,7 +2791,7 @@ class TransactionShellTests(ShellCase):
              "let Some(redacted) = changes.redacted.filter(|at| since < *at) else { return Ok(known); };",
              "let Some(redacted) = changes.redacted.filter(|at| since < *at) else { return Ok(None); };"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
-             "known.filter(|at| *at <= redacted).map(Some).ok_or(Refusal::EvidenceUnavailable)",
+             "Ok(known.into_iter().chain([redacted]).min())",
              "Ok(known)"),
             ("a row the predicate matches that has expired by the commit went absent since the basis",
              "changes.expiring.iter().filter(|row| !row.live_at(self.time))", "changes.expiring.iter().filter(|row| row.live_at(self.time))"),

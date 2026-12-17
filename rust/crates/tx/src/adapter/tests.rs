@@ -307,7 +307,7 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
     let visibility = ReaderScope::PublicOnly.for_decision();
     let result = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, &unchanged, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
     assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
-    assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::EvidenceUnavailable);
+    assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0 });
 }
 
 #[test]

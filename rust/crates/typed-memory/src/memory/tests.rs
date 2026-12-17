@@ -595,13 +595,13 @@ fn an_erase_at_the_guarded_place_conflicts_an_unfiltered_guard_at_the_erase() {
 }
 
 #[test]
-fn an_erase_at_the_guarded_place_leaves_a_filtered_guard_without_evidence() {
+fn an_erase_at_the_guarded_place_conflicts_a_filtered_guard_at_the_erase() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![census_put(b"p1", 1, b"unit/ada")]);
     let since = db.head;
     apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
-    assert_eq!(unchanged_guard(&mut db, 4, &filtered_at(b"p1", "occupied"), since), Err(Refusal::EvidenceUnavailable));
+    assert_eq!(unchanged_guard(&mut db, 4, &filtered_at(b"p1", "occupied"), since), Err(Refusal::AssertFailed { guard: 0 }));
 }
 
 #[test]
