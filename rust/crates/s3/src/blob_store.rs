@@ -327,6 +327,14 @@ fn build_sdk_client(
     Client::from_conf(builder.build())
 }
 
+/// One send for a tag CAS, whatever the client's own policy. The SDK resends after a timeout or a `5xx`, when the
+/// first send may have landed. The resend then fails its own condition, and its `412` would report the landed
+/// replacement as a conflict: a read-modify-write would apply its step twice. A lost reply is `Error::Remote`, an
+/// unknown outcome to the register layer.
+fn single_send() -> aws_sdk_s3::config::Builder {
+    aws_sdk_s3::config::Builder::new().retry_config(aws_sdk_s3::config::retry::RetryConfig::disabled())
+}
+
 async fn open_probed(
     config: &S3Config,
     http: AwsHttpClient,
@@ -812,7 +820,8 @@ impl BlobStore for S3BlobStore {
         let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             match client.put_object().bucket(bucket).key(physical.as_str())
-                .if_match(tag.0).body(ByteStream::from(bytes)).send().await
+                .if_match(tag.0).body(ByteStream::from(bytes))
+                .customize().config_override(single_send()).send().await
             {
                 Ok(out) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, out.e_tag())?)),
                 Err(error) if matches!(condition_status(&error), Some(404 | 412)) => Ok(ReplaceOutcome::Conflict),
@@ -1527,14 +1536,24 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn fork_allocation_sends_no_s3_upload_part_and_erasure_targets_only_listed_versions() {
+    /// The requests and answers of one admitted [`open_probed`].
+    const PROBES: [(&str, &str, &str); 4] = [
+        ("HEAD /test-bucket", "", ""),
+        ("GET /test-bucket?versioning", "", "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"),
+        ("GET /test-bucket?object-lock", "", "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>"),
+        ("GET /test-bucket?lifecycle", "", concat!(
+            "<LifecycleConfiguration><Rule><ID>abort</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status>",
+            "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>",
+            "</AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>",
+        )),
+    ];
+
+    /// An in-memory HTTPS origin for `https://s3.example`, and a client granted only that origin.
+    async fn fixture_origin() -> (Box<dyn rtdb_net::BoundListener>, rtdb_net::Acceptance, AwsHttpClient, String) {
         use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
         use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
         use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
         use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let host = "s3.example";
         let mut ca_params = CertificateParams::default();
@@ -1548,9 +1567,8 @@ mod tests {
             .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
             .with_single_cert(vec![leaf.der().clone()], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()))).unwrap();
         let acceptance = Acceptance::Tls(Arc::new(tls));
-        let part_sha256 = "Om6weQ85rIfJTzhWst0sXREOaBFgImGpqSPTuyOtyLc=";
         let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
-        let mut listener = network.bind(NetAddress::memory("s3.example:443")).await.unwrap();
+        let listener = network.bind(NetAddress::memory("s3.example:443")).await.unwrap();
         let origin = format!("https://{host}");
         let anchors = TrustAnchors::new(vec![ca.der().as_ref().to_vec()]).unwrap();
         let endpoint = InfrastructureEndpoint::new(&origin, Some(anchors)).unwrap();
@@ -1559,19 +1577,69 @@ mod tests {
             HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20)),
             NonZeroTimeout::from_secs(5).unwrap(), NonZeroUsize::new(1 << 20).unwrap(),
         );
+        (listener, acceptance, http, origin)
+    }
+
+    /// A tag CAS whose reply is lost is an unknown outcome, never a conflict. The origin answers `500` (the
+    /// replacement may have landed) and would answer a resend `412`.
+    #[tokio::test]
+    async fn a_replacement_is_never_resent_by_the_client() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let serve = async {
+            let mut connection = listener.accept().await.unwrap()
+                .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
+            let error = |code: &str| format!("<Error><Code>{code}</Code><Message>{code}</Message></Error>");
+            let replies = PROBES.into_iter().map(|(_, _, body)| ("200 OK", body.to_owned())).chain([
+                ("500 Internal Server Error", error("InternalError")),
+                ("412 Precondition Failed", error("PreconditionFailed")),
+            ]);
+            for (status, body) in replies {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    // The client may close the connection once it has its answer: that is not a second send.
+                    let Ok(byte) = connection.read_u8().await else { return std::future::pending().await };
+                    head.push(byte);
+                }
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                assert_eq!(head.contains("\r\nif-match: \"held\"\r\n"), status != "200 OK", "{head}");
+                let size = head.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()).unwrap_or(0);
+                connection.read_exact(&mut vec![0; size]).await.unwrap();
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}", body.len()
+                );
+                connection.write_all(response.as_bytes()).await.unwrap();
+            }
+        };
+        let replace = async {
+            let mut config = S3Config::new("test-bucket");
+            config.region = Some("us-east-1".into());
+            config.endpoint = Some(origin);
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            store.replace(&ObjectKey::new("register").unwrap(), &Tag("\"held\"".into()), Bytes::from_static(b"next")).await
+        };
+        let replaced = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                _ = serve => panic!("the client sent the replacement twice"),
+                replaced = replace => replaced,
+            }
+        }).await.unwrap();
+        assert!(matches!(replaced, Err(Error::Remote { .. })));
+    }
+
+    #[tokio::test]
+    async fn fork_allocation_sends_no_s3_upload_part_and_erasure_targets_only_listed_versions() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let part_sha256 = "Om6weQ85rIfJTzhWst0sXREOaBFgImGpqSPTuyOtyLc=";
+        let (mut listener, acceptance, http, origin) = fixture_origin().await;
         let parts = AtomicUsize::new(0);
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
-            let replies = [
-                ("HEAD /test-bucket", "", ""),
-                ("GET /test-bucket?versioning", "", "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"),
-                ("GET /test-bucket?object-lock", "", "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>"),
-                ("GET /test-bucket?lifecycle", "", concat!(
-                    "<LifecycleConfiguration><Rule><ID>abort</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status>",
-                    "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>",
-                    "</AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>",
-                )),
+            let replies = PROBES.into_iter().chain([
                 ("POST /test-bucket/fork?uploads", "", "<InitiateMultipartUploadResult><UploadId>fixture-upload</UploadId></InitiateMultipartUploadResult>"),
                 ("PUT /test-bucket/fork?", "ETag: \"fixture-part\"\r\n", ""),
                 ("POST /test-bucket/fork?uploadId=fixture-upload", "", "<CompleteMultipartUploadResult><ETag>\"fixture-unit\"</ETag></CompleteMultipartUploadResult>"),
@@ -1650,7 +1718,7 @@ mod tests {
                     "<Version><Key>fork</Key><VersionId>a</VersionId></Version></ListVersionsResult>",
                 )),
                 ("GET /test-bucket?versions", "", "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>"),
-            ];
+            ]);
             for (method_and_path, headers, body) in replies {
                 let mut head = Vec::new();
                 while !head.ends_with(b"\r\n\r\n") { head.push(connection.read_u8().await.unwrap()); }
