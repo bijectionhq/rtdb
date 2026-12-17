@@ -1382,6 +1382,7 @@ impl BlobRetirement for AzureBlobStore {
         self.io.run_async(&ReadContext::background(), async move {
             let key = &key;
             let physical = store.physical_key(key)?;
+            let mut cursors = rtdb_blob::object::ListingCursors::default();
             let mut continuation = None;
             let mut latest_hold: Option<Timestamp> = None;
 
@@ -1389,6 +1390,7 @@ impl BlobRetirement for AzureBlobStore {
                 let (items, next) = store.listing_page(
                     key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
                 ).await?;
+                cursors.observe(next.as_ref(), Some(key))?;
                 let targets = items.into_iter().filter(|item| item.name == physical.as_str())
                     .map(|item| item.retirement_target(key, store.versioning)).collect::<Result<Vec<_>>>()?;
                 for (target, hold) in targets {

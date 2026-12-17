@@ -52,6 +52,25 @@ impl ListContinuation {
     }
 }
 
+/// Continuations observed during one complete listing or erasure.
+#[derive(Default)]
+pub struct ListingCursors {
+    seen: BTreeSet<String>,
+}
+
+impl ListingCursors {
+    pub fn observe(&mut self, next: Option<&ListContinuation>, prefix: Option<&ObjectKey>) -> Result<()> {
+        let Some(next) = next else { return Ok(()) };
+        if next.as_str().is_empty() || !self.seen.insert(next.as_str().to_owned()) {
+            return Err(Error::Remote {
+                key: prefix.map_or_else(|| "/".into(), ToString::to_string),
+                message: "provider listing returned an empty or repeated continuation".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
 /// One bounded page of direct child keys.
 pub struct ChildRequest {
     pub limit: NonZeroUsize,

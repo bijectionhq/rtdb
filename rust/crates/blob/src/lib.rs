@@ -168,6 +168,7 @@ mod tests {
 
     struct StuckListStore {
         ns: NamespaceId,
+        tokens: std::sync::Mutex<std::vec::IntoIter<&'static str>>,
     }
 
     #[async_trait]
@@ -180,7 +181,8 @@ mod tests {
         async fn head(&self, _: &ObjectKey, _: &ReadContext) -> Result<BlobMeta> { unreachable!() }
         async fn get_tagged(&self, _: &ObjectKey, _: &ReadContext) -> Result<Option<(Bytes, Tag)>> { unreachable!() }
         async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> Result<ListPage> {
-            Ok(ListPage { entries: Vec::new(), next: Some(ListContinuation::new("same-token")) })
+            let next = self.tokens.lock().unwrap().next().map(ListContinuation::new);
+            Ok(ListPage { entries: Vec::new(), next })
         }
         async fn stage(&self, _: &ObjectKey, _: StagePayload) -> Result<UploadToken> { unreachable!() }
         async fn complete(&self, _: &UploadToken) -> Result<CreateOutcome> { unreachable!() }
@@ -190,9 +192,16 @@ mod tests {
 
     #[tokio::test]
     async fn list_all_refuses_non_advancing_continuation() {
-        let store = Arc::new(StuckListStore { ns: NamespaceId::from_probe("stuck") });
-        let err = list_all(store.as_ref(), None, 10, &ReadContext::foreground()).await.unwrap_err();
-        assert!(matches!(err, Error::Remote { .. }));
+        let store = |tokens: Vec<&'static str>| StuckListStore {
+            ns: NamespaceId::from_probe("stuck"),
+            tokens: std::sync::Mutex::new(tokens.into_iter()),
+        };
+        let ctx = ReadContext::foreground();
+        for tokens in [vec![""], vec!["a", "a"], vec!["a", "b", "a"]] {
+            let err = list_all(&store(tokens), None, 10, &ctx).await.unwrap_err();
+            assert!(matches!(err, Error::Remote { .. }));
+        }
+        assert!(list_all(&store(vec!["z", "a"]), None, 10, &ctx).await.unwrap().is_empty());
     }
 
     #[test]

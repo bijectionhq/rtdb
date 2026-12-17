@@ -233,6 +233,9 @@ async fn gcs_erasure_checks_the_whole_listing_before_deleting_a_generation() {
         for body in invalid.into_iter().chain([
             r#"{"kind":"storage#objects","nextPageToken":"same"}"#,
             r#"{"kind":"storage#objects","items":[{"name":"dir/key","generation":"7"}],"nextPageToken":"same"}"#,
+            r#"{"kind":"storage#objects","nextPageToken":"a"}"#,
+            r#"{"kind":"storage#objects","nextPageToken":"b"}"#,
+            r#"{"kind":"storage#objects","items":[{"name":"dir/key","generation":"7"}],"nextPageToken":"a"}"#,
             r#"{"kind":"storage#objects"}"#,
         ]) {
             let request = respond(&listener, "200 OK", "", body).await;
@@ -245,6 +248,7 @@ async fn gcs_erasure_checks_the_whole_listing_before_deleting_a_generation() {
         for body in invalid {
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })), "{body}");
         }
+        assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
         assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
         assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
     };

@@ -298,6 +298,9 @@ async fn azure_retirement_checks_the_entire_version_page_before_delete() {
         for body in invalid.into_iter().chain([
             "<EnumerationResults><Blobs/><NextMarker>again</NextMarker></EnumerationResults>",
             "<EnumerationResults><Blobs><Blob><Name>key</Name><VersionId>v1</VersionId></Blob></Blobs><NextMarker>again</NextMarker></EnumerationResults>",
+            "<EnumerationResults><Blobs/><NextMarker>a</NextMarker></EnumerationResults>",
+            "<EnumerationResults><Blobs/><NextMarker>b</NextMarker></EnumerationResults>",
+            "<EnumerationResults><Blobs><Blob><Name>key</Name><VersionId>v1</VersionId></Blob></Blobs><NextMarker>a</NextMarker></EnumerationResults>",
             "<EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
         ]) {
             let request = respond(&listener, "200 OK", "", body).await;
@@ -310,6 +313,7 @@ async fn azure_retirement_checks_the_entire_version_page_before_delete() {
         for body in invalid {
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })), "{body}");
         }
+        assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
         assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
         assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
     };

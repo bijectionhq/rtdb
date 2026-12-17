@@ -1257,6 +1257,7 @@ impl BlobRetirement for GcsBlobStore {
         self.io.run_async(&ReadContext::background(), async move {
             let key = &key;
             let physical = store.physical_key(key)?;
+            let mut cursors = rtdb_blob::object::ListingCursors::default();
             let mut continuation = None;
             let mut latest_hold: Option<Timestamp> = None;
 
@@ -1264,6 +1265,7 @@ impl BlobRetirement for GcsBlobStore {
                 let (items, next) = store.listing_page(
                     key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
                 ).await?;
+                cursors.observe(next.as_ref(), Some(key))?;
                 for item in items {
                     if item.name != physical.as_str() {
                         continue;

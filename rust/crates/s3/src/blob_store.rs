@@ -598,8 +598,8 @@ impl VersionMarkers {
         }
     }
 
-    fn encode(self) -> ListContinuation {
-        ListContinuation::new(format!("{}\0{}", self.key, self.version.unwrap_or_default()))
+    fn encode(&self) -> ListContinuation {
+        ListContinuation::new(format!("{}\0{}", self.key, self.version.as_deref().unwrap_or_default()))
     }
 }
 
@@ -1237,7 +1237,7 @@ impl VersionInventory for S3BlobStore {
                         is_delete_marker: version.is_delete_marker,
                     });
                 }
-                let next = VersionMarkers::after(&page, markers.as_ref(), &err_key)?.map(VersionMarkers::encode);
+                let next = VersionMarkers::after(&page, markers.as_ref(), &err_key)?.as_ref().map(VersionMarkers::encode);
                 Ok(VersionPage { entries, next })
             })
             .await
@@ -1308,6 +1308,7 @@ impl BlobRetirement for S3BlobStore {
         self.io
             .run_async(&ctx, async move {
                 let mut markers = None;
+                let mut cursors = rtdb_blob::object::ListingCursors::default();
                 let mut latest_hold: Option<Timestamp> = None;
 
                 loop {
@@ -1315,6 +1316,7 @@ impl BlobRetirement for S3BlobStore {
                         &client, &bucket, Some(physical.as_str()), 1000, markers.as_ref(), &key_owned,
                     ).await?;
                     let next = VersionMarkers::after(&page, markers.as_ref(), &key_owned)?;
+                    cursors.observe(next.as_ref().map(VersionMarkers::encode).as_ref(), Some(&key_owned))?;
                     let mut targets = Vec::new();
                     for entry in NativeVersion::listed(&page) {
                         let name = entry.key.filter(|name| !name.is_empty()).ok_or_else(|| Error::Remote {
@@ -1529,6 +1531,20 @@ mod tests {
                     "<Version><Key>fork</Key><VersionId>null</VersionId></Version></ListVersionsResult>",
                 )),
                 ("DELETE /test-bucket/fork?versionId=null", "", ""),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>fork</NextKeyMarker>",
+                    "<NextVersionIdMarker>a</NextVersionIdMarker></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>fork</NextKeyMarker>",
+                    "<NextVersionIdMarker>b</NextVersionIdMarker></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>fork</NextKeyMarker>",
+                    "<NextVersionIdMarker>a</NextVersionIdMarker>",
+                    "<Version><Key>fork</Key><VersionId>live</VersionId></Version></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>"),
             ];
             for (method_and_path, headers, body) in replies {
                 let mut head = Vec::new();
@@ -1585,6 +1601,8 @@ mod tests {
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+            assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
         };

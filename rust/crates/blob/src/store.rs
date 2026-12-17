@@ -210,21 +210,15 @@ pub async fn list_all(
 ) -> Result<Vec<BlobMeta>> {
     let limit = page_limit.max(1);
     let mut entries = Vec::new();
-    let mut continuation: Option<ListContinuation> = None;
+    let mut continuation = None;
+    let mut cursors = crate::object::ListingCursors::default();
     loop {
         let page = store.list_page(prefix, continuation.as_ref(), limit, ctx).await?;
+        cursors.observe(page.next.as_ref(), prefix)?;
         entries.extend(page.entries);
-        match page.next {
-            None => return Ok(entries),
-            Some(next) => {
-                if next.as_str().is_empty() || continuation.as_ref() == Some(&next) {
-                    return Err(Error::Remote {
-                        key: prefix.map_or_else(|| "/".into(), ToString::to_string),
-                        message: "provider listing returned a non-advancing continuation token".into(),
-                    });
-                }
-                continuation = Some(next);
-            }
+        continuation = page.next;
+        if continuation.is_none() {
+            return Ok(entries);
         }
     }
 }
