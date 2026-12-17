@@ -135,10 +135,15 @@ pub enum PageSource {
 struct PageHide { cap: Option<ForkCap>, owned: Option<Arc<CellMask>> }
 
 impl PageHide {
-    /// Whether the page hides `header`: an assertion above a fork's cap, whose erases still apply, or any event at a cell
-    /// outside the file's mask, its erases included (SHARD-v2 R60 P1 §5).
-    fn hides(&self, header: &EventHeader) -> bool {
-        self.cap.is_some_and(|cap| cap.hides(header)) || self.owned.as_ref().is_some_and(|owned| !owned.holds(Cell::At(header.iid.cell())))
+    /// The cell mask excludes even erases. Within owned cells, ancestral erases survive the fork cut.
+    fn clip_header(&self, header: EventHeader) -> Option<EventHeader> {
+        if self.owned.as_ref().is_some_and(|owned| !owned.holds(Cell::At(header.iid.cell()))) {
+            return None;
+        }
+        match self.cap {
+            Some(cap) => cap.clip_header(header),
+            None => Some(header),
+        }
     }
 }
 pub struct Page { pub lower: Iid, pub upper: Iid, pub priority: usize, pub source: PageSource, summary: PageSummary, content_matches: bool }
@@ -760,11 +765,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let row = rows.seek(0, |header| header.iid < iid || (header.iid == iid && header.system_from > system_lower))?;
         if row == rows.len() { return Ok(()); }
         let anchor = rows.header(row)?;
-        let capped = match self.pages.entries[index].source {
-            PageSource::File { cap, ref owned, .. } => PageHide { cap, owned: owned.clone() }.hides(&anchor),
-            PageSource::Live { .. } => false,
+        let anchor = match self.pages.entries[index].source {
+            PageSource::File { cap, ref owned, .. } => PageHide { cap, owned: owned.clone() }.clip_header(anchor),
+            PageSource::Live { .. } => Some(anchor),
         };
-        if anchor.iid == iid && !capped && self.read.snapshot.admits_event_position(&anchor) && covers_history(anchor, self.read.bounds) {
+        let Some(anchor) = anchor else { return Ok(()); };
+        if anchor.iid == iid && self.read.snapshot.admits_event_position(&anchor) && covers_history(anchor, self.read.bounds) {
             // A newer page may still shadow the anchor. Every page at its timestamp may affect an equal-time tie.
             selected.retain(|&index| self.pages.entries[index].summary.temporal
                 .is_none_or(|summary| summary.max_system_from >= anchor.system_from));
@@ -995,12 +1001,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 continue;
             }
             // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
-            if !self.read.snapshot.admits_event_position(&head.header)
-                || caps[head.active].hides(&head.header)
-            {
-                continue;
-            }
-            let mut header = head.header;
+            if !self.read.snapshot.admits_event_position(&head.header) { continue; }
+            let Some(mut header) = caps[head.active].clip_header(head.header) else { continue; };
             let Some(op) = masked_event_op(&erasures, table, header, || {
                 let (_, batch, row) = rows.batch(head.ordinal)?;
                 let event = batch.view().borrow_event(row as usize)?;
@@ -1153,6 +1155,37 @@ mod worker_tests {
     use super::*;
     use std::{future::poll_fn, task::Poll};
     use futures::channel::oneshot;
+
+    #[test]
+    fn inherited_page_clips_before_point_resolution_and_history_pruning() {
+        use rtdb_value::time::Interval;
+        let page = PageHide {
+            cap: Some(ForkCap { at: 9, position: 7, system_time: Timestamp(100), valid_time: Some(Timestamp(500)) }),
+            owned: None,
+        };
+        let put = EventHeader {
+            iid: Iid([1; 16]), position: None, commit_position: 0, system_from: Timestamp(90),
+            valid_time: Interval::from_micros(100, 900).unwrap(), op: EventOp::Put,
+        };
+        let point = |micros| TemporalBounds {
+            valid_time: Interval::at(Timestamp(micros)).unwrap(),
+            system_time: Interval::at(Timestamp(100)).unwrap(),
+        };
+        let inherited = page.clip_header(put).unwrap();
+        let mut later = AsOfResolver::new(point(501), false).unwrap();
+        assert_eq!(later.resolve(inherited).unwrap(), ControlFlow::Continue(()));
+        assert!(!covers_history(inherited, point(501)));
+        let mut edge = AsOfResolver::new(point(500), false).unwrap();
+        let ControlFlow::Break(Some(row)) = edge.resolve(inherited).unwrap() else { panic!() };
+        assert_eq!(row.valid_time, Interval::from_micros(100, 501).unwrap());
+        let delete = page.clip_header(EventHeader { op: EventOp::Delete, ..put }).unwrap();
+        assert!(!covers_history(delete, point(501)));
+        let erase = EventHeader { op: EventOp::Erase, ..put };
+        assert_eq!(page.clip_header(erase), Some(erase));
+        assert_eq!(PageHide::default().clip_header(put), Some(put));
+        let outside = PageHide { owned: Some(Arc::new(CellMask::of([]))), ..page };
+        assert_eq!(outside.clip_header(erase), None);
+    }
 
     #[tokio::test]
     async fn concurrent_scan_workers_return_iid_partitions_in_plan_order() {

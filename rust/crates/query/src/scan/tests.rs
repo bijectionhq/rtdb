@@ -1339,6 +1339,20 @@ async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_ca
     }).await.unwrap();
     assert_eq!(visited, [(Timestamp(180), EventOp::Erase), (Timestamp(100), EventOp::Put)],
         "the put at 175 is the parent's after the cut; its erase at 180 still reaches the fork");
+
+    let cut = Timestamp(125);
+    let bitemporal = capped.with_fork_cap(Some(rtdb_catalog::ForkCap {
+        at: 2, position: 1, system_time: Timestamp(150), valid_time: Some(cut),
+    }));
+    let mut intervals = Vec::new();
+    primary_point_events(&request, &entry.slug, &bitemporal, Some(IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
+        intervals.push((event.header.op, event.header.valid_time));
+        Ok(true)
+    }).await.unwrap();
+    assert_eq!(intervals, [
+        (EventOp::Erase, Interval::ALL),
+        (EventOp::Put, Interval::between(Timestamp::MIN, cut).unwrap()),
+    ]);
 }
 
 #[tokio::test]

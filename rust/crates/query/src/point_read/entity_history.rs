@@ -97,7 +97,7 @@ async fn read_history(
                     let page = range.read(arrow_buffer::Buffer::from(bytes::Bytes::from_owner(bytes)))?;
                     for row in page.rows(keys) {
                         let (header, origin) = page.event(row)?;
-                        if trie.hides(&header) { continue; }
+                        let Some(header) = trie.clip_header(header) else { continue; };
                         visit(LocatedHistoryEvent { header, origin, witness: None,
                             location: PointRowLocation::Persisted { trie: trie.key.clone(), page: range.page, row: range.first_row + row as u32 } },
                             page.entity_key(row))?;

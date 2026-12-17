@@ -43,7 +43,7 @@ impl ScanSource for IndexScanSource {
                 if let Some(filter) = filter
                     && !filter.contains(&iids.get(row)?) { continue; }
                 let header = batch.header(row)?;
-                if trie.hides(&header) { continue; }
+                let Some(header) = trie.clip_header(header) else { continue; };
                 matched_put |= header.op == EventOp::Put;
                 let event = PointEvent { header, origin: batch.origin(row)?, page,
                     row: u32::try_from(row).map_err(|error| invalid(crate::errors::POINT_ROW, error))? };
