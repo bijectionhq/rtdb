@@ -101,6 +101,10 @@ rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     -- Pairs follow the left page's order, then each right read's leaf order, and a page holds at most its limit of pairs.
     -- A page that fills inside a left fact's matches resumes that fact's right read; otherwise it resumes after the left facts it completed, or after the left page when every one is complete.
     -- The join cursor names the join's cut and reader generation, so a cursor holding only a skip resumes the same left page; its ranked cursors name the same cut. A join names no indexed place set on either side and seals no selection witness or recorded answer.
+    -- Bind both selections, overlays, projections, distance, limit, index identities, scope, incarnation, erase mask and nested positions to the timed cut.
+    -- A skip or pending probe identifies an existing left fact including origin and valid slice, never the end of its page.
+    -- Even an empty right page can advance by candidate cut and resume first with the full pair budget.
+    -- Keep the left footprint and one footprint per attempted right probe, including misses, under the read custody cover.
     when: TypedSpatialJoinExecuted(left_facts, right_pages, pairs, limit)
     requires: left_facts.count <= 32 and pairs.count <= limit and right_pages.count = left_facts.count
 

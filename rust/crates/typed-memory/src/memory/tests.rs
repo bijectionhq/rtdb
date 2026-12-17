@@ -2416,6 +2416,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     let shape = |id: u8, place: &[u8], geometry: &Geometry| {
         let Mutation::Put { table, mut row } = put(id, "shape", b"unit/subject") else { unreachable!() };
         row.place = place.to_vec();
+        if id == 16 { row.units = [b"unit/right".to_vec()].into(); }
         row.columns.insert("shape".into(), Term::Value(Value::Geometry(geometry.wkb())));
         Mutation::Put { table, row }
     };
@@ -2464,6 +2465,9 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
             let Answer::Joined { left, right, resume, .. } = &read.result.answers[0].answer else { panic!("expected a join page") };
             assert_eq!(left.rows.len(), right.len());
             assert!(left.resume.is_none());
+            assert_eq!(left.footprint.places, query.predicate.places);
+            assert!(right.iter().all(|page| page.footprint.places == BTreeSet::from([b"two".to_vec()])));
+            assert_eq!(right.last().and_then(|page| page.resume.as_ref()), resume.as_ref().and_then(|next| next.right.as_ref()));
             for (((row, _), _), page) in left.rows.iter().zip(right) {
                 assert!(!row.columns.contains_key("shape"));
                 pairs.extend(page.rows.iter().map(|((matched, _), _)| (row.id[0], matched.id[0])));
@@ -2493,6 +2497,15 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     assert_eq!(single, whole);
     assert_eq!(pages, expected.len());
 
+    // A later probe can start on a partial pair budget and resume on a full one.
+    for limit in 2..=6 {
+        assert_eq!(pairs(&db, &unrestricted, join(None, limit)).unwrap().0, whole);
+    }
+    let mut misses = join(None, 1);
+    let Shape::SpatialJoin { right, .. } = &mut misses.shape else { unreachable!() };
+    right.staged = rtdb_typed::query::Staged::new(Vec::new(), (11..=16).map(|id| (b"two".to_vec(), vec![id])).collect()).unwrap();
+    assert_eq!(pairs(&db, &unrestricted, misses).unwrap(), (Vec::new(), 1));
+
     // A reader who cannot read the right side's place is refused rather than served a partial join.
     let scoped = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
     assert!(pairs(&db, &scoped, join(None, 100)).is_err());
@@ -2515,6 +2528,27 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     cursor.generation = [generation[0] ^ 1; 32];
     assert!(pairs(&db, &unrestricted, forged).is_err());
 
+    for limit in 1..6 {
+        let mut next = join(None, limit);
+        let read = complete(db.read(&[next.clone()], Some(at), &unrestricted, 1 << 20, Timestamp(9), None)).unwrap();
+        let Answer::Joined { resume: Some(cursor), .. } = &read.result.answers[0].answer else { panic!("more pairs") };
+        let Shape::SpatialJoin { after, .. } = &mut next.shape else { unreachable!() };
+        *after = Some(cursor.clone());
+        for change in 0..6 {
+            let mut altered = next.clone();
+            let Shape::SpatialJoin { right, after: Some(cursor), distance_m, project, limit, .. } = &mut altered.shape else { unreachable!() };
+            match change {
+                0 => cursor.skip = 3,
+                1 => *distance_m = Some(F64(1.0)),
+                2 => *project = Projection::All,
+                3 => *limit += 1,
+                4 => right.staged = rtdb_typed::query::Staged::new(vec![], vec![(b"two".to_vec(), vec![16])]).unwrap(),
+                _ => altered.staged = rtdb_typed::query::Staged::new(vec![], vec![(b"one".to_vec(), vec![3])]).unwrap(),
+            }
+            assert!(pairs(&db, &unrestricted, altered).is_err());
+        }
+    }
+
     // Moving the square away and deleting the far box retracts their pairs.
     apply(&mut db, 3, vec![
         shape(14, b"two", &polygon(100.0, 70.0, 110.0, 75.0)),
@@ -2523,7 +2557,23 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     let (after_writes, _) = pairs(&db, &unrestricted, join(None, 100)).unwrap();
     assert_eq!(sorted(after_writes), vec![(1, 11), (1, 16), (3, 12)]);
     // The earlier page's cursor names the earlier cut and does not resume at the new one.
-    assert!(pairs(&db, &unrestricted, stale).is_err());
+    assert!(pairs(&db, &unrestricted, stale.clone()).is_err());
+    let historical = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &unrestricted, 1 << 20, Timestamp(9), None));
+    assert!(historical(&db, stale.clone()).is_ok());
+    let erase = Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![4; 16],
+        guards: Vec::new(), alternative: None, within: None,
+        ops: vec![Mutation::Erase(EraseUnits { units: [b"unit/right".to_vec()].into(), permit: [1; 32], hold: None })],
+    };
+    assert!(matches!(db.submit_ordered_with_erasure(
+        &erase, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4), &reservation::Order { attempt: None }, Some(90), None,
+    ), SubmitOrder::Settled(Evidence::Applied { .. })));
+    assert!(historical(&db, stale).is_err());
+    let masked = historical(&db, join(None, 100)).unwrap();
+    assert_eq!(masked.custody_edep, Some(90));
+    let Answer::Joined { right, .. } = &masked.result.answers[0].answer else { panic!("join") };
+    assert_eq!(right.iter().map(|page| page.rows.len()).sum::<usize>(), 5);
+    assert!(right.iter().flat_map(|page| &page.rows).all(|((row, _), _)| row.id != [16]));
 }
 
 fn point_wkb_with_negative_zero() -> Vec<u8> {

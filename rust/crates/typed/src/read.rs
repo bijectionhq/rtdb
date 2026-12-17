@@ -828,14 +828,23 @@ async fn join_answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
 ) -> Result<ReadResult> {
-    let Shape::SpatialJoin { index, right, project, limit, after, .. } = &query.shape else { unreachable!() };
+    let Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } = &query.shape else { unreachable!() };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     query.check_join(left_def, right_def).map_err(invalid_predicate)?;
-    // The reader's view and erasure mask bind a cursor's skip to the same left page.
-    let generation: [u8; 32] = Sha256::new_with_prefix(b"rtdb.typed-join.cursor.generation\0")
-        .chain_update(scope.read_fingerprint()).chain_update(erasures).finalize().into();
-    if let Some(after) = after { after.check(cut.basis, generation)?; }
+    if let Some(after) = after {
+        crate::query::check_ranked_cut(after.cut, cut.basis)?;
+    }
+    let selection = |def: &TableDef, name: &str| {
+        section_key(def, name, captured.generation(&def.table.table_ref()))
+            .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No spatial projection"))
+    };
+    let indexes = (selection(left_def, index)?, selection(right_def, &right.index)?);
+    let request = bincode::serialize(&(
+        (cut.basis, cut.system_time.0, incarnation, scope.read_fingerprint(), erasures, indexes),
+        (&query.predicate, &query.staged, index, area, project), (right, distance_m, limit),
+    )).expect("a typed join has a fixed serialization");
+    let binding = Sha256::new_with_prefix(b"rtdb.typed-join.cursor.v2\0").chain_update(request);
     let Some(IndexKind::Spatial { column, .. }) = left_def.index(index).map(|index| &index.kind) else {
         return Err(invalid_predicate("No spatial projection"));
     };
@@ -850,7 +859,32 @@ async fn join_answer<S: SectionSource>(
     };
     let skip = after.as_ref().map_or(0, |after| after.skip as usize);
     let total = page.rows.len();
-    if skip > total { return Err(invalid_predicate("A spatial join cursor names a left fact past its page")); }
+    // A skip or pending probe always points *at* a fact. At a page boundary
+    // the left ranked position alone identifies the next seek, even across empty pages.
+    let mut identities = Vec::with_capacity(total);
+    for ((row, origin), score) in &page.rows {
+        let source = match origin {
+            AdapterOrigin::Staged => None,
+            AdapterOrigin::Committed { database, position } => Some((database, position)),
+        };
+        identities.push(bincode::serialize(&(&row.place, &row.id, &row.valid, source, score))
+            .expect("a left fact has a fixed identity"));
+    }
+    let generation = |cursor: &JoinCursor| {
+        let position = bincode::serialize(&(&cursor.left, cursor.skip, &cursor.right))
+            .expect("a join position has a fixed serialization");
+        let mut digest = binding.clone().chain_update(position);
+        if cursor.skip != 0 || cursor.right.is_some() {
+            digest.update(&identities[cursor.skip as usize]);
+        }
+        <[u8; 32]>::from(digest.finalize())
+    };
+    if let Some(cursor) = after {
+        if (skip != 0 || cursor.right.is_some()) && skip >= total {
+            return Err(invalid_predicate("A spatial join cursor names a left fact past its page"));
+        }
+        cursor.check(cut.basis, generation(cursor))?;
+    }
     let rows = page.rows.split_off(skip);
     let left_after = after.as_ref().and_then(|after| after.left.clone());
     let mut right_after = after.as_ref().and_then(|after| after.right.clone());
@@ -867,13 +901,21 @@ async fn join_answer<S: SectionSource>(
                 )).await?;
                 parts.extend(read.work);
                 match read.answers.into_iter().next().map(|answer| answer.answer) {
-                    Some(Answer::Ranked(page)) => page,
+                    Some(Answer::Ranked(mut page)) => {
+                        // This probe may have received only the unused pair budget.
+                        // On continuation it runs first with the full budget.
+                        if remaining < *limit as usize && let Some(cursor) = &mut page.resume {
+                            cursor.ranking = probe.spatial_ranking(cut, *limit, (scope.read_fingerprint(), erasures));
+                        }
+                        page
+                    },
                     _ => return Err(invalid_predicate("A spatial join's right side answers a ranked page")),
                 }
             }
             None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into() },
         };
-        remaining -= right_page.rows.len().min(remaining);
+        remaining = remaining.checked_sub(right_page.rows.len())
+            .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))?;
         let dense = right_page.resume.clone();
         kept.push(((project.apply(row.0), row.1), score));
         pages.push(right_page);
@@ -887,12 +929,13 @@ async fn join_answer<S: SectionSource>(
             break;
         }
     }
-    let resume = match stopped {
-        Some((next, right)) if next < total || right.is_some() =>
-            Some(JoinCursor { cut: cut.basis, generation, left: left_after, skip: next as u32, right }),
+    let mut resume = match stopped {
+        Some((next, right)) if next < total =>
+            Some(JoinCursor { cut: cut.basis, generation: [0; 32], left: left_after, skip: next as u32, right }),
         // Every left fact of the page is complete: resume after the left page.
-        _ => page.resume.take().map(|left| JoinCursor { cut: cut.basis, generation, left: Some(left), skip: 0, right: None }),
+        _ => page.resume.take().map(|left| JoinCursor { cut: cut.basis, generation: [0; 32], left: Some(left), skip: 0, right: None }),
     };
+    if let Some(cursor) = &mut resume { cursor.generation = generation(cursor); }
     page.resume = None;
     page.rows = kept;
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };

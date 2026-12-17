@@ -377,11 +377,16 @@ impl Query {
         }
     }
 
+    pub(crate) fn spatial_ranking(&self, cut: TimedCut, limit: u32, admission: ([u8; 32], [u8; 32])) -> [u8; 32] {
+        let Shape::Spatial { index, area, project, .. } = &self.shape else { unreachable!() };
+        self.ranked_digest(cut, project, limit, (2u8, index, area, admission))
+    }
+
     pub fn spatial_window<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32], admission: ([u8; 32], [u8; 32]),
     ) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
-        let Shape::Spatial { index, area, project, limit, after } = &self.shape else { unreachable!() };
-        let ranking = self.ranked_digest(cut, project, *limit, (2u8, index, area, admission));
+        let Shape::Spatial { project, limit, after, .. } = &self.shape else { unreachable!() };
+        let ranking = self.spatial_ranking(cut, *limit, admission);
         RankedWindow::new(RankOrder::Spatial, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 

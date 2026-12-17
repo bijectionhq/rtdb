@@ -44,7 +44,9 @@ pub struct JoinRight {
 /// the left page it read, the left facts of that page it completed, and the
 /// right read of the next left fact, if that read stopped inside its
 /// matches. The cut and generation bind a cursor that holds no ranked
-/// cursor, so its skip counts the same left page.
+/// cursor, so its skip counts the same left page. Generation is a digest
+/// of the request, reader, indexes, position and any pending fact.
+/// Callers crossing a trust boundary must authenticate the complete cursor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinCursor {
     pub cut: Cut,
@@ -62,7 +64,7 @@ impl JoinCursor {
         if self.generation != generation {
             return Err(rtdb_value::error::Anomaly::from_code(
                 rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::RankedContinuationStale).code(),
-                "The join cursor names another reader generation",
+                "The join cursor no longer names this read and position",
             ));
         }
         Ok(())
