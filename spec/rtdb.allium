@@ -143,6 +143,28 @@ entity ConditionalRegister {
     }
 }
 
+-- Durable mutation algebra (Logkeeper CONTRACT section 9.4, Phase 7 lane 01).
+-- Five independent concepts separate every durable mutation across Logkeeper heads, RTDB registers,
+-- key-home records and immutable objects:
+--   Identity     : locus key + unique mutation identity (content digest for Regime I; fresh write id
+--                  inside the stored envelope for Regime II; monotone version / seal nonce for Regime III).
+--   Mutation     : one logical state transition prepared once and sent one or more times under one identity.
+--   Tenure       : authority span that admits writes (writer epoch / head version / lease), distinct from locus.
+--   Evidence     : monotone send-doubt latch (`MutationSends`) plus read-back settlement (`settle_immutable`,
+--                  `settle_tagged_mutation`, `settle_tagged_delete`, `settle_unknown_seal`, `settle_unknown_annex`).
+--                  Once any send of a mutation answers Unknown, a later definite refusal or exhaustion never
+--                  downgrades the mutation to definitely not applied.
+--   Reachability : whether live roots still reference the locus or object; retirement requires absence of
+--                  reachability plus a settled terminal mutation.
+-- Three regimes specialize settlement without conflating one into another:
+--   Regime I   (Immutable publication, StoredObject): create-only; Occupied settles by exact (size, sha256).
+--   Regime II  (Mutable tagged register, ConditionalRegister): fresh non-nil write identity inside stored bytes
+--              prevents content-hash ETag aliasing across A -> B -> A and A -> delete -> A; create-absent
+--              settles by (can_replace, can_delete) and conditional delete distinguishes Deleted / Missing / Conflict.
+--   Regime III (Monotone-versioned head / keyhome): version rises monotonically; unknown annex or control writes
+--              settle Landed only on an open exact successor (expected + 1) whose seal version / nonce did not
+--              advance, Moved (Ended or HeadMoved) on another winner at expected + 1, and Unknown above expected + 1.
+
 -- Key custody provider (KeyService).
 
 enum KeyState {
@@ -455,7 +477,7 @@ invariant EncoderIdentity {
 -- External class. No component checks these; each conditions the Rust image of the premise it names.
 -- X-1 Signature unforgeability (Signature.Unforgeable): a signed certificate, position, batch seal or HolderFence is created only by its key's holder. Conditions every signed-fact correspondence of the export and LK-12.
 --   Dropped: a forged fenced reply with a high accepted inflates E, and NextOk installs a successor over positions no member holds.
--- X-2 Object-store conditional write atomicity (ConditionalRegister.ConditionalCasAtomic). Conditions LK-5.
+-- X-2 Object-store conditional write atomicity (ConditionalRegister.ConditionalCasAtomic) and single-send refusal definiteness: an adapter sends each conditional write once, treats 412/409-conditional/429 as definite non-application only when no prior send of the mutation was unknown, and relies on envelope/head mutation identity (never content-hashed ETags alone) against A -> B -> A and A -> delete -> A aliasing. Conditions LK-5 and the durable mutation algebra.
 -- X-3 Keeper disk durability: a synced WAL record survives power loss, and a torn write loses only the unsynced tail (log.allium KeeperSectorWrite, 04). Conditions LK-4.
 -- X-4 Loss attestation (LossDeclaration.LossAttestationSound): every keeper a declaration names is permanently gone, and its keeper id never answers again, under a replacement process or disk either. Its scope is exactly the named keepers, from the attestation on; every other member is fenced by mechanism (LK-10 hev). Conditions LK-10's gone and the start of the DeclaredLoss drain; never an export premise.
 -- X-5 Clock physics: the lease clock and keeper clocks meet ClockInterval.RateBounded, and the lease clock counts suspension. Conditions LK-13.
