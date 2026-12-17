@@ -771,6 +771,79 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
 }
 
 #[tokio::test]
+async fn a_v1_occupancy_file_requires_backfill_before_serving_a_census() {
+    use crate::flush_cut::{FreshNames, write_sections};
+    use rtdb_fold_persisted::index::occupancy_sections_at;
+    use rtdb_index::{occupancy, section::{Section, SectionKey}};
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    use rtdb_value::unit_digest::UnitDigest;
+    use sha2::{Digest, Sha256};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut def = adapter_definition();
+    def.valid_time = true;
+    let adapter::Mutation::Put { table, mut row } = put_unit(b"prior", b"value", UNIT) else { unreachable!() };
+    row.valid_from = Some(adapter::Instant::At(17));
+    row.valid_to = Some(adapter::Instant::At(25));
+    let initial = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(def), adapter::Mutation::Put { table, row }]);
+    let receipt = submit(&mut writer, epoch, initial).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+
+    let table = adapter_table().table_ref();
+    let key = occupancy::key(table.clone());
+    let old = SectionKey { identity: Sha256::digest(b"rtdb.index/place-occupancy/v1\0").into(), ..key.clone() };
+    let head = writer.head();
+    let mut entries = head.live().head_sections(&key).flat_map(|section| section.entries().cloned()).collect::<Vec<_>>();
+    assert_eq!(entries.len(), 1);
+    // V1 stored only the opaque unit digests in the posting payload.
+    entries[0].payload = UnitDigest::of(UNIT).0.to_vec();
+    let authority = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
+    let mut uploaded = upload.upload().await.unwrap();
+    let publication = writer.flush_read().publications().unwrap().publication();
+    let mut legacy = write_sections(vec![(old, Section::new(entries))], &publication.store, &mut FreshNames::new()).await.unwrap();
+    uploaded.keys.push(publication.keys);
+    for record in &mut uploaded.publications {
+        let mut wire = record.wire().clone();
+        for section in wire.outputs.iter_mut().flat_map(|file| &mut file.sections) {
+            if section.identity.as_deref() == Some(key.identity.as_slice()) {
+                *section = legacy.pop().unwrap();
+            }
+        }
+        *record = rtdb_catalog::PublishRecord::try_from(wire).unwrap();
+    }
+    assert!(legacy.is_empty());
+    writer.flush_writer().finish_cut(authority, uploaded).await.unwrap().unwrap();
+
+    let read = async |owner: &WriterCore| {
+        let head = owner.head().make_resident(std::slice::from_ref(&table)).await.unwrap();
+        let storage = owner.buffers();
+        occupancy_sections_at(head.snapshot(), &storage, &table, &occupancy::after(None),
+            head.cut().basis.position(), storage.read_memory()).await
+    };
+    assert_eq!(read(&writer).await.unwrap_err().code, rtdb_index::errors::STAGED_INDEX_UNCOVERED);
+    let root = writer.flush_read().job_root().unwrap();
+    let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap().complete().unwrap();
+    let [backfill] = requests.as_slice() else { panic!("expected one missing occupancy section: {requests:?}") };
+    assert!(matches!(&backfill.job, JobKind::Sections { key: requested, .. } if requested == &key));
+    let built = cell.jobs.build(backfill, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
+    assert_eq!(writer.flush_writer().accept_job(backfill, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
+    let reopened = cell.reader(DATABASE).await;
+    let sections = read(&reopened).await.unwrap();
+    let range = occupancy::after(None);
+    let index = sections.read();
+    let postings = index.scan(&range);
+    let [posting] = postings.as_slice() else { panic!("expected one rebuilt posting") };
+    assert_eq!(occupancy::valid_from(posting).unwrap(), 17);
+    assert!(occupancy::closed(posting, |unit| unit == &UnitDigest::of(UNIT).0).unwrap());
+    let places = occupancy::extents(&index, &range, 0).map(|extent| extent.unwrap().place).collect::<Vec<_>>();
+    assert_eq!(places, [ADAPTER_PLACE.to_vec()]);
+}
+
+#[tokio::test]
 async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     use rtdb_catalog::Admission;
     use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
