@@ -75,7 +75,14 @@ pub struct AzureBlobStore {
     credentials: Arc<dyn AzureCredentialPort>,
     namespace: NamespaceId,
     azure_namespace: ObjectNamespace,
+    versioning: AzureVersioning,
     io: Arc<IoRegion>,
+}
+
+#[derive(Clone, Copy)]
+enum AzureVersioning {
+    Enabled,
+    Unversioned,
 }
 
 impl AzureBlobStore {
@@ -218,25 +225,21 @@ impl AzureBlobStore {
         listing: Listing,
         physical_prefix: Option<&str>,
         continuation: Option<&ListContinuation>,
-    ) -> Result<EnumerationResults> {
+    ) -> Result<(Vec<BlobItem>, Option<ListContinuation>)> {
         let mut url = self.container_url.clone();
+        let limit = match listing {
+            Listing::Current(n) | Listing::Versions(n) => Some(n.clamp(1, 5000)),
+            Listing::Retirement => None,
+        };
         {
             let mut query = url.query_pairs_mut();
             query.append_pair("restype", "container");
             query.append_pair("comp", "list");
-            let limit = match listing {
-                Listing::Current(limit) => Some(limit),
-                Listing::Versions(limit) => {
-                    query.append_pair("include", "versions");
-                    Some(limit)
-                }
-                Listing::Retirement => {
-                    query.append_pair("include", "versions");
-                    None
-                }
-            };
+            if matches!(listing, Listing::Versions(_) | Listing::Retirement) {
+                query.append_pair("include", "versions");
+            }
             if let Some(limit) = limit {
-                query.append_pair("maxresults", &limit.clamp(1, 5000).to_string());
+                query.append_pair("maxresults", &limit.to_string());
             }
             if let Some(prefix) = physical_prefix {
                 query.append_pair("prefix", prefix);
@@ -251,7 +254,7 @@ impl AzureBlobStore {
         if status < 200 || status >= 300 {
             return Err(map_status(key, status, &text));
         }
-        quick_xml::de::from_str(&text).map_err(|error| {
+        let AzureListResponse::EnumerationResults(page) = quick_xml::de::from_str(&text).map_err(|error| {
             let name = match listing {
                 Listing::Versions(_) => "version list",
                 Listing::Current(_) | Listing::Retirement => "list",
@@ -260,7 +263,8 @@ impl AzureBlobStore {
                 key: key.to_string(),
                 message: format!("malformed Azure {name} XML: {error}"),
             }
-        })
+        })?;
+        page.into_page(key, &self.container, physical_prefix, continuation, limit)
     }
 
     async fn send_authed(
@@ -500,15 +504,15 @@ async fn open_probed(
         credentials,
         namespace: namespace.clone(),
         azure_namespace,
+        versioning: if versioned_header { AzureVersioning::Enabled } else { AzureVersioning::Unversioned },
         io,
     });
 
     let profile = ProviderProfile {
         namespace,
-        versioning: if versioned_header {
-            Versioning::Versioned(Arc::clone(&store) as Arc<dyn VersionInventory>)
-        } else {
-            Versioning::Unversioned { observed: "azure:versioning:not-enabled".into() }
+        versioning: match store.versioning {
+            AzureVersioning::Enabled => Versioning::Versioned(Arc::clone(&store) as Arc<dyn VersionInventory>),
+            AzureVersioning::Unversioned => Versioning::Unversioned { observed: "azure:versioning:not-enabled".into() },
         },
         holds: if has_immutability {
             Holds::Retention(Arc::clone(&store) as Arc<dyn RetentionHolds>)
@@ -697,18 +701,49 @@ impl ChildName {
 }
 
 #[derive(Deserialize)]
+enum AzureListResponse {
+    EnumerationResults(EnumerationResults),
+}
+
+#[derive(Deserialize)]
 struct EnumerationResults {
-    #[serde(rename = "Blobs", default)]
-    blobs: Option<BlobsElement>,
-    #[serde(rename = "NextMarker", default)]
-    next_marker: Option<String>,
+    #[serde(rename = "@ContainerName")]
+    container_name: Option<String>,
+    #[serde(rename = "Prefix")]
+    prefix: Option<String>,
+    #[serde(rename = "Marker")]
+    marker: Option<String>,
+    #[serde(rename = "Delimiter")]
+    delimiter: Option<String>,
+    #[serde(rename = "MaxResults")]
+    max_results: Option<usize>,
+    #[serde(rename = "Blobs")]
+    blobs: BlobsElement,
+    #[serde(rename = "NextMarker")]
+    next_marker: String,
 }
 
 impl EnumerationResults {
-    fn into_page(self) -> (Vec<BlobItem>, Option<ListContinuation>) {
-        let items = self.blobs.map_or_else(Vec::new, |blobs| blobs.blob);
-        let next = self.next_marker.filter(|marker| !marker.is_empty()).map(ListContinuation::new);
-        (items, next)
+    fn into_page(
+        self, key: &ObjectKey, container: &str, prefix: Option<&str>, after: Option<&ListContinuation>, limit: Option<usize>,
+    ) -> Result<(Vec<BlobItem>, Option<ListContinuation>)> {
+        let items = self.blobs.blob;
+        let next = (!self.next_marker.is_empty()).then(|| ListContinuation::new(self.next_marker));
+        if self.container_name.as_deref().is_some_and(|name| name != container)
+            || self.prefix.as_deref().is_some_and(|listed| listed != prefix.unwrap_or_default())
+            || self.marker.as_deref().is_some_and(|marker| marker != after.map_or("", ListContinuation::as_str))
+            || self.delimiter.as_deref().is_some_and(|delimiter| !delimiter.is_empty())
+            || self.max_results.is_some_and(|max| max == 0 || items.len() > max)
+            || limit.is_some_and(|max| items.len() > max)
+            || next.as_ref().is_some_and(|marker| Some(marker) == after)
+            || items.iter().any(|item| item.name.is_empty() || !item.name.starts_with(prefix.unwrap_or_default()))
+        {
+            return Err(Error::Remote {
+                key: key.to_string(),
+                message: "Azure listing does not match the requested scope, page size or marker".into(),
+            });
+        }
+        Ok((items, next))
     }
 }
 
@@ -719,6 +754,7 @@ enum Listing {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BlobsElement {
     #[serde(rename = "Blob", default)]
     blob: Vec<BlobItem>,
@@ -898,7 +934,7 @@ impl BlobStore for AzureBlobStore {
             let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
             let (items, next) = store.listing_page(
                 &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
-            ).await?.into_page();
+            ).await?;
             let mut entries = Vec::new();
             for item in items {
                 let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
@@ -1239,7 +1275,7 @@ impl VersionInventory for AzureBlobStore {
             let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
             let (items, next) = store.listing_page(
                 &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
-            ).await?.into_page();
+            ).await?;
             let mut entries = Vec::new();
             for item in items {
                 let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
@@ -1311,6 +1347,29 @@ impl RetentionHolds for AzureBlobStore {
     }
 }
 
+enum RetirementTarget {
+    Version(String),
+    Current(Tag),
+}
+
+impl BlobItem {
+    fn retirement_target(self, key: &ObjectKey, versioning: AzureVersioning) -> Result<(RetirementTarget, Option<Timestamp>)> {
+        let properties = self.properties.as_ref();
+        let target = match self.version_id {
+            Some(id) if !id.trim().is_empty() => RetirementTarget::Version(id),
+            None if matches!(versioning, AzureVersioning::Unversioned) && self.is_current_version.is_none() => {
+                let tag = require_strong_etag(key, properties.and_then(|p| p.etag.as_deref()))?;
+                RetirementTarget::Current(tag)
+            }
+            _ => return Err(Error::Remote {
+                key: key.to_string(), message: "Azure retirement lacks a version identifier".into(),
+            }),
+        };
+        let until = properties.and_then(|p| p.immutability_until.as_deref()).and_then(parse_http_date_micros);
+        Ok((target, until))
+    }
+}
+
 #[async_trait]
 impl BlobRetirement for AzureBlobStore {
     fn namespace(&self) -> &NamespaceId {
@@ -1325,31 +1384,31 @@ impl BlobRetirement for AzureBlobStore {
             let physical = store.physical_key(key)?;
             let mut continuation = None;
             let mut latest_hold: Option<Timestamp> = None;
-            let mut saw_any = false;
 
             loop {
                 let (items, next) = store.listing_page(
                     key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
-                ).await?.into_page();
-                for item in items {
-                    if item.name != physical.as_str() {
-                        continue;
-                    }
-                    saw_any = true;
+                ).await?;
+                let targets = items.into_iter().filter(|item| item.name == physical.as_str())
+                    .map(|item| item.retirement_target(key, store.versioning)).collect::<Result<Vec<_>>>()?;
+                for (target, hold) in targets {
                     let mut del_url = store.blob_url(&physical)?;
-                    if let Some(vid) = &item.version_id {
-                        del_url.query_pairs_mut().append_pair("versionid", vid);
-                    }
-                    let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
+                    let condition;
+                    let headers: &[(&str, &str)] = match &target {
+                        RetirementTarget::Version(id) => {
+                            del_url.query_pairs_mut().append_pair("versionid", id);
+                            &[]
+                        }
+                        RetirementTarget::Current(tag) => {
+                            condition = [("if-match", conditional_etag(tag)?)];
+                            &condition
+                        }
+                    };
+                    let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), headers).await?;
                     match del.status().as_u16() {
                         200 | 202 | 204 | 404 => {}
-                        403 | 409 | 412 => {
-                            if let Some(until) = item
-                                .properties
-                                .as_ref()
-                                .and_then(|p| p.immutability_until.as_deref())
-                                .and_then(parse_http_date_micros)
-                            {
+                        403 | 409 => {
+                            if let Some(until) = hold {
                                 latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
                             } else {
                                 let status = del.status().as_u16();
@@ -1363,29 +1422,9 @@ impl BlobRetirement for AzureBlobStore {
                         }
                     }
                 }
-                if let Some(next_marker) = &next
-                    && (next_marker.as_str().is_empty() || continuation.as_ref() == Some(next_marker))
-                {
-                    return Err(Error::Remote {
-                        key: key.to_string(),
-                        message: "Azure version listing did not advance".into(),
-                    });
-                }
                 continuation = next;
                 if continuation.is_none() {
                     break;
-                }
-            }
-
-            if !saw_any {
-                let del_url = store.blob_url(&physical)?;
-                let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
-                match del.status().as_u16() {
-                    200 | 202 | 204 | 404 => {}
-                    s => {
-                        let err_text = del.text().await.unwrap_or_default();
-                        return Err(map_status(key, s, &err_text));
-                    }
                 }
             }
 
@@ -1595,7 +1634,7 @@ mod tests {
             assert!(listed.starts_with("get /cont?restype=container&comp=list&include=versions&maxresults=2&prefix=base%2fdir%2f "));
 
             let first = respond(
-                &listener, "200 OK", "", "<EnumerationResults><NextMarker>c+d</NextMarker></EnumerationResults>",
+                &listener, "200 OK", "", "<EnumerationResults><Blobs/><NextMarker>c+d</NextMarker></EnumerationResults>",
             ).await;
             assert!(first.starts_with("get /cont?restype=container&comp=list&include=versions&prefix=base%2fdir%2fkey "));
             let second = respond(&listener, "200 OK", "", concat!(

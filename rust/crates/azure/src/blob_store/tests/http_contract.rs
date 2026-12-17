@@ -237,3 +237,99 @@ fn shared_key_signature_includes_duplicate_metadata_values_in_order() {
     let signature = base64::engine::general_purpose::STANDARD.encode(HmacSha256::new(b"key").sign(expected.as_bytes()));
     assert_eq!(sign_shared_key("acct", "a2V5", "GET", &url, 0, &headers).unwrap(), format!("SharedKey acct:{signature}"));
 }
+
+#[tokio::test]
+async fn azure_retirement_never_deletes_a_replacement_after_listing() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", "").await;
+        for body in [
+            "<EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+            "<EnumerationResults><Blobs><Blob><Name>key-neighbor</Name></Blob></Blobs><NextMarker/></EnumerationResults>",
+            "<EnumerationResults><Blobs><Blob><Name>key</Name><Properties><Etag>&quot;old&quot;</Etag><ImmutabilityPolicyUntilDate>2030-01-01T00:00:00Z</ImmutabilityPolicyUntilDate></Properties></Blob></Blobs><NextMarker/></EnumerationResults>",
+        ] {
+            let request = respond(&listener, "200 OK", "", body).await;
+            assert!(request.starts_with("get /cont?restype=container&comp=list&include=versions&prefix=key "), "{request}");
+        }
+        let delete = fixture_request(&listener).await;
+        assert!(delete.request.starts_with("delete /cont/key "));
+        assert_eq!(delete.header("if-match"), Some("\"old\""));
+        delete.reply("412 Precondition Failed", "", "").await;
+        let held = concat!(
+            "<EnumerationResults><Blobs><Blob><Name>key</Name><VersionId>held</VersionId><Properties>",
+            "<ImmutabilityPolicyUntilDate>2030-01-01T00:00:00Z</ImmutabilityPolicyUntilDate>",
+            "</Properties></Blob></Blobs><NextMarker/></EnumerationResults>",
+        );
+        respond(&listener, "200 OK", "", held).await;
+        let delete = respond(&listener, "409 Conflict", "", "").await;
+        assert!(delete.starts_with("delete /cont/key?versionid=held "));
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("key").unwrap();
+        assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+        assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+        assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+        assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Held { until: Timestamp(1_893_456_000_000_000) });
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[tokio::test]
+async fn azure_retirement_checks_the_entire_version_page_before_delete() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let invalid = [
+        "<EnumerationResults><Blobs><Blob><Name>key</Name><VersionId>v1</VersionId></Blob><Blob><Name>key</Name><Properties><Etag>old</Etag></Properties></Blob></Blobs><NextMarker/></EnumerationResults>",
+        "<EnumerationResults><Blobs><Blob><Name>key</Name><VersionId/></Blob></Blobs><NextMarker/></EnumerationResults>",
+        "<EnumerationResults><Blobs><Blob><Name>other</Name></Blob></Blobs><NextMarker/></EnumerationResults>",
+        "<EnumerationResults><Blobs><BlobPrefix><Name>key/</Name></BlobPrefix></Blobs><NextMarker/></EnumerationResults>",
+        "<EnumerationResults><Blobs/></EnumerationResults>",
+        "<EnumerationResults><NextMarker/></EnumerationResults>",
+        "<EnumerationResults><Prefix>other</Prefix><Blobs/><NextMarker/></EnumerationResults>",
+        "<EnumerationResults ContainerName=\"other\"><Blobs/><NextMarker/></EnumerationResults>",
+        "<EnumerationResults><Marker>skipped</Marker><Blobs/><NextMarker/></EnumerationResults>",
+        "<EnumerationResults><MaxResults>0</MaxResults><Blobs/><NextMarker/></EnumerationResults>",
+        "<Other><Blobs/><NextMarker/></Other>",
+    ];
+    let serve = async {
+        respond(&listener, "200 OK", "x-ms-versioning-enabled: true\r\n", "").await;
+        for body in invalid.into_iter().chain([
+            "<EnumerationResults><Blobs/><NextMarker>again</NextMarker></EnumerationResults>",
+            "<EnumerationResults><Blobs><Blob><Name>key</Name><VersionId>v1</VersionId></Blob></Blobs><NextMarker>again</NextMarker></EnumerationResults>",
+            "<EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+        ]) {
+            let request = respond(&listener, "200 OK", "", body).await;
+            assert!(request.starts_with("get /cont?restype=container&comp=list&include=versions&prefix=key"), "{request}");
+        }
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("key").unwrap();
+        for body in invalid {
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })), "{body}");
+        }
+        assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+        assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[test]
+fn azure_inventory_enforces_both_returned_and_requested_limits() {
+    let key = ObjectKey::new("dir").unwrap();
+    let read = |limit, declared| {
+        let xml = format!(concat!(
+            "<EnumerationResults><MaxResults>{}</MaxResults><Blobs>",
+            "<Blob><Name>dir/key</Name><VersionId>one</VersionId></Blob>",
+            "<Blob><Name>dir/key</Name><VersionId>two</VersionId></Blob>",
+            "</Blobs><NextMarker/></EnumerationResults>",
+        ), declared);
+        let AzureListResponse::EnumerationResults(page) = quick_xml::de::from_str(&xml).unwrap();
+        page.into_page(&key, "cont", Some("dir/"), None, Some(limit))
+    };
+    assert!(matches!(read(1, 2), Err(Error::Remote { .. })));
+    assert!(matches!(read(2, 1), Err(Error::Remote { .. })));
+    assert_eq!(read(2, 2).unwrap().0.len(), 2);
+}
