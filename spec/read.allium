@@ -4,6 +4,12 @@
 -- As-of also requires coverage, so gaps survive deletes and no earlier winner revives.
 -- Alignment preserves left order, ties and gaps, and overlap returns all intersecting right slices in order.
 -- Splitting probes requires identical cuts, authority, staged inputs and ordering across the split.
+-- Equality joins take two admitted ordered windows of at most 64 rows from one cut including staged edits.
+-- Preserve both read witnesses including negative probes and reject incomplete right windows.
+-- Null and missing keys never match.
+-- Inner and left enumerate left then right ordinals, with a single absent partner for unmatched left rows in left mode.
+-- Semi and anti select one left occurrence on visible existence or nonexistence respectively.
+-- Within-window offsets count emitted pairs across strategies and require authentication against both inputs by the caller.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
 -- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.
