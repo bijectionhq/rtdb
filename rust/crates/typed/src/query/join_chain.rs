@@ -1,0 +1,338 @@
+//! Passive composition of several equality joins over one base relation.
+//!
+//! Relation 0 is the base. Relationship `n` joins relation `n + 1` by one key to a field of an earlier relation, so the
+//! relationships form a tree: a chain (orders, customers, regions) or a star. The caller reads each relation through its
+//! own admission at one cut, matches it with [`super::equijoin`] and composes the tuples here. The last relationship
+//! folds straight into a [`JoinReduction`](super::equijoin::JoinReduction), so its pairs are never held.
+//!
+//! [`order`] chooses the order the relationships run in. A relationship extends a tuple by what its `from` field alone
+//! decides, whatever the tuple's other relations hold, so every order that runs a relation after the one it reads its
+//! key from yields the same multiset of tuples, under every mode. The order therefore changes work and never a group.
+use super::equijoin::{JoinedRow, Mode, SIDE_LIMIT};
+use crate::{errors::INVALID_PREDICATE, model::Value, read::Admission, workspace::fields_bytes};
+use rtdb_value::error::{Anomaly, Result};
+
+/// The most relationships one request composes.
+pub const MAX_RELATIONSHIPS: usize = 7;
+
+/// Exact facts about one relationship, as the caller's admission established them. No estimate enters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Relationship {
+    /// The relation whose field is the left key: 0 is the base and `n` the relation of relationship `n - 1`.
+    pub from: usize,
+    pub mode: Mode,
+    /// The right key is unique, so a tuple has at most one partner.
+    pub unique: bool,
+}
+
+impl Relationship {
+    /// How far the relationship can widen its input: 0 never adds a tuple and may drop some, 1 keeps exactly one per
+    /// input, 2 may add.
+    fn widening(self) -> u8 {
+        match (self.mode, self.unique) {
+            (Mode::Semi | Mode::Anti, _) | (Mode::Inner, true) => 0,
+            (Mode::Left, true) => 1,
+            (Mode::Inner | Mode::Left, false) => 2,
+        }
+    }
+}
+
+/// The order to run the relationships in: of those whose left relation is already composed, the one that widens its
+/// input least, ties in declared order. Relationships that only drop tuples run first and a fan-out runs as late as its
+/// dependents allow. A semi or anti relation emits no field, so a relationship that reads its key refuses.
+pub fn order(relationships: &[Relationship]) -> Result<Vec<usize>> {
+    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
+    if !(1..=MAX_RELATIONSHIPS).contains(&relationships.len()) {
+        return Err(invalid("A join names 1 to 7 relationships"));
+    }
+    for (at, relationship) in relationships.iter().enumerate() {
+        let emitted = match relationship.from.checked_sub(1) {
+            None => true,
+            Some(parent) => parent < at && matches!(relationships[parent].mode, Mode::Inner | Mode::Left),
+        };
+        if !emitted {
+            return Err(invalid("A relationship joins from an earlier relation that emits its rows"));
+        }
+    }
+    let mut order: Vec<usize> = Vec::with_capacity(relationships.len());
+    while order.len() < relationships.len() {
+        let next = (0..relationships.len())
+            .filter(|at| !order.contains(at))
+            .filter(|&at| relationships[at].from.checked_sub(1).is_none_or(|parent| order.contains(&parent)))
+            .min_by_key(|&at| (relationships[at].widening(), at))
+            .expect("every relationship reads an earlier relation");
+        order.push(next);
+    }
+    Ok(order)
+}
+
+/// The name of a relation's field in a composed tuple. The ordinal holds no dot, so two relations never collide.
+pub fn column(relation: usize, field: &str) -> String {
+    format!("{relation}.{field}")
+}
+
+/// A relation's disclosed row under its tuple names.
+pub fn qualified(relation: usize, row: JoinedRow) -> JoinedRow {
+    row.into_iter().map(|(field, value)| (column(relation, &field), value)).collect()
+}
+
+/// One bounded window of composed tuples. Its bytes stay charged until [`Self::release`]. A field the tuple does not
+/// hold, as under an unmatched left partner, is null.
+#[derive(Debug)]
+pub struct Tuples {
+    rows: Vec<JoinedRow>,
+    held: u64,
+}
+
+impl Tuples {
+    /// The base relation's admitted window.
+    pub fn base(rows: Vec<JoinedRow>, budget: &mut impl Admission) -> Result<Self> {
+        if rows.len() > SIDE_LIMIT {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
+        }
+        let rows: Vec<_> = rows.into_iter().map(|row| qualified(0, row)).collect();
+        let held = rows.iter().fold(0u64, |bytes, row| bytes.saturating_add(fields_bytes(row) as u64));
+        budget.charge(held)?;
+        Ok(Self { rows, held })
+    }
+
+    /// Each tuple's value of `relation`'s `field`, a null or missing one as `None`, which matches nothing. The copies
+    /// are charged with the window.
+    pub fn keys(&mut self, relation: usize, field: &str, budget: &mut impl Admission) -> Result<Vec<Option<Value>>> {
+        let name = column(relation, field);
+        let keys = || self.rows.iter().map(|row| row.get(&name).filter(|value| !value.is_null()));
+        let bytes = keys().fold(0u64, |bytes, key| bytes
+            .saturating_add(key.map_or(size_of::<Option<Value>>(), Value::held_bytes) as u64));
+        budget.charge(bytes)?;
+        let copied = keys().map(Option::<&Value>::cloned).collect();
+        self.held = self.held.saturating_add(bytes);
+        Ok(copied)
+    }
+
+    /// The tuples of `pairs`, in their order: each names an input tuple and its partner's row in `relation`, if any.
+    /// Every byte is charged before a tuple is copied, and a refusal charges nothing.
+    pub fn extend(
+        &self, relation: usize, pairs: Vec<(usize, Option<JoinedRow>)>, budget: &mut impl Admission,
+    ) -> Result<Self> {
+        if pairs.len() > SIDE_LIMIT || pairs.iter().any(|(left, _)| *left >= self.rows.len()) {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
+        }
+        let pairs: Vec<_> = pairs.into_iter().map(|(left, right)| (left, right.map(|row| qualified(relation, row)))).collect();
+        let bytes = pairs.iter().fold(0u64, |bytes, (left, right)| bytes
+            .saturating_add(fields_bytes(&self.rows[*left]) as u64)
+            .saturating_add(right.as_ref().map_or(0, fields_bytes) as u64));
+        budget.charge(bytes)?;
+        let rows = pairs.into_iter().map(|(left, right)| {
+            let mut tuple = self.rows[left].clone();
+            tuple.extend(right.into_iter().flatten());
+            tuple
+        }).collect();
+        Ok(Self { rows, held: bytes })
+    }
+
+    pub fn rows(&self) -> &[JoinedRow] {
+        &self.rows
+    }
+
+    /// Drop the window and return its bytes.
+    pub fn release(self, budget: &mut impl Admission) {
+        budget.release(self.held);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_RELATIONSHIPS, Relationship, Tuples, column, order};
+    use crate::{
+        model::Value,
+        planning::JOIN_SCRATCH_BYTES,
+        query::{
+            Group,
+            equijoin::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, JoinedRow, Mode, Resume, SIDE_LIMIT, Side, page},
+        },
+        read::Admission,
+        workspace::Workspace,
+    };
+    use std::collections::BTreeMap;
+
+    fn related(from: usize, mode: Mode, unique: bool) -> Relationship {
+        Relationship { from, mode, unique }
+    }
+
+    #[test]
+    fn reducing_relationships_run_first_and_fan_out_waits() {
+        // A fan-out, then a kept lookup, then a reducing lookup, all from the base.
+        let star = [related(0, Mode::Inner, false), related(0, Mode::Left, true), related(0, Mode::Inner, true), related(0, Mode::Anti, false)];
+        assert_eq!(order(&star).unwrap(), [2, 3, 1, 0]);
+        // A chain has one order, whatever each step costs.
+        let chain = [related(0, Mode::Left, false), related(1, Mode::Inner, true), related(2, Mode::Semi, false)];
+        assert_eq!(order(&chain).unwrap(), [0, 1, 2]);
+        // A dependent of the fan-out waits for it, an independent one does not.
+        let tree = [related(0, Mode::Inner, false), related(1, Mode::Inner, true), related(0, Mode::Semi, true)];
+        assert_eq!(order(&tree).unwrap(), [2, 0, 1]);
+    }
+
+    #[test]
+    fn a_relationship_reads_only_an_earlier_relation_that_emits_its_rows() {
+        assert!(order(&[]).is_err());
+        assert!(order(&[related(1, Mode::Inner, true)]).is_err());
+        assert!(order(&[related(0, Mode::Semi, true), related(1, Mode::Inner, true)]).is_err());
+        assert!(order(&[related(0, Mode::Anti, true), related(1, Mode::Inner, true)]).is_err());
+        assert!(order(&[related(usize::MAX, Mode::Inner, true)]).is_err());
+        assert!(order(&vec![related(0, Mode::Semi, true); MAX_RELATIONSHIPS]).is_ok());
+        assert!(order(&vec![related(0, Mode::Semi, true); MAX_RELATIONSHIPS + 1]).is_err());
+    }
+
+    fn row(fields: &[(&str, Value)]) -> JoinedRow {
+        fields.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect()
+    }
+
+    fn text(value: &str) -> Value {
+        Value::Utf8(value.to_owned())
+    }
+
+    /// A right relation sorted by its key: the relationship, its left field and its rows.
+    struct Right {
+        relationship: Relationship,
+        left: &'static str,
+        rows: Vec<JoinedRow>,
+    }
+
+    fn fold(base: &[JoinedRow], rights: &[Right], run: &[usize], by: &[(usize, &str)], sum: (usize, &str), size: usize) -> Vec<Group> {
+        let budget = &mut Workspace::default();
+        let key = |row: &JoinedRow| row.get("key").filter(|key| !key.is_null()).cloned();
+        let (&last, composed) = run.split_last().unwrap();
+        let side = |relation: usize, field: &str| if relation == last + 1 {
+            Column { side: Side::Right, name: field.to_owned() }
+        } else {
+            Column { side: Side::Left, name: column(relation, field) }
+        };
+        let dimensions: Vec<_> = by.iter().map(|(relation, field)| side(*relation, field)).collect();
+        let measures = [JoinedMeasure::Count, JoinedMeasure::Sum(side(sum.0, sum.1))];
+        let mut reduction = JoinReduction::new(rights[last].relationship.mode, JoinedGroup { by: &dimensions, measures: &measures }, SIDE_LIMIT).unwrap();
+        let mut windows = vec![Tuples::base(base.to_vec(), budget).unwrap()];
+        for &at in composed {
+            let Right { relationship, left, rows } = &rights[at];
+            let right_keys: Vec<_> = rows.iter().map(key).collect();
+            let mut next = Vec::new();
+            for mut window in windows {
+                let keys = window.keys(relationship.from, left, budget).unwrap();
+                let mut from = Some(Resume::default());
+                while let Some(resume) = from {
+                    let page = page(relationship.mode, &keys, &right_keys, resume, size, JOIN_SCRATCH_BYTES).unwrap();
+                    let pairs = page.pairs.iter().map(|pair| (pair.left, pair.right.map(|right| rows[right].clone()))).collect();
+                    next.push(window.extend(at + 1, pairs, budget).unwrap());
+                    from = page.resume;
+                }
+                window.release(budget);
+            }
+            windows = next;
+        }
+        let Right { relationship, left, rows } = &rights[last];
+        let right_keys: Vec<_> = rows.iter().map(key).collect();
+        for mut window in windows {
+            let keys = window.keys(relationship.from, left, budget).unwrap();
+            let tuples: Vec<_> = window.rows().iter().collect();
+            assert!(matches!(reduction.window((&keys, &tuples), (&right_keys, rows), JOIN_SCRATCH_BYTES, budget).unwrap(), Fold::Folded(_)));
+            drop(tuples);
+            window.release(budget);
+        }
+        reduction.finish()
+    }
+
+    /// Orders to customers to regions: a null key, a dangling customer, a customer without a region and a dangling
+    /// region under each mode of both steps, folded whole and in windows of two pairs.
+    #[test]
+    fn a_chain_folds_the_groups_of_its_nested_loops() {
+        let orders: Vec<_> = [Some("c1"), Some("c2"), None, Some("gone"), Some("c3"), Some("c1"), Some("c4")].iter().enumerate()
+            .map(|(at, customer)| row(&[("customer", customer.map_or(Value::Null, text)), ("cents", Value::Int64(1 << at))])).collect();
+        let customers = vec![
+            row(&[("key", text("c1")), ("region", Value::Int64(1))]), row(&[("key", text("c2")), ("region", Value::Null)]),
+            row(&[("key", text("c3")), ("region", Value::Int64(2))]), row(&[("key", text("c4")), ("region", Value::Int64(9))]),
+        ];
+        let regions = vec![
+            row(&[("key", Value::Int64(1)), ("name", text("north"))]), row(&[("key", Value::Int64(2)), ("name", text("south"))]),
+        ];
+        let partner = |rows: &[JoinedRow], key: Option<&Value>| key.filter(|key| !key.is_null())
+            .and_then(|key| rows.iter().find(|row| row.get("key") == Some(key)).cloned());
+        for customer_mode in [Mode::Inner, Mode::Left] {
+            for region_mode in [Mode::Inner, Mode::Left] {
+                let mut expected: BTreeMap<Value, (i64, i64)> = BTreeMap::new();
+                for order in &orders {
+                    let customer = partner(&customers, order.get("customer"));
+                    if customer.is_none() && customer_mode == Mode::Inner { continue }
+                    let region = partner(&regions, customer.as_ref().and_then(|customer| customer.get("region")));
+                    if region.is_none() && region_mode == Mode::Inner { continue }
+                    let Some(Value::Int64(cents)) = order.get("cents") else { unreachable!() };
+                    let name = region.and_then(|region| region.get("name").cloned()).unwrap_or(Value::Null);
+                    let group = expected.entry(name).or_default();
+                    *group = (group.0 + 1, group.1 + cents);
+                }
+                let rights = [
+                    Right { relationship: related(0, customer_mode, true), left: "customer", rows: customers.clone() },
+                    Right { relationship: related(1, region_mode, true), left: "region", rows: regions.clone() },
+                ];
+                for size in [2, SIDE_LIMIT] {
+                    let groups = fold(&orders, &rights, &[0, 1], &[(2, "name")], (0, "cents"), size);
+                    let expected: Vec<_> = expected.iter().map(|(name, (pairs, cents))| Group {
+                        key: vec![name.clone()], measures: vec![Value::Int64(*pairs), Value::Int64(*cents)],
+                    }).collect();
+                    assert_eq!(groups, expected, "{customer_mode:?} {region_mode:?} {size}");
+                }
+            }
+        }
+    }
+
+    /// Two fan-outs and a semi join over one base: all six orders fold the same groups, and so does the planned one.
+    #[test]
+    fn independent_relationships_commute() {
+        let base: Vec<_> = (0..6).map(|at| row(&[("a", Value::Int64(at % 3)), ("b", Value::Int64(at % 2)), ("c", Value::Int64(at))])).collect();
+        let keyed = |keys: &[i64], field: &str| keys.iter().enumerate()
+            .map(|(at, key)| row(&[("key", Value::Int64(*key)), (field, Value::Int64(at as i64 % 2))])).collect::<Vec<_>>();
+        for (first, second) in [(Mode::Inner, Mode::Inner), (Mode::Left, Mode::Inner), (Mode::Left, Mode::Left)] {
+            let rights = [
+                Right { relationship: related(0, first, false), left: "a", rows: keyed(&[0, 0, 0, 1], "x") },
+                Right { relationship: related(0, second, false), left: "b", rows: keyed(&[0, 0, 1], "y") },
+                Right { relationship: related(0, Mode::Semi, false), left: "c", rows: keyed(&[0, 1, 1, 2, 4, 5], "z") },
+            ];
+            let groups = |run: &[usize]| fold(&base, &rights, run, &[(0, "a"), (1, "x")], (2, "y"), 3);
+            let planned = order(&rights.iter().map(|right| right.relationship).collect::<Vec<_>>()).unwrap();
+            assert_eq!(planned, [2, 0, 1]);
+            let expected = groups(&planned);
+            for run in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                assert_eq!(groups(&run), expected, "{run:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn composed_windows_charge_before_copying_and_return_their_bytes() {
+        let wide = text(&"w".repeat(1000));
+        let budget = &mut Workspace::new(64 << 10);
+        let window = Tuples::base(vec![row(&[("wide", wide)])], budget).unwrap();
+        let held = budget.charged();
+        assert!(held > 1000);
+        // Fan-out repeats the left bytes, so it refuses on them and holds nothing more.
+        assert!(window.extend(1, vec![(0, None); SIDE_LIMIT], budget).is_err());
+        assert_eq!(budget.charged(), held);
+        let doubled = window.extend(1, vec![(0, None); 2], budget).unwrap();
+        assert_eq!(budget.charged(), 3 * held);
+        doubled.release(budget);
+        window.release(budget);
+        assert_eq!(budget.charged(), 0);
+        assert!(Tuples::base(vec![JoinedRow::new(); SIDE_LIMIT + 1], budget).is_err());
+        let window = Tuples::base(vec![JoinedRow::new()], budget).unwrap();
+        assert!(window.extend(1, vec![(1, None)], budget).is_err());
+    }
+
+    /// Two relations that declare one field name keep both values.
+    #[test]
+    fn relations_keep_their_own_fields() {
+        let budget = &mut Workspace::default();
+        let window = Tuples::base(vec![row(&[("name", text("order"))])], budget).unwrap();
+        let mut window = window.extend(1, vec![(0, Some(row(&[("name", text("customer"))]))), (0, None)], budget).unwrap();
+        assert_eq!(window.rows()[0][&column(0, "name")], text("order"));
+        assert_eq!(window.keys(1, "name", budget).unwrap(), [Some(text("customer")), None]);
+        assert_eq!(window.keys(0, "name", budget).unwrap(), [Some(text("order")), Some(text("order"))]);
+    }
+}

@@ -1007,6 +1007,13 @@ A fused page charges the copies it takes of its components, which stay held as i
 A refused charge is `ResourceExhausted`, distinct from the declared group bound and from logical work, and its message names no size.
 A replay at ordering uses an account that never refuses: its inputs are already held, and its verdict may not depend on capacity.
 
+### Several relationships
+
+`rtdb_typed::query::join_chain` composes equality joins over one base relation.
+`order` runs relationships that only drop tuples first, then unique left lookups, and a fan-out as late as its dependents allow.
+It uses the mode, the uniqueness of the right key and the tree alone, never an estimate, and the order never changes a group.
+A caller holds at most one window of 1024 `Tuples` per relationship, charged to the request's account before it is copied, and folds the last relationship through `JoinReduction` without holding its pairs.
+
 `rtdb_typed::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
 A batched window settles each probe strictly below its last key, so a hot key truncates it.
 An unsettled probe starts a new batched window over the unsettled probes from the least of them in key order, so windows advance in key order whatever the left order and each settles its least probe or proves it hot; a hot probe then reads its run; this happens unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.

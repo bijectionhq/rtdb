@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 mod aggregate;
 pub mod equijoin;
 pub mod group_page;
+pub mod join_chain;
 mod ranked;
 mod section;
 mod fuse;
