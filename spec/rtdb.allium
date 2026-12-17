@@ -1,167 +1,1045 @@
 -- allium: 3
 
+-- System constitution, guarantee catalogue and environment premises for RTDB.
+-- Elaborates to RTDB.Env (the premise entities, importing no other RTDB module) and RTDB.System.Guarantee_<Name>.
+-- The primitive object is a tree of fenced version lines, one line per database id.
+-- Cuts, incarnations, checkpoints, retention sets, receipts and dependency witnesses are derived from it.
+-- Exactly three inputs are not functions of one line, and each enters through one law: the family closure (C2), a reporting party's evidence (C5) and claim end evidence (C6).
+-- The seven constitutional laws C1–C7 are stated over the shared state below; the twenty guarantees are instances or compositions of them.
+--
+-- Reading conventions:
+-- Each guarantee's body is its conclusion over shared state; it never restates a premise as its conclusion.
+-- Each guarantee's `premises:` line names the RTDB.Env invariants its theorem takes as parameters, and no other premise may be used.
+-- Each guarantee's `class:` line says whether it is safety, liveness, or conditioned on an external provider beyond RTDB.Env's log, store and key premises.
+-- Each guarantee's `law:` line names the constitutional law it instantiates and the subsystem specs that own the mechanism.
+-- An `Open:` line names a production divergence from the law, the source symbol, and the lane that owns its closure; the guarantee is not claimed there until it closes.
+-- A premise is a parameter of a theorem, never an axiom.
+
+---- System conventions
+
 -- The process's network provider owns every node-role listener and its address.
 -- In-memory media bind and connect through the same port without opening operating-system sockets.
 -- Exported RTDB spans identify their instrumentation scope as `rtdb` independently of the configured service name.
--- System-level guarantee catalogue and environment premise vocabulary for RTDB.
--- Elaborates to RTDB.Env (premises, importing no other RTDB module) and RTDB.System.Guarantee_<Name>.
+-- The default database name and configured single-root account name are rtdb.
+-- A Flight SQL session binds its database through the x-rtdb-database request header.
 
----- Environment Premise Entities (elaborate to RTDB.Env)
+---- Environment premises (elaborate to RTDB.Env)
 
-entity LogContract {
-    -- Ordered append-only segment log premise supplied by a log provider (e.g. Logkeeper).
-    -- Discharged by proof/providers/ for Logkeeper; parameterised, never an axiom.
-    prefix_durable: Boolean
-    fenced_append_exclusive: Boolean
-    witnessed_time_monotonic: Boolean
-    lost_end_certified: Boolean
+-- Log provider (LogContract), e.g. Logkeeper.
+-- Discharged for Logkeeper by refining Writer/Port.FencedLog and TerminalLog from Logkeeper's Ideal.Sys, a PROOF-TASKS task owned with the log contract (log.allium); until then the port is assumed.
+
+entity LogAppend {
+    -- One append the log provider acknowledged or refused, on one segment.
+    position: Integer
+    epoch: Integer
+    -- Keeper-witnessed instant of the provider's acknowledgement, or null if never acknowledged.
+    acknowledged_at: Integer?
+    -- Readable by any later reader of the segment, across provider and host restarts.
+    survives_restart: Boolean
 }
 
-entity ObjectStore {
-    -- Immutable content-addressed object and conditional register premise.
-    immutable_publication: Boolean
-    conditional_cas_atomic: Boolean
-    readable_until_retired: Boolean
+entity LogSegment {
+    appends: List<LogAppend>
+    -- The highest epoch fenced into the segment and the keeper-witnessed instant of that fence.
+    fenced_epoch: Integer
+    fenced_at: Integer?
+    -- The last keeper-witnessed acknowledgement to the fenced predecessor, and the quiet period a fence waits out.
+    predecessor_last_ack: Integer?
+    quiet_period: Integer
+    -- The certified end of the surviving prefix after an unrecoverable loss, and the declaration's witnessed instant.
+    lost_end: Integer?
+    declared_at: Integer?
+
+    invariant PrefixDurable {
+        -- Every append at or below an acknowledged position survives restart, unless a certified loss ended the segment below it.
+        for a in appends:
+            a.acknowledged_at != null implies
+                (for b in appends:
+                    (b.position <= a.position and (lost_end == null or b.position <= lost_end)) implies b.survives_restart)
+    }
+
+    invariant FencedAppendExclusive {
+        -- At most one epoch occupies a position, and no append of a fenced epoch is acknowledged after its fence.
+        (for a in appends: for b in appends: a.position == b.position implies a.epoch == b.epoch)
+        and (for a in appends:
+            (fenced_at != null and a.epoch < fenced_epoch and a.acknowledged_at != null) implies a.acknowledged_at < fenced_at)
+    }
+
+    invariant FenceRequiresQuiet {
+        -- L-quiet: a fence lands only once its predecessor has been unacknowledged for the whole quiet period, on witnessed time.
+        -- Discharged in production by keeper Refusal::NotSilent; consumed by the head lease (log/src/seat.rs has_head_lease, log.allium HeadLeaseExcludesASuccessorFence).
+        (fenced_at != null and predecessor_last_ack != null) implies fenced_at >= predecessor_last_ack + quiet_period
+    }
+
+    invariant WitnessedTimeMonotonic {
+        for a in appends: for b in appends:
+            (a.position < b.position and a.acknowledged_at != null and b.acknowledged_at != null)
+                implies a.acknowledged_at <= b.acknowledged_at
+    }
+
+    invariant LostEndCertified {
+        -- A certified lost end bounds the surviving prefix: nothing above it is ever read back.
+        lost_end != null implies (for a in appends: a.position > lost_end implies not a.survives_restart)
+    }
 }
 
-entity KeyService {
-    -- Key-custody premise for RTDB's own database, lineage and publication keys.
-    generation_states_disjoint: Boolean
-    destroyed_key_unreadable: Boolean
-    unversioned_key_home: Boolean
+entity LossDeclaration {
+    -- LossAttestationSound: the members a declared loss attests silent never acknowledge again.
+    -- Production source of the hypothesis: System/Assumptions/DeclaredLoss.no_quorum_after_declared_loss (permanentlySilent).
+    segment: LogSegment
+    attested_silent: Set<String>
+    acknowledgers_after_declaration: Set<String>
+
+    invariant LossAttestationSound {
+        for k in acknowledgers_after_declaration: not attested_silent.contains(k)
+    }
+
+    invariant QuorumGoneAfterDeclaration {
+        -- With every attested member silent, no append of the lost segment is acknowledged after the declaration.
+        segment.declared_at != null implies
+            (for a in segment.appends: a.acknowledged_at != null implies a.acknowledged_at < segment.declared_at)
+    }
 }
 
-entity Clock {
-    -- Host and keeper clock accuracy premise; used ONLY in deadline and liveness guarantees.
-    bounded_skew: Boolean
-    monotonic_advance: Boolean
+-- Object store provider (ObjectStore).
+
+entity StoredObject {
+    key: String
+    published_digest: Bytes
+    read_digest: Bytes
+    retired: Boolean
+    readable: Boolean
+
+    invariant ImmutablePublication {
+        -- A published key reads back exactly the bytes published under it.
+        readable implies read_digest == published_digest
+    }
+
+    invariant ReadableUntilRetired {
+        not retired implies readable
+    }
 }
 
-entity Capacity {
-    -- Bounded memory, spill, derivation and admission capacity premise.
-    memory_bounded: Boolean
-    spill_bounded: Boolean
-    admission_bounded: Boolean
+entity RegisterWrite {
+    expected_revision: Integer
+    observed_revision: Integer
+    installed: Boolean
 }
 
-entity SystemState {
-    log_env: LogContract
-    store_env: ObjectStore
-    key_env: KeyService
-    clock_env: Clock
-    capacity_env: Capacity
-    -- Abstract predicates instantiated by RTDB.System theorems composing subsystem Laws:
-    single_writer_epoch_per_order_point: Boolean
-    history_linear_order: Boolean
-    guards_checked_at_order_point: Boolean
-    claims_cover_read_footprint: Boolean
-    ack_follows_durable_receipt: Boolean
-    query_matches_reference_eval: Boolean
-    representation_independent: Boolean
-    captured_cut_stable: Boolean
-    undone_reads_refused: Boolean
-    retained_roots_and_floor_safe: Boolean
-    reclamation_reaches_unreferenced: Boolean
-    checkpoint_plus_suffix_equals_fold: Boolean
-    declared_loss_bounded_by_lost_end: Boolean
-    retry_key_at_most_once: Boolean
-    erased_rows_unobservable: Boolean
-    erased_keys_and_pages_destroyed: Boolean
-    every_outcome_states_apply_status: Boolean
-    live_requests_make_progress: Boolean
-    databases_isolated: Boolean
-    lineage_and_fork_filters_exact: Boolean
-    location_transparent: Boolean
-    history_verifiable_from_seals: Boolean
-    capability_scoped_and_enforced: Boolean
-    resources_within_capacity: Boolean
+entity ConditionalRegister {
+    writes: List<RegisterWrite>
+
+    invariant ConditionalCasAtomic {
+        -- A conditional write installs only over the revision it expected, and two writes never install over one revision.
+        (for w in writes: w.installed implies w.observed_revision == w.expected_revision)
+        and (for v in writes: for w in writes:
+            (v.installed and w.installed and v.expected_revision == w.expected_revision) implies v == w)
+    }
 }
 
----- Twenty Named System Guarantees (RTDB.System.Guarantee_<Name>)
+-- Key custody provider (KeyService).
+
+enum KeyState {
+    active
+    destroyed
+}
+
+entity KeyCopy {
+    -- One regional copy of a key in an unversioned key home: the serving region's and the recovery region's alike.
+    region: String
+    versioned: Boolean
+    -- Whether an adversary holding this copy's storage can still decrypt with it.
+    decrypts: Boolean
+}
+
+entity KeyGeneration {
+    database: String
+    generation: Integer
+    material: Bytes
+    state: KeyState
+    -- Witnessed instant destruction was requested, and the lease bound by which every holder's cached copy lapses.
+    destroy_requested_at: Integer?
+    holder_lease_end: Integer?
+    copies: List<KeyCopy>
+
+    invariant UnversionedKeyHome {
+        for c in copies: not c.versioned
+    }
+
+    invariant DestroyedKeyUnreadableInEveryRegion {
+        -- Destruction removes the key from every regional copy, not only the serving region's.
+        state == destroyed implies (for c in copies: not c.decrypts)
+    }
+}
+
+invariant GenerationStatesDisjoint {
+    -- Two databases or two generations never share key material.
+    for a in KeyGeneration: for b in KeyGeneration:
+        a.material == b.material implies (a.database == b.database and a.generation == b.generation)
+}
+
+-- Clock and time witness (Clock, Keeper).
+-- Clock enters safety in exactly three places: key-destruction leases (PhysicalErasure), the declared-loss drain (DeclaredLoss) and the head lease for round-free linearizable reads (SerialHistory, ExactCut).
+-- Every other safety guarantee takes no Clock premise; deadlines and progress take it as liveness.
+-- In particular, no outcome report becomes NOT_APPLIED by waiting out a retry key's horizon: InDoubt ends only on a deciding answer, so DefiniteOutcome takes no Clock premise.
+-- A change that lets a clock reading end uncertainty, end a claim or admit a read is a fourth safety use and must be added here with its premise.
+
+entity ClockInterval {
+    -- One interval measured on a host clock against true elapsed time, in microseconds.
+    measured: Integer
+    real: Integer
+    rate_bound_ppm: Integer
+    reading_skew: Integer
+    skew_bound: Integer
+
+    invariant RateBounded {
+        measured * 1000000 <= real * (1000000 + rate_bound_ppm)
+        and real * (1000000 - rate_bound_ppm) <= measured * 1000000
+    }
+
+    invariant BoundedSkew {
+        reading_skew <= skew_bound
+    }
+
+    invariant MonotonicAdvance {
+        measured >= 0
+    }
+}
+
+entity WitnessedInstant {
+    -- Keeper: an honest time witness gives a lower bound of true time.
+    witnessed: Integer
+    true_time: Integer
+
+    invariant WitnessIsALowerBound {
+        witnessed <= true_time
+    }
+}
+
+-- Capacity.
+
+entity CapacityEnvelope {
+    -- One declared envelope over logical size: memory, spill, derivation work, admission, fork-filter ranges, census register entries and batch sizes each have one.
+    declared: Integer
+    -- What RTDB has admitted against the envelope; bounding it is RTDB's obligation (BoundedResources), not a premise.
+    admitted: Integer
+    -- Availability: the deployment supplies the declared amount when asked.
+    supplied: Integer
+
+    invariant Available {
+        -- Used only by liveness: a request within the declared envelope is never starved of supplied capacity.
+        supplied >= declared
+    }
+}
+
+-- Cryptography.
+
+entity Digested {
+    bytes: Bytes
+    digest: Bytes
+}
+
+invariant CollisionResistant {
+    for a in Digested: for b in Digested: a.digest == b.digest implies a.bytes == b.bytes
+}
+
+entity Signature {
+    key: String
+    verifies: Boolean
+    signed_by_holder: Boolean
+
+    invariant Unforgeable {
+        verifies implies signed_by_holder
+    }
+}
+
+entity SaltedCommitment {
+    -- Salted hiding: without the salt, a commitment distinguishes no two record contents.
+    salt_disclosed: Boolean
+    left_commitment_distinguishable_from_right: Boolean
+
+    invariant SaltedHiding {
+        not salt_disclosed implies not left_commitment_distinguishable_from_right
+    }
+}
+
+entity ProvenanceCheck {
+    -- One verification of a cut's provenance from the public root: sealed frame headers, chain digests, signed births and writer batch seals.
+    -- It sits beside the premises because it is the verifier's input; the obligation over it is VerifiableHistory.
+    line: Line
+    cut: Integer
+    accepted: Boolean
+    -- The records the presented evidence binds through the cut, as salted commitments the verifier opens only by digest.
+    presented: List<LineRecord>
+    -- Record salts the verifier had to be given.
+    salts_revealed: Integer
+}
+
+-- Identity.
+
+entity Credential {
+    -- A stable principal survives credential rotation: two credentials of one subject name one principal.
+    subject: String
+    principal: String
+}
+
+invariant StablePrincipal {
+    for a in Credential: for b in Credential: a.subject == b.subject implies a.principal == b.principal
+}
+
+-- Fairness.
+
+entity DueAction {
+    -- Due work, reclamation, erasure passes and placement retries.
+    enabled_continuously_from: Integer?
+    taken_at: Integer?
+
+    invariant WeakFairness {
+        enabled_continuously_from != null implies taken_at != null
+    }
+}
+
+-- Encoder identity (owner decision M25: premise now, logical replay check only if mixed-binary replay is required).
+
+entity ReplayingBinary {
+    -- Followers recompute and compare top_digest and fold_digest on replay (tx/src/replay.rs).
+    log: String
+    fold_encoder: Bytes
+}
+
+invariant EncoderIdentity {
+    for a in ReplayingBinary: for b in ReplayingBinary: a.log == b.log implies a.fold_encoder == b.fold_encoder
+}
+
+---- Shared semantic state
+
+value RetryNamespace {
+    -- At-most-once holds per stable principal, exact database birth and retry key, never per intent.
+    principal: String
+    birth: Integer
+    key: Bytes
+}
+
+entity Tenure {
+    epoch: Integer
+    first: Integer
+    last: Integer
+}
+
+entity LineRecord {
+    position: Integer
+    epoch: Integer
+    -- Assigned instant for timed records, restore markers included; null for untimed control records.
+    instant: Integer?
+    content: Bytes
+    retry: RetryNamespace?
+    -- Strictly inside (cap, marker) of an in-place restore on this line.
+    undone: Boolean
+}
+
+enum SuccessionKind {
+    fork
+    in_place_restore
+    declared_loss
+}
+
+enum ClaimOwner {
+    session
+    hold
+    fork
+    recovery
+}
+
+entity Succession {
+    -- One lineage edge: distinct kinds differ only by identity policy and carry policy.
+    kind: SuccessionKind
+    parent: String
+    child: String
+    cut: Integer
+    -- The parent's head when the succession committed, read on the surviving line.
+    parent_head_at_commit: Integer
+    -- In-place restore only: the surviving cap and the marker position.
+    cap: Integer?
+    marker: Integer?
+    -- Carry policy: owners whose claims the succession carries to the child, and the claims it ends.
+    carried_owners: Set<ClaimOwner>
+    ended_claims: Set<Claim>
+    -- Declared loss only: the attested declaration, the true instants of every read the lost holder confirmed under its head lease, and the true instant the successor first publishes.
+    loss: LossDeclaration?
+    lost_holder_lease_reads: List<Integer>
+    successor_serves_at: Integer?
+
+    invariant CutAdmittedOnTheSurvivingLine {
+        cut <= parent_head_at_commit
+    }
+
+    invariant IdentityPolicy {
+        (kind == in_place_restore implies child == parent)
+        and (kind == fork implies child != parent)
+        and (kind == declared_loss implies child != parent)
+    }
+
+    invariant RestoreUndoesAnInterval {
+        kind == in_place_restore implies (cap != null and marker != null and cap < marker and cut == cap)
+    }
+
+    invariant RestoreCarryPolicy {
+        -- An in-place restore ends only session and hold claims whose target lies in (cap, marker), and a feed they hold ends at the marker.
+        -- Fork and recovery claims are carried, never ended or retargeted: a linked fork child keeps its birth cut.
+        kind == in_place_restore implies
+            (carried_owners.contains(fork) and carried_owners.contains(recovery)
+            and (for c in ended_claims:
+                (c.owner == session or c.owner == hold) and cap < c.target and c.target < marker))
+    }
+}
+
+entity Line {
+    -- One fenced append-only version line: one database id.
+    database: String
+    family_root: String
+    birth: Integer
+    records: List<LineRecord>
+    tenures: List<Tenure>
+    head: Integer
+    -- The declared-loss succession that ended this id, if any.
+    ended_by_loss: Succession?
+}
+
+enum ClosureTransition {
+    commit
+    erase
+    fork
+    in_place_restore
+    failover
+    declared_loss
+    pool_move
+}
+
+entity FamilyClosure {
+    -- C2: the closure of one fork family at one transition, ordered by the root's erase ledger position.
+    family_root: String
+    ledger_position: Integer
+    masked_versions: Set<String>
+    closed_units: Set<String>
+    -- Generation floors as the downward-closed set of refused (protection, generation) pairs.
+    refused_generations: Set<String>
+    destroyed_keys: Set<String>
+    ended_ids: Set<String>
+    ledger_entries: Set<String>
+    -- Every entry's issuer; closures are issued at the family root.
+    issuers: Set<String>
+}
+
+entity ClosureStep {
+    transition: ClosureTransition
+    before: FamilyClosure
+    after: FamilyClosure
+}
+
+entity Claim {
+    owner: ClaimOwner
+    database: String
+    target: Integer
+    -- Objects and log frames the claim's handle depends on.
+    depends_on: Set<StoredObject>
+    end: ClaimEnd?
+}
+
+enum ClaimEndSource {
+    durable_record
+    witnessed_lease_lapse
+    declared_loss
+}
+
+entity ClaimEnd {
+    -- The three lawful end sources: release, tombstone, epoch install or an in-place restore's end of session and hold claims; a lease bound judged by a keeper-witnessed lower bound; a declared-loss succession.
+    source: ClaimEndSource
+    durable_record_position: Integer?
+    lease_deadline: Integer?
+    witnessed_lower_bound: WitnessedInstant?
+    loss: LossDeclaration?
+}
+
+entity Page {
+    version: Integer
+    system: Integer
+    mask: Integer
+    scope: String
+    -- The family closure position this page re-admitted before answering.
+    readmitted_mask: Integer
+    answer: Bytes?
+    refused_erased_since_basis: Boolean
+}
+
+entity Observation {
+    -- C3: one captured read at coordinates (line, version v, system s, closure position m, scope σ).
+    line: Line
+    version: Integer
+    system: Integer
+    mask: Integer
+    scope: String
+    -- The admissible outcomes of the reference evaluation of the σ-view of the excised prefix (Eval ∘ view_σ ∘ excise), view applied before every non-monotone operator.
+    -- A singleton wherever identity totalizes the order; approximate answers admit only a certified exact prefix plus a flagged tail.
+    admissible: Set<Bytes>
+    pages: List<Page>
+    -- The claim the handle holds on its basis, if any.
+    claim: Claim?
+    -- The QueryClaim the read returns, covering its dependency support even on an empty window.
+    returned_claim_support: Set<String>
+    dependency_support: Set<String>
+}
+
+enum TouchKind {
+    point
+    successor
+    sum
+    box
+    schema
+    mask
+    scope
+    clock
+}
+
+entity RecordedQuestion {
+    -- One question a resolver asked through its planner (Mediation), with the kind-indexed touch judgment of the changes between basis and order point.
+    kind: TouchKind
+    answer_at_basis: Bytes
+    answer_at_order_point: Bytes
+    touched: Boolean
+    -- Sum only: the exact net change of the σ-projected measure between basis and order point.
+    projected_net_change: Integer
+}
+
+entity UnrecordedInput {
+    -- Clock, census fences, capacity and concurrency.
+    influences_record: Boolean
+    recorded_as_parameter: Boolean
+}
+
+enum DecisionOutcome {
+    committed
+    refused
+}
+
+entity Decision {
+    -- C4: one decision ordered at predecessor position p, committing at p + 1.
+    line: Line
+    predecessor: Integer
+    basis: Integer
+    history_floor: Integer
+    outcome: DecisionOutcome
+    refused_basis_retired: Boolean
+    questions: List<RecordedQuestion>
+    unrecorded: List<UnrecordedInput>
+    -- The committed record's content, and the decision function's value δ(S_p, τ(p + 1), r) over the predecessor state.
+    record_content: Bytes?
+    decided_at_predecessor: Bytes
+}
+
+enum ApplyStatus {
+    applied
+    not_applied
+    may_have_applied
+}
+
+entity Continuation {
+    -- One legal continuation of history consistent with a party's evidence.
+    records_under_key: Boolean
+}
+
+entity PartyEvidence {
+    durable_receipt_position: Integer?
+    continuations: List<Continuation>
+    -- Whether the evidence was gathered before the marker of an in-place restore that undid its record.
+    predates_undoing_marker: Boolean
+}
+
+entity OutcomeReport {
+    -- C5: one apply status a party reports for one keyed operation, on any surface (session, pgwire, Flight SQL, C ABI, native, Bijection store).
+    namespace: RetryNamespace
+    status: ApplyStatus
+    position: Integer?
+    evidence: PartyEvidence
+    -- The lines surviving the reported position: the issuer and each successor not ended by a declared loss below it.
+    surviving_lines: List<Line>
+}
+
+enum RefusalRow {
+    retention
+    closure_override
+    undone
+    placement
+    resource
+    semantic
+}
+
+entity Refusal {
+    -- C6: one refusal to a request or handle, classified by its legality row.
+    row: RefusalRow
+    status: ApplyStatus
+    handle_claim: Claim?
+    -- closure_override: a session claim past its held-erasure deadline.
+    held_erasure_deadline_passed: Boolean
+    -- undone: the refused version lies in an undone interval.
+    version_undone: Boolean
+    -- placement: the reply a retry at the named target gives, and the placement-free reply.
+    retry_reply: Bytes?
+    placement_free_reply: Bytes?
+    retryable: Boolean
+    -- resource: declared logical cost against its envelope.
+    declared_cost: Integer
+    envelope: CapacityEnvelope?
+}
+
+enum ObserverInstance {
+    logical_erasure
+    physical_erasure
+    label_scope
+    database
+}
+
+entity ObserverPair {
+    -- C7: two reachable states that differ only in the observer's secret class.
+    instance: ObserverInstance
+    -- The observer's projection of each state: everything outside its secret class.
+    left_public: Bytes
+    right_public: Bytes
+    -- What the observer receives over the same continuation from each state.
+    left_replies: Bytes
+    right_replies: Bytes
+    left_refusals: Bytes
+    right_refusals: Bytes
+    left_work: Integer
+    right_work: Integer
+    left_wakeups: Integer
+    right_wakeups: Integer
+}
+
+entity HeadLeaseRead {
+    -- One round-free read the writer serves from its head under the head lease, without a log round trip.
+    -- The lease is measured on the holder's clock from a request sent before the last append it observed, and stays shorter than the quiet period a successor's fence waits out.
+    observed_head: Integer
+    -- The highest position committed on the line, by any tenure, before the read was served in true time.
+    committed_before_serve: Integer
+}
+
+entity Recovery {
+    -- One recovery: an eligible published root image through a position, plus the replayed log suffix after it.
+    line: Line
+    closure: FamilyClosure
+    image_through: Integer
+    suffix_from: Integer
+    recovered_through: Integer
+    recovered_fold: Bytes
+    -- The fold of the full prefix through the recovered position, modulo the family closure at the recovery.
+    prefix_fold_modulo_closure: Bytes
+    -- The cut readiness is decided at.
+    ready_cut: Integer
+}
+
+entity ErasedPage {
+    -- One page an erase touched, and the key generation its superseded ciphertext was sealed under.
+    rewritten: Boolean
+    superseded_key: KeyGeneration
+    -- The keeper-witnessed instant the key was destroyed at.
+    destroyed_at: WitnessedInstant?
+}
+
+entity ErasureSettlement {
+    settled: Boolean
+    pages: List<ErasedPage>
+}
+
+entity ReclaimableObject {
+    -- An object, artefact, retired trie or disposed generation series once no live claim retains it.
+    object: StoredObject
+    unreferenced_since: Integer?
+    deleted_at: Integer?
+}
+
+entity AdmittedRequest {
+    -- One read, write, lifecycle transition or due item admitted on a non-quarantined database.
+    deadline: Integer
+    replied_at: Integer?
+    reply_row: RefusalRow?
+    envelope: CapacityEnvelope
+    declared_cost: Integer
+    retry: DueAction
+}
+
+---- C1 · Fenced lines with successions
+
+invariant OneEpochPerPosition {
+    -- Every record was appended under the unique tenure effective at its position, and tenures do not overlap.
+    for l in Line:
+        (for r in l.records: for t in l.tenures:
+            (t.first <= r.position and r.position <= t.last) implies r.epoch == t.epoch)
+        and (for a in l.tenures: for b in l.tenures:
+            a.epoch < b.epoch implies a.last < b.first)
+}
+
+invariant InstantsStrictlyIncrease {
+    -- Restore markers included.
+    for l in Line:
+        for a in l.records: for b in l.records:
+            (a.position < b.position and a.instant != null and b.instant != null) implies a.instant < b.instant
+}
+
+invariant VersionsNeverReused {
+    -- A record at a position is never replaced on its line; incarnation is therefore a function of the version.
+    for l in Line:
+        for a in l.records: for b in l.records:
+            a.position == b.position implies a.content == b.content
+}
+
+invariant DeclaredLossEndsTheId {
+    for l in Line:
+        l.ended_by_loss != null implies
+            (l.ended_by_loss.kind == declared_loss and l.ended_by_loss.parent == l.database and l.ended_by_loss.child != l.database)
+}
+
+---- C2 · Monotone family closure
+
+invariant FamilyClosureMonotone {
+    -- Every component only grows across every transition, restore and declared loss included.
+    -- Derived on the line for registers restore keeps (keep class); a premise for the key home, End heads, the create-only ledger and copy restores, which restore does not write.
+    for t in ClosureStep:
+        t.before.family_root == t.after.family_root
+        and t.before.ledger_position <= t.after.ledger_position
+        and (for x in t.before.masked_versions: t.after.masked_versions.contains(x))
+        and (for x in t.before.closed_units: t.after.closed_units.contains(x))
+        and (for x in t.before.refused_generations: t.after.refused_generations.contains(x))
+        and (for x in t.before.destroyed_keys: t.after.destroyed_keys.contains(x))
+        and (for x in t.before.ended_ids: t.after.ended_ids.contains(x))
+        and (for x in t.before.ledger_entries: t.after.ledger_entries.contains(x))
+}
+
+invariant ClosureIssuedAtFamilyRoot {
+    -- Generalises erasure.allium IssuedAtFamilyRoot: every closure entry is issued at the family root and ordered by its ledger.
+    for c in FamilyClosure:
+        for i in c.issuers: i == c.family_root
+}
+
+---- C3 · Indexed observation
+
+invariant AnswersAreAdmissible {
+    for o in Observation:
+        for p in o.pages:
+            p.answer != null implies o.admissible.contains(p.answer)
+}
+
+invariant PagesKeepTheirCoordinates {
+    -- Every page of a captured handle answers at the captured (v, s, m, σ) or refuses.
+    for o in Observation:
+        for p in o.pages:
+            p.version == o.version and p.system == o.system and p.mask == o.mask and p.scope == o.scope
+}
+
+invariant AnAdvancedClosureRefusesThePage {
+    -- Production refusal form: a page re-admits the family closure and refuses ERASED_SINCE_BASIS on any advance past the captured m.
+    -- Owners: database/src/read_progress.rs require_family_unchanged through DatabaseHandle check_erased_since, require_current_family and check_current_family.
+    -- Obligation: every page, continuation and delivery path reaches one of them before answering (12 M32; 05 owns the inventory).
+    -- A Flight SQL ticket fixes (line, version) but not m, and re-executes under the current closure.
+    for o in Observation:
+        for p in o.pages:
+            p.readmitted_mask != o.mask implies (p.answer == null and p.refused_erased_since_basis)
+}
+
+invariant UndoneCutsAreNotAnswered {
+    -- A cut strictly inside an in-place restore's (cap, marker) is never answered with cap state, unless the handle's claim protects it.
+    for o in Observation:
+        for r in o.line.records:
+            (r.position == o.version and r.undone and o.claim == null) implies
+                (for p in o.pages: p.answer == null)
+}
+
+invariant ClaimsCoverTheReadFootprint {
+    for o in Observation:
+        for x in o.dependency_support: o.returned_claim_support.contains(x)
+}
+
+---- C4 · Decision at the ordered predecessor
+
+invariant CommitEqualsTheDecisionAtThePredecessor {
+    for d in Decision:
+        d.outcome == committed implies d.record_content == d.decided_at_predecessor
+}
+
+invariant AnswerValidity {
+    -- A decision prepared at basis b commits only if every recorded question answers the same at the order point.
+    for d in Decision:
+        d.outcome == committed implies
+            (for q in d.questions: q.answer_at_basis == q.answer_at_order_point)
+}
+
+invariant RetiredBasisRefuses {
+    for d in Decision:
+        d.basis < d.history_floor implies (d.outcome == refused and d.refused_basis_retired)
+}
+
+invariant TouchSoundness {
+    -- Kind-indexed touch is a sound pre-filter: an untouched question answers the same at the order point.
+    -- Sum is judged on the σ-projection with an exact accumulator, so hidden and visible changes that cancel neither wake nor disclose.
+    for d in Decision:
+        for q in d.questions:
+            (not q.touched implies q.answer_at_basis == q.answer_at_order_point)
+            and (q.kind == sum implies (q.touched == (q.projected_net_change != 0)))
+}
+
+invariant UnrecordedInputsOnlyRefuseOrParameterize {
+    -- Clock, census fences, capacity and concurrency affect only refusal or recorded parameters (writer.allium TimeWindowFilledAtGrant, CommitTimeRespectsCensusAndWitness).
+    for d in Decision:
+        for u in d.unrecorded:
+            (u.influences_record and d.outcome == committed) implies u.recorded_as_parameter
+}
+
+---- C5 · Outcome truth
+
+invariant NotAppliedHoldsInEveryContinuation {
+    for o in OutcomeReport:
+        o.status == not_applied implies (for c in o.evidence.continuations: not c.records_under_key)
+}
+
+invariant AppliedNeedsADurableReceipt {
+    -- APPLIED survives on every surviving line unless a declared loss with cut below the position ended the id.
+    for o in OutcomeReport:
+        o.status == applied implies
+            (o.evidence.durable_receipt_position != null
+            and o.position == o.evidence.durable_receipt_position
+            and (for l in o.surviving_lines:
+                for r in l.records: r.position == o.position implies (r.retry == o.namespace and not r.undone)))
+}
+
+invariant UndoneRecordsAnswerMayHaveApplied {
+    -- A keyed record in (cap, marker) of an in-place restore answers only MAY_HAVE_APPLIED to evidence predating the marker; receipt rows rewind with the restore.
+    for o in OutcomeReport:
+        o.evidence.predates_undoing_marker implies o.status == may_have_applied
+}
+
+-- A refusal is recorded under a retry key only if it is monotone in the order: a later order point could not have applied the operation.
+-- Every expired and unverifiable status answers MAY_HAVE_APPLIED.
+-- At-most-once never extends to intent or to external effects: Bijection's task owner settles a task fact undone by restore as "may have executed".
+
+invariant AtMostOncePerNamespace {
+    for l in Line:
+        for a in l.records: for b in l.records:
+            (a.retry != null and a.retry == b.retry and not a.undone and not b.undone) implies a.position == b.position
+}
+
+---- C6 · Refusal legality
+
+invariant RefusalsAreLegalByRow {
+    for r in Refusal:
+        (r.row == retention implies (r.handle_claim == null or r.handle_claim.end != null))
+        and (r.row == closure_override implies
+            (r.handle_claim != null and r.handle_claim.owner == session and r.held_erasure_deadline_passed))
+        and (r.row == undone implies
+            (r.version_undone and (r.handle_claim == null or r.handle_claim.end != null)))
+        and (r.row == placement implies
+            (r.status == not_applied and r.retryable and r.retry_reply == r.placement_free_reply))
+        and (r.row == resource implies
+            (r.envelope != null and (r.declared_cost > r.envelope.declared or r.envelope.supplied < r.envelope.declared)))
+}
+
+invariant ClaimsEndOnlyOnEvidence {
+    -- Absence and silence are never end evidence.
+    for c in Claim:
+        c.end != null implies
+            ((c.end.source == durable_record and c.end.durable_record_position != null)
+            or (c.end.source == witnessed_lease_lapse
+                and c.end.lease_deadline != null and c.end.witnessed_lower_bound != null
+                and c.end.witnessed_lower_bound.witnessed >= c.end.lease_deadline)
+            or (c.end.source == declared_loss and c.end.loss != null))
+}
+
+invariant ForkAndRecoveryClaimsSurviveRestore {
+    for s in Succession:
+        s.kind == in_place_restore implies
+            (for c in s.ended_claims: c.owner != fork and c.owner != recovery)
+}
+
+---- C7 · Noninterference schema
+
+invariant ObserverEquivalence {
+    -- Two states equal on the observer's projection give it equal answers, refusals, work charges and wake-ups over every continuation.
+    for p in ObserverPair:
+        p.left_public == p.right_public implies
+            (p.left_replies == p.right_replies
+            and p.left_refusals == p.right_refusals
+            and p.left_work == p.right_work
+            and p.left_wakeups == p.right_wakeups)
+}
+
+---- Twenty system guarantees (RTDB.System.Guarantee_<Name>)
 
 guarantee SerialHistory {
-    -- At most one writer epoch appends at any order point (log.SingleWriterEpochAtOrderPoint) and every committed record stands in one total history order.
-    for s in SystemState:
-        s.log_env.fenced_append_exclusive and s.log_env.prefix_durable
-            implies (s.single_writer_epoch_per_order_point and s.history_linear_order)
+    -- At most one writer epoch appends at any order point and every committed record stands in one total order on its line; round-free linearizable reads under the head lease observe that order.
+    -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
+    -- class: safety; Clock use 3 of 3 (head lease) for the linearizable reading only.
+    -- law: C1 (OneEpochPerPosition, InstantsStrictlyIncrease, VersionsNeverReused); log, writer, history; refined by the head register, one fenceable quorum segment per tenure and one seal rule (log.allium HeadSealIsTheOnlyAuthorityChange, HeadLeaseExcludesASuccessorFence).
+    -- Open: Writer/Port.FencedLog and TerminalLog are assumed ports with no instance from Logkeeper Ideal.Sys (log contract owner, with its negative control retryingLog).
+    (for l in Line:
+        (for a in l.records: for b in l.records:
+            a.position == b.position implies (a.epoch == b.epoch and a.content == b.content))
+        and (for a in l.tenures: for b in l.tenures: a.epoch < b.epoch implies a.last < b.first))
+    and (for r in HeadLeaseRead: r.observed_head >= r.committed_before_serve)
 }
 
 guarantee SerializableDecision {
-    -- Every guarded write evaluates its requirements, QueryClaim Unchanged guards and Absent guards against the exact state at the order point.
-    for s in SystemState:
-        s.log_env.fenced_append_exclusive
-            implies (s.guards_checked_at_order_point and s.claims_cover_read_footprint)
+    -- Every guarded write's committed record is the decision function at its ordered predecessor; its requirements, QueryClaim Unchanged guards and Absent guards answer at the order point as they did at its basis.
+    -- premises: LogSegment.FencedAppendExclusive, WitnessedInstant.WitnessIsALowerBound (clock questions).
+    -- class: safety.
+    -- law: C1 + C4 (Mediation per resolver; touch kinds point, successor, sum, box, schema, mask, scope, clock); transaction, writer, read; 04 owns the touch relation.
+    -- Open: decision disclosure (C7 label_scope on the refusal channel): a range or predicate guard over a hidden row outside the write set refuses content-dependently (typed/src/judge.rs require_visible, tx/src/transact/decide.rs claim_unchanged; 03, owner decision M26).
+    for d in Decision:
+        d.outcome == committed implies
+            (d.record_content == d.decided_at_predecessor
+            and d.basis >= d.history_floor
+            and (for q in d.questions: q.answer_at_basis == q.answer_at_order_point)
+            and (for r in d.line.records: r.position == d.predecessor + 1 implies r.content == d.decided_at_predecessor))
 }
 
 guarantee DurableAcknowledgement {
-    -- An acknowledgement is constructible only from a durable log receipt, so every acknowledged commit survives crashes and restarts.
-    for s in SystemState:
-        s.log_env.prefix_durable implies s.ack_follows_durable_receipt
+    -- An acknowledgement is constructible only from a durable log receipt, and the acknowledged record survives crashes and restarts on its database identity until a declared loss ends that identity.
+    -- premises: LogSegment.PrefixDurable, LogSegment.LostEndCertified.
+    -- class: safety.
+    -- law: C5 APPLIED clause; writer, log, transaction.
+    for o in OutcomeReport:
+        o.status == applied implies
+            (o.evidence.durable_receipt_position != null
+            and (for l in o.surviving_lines:
+                l.ended_by_loss == null or l.ended_by_loss.cut >= o.position))
 }
 
 guarantee ReferenceAnswer {
-    -- Every query answer equals the reference semantics over the captured snapshot, independent of compaction layout and side-index artefact availability.
-    for s in SystemState:
-        s.store_env.immutable_publication
-            implies (s.query_matches_reference_eval and s.representation_independent)
+    -- Every answer lies in the admissible outcome set of the reference evaluation over the captured, masked, σ-projected prefix, independent of compaction layout and side-index artefact availability.
+    -- Representation independence covers answers only, not refusals, budgets or disclosure.
+    -- Approximate answers carry a certified exact prefix and a flagged tail; text statistics are a function of the snapshot or a recorded object.
+    -- premises: StoredObject.ImmutablePublication, ReplayingBinary.EncoderIdentity.
+    -- class: safety.
+    -- law: C3; read, sql, catalog, compaction, index, search, vector, spatial.
+    for o in Observation:
+        for p in o.pages:
+            p.answer != null implies o.admissible.contains(p.answer)
 }
 
 guarantee ExactCut {
-    -- A captured read observes one immutable cut, stays stable across continuation pages, returns a QueryClaim covering its dependencies even on an empty window, and refuses cuts strictly inside an in-place restore interval.
-    for s in SystemState:
-        s.store_env.readable_until_retired
-            implies (s.captured_cut_stable and s.claims_cover_read_footprint and s.undone_reads_refused)
+    -- A captured read observes one immutable cut at (v, s, m, σ), stays at it across continuation pages or refuses ERASED_SINCE_BASIS, returns a QueryClaim covering its dependencies even on an empty window, and refuses cuts strictly inside an in-place restore interval.
+    -- premises: StoredObject.ReadableUntilRetired; for head-lease freshness also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded.
+    -- class: safety; Clock use 3 of 3 (head lease) for the freshness reading only.
+    -- law: C3 refusal form + C6; read, history; 05 owns the call-site inventory of the family re-admission.
+    for o in Observation:
+        (for p in o.pages:
+            (p.version == o.version and p.system == o.system and p.mask == o.mask and p.scope == o.scope)
+            and (p.readmitted_mask != o.mask implies p.answer == null))
+        and (for x in o.dependency_support: o.returned_claim_support.contains(x))
+        and (for r in o.line.records: (r.position == o.version and r.undone and o.claim == null) implies
+            (for p in o.pages: p.answer == null))
 }
 
 guarantee RetentionSafety {
-    -- No retained root, pinned cut, active hold or restorable floor loses any object or log frame it depends on.
-    for s in SystemState:
-        s.store_env.readable_until_retired and s.log_env.prefix_durable
-            implies s.retained_roots_and_floor_safe
+    -- No live claim — retained root, pinned cut, active hold, fork birth or restorable floor — loses any object or log frame it depends on.
+    -- A claim stops protecting only on a durable end record, a lease lapse judged by a keeper-witnessed lower bound, or an attested declared loss.
+    -- premises: StoredObject.ReadableUntilRetired, LogSegment.PrefixDurable, WitnessedInstant.WitnessIsALowerBound, LossDeclaration.LossAttestationSound.
+    -- class: safety.
+    -- law: C6 retention row and claim ends; reclamation, storage, log, history; 07 owns claim lifecycle, 06 the restore carry policy.
+    for c in Claim:
+        c.end == null implies (for o in c.depends_on: o.readable and not o.retired)
 }
 
 guarantee ReclamationProgress {
-    -- Retired tries, stray artefacts, unreferenced objects and disposed database generation series are eventually collected and deleted once no pin, hold or fork edge retains them.
-    for s in SystemState:
-        s.clock_env.monotonic_advance and s.store_env.conditional_cas_atomic
-            implies s.reclamation_reaches_unreferenced
+    -- Retired tries, stray artefacts, unreferenced objects and disposed generation series are eventually deleted once no live claim retains them.
+    -- premises: DueAction.WeakFairness, ConditionalRegister.ConditionalCasAtomic, ClockInterval.MonotonicAdvance.
+    -- class: liveness.
+    -- law: liveness family over C6; reclamation, compaction, storage.
+    -- Open: no eventual-deletion theorem under fairness exists (formal owners).
+    for r in ReclaimableObject:
+        (r.unreferenced_since != null and (for c in Claim: c.depends_on.contains(r.object) implies c.end != null))
+            implies (r.deleted_at != null and r.unreferenced_since <= r.deleted_at)
 }
 
 guarantee ExactRecovery {
-    -- Recovering from any eligible published root image plus replaying its log suffix produces the exact fold of the full prefix, with readiness determined by the recovered cut.
-    for s in SystemState:
-        s.log_env.prefix_durable and s.store_env.immutable_publication
-            implies s.checkpoint_plus_suffix_equals_fold
+    -- Installing any eligible published root image and replaying its log suffix yields the fold of the full prefix modulo the family closure, with readiness decided by the recovered cut.
+    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ReplayingBinary.EncoderIdentity.
+    -- class: safety.
+    -- law: C1 + C2; history, catalog, log.
+    -- Open: Recovery/Install rests on the oracle field VerifiedCut.certifiedBase; its foldl_append restatements retire once a product prefix-fold law replaces it (formal owners).
+    for r in Recovery:
+        r.suffix_from == r.image_through + 1 implies
+            (r.recovered_fold == r.prefix_fold_modulo_closure
+            and r.ready_cut == r.recovered_through
+            and r.recovered_through <= r.line.head
+            and r.closure.family_root == r.line.family_root)
 }
 
 guarantee DeclaredLoss {
-    -- Every unrecoverable log loss is bounded by a certified lost_end, recorded explicitly as a declared-loss successor, and never silently skipped.
-    for s in SystemState:
-        s.log_env.lost_end_certified implies s.declared_loss_bounded_by_lost_end
+    -- Every unrecoverable log loss is bounded by a certified lost end and recorded as a declared-loss succession with a new database id, whose history is the lost prefix through the cut.
+    -- The successor publishes only after every read the lost holder confirmed under its head lease (the quiet-window drain).
+    -- Acknowledged writes above the cut are lost by design: no acknowledgement path consults the head lease, and DurableAcknowledgement holds only until the declared loss ends the id.
+    -- premises: LogSegment.LostEndCertified, LossDeclaration.LossAttestationSound, LossDeclaration.QuorumGoneAfterDeclaration, LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded.
+    -- class: safety, conditioned on the external loss attestation; Clock use 2 of 3 (drain, Serve/Lease.declared_successor_closes_acks; log.allium DeclaredLossRestsOnAttestedSilence).
+    -- law: C1 succession + C5 + C6 claim end; log, history, control-plane; 06 owns the shared succession record.
+    for s in Succession:
+        s.kind == declared_loss implies
+            (s.child != s.parent
+            and s.loss != null and s.loss.segment.lost_end != null
+            and s.cut <= s.loss.segment.lost_end
+            and s.successor_serves_at != null
+            and (for a in s.lost_holder_lease_reads: a < s.successor_serves_at))
 }
 
 guarantee KeyedRetryOnce {
-    -- A submission carrying a retry key is admitted and applied at most once within its receipt namespace, and matching retries return the recorded receipt.
-    for s in SystemState:
-        s.log_env.prefix_durable implies s.retry_key_at_most_once
+    -- A submission with a retry key is applied at most once per (stable principal, exact birth, key), and a matching retry returns the recorded receipt; receipts rewind with an in-place restore, so an undone record never answers APPLIED.
+    -- premises: LogSegment.PrefixDurable, StablePrincipal.
+    -- class: safety.
+    -- law: C4 + C5 + C6; transaction, writer, control-plane.
+    -- Open: the session client key hashes an absent user as the empty principal (SubmissionKey wire_key), so the namespace is stable only where every path reaching it binds a non-anonymous principal (02, 13 X-A5).
+    for l in Line:
+        for a in l.records: for b in l.records:
+            (a.retry != null and a.retry == b.retry and not a.undone and not b.undone) implies a.position == b.position
 }
 
 guarantee LogicalErasure {
-    -- Once an erase commits, erased row values are excluded from all subsequent reads, captures, continuations, side indexes and census totals across the issuer and its descendants.
-    for s in SystemState:
-        s.log_env.prefix_durable and s.store_env.immutable_publication
-            implies s.erased_rows_unobservable
+    -- Once an erase commits at the family root, erased versions are excluded from every later read, capture, continuation, side index, census total and receipt answer of the issuer and its descendants, as if never written.
+    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication.
+    -- class: safety.
+    -- law: C7 logical_erasure from C2 + C3; erasure, read, index.
+    -- Work charges are outside this instance: erased bytes may still cost until physical settlement.
+    -- Receipts: every retained-receipt answer follows transaction.allium's one receipt rule, and a status by key of a row whose body erasure removed discloses no outcome.
+    -- Open: a retained receipt whose applied delta depends on a row a later erase covers, while the receipt's own body survives, has no redaction law (M23 dependency half; 02/05).
+    for p in ObserverPair:
+        (p.instance == logical_erasure and p.left_public == p.right_public) implies
+            (p.left_replies == p.right_replies and p.left_refusals == p.right_refusals and p.left_wakeups == p.right_wakeups)
 }
 
 guarantee PhysicalErasure {
-    -- Erased pages are patched or rewritten and superseded page keys and retired generation series are destroyed in the unversioned key home, in the serving region's copy and the recovery region's alike, before erasure settles.
-    for s in SystemState:
-        s.key_env.destroyed_key_unreadable and s.key_env.unversioned_key_home
-            implies s.erased_keys_and_pages_destroyed
+    -- Erased pages are patched or rewritten, and superseded page keys and retired generation series are destroyed in every regional copy of the unversioned key home, the recovery region's included, once every holder's key lease has lapsed, before erasure settles.
+    -- premises: KeyGeneration.DestroyedKeyUnreadableInEveryRegion, KeyGeneration.UnversionedKeyHome, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
+    -- class: safety; Clock use 1 of 3 (key-destruction leases).
+    -- law: C7 physical_erasure + C2; erasure, storage, reclamation.
+    -- Open: the recovery region's copy is unmodelled in Erase/Physical (formal owners).
+    (for s in ErasureSettlement:
+        s.settled implies
+            (for p in s.pages:
+                p.rewritten
+                and p.superseded_key.state == destroyed
+                and p.superseded_key.holder_lease_end != null
+                and p.destroyed_at != null
+                and p.destroyed_at.witnessed >= p.superseded_key.holder_lease_end))
+    and (for p in ObserverPair:
+        (p.instance == physical_erasure and p.left_public == p.right_public) implies
+            (p.left_replies == p.right_replies and p.left_refusals == p.right_refusals))
 }
 
 guarantee DefiniteOutcome {
-    -- Every write or control outcome is a typed value stating whether it NOT_APPLIED or MAY_HAVE_APPLIED, with no meaning carried in free-form strings.
+    -- Every write or control outcome states whether it NOT_APPLIED, APPLIED or MAY_HAVE_APPLIED, and each report is true for every continuation consistent with the reporter's evidence.
+    -- A lost reply, Busy, a budget lapse, overload, cancellation and expiry leave a keyed operation InDoubt until a deciding answer arrives.
+    -- premises: LogSegment.PrefixDurable, LogSegment.LostEndCertified, LossDeclaration.LossAttestationSound, StablePrincipal.
+    -- class: safety.
+    -- law: C5; transaction, control-plane, writer, session.
+    -- Open: session/src/txn.rs SubmittingMachine on_not_decided returns InDoubt to clean on a non-deciding reply, reporting NOT_APPLIED after a lost reply (02, M17).
+    --
+    -- Interface discipline (typed carriage, not the semantic law):
     -- A refusal's typed answer is chosen by its Kind leaf alone: a taken name, a fenced or stale writer epoch, a quarantine, a settled fork, a retry key conflict or expiry, an unknown table, a hold or window refusal, a retired or unsealable cut, incomplete history, a target outside the caller's scope or a ledger class.
     -- A refusal on authority answers Unauthorized, and a target outside the caller's scope answers Forbidden.
     -- A node that does not hold the database refuses NotHere, and a node whose storage is stopping refuses Stopping: another node may take the call at once.
@@ -179,55 +1057,88 @@ guarantee DefiniteOutcome {
     -- Only an anomaly's kind crosses a process or is persisted: rtdb.error.v1 carries no code (field 2 is reserved), and an anomaly decoded from it, from the cell peer protocol, from a stored receipt or recorded refusal, or from any serde carriage holds its kind's own code, rtdb.error/<family>-<leaf> (a route's or an overload dimension's own code for those kinds).
     -- Any code text RTDB writes to a carriage or to pgwire's anomaly code field is that kind's own name; an older record's code text is never read back.
     -- A decision that can read a refusal from another process reads its leaf, as when a register disposal reads a control replica's NotOwner.
-    for s in SystemState:
-        s.every_outcome_states_apply_status
+    for o in OutcomeReport:
+        (o.status == not_applied implies (for c in o.evidence.continuations: not c.records_under_key))
+        and (o.status == applied implies o.evidence.durable_receipt_position != null)
+        and (o.evidence.predates_undoing_marker implies o.status == may_have_applied)
 }
 
 guarantee ServiceProgress {
-    -- Under bounded clock skew and available capacity, non-quarantined databases serve admitted reads, writes, lifecycle transitions and due work within their deadlines.
-    for s in SystemState:
-        s.clock_env.bounded_skew and s.clock_env.monotonic_advance and s.capacity_env.admission_bounded
-            implies s.live_requests_make_progress
+    -- Non-quarantined databases answer every admitted read, write, lifecycle transition and due item within its deadline, with an answer or a refusal that is not a resource refusal, whenever its declared cost is within the envelope.
+    -- Refusing everything does not satisfy this guarantee.
+    -- premises: CapacityEnvelope.Available, DueAction.WeakFairness, ClockInterval.BoundedSkew, ClockInterval.MonotonicAdvance.
+    -- class: liveness.
+    -- law: liveness family + C6 resource row; control-plane, writer, read.
+    for r in AdmittedRequest:
+        (r.declared_cost <= r.envelope.declared and r.envelope.supplied >= r.envelope.declared and r.retry.taken_at != null)
+            implies (r.replied_at != null and r.replied_at <= r.deadline and r.reply_row != resource)
 }
 
 guarantee DatabaseNoninterference {
-    -- Operations, erasures, restores, suspensions and failures on one database never corrupt or disclose state of another database outside explicit fork lineage.
-    for s in SystemState:
-        s.key_env.generation_states_disjoint implies s.databases_isolated
+    -- Operations, erasures, restores, suspensions and failures on one database never change or disclose what another database observes, outside declared fork-lineage dependencies.
+    -- premises: GenerationStatesDisjoint, ConditionalRegister.ConditionalCasAtomic.
+    -- class: safety.
+    -- law: C7 database instance; storage, trust, control-plane.
+    for p in ObserverPair:
+        (p.instance == database and p.left_public == p.right_public) implies
+            (p.left_replies == p.right_replies and p.left_refusals == p.right_refusals
+            and p.left_work == p.right_work and p.left_wakeups == p.right_wakeups)
 }
 
 guarantee ExactLineage {
-    -- Fork births, fork-filter openings under derived sub-salts, restore chains and census moments preserve exact lineage provenance across forks, restores and declared-loss successors.
-    for s in SystemState:
-        s.log_env.prefix_durable and s.store_env.immutable_publication
-            implies s.lineage_and_fork_filters_exact
+    -- Fork births, fork-filter openings under derived sub-salts, restore chains and census moments preserve exact provenance across forks, in-place restores and declared-loss successors, each succession carrying claims by its declared policy.
+    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, SaltedCommitment.SaltedHiding.
+    -- class: safety.
+    -- law: C1 + C2; history, control-plane, log; 06 owns the shared succession record and carry policy as data.
+    for s in Succession:
+        s.cut <= s.parent_head_at_commit
+        and (s.kind == in_place_restore implies
+            (s.child == s.parent and s.carried_owners.contains(fork) and s.carried_owners.contains(recovery)))
+        and (s.kind != in_place_restore implies s.child != s.parent)
 }
 
 guarantee LocationTransparency {
-    -- Pool moves, node restarts and follower attachment preserve database identity, cut semantics, continuation validity and census continuity.
-    for s in SystemState:
-        s.store_env.conditional_cas_atomic and s.log_env.prefix_durable
-            implies s.location_transparent
+    -- Pool moves, node restarts and follower attachment preserve database identity, answers, receipts, cut semantics, continuation validity and census continuity; placement refusals are retryable NOT_APPLIED and the retry at the named target gives the placement-free reply.
+    -- premises: ConditionalRegister.ConditionalCasAtomic, LogSegment.PrefixDurable.
+    -- class: safety (the placement retry's eventual success is liveness under DueAction.WeakFairness).
+    -- law: C3 (placement is not an observation index) + C6 placement row; control-plane, read.
+    for r in Refusal:
+        r.row == placement implies (r.status == not_applied and r.retryable and r.retry_reply == r.placement_free_reply)
 }
 
 guarantee VerifiableHistory {
-    -- Sealed frame headers, chain digests, signed births and writer batch seals let any verifier of the public root verify cut provenance without revealing record salts.
-    for s in SystemState:
-        s.log_env.prefix_durable implies s.history_verifiable_from_seals
+    -- Sealed frame headers, chain digests, signed births and writer batch seals let any verifier of the public root verify cut provenance without learning record contents from salted commitments.
+    -- premises: CollisionResistant, Signature.Unforgeable, SaltedCommitment.SaltedHiding, LogSegment.PrefixDurable.
+    -- class: safety, conditioned on the cryptographic premises.
+    -- law: C1 + Crypto; log, history, trust.
+    for c in ProvenanceCheck:
+        c.accepted implies
+            (c.salts_revealed == 0
+            and c.cut <= c.line.head
+            and (for p in c.presented: for r in c.line.records:
+                p.position == r.position implies (p.content == r.content and p.epoch == r.epoch)))
 }
 
 guarantee CapabilityIsolation {
-    -- Every operation requires a valid principal credential and scoped right for its exact database, pool, label scope and action.
-    for s in SystemState:
-        s.capability_scoped_and_enforced
+    -- Every operation requires a valid principal credential and scoped right for its exact database, pool, label scope and action, and a caller observes nothing outside its scope through answers, refusals, work or wake-ups.
+    -- premises: StablePrincipal, Signature.Unforgeable.
+    -- class: safety.
+    -- law: C7 label_scope + admission; trust, transaction.
+    -- Open: range or predicate guards over hidden rows outside the write set refuse content-dependently (typed/src/judge.rs require_visible; 03, owner decision M26).
+    for p in ObserverPair:
+        (p.instance == label_scope and p.left_public == p.right_public) implies
+            (p.left_replies == p.right_replies and p.left_refusals == p.right_refusals
+            and p.left_work == p.right_work and p.left_wakeups == p.right_wakeups)
 }
 
 guarantee BoundedResources {
-    -- Memory allocation, disk spill, concurrent derivation work, fork-filter ranges, census register entries and batch sizes remain within declared capacity bounds.
-    for s in SystemState:
-        s.capacity_env.memory_bounded and s.capacity_env.spill_bounded and s.capacity_env.admission_bounded
-            implies s.resources_within_capacity
+    -- Memory, disk spill, concurrent derivation work, fork-filter ranges, census register entries and batch sizes stay within declared envelopes over logical size, and work beyond an envelope is refused by the resource row, never silently truncated.
+    -- premises: none; availability enters only ServiceProgress.
+    -- class: safety.
+    -- law: C6 resource row; read, sql, writer, control-plane.
+    -- Open: deleting the text partition-limit fallback needs a logical text envelope first, or this guarantee is vacuous for text (M15).
+    (for e in CapacityEnvelope: e.admitted <= e.declared)
+    and (for r in Refusal:
+        r.row == resource implies
+            (r.envelope != null and (r.declared_cost > r.envelope.declared or r.envelope.supplied < r.envelope.declared)))
 }
-
--- The default database name and configured single-root account name are rtdb.
--- A Flight SQL session binds its database through the x-rtdb-database request header.

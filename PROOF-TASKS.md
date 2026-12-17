@@ -1691,6 +1691,30 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
     ```
 - maps-to: `verification/rtdb/shells/funded-clock-range.json`, `verification/rtdb/SHELL-LAWS.md`.
 
+## System constitution C1–C7 over RTDB.Env
+
+- status: todo
+- note: hand-written now; it does not wait on the `spec-lean` elaborator (Pass P1, P3 deferred). Lane 01 of RTDB Kernel Phase 2 wrote the spec; no proof was written or run.
+- files: new `verification/rtdb/RTDB/Env.lean` and `verification/rtdb/RTDB/System/Constitution.lean` (inventory rows in the same commit); `verification/rtdb/RTDB/System/Scope.lean` loses its `g1`–`g20` numbering once each `Guarantee_<Name>` is stated.
+- obligation:
+  - State the `spec/rtdb.allium` premise invariants as one `RTDB.Env` structure per premise group, importing no other RTDB module.
+  - State C1–C7 (the invariant groups of `spec/rtdb.allium` "C1" to "C7") over one shared state: a tree of fenced lines with successions, the family closure, observations at `(line, v, s, m, σ)`, decisions at the ordered predecessor, outcome reports against party evidence, claims with three end sources, and observer pairs.
+  - State the twenty `RTDB.System.Guarantee_<Name>` theorems with exactly the parameters each `premises:` line names, and prove each from the existing subsystem laws `verification/rtdb/TRACE.md` § System guarantees cites, or leave it stated with the missing lemma named.
+  - Instances to compose, one per law: C1 from `Writer/Safety.one_effective_tenure` over the `FencedLog` instance (task "FencedLog and TerminalLog from Logkeeper `Ideal.Sys`"); C2 from `Erase/Forks.inherited_erase_exact`, `Erase/Keys.key_never_recreated` and the restore keep class; C3 from `Core/Temporal/Ref.answer`, `two_coordinates_needed` and the family re-admission (`database/src/read_progress.rs` `require_family_unchanged`); C4 from `Core/Resolve.resolve_serializable` restated under Mediation with the kind-indexed touch arms; C5 on a session-machine model with an in-place restore transition (`session/src/txn.rs` standing); C6 from `Reclaim/Minimality` and `Reclaim/Kernel` with the three end sources and the restore carry guard; C7 as one schema instantiated by `Read/Visibility.label_noninterference`, `Erase/Physical.erasure_complete_unrecoverable` over every regional key copy, and `System/Execution/Isolation.foreign_step_preserves_projection`.
+- maps-to: `spec/rtdb.allium` (every `guarantee` and the C1–C7 invariants); `spec/README.md` § System constitution.
+- negative controls: each guarantee fails when any one parameter its `premises:` line names is dropped; C1 fails for `retryingLog`; C3 fails for a page path that answers without the family re-admission (a descendant page across a root erase); C4 fails with the `basisRetired` arm removed and with a sum touch judged on the unprojected change (`+5` hidden, `-5` visible); C5 fails for a standing that returns from `InDoubt` to clean on a non-deciding reply, and for receipts kept across an in-place restore; C6 fails for an upper-bound lease lapse, a deletion after an incomplete walk, a restore that ends a fork claim and an unattested declared loss; C7 fails for a guard over a hidden row outside the write set that refuses content-dependently, and for a key destroyed in the serving region only.
+- Verify: `lake build RTDB.Env RTDB.System.Constitution` from `verification/rtdb`.
+
+## Retire the N > 1 Multi models (M28)
+
+- status: todo
+- note: a database is one totally ordered log under one writer; the intra-database shard runtime was deleted at `5dc3964398`, and `ShardReader`, `ShardWriter`, `take_group`, `TrimLedger`, `mark_idle`, `complete_cuts`, `split_keys` and `append_rooted` have no hit under `rust/crates`. The models stay `keep … eg-multi-holder … active` in `verification/rtdb/inventory.tsv`.
+- files: `verification/rtdb/RTDB/Multi/{Completeness,FreshRead,ReaderEpoch,IdleCover,TrimAdmission,GroupCommit,MarkerBasis,ClaimCut,RootSketches}.lean` (retire the N > 1 clauses: Completeness (b), FreshRead (c), ReaderEpoch, IdleCover (b)–(d), TrimAdmission's shard gate, GroupCommit (c)–(d), ClaimCut (c), the MarkerBasis producers); keep and rebind to the single log `Multi/ClaimCut` (a)/(b), `Multi/WriteKinds`, `Multi/RootChain` (`chain_at` is live) and `Multi/Activation`; inventory rows and fates in the same commit; `verification/rtdb/TRACE.md` rows citing `Multi/ClaimCut.an_undone_basis_is_refused_on_every_shard` (`SerializableDecision`, `ExactCut`) and `Multi/GroupCommit` (`SerialHistory`, `BoundedResources`) re-pointed to single-log statements.
+- obligation: no surviving theorem quantifies over more than one writer per database; every kept statement names a live product symbol.
+- maps-to: `spec/rtdb.allium` C1 (one fenced line per database id).
+- negative controls: none new; the retired clauses leave with their statements.
+- Verify: `lake build` of the kept `RTDB.Multi` modules from `verification/rtdb`.
+
 ## Pass P1 — `spec-lean` elaborator pin and single `proof/` Lake package
 
 - status: deferred: optional future tooling; becomes `todo` once the `spec-lean` elaborator and the Verus-to-Lean bridge have a named source and revision. Spec traceability does not wait on it: `spec/README.md` and `verification/rtdb/TRACE.md` carry it by hand.
@@ -1737,12 +1761,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - format: `RTDB.Env` generated from `spec/rtdb.allium` inside `proof/`; separate `proof/providers/` Lake package discharging provider contracts; no axioms, no TLA+.
 - files: `proof/RTDB/Env.lean` (generated from `spec/rtdb.allium`), `proof/providers/lakefile.lean` (new), `proof/providers/lake-manifest.json` (new), `proof/providers/RTDB/Providers/Logkeeper.lean` (new); retires `verification/rtdb/RTDB/Log/Logkeeper*.lean`, `verification/rtdb/RTDB/System/Multi/Logkeeper.lean`, `verification/rtdb/RTDB/System/Scope.lean`, and `require logkeeper` from the core package.
 - obligation:
-  - Generate `RTDB.Env` from `spec/rtdb.allium` holding `LogContract`, `ObjectStore`, `KeyService`, `Clock`, and `Capacity` premise structures; `RTDB.Env` imports NO other RTDB module.
-  - Quantify every `RTDB.System.Guarantee_*` theorem over the exact `RTDB.Env` premises it needs as parameters (never `axiom`s); pass `Clock` only into deadline and liveness guarantees (`ServiceProgress`, row-deadline/retention-expiry liveness), never into safety guarantees.
+  - Generate `RTDB.Env` from the premise entities and invariants of `spec/rtdb.allium` (log segment, loss declaration, object store and register, key generations in every regional copy, clock intervals, witnessed instants, capacity availability, cryptography, stable principal, fairness, encoder identity); `RTDB.Env` imports NO other RTDB module.
+  - Quantify every `RTDB.System.Guarantee_*` theorem over exactly the `RTDB.Env` invariants its `premises:` line names, as parameters (never `axiom`s). `Clock` enters safety only in `PhysicalErasure` (key-destruction leases), `DeclaredLoss` (the drain) and `SerialHistory`/`ExactCut` (head-lease reads), and otherwise only deadline and liveness guarantees.
   - Delete `Scope.lean`'s `Mode`, `inScope`, G1–G22 numbering, `clientPrincipal`, and `funded` hypotheses; deployment scope follows from which `RTDB.Env` premises a provider discharges.
   - Create `proof/providers/` requiring `proof/` and Logkeeper's published contract package at the same pinned revision as `Cargo.lock`, proving `Logkeeper.Contract -> RTDB.Env.LogContract` and Logkeeper-profile guarantee instantiations. Do NOT add `KafkaSatisfiesLogContract` (Kafka log left with Classic mode per X11).
 - maps-to: `spec/rtdb.allium`, `spec/log.allium`, `spec/storage.allium`, `spec/trust.allium`, Pass P §3.4 & X11.
-- mutation-controls: verify core `proof/` builds with zero `require logkeeper` edge and zero axioms (`#print axioms` on every `RTDB.System.Guarantee_*`); verify no safety guarantee accepts a `Clock` premise.
+- mutation-controls: verify core `proof/` builds with zero `require logkeeper` edge and zero axioms (`#print axioms` on every `RTDB.System.Guarantee_*`); verify no safety guarantee other than the three named clock uses accepts a `Clock` premise.
 
 ## Pass P4 — In-place Verus contracts on product functions and external Verus-to-Lean bridge
 
