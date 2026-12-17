@@ -450,7 +450,7 @@ rule HeadLeaseExcludesASuccessorFence {
     -- The lease runs from the local send of the latest quorum-acknowledged append on the current segment, never from the acknowledgement's receipt, on a lease clock that counts host suspension.
     -- Logkeeper owns the rule (logkeeper_contract::head_lease_holds over law::head_lease_holds, CONTRACT §5 "Writer authority and the head lease"); RTDB keeps no copy of the margin.
     -- Premise L-quiet: a keeper joins a fence of a live segment before one quiet window q without an append or beacon from its writer only for the segment key's holder (Logkeeper HolderFence; law::fence_wait, Refusal::NotSilent), and fence and acknowledgement quorums intersect.
-    -- The node identity key alone is not the holder: a restarted or duplicate process under the same identity waits out q like any successor (13 C02-2, Provider contract LK-15 closed by Logkeeper 5ce56943).
+    -- The node identity key alone is not the holder: a restarted or duplicate process under the same identity waits out q like any successor (13 C02-2, Provider contract LK-12 holder clause, Logkeeper 5ce56943; residual external X-6).
     -- Premise L-clock: every writer and keeper clock runs within 1000 ppm of real time (law LEASE_RATE_PPM); the margin ceil(q / 500) plus 1 ms timer precision covers the q (1 - d) / (1 + d) bound.
     -- A fence seen, an unknown append or a pending reseal ends the lease at once; a holder fence by this writer breaks the writer first, so it ends the lease before any keeper admits it.
     -- The scope checks share one lease-or-observe owner (log/src/segment_log.rs SeatedLog::head_epoch); they bear no SerialHistory safety: keepers refuse a stale epoch's appends whatever the writer believes.
