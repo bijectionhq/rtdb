@@ -1668,7 +1668,6 @@ async fn spatial_answer<S: SectionSource>(
         } else {
             // One row can post to several leaves and rings. Keep the exact
             // top-k window across batches until the entire ring is certified.
-            let mut seen = BTreeSet::new();
             loop {
                 let mut ranges = Vec::new();
                 for range in places.iter().flat_map(|place| probe.ranges(place)) {
@@ -1681,7 +1680,8 @@ async fn spatial_answer<S: SectionSource>(
                     while entries.peek().is_some() {
                         let mut candidates = BTreeSet::new();
                         for entry in entries.by_ref().take(128) {
-                            let (_, id, place) = probe.leaf_order(entry, 0)?;
+                            let (leaf, id, place) = probe.leaf_order(entry, 0)?;
+                            if !probe.meets_ring(entry, leaf)? { continue; }
                             let key = rtdb_value::place::row_key(&place, &id);
                             if !query.staged.edits(&key) { candidates.insert((key, entry.version)); }
                         }
@@ -1690,9 +1690,8 @@ async fn spatial_answer<S: SectionSource>(
                         let found = captured.rows(defined, points, None, budget).await?;
                         for (version, (row, origin)) in found.into_iter().flatten() {
                             let identity = (row.key(), version);
-                            if !candidates.contains(&identity) || !query.predicate.valid.admits(&row.valid)
-                                || !access.rows().admits(captured.visibility_column(&table).and_then(|column| row.visibility_label(column)))
-                                || !seen.insert(identity) { continue; }
+                            if !candidates.remove(&identity) || !query.predicate.valid.admits(&row.valid)
+                                || !access.rows().admits(captured.visibility_column(&table).and_then(|column| row.visibility_label(column))) { continue; }
                             probe.charge_candidate()?;
                             if let Some(work) = &mut work {
                                 work.examined(1, true);

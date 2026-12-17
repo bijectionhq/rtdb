@@ -111,9 +111,12 @@ impl<'a> SpatialProbe<'a> {
 
     /// The current ring's posting ranges at `place`, and over a geometry column the cells reaching into each range.
     pub fn ranges<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
+        // Several ranges may seek the same ancestor or contain its first
+        // leaf directly. Visit each physical key only once in this ring.
+        let ranges = LeafRange::union(self.leaves.iter().flat_map(|leaves| self.reaching(*leaves)).collect());
         self.prefixes.iter().flat_map(move |prefix| {
             let prefix = ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values");
-            self.leaves.iter().flat_map(|leaves| self.reaching(*leaves)).map(move |leaves| leaves.keys(&prefix)).collect::<Vec<_>>()
+            ranges.iter().map(|leaves| leaves.keys(&prefix)).collect::<Vec<_>>()
         })
     }
 
@@ -131,22 +134,24 @@ impl<'a> SpatialProbe<'a> {
     /// The posting ranges of one leaf range at `place`, one per partition tuple, and over a geometry column the cells
     /// reaching into it from before it, which stand at its first leaf.
     pub fn leaf_ranges<'p>(&'p self, place: &'p [u8], leaves: LeafRange) -> impl Iterator<Item = KeyRange> + 'p {
-        let reaching: Vec<_> = self.reaching(leaves).into_iter().skip(1).collect();
+        let reaching = self.reaching(leaves);
         self.prefixes.iter().flat_map(move |prefix| {
             let prefix = ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values");
-            let mut range = leaves.keys(&prefix);
-            // Seek directly into even a single crowded leaf. Keep the same identity
-            // for a hit cursor because another valid slice may follow it.
-            if let Shape::Spatial { after: Some(after), .. } = &self.query.shape
-                && leaves.first == after.position.cell
-            {
-                let at = &after.position;
-                ordered_bytes(&at.id, &mut range.0);
-                if place < at.place.as_slice() || (place == at.place.as_slice() && at.version == Version(u64::MAX)) {
-                    range.0 = successor(&range.0);
+            reaching.iter().map(|seek| {
+                let mut range = seek.keys(&prefix);
+                // Ancestor postings stand at this same logical floor. Skip
+                // the consumed IDs there too, retaining later valid slices.
+                if let Shape::Spatial { after: Some(after), .. } = &self.query.shape
+                    && leaves.first == after.position.cell
+                {
+                    let at = &after.position;
+                    ordered_bytes(&at.id, &mut range.0);
+                    if place < at.place.as_slice() || (place == at.place.as_slice() && at.version == Version(u64::MAX)) {
+                        range.0 = successor(&range.0);
+                    }
                 }
-            }
-            std::iter::once(range).chain(reaching.iter().map(|leaves| leaves.keys(&prefix)).collect::<Vec<_>>())
+                range
+            }).collect::<Vec<_>>()
         })
     }
 
@@ -161,18 +166,14 @@ impl<'a> SpatialProbe<'a> {
     /// a shape at the first leaf where its cover meets the read's leaves, at or after the continuation. Every other
     /// entry is another posting of a row the read meets elsewhere, so its row is not read.
     pub fn meets_here(&self, entry: &SignedEntry, order: &LeafOrder) -> ReadResult<bool> {
-        let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
         let (_, leaf, _) = split(entry, self.partitions.len())?;
-        let body = entry.payload.len().checked_sub(8).map(|length| &entry.payload[..length]).ok_or_else(corrupt)?;
-        let at = match Posted::decode(body).ok_or_else(corrupt)? {
-            Posted::Point(_) => Some(leaf),
-            Posted::Shape(cover) => {
-                let own = cover.iter().find(|cell| cell.first == leaf).ok_or_else(corrupt)?;
-                let meets = LeafRange::first_meeting(std::slice::from_ref(own), &self.full);
-                meets.filter(|meets| LeafRange::first_meeting(&cover, &self.full) == Some(*meets))
-            }
-        };
-        Ok(at == Some(order.0) && self.resumes(order))
+        Ok(posting_meeting(entry, leaf, &self.full, &[])? == Some(order.0) && self.resumes(order))
+    }
+
+    /// Distance order is independent of traversal order. Fetch a shape
+    /// at the first posting meeting the first ring that reaches it.
+    pub(crate) fn meets_ring(&self, entry: &SignedEntry, leaf: u64) -> ReadResult<bool> {
+        Ok(posting_meeting(entry, leaf, &self.leaves, &self.sought)?.is_some())
     }
 
     pub fn resumes_here(&self, cell: u64, row: &Row) -> bool {
@@ -294,6 +295,26 @@ impl<'a> SpatialProbe<'a> {
         let score = self.area.shape_score(geometry, &mut GeometryWork::default()).map_err(geometry_limit)?;
         Ok(score.map(|score| Rank { score, cell }))
     }
+}
+
+/// Ancestor seeks also return unrelated smaller cells and points at
+/// the same physical key. Only the canonical posting may fetch the row.
+fn posting_meeting(entry: &SignedEntry, leaf: u64, leaves: &[LeafRange], prior: &[LeafRange]) -> ReadResult<Option<u64>> {
+    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
+    let body = entry.payload.len().checked_sub(8).map(|length| &entry.payload[..length]).ok_or_else(corrupt)?;
+    let posted = Posted::decode(body).ok_or_else(corrupt)?;
+    let point = [LeafRange { first: leaf, last: leaf }];
+    let cover = match &posted {
+        Posted::Point(_) => point.as_slice(),
+        Posted::Shape(cover) => cover.as_slice(),
+    };
+    let own = cover.iter().find(|cell| cell.first == leaf).ok_or_else(corrupt)?;
+    Ok(canonical_meeting(own, cover, leaves, prior))
+}
+
+fn canonical_meeting(own: &LeafRange, cover: &[LeafRange], leaves: &[LeafRange], prior: &[LeafRange]) -> Option<u64> {
+    let at = LeafRange::first_meeting(std::slice::from_ref(own), leaves)?;
+    (LeafRange::first_meeting(cover, leaves) == Some(at) && LeafRange::first_meeting(cover, prior).is_none()).then_some(at)
 }
 
 /// An entry's place, leaf cell and row id, after `partitions` ordered partition fields.
@@ -470,7 +491,7 @@ mod tests {
 
     fn region(rings: &[&[[f64; 2]]], distance_m: Option<f64>) -> SpatialArea {
         let polygon = rings.iter().map(|ring| ring.to_vec()).collect();
-        let geometry = Geometry::new(GeometryKind::Polygon, Coords::Polygons(vec![polygon]), GeometrySpace::wgs84_xy());
+        let geometry = Geometry::new(GeometryKind::Polygon, Coords::Lines(polygon), GeometrySpace::wgs84_xy());
         SpatialArea::Intersects { wkb: geometry.wkb(), distance_m: distance_m.map(F64) }
     }
 
@@ -563,6 +584,20 @@ mod tests {
         assert!((distance - 166_979.24).abs() < 1.0, "{distance}");
         let around = vec![vec![[179.0, -1.0], [-179.0, -1.0], [-179.0, 1.0], [179.0, 1.0], [179.0, -1.0]]];
         assert_eq!(shape(&near, GeometryKind::Polygon, Coords::Lines(around)), Some(0.0));
+    }
+
+    #[test]
+    fn only_the_first_intersecting_posting_of_the_first_ring_fetches_a_shape() {
+        let span = |first, last| LeafRange { first, last };
+        let ring = [span(7, 9), span(21, 25)];
+        let cover = [span(1, 7), span(17, 23)];
+        assert_eq!(canonical_meeting(&cover[0], &cover, &ring, &[]), Some(7));
+        assert_eq!(canonical_meeting(&cover[1], &cover, &ring, &[]), None);
+        assert_eq!(canonical_meeting(&cover[1], &cover, &ring[1..], &ring[..1]), None);
+        // Same ancestor key as the first posting, but neither intersects.
+        for cell in [span(1, 1), span(1, 3)] {
+            assert_eq!(canonical_meeting(&cell, &[cell], &ring, &[]), None);
+        }
     }
 
     #[test]

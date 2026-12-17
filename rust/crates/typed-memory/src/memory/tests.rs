@@ -2192,7 +2192,7 @@ fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_dele
     assert_eq!(region(SpatialArea::Within { west: F64(-180.0), south: F64(-90.0), east: F64(180.0), north: F64(90.0) }),
         live.keys().copied().collect::<Vec<_>>());
     let ring = vec![[-80.0, 35.0], [10.0, 35.0], [10.0, 55.0], [-80.0, 55.0], [-80.0, 35.0]];
-    let atlantic = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring]]), GeometrySpace::wgs84_xy()).wkb();
+    let atlantic = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring]), GeometrySpace::wgs84_xy()).wkb();
     assert_eq!(region(SpatialArea::Intersects { wkb: atlantic.clone(), distance_m: None }), vec![7, 8]);
     assert_eq!(region(SpatialArea::Intersects { wkb: atlantic, distance_m: Some(F64(1.0)) }), vec![7, 8]);
     for (centre, radius) in [([180.0, 0.0], 200_000.0), ([2.35, 48.85], 10_000.0), ([151.2, -33.87], 1_000.0), ([0.0, 89.0], 1.0e7)] {
@@ -2293,14 +2293,14 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
         Mutation::Put { table, row }
     };
     // A polygon with a hole, a line across the antimeridian, a point and an empty geometry.
-    let holed = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(0.0, 0.0, 20.0, 20.0), ring(5.0, 5.0, 15.0, 15.0)]), wgs84.clone());
+    let holed = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(0.0, 0.0, 20.0, 20.0), ring(5.0, 5.0, 15.0, 15.0).into_iter().rev().collect()]), wgs84.clone());
     let seam = Geometry::new(Kind::LineString, Coords::Points(vec![[170.0, 1.0], [-170.0, 1.0]]), wgs84.clone());
     let point = Geometry::new(Kind::Point, Coords::Point([10.0, 10.0]), wgs84.clone());
     let empty = Geometry::new(Kind::Polygon, Coords::Empty, wgs84.clone());
     apply(&mut db, 2, vec![shape(1, &holed), shape(2, &seam), shape(3, &point), shape(4, &empty)]);
 
     let scope = ReaderScope::Unrestricted;
-    let region = |geometry: &Geometry, distance_m: Option<f64>, limit: usize| Query {
+    let region = |geometry: &Geometry, distance_m: Option<f64>, limit: u32| Query {
         shape: Shape::Spatial {
             index: "by_shape".into(),
             area: SpatialArea::Intersects { wkb: geometry.wkb(), distance_m: distance_m.map(F64) },
@@ -2335,13 +2335,18 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
     assert_eq!(ids(&db, region(&beside, Some(60_000.0), 10)).0, vec![1]);
 
     // A page of one resumes after its shape and never repeats it.
-    let (first, resume) = ids(&db, region(&world, None, 1));
-    let mut next = region(&world, None, 10);
-    let Shape::Spatial { after, .. } = &mut next.shape else { unreachable!() };
-    *after = resume;
-    let (rest, _) = ids(&db, next);
-    assert_eq!(first.len() + rest.len(), 3);
-    assert!(!rest.contains(&first[0]));
+    let mut next = region(&world, None, 1);
+    let mut paged = Vec::new();
+    for index in 0..3 {
+        let (page, resume) = ids(&db, next.clone());
+        assert_eq!(page.len(), 1);
+        assert_eq!(resume.is_none(), index == 2);
+        paged.extend(page);
+        let Shape::Spatial { after, .. } = &mut next.shape else { unreachable!() };
+        *after = resume;
+    }
+    paged.sort_unstable();
+    assert_eq!(paged, every);
 
     // Distance reads rank shapes by their nearest part.
     let near = |lon, lat, radius_m| Query {
@@ -2353,6 +2358,15 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
         ..text()
     };
     assert_eq!(ids(&db, near(10.0, 10.0, 600_000.0)).0, vec![3, 1]);
+
+    let mut ranked = near(10.0, 10.0, 600_000.0);
+    let Shape::Spatial { limit, .. } = &mut ranked.shape else { unreachable!() };
+    *limit = 1;
+    let (closest, cursor) = ids(&db, ranked.clone());
+    assert_eq!(closest, vec![3]);
+    let Shape::Spatial { after, .. } = &mut ranked.shape else { unreachable!() };
+    *after = Some(cursor.unwrap());
+    assert_eq!(ids(&db, ranked), (vec![1], None));
 
     // Moving the polygon away and deleting the line retracts every cell posting of their old versions.
     let moved = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(100.0, 70.0, 110.0, 75.0)]), wgs84);

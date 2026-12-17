@@ -57,7 +57,10 @@ A spatial page holds up to 4,096 hits; text, vector and fused pages hold 128.
 Over a geometry column each leaf range also seeks the first leaf of every larger cell that reaches into it from before it (`LeafRange::ancestor_firsts`), and the section fetch starts at the first leaf of the envelope's face.
 Such a cell stands at the range's first leaf.
 A shape stands in a region's order at the first leaf where its cover meets the read's leaves before any continuation clips them (`LeafRange::first_meeting`); its other postings are dropped (`SpatialProbe::meets_here`), so it is read once per read and once across pages, without state.
-A distance read scores each shape version once across rings.
+A distance read merges overlapping physical seeks within a ring.
+Before fetching a row it discards postings outside the logical ring, secondary postings and shapes reached in earlier rings.
+This also excludes unrelated points at ancestor keys from the candidate budget.
+The admitted row version still decides the exact score, even if it lies beyond the current ring.
 The fetched row decides a shape (`SpatialProbe::row_score`): a region intersects it or lies within its distance, and a distance read scores it by the geodesic distance to its nearest part.
 A box read over a geometry column is refused: no exact predicate relates a longitude and latitude box to a shape, so such a read uses `Intersects` with a polygon.
 

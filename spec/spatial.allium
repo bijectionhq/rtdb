@@ -78,6 +78,8 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A region spends its bound on visible live identities in that order before residual filtering.
     -- A cut after the last admitted identity skips that entire key, including every slice, even in a single crowded leaf.
     -- Replay uses the same order and admission, and a page may be empty with a continuation.
+    -- A distance page fetches only the first posting meeting the first ring reached by a cover.
+    -- Points sharing ancestor keys outside the ring do not spend the candidate bound.
     -- A distance page scores each admitted version once across rings and refuses beyond its candidate bound.
     -- Geometry work is bounded separately per admitted row. Hidden versions neither count nor name a cut.
     -- Over a geometry column a posting not where the read meets its row reads no row and spends nothing; the section budget bounds such postings.
