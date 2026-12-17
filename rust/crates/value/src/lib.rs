@@ -17,6 +17,7 @@ pub mod decimal_text;
 pub mod epoch_timestamp;
 pub mod schema;
 pub mod diagnostics;
+pub mod domain;
 pub mod error;
 pub mod errors;
 pub mod exact_sum;

@@ -874,6 +874,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
         expires: true,
         indexes: Vec::new(),
         place_by: None,
+        domain: None,
     };
     let schema = arrow_read_schema(&def);
     let mut units_builder = ListBuilder::new(BinaryBuilder::new())

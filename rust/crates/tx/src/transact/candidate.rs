@@ -296,7 +296,7 @@ impl<'a> Candidate<'a> {
         for op in ops {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(&effect, true)?,
-                super::adapter_resolve::LoweredOp::TypedStorage { table, columns } => self.define_typed_storage(&table, &columns)?,
+                super::adapter_resolve::LoweredOp::TypedStorage { table, columns, domain } => self.define_typed_storage(&table, &columns, domain)?,
                 super::adapter_resolve::LoweredOp::Put { table, id, valid, mut cells, source } => {
                     if let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
                         && let Some(def) = rtdb_typed::erase::binding::system_definition(&name)
@@ -736,12 +736,16 @@ impl<'a> Candidate<'a> {
     }
 
     /// Installs the backing storage of a typed table or index without applying the document-schema key contract.
-    /// Typed keys and user columns are admitted against their registry row.
+    /// Typed keys and user columns are admitted against their registry row. The table keeps the dependency domain its
+    /// definition declares, which the typed registry holds fixed across redefinitions.
     fn define_typed_storage(
-        &mut self, table: &TableRef, columns: &StructFields<LogicalType>,
+        &mut self, table: &TableRef, columns: &StructFields<LogicalType>, domain: Option<rtdb_value::domain::DomainDecl>,
     ) -> Result<()> {
         self.require_unrestricted()?;
         validate_table(table)?;
+        if let Some(domain) = &domain {
+            self.admit_domain(domain)?;
+        }
         self.fold_tallies()?;
         let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         definition.schema.widen(columns)?;
@@ -749,9 +753,31 @@ impl<'a> Candidate<'a> {
             definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
         }
         definition.erasable = true;
+        definition.domain = domain;
         self.define(table, &definition)?;
         self.declared.insert(table.clone());
         Ok(())
+    }
+
+    /// Admits a definition's dependency domain: one shape per name for the life of the database, the shape its epochs
+    /// already hold or another table of this head declares, and at most [`MAX_DOMAINS`] names, so the epochs the head
+    /// persists stay bounded. Refused `rtdb.domain/invalid` before any effect.
+    ///
+    /// [`MAX_DOMAINS`]: rtdb_value::domain::MAX_DOMAINS
+    fn admit_domain(&self, domain: &rtdb_value::domain::DomainDecl) -> Result<()> {
+        use rtdb_value::domain::{DomainShape, MAX_DOMAINS};
+        let refuse = |message: String| Anomaly::from_code(rtdb_value::errors::DOMAIN_INVALID, message);
+        let mut known: BTreeMap<&rtdb_value::domain::DomainName, DomainShape> = self.meta.index().structural_epochs().domains()
+            .map(|(name, epoch)| (name, epoch.shape())).collect();
+        for declared in self.meta.tables(self.cut.basis).filter_map(|(_, definition)| definition.domain.as_ref()) {
+            known.entry(&declared.name).or_insert(declared.shape());
+        }
+        match known.get(&domain.name) {
+            Some(shape) if *shape != domain.shape() =>
+                Err(refuse(format!("The dependency domain {} is declared with another partitioning", domain.name))),
+            None if known.len() >= MAX_DOMAINS => Err(refuse(format!("A database declares at most {MAX_DOMAINS} dependency domains"))),
+            _ => Ok(()),
+        }
     }
 
     fn declare(&mut self, table: &TableRef, change: &Declaration) -> Result<()> {
@@ -907,7 +933,7 @@ impl<'a> Candidate<'a> {
             Declaration::Drop => definition = BranchTable {
                 generation: cut.basis.position(), dropped: true, erasable: definition.erasable,
                 visibility: definition.visibility, single_label_per_tx: definition.single_label_per_tx,
-                history: definition.history,
+                history: definition.history, domain: definition.domain,
                 ..BranchTable::default()
             },
             Declaration::Visibility(visibility) => {

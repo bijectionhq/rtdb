@@ -71,7 +71,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, census_moment\\)\\?, floor, &addresses, kept_owner\\)\\?\\s*\\.with_structural_change\\(crate::record_effect::structural_change\\(!metadata\\.defines\\(\\)\\.is_empty\\(\\), effects\\)\\);\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
+        "stage settlement folds in the same transaction metadata as the receipt": "let folded = metadata\\.fold\\(&before\\.advance_at\\(cut, census_moment\\)\\?, floor, &addresses, kept_owner\\)\\?;\\s*(//[^\\n]*\\n\\s*)*let structural = crate::record_effect::structural_change\\(metadata\\.defines\\(\\), effects,\\s*&\\|table\\| folded\\.index\\(\\)\\.definition\\(table, cut\\.basis\\)\\.and_then\\(\\|definition\\| definition\\.domain\\.as_ref\\(\\)\\)\\);\\s*let mut meta = folded\\.with_structural_change\\(structural\\);\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
       }
     },
     {

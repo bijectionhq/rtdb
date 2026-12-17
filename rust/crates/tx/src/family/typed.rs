@@ -284,7 +284,25 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> prot
         visibility_column: visibility.map(|visibility| visibility.column.clone()),
         placed_by_key_place: def.place_by.as_ref().map(|_| true),
         uncovered_fields: Vec::new(),
+        domain: def.domain.as_ref().map(|domain| proto::TypedDomainDecl {
+            name: Some(domain.name.as_str().to_owned()),
+            partitioned: Some(domain.partition.is_some()),
+            partition_columns: domain.partition_columns().to_vec(),
+        }),
     }
+}
+
+fn domain_of(domain: proto::TypedDomainDecl) -> Result<rtdb_value::domain::DomainDecl> {
+    let partitioned = required(domain.partitioned, "a domain's partitioning")?;
+    if !partitioned && !domain.partition_columns.is_empty() {
+        return Err(invalid("A whole domain names no partition column"));
+    }
+    let decl = rtdb_value::domain::DomainDecl {
+        name: rtdb_value::domain::DomainName::new(required(domain.name, "a domain's name")?)?,
+        partition: partitioned.then_some(domain.partition_columns),
+    };
+    decl.validate()?;
+    Ok(decl)
 }
 
 pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef> {
@@ -296,6 +314,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         valid_time: required(def.valid_time, "a definition's valid-time flag")?,
         expires: required(def.expires, "a definition's expiry flag")?,
         place_by: def.placed_by_key_place.unwrap_or(false).then(rtdb_typed::model::PlaceBy::place),
+        domain: def.domain.map(domain_of).transpose()?,
     })
 }
 
@@ -1878,6 +1897,7 @@ mod tests {
             valid_time: true,
             expires: false,
             place_by: Some(rtdb_typed::model::PlaceBy::place()),
+            domain: None,
         };
         let add = BoundedAdd {
             bound_debits: Default::default(),

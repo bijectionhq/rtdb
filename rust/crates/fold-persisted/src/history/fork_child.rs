@@ -261,7 +261,7 @@ impl DbHead {
             global_generations: global_generations.through(selected.basis.version()),
             custody_edep: custody_edep.through(selected.basis.version()),
             live,
-            structural_epochs: super::StructuralEpochHistory::inherited(structural_epochs.head().advanced(super::StructuralMask::ALL)),
+            structural_epochs: super::StructuralEpochHistory::inherited(structural_epochs.head().advanced_all()),
             ..fresh
         };
         let rest = HostRegisters(

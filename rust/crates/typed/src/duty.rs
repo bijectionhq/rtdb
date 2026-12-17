@@ -27,6 +27,7 @@ pub fn definition(table: TableName) -> TableDef {
         valid_time: false,
         expires: false,
         place_by: Some(PlaceBy::place()),
+        domain: None,
     }
 }
 

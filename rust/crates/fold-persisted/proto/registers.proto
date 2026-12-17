@@ -376,6 +376,15 @@ message BranchTableEntry {
   reserved 14;
   reserved "staged_side_indexes";
   repeated SideIndexStageEntry side_index_stages = 15;
+  // The dependency domain the table's writes advance, absent for a table that declares none.
+  optional DomainDeclEntry domain = 16;
+}
+
+message DomainDeclEntry {
+  optional string name = 1;
+  // True for a partitioned domain, whose partition columns are `partition_columns` (possibly none).
+  optional bool partitioned = 2;
+  repeated string partition_columns = 3;
 }
 
 message IndexSinceEntry {

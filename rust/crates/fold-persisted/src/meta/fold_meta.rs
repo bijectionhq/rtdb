@@ -148,6 +148,10 @@ pub struct BranchTable {
     /// Declared history readability of the table; defaults to [`HistoryAccess::Current`].
     #[serde(default)]
     pub history: HistoryAccess,
+    /// The dependency domain each committed write of the table's rows advances (spec/writer.allium `StructuralEpochs`),
+    /// fixed by the typed definition that declared the table and kept across a drop; `None` advances no domain.
+    #[serde(default)]
+    pub domain: Option<rtdb_value::domain::DomainDecl>,
 }
 
 impl BranchTable {

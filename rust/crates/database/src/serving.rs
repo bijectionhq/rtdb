@@ -456,20 +456,19 @@ impl HostedDatabase {
         self.database_id
     }
 
-    /// The structural epochs in force at `version` of this attachment's applied history: the head's own for its
-    /// version, and those its bounded epoch history kept for an earlier one, refused `CutRetired` once it no longer
-    /// reaches back (spec/read.allium `ReadWithEpoch`).
-    pub async fn structural_epochs_at(
+    /// Checks `expected` against the structural epochs in force at `version` of this attachment's applied history:
+    /// the head's own for its version, and those its bounded epoch history kept for an earlier one, refused
+    /// `CutRetired` once it no longer reaches back (spec/read.allium `ReadWithEpoch`).
+    pub async fn check_structural_epochs_at(
         &self, version: rtdb_value::coord::Version, expected: &rtdb_fold_persisted::history::EpochExpectation,
-    ) -> Result<rtdb_fold_persisted::history::StructuralEpochs> {
-        let head = self.current_head().await?;
+    ) -> std::result::Result<rtdb_fold_persisted::history::ObservedEpochs, rtdb_fold_persisted::history::EpochRefusal> {
+        use rtdb_fold_persisted::history::EpochRefusal;
+        let head = self.current_head().await.map_err(EpochRefusal::Refused)?;
         if version > head.fold().applied_version() {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS,
-                "The database has no transaction at this basis"));
+            return Err(EpochRefusal::Refused(rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS,
+                "The database has no transaction at this basis")));
         }
-        let index = head.fold().meta.index();
-        index.admit_epoch_expectation(expected)?;
-        index.structural_epochs_at(version)
+        head.fold().meta.index().check_structural_epochs(Some(version), expected)
     }
 
     pub fn capability_scope(&self) -> Option<(&str, &[u8])> {
@@ -2380,6 +2379,7 @@ mod columnar_submit_tests {
             valid_time: true,
             expires: true,
             place_by: None,
+            domain: None,
         };
         let defined = Defined::fresh(def.clone());
 

@@ -465,6 +465,7 @@ fn definition() -> Mutation {
         } }],
         valid_time: false, expires: false,
         place_by: None,
+        domain: None,
     })
 }
 
@@ -1913,6 +1914,7 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
         ],
         indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "destination".into()] } }],
         valid_time: true, expires: false, place_by: None,
+        domain: None,
     };
     apply(&mut root, 1, vec![Mutation::Define(data), Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }]);
     let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
@@ -3334,6 +3336,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
             name: format!("by_{column}"), kind: IndexKind::Ordered { columns: vec![column.into()] },
         }).to_vec(),
         valid_time: false, expires: false, place_by: None,
+        domain: None,
     };
     let row = |id: u8, a: &str, b: &str| Mutation::Put { table: table(), row: PutRow {
         bound_debits: Default::default(),
@@ -3459,6 +3462,7 @@ fn a_column_label_count_holds_only_its_admitted_label_ranges() {
         ],
         indexes: vec![IndexDef { name: "by_label".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "kind".into()] } }],
         valid_time: false, expires: false, place_by: None,
+        domain: None,
     };
     let governed = Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } };
     let row = |label: &[u8], id: u8| Mutation::Put { table: table(), row: PutRow {
@@ -5418,6 +5422,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
         valid_time: false, expires: false, place_by: None,
+        domain: None,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let member = |number| format!("tenant\0{number:03}").into_bytes();
@@ -5505,6 +5510,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
         ],
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
         valid_time: true, expires: false, place_by: None,
+        domain: None,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(definition)]);
     let grant = |id: &[u8], rank, from, to| Mutation::Put { table: registry.clone(), row: PutRow {
@@ -5595,6 +5601,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         ],
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
         valid_time: true, expires: false, place_by: None,
+        domain: None,
     })]);
     let grant = |id, member: &[u8], rank, from| Mutation::Put { table: registry.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -5770,6 +5777,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
         valid_time: false, expires: false, place_by: None,
+        domain: None,
     })]);
     let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
         bound_debits: Default::default(),

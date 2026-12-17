@@ -75,6 +75,7 @@ mod tests {
         let definition = TableDef {
             table, columns: vec![ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
             indexes: Vec::new(), valid_time: true, expires: false, place_by: None,
+            domain: None,
         };
         let key = DeclaredReactionKey::bind(&definition, "queue").unwrap();
         let row = |queue: &str, body: &str| Row {

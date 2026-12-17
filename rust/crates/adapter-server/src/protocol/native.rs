@@ -914,6 +914,7 @@ mod tests {
         let another = TableName::new("app", "other").unwrap();
         let def = TableDef {
             table: table.clone(), columns: vec![], indexes: vec![], valid_time: true, expires: true, place_by: None,
+            domain: None,
         };
         let generation = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 2 };
         let second = rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 4 };

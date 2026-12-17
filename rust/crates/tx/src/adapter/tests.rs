@@ -147,6 +147,7 @@ fn def() -> TableDef {
         valid_time: false,
         expires: false,
         place_by: None,
+        domain: None,
     }
 }
 
@@ -745,6 +746,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         valid_time: false,
         expires: false,
         place_by: None,
+        domain: None,
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));

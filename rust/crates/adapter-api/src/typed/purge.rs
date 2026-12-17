@@ -271,6 +271,7 @@ mod tests {
         submit(&mut db, 1, vec![Mutation::Define(TableDef {
             table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false,
             place_by: None,
+            domain: None,
         })]);
         submit(&mut db, 2, vec![Mutation::Put { table, row: PutRow {
             bound_debits: Default::default(),

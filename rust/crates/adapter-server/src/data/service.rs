@@ -446,22 +446,25 @@ fn epoch_mismatch_status(head: proto::Cut) -> Status {
 }
 
 /// Checks a read's body epoch expectation against the persisted structural epochs in force at the cut its first page
-/// answers at, which a historical cut takes from the head's bounded epoch history; a hit carries those epochs on the
-/// page, and a miss refuses the read EpochMismatch before any page is released.
+/// answers at, which a historical cut takes from the head's bounded epoch history; a hit carries the epochs of every
+/// entry on the page (none for an observe-only entry of a domain the cut does not declare, and no erasure epoch on a
+/// database with ancestors), a checked entry of an undeclared domain refuses the read Unsupported, and a miss refuses
+/// it EpochMismatch, both before any page is released.
 async fn check_read_epochs(
     attachment: &rtdb_database::serving::HostedDatabase, expected: &rtdb_tx::adapter::EpochExpectation,
     first: &mut proto::ReadReply,
 ) -> Result<(), Status> {
     let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome else { return Ok(()) };
     let version = rtdb_value::coord::Version(page.cut.as_ref().map_or(0, |cut| cut.position));
-    let epochs = attachment.structural_epochs_at(version, expected).await.map_err(pre)?;
-    if let Err(mismatch) = epochs.check(expected) {
-        return Err(status_from_refusal(
+    let observed = match attachment.check_structural_epochs_at(version, expected).await {
+        Ok(observed) => observed,
+        Err(rtdb_tx::adapter::EpochRefusal::Refused(refusal)) => return Err(pre(refusal)),
+        Err(rtdb_tx::adapter::EpochRefusal::Mismatch(mismatch)) => return Err(status_from_refusal(
             proto::Refusal::new(crate::protocol::epochs::mismatch_reason(expected, &mismatch), RefusalEffect::NotApplied),
             "The structural epochs at the read's cut differ from its expectation",
-        ));
-    }
-    page.epochs = Some(crate::protocol::epochs::epochs_to_wire(&epochs));
+        )),
+    };
+    page.epochs = Some(crate::protocol::epochs::epochs_to_wire(expected, &observed));
     Ok(())
 }
 
@@ -2476,6 +2479,7 @@ mod tests {
                     valid_time: false,
                     expires: false,
                     place_by: None,
+                    domain: None,
                 }),
                 Mutation::Put {
                     table: grants_table,
@@ -2671,18 +2675,20 @@ mod tests {
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
-        let bucket = |key: &[u8]| rtdb_tx::adapter::GrantBucket::of_key(key).index();
-        let key_a = b"principal:alice";
-        let bucket_a = bucket(key_a);
-        let key_b = (0u32..500)
-            .map(|n| format!("principal:bob-{n}").into_bytes())
-            .find(|key| bucket(key) != bucket_a)
+        // `app.grants` declares the partitioned domain `grants`, by its rows' keys and their `holder` values.
+        const PLACE: &[u8] = b"p";
+        let grants_table = TableName::new("app", "grants").unwrap();
+        let holder_bucket = |holder: &str| rtdb_tx::adapter::DomainBucket::of_value("holder", &rtdb_value::value::Value::Utf8(holder.into()))
+            .unwrap().index() as u32;
+        let row_bucket = |id: &[u8]| rtdb_tx::adapter::DomainBucket::of_row(&rtdb_value::place::row_key(PLACE, id)).index() as u32;
+        let alice = holder_bucket("alice");
+        let bob = (0u32..500).map(|n| holder_bucket(&format!("bob-{n}")))
+            .find(|bucket| *bucket != alice && *bucket != row_bucket(b"g1"))
             .unwrap();
-        let bucket_b = bucket(&key_b);
-        let expect = |catalog: Option<u64>, grants: &[(usize, u64)]| proto::EpochExpectation {
+        let expect = |catalog: Option<u64>, domains: &[(u32, Option<u64>)]| proto::EpochExpectation {
             catalog,
-            grants: grants.iter().map(|&(bucket, epoch)| proto::epoch_expectation::Grant { bucket: bucket as u32, epoch }).collect(),
-            ..Default::default()
+            erasure: None,
+            domains: domains.iter().map(|&(bucket, epoch)| proto::DomainExpectation { domain: "grants".into(), bucket: Some(bucket), epoch }).collect(),
         };
         let read = |at: Option<u64>, expect_epochs: proto::EpochExpectation| Request::new(proto::ReadRequest {
             database: "orders".into(),
@@ -2722,79 +2728,95 @@ mod tests {
             }
             last.expect("a final submit outcome")
         }
-
-        // A guessed expectation learns the persisted epochs in one round trip, naming exactly the field that differed.
-        let learned = refused(client.read(read(None, expect(Some(u64::MAX), &[]))).await.err().unwrap());
-        assert_eq!(learned.changed, Some(proto::EpochMask { fields: 1, grant_buckets: 0 }));
-        let base = learned.observed.unwrap();
-        assert_eq!(base.grant_buckets.len(), 64);
-        let current = expect(Some(base.catalog), &[(bucket_a, base.grant_buckets[bucket_a])]);
-        let page = first_page(client.read(read(None, current.clone())).await.unwrap()).await;
-        assert_eq!(page.epochs.as_ref(), Some(&base));
-        let before = page.cut.unwrap().position;
-
-        // A submit under a matching expectation applies, advancing catalog (Define) and alice's grant bucket (Put).
-        let grants_table = TableName::new("sys", "grants").unwrap();
-        let grant = |retry: u8, place: &[u8]| Submit {
+        let submit = |retry: u8, ops: Vec<Mutation>| Submit {
             fence_lineage: None,
             database_id: LogId::of(db_id).bytes(),
             retry_key: vec![retry; 16],
             guards: vec![],
-            ops: vec![
-                Mutation::Define(TableDef {
-                    table: grants_table.clone(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
-                }),
-                Mutation::Put {
-                    table: grants_table.clone(),
-                    row: PutRow {
-                        id: b"g1".to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None,
-                        expires: None, columns: BTreeMap::new(), bound_debits: Default::default(),
-                    },
-                },
-            ],
+            ops,
             alternative: None,
             within: None,
+        };
+        let put = |id: &[u8], holder: &str| Mutation::Put {
+            table: grants_table.clone(),
+            row: PutRow {
+                id: id.to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8(holder.into())))]),
+                bound_debits: Default::default(),
+            },
         };
         let body = |submit: &Submit, expect_epochs: proto::EpochExpectation| SubmitRequest {
             expect_epochs: Some(expect_epochs),
             ..rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, proto::SealKind::Covering, None).unwrap()
         };
-        let applied = match submitted(&mut client, body(&grant(1, key_a), current.clone())).await {
+
+        // A guessed expectation learns the intrinsic epochs in one round trip, naming exactly the entry that differed.
+        let learned = refused(client.read(read(None, expect(Some(u64::MAX), &[]))).await.err().unwrap());
+        assert_eq!(learned.changed, Some(proto::EpochMask { catalog: true, erasure: false, domains: vec![] }));
+        let base = learned.observed.unwrap();
+
+        // No table declares `grants` yet: observing it answers no epoch, and expecting one is refused Unsupported; neither
+        // answers a default epoch.
+        let observed = first_page(client.read(read(None, expect(None, &[(alice, None)]))).await.unwrap()).await;
+        assert_eq!(observed.epochs.unwrap().domains[0].epoch, None);
+        let undeclared = client.read(read(None, expect(None, &[(alice, Some(0))]))).await.err().unwrap();
+        assert_eq!(undeclared.code(), tonic::Code::Unimplemented);
+        let refusal = crate::protocol::status::decode_status_refusal(&undeclared).unwrap();
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Unsupported(_))), "{refusal:?}");
+
+        // Declaring the domain advances the catalog and every bucket of the domain once.
+        let definition = Mutation::Define(TableDef {
+            table: grants_table.clone(),
+            columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
+            indexes: vec![], valid_time: false, expires: false, place_by: None,
+            domain: Some(rtdb_value::domain::DomainDecl {
+                name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: Some(vec!["holder".into()]),
+            }),
+        });
+        match submitted(&mut client, body(&submit(1, vec![definition]), expect(Some(base.catalog), &[]))).await {
+            proto::submit_reply::Outcome::Applied(_) => {}
+            other => panic!("the declaring submit applies, got {other:?}"),
+        }
+        let declared = first_page(client.read(read(None, expect(Some(base.catalog + 1), &[(alice, None), (bob, None)]))).await.unwrap()).await;
+        assert_eq!(declared.epochs.as_ref().unwrap().domains.iter().map(|domain| domain.epoch).collect::<Vec<_>>(), vec![Some(1), Some(1)]);
+        let before = declared.cut.unwrap().position;
+        let current = expect(None, &[(alice, Some(1))]);
+
+        // A submit under a matching expectation applies, advancing the bucket of its row and of its holder alice.
+        let applied = match submitted(&mut client, body(&submit(2, vec![put(b"g1", "alice")]), current.clone())).await {
             proto::submit_reply::Outcome::Applied(applied) => applied,
             other => panic!("the matching submit applies, got {other:?}"),
         };
 
-        // A stale read is refused with the observed epochs and exactly the catalog and alice's bucket as changed.
+        // A stale read is refused with the observed epochs and exactly alice's entry as changed.
         let stale = refused(client.read(read(None, current.clone())).await.err().unwrap());
-        assert_eq!(stale.changed, Some(proto::EpochMask { fields: 1, grant_buckets: 1 << bucket_a }));
+        assert_eq!(stale.changed, Some(proto::EpochMask { catalog: false, erasure: false, domains: vec![0] }));
         assert_eq!(stale.expected.as_ref(), Some(&current));
         let after = stale.observed.unwrap();
-        assert_eq!((after.catalog, after.grant_buckets[bucket_a]), (base.catalog + 1, base.grant_buckets[bucket_a] + 1));
-        assert_eq!(after.grant_buckets[bucket_b], base.grant_buckets[bucket_b]);
+        assert_eq!(after.domains[0].epoch, Some(2));
 
-        // A read at the earlier cut checks that cut's epochs, not the head's.
+        // Bob's bucket is isolated from alice's grant, and a read at the earlier cut checks that cut's epochs.
+        let isolated = first_page(client.read(read(None, expect(None, &[(bob, Some(1))]))).await.unwrap()).await;
+        assert_eq!(isolated.epochs.unwrap().domains[0].epoch, Some(1));
         let historical = first_page(client.read(read(Some(before), current.clone())).await.unwrap()).await;
-        assert_eq!(historical.epochs.as_ref(), Some(&base));
-        let ahead = refused(client.read(read(Some(before), expect(Some(after.catalog), &[]))).await.err().unwrap());
-        assert_eq!(ahead.observed.unwrap().catalog, base.catalog);
+        assert_eq!(historical.epochs.unwrap().domains[0].epoch, Some(1));
 
         // An exact retry of the applied submit replays its receipt although its expectation is now stale.
-        match submitted(&mut client, body(&grant(1, key_a), current.clone())).await {
+        match submitted(&mut client, body(&submit(2, vec![put(b"g1", "alice")]), current.clone())).await {
             proto::submit_reply::Outcome::Applied(replayed) => assert_eq!(replayed.cut, applied.cut),
             other => panic!("the retry replays its receipt, got {other:?}"),
         }
-        // A fresh submit under the stale expectation is refused, takes no position, and reports the changed fields.
-        let fresh = match submitted(&mut client, body(&grant(2, key_a), current.clone())).await {
+        // A fresh submit under the stale expectation is refused, takes no position, and reports the changed entry.
+        let fresh = match submitted(&mut client, body(&submit(3, vec![put(b"g1", "alice")]), current.clone())).await {
             proto::submit_reply::Outcome::Refusal(refusal) => mismatch_of(refusal),
             other => panic!("a stale fresh submit is refused, got {other:?}"),
         };
-        assert_eq!(fresh.changed, Some(proto::EpochMask { fields: 1, grant_buckets: 1 << bucket_a }));
+        assert_eq!(fresh.changed, Some(proto::EpochMask { catalog: false, erasure: false, domains: vec![0] }));
         assert_eq!(fresh.observed.as_ref(), Some(&after));
 
-        // Bob's bucket is isolated from alice's grant, and the refreshed expectation hits.
-        let bob = first_page(client.read(read(None, expect(Some(after.catalog), &[(bucket_b, base.grant_buckets[bucket_b])]))).await.unwrap()).await;
-        assert_eq!(bob.epochs.as_ref(), Some(&after));
-        let refreshed = first_page(client.read(read(None, expect(Some(after.catalog), &[(bucket_a, after.grant_buckets[bucket_a])]))).await.unwrap()).await;
+        // The refreshed expectation hits at the applied cut.
+        let refreshed = first_page(client.read(read(None, expect(None, &[(alice, Some(2))]))).await.unwrap()).await;
         assert_eq!(refreshed.cut.unwrap().position, applied.cut.unwrap().position);
         drop(seat);
     }

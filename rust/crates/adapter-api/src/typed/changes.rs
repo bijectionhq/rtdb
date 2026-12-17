@@ -240,6 +240,7 @@ mod tests {
             columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
             indexes: Vec::new(), valid_time: false, expires: false,
             place_by: None,
+            domain: None,
         }))]);
         let row = |id: u8, text: &str| Row {
             id: vec![id], place: b"one".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,

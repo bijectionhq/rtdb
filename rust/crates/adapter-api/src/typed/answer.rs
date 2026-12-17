@@ -802,6 +802,7 @@ mod tests {
                 valid_time: false,
                 expires: false,
                 place_by: None,
+                domain: None,
             },
             answer: Answer::Nearest {
                 page: RankedPage {
@@ -889,6 +890,7 @@ mod tests {
             valid_time: true,
             expires: true,
             place_by: None,
+            domain: None,
         };
         let row = Row {
             id: b"item-1".to_vec(),

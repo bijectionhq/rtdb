@@ -18,7 +18,11 @@ pub struct SubmitScope {
 }
 
 /// The structural epoch values a typed submit's or read's expectation speaks (spec/writer.allium `StructuralEpochs`).
-pub use rtdb_fold_persisted::history::{EpochExpectation, EpochMismatch, GrantBucket, StructuralEpochs, StructuralMask};
+pub use rtdb_fold_persisted::history::{
+    DomainAdvance, DomainExpectation, EpochChange, EpochExpectation, EpochMismatch, EpochRefusal, ObservedEpochs, StructuralEpochs,
+    StructuralMask,
+};
+pub use rtdb_value::domain::{DomainBucket, DomainName};
 
 /// What a fresh decision of a typed submit requires of the head it is decided over. A retained receipt answers an
 /// exact retry before any premise is checked, so a retry recovers its receipt after a premise lapsed.

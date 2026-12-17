@@ -22,8 +22,8 @@ pub fn not_seat() -> Anomaly {
 
 impl super::WriterCore {
     /// Requires the fresh premises before deciding fresh work, after settling the authenticated key: a live basis
-    /// generation, and the expected structural epochs at the head the next decision is made over, whose mismatch takes
-    /// no position and records no receipt.
+    /// generation, and the expected structural epochs at the head the next decision is made over: an undeclared domain is
+    /// refused Unsupported and a mismatch `EpochMismatch`, and neither takes a position or records a receipt.
     pub(super) fn require_fresh_premises(&self, premises: rtdb_tx::adapter::FreshPremises<'_>) -> Result<()> {
         if let Some(basis) = premises.generation
             && !self.seat.phase.serving().is_some_and(|writer| writer.pipeline.generation() == basis)
@@ -34,9 +34,8 @@ impl super::WriterCore {
         if let Some(expected) = premises.epochs {
             let head = self.seat.phase.writer().map(|writer| writer.pipeline.meta())
                 .unwrap_or_else(|| self.durable_transactions().head().meta.as_ref());
-            head.index().admit_epoch_expectation(expected)?;
-            head.index().structural_epochs().check(expected)
-                .map_err(rtdb_fold_persisted::history::EpochMismatch::into_anomaly)?;
+            head.index().check_structural_epochs(None, expected)
+                .map_err(rtdb_fold_persisted::history::EpochRefusal::into_anomaly)?;
         }
         Ok(())
     }

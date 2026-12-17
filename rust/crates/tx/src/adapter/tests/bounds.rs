@@ -56,6 +56,7 @@ fn bounded(max: u64, sum: &str) -> TableDef {
         valid_time: false,
         expires: false,
         place_by: None,
+        domain: None,
     }
 }
 

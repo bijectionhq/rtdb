@@ -285,6 +285,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         def: TableDef {
             table: table.clone(), columns: vec![], indexes: vec![],
             valid_time: false, expires: false, place_by: None,
+            domain: None,
         },
         visibility: Visibility { column: "_place".into() },
     }]).await;
@@ -750,6 +751,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     );
     let after = submit(1, Mutation::Define(TableDef {
         table: table.clone(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+        domain: None,
     })).await.unwrap().0.basis.position();
     let receipt = submit(2, Mutation::Put { table: table.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -2130,6 +2132,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             valid_time: false,
             expires: false,
             place_by: None,
+            domain: None,
         }
     }
 

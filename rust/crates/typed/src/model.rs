@@ -576,6 +576,11 @@ pub struct TableDef {
     /// ([`TableDef::evolution`]). A definition stored before placement existed holds none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place_by: Option<PlaceBy>,
+    /// The dependency domain the table's rows belong to (`rtdb_value::domain`), whose epoch each committed write of them
+    /// advances; absent, they advance no domain. A definition keeps the domain it was made with: a later define that
+    /// adds, changes or drops it is refused ([`TableDef::evolution`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<rtdb_value::domain::DomainDecl>,
 }
 
 impl TableDef {
@@ -589,6 +594,7 @@ impl TableDef {
         if self.valid_time != current.valid_time { return Err(format!("Table {table} cannot change whether it keeps valid time")); }
         if current.expires && !self.expires { return Err(format!("Table {table} cannot remove its lifetime")); }
         if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }
+        if self.domain != current.domain { return Err(format!("Table {table} cannot change its dependency domain")); }
         for column in &current.columns {
             let Some(next) = self.column(&column.name) else { return Err(format!("Table {table} cannot remove column {}", column.name)) };
             if next.ty != column.ty { return Err(format!("Column {} of {table} cannot change its type", column.name)); }
@@ -653,6 +659,15 @@ impl TableDef {
         }
         if self.indexes.iter().map(|index| &index.name).collect::<BTreeSet<_>>().len() != self.indexes.len() {
             return Err(format!("Table {} declares an index twice", self.table));
+        }
+        if let Some(domain) = &self.domain {
+            domain.validate().map_err(|error| format!("Table {}: {}", self.table, error.message.unwrap_or_default()))?;
+            // A partition column hashes the value a write puts: the key's place, or a declared column of a key-like type.
+            let partitions = |name: &String| name == PLACE || self.column(name)
+                .is_some_and(|column| matches!(column.ty, ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id | ColumnType::Int64));
+            if let Some(column) = domain.partition_columns().iter().find(|name| !partitions(name)) {
+                return Err(format!("Table {} partitions its domain by {column}, which is not a UTF-8, binary, id or integer column", self.table));
+            }
         }
         for index in &self.indexes {
             let fits = |column: &String, admits: &dyn Fn(&ColumnType) -> bool| self.column(column).is_some_and(|column| admits(&column.ty));
@@ -870,6 +885,7 @@ pub fn legal_hold_definition() -> TableDef {
         valid_time: false,
         expires: false,
         place_by: None,
+        domain: None,
     }
 }
 
@@ -913,6 +929,29 @@ mod tests {
         assert!(placed(None).evolution(&placed(None)).is_ok(), "an unplaced table stays unplaced");
         assert!(placed_by_place.evolution(&placed(None)).is_err(), "a placement cannot be added");
         assert!(placed(None).evolution(&placed_by_place).is_err(), "a placement cannot be dropped");
+    }
+
+    fn in_domain(partition: Option<&[&str]>) -> TableDef {
+        let mut def = backfilled(None);
+        def.columns.push(ColumnDef { name: "holder".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+        def.domain = Some(rtdb_value::domain::DomainDecl {
+            name: rtdb_value::domain::DomainName::new("grants").unwrap(),
+            partition: partition.map(|columns| columns.iter().map(|column| (*column).to_owned()).collect()),
+        });
+        def
+    }
+
+    #[test]
+    fn a_define_keeps_its_dependency_domain_and_partitions_only_by_key_like_columns() {
+        let whole = in_domain(None);
+        assert_eq!(whole.evolution(&whole).unwrap(), whole, "repeating the domain changes nothing");
+        assert!(in_domain(Some(&["holder"])).evolution(&whole).is_err(), "a domain cannot change its partitioning");
+        assert!(backfilled(None).evolution(&whole).is_err(), "a domain cannot be dropped");
+        assert!(whole.evolution(&backfilled(None)).is_err(), "a domain cannot be added");
+        assert!(in_domain(Some(&["holder", PLACE])).validate().is_ok());
+        assert!(in_domain(Some(&["count"])).validate().is_ok(), "an integer column partitions");
+        assert!(in_domain(Some(&["missing"])).validate().is_err());
+        assert!(in_domain(Some(&["holder", "holder"])).validate().is_err());
     }
 
     #[test]

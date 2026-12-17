@@ -1480,6 +1480,7 @@ fn notes_definition() -> rtdb_typed::submit::Mutation {
         valid_time: false,
         expires: false,
         place_by: None,
+        domain: None,
     })
 }
 

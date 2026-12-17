@@ -914,6 +914,15 @@ message TypedTableDef {
   reserved "place_by_column";
   optional bool placed_by_key_place = 8;
   repeated string uncovered_fields = 9;
+  // The table's dependency domain (rtdb_value::domain::DomainDecl), absent for a table that declares none.
+  optional TypedDomainDecl domain = 10;
+}
+
+message TypedDomainDecl {
+  optional string name = 1;
+  // True for a partitioned domain, whose partition columns are `partition_columns` (possibly none).
+  optional bool partitioned = 2;
+  repeated string partition_columns = 3;
 }
 
 message TypedColumn {

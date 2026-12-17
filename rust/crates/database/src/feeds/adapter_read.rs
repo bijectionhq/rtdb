@@ -5036,6 +5036,7 @@ mod columnar_read_tests {
             valid_time: true,
             expires: true,
             place_by: None,
+            domain: None,
         };
         def.columns.push(ColumnDef {
             name: "tier".into(),
@@ -5280,6 +5281,7 @@ mod columnar_read_tests {
             valid_time: true,
             expires: false,
             place_by: None,
+            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -5665,6 +5667,7 @@ mod covering_scan_tests {
             valid_time: true,
             expires: true,
             place_by: None,
+            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -6365,6 +6368,7 @@ mod covering_scan_tests {
             valid_time: false,
             expires: false,
             place_by: None,
+            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();

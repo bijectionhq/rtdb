@@ -678,8 +678,11 @@ fn stage_over(
         // Scoped SQL binds to declared columns, independent of the rows it can see.
         buffer.record_sql_declaration(table, &columns)?;
     }
-    let mut meta = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?
-        .with_structural_change(crate::record_effect::structural_change(!metadata.defines().is_empty(), effects));
+    let folded = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?;
+    // The domains the record's tables declare as its folded head holds them, a table the record drops included.
+    let structural = crate::record_effect::structural_change(metadata.defines(), effects,
+        &|table| folded.index().definition(table, cut.basis).and_then(|definition| definition.domain.as_ref()));
+    let mut meta = folded.with_structural_change(structural);
     if let Some(edit) = metadata.staging() {
         let section = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
         meta = meta.fold_control(&section, cut.basis.position())?;
@@ -1094,6 +1097,7 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
             ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
         ],
         indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
+        domain: None,
     };
     let enrollment = ReactionInterest::new_keyed(
         uuid::Uuid::from_u128(1), table.clone(), None, KeySelector::DeclaredColumn("queue".into()),

@@ -252,6 +252,26 @@ message TableDef {
   // Fields outside unit coverage for kept summaries, fixed by the first define.
   // Omission on a redefine preserves the original declaration.
   repeated string uncovered_fields = 8;
+  // The dependency domain the table's rows belong to, fixed with the definition like place_by: a define that adds,
+  // changes or drops it is refused. Omission: the table's writes advance no domain.
+  DomainDecl domain = 9;
+}
+
+// A table's dependency domain: every committed write of the table's rows advances the domain's epoch (StructuralEpochs).
+// The database names no domain of its own; every table declaring one name declares it with one shape, and a database
+// declares at most 64 names.
+message DomainDecl {
+  // The rows of a partitioned domain advance one of 64 buckets per hashed input: the row's key, and the value of each
+  // partition column in the image a write puts (64-bit FNV-1a, see rtdb_value::domain::DomainBucket).
+  message Partition {
+    // At most 4 distinct columns, each `_place` or a declared UTF-8, binary, id or 64-bit integer column; empty
+    // partitions by the row's key alone.
+    repeated string columns = 1;
+  }
+  // 1 to 64 bytes of [a-z0-9_.-], starting with a lowercase letter.
+  string name = 1;
+  // Absent: the domain is whole, one epoch.
+  Partition partition = 2;
 }
 
 message Column {
@@ -425,40 +445,54 @@ message TableRows {
   bytes arrow_ipc = 2;
 }
 
-// The monotonic structural epochs of a database's committed head at one cut.
-// Each counts the committed changes to one family of structural state; they persist with the head, so they never restart on a reopen, a failover or a follower.
+// The monotonic structural epochs of a database's committed head at one cut, as a request's expectation named them.
+// They persist with the head, so they never restart on a reopen, a failover or a follower.
 message StructuralEpochs {
-  // Table definitions, drops, placement classes and sys.catalog* rows.
+  // Intrinsic: table definitions, drops and placement classes.
   uint64 catalog = 1;
-  // sys.program* rows.
-  uint64 program = 2;
-  // Erases, lineage masks and sys.erasure* rows.
-  uint64 erasure = 3;
-  // sys.stops, sys.limits and sys.host_entries rows.
-  uint64 control = 4;
-  // Exactly 64 buckets: bucket i counts writes to sys.grants* rows whose place hashes to i (64-bit FNV-1a, modulo 64).
-  repeated uint64 grant_buckets = 5;
+  // Intrinsic: erases and lineage masks. Absent on a database with ancestors, whose erasure epoch an ancestor's mask
+  // can change without a local commit: observe no erasure epoch there, and expect none (refused Unsupported).
+  optional uint64 erasure = 2;
+  // One per entry of the expectation's domains, in its order.
+  repeated DomainEpoch domains = 3;
 }
 
-// The structural epochs a read or a fresh write decision requires: each present field must equal the epoch in force.
-// It must name at least one epoch, and each grant bucket at most once.
+// The epoch of a declared dependency domain (TableDef.domain): a whole domain's, or one bucket's of a partitioned one.
+message DomainEpoch {
+  string domain = 1;
+  // Present exactly for a partitioned domain; below 64.
+  optional uint32 bucket = 2;
+  // Absent only for an observe-only entry naming a domain no table declares at the cut: no epoch is observed, which a
+  // client must not cache or later expect. A checked entry naming such a domain is refused Unsupported instead.
+  optional uint64 epoch = 3;
+}
+
+// One domain a read or a fresh write decision depends on, with a bucket exactly when it is partitioned
+// (rtdb_value::domain::DomainBucket hashes a row's key or a partition value), else refused Unsupported
+// (`rtdb.epochs/undeclared-domain`). A checked entry must name a domain declared at the checked cut, else it is refused
+// Unsupported and nothing is applied; an observe-only entry naming an undeclared domain answers a DomainEpoch without
+// an epoch. No domain is ever defaulted.
+message DomainExpectation {
+  string domain = 1;
+  optional uint32 bucket = 2;
+  // Absent: observe the epoch without checking it.
+  optional uint64 epoch = 3;
+}
+
+// The structural epochs a read or a fresh write decision requires: each present epoch must equal the epoch in force.
+// It names at least one entry, at most 256 domain entries, and each domain and bucket at most once.
 message EpochExpectation {
-  message Grant {
-    // Below 64.
-    uint32 bucket = 1;
-    uint64 epoch = 2;
-  }
   optional uint64 catalog = 1;
-  optional uint64 program = 2;
-  optional uint64 erasure = 3;
-  optional uint64 control = 4;
-  repeated Grant grants = 5;
+  optional uint64 erasure = 2;
+  repeated DomainExpectation domains = 3;
 }
 
-// A set of structural epochs: bit 0 catalog, bit 1 program, bit 2 erasure and bit 3 control, and grant bit i for bucket i.
+// The entries of an expectation that differ from the epochs in force.
 message EpochMask {
-  uint32 fields = 1;
-  fixed64 grant_buckets = 2;
+  bool catalog = 1;
+  bool erasure = 2;
+  // Indexes into the expectation's domains.
+  repeated uint32 domains = 3;
 }
 
 // An opaque incarnation and its generation counter. Both fields must be passed back unchanged.

@@ -476,41 +476,52 @@ mod tests {
 
     #[test]
     fn structural_epochs_survive_a_checkpoint_and_restores_advance_every_epoch() -> Result<()> {
-        use crate::{BaseHead, history::{GrantBucket, RestoreRecord, StructuralEpochHistory, StructuralMask}};
-        use rtdb_value::{coord::{Cut as Basis, TimedCut}, schema::Schema, timestamp::Timestamp};
+        use crate::{BaseHead, history::{DomainAdvance, DomainEpoch, RestoreRecord, StructuralEpochHistory, StructuralMask}};
+        use rtdb_value::{coord::{Cut as Basis, TimedCut}, domain::{DomainBucket, DomainName}, schema::Schema, timestamp::Timestamp};
 
         let inventory = base_inventory();
         let cut = |position: u64| TimedCut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64 * 10) };
+        let (grants, control) = (DomainName::new("grants")?, DomainName::new("control")?);
         let fresh = DbHead::genesis([1; 16]);
         assert!(BaseHead.checkpoint(&fresh, &inventory)?.section(StructuralEpochHistory::NAME).is_none());
-        let alice = GrantBucket::of_key(b"alice");
+        let alice = DomainBucket::of_row(b"alice");
         let head = fresh
             .advance(cut(1))?.with_structural_change(StructuralMask::CATALOG_ONLY)
-            .advance(cut(2))?.with_structural_change(StructuralMask::grant(alice).union(StructuralMask::CONTROL_ONLY))
+            .advance(cut(2))?.with_structural_change(StructuralMask::domain(grants.clone(), DomainAdvance::bucket(alice))
+                .union(&StructuralMask::domain(control.clone(), DomainAdvance::Whole)))
             .advance(cut(3))?.with_structural_change(StructuralMask::default());
-        let epochs = *head.index().structural_epochs();
-        assert_eq!((epochs.catalog, epochs.control, epochs.grant(alice)), (1, 1, 1));
+        let epochs = head.index().structural_epochs().clone();
+        let domain = |epochs: &crate::history::StructuralEpochs, name: &DomainName| epochs.domain(name).cloned();
+        assert_eq!(epochs.catalog, 1);
+        assert_eq!(domain(&epochs, &control), Some(DomainEpoch::Whole(1)));
+        assert_eq!(domain(&epochs, &grants).and_then(|epoch| epoch.bucket(alice)), Some(1));
 
         let reopened = BaseHead.open(&BaseHead.checkpoint(&head, &inventory)?, &inventory, Version(0))?;
         assert_eq!(reopened.index().structural_epochs(), &epochs);
         assert_eq!(reopened.index().structural_epochs_at(Version(1))?.catalog, 1);
-        assert_eq!(reopened.index().structural_epochs_at(Version(1))?.control, 0);
+        assert_eq!(domain(&reopened.index().structural_epochs_at(Version(1))?, &control), None, "declared from its first change");
 
         let restored = reopened.restored(RestoreRecord {
             position: 1, cap: Timestamp(10), marker_commit: Some(Timestamp(100)), at: 4, through: 3, root: [9; 32],
             kept: None, scope_change: None, previous_marker: None,
         })?.advance(cut(4))?;
-        let after = *restored.index().structural_epochs();
-        assert_eq!((after.catalog, after.program, after.control, after.grant(alice)), (2, 1, 2, 2));
+        let after = restored.index().structural_epochs().clone();
+        assert_eq!((after.catalog, after.erasure), (2, 1));
+        assert_eq!(domain(&after, &control), Some(DomainEpoch::Whole(2)));
+        assert_eq!(domain(&after, &grants).and_then(|epoch| epoch.bucket(alice)), Some(2));
         assert_eq!(restored.index().structural_epochs_at(Version(3))?, epochs);
 
         use crate::history::EpochExpectation;
-        let erasure = EpochExpectation::new(None, None, Some(0), None, []).unwrap();
-        let catalog = EpochExpectation::new(Some(0), None, None, None, []).unwrap();
+        let erasure = EpochExpectation::new(None, Some(0), Vec::new()).unwrap();
+        let catalog = EpochExpectation::new(Some(0), None, Vec::new()).unwrap();
         let child = DbHead::genesis([2; 16]).with_ancestors([1; 16], 3, &head);
-        assert!(head.index().admit_epoch_expectation(&erasure).is_ok());
-        assert_eq!(child.index().admit_epoch_expectation(&erasure).unwrap_err().code, crate::errors::STRUCTURAL_EPOCHS_ANCESTRY);
-        assert!(child.index().admit_epoch_expectation(&catalog).is_ok());
+        assert_eq!(head.index().check_structural_epochs(None, &erasure).unwrap().erasure, Some(head.index().structural_epochs().erasure));
+        let Err(crate::history::EpochRefusal::Refused(refusal)) = child.index().check_structural_epochs(None, &erasure) else {
+            panic!("an erasure expectation on a database with ancestors is refused")
+        };
+        assert_eq!(refusal.code, crate::errors::STRUCTURAL_EPOCHS_ANCESTRY);
+        let observed = child.index().check_structural_epochs(None, &catalog).unwrap_or_else(|refusal| panic!("{refusal:?}"));
+        assert_eq!(observed.erasure, None, "a database with ancestors observes no erasure epoch");
         Ok(())
     }
 

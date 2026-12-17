@@ -106,6 +106,7 @@ impl ScanFixture {
         let definition = TableDef {
             table: TableName::new("app", "scan_rows").unwrap(), columns: vec![], indexes: vec![],
             valid_time: false, expires: false, place_by: (shards > 1).then(PlaceBy::place),
+            domain: None,
         };
         let send = |retry: u8, ops| writer.adapter_submit(
             epoch, [7; 32], Submit { fence_lineage: None, database_id: LogId::of(TENANT).bytes(), retry_key: vec![retry; 16],

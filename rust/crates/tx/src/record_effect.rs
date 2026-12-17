@@ -2,8 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::history::{CountedGroup, GroupCount, StructuralMask};
-use rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, unit_digest::UnitDigest, value::Value};
+use rtdb_fold_persisted::{
+    history::{CountedGroup, DomainAdvance, GroupCount, StructuralMask},
+    meta::BranchTable,
+};
+use rtdb_value::{
+    domain::{DomainBucket, DomainDecl, DomainShape},
+    id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, unit_digest::UnitDigest, value::Value,
+};
 
 use crate::erased_units::marker_table;
 
@@ -97,32 +103,67 @@ impl Effect {
     }
 }
 
-/// The structural epochs a committed record advances (spec/writer.allium `StructuralEpochs`): the catalog when it
-/// defines or drops a table or fixes a placement class, erasure when it erases, and the epoch of every `sys.*` table
-/// family its rows write, a `sys.grants*` row advancing the grant bucket of its place. The leader's resolve and every
-/// replica's apply stage the same record, so they advance alike.
-pub fn structural_change(defines: bool, effects: &[Effect]) -> StructuralMask {
-    let bucket_key = |id: &EntityId| match id {
-        EntityId::Binary(key) => rtdb_value::place::split_key(key).map_or_else(|| key.clone(), |(place, _)| place.to_vec()),
+/// The structural epochs a committed record advances (spec/writer.allium `StructuralEpochs`), derived from what it
+/// actually writes under the domains its tables declare (`rtdb_value::domain`): the catalog when it defines or drops a
+/// table or fixes a placement class, erasure when it erases or writes a row of the database's own tables that gate what
+/// an erase reaches (legal holds and unit bindings), the whole of a table's domain when it defines or drops a
+/// table that declares one, and for each row it puts, deletes or erases in a table declaring a domain, that domain: the
+/// whole of a whole domain, and of a partitioned one the bucket of the row's key and of each partition column's value in
+/// the image a put writes. `domain_of` is the declaration of a table as the record's head holds it, dropped tables
+/// included. No table name is classified: a table that declares no domain advances only the intrinsic epochs. The
+/// leader's resolve and every replica's apply stage the same record over the same head, so they advance alike.
+pub fn structural_change<'d>(
+    defines: &[(TableRef, BranchTable)], effects: &[Effect], domain_of: &dyn Fn(&TableRef) -> Option<&'d DomainDecl>,
+) -> StructuralMask {
+    let key_bytes = |id: &EntityId| match id {
+        EntityId::Binary(key) => key.clone(),
         id => id.handle_bytes(),
     };
-    let mut mask = if defines { StructuralMask::CATALOG_ONLY } else { StructuralMask::default() };
+    let mut mask = if defines.is_empty() { StructuralMask::default() } else { StructuralMask::CATALOG_ONLY };
+    for domain in defines.iter().filter_map(|(_, definition)| definition.domain.as_ref()) {
+        mask.add(&domain.name, DomainAdvance::all(domain.shape()));
+    }
     for effect in effects {
         if matches!(effect, Effect::Place { .. }) {
-            mask = mask.union(StructuralMask::CATALOG_ONLY);
+            mask = mask.union(&StructuralMask::CATALOG_ONLY);
         }
         if effect.records_erasure() {
-            mask = mask.union(StructuralMask::ERASURE_ONLY);
+            mask = mask.union(&StructuralMask::ERASURE_ONLY);
         }
         let written = match effect {
-            Effect::EraseIid { table, id, .. } => Some((table, bucket_key(id))),
-            effect => effect.row_key().map(|(table, id)| (table, bucket_key(&id))),
+            Effect::EraseIid { table, id, .. } => Some((table, id.clone())),
+            effect => effect.row_key(),
         };
-        if let Some((table, key)) = written {
-            mask = mask.union(StructuralMask::of_row_write(table, &key));
+        let Some((table, id)) = written else { continue };
+        if gates_erasure(table) {
+            mask = mask.union(&StructuralMask::ERASURE_ONLY);
         }
+        let Some(domain) = domain_of(table) else { continue };
+        let advance = match domain.shape() {
+            DomainShape::Whole => DomainAdvance::Whole,
+            DomainShape::Partitioned => {
+                let row = DomainBucket::of_row(&key_bytes(&id));
+                let mut buckets = 1u64 << row.index();
+                if let Effect::Put { cells, .. } = effect {
+                    for column in domain.partition_columns() {
+                        if let Some(bucket) = cells.get(column).and_then(|value| DomainBucket::of_value(column, value)) {
+                            buckets |= 1 << bucket.index();
+                        }
+                    }
+                }
+                DomainAdvance::Partitioned { buckets }
+            }
+        };
+        mask.add(&domain.name, advance);
     }
     mask
+}
+
+/// Whether `table` is one of the database's own tables whose rows change what an erase reaches: legal hold storage, or
+/// the unit binding and lineage attachment tables.
+fn gates_erasure(table: &TableRef) -> bool {
+    crate::typed::hold_places::is_legal_hold_storage(table)
+        || rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::erase::binding::is_system_table(&name))
 }
 
 /// The unit digests closed by marker puts or named by a member's `Effect::FamilyErase`.
@@ -165,21 +206,42 @@ mod tests {
     }
 
     #[test]
-    fn a_record_advances_the_epochs_of_what_it_defines_erases_and_writes_in_sys_tables() {
-        use rtdb_fold_persisted::history::GrantBucket;
+    fn a_record_advances_the_domains_its_tables_declare_and_no_undeclared_table() {
+        use rtdb_value::domain::DomainName;
 
-        let row = |table: TableRef, place: &[u8]| Effect::Delete {
-            table, id: EntityId::Binary(rtdb_value::place::row_key(place, b"row")), valid: Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp::MAX).unwrap(),
+        let grants = TableRef::new("app", "grants");
+        let held = TableRef::new("sys", "grants");
+        let decl = DomainDecl { name: DomainName::new("grants").unwrap(), partition: Some(vec!["holder".to_owned()]) };
+        let control = DomainDecl { name: DomainName::new("control").unwrap(), partition: None };
+        let stops = TableRef::new("app", "stops");
+        let domain_of = |table: &TableRef| if *table == grants { Some(&decl) } else if *table == stops { Some(&control) } else { None };
+        let delete = |table: &TableRef, key: &[u8]| Effect::Delete {
+            table: table.clone(), id: EntityId::Binary(key.to_vec()),
+            valid: Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp::MAX).unwrap(),
         };
-        let grants = row(TableRef::new("sys", "grants"), b"principal:alice");
-        let stops = row(TableRef::new("sys", "stops"), b"home");
-        let app = row(TableRef::new("app", "grants"), b"principal:alice");
+        let put = Effect::Put {
+            table: grants.clone(), valid: Interval::ALL,
+            cells: StructFields::from([("_id".to_owned(), Value::Binary(b"g2".to_vec())), ("holder".to_owned(), Value::Utf8("alice".into()))]),
+        };
         let erase = Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![[1; 32]] };
+        let row = |key: &[u8]| 1u64 << DomainBucket::of_row(key).index();
+        let holder = 1u64 << DomainBucket::of_value("holder", &Value::Utf8("alice".into())).unwrap().index();
 
-        assert!(structural_change(false, std::slice::from_ref(&app)).is_empty());
-        assert_eq!(structural_change(true, &[]), StructuralMask::CATALOG_ONLY);
-        assert_eq!(structural_change(false, &[grants, stops, erase, app]),
-            StructuralMask::grant(GrantBucket::of_key(b"principal:alice"))
-                .union(StructuralMask::CONTROL_ONLY).union(StructuralMask::ERASURE_ONLY));
+        assert!(structural_change(&[], std::slice::from_ref(&delete(&held, b"g1")), &domain_of).is_empty(),
+            "a table that declares no domain advances nothing, whatever its name");
+        assert_eq!(structural_change(&[], &[delete(&grants, b"g1")], &domain_of),
+            StructuralMask::domain(decl.name.clone(), DomainAdvance::Partitioned { buckets: row(b"g1") }));
+        assert_eq!(structural_change(&[], &[put, delete(&stops, b"s"), erase], &domain_of),
+            StructuralMask::domain(decl.name.clone(), DomainAdvance::Partitioned { buckets: row(b"g2") | holder })
+                .union(&StructuralMask::domain(control.name.clone(), DomainAdvance::Whole)).union(&StructuralMask::ERASURE_ONLY));
+        let hold = rtdb_typed::model::legal_hold_definition().table.table_ref();
+        let binding = rtdb_typed::erase::binding::table().table_ref();
+        for gate in [hold, binding] {
+            assert_eq!(structural_change(&[], &[delete(&gate, b"h")], &domain_of), StructuralMask::ERASURE_ONLY,
+                "a legal hold or unit binding changes what an erase reaches");
+        }
+        let defined = [(grants.clone(), BranchTable { domain: Some(decl.clone()), ..BranchTable::default() })];
+        assert_eq!(structural_change(&defined, &[], &domain_of),
+            StructuralMask::CATALOG_ONLY.union(&StructuralMask::domain(decl.name.clone(), DomainAdvance::EVERY_BUCKET)));
     }
 }

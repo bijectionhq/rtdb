@@ -1380,6 +1380,7 @@ mod tests {
             valid_time: false,
             expires: false,
             place_by: None,
+            domain: None,
         }
     }
 

@@ -348,6 +348,7 @@ mod tests {
                 table: crate::model::TableName::new("app", "samples").unwrap(),
                 columns: vec![column("kind", ColumnType::Int64), column("at", ColumnType::Timestamp)],
                 indexes: vec![index.clone()], valid_time, expires: false, place_by: None,
+                domain: None,
             };
             let added = [column("temperature", ColumnType::Float64)];
             let staged = projection(&def, &index, &added).unwrap();
@@ -390,6 +391,7 @@ mod tests {
         let mut def = TableDef {
             table, columns: vec![ColumnDef { name: rank.clone(), ty: ColumnType::Float64, nullable: false, backfill: None }],
             indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
+            domain: None,
         };
         let index = IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec![rank] } };
         for slices in [false, true] {

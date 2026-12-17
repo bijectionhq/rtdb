@@ -2070,14 +2070,14 @@ async fn structural_epochs_advance_with_commits_and_survive_a_writer_reopen() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let defined = *writer.head().meta.index().structural_epochs();
+    let defined = writer.head().meta.index().structural_epochs().clone();
     assert!(defined.catalog >= 1, "{defined:?}");
     let subject = submission(&cell, &writer, 3, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
     submit(&mut writer, epoch, subject).await;
     assert_eq!(writer.head().meta.index().structural_epochs(), &defined);
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     let erased_at = submit(&mut writer, epoch, erase).await.basis.version();
-    let erased = *writer.head().meta.index().structural_epochs();
+    let erased = writer.head().meta.index().structural_epochs().clone();
     assert_eq!((erased.catalog, erased.erasure), (defined.catalog, defined.erasure + 1));
     drop(writer);
 

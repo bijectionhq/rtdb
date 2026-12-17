@@ -218,7 +218,7 @@ impl IndexHead {
         fence_floors.0.reset_confirmations();
         lineage.record_undone_receipts(at, undone);
         retention.end_undone_claims(database, position, cap);
-        structural_epochs.advance(rtdb_value::coord::Version(at), super::StructuralMask::ALL);
+        structural_epochs.advance_all(rtdb_value::coord::Version(at));
         Ok(())
     }
 }

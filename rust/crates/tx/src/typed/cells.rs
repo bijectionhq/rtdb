@@ -290,6 +290,7 @@ mod tests {
             valid_time: true,
             expires: true,
             place_by: None,
+            domain: None,
         }
     }
 

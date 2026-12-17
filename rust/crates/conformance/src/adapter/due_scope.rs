@@ -20,6 +20,7 @@ impl Adapter {
             valid_time: false,
             expires: false,
             place_by: None,
+            domain: None,
         };
         let reaction = Uuid::new_v4();
         let place = b"tenant\0scope".to_vec();

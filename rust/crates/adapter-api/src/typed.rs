@@ -360,6 +360,7 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         valid_time: def.valid_time,
         expires: def.expires,
         place_by: def.place_by.as_ref().map(|_| PlaceBy::place()),
+        domain: def.domain.as_ref().map(domain_decl).transpose()?,
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
     Ok(DecodedDefinition { def, visibility, uncovered_fields })
@@ -435,6 +436,23 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
         place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy::default()),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
+        domain: def.domain.as_ref().map(domain_decl_to_wire),
+    }
+}
+
+fn domain_decl(domain: &proto::DomainDecl) -> Result<rtdb_value::domain::DomainDecl, Status> {
+    let decl = rtdb_value::domain::DomainDecl {
+        name: rtdb_value::domain::DomainName::new(domain.name.clone()).map_err(|_| invalid("an invalid dependency domain name"))?,
+        partition: domain.partition.as_ref().map(|partition| partition.columns.clone()),
+    };
+    decl.validate().map_err(|_| invalid("an invalid dependency domain partition"))?;
+    Ok(decl)
+}
+
+fn domain_decl_to_wire(domain: &rtdb_value::domain::DomainDecl) -> proto::DomainDecl {
+    proto::DomainDecl {
+        name: domain.name.as_str().to_owned(),
+        partition: domain.partition.as_ref().map(|columns| proto::domain_decl::Partition { columns: columns.clone() }),
     }
 }
 

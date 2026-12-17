@@ -1641,13 +1641,15 @@ entity CertifiedOwnerPage {
 -- Mismatch returns FAILED_PRECONDITION and x-rtdb-observed-epochs: cut=M from the same authorized snapshot.
 -- Submit, AdmitPublicationPart, Publish, PublishPages and Abandon reject epoch headers before routing.
 -- An attachment preflight cannot guard a transaction or its staged fallback.
--- Apart from the cut header, a `Read` may carry `expect_epochs` in its body, naming any of the catalog, program, erasure and control epochs and any of the 64 grant buckets (spec/writer.allium `StructuralEpochs`).
+-- Apart from the cut header, a `Read` may carry `expect_epochs` in its body, naming the intrinsic catalog and erasure epochs and any declared dependency domain, with a bucket for a partitioned one (spec/writer.allium `StructuralEpochs`).
+-- A domain entry without an epoch observes the domain without checking it; the domain must still be declared at the cut.
 -- The read checks the expectation against the persisted structural epochs in force at the cut its first page answers at, never against a volatile counter, so a reopen, a failover or a follower answers the same epochs at the same cut.
 -- A read at a historical cut checks against that cut's epochs, which the head's bounded epoch history keeps, not against the epochs at the head.
 -- A cut older than that history keeps is refused CutRetired.
--- On a hit the first page carries the epochs in force at its cut.
--- On a mismatch the read is refused EpochMismatch with effect NOT_APPLIED before any page is released, carrying the expectation, the epochs observed at the cut and exactly the fields that differ, so the caller refreshes in one round trip.
--- An expectation must name at least one epoch and each grant bucket below 64 at most once, and a speculative read carries none.
+-- On a hit the first page carries the intrinsic epochs and the epoch of every domain entry, in order, in force at its cut.
+-- A domain the cut does not declare, or one named in a shape it does not take, is refused Unsupported with effect NOT_APPLIED before any page is released.
+-- On a mismatch the read is refused EpochMismatch with effect NOT_APPLIED before any page is released, carrying the expectation, the epochs observed at the cut and exactly the entries that differ, so the caller refreshes in one round trip.
+-- An expectation must name at least one entry, at most 256 domain entries and each domain and bucket below 64 at most once, and a speculative read carries none.
 -- Only an independent root has a complete local erasure epoch, since an ancestor's mask can change it without a local commit, so an expectation naming erasure on a database with ancestors is refused Unsupported.
 -- A relayed read carries its expectation in the request body, and the node that answers it checks it.
 

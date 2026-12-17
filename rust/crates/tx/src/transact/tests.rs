@@ -1657,6 +1657,7 @@ impl BoundedSeats {
                 },
             }],
             valid_time: false, expires: false, place_by: None,
+            domain: None,
         });
         let (append, staged) = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionVisibility::unrestricted()), 1, None).await?;
         let TransactionRecord::Tx(tx) = append.record();

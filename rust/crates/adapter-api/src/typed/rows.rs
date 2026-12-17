@@ -530,6 +530,7 @@ fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
         valid_time: true,
         expires: true,
         place_by: None,
+        domain: None,
     })
 }
 

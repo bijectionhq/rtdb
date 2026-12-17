@@ -3,22 +3,37 @@ syntax = "proto3";
 package rtdb.fold;
 
 // The monotonic structural epochs of a database's committed head and the bounded history of their advances.
-// The base point holds the epochs in force from its version; each later change advances by one every field its mask names, at its version.
+// The intrinsic catalog and erasure epochs need no declaration; every other epoch is a dependency domain a table
+// declared (rtdb_value::domain), present from the first change that advanced it.
+// The base point holds the epochs in force from its version; each later change advances by one every epoch its mask
+// names, at its version.
 message StructuralEpochHistory {
+  message Domain {
+    // A valid domain name, each at most once, at most 64 domains.
+    string name = 1;
+    bool partitioned = 2;
+    // A whole domain's epoch; zero for a partitioned one.
+    uint64 epoch = 3;
+    // Exactly 64 bucket epochs for a partitioned domain, none for a whole one.
+    repeated uint64 buckets = 4;
+  }
   message Epochs {
     uint64 catalog = 1;
-    uint64 program = 2;
-    uint64 erasure = 3;
-    uint64 control = 4;
-    // Exactly 64 grant buckets.
-    repeated uint64 grant_buckets = 5;
+    uint64 erasure = 2;
+    repeated Domain domains = 3;
+  }
+  message DomainChange {
+    string name = 1;
+    bool partitioned = 2;
+    // Bit i advances bucket i of a partitioned domain, at least one bit; zero for a whole domain.
+    fixed64 buckets = 3;
   }
   message Change {
     uint64 version = 1;
-    // Bit 0 catalog, bit 1 program, bit 2 erasure, bit 3 control.
-    uint32 fields = 2;
-    // Bit i advances grant bucket i.
-    fixed64 grant_buckets = 3;
+    bool catalog = 2;
+    bool erasure = 3;
+    // Each domain at most once.
+    repeated DomainChange domains = 4;
   }
   uint64 base_version = 1;
   Epochs base = 2;

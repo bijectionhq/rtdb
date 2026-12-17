@@ -426,6 +426,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
                 valid_time: false,
                 expires: false,
                 place_by: None,
+                domain: None,
             }),
             Mutation::Put {
                 table,
@@ -679,6 +680,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
                 valid_time: false,
                 expires: false,
                 place_by: None,
+                domain: None,
             }),
             Mutation::Put {
                 table,
@@ -903,6 +905,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
                 valid_time: false,
                 expires: false,
                 place_by: None,
+                domain: None,
             }),
             Mutation::Put {
                 table,

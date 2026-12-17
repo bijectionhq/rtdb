@@ -1656,6 +1656,7 @@ mod tests {
             valid_time,
             expires,
             place_by: None,
+            domain: None,
         }
     }
 
@@ -1668,6 +1669,7 @@ mod tests {
             valid_time: false,
             expires: false,
             place_by: None,
+            domain: None,
         }
     }
 
