@@ -1387,7 +1387,7 @@ fn alternative_of(alternative: proto::Alternative) -> Result<Alternative> {
 pub(crate) fn submit(submit: &Submit) -> proto::Submit {
     proto::Submit {
         database_id: Some(submit.database_id.to_vec()),
-        retry_key: Some(submit.retry_key.clone()),
+        retry_key: Some(submit.retry_key.as_bytes().to_vec()),
         guards: submit.guards.iter().map(guard).collect(),
         ops: submit.ops.iter().map(mutation).collect(),
         alternative: submit.alternative.as_ref().map(alternative),
@@ -1401,7 +1401,8 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
     Ok(Submit {
         fence_lineage: None,
         database_id: array(required(submit.database_id, "a submission's database")?, "submission database")?,
-        retry_key: required(submit.retry_key, "a submission's retry key")?,
+        retry_key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(submit.retry_key, "a submission's retry key")?)
+            .map_err(|_| invalid("a submission's retry key is not a valid retry identity"))?,
         guards: submit.guards.into_iter().map(guard_of).collect::<Result<_>>()?,
         ops: submit.ops.into_iter().map(mutation_of).collect::<Result<_>>()?,
         alternative: submit.alternative.map(alternative_of).transpose()?,
@@ -1918,7 +1919,7 @@ mod tests {
         Submit {
             fence_lineage: None,
             database_id: [3; 32],
-            retry_key: vec![5; 16],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
             guards: vec![
                 Guard::Unchanged { predicate: predicate(), since: 4 },
                 Guard::Witnessed { sealed: vec![6; 24] },

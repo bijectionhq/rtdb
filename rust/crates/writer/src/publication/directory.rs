@@ -160,7 +160,7 @@ impl<'a> Directory<'a> {
         let parts = self.require_manifest(root, id, expected).await?;
         let (released, mut edit) = self.remove(root, id, &parts).await?;
         let release = release_fact(expected, released, position, decided_at, StagingDisposition::Abandoned)?;
-        let key = publication::receipt_key(&id.principal, &id.key);
+        let key = publication::receipt_key(&id.principal, &id.key).into_bytes();
         let ledger = self.record_releases(root, [(key, release)]).await?;
         edit.next = edit.next.with_releases(ledger);
         Ok((released, edit))
@@ -172,7 +172,7 @@ impl<'a> Directory<'a> {
     ) -> Result<Option<StagingRelease>> {
         let Some(ledger) = head.staging_root().release_ledger() else { return Ok(None); };
         let key = publication::receipt_key(&id.principal, &id.key);
-        let prefix = release_prefix(&key, slot);
+        let prefix = release_prefix(key.as_bytes(), slot);
         let mut end = prefix.clone();
         end.extend_from_slice(&[u8::MAX; 9]);
         let rows = rtdb_cow_tree::scan(self.pages, ledger, prefix.clone()..end, self.memory).await?;
@@ -333,8 +333,7 @@ impl<'a> Directory<'a> {
     }
 
     async fn entries(&self, root: &StagingRoot, id: &PublicationId) -> Result<BTreeMap<PartKey, StagingPartRef>> {
-        if !(16..=64).contains(&id.key.len()) { return Err(invalid("A publication key is outside its bounds")); }
-        self.entries_for_key(root, &publication::receipt_key(&id.principal, &id.key)).await
+        self.entries_for_key(root, publication::receipt_key(&id.principal, &id.key).as_bytes()).await
     }
 
     async fn entries_for_key(&self, root: &StagingRoot, key: &[u8]) -> Result<BTreeMap<PartKey, StagingPartRef>> {
@@ -344,7 +343,8 @@ impl<'a> Directory<'a> {
         let entries = rtdb_cow_tree::scan(self.pages, directory, range, self.memory).await?;
         entries.into_iter().map(|row| {
             if !row.key.starts_with(&prefix) { return Err(invalid("A staged part key is outside its publication")); }
-            let address = parse_entry(&row.key)?;
+            let (receipt_key, address) = parse_entry(&row.key)?;
+            if receipt_key != key { return Err(invalid("A staged part key is outside its publication")); }
             let part = StagingPartRef::decode(&row.value)?;
             Ok((address, part))
         }).collect()
@@ -366,12 +366,12 @@ impl<'a> Directory<'a> {
         let mut retired = Vec::with_capacity(matches.len());
         let mut affected = BTreeMap::<Vec<u8>, u64>::new();
         for (key, indexed) in matches {
-            let address = parse_entry(&key)?;
+            let (receipt_key, address) = parse_entry(&key)?;
             let part = self.leaf(root, &key).await?.ok_or_else(|| invalid("Staging custody names an absent part"))?;
             if !indexed.is_subset(&part.units) {
                 return Err(invalid("Staging custody names a part outside its units"));
             }
-            accumulate_release(&mut affected, &key, &address, &part)?;
+            accumulate_release(&mut affected, receipt_key, &address, &part)?;
             retired.push((key, address, part));
         }
         let mut records = Vec::with_capacity(affected.len());
@@ -390,14 +390,14 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, marker: u64, cap: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
         let Some(directory) = root.directory() else { return Ok(None); };
-        let rows = rtdb_cow_tree::scan(self.pages, directory, Vec::new()..vec![u8::MAX; 33], self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, directory, Vec::new()..vec![u8::MAX; 41], self.memory).await?;
         let mut manifests = BTreeMap::<Vec<u8>, BTreeMap<PartKey, StagingPartRef>>::new();
         let mut affected = BTreeMap::new();
         for row in rows {
-            let address = parse_entry(&row.key)?;
+            let (receipt_key, address) = parse_entry(&row.key)?;
             let part = StagingPartRef::decode(&row.value)?;
-            accumulate_release(&mut affected, &row.key, &address, &part)?;
-            manifests.entry(row.key[..32].to_vec()).or_default().insert(address, part);
+            accumulate_release(&mut affected, receipt_key, &address, &part)?;
+            manifests.entry(receipt_key.to_vec()).or_default().insert(address, part);
         }
         let mut released_total = 0u64;
         let mut records = Vec::with_capacity(affected.len());
@@ -495,10 +495,10 @@ fn release_fact(
 }
 
 fn accumulate_release(
-    affected: &mut BTreeMap<Vec<u8>, u64>, key: &[u8], address: &PartKey, part: &StagingPartRef,
+    affected: &mut BTreeMap<Vec<u8>, u64>, receipt_key: &[u8], address: &PartKey, part: &StagingPartRef,
 ) -> Result<()> {
     let charge = part_charge(address, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?;
-    let total = affected.entry(key[..32].to_vec()).or_default();
+    let total = affected.entry(receipt_key.to_vec()).or_default();
     *total = total.checked_add(charge).ok_or_else(exhausted)?;
     Ok(())
 }
@@ -548,7 +548,7 @@ fn keyed_range(key: &[u8]) -> Range<Vec<u8>> {
 }
 
 fn entry_range(id: &PublicationId) -> Range<Vec<u8>> {
-    keyed_range(&publication::receipt_key(&id.principal, &id.key))
+    keyed_range(publication::receipt_key(&id.principal, &id.key).as_bytes())
 }
 
 fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
@@ -558,16 +558,24 @@ fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
     key
 }
 
-/// The address a directory key names: receipt key (32 bytes), separator, cell and name.
-fn parse_entry(key: &[u8]) -> Result<PartKey> {
-    if key.len() <= 33 || key[32] != 0 {
+/// The publication receipt key and part address a directory key names: receipt key (33 bytes for perpetual, 40 bytes
+/// for bounded), separator, cell and name.
+fn parse_entry(key: &[u8]) -> Result<(&[u8], PartKey)> {
+    use rtdb_value::retry_identity::{BOUNDED_BIT, PERPETUAL_TAG};
+    let receipt_len = match key.first().copied() {
+        Some(PERPETUAL_TAG) => 33,
+        Some(first) if first & BOUNDED_BIT != 0 => 40,
+        _ => return Err(invalid("A staged part key has an invalid publication receipt identity")),
+    };
+    if key.len() <= receipt_len + 1 || key[receipt_len] != 0 {
         return Err(invalid("A staged part key is malformed"));
     }
-    let (cell, name) = PartCell::decode_prefix(&key[33..]).map_err(|_| invalid("A staged part key lacks its cell range"))?;
+    let receipt_key = &key[..receipt_len];
+    let (cell, name) = PartCell::decode_prefix(&key[receipt_len + 1..]).map_err(|_| invalid("A staged part key lacks its cell range"))?;
     if name.is_empty() || name.len() > rtdb_typed::model::MAX_KEY_BYTES {
         return Err(invalid("A staged part name is outside its bounds"));
     }
-    Ok(PartKey { cell, name: name.to_vec() })
+    Ok((receipt_key, PartKey { cell, name: name.to_vec() }))
 }
 
 fn exhausted() -> Anomaly {
@@ -608,8 +616,8 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
         let releases = [1u8, 2, 3, 4].map(|position| {
-            let id = PublicationId { database: LogId::of(DatabaseId([1; 16])), principal: [1; 32], key: vec![position; 16] };
-            let key = publication::receipt_key(&id.principal, &id.key);
+            let id = PublicationId { database: LogId::of(DatabaseId([1; 16])), principal: [1; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([position; 16]).unwrap() };
+            let key = publication::receipt_key(&id.principal, &id.key).into_bytes();
             let release = release_fact([position; 32], 10, u64::from(position),
                 Timestamp(i64::from(position) * 10), StagingDisposition::Abandoned).unwrap();
             (key, release)
@@ -665,7 +673,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
             .with_stage_lease(Some(StageLease::Admitted { until: Timestamp(until), witnessed_upper: Timestamp(10) }));
@@ -684,7 +692,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
@@ -732,7 +740,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
@@ -761,7 +769,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let target = PartKey { cell: PartCell::HOME, name: vec![4] };
         let unrelated = PartKey { cell: PartCell::HOME, name: vec![5] };
         let body = |units_on_create| Part::new(Vec::new(), vec![Mutation::Add(BoundedAdd {
@@ -811,7 +819,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let address = PartKey { cell: PartCell::HOME, name: vec![4] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, address.clone(), None, part, 4096).await.unwrap();
@@ -832,7 +840,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![5] };
         let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }], None).unwrap();
         let limit = body(5).encode().len() as u64 + key.charged_bytes();
@@ -843,7 +851,7 @@ mod tests {
         assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0).await.unwrap(), (first, None));
         let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit).await.unwrap_err();
         assert_eq!(stale.code, moved(PublicationMoveCause::Manifest).code);
-        let other = PublicationId { key: vec![4; 16], ..id.clone() };
+        let other = PublicationId { key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(), ..id.clone() };
         let full = directory.stage(&held, &other, key.clone(), None, body(6), limit).await.unwrap_err();
         assert_eq!(full.code, crate::errors::STAGING_EXHAUSTED);
 
@@ -876,7 +884,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let observe = |tag| Mutation::Observe(Guard::Witnessed { sealed: vec![tag; 32] });
         let mut root = StagingRoot::EMPTY;
         let mut last_manifest = [0; 32];
@@ -905,7 +913,7 @@ mod tests {
     async fn publication_directory_recovers_the_manifest_and_releases_only_its_parts() {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let directory = Directory::new(&pages, &memory);
         let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
         let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { cell: PartCell::at(Cell::At(7)), name: vec![2] }, None, body.clone(), 32).await.unwrap();
@@ -915,7 +923,7 @@ mod tests {
             crate::errors::STAGING_EXHAUSTED);
         let (second, edit) = directory.stage(&root, &id, PartKey { cell: PartCell::HOME, name: vec![2] }, None, body.clone(), 32).await.unwrap();
         let root = edit.unwrap().next;
-        let other = PublicationId { key: vec![5; 16], ..id.clone() };
+        let other = PublicationId { key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(), ..id.clone() };
         let address = PartKey { cell: PartCell::HOME, name: vec![2] };
         let (unrelated, edit) = directory.stage(&root, &other, address.clone(), None, body.clone(), 32).await.unwrap();
         let root = edit.unwrap().next;

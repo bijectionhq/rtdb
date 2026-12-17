@@ -193,7 +193,7 @@ impl IndexBatch {
             } else if self.header(row)?.op == EventOp::Put {
                 let event = self.view().event_ref(row, self.put_field_types())?;
                 match event.put_cell(RECEIPT_KEY, &binary)? {
-                    Value::Binary(key) => rtdb_value::retry_identity::horizon(&key),
+                    Value::Binary(key) => rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(&key)?,
                     _ => None,
                 }
             } else {

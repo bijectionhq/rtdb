@@ -472,7 +472,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     assert!(matches!(submit(&mut writer, binding.epoch, confirmed).await.adapter, Some(Evidence::Applied { .. })));
 
     let admission = PublicationAdmission { writer: binding, grant: None };
-    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: vec![3; 16] };
+    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
     let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
     let incarnation = writer.head().meta.fence_incarnation();
@@ -2370,7 +2370,7 @@ async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
     let (mut writer, _epoch) = writer_with_history(&cell).await;
     let binding = writer.writes().adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: None };
-    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: vec![81; 16] };
+    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"wrapped".to_vec() };
     let unit = GenerationUnit { protection: [8; 32], generation: 1 };
     let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", &unit.to_unit())], None).unwrap();
@@ -2419,7 +2419,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let turn = Turn { attempt: Some(ticket.clone()) };
     let binding = writer.writes().adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: Some(SubmitGrant { expiry, erases: false }) };
-    let publication = |key| PublicationId { database: binding.db_log, principal: PRINCIPAL, key: vec![key; 16] };
+    let publication = |key| PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap() };
     let id = publication(81);
     let key = PartKey { cell: PartCell::HOME, name: b"global".to_vec() };
     let register = b"publish-once";
@@ -2561,7 +2561,7 @@ async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_com
         AdapterSubmitOptions { require_dedicated_turn: true, ..Default::default() });
     let (replayed, _) = with_dedicated_turn(write.clone()).await.unwrap();
     assert_eq!(replayed, Receipt { replayed: true, ..applied });
-    let refused = with_dedicated_turn(adapter::Submit { retry_key: vec![2; 16], ..write }).await.unwrap_err();
+    let refused = with_dedicated_turn(adapter::Submit { retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), ..write }).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_DISABLED);
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
 }
@@ -5289,7 +5289,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     let binding = writer.adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: None };
     let stage = async |retry, ops| {
-        let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: vec![retry; 16] };
+        let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: b"reaction".to_vec() };
         let part = Part::new(Vec::new(), ops, None).unwrap();
         let staged = writer.stage_publication_part(admission, publication.clone(), key, None, part).await.unwrap();

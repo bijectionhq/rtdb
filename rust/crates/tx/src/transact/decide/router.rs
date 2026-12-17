@@ -11,11 +11,16 @@ use super::*;
 
 const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.router-generation.v1\0";
 
+fn router_fingerprint(key: &RetryIdentity) -> Result<[u8; 32]> {
+    let RetryIdentity::Perpetual(perpetual) = key else { return Err(invalid_record()); };
+    perpetual.payload().try_into().map_err(|_| invalid_record())
+}
+
 pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
     let payload = tx.request.as_ref().and_then(|request| request.as_bytes().strip_prefix(ADMISSION_DOMAIN))
         .ok_or_else(invalid_record)?;
     let key = proto::RequestKey::decode(payload).map_err(|_| invalid_record())?.key;
-    if key.as_deref() != Some(tx.receipt.key.as_slice()) || tx.receipt.key.as_slice() != tx.fingerprint.as_slice()
+    if key.as_deref() != Some(tx.receipt.key.as_bytes()) || router_fingerprint(&tx.receipt.key).ok() != Some(tx.fingerprint)
         || tx.adapter_frame.is_some() || tx.receipt.erasure.is_some() || tx.admitted_at > tx.receipt.system_time
         || !tx.metadata.is_empty() || !matches!(tx.receipt.outcome, Outcome::Then)
     {
@@ -56,7 +61,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 pub(in crate::transact) fn retry_receipt(view: &View<'_>, key: &TxKey) -> Result<Option<Receipt>> {
     let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None); };
     let stored = stored.body()?;
-    let fingerprint: [u8; 32] = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
+    let fingerprint = router_fingerprint(&key.key)?;
     // The key is the request's fingerprint, so a stored row under it with another fingerprint is corrupt, not a conflict.
     if !stored.compare(fingerprint)? { return Err(invalid_record()); }
     Ok(Some(replay(&stored.receipt)))
@@ -177,8 +182,8 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
     let time = frame.time.ok_or_else(invalid_record)?.assigned().map_err(crate::system_time::time_refusal)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let at = frame.position;
-    let fingerprint = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
-    let canonical = proto::RequestKey { key: Some(key.key.clone()) }.encode_to_vec();
+    let fingerprint = router_fingerprint(&key.key)?;
+    let canonical = proto::RequestKey { key: Some(key.key.as_bytes().to_vec()) }.encode_to_vec();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
     let receipt = Receipt {
         key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,

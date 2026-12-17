@@ -204,7 +204,10 @@ impl Placed {
     /// Commits `effects` to `name` as one guarded write through its writer, under a retry key of its own: their
     /// declarations, then their rows.
     pub async fn transact(&self, name: &str, effects: impl IntoIterator<Item = impl Into<Effects>>) -> Receipt {
-        let key = self.keys.fetch_add(1, Ordering::Relaxed).to_be_bytes().repeat(2);
+        let key = rtdb_value::retry_identity::RetryIdentity::perpetual(
+            self.keys.fetch_add(1, Ordering::Relaxed).wrapping_add(1).to_be_bytes().repeat(2),
+        )
+        .unwrap();
         let request = GuardedWrite {
             key, require: Vec::new(), window: Window::default(), guards: Vec::new(),
             then: effects.into_iter().map(Into::into).collect(),

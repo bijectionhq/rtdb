@@ -165,7 +165,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_typed::submit::Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(parent.into_bytes())).bytes(),
-        retry_key: vec![1; 16], guards: Vec::new(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: Vec::new(),
         ops: vec![
             rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
                 table: table.clone(),
@@ -412,7 +412,7 @@ async fn private_restore_retry() {
     let order = |key, mutation| rtdb_typed::submit::Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db.into_bytes())).bytes(),
-        retry_key: vec![key; 16], guards: Vec::new(), ops: vec![mutation], alternative: None, within: None,
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![mutation], alternative: None, within: None,
     };
     let define = rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
         table: table.clone(),

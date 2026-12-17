@@ -716,7 +716,7 @@ async fn a_read_while_a_keeper_holds_a_record_past_the_commit_is_unavailable_not
     writer.flush_writer().flush().await.unwrap();
     adopt_window(&log, &handle, &writer, 3_600_000_000).await;
 
-    assert_eq!(writer.writes().tx_status(&[1; 16]).await.unwrap_err().code.name, "rtdb/log-unavailable");
+    assert_eq!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap_err().code.name, "rtdb/log-unavailable");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }));
 }
 
@@ -1914,7 +1914,7 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
     assert_eq!(born.value.recorded(), basis.parent.through, "the child's log continues after the root its basis names");
     let mut child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 1, "the child reads the parent as of the cut");
-    assert!(child.writes().tx_status(&[1; 16]).await.is_ok() && child.writes().tx_status(&[2; 16]).await.is_err());
+    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
     child.apply_transaction(&put(4, 4, "the child's own")).await.unwrap();
     assert_eq!(super::visible_docs(&child).await, 2);
 }
@@ -2001,7 +2001,7 @@ async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or
         handle.sibling(child).adopt_fork(forked.root.clone(), basis).await.unwrap();
         let mut woken = wake_db(&cell, &handle, child).await;
         assert_eq!(super::visible_docs(&woken).await, 1, "{from:?} reads the parked root as of the cut");
-        assert!(woken.writes().tx_status(&[1; 16]).await.is_ok() && woken.writes().tx_status(&[2; 16]).await.is_err());
+        assert!(woken.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && woken.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
     }
 }
 
@@ -3267,7 +3267,7 @@ fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact:
     use rtdb_value::id::{EntityId, TableRef};
     rtdb_tx::transact::GuardedWrite {
         // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
-        key: [b"rtdb-shard-test/".as_slice(), key].concat(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual([b"rtdb-shard-test/".as_slice(), key].concat()).unwrap(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
         then: vec![rtdb_tx::transact::RowEffect::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }].into(),
         otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor,
     }

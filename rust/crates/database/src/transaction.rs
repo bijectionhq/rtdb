@@ -7,7 +7,7 @@ use rtdb_tx::transact::{CatalogEffect, Effects, Guard, Receipt, RowEffect, Guard
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, retry_identity::RetryIdentity, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_typed::submit::{CancelledDeadline, Evidence},
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt},
@@ -17,7 +17,7 @@ use {
 /// The settled transaction observed through the cell's writer port.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrderedReceipt {
-    pub key: Vec<u8>,
+    pub key: RetryIdentity,
     pub basis: Basis,
     pub system_time: Timestamp,
     pub outcome: Outcome,
@@ -73,7 +73,7 @@ pub enum AnchoredRequest {
         visibility: rtdb_value::labels::DecisionVisibility,
         namespace: [u8; 32],
     },
-    Status { key: Vec<u8>, namespace: [u8; 32] },
+    Status { key: RetryIdentity, namespace: [u8; 32] },
     InternalTransact { request: GuardedWrite, visibility: Option<rtdb_value::labels::DecisionVisibility> },
 }
 
@@ -213,7 +213,7 @@ impl ResolvedEffects {
 
     /// The request deciding these effects under `key`, whose receipt the writer answers until the horizon the key carries
     /// and refuses at or past it (Pass E's `RetryKey`), guarded by `claim`.
-    pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
+    pub fn guarded(self, key: RetryIdentity, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
         let then = Effects { catalog: self.0, rows: self.1 };
         let mut request = GuardedWrite {
             key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], then,
@@ -238,7 +238,7 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
         armed: rtdb_history::row_deadline::Armed { at_micros: 55, event_id: uuid::Uuid::from_u128(1) },
     };
     let receipt = native_receipt(Receipt {
-        key: vec![3; 16],
+        key: RetryIdentity::perpetual([3; 16]).unwrap(),
         basis,
         system_time: time,
         outcome: Outcome::Then,
@@ -264,7 +264,7 @@ fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
 
     let memory = MemoryBudget::new(1 << 20);
     let request = |anchor| wire::ClientWrite {
-        key: vec![1; 16], require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![],
+        key: RetryIdentity::perpetual([1; 16]).unwrap(), require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![],
         then: wire::Branch::default(), otherwise: wire::Branch::default(), anchor, client_admission_tag: None,
     };
     let keys = rtdb_keys::memory::lineage_keys();

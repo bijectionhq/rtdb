@@ -912,12 +912,14 @@ impl Adapter {
             .ok_or("Owner counter revision exhausted")?;
         let mut retired = None;
         for (revision, retry) in [(wrong, 200), (counter.revision, 201)] {
-            let retry_key = [scope.as_slice(), &[retry]].concat().into();
+            let retry_key = [scope.as_slice(), &[retry]].concat();
             let request = wire::SubmitRequest {
                 database: self.target.name.clone(),
                 database_id: Bytes::copy_from_slice(&self.target.id),
                 writer_epoch: Some(epoch),
-                retry_key,
+                retry_identity: Some(wire::RetryKey {
+                    kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
+                }),
                 seal_evidence: wire::SealKind::Exact as i32,
                 expected_incarnation: Some(incarnation.clone()),
                 mutations: vec![wire::Mutation {

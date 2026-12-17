@@ -305,8 +305,8 @@ message HistoryWindow {
 
 message SubmitRequest {
   bytes database_id = 1;
-  // Stable across sessions. The authenticated principal scopes this key.
-  bytes retry_key = 2;
+  reserved 2;
+  reserved "retry_key";
   repeated Guard guards = 4;
   repeated Mutation mutations = 5;
   Alternative alternative = 6;
@@ -362,16 +362,20 @@ message SubmitRequest {
   optional string fence_lineage = 34;
   reserved 35;
   reserved "expect_epochs";
+  // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
+  RetryKey retry_identity = 36;
 }
 
 message PublicationTarget {
   string database = 1;
   bytes database_id = 2;
   optional uint64 writer_epoch = 3;
-  // 16 to 64 bytes, scoped to the authenticated principal and database.
-  bytes publication_key = 4;
+  reserved 4;
+  reserved "publication_key";
   // Required on any request that supplies expect_global. A staged part binds it into its digest.
   optional bytes expected_incarnation = 5;
+  // Typed retry identity, scoped to the authenticated principal and database.
+  RetryKey publication_identity = 6;
 }
 
 message PublicationCell {

@@ -248,7 +248,7 @@ impl WritePort<'_> {
         }).await
     }
 
-    pub async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+    pub async fn tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
                 self.0.placed.handle().tx_status(key).await
@@ -259,7 +259,7 @@ impl WritePort<'_> {
     /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, read at the shard owning that
     /// place (SHARD-v1 §7).
     pub async fn tx_status_at(
-        &self, key: &[u8], namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
@@ -271,7 +271,7 @@ impl WritePort<'_> {
     /// The receipt under `key` its request anchored at the place a client's `anchor` names (SHARD-v1 §7, native
     /// `TxStatus`): the place is keyed by the database's lineage, then read as [`Self::tx_status_at`].
     pub(crate) async fn native_tx_status(
-        &self, key: &[u8], namespace: [u8; 32], anchor: Option<&rtdb_tx::transaction_api::request::Anchor>, cancellation: &CancellationToken,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: Option<&rtdb_tx::transaction_api::request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
@@ -292,7 +292,7 @@ impl Writer for WritePort<'_> {
         self.transact(request, cancellation).await
     }
 
-    async fn tx_status_at(&self, key: &[u8], namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+    async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.tx_status_at(key, namespace, anchor, cancellation).await
     }
 }
@@ -329,7 +329,7 @@ impl WritePort<'_> {
         })).await.ok_or_else(interrupted)?
     }
 
-    pub async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
+    pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: &ServingScope,
                               cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {

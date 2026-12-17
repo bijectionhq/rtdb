@@ -2224,7 +2224,7 @@ mod tests {
     fn erase() -> SubmitRequest {
         SubmitRequest {
             database_id: to_wire(rtdb_value::coord::DatabaseId([9; 16])),
-            retry_key: bytes::Bytes::from_static(&[5; 16]),
+            retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(bytes::Bytes::from_static(&[5; 16]))) }),
             mutations: vec![proto::Mutation {
                 bound_debits: Vec::new(),
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
@@ -2472,7 +2472,7 @@ mod tests {
         let typed_submit = Submit {
             fence_lineage: None,
             database_id: LogId::of(db_id).bytes(),
-            retry_key: vec![1; 16],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
             guards: vec![],
             ops: vec![
                 Mutation::Define(TableDef {
@@ -2731,7 +2731,7 @@ mod tests {
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
             fence_lineage: None,
             database_id: LogId::of(db_id).bytes(),
-            retry_key: vec![retry; 16],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
             ops,
             alternative: None,

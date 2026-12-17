@@ -21,6 +21,7 @@ mod reaction_layout;
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 
 use crate::{errors::invalid_record, ledger::TxKey, record_effect::Effect, valid_time::ValidTime};
+use rtdb_value::retry_identity::RetryIdentity;
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -65,7 +66,7 @@ pub(crate) mod frame;
 mod publication;
 pub(crate) mod receipts;
 use receipts::{StoredReceipt, replay, unknown_receipt};
-use crate::ledger::validate_key;
+use crate::ledger::admit_key as _;
 pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, read_until, require_retained_staging_release};
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) mod state;
@@ -339,7 +340,7 @@ impl std::fmt::Debug for OwnerKeptPartials {
 /// Its canonical bytes are the tx outcome family's `rtdb.tx.GuardedWrite` message, key first.
 #[derive(Clone, Debug)]
 pub struct GuardedWrite {
-    pub key: Vec<u8>,
+    pub key: RetryIdentity,
     /// Its canonical bytes carry these ascending and distinct.
     pub require: Vec<String>,
     pub window: Window,
@@ -919,7 +920,7 @@ impl GuardedWrite {
     }
 
     /// The horizon its key carries, past which neither this request nor a retry of it is admitted.
-    pub fn retry_horizon(&self) -> Option<Timestamp> { rtdb_value::retry_identity::horizon(&self.key) }
+    pub fn retry_horizon(&self) -> Option<Timestamp> { self.key.horizon() }
 
     /// Judges its key as one no receipt answers ([`crate::ledger::admit_key`]).
     pub fn admit_key(
@@ -975,7 +976,6 @@ impl GuardedWrite {
         if cover.is_some() {
             request = request.with_custody_edep(cover)?;
         }
-        validate_key(&request.key)?;
         if request.canonical_request()?.as_bytes() != bytes {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "The logged transaction request is not canonical"));
         }
@@ -1289,7 +1289,7 @@ pub enum Declaration {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
-    pub key: Vec<u8>,
+    pub key: RetryIdentity,
     pub basis: Basis,
     pub system_time: Timestamp,
     pub outcome: Outcome,
@@ -1551,7 +1551,7 @@ impl ResolvedTransact {
 
     /// The ordered admission uses the request key, writer clock and canonical fingerprint.
     pub fn admission(&self) -> (&[u8], Timestamp, [u8; 32]) {
-        (&self.receipt.key, self.admitted_at, self.fingerprint)
+        (self.receipt.key.as_bytes(), self.admitted_at, self.fingerprint)
     }
 
     /// The recorded instant that weights this batch's census deltas.

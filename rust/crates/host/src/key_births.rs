@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_auth::{Principal, Right, RightSet};
 use rtdb_tx::transaction_api::request::Anchor;
-use rtdb_value::{coord::DatabaseId, labels::ReaderScope, error::{Kind, UnavailableKind}};
+use rtdb_value::{coord::DatabaseId, labels::ReaderScope, retry_identity::RetryIdentity, error::{Kind, UnavailableKind}};
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::peer::control_client::ControlLifecycleClient;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
@@ -58,7 +58,7 @@ impl ControlKeyBirths {
     /// The binding of `key` that this principal made. Control keys it by the whole stable actor, so a local name given to
     /// another person meets no binding of its predecessor's. A key past its horizon keeps its binding, and the bound
     /// database refuses it.
-    async fn bound(&self, principal: &Principal, key: &[u8]) -> Result<Option<ReceiptBirth>> {
+    async fn bound(&self, principal: &Principal, key: &RetryIdentity) -> Result<Option<ReceiptBirth>> {
         let actor = principal.tenant_member().ok_or_else(unbindable)?;
         let birth = self.control.original_receipt_birth(actor, key).await?;
         if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }
@@ -119,7 +119,7 @@ fn origin(original: Option<&ReceiptBirth>, database: Db, feed_key: Option<&[u8]>
 
 #[async_trait::async_trait]
 impl KeyBirths for ControlKeyBirths {
-    async fn bind(&self, principal: &Principal, key: &[u8], database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin> {
+    async fn bind(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin> {
         let actor = principal.tenant_member().ok_or_else(unbindable)?;
         let database = Db(Uuid::from_bytes(database));
         let existing = self.bound(principal, key).await?;
@@ -135,7 +135,7 @@ impl KeyBirths for ControlKeyBirths {
         Ok(origin(Some(&original), database, Some(current.feed_key())))
     }
 
-    async fn resolve(&self, principal: &Principal, key: &[u8], database: [u8; 16]) -> Result<KeyOrigin> {
+    async fn resolve(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16]) -> Result<KeyOrigin> {
         let original = self.bound(principal, key).await?;
         let db = Db(Uuid::from_bytes(database));
         let named = self.records.named(&self.cell, db).await?.ok_or_else(unknown)?;
@@ -143,7 +143,7 @@ impl KeyBirths for ControlKeyBirths {
         Ok(origin(original.as_ref(), db, Some(&feed)))
     }
 
-    async fn original_receipt(&self, principal: &Principal, key: &[u8], original: DatabaseId) -> Result<OriginalReceipt> {
+    async fn original_receipt(&self, principal: &Principal, key: &RetryIdentity, original: DatabaseId) -> Result<OriginalReceipt> {
         let actor = principal.tenant_member().ok_or_else(unbindable)?;
         let birth = self.control.original_receipt_birth(actor, key).await?.ok_or_else(unknown)?;
         require_incarnation(&birth, principal.receipt_namespace().into_bytes())?;

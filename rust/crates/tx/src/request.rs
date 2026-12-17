@@ -51,7 +51,9 @@ impl FamilyResolution {
     /// Its receipt key, `family-erase\0`, the issuer and the position, under the resolution namespace, and the digest of
     /// its canonical request.
     pub fn retry(&self) -> (TxKey, [u8; 32]) {
-        let key = [b"family-erase\0".as_slice(), &self.erase.issuer, &self.erase.position.to_be_bytes()].concat();
+        let payload = [b"family-erase\0".as_slice(), &self.erase.issuer, &self.erase.position.to_be_bytes()].concat();
+        let key = rtdb_value::retry_identity::RetryIdentity::perpetual(payload)
+            .expect("family-erase key has 37 non-zero bytes");
         let mut digest = Sha256::new();
         digest.update(b"rtdb/family-erase/v1\0");
         digest.update(self.admission());

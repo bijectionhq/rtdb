@@ -8,11 +8,36 @@ use rtdb_typed::{
     submit::{BoundedAdd, Condition, GlobalRef, Guard, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation, reaction_id};
-use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, unit_digest::GenerationUnit};
+use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::GenerationUnit};
 use rtdb_domain::{cell::KeyHashRange};
 use tonic::Status;
 
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
+
+/// Encodes a typed [`RetryIdentity`] into its protobuf wire form.
+pub fn retry_key_to_wire(key: &RetryIdentity) -> proto::RetryKey {
+    use proto::retry_key::Kind;
+    let kind = match key {
+        RetryIdentity::Perpetual(perpetual) => Kind::Perpetual(Bytes::copy_from_slice(perpetual.payload())),
+        RetryIdentity::Bounded(bounded) => Kind::Bounded(proto::BoundedRetryKey {
+            horizon_micros: bounded.horizon().0,
+            nonce: Bytes::copy_from_slice(bounded.nonce()),
+        }),
+    };
+    proto::RetryKey { kind: Some(kind) }
+}
+
+/// Decodes a protobuf [`proto::RetryKey`] into a validated [`RetryIdentity`].
+pub fn retry_key_from_wire(wire: Option<&proto::RetryKey>) -> Result<RetryIdentity, Status> {
+    use proto::retry_key::Kind;
+    match wire.and_then(|key| key.kind.as_ref()) {
+        Some(Kind::Perpetual(payload)) => RetryIdentity::perpetual(payload)
+            .map_err(|_| invalid("adapter perpetual retry identity must contain 16 to 63 non-zero bytes")),
+        Some(Kind::Bounded(bounded)) => RetryIdentity::bounded(Timestamp(bounded.horizon_micros), &bounded.nonce)
+            .map_err(|_| invalid("adapter bounded retry identity needs a nonnegative horizon and 16 to 56 non-zero nonce bytes")),
+        None => Err(invalid("adapter request is missing its typed retry identity")),
+    }
+}
 
 /// Wire form of an ordering owner's reservation ticket.
 pub fn dedicated_turn_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto::DedicatedTurnTicket {
@@ -235,7 +260,7 @@ pub fn submit_to_wire(
         database_id: Bytes::copy_from_slice(&database.0),
         writer_epoch,
         basis_generation: basis_generation.map(speculative_generation_to_wire),
-        retry_key: Bytes::copy_from_slice(&submit.retry_key),
+        retry_identity: Some(retry_key_to_wire(&submit.retry_key)),
         guards,
         expect_global,
         mutations,

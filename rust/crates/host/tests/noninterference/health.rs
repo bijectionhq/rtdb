@@ -36,7 +36,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
     let faults = Arc::new(FaultLog::new(logs.handle(9)));
     let writer = logs.writer_on(database, 9, Arc::clone(&faults)).await.unwrap();
     let write = |key| GuardedWrite {
-        key: vec![key; 16],
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         require: Vec::new(), window: Default::default(), guards: Vec::new(),
         then: vec![RowEffect::Put {
             table: TableRef::new("public", "private_rows"),

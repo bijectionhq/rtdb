@@ -352,7 +352,7 @@ mod tests {
         let submit = |db: &mut MemoryDatabase, time, ops| {
             let request = Submit {
                 fence_lineage: None,
-                database_id: LogId::of(root).bytes(), retry_key: vec![time; 16],
+                database_id: LogId::of(root).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([time.max(1); 16]).unwrap(),
                 guards: Vec::new(), alternative: None, within: None, ops,
             };
             db.submit(&request, [9; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()

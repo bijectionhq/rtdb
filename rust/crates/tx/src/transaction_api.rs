@@ -2,7 +2,7 @@ pub mod request;
 pub mod settlement;
 pub mod submission;
 
-use rtdb_value::{error::Anomaly, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{error::Anomaly, retry_identity::RetryIdentity, timestamp::Timestamp, coord::Cut as Basis};
 
 pub const PHYSICAL_ERASURE: &str = "erasure";
 pub const TIMED_TRANSACT: &str = "timed-transact";
@@ -10,7 +10,7 @@ pub const TRANSACT_REQUIRES: &str = "transact.requires";
 
 
 pub struct NativeReceipt {
-    pub key: Vec<u8>,
+    pub key: RetryIdentity,
     pub basis: Basis,
     pub system_time: Timestamp,
     pub outcome: NativeOutcome,

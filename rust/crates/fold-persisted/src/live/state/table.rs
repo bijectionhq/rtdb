@@ -344,7 +344,10 @@ impl LiveTable {
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let mut event = batch.view().read_event(row)?;
-                let horizon = batch.view().retry_horizon(row).or_else(|| receipt_horizon(&self.table, &event));
+                let horizon = match batch.view().retry_horizon(row) {
+                    Some(horizon) => Some(horizon),
+                    None => receipt_horizon(&self.table, &event)?,
+                };
                 match stored_event_mask(erased, &self.table, &event) {
                     EventMask::Erase => {
                         event.operation = StoredOperation::Erase;
@@ -875,9 +878,9 @@ pub(super) fn has_run_end(data_type: &DataType) -> bool {
     }
 }
 
-fn receipt_horizon(table: &TableRef, event: &StoredEvent) -> Option<Timestamp> {
-    if *table != rtdb_fold_core::temporal::time_map::receipts_table() { return None; }
-    let StoredOperation::Put(document) = &event.operation else { return None; };
-    let Some(Value::Binary(key)) = document.get(rtdb_fold_core::temporal::time_map::RECEIPT_KEY) else { return None; };
-    rtdb_value::retry_identity::horizon(key)
+fn receipt_horizon(table: &TableRef, event: &StoredEvent) -> Result<Option<Timestamp>> {
+    if *table != rtdb_fold_core::temporal::time_map::receipts_table() { return Ok(None); }
+    let StoredOperation::Put(document) = &event.operation else { return Ok(None); };
+    let Some(Value::Binary(key)) = document.get(rtdb_fold_core::temporal::time_map::RECEIPT_KEY) else { return Ok(None); };
+    rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(key)
 }

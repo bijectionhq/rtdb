@@ -363,17 +363,17 @@ impl<'a> Reads<'a> {
 
     /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
     /// erase left of it once it covered a unit the receipt depends on.
-    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<super::receipts::Retained<ReceiptRow>>> {
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<super::receipts::Retained<ReceiptRow>>> {
         use rtdb_fold_persisted::persisted::ReceiptVersion;
         use super::receipts::Retained;
-        self.held(ReadKey::Receipt { anchor, namespace, key: key.to_vec() })?;
-        let cells = match self.set.receipt(anchor, namespace.as_ref(), key)? {
+        self.held(ReadKey::Receipt { anchor, namespace, key: key.as_bytes().to_vec() })?;
+        let cells = match self.set.receipt(anchor, namespace.as_ref(), key.as_bytes())? {
             None => return Ok(None),
             Some(ReceiptVersion::Redacted { position, system_time }) => return Ok(Some(Retained::Redacted { position, system_time })),
             Some(ReceiptVersion::Body(cells)) => cells,
         };
         let row = ReceiptRow::from_cells(cells)?;
-        if (row.anchor, row.namespace, row.key.as_slice()) != (anchor, namespace, key) {
+        if (row.anchor, row.namespace, &row.key) != (anchor, namespace, key) {
             return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
         }
         Ok(Some(Retained::Body(row)))
@@ -1154,22 +1154,22 @@ fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<Table
 #[derive(Clone)]
 pub(crate) struct ReceiptRow {
     pub(crate) namespace: Option<[u8; 32]>,
-    pub(crate) key: Vec<u8>,
+    pub(crate) key: rtdb_value::retry_identity::RetryIdentity,
     pub(crate) encoded: Vec<u8>,
     pub(crate) anchor: Place,
     pub(crate) units: BTreeSet<Vec<u8>>,
 }
 
 impl ReceiptRow {
-    pub(crate) fn read_key(namespace: Option<[u8; 32]>, key: &[u8]) -> ReadKey {
+    pub(crate) fn read_key(namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> ReadKey {
         Self::read_key_at(Place::Home, namespace, key)
     }
 
-    pub(crate) fn read_key_at(anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> ReadKey {
-        ReadKey::Receipt { anchor, namespace, key: key.to_vec() }
+    pub(crate) fn read_key_at(anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> ReadKey {
+        ReadKey::Receipt { anchor, namespace, key: key.as_bytes().to_vec() }
     }
 
-    pub(crate) fn id(&self) -> EntityId { anchored_receipt_id(self.anchor, self.namespace, &self.key) }
+    pub(crate) fn id(&self) -> EntityId { anchored_receipt_id(self.anchor, self.namespace, self.key.as_bytes()) }
 
     pub(super) fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
         let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect lacks its namespace, key or body");
@@ -1182,9 +1182,10 @@ impl ReceiptRow {
             Some(Value::Binary(bytes)) => Ok(bytes.clone()),
             _ => Err(invalid()),
         };
-        let key = binary(RECEIPT_KEY)?;
+        let key_bytes = binary(RECEIPT_KEY)?;
+        let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&key_bytes).map_err(|_| invalid())?;
         let anchor = match cells.get("_id") {
-            Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, &key),
+            Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, key.as_bytes()),
             _ => None,
         }.ok_or_else(invalid)?;
         let units = crate::erased_units::row_units(cells.get(RECEIPT_UNITS)).into_iter().collect();
@@ -1195,7 +1196,7 @@ impl ReceiptRow {
         StructFields::from([
             ("_id".into(), self.id().as_value()),
             (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
-            (RECEIPT_KEY.into(), Value::Binary(self.key)),
+            (RECEIPT_KEY.into(), Value::Binary(self.key.into_bytes())),
             (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
             (RECEIPT_UNITS.into(), Value::list(self.units.into_iter().map(Value::Binary).collect())),
         ])

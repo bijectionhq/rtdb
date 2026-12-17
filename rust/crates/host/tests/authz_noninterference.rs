@@ -212,7 +212,7 @@ impl World {
                 OWNER,
                 native::TransactRequest {
                     database: MAIN.into(),
-                    key: vec![3; 16],
+                    retry_key: Some(native::RetryKey { kind: Some(native::retry_key::Kind::Perpetual(vec![3; 16])) }),
                     ops: vec![
                         native::Op {
                             op: Some(native::op::Op::Declare(native::Declare {
@@ -288,7 +288,7 @@ impl World {
         let body = data::SubmitRequest {
             database: database.into(),
             database_id: database_id(database).to_vec().into(),
-            retry_key: vec![retry_key; 16].into(),
+            retry_identity: Some(data::RetryKey { kind: Some(data::retry_key::Kind::Perpetual(vec![retry_key; 16].into())) }),
             mutations: ops.map(|op| data::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
             rows: vec![data::TableRows {
                 table: Some(table(name)),
@@ -302,7 +302,7 @@ impl World {
     async fn append_ranked_row(&self, id: u8, label: &'static [u8], place: &[u8], body: &str) {
         let reply = NativeClient::new(self.grpc.clone()).transact(authenticated(OWNER, native::TransactRequest {
             database: MAIN.into(),
-            key: vec![id + 16; 16],
+            retry_key: Some(native::RetryKey { kind: Some(native::retry_key::Kind::Perpetual(vec![id + 16; 16])) }),
             ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
                 table: format!("public.{GOVERNED}"),
                 rows: vec![protected_row(i64::from(id), label, body, 1, None)],
@@ -316,7 +316,7 @@ impl World {
         self.commit_data(OWNER, data::SubmitRequest {
             database: MAIN.into(),
             database_id: database_id(MAIN).to_vec().into(),
-            retry_key: vec![id + 32; 16].into(),
+            retry_identity: Some(data::RetryKey { kind: Some(data::retry_key::Kind::Perpetual(vec![id + 32; 16].into())) }),
             mutations: vec![data::Mutation {
                 op: Some(data::mutation::Op::Put(data::Put { table: Some(table(TYPED_GOVERNED)), ..Default::default() })),
                 bound_debits: Vec::new(),

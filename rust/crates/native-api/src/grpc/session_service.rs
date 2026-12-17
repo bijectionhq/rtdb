@@ -55,7 +55,7 @@ use crate::{
         native_capabilities, native_paths,
         replica::{ExactReplicaAttachment, ExactReplicaResolver},
     },
-    transact::{self, check_key, require_main_source},
+    transact::{self, decode_retry_key, require_main_source},
 };
 
 pub(crate) const MAX_PAGE_ROWS: u32 = 4096;
@@ -236,7 +236,7 @@ impl NativeService {
     }
 
     pub async fn v1_transact(&self, call: &NativeCall, mut request: proto::TransactRequest) -> Result<proto::Receipt, Status> {
-        check_key(&request.key)?;
+        let key = decode_retry_key(request.retry_key.as_ref())?;
         let client_admission_tag = request.client_admission_tag.take().as_ref()
             .map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()
             .map_err(rtdb_wire::grpc::anomaly)?;
@@ -256,7 +256,6 @@ impl NativeService {
         };
         let database = self.wire_attachment(call, right)?;
         let admitted = self.admit_attached(call, &database, right)?;
-        let key = request.key.clone();
         let request = transact::request(
             request,
             client_admission_tag,
@@ -287,21 +286,21 @@ impl NativeService {
         call: &NativeCall,
         mut request: proto::TxStatusRequest,
     ) -> Result<proto::Receipt, Status> {
-        check_key(&request.key)?;
+        let key = decode_retry_key(request.retry_key.as_ref())?;
         let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Right::Write)?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
         if let Some(births) = self.node().key_births() {
-            let origin = births.resolve(&call.caller.principal, &request.key, database.database_id()).await
+            let origin = births.resolve(&call.caller.principal, &key, database.database_id()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
-            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &request.key).await
+            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key).await
                 .map_err(rtdb_wire::grpc::anomaly)?
             {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
                 return transact::receipt(native_receipt(receipt));
             }
         }
-        let receipt = admitted.tx_status(request.key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
+        let receipt = admitted.tx_status(key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
         transact::receipt(receipt)
     }
 

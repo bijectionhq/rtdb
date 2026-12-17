@@ -160,7 +160,7 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
 #[tokio::test]
 async fn compaction_drops_only_the_receipts_whose_key_shows_a_horizon_the_witnessed_bound_reached() -> Result<()> {
     use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-    use rtdb_value::retry_identity::{bounded, perpetual};
+    use rtdb_value::retry_identity::RetryIdentity;
 
     let receipt = |n: u8, key: Option<Vec<u8>>| StoredEvent {
         admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
@@ -168,9 +168,9 @@ async fn compaction_drops_only_the_receipts_whose_key_shows_a_horizon_the_witnes
         operation: StoredOperation::Put(StructFields::from([(RECEIPT_KEY.into(), key.map_or(Value::Null, Value::Binary))])),
     };
     let rows = [
-        receipt(1, Some(bounded(Timestamp(100), &[1; 16])?)),
-        receipt(2, Some(bounded(Timestamp(101), &[1; 16])?)),
-        receipt(3, Some(perpetual([0xff; 16]).to_vec())),
+        receipt(1, Some(RetryIdentity::bounded(Timestamp(100), [1; 16])?.into_bytes())),
+        receipt(2, Some(RetryIdentity::bounded(Timestamp(101), [1; 16])?.into_bytes())),
+        receipt(3, Some(RetryIdentity::perpetual([0xff; 16])?.into_bytes())),
         receipt(4, None),
     ];
     let kept = |events: Vec<StoredEvent>| events.iter().map(|event| event.iid.0[0]).collect::<Vec<_>>();

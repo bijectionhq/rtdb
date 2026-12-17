@@ -175,9 +175,8 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
         access: Some(rtdb_wire::session::v1::txn_characteristics::Access::ReadWrite(
             rtdb_wire::session::v1::ReadWriteCharacteristics {
                 key: Some(rtdb_wire::session::v1::ClientKey {
-                    identity: rtdb_value::retry_identity::bounded(
-                        rtdb_value::timestamp::Timestamp(i64::try_from(expiry).unwrap() * 1_000_000), b"structured-commit",
-                    ).unwrap(),
+                    horizon_micros: i64::try_from(expiry).unwrap() * 1_000_000,
+                    key_nonce: b"structured-commit".to_vec(),
                 }),
             },
         )),
@@ -1781,9 +1780,8 @@ fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_ke
         access: Some(rtdb_wire::session::v1::txn_characteristics::Access::ReadWrite(
             rtdb_wire::session::v1::ReadWriteCharacteristics {
                 key: Some(rtdb_wire::session::v1::ClientKey {
-                    identity: rtdb_value::retry_identity::bounded(
-                        rtdb_value::timestamp::Timestamp(1_900_000_000_000_000), &[1; 16],
-                    ).unwrap(),
+                    horizon_micros: 1_900_000_000_000_000,
+                    key_nonce: vec![1; 16],
                 }),
             },
         )),

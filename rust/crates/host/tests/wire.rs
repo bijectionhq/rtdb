@@ -2890,7 +2890,7 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
         }
     };
     let setup = GuardedWrite {
-        key: vec![1; 16],
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
         then: Effects {
             catalog: vec![CatalogEffect::Declare {
                 table: protected_rows.clone(), change: fixtures::fold::label_visibility("label"),

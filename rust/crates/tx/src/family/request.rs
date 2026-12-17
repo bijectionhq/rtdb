@@ -32,7 +32,7 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
         request.require.iter().collect::<BTreeSet<_>>().into_iter().cloned().collect()
     };
     proto::GuardedWrite {
-        key: Some(request.key.clone()),
+        key: Some(request.key.as_bytes().to_vec()),
         require,
         window: Some(window(&request.window)),
         guards: request.guards.iter().map(guard).collect(),
@@ -52,7 +52,8 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
 /// The request `message` encodes, anchored at `Home` and carrying no fingerprint or memory of its own.
 pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWrite> {
     Ok(GuardedWrite {
-        key: required(message.key, "a request's key")?,
+        key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(message.key, "a request's key")?)
+            .map_err(|_| invalid("a request's key is not a valid retry identity"))?,
         require: message.require,
         window: window_of(required(message.window, "a request's window")?),
         guards: message.guards.into_iter().map(guard_of).collect::<Result<_>>()?,

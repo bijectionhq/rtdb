@@ -1039,7 +1039,7 @@ impl WriteCall {
     }
 
     async fn add_conflict_reservation(
-        &self, epoch: u64, principal: [u8; 32], retry_key: &[u8], receipt: &rtdb_typed::submit::AdapterReceipt,
+        &self, epoch: u64, principal: [u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, receipt: &rtdb_typed::submit::AdapterReceipt,
         within: Option<rtdb_typed::submit::HistoryWindow>, reserve_dedicated_turn_before: Option<Timestamp>, reply: &mut SubmitResult,
     ) -> Outcome<()> {
         let (Some(requested), SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. }) =
@@ -1071,7 +1071,7 @@ impl WriteCall {
     }
 
     async fn seal_failed_guard(
-        &self, principal: [u8; 32], retry_key: &[u8], receipt: &rtdb_typed::submit::AdapterReceipt,
+        &self, principal: [u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity, receipt: &rtdb_typed::submit::AdapterReceipt,
     ) -> Option<(Vec<u8>, u64)> {
         use rtdb_typed::{reservation::DecidingConflict, submit::{Evidence, Refusal}};
         use sha2::{Digest, Sha256};
@@ -1082,7 +1082,7 @@ impl WriteCall {
         let head = attachment.adapter_witness_head().await.ok()?;
         let incarnation = head.reservation_incarnation(receipt.basis)?;
         let scope = self.reader_scope();
-        let attempt = Sha256::new_with_prefix(b"rtdb.reservation/conflicting-attempt/v1\0").chain_update(principal).chain_update(retry_key).finalize().into();
+        let attempt = Sha256::new_with_prefix(b"rtdb.reservation/conflicting-attempt/v1\0").chain_update(principal).chain_update(retry_key.as_bytes()).finalize().into();
         let evidence = DecidingConflict {
             database: receipt.basis.database_id(), principal, scope: scope.read_fingerprint(), incarnation,
             position: receipt.basis.position(), attempt, guard: *guard,
@@ -1708,7 +1708,7 @@ mod tests {
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
             let request = SubmitRequest {
                 database_id: to_wire(TENANT),
-                retry_key: vec![3; 16].into(),
+                retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![3; 16].into())) }),
                 mutations: vec![proto::Mutation {
                     bound_debits: Vec::new(),
                     op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
@@ -1764,7 +1764,7 @@ mod tests {
             });
             let submit = typed::Submit {
                 fence_lineage: None,
-                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![1; 16],
+                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
                 guards: Vec::new(), alternative: None, within: None, ops: vec![definition("docs"), definition("notes")],
             };
             writer.adapter_submit(
@@ -1830,7 +1830,7 @@ mod tests {
             let epoch = raw.adapter_writer().await.unwrap().epoch;
             let send = |retry, ops, guards| raw.adapter_submit(
                 epoch, [7; 32],
-                typed::Submit { fence_lineage: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![retry; 16],
+                typed::Submit { fence_lineage: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
                     guards, ops, alternative: None, within: None },
                 typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(),
             );
@@ -2055,7 +2055,7 @@ mod tests {
                     let request = typed::Submit {
                         fence_lineage: None,
                         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                        retry_key: vec![retry; 16], guards: guard.into_iter().collect(), ops: op.into_iter().collect(),
+                        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: guard.into_iter().collect(), ops: op.into_iter().collect(),
                         alternative: None, within: None,
                     };
                     writer.adapter_submit(
@@ -2165,7 +2165,7 @@ mod tests {
                     let request = typed::Submit {
                         fence_lineage: None,
                         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                        retry_key: vec![retry; 16], guards: Vec::new(), ops: vec![op], alternative: None, within: None,
+                        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![op], alternative: None, within: None,
                     };
                     writer.adapter_submit(
                         epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None,
@@ -2400,7 +2400,7 @@ mod tests {
             let change = typed::Submit {
                 fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                retry_key: vec![8; 16],
+                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([8; 16]).unwrap(),
                 guards: vec![],
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
@@ -2460,7 +2460,7 @@ mod tests {
                 async move {
                     let change = typed::Submit {
                         fence_lineage: None,
-                        database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![key; 16],
+                        database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
                         ops, guards: vec![], alternative: None, within: None,
                     };
                     let (receipt, _) = writer.adapter_submit(
@@ -2585,13 +2585,13 @@ mod tests {
             let submit = |retry: u8, op| typed::Submit {
                 fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                retry_key: vec![retry; 16], guards: vec![], ops: vec![op], alternative: None, within: None,
+                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: vec![], ops: vec![op], alternative: None, within: None,
             };
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(epoch) };
             let request = proto::SubmitRequest {
                 database_id: to_wire(TENANT),
-                retry_key: vec![21; 16].into(),
+                retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![21; 16].into())) }),
                 mutations: vec![proto::Mutation {
                     bound_debits: Vec::new(),
                     op: Some(proto::mutation::Op::Define(proto::TableDef {
@@ -2620,7 +2620,7 @@ mod tests {
             let guarded = typed::Submit {
                 fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                retry_key: vec![24; 16],
+                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([24; 16]).unwrap(),
                 guards: vec![typed::Guard::Absent { predicate: rtdb_typed::filter::Predicate {
                     table, places: [b"home".to_vec()].into(), families: Default::default(),
                     valid: rtdb_typed::filter::ValidSelect::All, filter: None,
@@ -2755,7 +2755,7 @@ mod tests {
             let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap();
             let (newer, _) = writer.adapter_submit(epoch, [0; 32], typed::Submit {
                 fence_lineage: None,
-                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![4; 16],
+                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(),
                 guards: Vec::new(), alternative: None, within: None,
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
@@ -2862,7 +2862,7 @@ mod tests {
                         typed::Submit {
                             fence_lineage: None,
                             database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
-                            retry_key: vec![idx; 16],
+                            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([idx.max(1); 16]).unwrap(),
                             guards: Vec::new(),
                             alternative: None,
                             within: None,

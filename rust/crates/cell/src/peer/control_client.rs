@@ -50,7 +50,7 @@ impl ControlLifecycleClient {
         }
     }
 
-    pub async fn original_receipt_birth(&self, actor: TenantMember<'_>, issued_key: &[u8]) -> Result<Option<ReceiptBirth>> {
+    pub async fn original_receipt_birth(&self, actor: TenantMember<'_>, issued_key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<ReceiptBirth>> {
         let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
         match self.ask(key.as_str(), peer::Request::ReadReceiptBirth(owner)).await.map_err(Anomaly::with_prior_use_unknown)? {
             Answer::ReceiptBirth(birth) => Ok(birth),
@@ -59,7 +59,7 @@ impl ControlLifecycleClient {
     }
 
     pub async fn bind_original_receipt_birth(
-        &self, actor: TenantMember<'_>, issued_key: &[u8], birth: ReceiptBirth,
+        &self, actor: TenantMember<'_>, issued_key: &rtdb_value::retry_identity::RetryIdentity, birth: ReceiptBirth,
     ) -> Result<ReceiptBirth> {
         let (key, owner) = self.receipt_birth_owner(actor, issued_key)?;
         match self.ask(key.as_str(), peer::Request::BindReceiptBirth { owner, birth }).await.map_err(Anomaly::with_prior_use_unknown)? {
@@ -88,12 +88,12 @@ impl ControlLifecycleClient {
         }
     }
 
-    fn receipt_birth_owner(&self, actor: TenantMember<'_>, issued_key: &[u8]) -> Result<(rtdb_store::register::RegisterKey, ReceiptBirthOwner)> {
+    fn receipt_birth_owner(&self, actor: TenantMember<'_>, issued_key: &rtdb_value::retry_identity::RetryIdentity) -> Result<(rtdb_store::register::RegisterKey, ReceiptBirthOwner)> {
         let realm = &self.dialer.identity().scope().cell;
         let actor = TenantSelector::from_member(realm, actor).ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Receipt birth is unavailable to this actor").with_prior_use_unknown()
         })?;
-        let owner = ReceiptBirthOwner::new(actor, issued_key.to_vec());
+        let owner = ReceiptBirthOwner::new(actor, issued_key.clone());
         Ok((owner.key(&Cell::new(realm.as_str()))?, owner))
     }
 

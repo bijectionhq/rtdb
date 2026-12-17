@@ -2099,7 +2099,7 @@ mod publication_tests {
         }).await.unwrap();
         let mut reader = cell.reader(DATABASE).await;
         for key in [1, 2, 3] {
-            reader.writes().tx_status(&[key; 16]).await.unwrap();
+            reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.unwrap();
         }
     }
 

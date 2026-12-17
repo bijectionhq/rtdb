@@ -41,14 +41,14 @@ pub(super) enum WriterControl {
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     Leased(LeasedRead),
-    TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
+    TxStatus { key: rtdb_value::retry_identity::RetryIdentity, reply: Reply<Receipt> },
     TxStatusAt {
-        key: Vec<u8>, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
+        key: rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
     BaseReceiptAt {
-        key: Vec<u8>, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
+        key: rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
-        TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
+        TxStatusScoped { key: rtdb_value::retry_identity::RetryIdentity, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     AuthenticatedRuntimeOpening(Reply<crate::runtime::AuthenticatedOpening>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
@@ -802,32 +802,32 @@ impl WriterHandle {
         self.request(|reply| Submission::AfterCut(Box::new(control(reply)))).await
     }
 
-    pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
-        let key = key.to_vec();
+    pub async fn tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Receipt> {
+        let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatus { key, reply }).await
     }
 
     /// `TxStatus` for a receipt anchored at `anchor`, read at the shard owning that place (`Writes::tx_status_at`).
-    pub async fn tx_status_at(&self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
+    pub async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place) -> Result<Receipt> {
         self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
     }
 
     pub async fn anchored_receipt(
-        &self, key: &[u8], namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
-        let key = key.to_vec();
+        let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
     }
 
     pub(crate) async fn base_anchored_receipt(&self, query: crate::runtime::AnchoredReceipt<'_>) -> Result<Receipt> {
         let crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted } = query;
-        let key = key.to_vec();
+        let key = key.clone();
         self.call_control(|reply| WriterControl::BaseReceiptAt { key, namespace, anchor, wanted, reply }).await
     }
 
 
-    pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
-        let (key, labels) = (key.to_vec(), labels.clone());
+    pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
+        let (key, labels) = (key.clone(), labels.clone());
         self.call_control(|reply| WriterControl::TxStatusScoped { key, labels, receipt_namespace, reply }).await
     }
 

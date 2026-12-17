@@ -139,7 +139,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     pub(super) observed_arm: Option<adapter::Branch>,
     family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
-    key: Vec<u8>,
+    key: RetryIdentity,
     publication_manifest: Option<[u8; 32]>,
     definitions: BTreeMap<TableName, Defined>,
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
@@ -170,7 +170,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
 
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     pub(super) fn read(
-        view: &'view View<'reads>, key: Vec<u8>, request: &super::super::AdapterSubmission, assigned: Option<Timestamp>, typed_places: crate::typed::placer::TypedPlaces,
+        view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmission, assigned: Option<Timestamp>, typed_places: crate::typed::placer::TypedPlaces,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
     ) -> Result<Self> {
         let submit = &request.submit;
@@ -607,7 +607,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         self.label_columns.get(table).map(String::as_str)
     }
 
-    fn receipt(&self, principal: &[u8; 32], key: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> {
+    fn receipt(&self, principal: &[u8; 32], key: &RetryIdentity) -> std::result::Result<Option<RetainedReceipt>, Refusal> {
         if crate::adapter::submission_key(principal, key, self.publication_manifest) != self.key {
             return Err(Refusal::EvidenceUnavailable);
         }

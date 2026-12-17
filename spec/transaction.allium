@@ -1326,3 +1326,12 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- When the selected request writes application events, the recorded client tag matches the original request's canonical tag commitment.
 -- A missing, additional or changed committed tag refuses the append or the replay before any event is published.
 -- This comparison guards metadata custody and does not determine the request's authority or branch.
+--
+-- === Typed retry identity ===
+--
+-- Every transaction, typed submit, staged publication, and client session key carries a typed `RetryIdentity` whose lifetime class is explicit (`Perpetual` or `Bounded`).
+-- A perpetual identity encodes `[0x00, ..payload]` with 16 to 63 non-zero payload bytes (17 to 64 canonical ledger bytes) and has no horizon.
+-- A bounded identity encodes `[(horizon_be | 0x80), ..nonce]` with a nonnegative microsecond horizon and 16 to 56 non-zero nonce bytes (24 to 64 canonical ledger bytes).
+-- Untagged raw bytes with a leading byte in `0x01..=0x7F`, empty keys, all-zero payloads or nonces, negative horizons, and out-of-range lengths are refused at every constructor, protobuf boundary, serde decoder, and ledger decoder (`INVALID_RETRY_IDENTITY`).
+-- Wire contracts carry typed `oneof RetryKey` (`perpetual` | `bounded`) on `rtdb.v1.TransactRequest.retry_key`, `rtdb.v1.TxStatusRequest.retry_key`, `rtdb.data.v1.SubmitRequest.retry_identity`, and `rtdb.data.v1.PublicationTarget.publication_identity`, and explicit `(horizon_micros, key_nonce)` on `rtdb.session.v1.ClientKey`.
+-- Control lifecycle retry keys (`rtdb.cell.v1` create, retire, suspend, fork, and restore operations) remain distinct from transaction retry identities and never enter `rtdb$receipts`.

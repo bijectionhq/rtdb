@@ -136,7 +136,7 @@ impl MemoryDatabase {
         }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
         if !self.receipts.contains_key(&(principal, request.retry_key.clone())) {
-            if rtdb_value::retry_identity::expired(&request.retry_key, Some(time)) { return Err(Refusal::KeyExpired); }
+            if request.retry_key.expired(Some(time)) { return Err(Refusal::KeyExpired); }
             request.require_reaction_admission(false).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let normalized = request.all_guards().filter_map(Guard::predicate).any(Predicate::has_membership).then(|| {

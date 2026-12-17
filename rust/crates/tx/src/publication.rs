@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
 use rtdb_typed::{erase::binding::BindingRef, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
-use rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, retry_identity::RetryIdentity, unit_digest::{UnitAnchorKey, UnitDigest}};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_value::cell::{Cell};
 use rtdb_value::timestamp::Timestamp;
@@ -17,7 +17,7 @@ use crate::family::{array, fences, proto, typed::{condition, condition_of, guard
 pub struct PublicationId {
     pub database: LogId,
     pub principal: Digest,
-    pub key: Vec<u8>,
+    pub key: RetryIdentity,
 }
 
 /// A durable contribution has the same address when the owner of its cells moves.
@@ -410,12 +410,12 @@ pub fn manifest_digest<'a>(parts: impl IntoIterator<Item = (&'a PartKey, &'a Dig
 }
 
 /// One key per principal and publication within the database's receipt ledger, in the class and under the horizon of `key`.
-pub fn receipt_key(principal: &Digest, key: &[u8]) -> Vec<u8> {
+pub fn receipt_key(principal: &Digest, key: &RetryIdentity) -> RetryIdentity {
     let digest = Sha256::new_with_prefix(b"rtdb.data.v1/publish\0")
         .chain_update(principal)
-        .chain_update(key)
+        .chain_update(key.as_bytes())
         .finalize();
-    rtdb_value::retry_identity::derived(key, digest.into())
+    key.derived(digest.into()).expect("SHA-256 digest is non-zero")
 }
 
 /// What a Publish retry can prove after the acknowledged staging release.
@@ -479,7 +479,7 @@ impl ConditionParts {
 /// A regular typed decision over every part, in manifest order, followed by Publish's own small part.
 /// The caller judges this one submission, so all rows share the time, overlay, unit closure and branch.
 pub fn join<'a>(
-    database: LogId, retry_key: Vec<u8>, within: Option<HistoryWindow>, parts: impl IntoIterator<Item = &'a Part>,
+    database: LogId, retry_key: RetryIdentity, within: Option<HistoryWindow>, parts: impl IntoIterator<Item = &'a Part>,
 ) -> Result<Submit, PartError> {
     let mut guards = Vec::new();
     let mut ops = Vec::new();
@@ -548,7 +548,7 @@ mod tests {
 
         assert_eq!(primary.guards().cloned().collect::<Vec<_>>(), vec![guard(1)]);
         assert_eq!(fallback.guards().count(), 0);
-        let submit = join(LogId::from_bytes([1; 32]), vec![1; 16], None, [&primary, &fallback]).unwrap();
+        let submit = join(LogId::from_bytes([1; 32]), RetryIdentity::perpetual([1; 16]).unwrap(), None, [&primary, &fallback]).unwrap();
         assert_eq!(submit.decision_guards(Branch::Primary).cloned().collect::<Vec<_>>(), vec![guard(1), guard(2)]);
         assert_eq!(submit.decision_guards(Branch::Alternative).cloned().collect::<Vec<_>>(), vec![guard(1), guard(3)]);
     }
@@ -614,7 +614,7 @@ mod tests {
             (location.mutation_ordinal, location.binding_ref_index, binding.intent.unit())
         }).collect();
         assert_eq!(refs, [(0, 0, proposed), (1, 0, existing), (1, 1, adopted), (1, 2, attached)]);
-        let submit = join(LogId::of(DatabaseId([1; 16])), vec![3; 16], None, [&part]).unwrap();
+        let submit = join(LogId::of(DatabaseId([1; 16])), RetryIdentity::perpetual([3; 16]).unwrap(), None, [&part]).unwrap();
         assert_eq!(submit.binding_points().map(|binding| binding.intent.unit()).collect::<Vec<_>>(),
             [proposed, existing, adopted, attached]);
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(left)), Err(PartError::CellMismatch));
@@ -649,10 +649,10 @@ mod tests {
         let row = |id: &[u8]| Mutation::Delete { table: table.clone(), place: b"registry".to_vec(), id: id.to_vec(), units: BTreeSet::new() };
         let mutations = Part::fragment(vec![], vec![row(b"primary")], None, vec![row(b"alternative")]).unwrap();
         let database = LogId::of(rtdb_value::coord::DatabaseId([1; 16]));
-        let joined = join(database, vec![3; 16], None, [&declaration, &mutations]).unwrap();
+        let joined = join(database, RetryIdentity::perpetual([3; 16]).unwrap(), None, [&declaration, &mutations]).unwrap();
         assert_eq!(joined.ops, vec![row(b"primary")]);
         assert_eq!(joined.alternative, Some(Alternative { condition, on_false: vec![row(b"alternative")] }));
-        assert_eq!(join(database, vec![3; 16], None, [&declaration, &declaration]), Err(PartError::MixedConditions));
+        assert_eq!(join(database, RetryIdentity::perpetual([3; 16]).unwrap(), None, [&declaration, &declaration]), Err(PartError::MixedConditions));
     }
 
     #[test]

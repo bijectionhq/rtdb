@@ -39,7 +39,7 @@ fn write(key: u8, title: &str, before: Option<Timestamp>) -> GuardedWrite {
         adapter: None,
         request_digest: None,
         request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
-        key: vec![key; 16],
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         require: vec![],
         window: Window {
             not_before: None,
@@ -230,7 +230,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
         .unwrap();
     assert_eq!(second.outcome, Outcome::Then);
     assert_eq!(second.basis.position(), first.basis.position() + 1);
-    assert!(driver.write().tx_status(&[2; 16], &cancel).await.unwrap().replayed);
+    assert!(driver.write().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap(), &cancel).await.unwrap().replayed);
 
     let view = driver.query().admit(ReadSelector::linearizable(), Timestamp(11), &cancel).await.unwrap();
     assert_eq!(view.cut().basis, second.basis);
@@ -369,10 +369,11 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap();
     assert_eq!(page.through, receipt.basis);
     assert!(page.groups.is_empty());
-    let status = driver.write().tx_status_scoped(&[2; 16], &scope, &cancel).await.unwrap();
+    let key2 = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap();
+    let status = driver.write().tx_status_scoped(&key2, &scope, &cancel).await.unwrap();
     assert_eq!(status.basis, receipt.basis);
     assert!(status.replayed);
-    assert!(driver.write().tx_status(&[2; 16], &cancel).await.is_err());
+    assert!(driver.write().tx_status(&key2, &cancel).await.is_err());
 
     let version = |id, expect| Guard::Version {
         table: TableRef::new("public", "notes"),
@@ -406,7 +407,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     assert_eq!(driver.write().tx_status_scoped(&transaction.key, &scope, &cancel).await.unwrap(), replayed);
     assert_eq!(driver.write().tx_status(&transaction.key, &cancel).await.unwrap_err().code.name, "rtdb/unknown-transaction");
 
-    transaction.key = vec![5; 16];
+    transaction.key = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![5; 16]).unwrap();
     transaction.requires.truncate(1);
     let query = driver.query();
     let next_visible = rtdb_value::coord::Cut::new(receipt.basis.database_id(), 2);
@@ -497,7 +498,7 @@ async fn native_anchor_routing_uses_cached_lineage_keys_without_confirming_a_hea
                     assert_eq!(namespace, [4; 32]);
                 }
                 AnchoredRequest::Status { key, namespace } => {
-                    assert_eq!(key, [1; 16]);
+                    assert_eq!(key, rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap());
                     assert_eq!(namespace, [4; 32]);
                 }
                 AnchoredRequest::InternalTransact { .. } => panic!("expected a namespaced request"),
@@ -514,7 +515,7 @@ async fn native_anchor_routing_uses_cached_lineage_keys_without_confirming_a_hea
     let head = writer.confirmed_head().await.unwrap();
     let router = Router(anchor.place(head.snapshot().lineage_keys()));
     let handle = DatabaseHandle::open(writer);
-    let key = vec![1; 16];
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap();
     let request = OrderedTransaction::from_native(ClientWrite {
         client_admission_tag: None,
         key: key.clone(), require: vec![], window: Default::default(), requires: vec![], guards: vec![],
@@ -1508,7 +1509,7 @@ fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::M
     rtdb_typed::submit::Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
-        retry_key: vec![retry; 16],
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
         alternative: None,

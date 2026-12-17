@@ -51,7 +51,7 @@ impl TransactionWriter<'_> {
     /// `TxStatus` for `key`, read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home` where it names
     /// none. A scoped receipt lies in its scope's namespace at `Home`, so a scoped status names no anchor.
     pub async fn tx_status(
-        self, key: &[u8], anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
+        self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<NativeReceipt> {
         let receipt = match (self, anchor) {
             (Self::Unscoped { writer, namespace }, anchor) => writer.native_tx_status(key, namespace, anchor, cancellation).await,

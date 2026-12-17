@@ -140,11 +140,26 @@ message QueryFrame {
   }
 }
 message Window { optional sint64 not_before_micros = 1; optional sint64 before_micros = 2; }
+// A bounded retry identity whose receipt expires once keeper-witnessed time reaches horizon_micros.
+message BoundedRetryKey {
+  // Nonnegative count of microseconds since the Unix epoch.
+  sint64 horizon_micros = 1;
+  // Caller-chosen non-zero nonce, 16 to 56 bytes.
+  bytes nonce = 2;
+}
+
+// Typed retry identity carrying its lifetime class explicitly on the wire.
+message RetryKey {
+  oneof kind {
+    // Perpetual payload, 16 to 63 non-zero bytes. Never expires.
+    bytes perpetual = 1;
+    BoundedRetryKey bounded = 2;
+  }
+}
+
 message TransactRequest {
-  // The retry identity, 16 to 64 bytes. With the first bit set, the first 8 bytes are its horizon: that bit over the
-  // microseconds since the Unix epoch, big-endian. The key is refused from its horizon on. With the first bit clear it
-  // never expires. Every retry sends the same bytes.
-  bytes key = 1;
+  reserved 1;
+  reserved "key";
   repeated string require = 2;
   Window window = 3;
   repeated Guard guards = 4;
@@ -159,6 +174,8 @@ message TransactRequest {
   // The database the transaction writes.
   string database = 12;
   rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 13;
+  // Typed retry identity. Every retry sends the same RetryKey.
+  RetryKey retry_key = 14;
 }
 // The locality value a request's receipt is anchored at, under the locality
 // group that places it; the empty group names an ungrouped PLACE BY.
@@ -167,13 +184,16 @@ message Anchor {
   Cell locality = 2;
 }
 message TxStatusRequest {
-  bytes key = 1;
-  // The anchor the request under key named, whose place's shard holds its
+  reserved 1;
+  reserved "key";
+  // The anchor the request under retry_key named, whose place's shard holds its
   // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
   // cross-shard transaction's receipt is at its anchor.
   Anchor anchor = 2;
   // The database whose receipt is read.
   string database = 3;
+  // Typed retry identity whose receipt is read.
+  RetryKey retry_key = 4;
 }
 
 message Guard {

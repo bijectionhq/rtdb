@@ -4,14 +4,14 @@ use rtdb_value::coord::HOME_OWNER;
 use super::*;
 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
-pub(in crate::transact) fn answer(key: &[u8], cut: Cut, evidence: Evidence) -> Receipt {
+pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evidence) -> Receipt {
     let outcome = match &evidence {
         Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>
             Outcome::Refused { error: index_building() },
         _ => Outcome::Then,
     };
     Receipt {
-        key: key.to_vec(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
+        key: key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: None, adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
     }
 }

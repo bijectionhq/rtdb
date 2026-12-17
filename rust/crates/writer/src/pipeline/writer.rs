@@ -2568,18 +2568,18 @@ impl Writes<'_> {
         self.database.seat.phase.occupy(writer)
     }
 
-    pub async fn tx_status(&mut self, key: &[u8]) -> Result<Receipt> {
+    pub async fn tx_status(&mut self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Receipt> {
         self.tx_status_in(key, None).await
     }
 
     /// `TxStatus` for a receipt its request anchored at `anchor` (SHARD-v1 §7), read from the state at the anchor's
     /// place. A receipt anchored at `Home` is read as [`Writes::tx_status`] reads it.
-    pub async fn tx_status_at(&mut self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
+    pub async fn tx_status_at(&mut self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place) -> Result<Receipt> {
         self.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
     }
 
     pub(super) async fn anchored_receipt(
-        &mut self, key: &[u8], namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &mut self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
         self.base_anchored_receipt(crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted }).await
     }
@@ -2597,7 +2597,7 @@ impl Writes<'_> {
 
     pub async fn tx_status_scoped(
         &mut self,
-        key: &[u8],
+        key: &rtdb_value::retry_identity::RetryIdentity,
         scope: WriteAuthority<'_>,
     ) -> Result<Receipt> {
         self.tx_status_in(key, Some(scope)).await
@@ -2605,7 +2605,7 @@ impl Writes<'_> {
 
     async fn tx_status_in(
         &mut self,
-        key: &[u8],
+        key: &rtdb_value::retry_identity::RetryIdentity,
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
         self.database.refresh().await?;
@@ -2893,7 +2893,7 @@ impl Writes<'_> {
 
 impl WriteView<'_> {
     pub(crate) async fn original_receipt(
-        &self, key: &[u8], namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
     ) -> Result<Option<Receipt>> {
         let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, Some(namespace), anchor)]);
         let (found, _) = self.durable_lookup(first, |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
@@ -2904,7 +2904,7 @@ impl WriteView<'_> {
     }
 
     /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
-    pub(crate) async fn current_tx_status(&self, key: &[u8], scope: Option<WriteAuthority<'_>>) -> Result<Receipt> {
+    pub(crate) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Receipt> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let first = BTreeSet::from([TransactState::receipt_read_key(key, namespace)]);
         let writer = self.database.seat.phase.serving();

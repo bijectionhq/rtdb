@@ -20,7 +20,7 @@ use rtdb_value::{
     error::{
         Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
     },
-    retry_identity,
+    retry_identity::{BoundedIdentity, RetryIdentity},
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -55,34 +55,44 @@ pub const SERIALIZATION_FAILURE: Code = Code::new(
     Kind::Conflict(ConflictKind::SerializationFailure),
 );
 
-/// Client-chosen retry key for a read-write transaction: the opaque bytes of one bounded retry identity
-/// ([`rtdb_value::retry_identity`]), whose horizon no separate field can change. The client sends the same bytes for every
-/// retry of one logical transaction, and never mints another key for one whose outcome is unknown.
+/// Client-chosen retry key for a read-write transaction: a validated [`BoundedIdentity`] whose horizon no separate
+/// field can change. The client sends the same identity for every retry of one logical transaction, and never mints
+/// another key for one whose outcome is unknown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientKey {
-    bytes: Vec<u8>,
-    not_after: Timestamp,
+    identity: BoundedIdentity,
 }
 
 impl ClientKey {
-    /// The key `bytes` hold. Bytes that carry no horizon are refused: a session key never outlives its own.
+    /// Decodes canonical ledger bytes into a bounded [`ClientKey`]. Perpetual or malformed bytes are refused: a session
+    /// key never outlives its own horizon.
     pub fn new(bytes: Vec<u8>) -> Result<Self> {
-        rtdb_tx::ledger::validate_key(&bytes)?;
-        let not_after = retry_identity::horizon(&bytes).ok_or_else(|| Anomaly::from_code(
-            crate::errors::INVALID_CLIENT_KEY,
-            "A client retry key must carry its horizon",
-        ))?;
-        Ok(Self { bytes, not_after })
+        let decoded = rtdb_tx::ledger::validate_key(&bytes)?;
+        match decoded {
+            RetryIdentity::Bounded(identity) => Ok(Self { identity }),
+            RetryIdentity::Perpetual(_) => Err(Anomaly::from_code(
+                crate::errors::INVALID_CLIENT_KEY,
+                "A client retry key must carry its horizon",
+            )),
+        }
     }
 
-    /// A new key for one logical transaction, valid until `not_after`, under a `nonce` of 16 to 56 bytes.
+    /// A new key for one logical transaction, valid until `not_after`, under a non-zero `nonce` of 16 to 56 bytes.
     pub fn until(not_after: Timestamp, nonce: &[u8]) -> Result<Self> {
-        Ok(Self { bytes: retry_identity::bounded(not_after, nonce)?, not_after })
+        let identity = BoundedIdentity::new(not_after, nonce).map_err(|_| Anomaly::from_code(
+            crate::errors::INVALID_CLIENT_KEY,
+            "A client retry key needs a nonnegative horizon and a non-zero nonce of 16 to 56 bytes",
+        ))?;
+        Ok(Self { identity })
     }
 
-    pub fn as_bytes(&self) -> &[u8] { &self.bytes }
+    pub fn as_bytes(&self) -> &[u8] { self.identity.as_bytes() }
 
-    pub fn not_after(&self) -> Timestamp { self.not_after }
+    pub fn nonce(&self) -> &[u8] { self.identity.nonce() }
+
+    pub fn not_after(&self) -> Timestamp { self.identity.horizon() }
+
+    pub fn bounded(&self) -> &BoundedIdentity { &self.identity }
 }
 
 /// Sealed transaction access mode: only the read-write arm carries a [`ClientKey`].
@@ -121,7 +131,7 @@ impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics 
         match wire.access {
             Some(Access::ReadOnly(_)) => Ok(Self::ReadOnly),
             Some(Access::ReadWrite(rw)) => {
-                let key = rw.key.map(|key| ClientKey::new(key.identity)).transpose()?;
+                let key = rw.key.map(|key| ClientKey::until(Timestamp(key.horizon_micros), &key.key_nonce)).transpose()?;
                 Ok(Self::ReadWrite { key })
             }
             None => Err(Anomaly::from_code(
@@ -158,7 +168,9 @@ impl SubmissionKey {
                     .min(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW);
                 let micros = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
                 let not_after = Timestamp(now.0.saturating_add(micros).max(0));
-                Self::Session(ClientKey { bytes: retry_identity::minted(not_after, uuid::Uuid::new_v4().into_bytes()), not_after })
+                let identity = BoundedIdentity::minted(not_after, uuid::Uuid::new_v4().into_bytes())
+                    .expect("UUIDv4 nonce is non-zero");
+                Self::Session(ClientKey { identity })
             }
         }
     }
@@ -167,7 +179,7 @@ impl SubmissionKey {
         match self { Self::Client(key) | Self::Session(key) => key }
     }
 
-    pub fn not_after(&self) -> Timestamp { self.identity().not_after }
+    pub fn not_after(&self) -> Timestamp { self.identity().not_after() }
 
     /// Whether the writer may already hold a decision under this key from an earlier commit call: only a client key
     /// outlives one call.
@@ -179,14 +191,16 @@ impl SubmissionKey {
     /// names a minted key, and under the same horizon, so the stored row alone shows when it may be dropped. The owner
     /// never enters the key: like a Native keyed write, a SQL submission is decided in its principal's receipt namespace (`Principal::receipt_namespace`), which the request carries as the slot's
     /// namespace, so the Control birth binding of `(actor, key)` names exactly the slot the original commit decided in.
-    pub fn ledger_key(&self) -> Vec<u8> {
+    pub fn ledger_key(&self) -> RetryIdentity {
         let mut hash = Sha256::new();
         hash.update(b"rtdb.session/retry-key/v5\0");
         hash.update([match self { Self::Client(_) => 0u8, Self::Session(_) => 1u8 }]);
         let key = self.identity().as_bytes();
         hash.update((key.len() as u64).to_be_bytes());
         hash.update(key);
-        retry_identity::derived(key, hash.finalize().into())
+        RetryIdentity::Bounded(self.identity().bounded().clone())
+            .derived(hash.finalize().into())
+            .expect("SHA-256 digest is non-zero")
     }
 }
 
@@ -533,13 +547,16 @@ mod tests {
         assert_ne!(key(b"order-7").ledger_key(), key(b"order-8").ledger_key());
         let session = SubmissionKey::Session(client_key(b"order-7", Timestamp(9)));
         assert_ne!(session.ledger_key(), key(b"order-7").ledger_key(), "a client key never names a minted key");
-        assert_eq!(retry_identity::horizon(&session.ledger_key()), Some(Timestamp(9)), "the stored key keeps the horizon");
-        rtdb_tx::ledger::validate_key(&key(b"order-7").ledger_key()).unwrap();
+        assert_eq!(session.ledger_key().horizon(), Some(Timestamp(9)), "the stored key keeps the horizon");
+        rtdb_tx::ledger::validate_key(key(b"order-7").ledger_key().as_bytes()).unwrap();
     }
 
     #[test]
     fn a_client_key_without_a_horizon_is_refused() {
-        assert_eq!(ClientKey::new(vec![1; 16]).unwrap_err().code, crate::errors::INVALID_CLIENT_KEY);
+        let perpetual = RetryIdentity::perpetual([1; 16]).unwrap();
+        assert_eq!(ClientKey::new(perpetual.into_bytes()).unwrap_err().code, crate::errors::INVALID_CLIENT_KEY);
+        assert!(ClientKey::new(vec![1; 16]).is_err());
+        assert!(ClientKey::new(vec![0x80; 23]).is_err());
         let key = client_key(b"order-7", Timestamp(9));
         assert_eq!(ClientKey::new(key.as_bytes().to_vec()).unwrap(), key);
     }
@@ -723,7 +740,7 @@ mod tests {
             let key = if seed % 2 == 0 {
                 SubmissionKey::Client(client_key(format!("seed-{seed}").as_bytes(), not_after))
             } else {
-                SubmissionKey::Session(client_key(&[(seed & 0xFF) as u8; 16], not_after))
+                SubmissionKey::Session(client_key(&[((seed & 0xFF) as u8).max(1); 16], not_after))
             };
 
             let mut machine = SubmittingMachine::new(key, Timestamp(start_us), stmt_timeout);

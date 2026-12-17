@@ -417,7 +417,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     writer.adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
-        within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
+        within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
             Mutation::Define(TableDef {
                 table: table.clone(),
@@ -671,7 +671,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     writer.adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
-        within: None, retry_key: vec![9; 16], guards: vec![], alternative: None,
+        within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
             Mutation::Define(TableDef {
                 table: table.clone(),
@@ -896,7 +896,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let (r1, _) = writer.adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
-        within: None, retry_key: vec![1; 16], guards: vec![], alternative: None,
+        within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
             Mutation::Define(TableDef {
                 table: table.clone(),
@@ -934,7 +934,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     let (r2, _) = writer.adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
-        within: None, retry_key: vec![2; 16], guards: vec![], alternative: None,
+        within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
             edit_op("keep", Edit::Cancel { event_id: keep_id }),
             edit_op("armed_above", Edit::Set { at_micros: 30_000 }),

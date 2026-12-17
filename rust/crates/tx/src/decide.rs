@@ -348,7 +348,7 @@ mod tests {
 
     fn put_doc(key: u8, id: i64) -> GuardedWrite {
         GuardedWrite {
-            key: vec![key; 16],
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),

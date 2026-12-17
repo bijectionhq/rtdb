@@ -502,8 +502,8 @@ impl SpeculativeHead {
     }
 
     /// `TxStatus`: a key still in flight reports `rtdb/transaction-pending`.
-    pub(crate) fn tx_status(&self, reads: &ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
-        if self.is_deciding(&TxKey { namespace, key: key.to_vec() }) {
+    pub(crate) fn tx_status(&self, reads: &ReadSet, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
+        if self.is_deciding(&TxKey { namespace, key: key.clone() }) {
             return Err(pending_error());
         }
         self.durable.tx_status(reads, key, namespace)
@@ -937,8 +937,10 @@ mod tests {
     }
 
     fn delete(key: &[u8]) -> GuardedWrite {
+        let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(key)
+            .unwrap_or_else(|_| rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap());
         GuardedWrite {
-            key: key.to_vec(),
+            key,
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
@@ -1052,7 +1054,7 @@ mod tests {
     async fn judge_preresolved_matches_fresh_dispatch_after_disjoint_put() -> Result<()> {
         compare_rebound(guarded_insert()).await?;
         let mut sql_style = literal_put(3, 2);
-        sql_style.key = rtdb_value::retry_identity::bounded(Timestamp(30_000_000), &sql_style.key).unwrap();
+        sql_style.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_style.key.as_bytes()).unwrap();
         if let RowEffect::Put { rows, .. } = &mut sql_style.then.rows[0] {
             rows[0].valid = Some(rtdb_tx::valid_time::ValidTime::new(
                 rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
@@ -1163,11 +1165,11 @@ mod tests {
     async fn judge_preresolved_matches_fresh_dispatch_for_multi_row_puts() -> Result<()> {
         compare_rebound(multi_row_put(3, 100, 8, false, false)).await?;
         let mut sql_8 = multi_row_put(4, 200, 8, true, false);
-        sql_8.key = rtdb_value::retry_identity::bounded(Timestamp(30_000_000), &sql_8.key).unwrap();
+        sql_8.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_8.key.as_bytes()).unwrap();
         compare_rebound(sql_8).await?;
 
         let mut sql_32 = multi_row_put(5, 300, 32, true, false);
-        sql_32.key = rtdb_value::retry_identity::bounded(Timestamp(30_000_000), &sql_32.key).unwrap();
+        sql_32.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_32.key.as_bytes()).unwrap();
         compare_rebound(sql_32).await?;
 
         let mut multi_delete = delete(&[6; 16]);
@@ -1360,8 +1362,8 @@ mod tests {
     async fn receipt_row_is_readable_after_the_first_ordered_write() -> Result<()> {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
-        let key = [1; 16];
-        let decision = decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&key)).await?;
+        let key = rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
+        let decision = decide_at(&mut head, &store, Frame::at(Version(5)), &delete(key.as_bytes())).await?;
         assert!(matches!(decision, Decision::Append { position: 5, .. }));
         let committed = head.acknowledge(5)?.remove(0);
         let durable_head = head.durable().head();
@@ -1721,7 +1723,7 @@ mod tests {
         let submit = rtdb_typed::submit::Submit {
             fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId([1; 16])).bytes(),
-            retry_key: vec![retry; 16],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards,
             ops,
             alternative,

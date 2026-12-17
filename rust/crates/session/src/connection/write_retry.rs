@@ -15,6 +15,7 @@ use {
         id::Place,
         labels::DecisionVisibility,
         position::{TransactionKey, TxId},
+        retry_identity::RetryIdentity,
     },
     rtdb_keys::claims::Claim,
 };
@@ -29,7 +30,7 @@ pub trait Writer: Send + Sync {
 
     /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, which lives at that place
     /// (SHARD-v1 §7): across shards the writer reads it at the shard owning the place.
-    async fn tx_status_at(&self, key: &[u8], namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
+    async fn tx_status_at(&self, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 }
 
 /// Maximum number of claim-conflict re-resolutions for an unread transaction under the same key.
@@ -117,7 +118,7 @@ async fn decide(
     writer: &dyn Writer, submitting: &mut Submitting, namespace: &[u8; 32], fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
     mut first: FirstAttempt,
     fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
-) -> Result<(Vec<u8>, Decided)> {
+) -> Result<(RetryIdentity, Decided)> {
     let read = matches!(first, FirstAttempt::Read(_));
     let key = submitting.key().ledger_key();
     let mut anchor = match &first {
@@ -164,7 +165,7 @@ async fn decide(
 
 /// The receipt `writer` holds for `key` in `namespace` at `anchor`; none for a key it has not decided there, or is still
 /// deciding. A key past its horizon is neither: its prior use is unknown, and the write is never resolved again under it.
-async fn recorded(writer: &dyn Writer, key: &[u8], namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
+async fn recorded(writer: &dyn Writer, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
     match writer.tx_status_at(key, namespace, anchor, cancellation).await {
         Ok(receipt) => Ok(Some(receipt)),
         Err(error) if matches!(error.kind, Kind::NotFound(NotFoundKind::KeyExpired)) => Err(error),
@@ -276,7 +277,7 @@ mod tests {
     /// leaves outcomes unknown while `down`.
     #[derive(Default)]
     struct Receipts {
-        decided: BTreeMap<Vec<u8>, ([u8; 32], OrderedReceipt)>,
+        decided: BTreeMap<RetryIdentity, ([u8; 32], OrderedReceipt)>,
         decisions: std::collections::VecDeque<Outcome>,
         refusal: Option<Anomaly>,
         applied: usize,
@@ -346,7 +347,7 @@ mod tests {
             Ok(receipt)
         }
 
-        async fn tx_status_at(&self, key: &[u8], namespace: [u8; 32], anchor: Place, _: &CancellationToken) -> Result<OrderedReceipt> {
+        async fn tx_status_at(&self, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, _: &CancellationToken) -> Result<OrderedReceipt> {
             let mut writer = self.0.lock().unwrap();
             writer.anchors.push(anchor);
             writer.namespaces.push(namespace);

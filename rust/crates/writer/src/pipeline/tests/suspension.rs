@@ -19,7 +19,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     let mixed = rtdb_typed::submit::Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-        retry_key: vec![5; 16],
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
         guards: vec![],
         ops: vec![
             rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
@@ -53,7 +53,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     let typed = |ops: Vec<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         fence_lineage: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-        retry_key: vec![6; 16], guards: vec![], ops, alternative: None, within: None,
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     });
     let erase = || Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None });
     let delete = || Mutation::Delete {
@@ -191,7 +191,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_typed::submit::Submit {
         fence_lineage: None,
         database_id,
-        retry_key: vec![9; 16],
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
         guards: vec![],
         ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
             units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,

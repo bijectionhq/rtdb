@@ -124,7 +124,7 @@ async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_su
     let mut successor = cell.writer(DATABASE, 2).await;
     successor.flush_writer().flush().await.unwrap();
     assert!(successor.state().cut.is_none());
-    cell.reader(DATABASE).await.writes().tx_status(&[1; 16]).await.unwrap();
+    cell.reader(DATABASE).await.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap();
 }
 
 #[tokio::test]

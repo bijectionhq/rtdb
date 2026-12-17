@@ -14,28 +14,30 @@ use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
     labels::LabelScope,
-    retry_identity,
+    retry_identity::RetryIdentity,
     timestamp::Timestamp,
 };
 
 use crate::transact::Receipt;
 
-/// A transaction's identity: its receipt namespace (scoped transacts) and idempotency key.
+/// A transaction's identity: its receipt namespace (scoped transacts) and typed retry identity.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TxKey {
     pub namespace: Option<[u8; 32]>,
-    pub key: Vec<u8>,
+    pub key: RetryIdentity,
 }
 
 /// Default upper bound on a retry key's horizon less the witnessed lower bound when a deployment names none (1 hour).
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);
 
-/// Refuses a key outside the 16 to 64 bytes the ledger stores.
-pub fn validate_key(key: &[u8]) -> Result<()> {
-    if !(16..=64).contains(&key.len()) {
-        return Err(Anomaly::from_code(crate::errors::INVALID_IDEMPOTENCY_KEY, "An idempotency key must contain 16 to 64 bytes"));
-    }
-    Ok(())
+/// Decodes canonical ledger bytes into a typed [`RetryIdentity`], refusing untagged or malformed keys.
+pub fn validate_key(key: &[u8]) -> Result<RetryIdentity> {
+    RetryIdentity::decode_ledger_bytes(key).map_err(|_| {
+        Anomaly::from_code(
+            crate::errors::INVALID_IDEMPOTENCY_KEY,
+            "An idempotency key must be a valid perpetual (17..=64 bytes, 0x00 tag) or bounded (24..=64 bytes) retry identity",
+        )
+    })
 }
 
 /// Domain refusal produced by the retry-receipt ledger (Pass E §3.3, Pass N §3.1).
@@ -108,7 +110,7 @@ pub fn conflicting_key_with(ProjectedReceipt(receipt): &ProjectedReceipt) -> Ano
     .with_context("receipt-position", receipt.basis.position().into())
     .with_context("receipt-system-time-micros", receipt.system_time.0.into())
     .with_context("receipt-outcome", outcome.into());
-    if let Some(not_after) = retry_identity::horizon(&receipt.key) {
+    if let Some(not_after) = receipt.key.horizon() {
         anomaly = anomaly.with_context("receipt-not-after-micros", not_after.0.into());
     }
     if let crate::transaction_api::settlement::Outcome::Refused { error } = &receipt.outcome {
@@ -149,9 +151,9 @@ pub fn check_not_after(
 /// Judges the key of a request no receipt answers, at the greater of the admission's keeper sample `witnessed_lower` and
 /// the bound the head folded (`folded`), which a row may already have been dropped under. A perpetual key always passes.
 pub fn admit_key(
-    key: &[u8], witnessed_lower: Timestamp, folded: Option<Timestamp>, history_window: Duration,
+    key: &RetryIdentity, witnessed_lower: Timestamp, folded: Option<Timestamp>, history_window: Duration,
 ) -> std::result::Result<(), SubmitRefusal> {
-    let Some(horizon) = retry_identity::horizon(key) else { return Ok(()) };
+    let Some(horizon) = key.horizon() else { return Ok(()) };
     let lower = folded.map_or(witnessed_lower, |folded| folded.max(witnessed_lower));
     check_not_after(lower, horizon, effective_max_window(DEFAULT_MAX_RETRY_WINDOW, history_window))
 }
@@ -168,7 +170,7 @@ mod tests {
     use crate::transaction_api::settlement::Outcome;
     use rtdb_value::{coord::Cut as Basis, error::AnomalyCategory};
 
-    fn sample_receipt(key: Vec<u8>) -> Receipt {
+    fn sample_receipt(key: RetryIdentity) -> Receipt {
         Receipt {
             key,
             basis: Basis::new([2; 16], 7),
@@ -210,15 +212,18 @@ mod tests {
 
     #[test]
     fn admission_and_reclamation_share_the_exact_horizon() {
-        let key = retry_identity::bounded(Timestamp(5_000), &[1; 16]).unwrap();
+        let key = RetryIdentity::bounded(Timestamp(5_000), [1; 16]).unwrap();
         let window = Duration::from_secs(10);
-        assert!(!retry_identity::expired(&key, Some(Timestamp(4_999))));
+        assert!(!key.expired(Some(Timestamp(4_999))));
         assert_eq!(admit_key(&key, Timestamp(4_999), None, window), Ok(()));
-        assert!(retry_identity::expired(&key, Some(Timestamp(5_000))));
+        assert!(key.expired(Some(Timestamp(5_000))));
         let refused = Err(SubmitRefusal::KeyExpired { not_after: Timestamp(5_000) });
         assert_eq!(admit_key(&key, Timestamp(5_000), None, window), refused);
         assert_eq!(admit_key(&key, Timestamp(1), Some(Timestamp(5_000)), window), refused, "a lagging sample never readmits a key");
-        assert_eq!(admit_key(&[1; 16], Timestamp::MAX, Some(Timestamp::MAX), window), Ok(()), "a perpetual key has no horizon");
+        let perpetual = RetryIdentity::perpetual([1; 16]).unwrap();
+        assert_eq!(admit_key(&perpetual, Timestamp::MAX, Some(Timestamp::MAX), window), Ok(()), "a perpetual key has no horizon");
+        assert!(validate_key(&[1; 16]).is_err(), "untagged 0x01..=0x7F bytes are refused");
+        assert!(validate_key(&[0x80; 23]).is_err(), "bounded keys shorter than 24 bytes are refused");
     }
 
     #[test]
@@ -230,7 +235,7 @@ mod tests {
 
     #[test]
     fn durable_key_conflict_carries_the_decided_receipt_diagnostics() {
-        let receipt = sample_receipt(retry_identity::bounded(Timestamp(9_000), &[1; 16]).unwrap());
+        let receipt = sample_receipt(RetryIdentity::bounded(Timestamp(9_000), [1; 16]).unwrap());
         let anomaly: Anomaly = SubmitRefusal::KeyConflict { receipt: ProjectedReceipt(receipt) }.into();
         assert_eq!(anomaly.category(), AnomalyCategory::Conflict);
         assert_eq!(anomaly.code, crate::errors::IDEMPOTENCY_KEY);

@@ -99,6 +99,7 @@ impl Adapter {
 
         let mut retry = self.scope.as_bytes().to_vec();
         retry.push(batch.retry);
+        let retry = rtdb_value::retry_identity::RetryIdentity::perpetual(retry)?;
         let database = DatabaseId(self.target.id);
         let submit = Submit {
             fence_lineage: batch.fence_lineage(),

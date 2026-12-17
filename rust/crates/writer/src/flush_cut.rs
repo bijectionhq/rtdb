@@ -332,7 +332,7 @@ fn observe_receipt_horizons(
         } else if events.header(row)?.op == EventOp::Put {
             let event = events.borrow_event(row)?;
             match event.put_cell(RECEIPT_KEY, &binary)?.as_ref() {
-                Value::Binary(key) => rtdb_value::retry_identity::horizon(key),
+                Value::Binary(key) => rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(key)?,
                 _ => None,
             }
         } else {

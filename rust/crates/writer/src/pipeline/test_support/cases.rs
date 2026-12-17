@@ -106,7 +106,7 @@ macro_rules! writer_case_helpers {
                 adapter: None,
                 request_digest: None,
                 request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
-                key: rtdb_value::retry_identity::perpetual([key; 16]).to_vec(),
+                key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
                 require: vec![],
                 window: Window::default(),
                 guards: vec![],
@@ -208,7 +208,7 @@ macro_rules! writer_case_helpers {
             let submit = adapter::Submit {
                 fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                retry_key: vec![retry; 16],
+                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards: vec![],
                 ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(key, b"kept", &[])],
                 alternative: None,
@@ -278,7 +278,7 @@ macro_rules! typed_submission_fixture {
             adapter::Submit {
                 fence_lineage: ops.iter().any(|op| matches!(op, adapter::Mutation::Fence(_))).then(fence_lineage),
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                retry_key: vec![retry; 16],
+                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards,
                 ops,
                 alternative: None,

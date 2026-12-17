@@ -66,6 +66,7 @@ impl Adapter {
         for (retry, report_work) in [(10, true), (11, false)] {
             let mut retry_key = self.scope.as_bytes().to_vec();
             retry_key.push(retry);
+            let retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(retry_key)?;
             let submit = Submit {
                 fence_lineage: None, database_id: LogId::of(database).bytes(), retry_key,
                 guards: vec![Guard::Absent {
@@ -153,7 +154,11 @@ impl Adapter {
             retry_key.push(retry);
             wire::SubmitRequest {
                 database: name.clone(), database_id: id.clone(),
-                writer_epoch, retry_key: retry_key.into(), guards,
+                writer_epoch,
+                retry_identity: Some(wire::RetryKey {
+                    kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
+                }),
+                guards,
                 seal_evidence: wire::SealKind::Exact as i32, ..Default::default()
             }
         };

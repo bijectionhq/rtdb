@@ -41,7 +41,6 @@ fn session_resolution(request: &GuardedWrite) -> bool {
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
     let Input { request, position, time, census_moment, witnessed_lower, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, firing } = input;
-    validate_key(&request.key)?;
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
     }

@@ -45,7 +45,7 @@ pub(in crate::transact) fn check_record(
                 || (manifest.is_none() && !tx.has_erasure_staging_release())
         })
         || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint)
-        || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
+        || frame.principal() != principal || frame.retry_key() != &submit.retry_key
         || frame.fingerprint() != &tx.fingerprint
         || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })
         || (local_predecessor && frame.predecessor().time != (head.basis.position() > 0).then_some(head.system_time))
@@ -508,7 +508,7 @@ mod tests {
         };
         let submit = adapter::Submit {
             fence_lineage: None,
-            database_id: [1; 32], retry_key: vec![2; 16], guards: Vec::new(),
+            database_id: [1; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: Vec::new(),
             ops: vec![Mutation::Add(add(group.clone(), BoundDisposition::OweDebt))],
             alternative: Some(Alternative {
                 condition: Condition::Adds(BoundedAddGroup::new(vec![add(group.clone(), BoundDisposition::Refuse)]).unwrap()),

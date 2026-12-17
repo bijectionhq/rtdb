@@ -10,7 +10,7 @@
 use rtdb_auth::Principal;
 use rtdb_database::transaction::OrderedReceipt;
 use rtdb_tx::transaction_api::request::Anchor;
-use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind}};
+use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind}, retry_identity::RetryIdentity};
 
 /// Where a key's original birth lies relative to the database a request names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,13 +29,13 @@ pub enum KeyOrigin {
 pub trait KeyBirths: Send + Sync {
     /// Binds `key` in `principal`'s namespace to the current birth of `database` on its first use, before admission
     /// (bind-then-admit), and answers where the key's original birth lies.
-    async fn bind(&self, principal: &Principal, key: &[u8], database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin>;
+    async fn bind(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin>;
 
     /// Where the key's original birth lies, without binding it.
-    async fn resolve(&self, principal: &Principal, key: &[u8], database: [u8; 16]) -> Result<KeyOrigin>;
+    async fn resolve(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16]) -> Result<KeyOrigin>;
 
     /// A complete lookup of the bound slot. A failure supplies no evidence of absence.
-    async fn original_receipt(&self, principal: &Principal, key: &[u8], original: Db) -> Result<OriginalReceipt>;
+    async fn original_receipt(&self, principal: &Principal, key: &RetryIdentity, original: Db) -> Result<OriginalReceipt>;
 }
 
 pub enum OriginalReceipt {
@@ -46,7 +46,7 @@ pub enum OriginalReceipt {
 /// The answer a keyed request whose key lies at `origin` takes before admission: the original birth's receipt for a
 /// rebound key, or `None` to decide at the named birth.
 pub async fn settle_origin(
-    origin: KeyOrigin, births: &dyn KeyBirths, principal: &Principal, key: &[u8],
+    origin: KeyOrigin, births: &dyn KeyBirths, principal: &Principal, key: &RetryIdentity,
 ) -> Result<Option<OrderedReceipt>> {
     match origin {
         KeyOrigin::Current | KeyOrigin::Unbound => Ok(None),

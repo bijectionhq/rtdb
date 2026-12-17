@@ -5,7 +5,7 @@ use rtdb_format::log_record::RecordFacts;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::retry_identity;
+use rtdb_value::retry_identity::RetryIdentity;
 use rtdb_value::unit_digest::UnitDigest;
 
 use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
@@ -152,19 +152,19 @@ impl Retained<&StoredReceipt> {
     /// Whether a retry under `key` is refused `KeyExpired` at `witnessed`. A bounded key lasts exactly to the horizon it
     /// carries. A perpetual one answers for `retention` from its recorded time, body or no body, and its row keeps the key
     /// occupied for good.
-    pub(crate) fn expired(&self, key: &[u8], retention: std::time::Duration, witnessed: Option<Timestamp>) -> bool {
+    pub(crate) fn expired(&self, key: &RetryIdentity, retention: std::time::Duration, witnessed: Option<Timestamp>) -> bool {
         let recorded = match self {
             Self::Expired { .. } => return true,
             Self::Body(stored) => stored.receipt.system_time,
             Self::Redacted { system_time, .. } => *system_time,
         };
-        rtdb_value::retry_identity::horizon(key).is_none()
+        key.horizon().is_none()
             && super::adapter_resolve::receipt_expired(recorded, retention, witnessed)
     }
 }
 
 /// The committed receipt under `(namespace, key)`.
-pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
+pub(super) fn find_receipt(reads: &Reads<'_>, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     find_receipt_at(reads, Place::Home, key, namespace)
 }
 
@@ -173,10 +173,9 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8;
 /// so a retry is `RetryUnverifiable` until its retention lapses and is never decided afresh (`spec/history.allium`
 /// `UndoneReceiptReadsAsRedacted`). A bounded key past its horizon is [`Retained::Expired`] whatever its row holds. The
 /// embedded host answers the same (`MemoryDatabase::undo_receipts`). This is every retained-receipt lookup's one read.
-pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
-    validate_key(key)?;
+pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     let meta = &reads.head().meta;
-    if let Some(horizon) = retry_identity::horizon(key).filter(|_| retry_identity::expired(key, meta.witnessed_lo())) {
+    if let Some(horizon) = key.horizon().filter(|_| key.expired(meta.witnessed_lo())) {
         return Ok(Some(Retained::Expired { horizon }));
     }
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
@@ -306,7 +305,7 @@ impl TransactState {
     }
 
     /// Any recorded outcome under a publication-domain key prevents Stage from changing its manifest.
-    pub fn require_open_publication(&self, set: &ReadSet, key: &[u8]) -> Result<Lookup<()>> {
+    pub fn require_open_publication(&self, set: &ReadSet, key: &RetryIdentity) -> Result<Lookup<()>> {
         lookup(set, self.head(), self.record_facts(), |reads| {
             match find_receipt(reads, key, None)? {
                 None => Ok(()),
@@ -317,7 +316,7 @@ impl TransactState {
     }
 
     /// Abandon may release held stock behind a recorded refusal, while an applied Publish already consumed the key.
-    pub fn require_unconsumed_publication(&self, set: &ReadSet, key: &[u8]) -> Result<Lookup<()>> {
+    pub fn require_unconsumed_publication(&self, set: &ReadSet, key: &RetryIdentity) -> Result<Lookup<()>> {
         lookup(set, self.head(), self.record_facts(), |reads| {
             let Some(retained) = find_receipt(reads, key, None)? else { return Ok(()); };
             // A redacted row hides whether it recorded a refusal, so it never releases held stock.
@@ -334,7 +333,7 @@ impl TransactState {
     }
 
     /// Compares the exact terminal request at the durable head, before touching any retired part body.
-    pub fn retry_publication(&self, set: &ReadSet, key: &[u8], intent: [u8; 32]) -> Result<Lookup<Option<Receipt>>> {
+    pub fn retry_publication(&self, set: &ReadSet, key: &RetryIdentity, intent: [u8; 32]) -> Result<Lookup<Option<Receipt>>> {
         use super::adapter_resolve::{adapter_receipt_retention, answer};
         use rtdb_typed::submit::{Evidence, Refusal};
 
@@ -361,25 +360,25 @@ impl TransactState {
     }
 
     /// The read a `TxStatus` for `key` needs.
-    pub fn receipt_read_key(key: &[u8], namespace: Option<[u8; 32]>) -> rtdb_fold_persisted::persisted::ReadKey {
+    pub fn receipt_read_key(key: &RetryIdentity, namespace: Option<[u8; 32]>) -> rtdb_fold_persisted::persisted::ReadKey {
         ReceiptRow::read_key(namespace, key)
     }
 
     /// The read a `TxStatus` for `key` anchored at `anchor` needs.
-    pub fn anchored_receipt_read_key(key: &[u8], namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_fold_persisted::persisted::ReadKey {
+    pub fn anchored_receipt_read_key(key: &RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_fold_persisted::persisted::ReadKey {
         ReceiptRow::read_key_at(anchor, namespace, key)
     }
 
     /// The physical `Iid` under which `rtdb$receipts` stores `(anchor, namespace, key)` in this head.
-    pub fn anchored_receipt_iid(&self, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_value::id::Iid {
+    pub fn anchored_receipt_iid(&self, key: &RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_value::id::Iid {
         let table = rtdb_fold_core::temporal::time_map::receipts_table();
-        let id = rtdb_fold_core::temporal::time_map::anchored_receipt_id(anchor, namespace, key);
+        let id = rtdb_fold_core::temporal::time_map::anchored_receipt_id(anchor, namespace, key.as_bytes());
         self.head().snapshot().iids(&table).at(anchor, &id)
     }
 
     /// Only a complete lookup of the recorded original slot can yield absence.
     pub fn original_receipt(
-        &self, set: &ReadSet, key: &[u8], namespace: [u8; 32], anchor: Place,
+        &self, set: &ReadSet, key: &RetryIdentity, namespace: [u8; 32], anchor: Place,
     ) -> Result<Lookup<Option<Receipt>>> {
         lookup(set, self.head(), self.record_facts(), |reads| {
             find_receipt_at(reads, anchor, key, Some(namespace))?.map(|retained| Ok(replay(&retained.body()?.receipt))).transpose()
@@ -388,13 +387,13 @@ impl TransactState {
 
     /// `TxStatus`: the receipt under `key` in this history. A key whose timed write is still
     /// pending yields a pending error.
-    pub fn tx_status(&self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
+    pub fn tx_status(&self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &RetryIdentity, namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
         self.anchored_tx_status(set, key, namespace, Place::Home, ReceiptMatch::Key)
     }
 
     /// Reads an anchored receipt, comparing its exact request when recovering an adapter result.
     pub fn anchored_tx_status(
-        &self, set: &ReadSet, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place, wanted: ReceiptMatch,
+        &self, set: &ReadSet, key: &RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place, wanted: ReceiptMatch,
     ) -> Result<Lookup<Receipt>> {
         lookup(set, self.head(), self.record_facts(), |reads| {
             let retained = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;

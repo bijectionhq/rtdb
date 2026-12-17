@@ -1267,7 +1267,7 @@ async fn an_erase_receipt_its_retry_and_its_status_are_armed_under_the_erases_de
     let cell = Cell::new();
     let (mut writer, receipt) = armed_erase(&cell).await;
     assert_eq!(writer.transact(erase(2, 1)).await.unwrap().erasure, receipt.erasure, "a retry answers the armed receipt");
-    assert_eq!(writer.tx_status(&[2; 16]).await.unwrap().erasure, receipt.erasure);
+    assert_eq!(writer.tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().erasure, receipt.erasure);
     writer.transact(put(3, 2, "after")).await.expect("an armed erase fences no later write");
 }
 
@@ -1276,7 +1276,7 @@ async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
     let cell = Cell::new();
     let (_writer, receipt) = armed_erase(&cell).await;
     let mut follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.tx_status(&[2; 16]).await.unwrap().erasure, receipt.erasure);
+    assert_eq!(follower.tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().erasure, receipt.erasure);
 }
 
 #[tokio::test]
@@ -3441,7 +3441,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
         [4; 32],
         rtdb_typed::submit::Submit {
             database_id: rtdb_fold_persisted::catalog::database_id(CHILD).0,
-            retry_key: vec![9; 16],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
             guards: vec![],
             ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
                 units: BTreeSet::from([raw_unit.to_vec()]),

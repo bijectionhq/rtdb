@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
 use {
-    rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{id::{EntityId, TableRef}, retry_identity::RetryIdentity, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_tx::valid_time::{ValidTime, ValidTimeBound},
     rtdb_keys::claims::Claim,
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}},
@@ -30,13 +30,13 @@ pub fn request(
     memory: &Arc<MemoryBudget>,
     validate_spec: IndexSpecValidator<'_>,
 ) -> Result<ClientWrite, Status> {
-    check_key(&request.key)?;
+    let key = decode_retry_key(request.retry_key.as_ref())?;
     let mut require = request.require;
     require.sort_unstable();
     require.dedup();
     let window = request.window.unwrap_or_default();
     Ok(ClientWrite {
-        key: request.key,
+        key,
         require,
         window: Window {
             not_before: window.not_before_micros.map(Timestamp),
@@ -420,7 +420,7 @@ pub fn receipt(receipt: NativeReceipt) -> Result<proto::Receipt, Status> {
         .transpose().map_err(rtdb_wire::grpc::anomaly)?;
     Ok(proto::Receipt {
         write_admission,
-        key: receipt.key,
+        key: receipt.key.into_bytes(),
         basis: Some(receipt.basis.into()),
         system_time_micros: receipt.system_time.0,
         outcome: Some(match receipt.outcome {
@@ -446,16 +446,31 @@ pub fn receipt(receipt: NativeReceipt) -> Result<proto::Receipt, Status> {
     })
 }
 
-/// The shortest and longest retry key a transaction may carry.
-pub const MIN_KEY_BYTES: usize = 16;
-pub const MAX_KEY_BYTES: usize = 64;
+/// The shortest and longest canonical ledger retry identity a transaction may carry.
+pub const MIN_KEY_BYTES: usize = rtdb_value::retry_identity::MIN_PERPETUAL_LEDGER_BYTES;
+pub const MAX_KEY_BYTES: usize = rtdb_value::retry_identity::MAX_LEDGER_BYTES;
 
-pub fn check_key(key: &[u8]) -> Result<(), Status> {
-    if (MIN_KEY_BYTES..=MAX_KEY_BYTES).contains(&key.len()) {
-        Ok(())
-    } else {
-        Err(status::incorrect("Key must contain 16 to 64 bytes"))
+pub fn decode_retry_key(wire: Option<&proto::RetryKey>) -> Result<RetryIdentity, Status> {
+    use proto::retry_key::Kind;
+    match wire.and_then(|key| key.kind.as_ref()) {
+        Some(Kind::Perpetual(payload)) => RetryIdentity::perpetual(payload)
+            .map_err(|_| status::incorrect("Perpetual retry key must contain 16 to 63 non-zero bytes")),
+        Some(Kind::Bounded(bounded)) => RetryIdentity::bounded(Timestamp(bounded.horizon_micros), &bounded.nonce)
+            .map_err(|_| status::incorrect("Bounded retry key requires a nonnegative horizon and 16 to 56 non-zero nonce bytes")),
+        None => Err(status::incorrect("Missing retry key")),
     }
+}
+
+pub fn encode_retry_key(key: &RetryIdentity) -> proto::RetryKey {
+    use proto::retry_key::Kind;
+    let kind = match key {
+        RetryIdentity::Perpetual(perpetual) => Kind::Perpetual(perpetual.payload().to_vec()),
+        RetryIdentity::Bounded(bounded) => Kind::Bounded(proto::BoundedRetryKey {
+            horizon_micros: bounded.horizon().0,
+            nonce: bounded.nonce().to_vec(),
+        }),
+    };
+    proto::RetryKey { kind: Some(kind) }
 }
 
 /// Only the merged layer remains; branch fields have been removed from the wire.
@@ -515,18 +530,27 @@ mod tests {
     fn a_native_keys_horizon_reaches_the_writer_with_or_without_a_time_window() {
         let memory = MemoryBudget::new(1 << 20);
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
-        let bounded = rtdb_value::retry_identity::bounded(Timestamp(40), &[7; 16]).unwrap();
+        let bounded = RetryIdentity::bounded(Timestamp(40), [7; 16]).unwrap();
+        let perpetual = RetryIdentity::perpetual([7; 16]).unwrap();
         for (window, expected_window, key) in [
             (None, (None, None), bounded.clone()),
             (Some(proto::Window { not_before_micros: Some(10), before_micros: Some(25) }),
              (Some(Timestamp(10)), Some(Timestamp(25))), bounded),
-            (None, (None, None), vec![7; 16]),
+            (None, (None, None), perpetual),
         ] {
-            let wire = proto::TransactRequest { key: key.clone(), window, ..Default::default() };
+            let wire = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), window, ..Default::default() };
             let client = request(wire, None, &memory, no_specs).unwrap();
             assert_eq!((client.window.not_before, client.window.before), expected_window);
             assert_eq!(client.key, key);
         }
+        assert_eq!(decode_retry_key(None).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(decode_retry_key(Some(&proto::RetryKey { kind: None })).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(
+            decode_retry_key(Some(&proto::RetryKey {
+                kind: Some(proto::retry_key::Kind::Bounded(proto::BoundedRetryKey { horizon_micros: -1, nonce: vec![7; 16] })),
+            })).unwrap_err().code(),
+            tonic::Code::InvalidArgument,
+        );
     }
 
     #[test]
@@ -534,9 +558,9 @@ mod tests {
         use prost::Message as _;
 
         let memory = MemoryBudget::new(1 << 20);
-        let unanchored = proto::TransactRequest { key: vec![7; 16], ..Default::default() };
+        let key = RetryIdentity::perpetual([7; 16]).unwrap();
+        let unanchored = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), ..Default::default() };
         let bytes = unanchored.encode_to_vec();
-        assert_eq!(bytes, [&[0x0a, 16][..], &[7; 16]].concat(), "an absent anchor adds no byte");
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
         let decoded = proto::TransactRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(decoded.anchor, None);
@@ -567,9 +591,9 @@ mod tests {
         use prost::Message as _;
 
         let memory = MemoryBudget::new(1 << 20);
-        let unanchored = proto::TxStatusRequest { key: vec![7; 16], anchor: None, database: String::new() };
+        let key = RetryIdentity::perpetual([7; 16]).unwrap();
+        let unanchored = proto::TxStatusRequest { retry_key: Some(encode_retry_key(&key)), anchor: None, database: String::new() };
         let bytes = unanchored.encode_to_vec();
-        assert_eq!(bytes, [&[0x0a, 16][..], &[7; 16]].concat(), "an absent anchor adds no byte: today's requests are unchanged");
         let mut decoded = proto::TxStatusRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(status_anchor(&mut decoded, &memory).unwrap(), None);
 
@@ -581,7 +605,7 @@ mod tests {
         assert_eq!(decoded, anchored);
         assert_eq!(status_anchor(&mut decoded, &memory).unwrap(),
             Some(Anchor { group: "accounts".into(), locality: EntityId::Integer(42) }));
-        assert_eq!(decoded.key, vec![7; 16]);
+        assert_eq!(decode_retry_key(decoded.retry_key.as_ref()).unwrap(), key);
 
         let mut missing = proto::TxStatusRequest { anchor: Some(proto::Anchor { group: "accounts".into(), locality: None }), ..unanchored };
         assert_eq!(status_anchor(&mut missing, &memory).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));

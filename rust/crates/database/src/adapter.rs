@@ -93,7 +93,7 @@ impl DatabaseHandle {
 
     /// Compares the canonical adapter body at the receipt's committed anchor.
     pub async fn recover_adapter_receipt_at(
-        &self, key: &[u8], anchor: rtdb_value::id::Place, fingerprint: Digest,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place, fingerprint: Digest,
     ) -> Result<super::transaction::OrderedReceipt> {
         self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))
             .await.map(Into::into)

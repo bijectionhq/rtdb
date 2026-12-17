@@ -54,6 +54,10 @@ pub fn retry_key(key: &[u8]) -> Result<(), Status> {
     )
 }
 
+pub fn retry_identity(wire: Option<&proto::RetryKey>) -> Result<rtdb_value::retry_identity::RetryIdentity, Status> {
+    rtdb_adapter_api::typed::retry_key_from_wire(wire)
+}
+
 pub(crate) fn table(table: Option<&proto::Table>) -> Result<(), Status> {
     require(
         table.is_some_and(|table| !table.schema.is_empty() && !table.name.is_empty()),

@@ -152,7 +152,7 @@ pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest
         .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into()
 }
 
-pub(crate) fn submission_key(principal: &Digest, key: &[u8], publication_manifest: Option<Digest>) -> Vec<u8> {
+pub(crate) fn submission_key(principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity, publication_manifest: Option<Digest>) -> rtdb_value::retry_identity::RetryIdentity {
     match publication_manifest {
         Some(_) => crate::publication::receipt_key(principal, key),
         None => rtdb_typed::submit::receipt_key(principal, key),

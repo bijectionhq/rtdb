@@ -377,7 +377,7 @@ impl Admitted<'_> {
     /// where it names none.
     pub async fn tx_status(
         &self,
-        key: Vec<u8>,
+        key: rtdb_value::retry_identity::RetryIdentity,
         anchor: Option<request::Anchor>,
     ) -> Result<NativeReceipt> {
         let ports = &self.ports;

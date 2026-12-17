@@ -6,11 +6,12 @@ import "google/protobuf/timestamp.proto";
 
 // Client retry key for a read-write transaction (Pass N §3.1, Pass E).
 message ClientKey {
-  reserved 1, 2;
-  reserved "nonce", "not_after";
-  // One bounded retry identity of 24 to 64 bytes: a set bit, the horizon as 63 bits of microseconds since the Unix
-  // epoch in big-endian order, and a nonce of at least 16 bytes. Every retry of the transaction sends the same bytes.
-  bytes identity = 3;
+  reserved 1, 2, 3;
+  reserved "nonce", "not_after", "identity";
+  // Nonnegative horizon in microseconds since the Unix epoch.
+  sint64 horizon_micros = 4;
+  // Caller-chosen non-zero nonce, 16 to 56 bytes. Every retry sends the same horizon and nonce.
+  bytes key_nonce = 5;
 }
 
 message ReadOnlyCharacteristics {}

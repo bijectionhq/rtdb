@@ -273,7 +273,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         let request = Submit {
             fence_lineage: None,
             database_id: LogId::of(database).bytes(),
-            retry_key: vec![key; 16], ops, guards: vec![], alternative: None, within: None,
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], alternative: None, within: None,
         };
         let (receipt, _) = handle.adapter_submit(epoch, [7; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
             .await.unwrap();
@@ -443,7 +443,7 @@ fn ordered_submit(database: &str, time: i64) -> proto::SubmitRequest {
     proto::SubmitRequest {
         database: database.into(),
         database_id: Bytes::copy_from_slice(&super::support::database_id(database)),
-        retry_key: Bytes::from(rtdb_value::retry_identity::perpetual(vec![time as u8; 16])),
+        retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from(vec![time as u8; 16]))) }),
         ..Default::default()
     }
 }
@@ -598,7 +598,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     let Some(Outcome::Applied(replay)) = replay.outcome else { panic!("expected the original applied Submit") };
     assert_eq!(replay.cut, original.cut);
 
-    let vacant = proto::SubmitRequest { retry_key: vec![52; 16].into(), ..applied };
+    let vacant = proto::SubmitRequest { retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![52; 16].into())) }), ..applied };
     let refused = client.submit(vec![vacant]).await.unwrap().pop().unwrap();
     let Some(Outcome::Refusal(refused)) = refused.outcome else { panic!("expected a fenced Submit") };
     assert_eq!(refused.effect(), Effect::MayHaveApplied);
@@ -746,7 +746,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let table = TableName::new("app", "owner_rows").unwrap();
     let submit = |retry, op| handle.adapter_submit(
         epoch, [7; 32], Submit { fence_lineage: None, database_id: LogId::of(database).bytes(),
-            retry_key: vec![retry; 16], ops: vec![op], guards: vec![], alternative: None, within: None },
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), ops: vec![op], guards: vec![], alternative: None, within: None },
         SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
     );
     let after = submit(1, Mutation::Define(TableDef {
@@ -1942,7 +1942,7 @@ mod writer_scope {
         let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
         let request = proto::SubmitRequest {
             database_id: Bytes::from_static(&TENANT.0),
-            retry_key: vec![3; 16].into(),
+            retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![3; 16].into())) }),
             mutations: vec![proto::Mutation {
                 bound_debits: Vec::new(),
                 op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
@@ -2155,7 +2155,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     fn submit(retry: u8, mutations: Vec<proto::mutation::Op>, rows: Vec<proto::TableRows>) -> proto::SubmitRequest {
         proto::SubmitRequest {
             database_id: DATABASE.as_bytes().to_vec().into(),
-            retry_key: vec![retry; 16].into(),
+            retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }),
             mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
             rows,
             ..Default::default()
@@ -2358,7 +2358,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let before = seat.maintenance().applied_head().await.unwrap().cut();
         let submit_reply::Outcome::Applied(replayed) = send(&mut client, write.clone()).await else { panic!("expected the retained applied receipt") };
         assert_eq!(replayed.cut, applied.cut);
-        let vacant = proto::SubmitRequest { retry_key: vec![2; 16].into(), ..write };
+        let vacant = proto::SubmitRequest { retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![2; 16].into())) }), ..write };
         assert!(matches!(send(&mut client, vacant).await, submit_reply::Outcome::Refusal(refused)
             if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
         assert_eq!(seat.maintenance().applied_head().await.unwrap().cut(), before);
@@ -2486,7 +2486,8 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
 
         let target = proto::PublicationTarget {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch), publication_key: vec![7; 16].into(),
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
+            publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }),
             expected_incarnation: None,
         };
         let candidate = puts(7, &[row_at(b"b", b"staged")]);
@@ -2555,7 +2556,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), publication_key: vec![81; 16].into(),
+            writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![81; 16].into())) }),
             expected_incarnation: None,
         };
         let candidate = puts(13, &[row_at(b"0", b"already occupied by another row")]);
@@ -2612,7 +2613,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         })], vec![]);
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), publication_key: vec![1; 16].into(), expected_incarnation: None,
+            writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }), expected_incarnation: None,
         };
         let part = client.request(proto::AdmitPublicationPartRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"global"),
@@ -2704,7 +2705,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let target = |retry| proto::PublicationTarget {
             database: "tenant".into(), database_id: database_id.clone(), writer_epoch: Some(epoch),
-            publication_key: vec![retry; 16].into(), expected_incarnation: None,
+            publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }), expected_incarnation: None,
         };
         let stage = |retry, part| proto::AdmitPublicationPartRequest {
             target: Some(target(retry)), part_name: Bytes::from_static(b"program"),
@@ -2859,7 +2860,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let target = |key| proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), publication_key: vec![key; 16].into(),
+            writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
             expected_incarnation: None,
         };
         let stage = |publication, name: &'static [u8], row: Row| proto::AdmitPublicationPartRequest {
@@ -3121,7 +3122,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), publication_key: vec![7; 16].into(), expected_incarnation: None,
+            writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }), expected_incarnation: None,
         };
         let definitions = definition();
         let data = typed_rows::encode(&definitions, &[row(b"b", &kept_unit)], None).unwrap();
@@ -3560,7 +3561,7 @@ async fn publish_static_refusals_are_definite_for_unary_and_paged_calls() {
         database: "tenant".into(),
         database_id: running.database_id("tenant").to_vec().into(),
         writer_epoch: Some(running.seat("tenant").handle().adapter_writer().await.unwrap().epoch),
-        publication_key: vec![1; 16].into(),
+        publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }),
         expected_incarnation: None,
     };
     let publish = |target| proto::PublishRequest { target: Some(target), manifest: vec![0; 32].into(), ..Default::default() };
@@ -3601,7 +3602,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
     let epoch = fixture.seat.handle().adapter_writer().await.unwrap().epoch;
     let target = |key| proto::PublicationTarget {
         database: "tenant".into(), database_id: Bytes::from_static(&TENANT.0),
-        writer_epoch: Some(epoch), publication_key: vec![key; 16].into(), expected_incarnation: None,
+        writer_epoch: Some(epoch), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }), expected_incarnation: None,
     };
     let request = fixture.request(proto::AdmitPublicationPartRequest {
         target: Some(target(1)),

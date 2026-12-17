@@ -4032,3 +4032,47 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - (e) Pass zero-nonce `Appended.stamps` to `fresh_real_time_bounds`: rejected with `Refusal::Corrupted` / `UNWITNESSED` (preserves pre-sync non-durability).
 - regression source (unrun): `rust/crates/log/src/time.rs::{keeper_time_shares_monotone_lower_bound_across_clones, keeper_time_rejects_three_way_disagreement_beyond_x7_bounds}`.
 - Verify: `lake build RTDB.Core.History.Time RTDB.Writer.AdapterWindow` from `verification/rtdb` (after Codex implements these obligations).
+
+## P7-05-typed-retry-identity Sealed typed RetryIdentity, disjoint canonical encoding, and end-to-end wire/ledger admission
+
+- status: todo (implementation only, Phase 7 lane 05; nothing compiled, tested, linted, generated, or proved; Codex owns RTDB Lean/Verus proof implementation).
+- files:
+  - `rust/crates/value/src/retry_identity.rs` (`RetryIdentity`, `PerpetualIdentity`, `BoundedIdentity`, `RetryLifetime`, `PERPETUAL_TAG = 0x00`, `BOUNDED_BIT = 0x80`, `decode_ledger_bytes`, `horizon_of_ledger_bytes`, `expired_ledger_bytes`, `derived`, tagged serde `#[serde(tag = "lifetime", rename_all = "snake_case", deny_unknown_fields)]`)
+  - `rust/proto/rtdb.v1.proto` (`BoundedRetryKey`, `RetryKey`, `TransactRequest.retry_key = 14`, `TxStatusRequest.retry_key = 4`; reserved field 1 `"key"`)
+  - `rust/proto/data/types.proto` & `rust/proto/data/submit.proto` (`BoundedRetryKey`, `RetryKey`, `SubmitRequest.retry_identity = 36`, `PublicationTarget.publication_identity = 6`; reserved `"retry_key"` = 2 and `"publication_key"` = 4)
+  - `rust/proto/rtdb.session.v1.proto` (`ClientKey { sint64 horizon_micros = 4; bytes key_nonce = 5; }`; reserved 1, 2, 3 `"nonce"`, `"not_after"`, `"identity"`)
+  - `rust/crates/typed/src/{submit.rs, judge.rs}`, `rust/crates/tx/src/{ledger.rs, publication.rs, request.rs, transact.rs, transact/decide/router.rs, transact/receipts.rs, transaction_api.rs, transaction_api/request.rs, typed/routers.rs}`
+  - `rust/crates/adapter-api/src/typed/submit.rs` (`retry_key_to_wire`, `retry_key_from_wire`), `rust/crates/native-api/src/transact.rs` (`decode_retry_key`, `encode_retry_key`), `rust/crates/adapter-server/src/protocol/fields.rs` (`retry_identity` distinct from lifecycle `retry_key`)
+  - `rust/crates/session/src/{txn.rs, key_births.rs, scoped_writer.rs}`, `rust/crates/cell-records/src/records/principal_receipt_births.rs` (`ReceiptBirthOwner.issued_key: RetryIdentity`)
+  - `rust/crates/writer/src/{runtime.rs, opener.rs, speculation.rs, flush_cut.rs, publication/directory.rs}` (fixed 33-byte perpetual and 40-byte bounded publication directory parsing)
+  - `rust/crates/fold-persisted/src/live/{rows.rs, state/table.rs}`, `rust/crates/maintenance/src/{merge.rs, merge/layout.rs}`, `rust/crates/typed-memory/src/memory.rs`
+- definitions:
+  - `PerpetualIdentity`: `bytes = [0x00, ..payload]` where `16 <= payload.len() <= 63` and `payload.iter().any(|&b| b != 0)` (canonical length `17..=64`).
+  - `BoundedIdentity`: `bytes = [(horizon.0.to_be_bytes()[0] | 0x80), horizon.0.to_be_bytes()[1..8], ..nonce]` where `horizon.0 >= 0`, `16 <= nonce.len() <= 56`, and `nonce.iter().any(|&b| b != 0)` (canonical length `24..=64`).
+  - `RetryIdentity = Perpetual(PerpetualIdentity) | Bounded(BoundedIdentity)`.
+- propositions:
+  1. **Disjointness and exact canonical bijection.** The byte images of `PerpetualIdentity` (leading byte `0x00`) and `BoundedIdentity` (leading byte in `0x80..=0xFF`) are disjoint; `decode_ledger_bytes(id.as_bytes()) == Ok(id)` for every constructed `RetryIdentity`; `0x01..=0x7F` leading bytes, empty slices, lengths `< 17` or `> 64`, bounded lengths `< 24`, negative horizons, and all-zero payloads/nonces all return `Err(INVALID_RETRY_IDENTITY)`.
+  2. **Lifetime and horizon preservation under derivation and wire roundtrip.** For any `id: RetryIdentity` and non-zero `digest: [u8; 32]`: `id.derived(digest)` preserves `id.lifetime()` and `id.horizon()` without mutating or masking any bit of `digest`; `retry_key_from_wire(Some(&retry_key_to_wire(&id))) == Ok(id)` and `decode_retry_key(Some(&encode_retry_key(&id))) == Ok(id)`.
+  3. **No silent high-bit aliasing at admission or reclamation.** `horizon_of_ledger_bytes` and `expired_ledger_bytes` decode strictly via `decode_ledger_bytes`, so corrupted or untagged `0x01..=0x7F` bytes in `rtdb$receipts`, `PrincipalReceiptBirth`, `flush_cut`, `fold-persisted`, or `maintenance::merge` return `Err(INVALID_RETRY_IDENTITY)` instead of silently returning `None`/`false` (perpetual).
+  4. **Perpetual non-expiry and bounded monotonicity.** `PerpetualIdentity` returns `horizon() == None` and `expired(_) == false` for all witnessed timestamps including `Timestamp::MAX`. `BoundedIdentity` returns `expired(Some(w)) == (w >= horizon)` and `expired(None) == false`.
+  5. **Publication directory key-length soundness.** `publication::directory::parse_entry`, `accumulate_release`, and `settle_restore` split `(receipt_key, part_kind)` at 33 bytes for `0x00`-prefixed perpetual publication keys and 40 bytes for `>= 0x80`-prefixed bounded publication keys, refusing any other prefix or length.
+  6. **Control lifecycle isolation.** Control lifecycle retry keys (`CreateRequest`, `RetirePoolRequest`, `SuspensionId`, `ForkRequest`, `RestoreRequest`) remain separate from `RetryIdentity`, never invoke high-bit decoding, and never write to `rtdb$receipts`.
+- refinement map:
+  - `RetryIdentity` ↔ `rtdb_value::retry_identity::RetryIdentity`
+  - Wire codec ↔ `rtdb_adapter_api::typed::{retry_key_to_wire, retry_key_from_wire}`, `rtdb_native_api::transact::{encode_retry_key, decode_retry_key}`, `rtdb_adapter_server::protocol::fields::retry_identity`
+  - Ledger admission ↔ `rtdb_tx::ledger::{validate_key, admit_key}`
+  - Publication directory parsing ↔ `rtdb_writer::publication::directory::{parse_entry, accumulate_release, settle_restore}`
+  - Existing shells to rebind where signatures changed from `&[u8]`/`Vec<u8>` to `&RetryIdentity`/`RetryIdentity`: `anchored-receipts.json`, `staged-publication.json`, `window-pending.json`, `adapter-erase.json`, `group-commit.json`.
+- negative controls (each must fail):
+  1. Accept leading byte `0x01..=0x7F` in `RetryIdentity::decode_ledger_bytes` as `Perpetual`: breaks disjointness and reintroduces raw-byte lifetime aliasing.
+  2. Mask bit 7 of a 32-byte digest (`digest[0] &= 0x7F`) in `PerpetualIdentity::from_digest` or `RetryIdentity::derived`: collides digests differing only in MSB.
+  3. Return `Ok(None)` or `Ok(false)` on malformed bytes in `horizon_of_ledger_bytes` / `expired_ledger_bytes`: silently turns corrupt receipt bytes into immortal perpetual rows.
+  4. Hardcode 32-byte receipt key offset in `publication::directory::parse_entry`: corrupts every 33-byte perpetual and 40-byte bounded staged publication entry.
+  5. Allow `horizon_micros < 0` in `BoundedIdentity::new` or untagged raw byte array in `RetryIdentity` serde `Deserialize`: breaks nonnegativity and wire-tag exclusivity.
+- regression sources (authored, unrun):
+  - `rtdb-value`: `retry_identity::tests::{perpetual_roundtrips_without_masking_any_bit, bounded_roundtrips_and_checks_expiry_monotonically, untagged_and_malformed_ledger_bytes_are_refused, derived_preserves_lifetime_and_horizon, serde_requires_explicit_lifetime_tag}`
+  - `rtdb-native-api`: `transact::tests::typed_retry_key_rejects_missing_or_malformed_inputs`
+  - `rtdb-cell-records`: `principal_receipt_births::tests::expired_bounded_receipt_births_reclaim_behind_monotone_floor_while_perpetual_bindings_stay`
+  - `rtdb-typed-memory`: `memory::tests::reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_while_perpetual_stays`
+- maps-to: `spec/transaction.allium` (`Typed retry identity`), `spec/writer.allium`, `dev/architecture/transaction.md`, `05-draft.md`, `13-challenges.md` (`C13-8`), `13-findings.md` (`F13-P7-3`).
+- Verify: none yet (pending owner-authorized build/test and Codex proof implementation).

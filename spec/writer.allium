@@ -50,6 +50,7 @@
 -- Captured client receipt status looks up only the client-tagged retry key in the caller's principal namespace.
 -- Captured client receipt status charges its rows to the database's shared read memory and refuses ResourceExhausted past its per-lookup ceiling or once that memory is full.
 -- Native receipt admission uses the authenticated principal namespace for all-label authority.
+-- The writer, receipt directory, publication directory, and Control receipt-birth register accept only typed `RetryIdentity` values and refuse untagged `0x01..=0x7F` ledger bytes rather than interpreting them as perpetual.
 -- Labelled receipt admission binds the authenticated database identity, birth key and raw label coverage before applying the effective reader projection.
 -- A labelled admission without the authenticated birth key is unavailable and can be retried.
 -- PublicOnly removes read labels from Read admission and preserves the configured label coverage for Write admission.

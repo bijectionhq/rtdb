@@ -157,7 +157,7 @@ impl Runner for Memory {
         let request = Submit {
             fence_lineage: batch.fence_lineage(),
             database_id: LogId::of(id).bytes(),
-            retry_key: vec![batch.retry; 16],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([batch.retry.max(1); 16]).unwrap(),
             guards: batch.guards.clone(),
             ops: batch.ops.clone(),
             alternative: batch.alternative.clone(),

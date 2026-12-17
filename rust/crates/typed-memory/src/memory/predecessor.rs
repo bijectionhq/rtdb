@@ -365,12 +365,12 @@ impl Predecessor for PredecessorView<'_> {
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
     }
-    fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> {
+    fn receipt(&self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal> {
         // Judged from the key before its receipt, as the durable host does once compaction may have dropped the row.
-        if rtdb_value::retry_identity::expired(key, self.db.retention.witnessed_lower()) {
+        if key.expired(self.db.retention.witnessed_lower()) {
             return Ok(Some(RetainedReceipt::Expired));
         }
-        Ok(self.db.receipts.get(&(*principal, key.to_vec())).map(|receipt| {
+        Ok(self.db.receipts.get(&(*principal, key.clone())).map(|receipt| {
             receipt.read(self.erased, |folded, since| self.family.reached_since(DatabaseId(self.db.id), folded, since))
         }))
     }

@@ -136,7 +136,7 @@ impl ResolvedTransact {
                 }
                 None => self.admitted_at <= self.receipt.system_time,
             };
-            if key != self.receipt.key || !time_matches {
+            if key.as_slice() != self.receipt.key.as_bytes() || !time_matches {
                 return Err(invalid_record());
             }
         }
@@ -201,7 +201,7 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
 
 fn receipt_with_adapter(receipt: &Receipt, include_adapter: bool) -> Result<proto::Receipt> {
     Ok(proto::Receipt {
-        key: Some(receipt.key.clone()),
+        key: Some(receipt.key.as_bytes().to_vec()),
         basis: Some(cut(receipt.basis)),
         system_time: Some(receipt.system_time.0),
         outcome: Some(outcome(&receipt.outcome)?),
@@ -219,7 +219,8 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
     let system_time = timestamp_of(receipt.system_time, "a receipt's system time")?;
     let head = evidence_head(basis, system_time);
     Ok(Receipt {
-        key: required(receipt.key, "a receipt's key")?,
+        key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(receipt.key, "a receipt's key")?)
+            .map_err(|_| crate::errors::invalid_record())?,
         basis,
         system_time,
         outcome: outcome_of(receipt.outcome)?,
@@ -853,16 +854,22 @@ mod tests {
         assert_eq!(record_plain_refusal(&error).unwrap(), Outcome::Refused { error });
     }
 
+    const TEST_KEY_LEDGER: [u8; 17] = [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+
+    fn test_key() -> rtdb_value::retry_identity::RetryIdentity {
+        rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()
+    }
+
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
         let request = GuardedWrite {
-            key: b"key".to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
+            key: test_key(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
             anchor: Place::Home,
         }.canonical_request().unwrap();
         ResolvedTransact {
             fingerprint: [9; 32],
             receipt: Receipt {
-                key: b"key".to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
+                key: test_key(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
                 outcome: Outcome::Otherwise { failed: vec![0, 2] }, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
                 reservation_guard: None, extension: None, admission: None,
                 cancelled_deadlines: Vec::new(),
@@ -880,7 +887,7 @@ mod tests {
         OpenedDatedWork {
             request: RequestExpiry {
                 identity: RequestIdentity {
-                    database: DatabaseId([7; 16]), namespace: Some([1; 32]), key: b"key", fingerprint: [9; 32],
+                    database: DatabaseId([7; 16]), namespace: Some([1; 32]), key: &TEST_KEY_LEDGER, fingerprint: [9; 32],
                 },
                 founder, issued_at: Timestamp(19), expires_at: Timestamp(42),
                 lifetime_at_issuance_micros: std::num::NonZeroU64::new(23).unwrap(),
@@ -1150,7 +1157,7 @@ mod tests {
         assert_eq!(TransactionRecord::Tx(unrequested).encode().unwrap_err().code.name, "rtdb.tx/record-encoding");
 
         let mut rekeyed = record(Vec::new(), Metadata::default());
-        rekeyed.receipt.key = b"other".to_vec();
+        rekeyed.receipt.key = rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
         let bytes = TransactionRecord::Tx(rekeyed).encode().unwrap();
         assert_eq!(TransactionRecord::decode(&bytes, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
 

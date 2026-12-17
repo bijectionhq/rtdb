@@ -1307,7 +1307,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
         client_admission_tag: None,
         write_admission: None,
         anchor: Default::default(),
-        key: rtdb_value::retry_identity::perpetual(vec![id as u8; 16]),
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual([(id as u8).max(1); 16]).unwrap(),
         require: vec![],
         window: Window::default(),
         guards: vec![],

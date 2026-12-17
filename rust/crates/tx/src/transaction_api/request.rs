@@ -10,7 +10,7 @@ use {
 /// A native guarded write as a client states it: guards, then the `then` [`Branch`] when they hold and the `otherwise`
 /// [`Branch`] when they do not.
 pub struct ClientWrite {
-    pub key: Vec<u8>,
+    pub key: rtdb_value::retry_identity::RetryIdentity,
     pub require: Vec<String>,
     pub window: Window,
     pub requires: Vec<Guard>,

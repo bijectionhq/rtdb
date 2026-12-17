@@ -314,7 +314,7 @@ impl PreparedAppend {
         }
         let Some(canonical) = tx.canonical_request() else { return Ok(None) };
         let canonical_len = canonical.as_bytes().len();
-        let mut bytes = canonical_len.saturating_add(tx.receipt.key.len());
+        let mut bytes = canonical_len.saturating_add(tx.receipt.key.as_bytes().len());
         for effect in &tx.effects {
             if let Effect::Put { cells, .. } = effect {
                 bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
@@ -746,7 +746,7 @@ impl PreparedAppend {
 
         let Some(canonical) = tx.canonical_request() else { return Ok(None) };
         let canonical_len = canonical.as_bytes().len();
-        let mut bytes = canonical_len.saturating_add(tx.receipt.key.len()).saturating_add(frame_bytes.len().saturating_mul(2));
+        let mut bytes = canonical_len.saturating_add(tx.receipt.key.as_bytes().len()).saturating_add(frame_bytes.len().saturating_mul(2));
         for effect in &tx.effects {
             if let Effect::Put { cells, .. } = effect {
                 bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
@@ -1264,12 +1264,12 @@ pub(crate) struct View<'a> {
 impl View<'_> {
     pub(crate) fn meta(&self) -> &DbHead { &self.head.meta }
 
-    pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<super::receipts::Retained<StoredReceipt>>> {
+    pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &RetryIdentity) -> Result<Option<super::receipts::Retained<StoredReceipt>>> {
         self.receipt_at(Place::Home, namespace, key)
     }
 
     /// The stored receipt under `(namespace, key)` at `anchor`, its body or its redacted occupancy.
-    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<super::receipts::Retained<StoredReceipt>>> {
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &RetryIdentity) -> Result<Option<super::receipts::Retained<StoredReceipt>>> {
         super::receipts::find_receipt_at(self.reads, anchor, key, namespace)
     }
 
@@ -1779,7 +1779,7 @@ impl TransactState {
             || tx.census_moment == Timestamp::MAX
             || tx.census_moment < census_moment_floor
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
-            || receipt.replayed || validate_key(&receipt.key).is_err()
+            || receipt.replayed
             || (matches!(&receipt.outcome, Outcome::Refused { .. })
                 && (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))
             || !erasure_stated

@@ -360,11 +360,11 @@ impl HostedDatabase {
         self.handle.transact_via(request, self.anchor_route()).await
     }
 
-    pub async fn tx_status_at(&self, key: &[u8], namespace: Option<[u8; 32]>, place: rtdb_value::id::Place) -> Result<OrderedReceipt> {
+    pub async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, place: rtdb_value::id::Place) -> Result<OrderedReceipt> {
         self.handle.tx_status_at_via(key, namespace, place, self.anchor_route()).await
     }
 
-    pub async fn tx_status_anchored(&self, key: &[u8], namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<OrderedReceipt> {
+    pub async fn tx_status_anchored(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<OrderedReceipt> {
         self.handle.tx_status_anchored_via(key, namespace, anchor, self.anchor_route()).await
     }
 
@@ -1760,7 +1760,7 @@ impl HostedDatabase {
 
     /// Reads the original committing frame of an anchored adapter receipt.
     pub async fn recover_adapter_receipt_at(
-        &self, key: &[u8], anchor: rtdb_value::id::Place, fingerprint: [u8; 32], cancellation: &CancellationToken,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: rtdb_value::id::Place, fingerprint: [u8; 32], cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.recover_adapter_receipt_at(key, anchor, fingerprint))

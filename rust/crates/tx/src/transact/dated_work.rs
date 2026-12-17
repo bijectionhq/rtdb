@@ -50,7 +50,7 @@ impl ResolvedTransact {
         let request = RequestIdentity {
             database: DatabaseId(self.receipt.basis.database_id()),
             namespace: self.receipt_namespace,
-            key: &self.receipt.key,
+            key: self.receipt.key.as_bytes(),
             fingerprint: self.fingerprint,
         };
         let decision = TimedCut { basis: self.receipt.basis, system_time: self.receipt.system_time };

@@ -368,10 +368,10 @@ fn receipt_ref_horizon(event: &rtdb_format::event::EventRef<'_>) -> Result<Optio
         return Ok(None);
     }
     let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;
-    Ok(match key.as_ref() {
-        Value::Binary(key) => rtdb_value::retry_identity::horizon(key),
-        _ => None,
-    })
+    match key.as_ref() {
+        Value::Binary(key) => rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(key),
+        _ => Ok(None),
+    }
 }
 
 fn deterministic_unit_salt(seed: StatsSeed, table: &TableRef, recency: Option<rtdb_value::calendar::CivilDate>) -> [u8; 32] {

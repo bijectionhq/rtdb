@@ -17,7 +17,7 @@ use tonic::Status;
 
 use crate::protocol::{
     Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, proto,
-    decode::data as decode, fields::retry_key,
+    decode::data as decode, fields::retry_identity,
     status::{RefusalVerbExt as _, effect_for},
 };
 
@@ -46,7 +46,7 @@ pub(crate) fn decode_generation_lease(bytes: &[u8]) -> Result<Option<GenerationL
 /// Admit the frame and distinguish wire errors from the typed envelope refusal.
 pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
     let database = decode::database(&request.database_id)?;
-    retry_key(&request.retry_key)?;
+    let _ = retry_identity(request.retry_identity.as_ref())?;
     let client_admission_tag = decode_client_admission_tag(request.client_admission_tag.as_ref())?;
     let generation_lease = decode_generation_lease(&request.generation_lease)?;
     let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
@@ -307,7 +307,7 @@ impl DecodedSubmit {
 }
 
 pub struct SubmitTransaction {
-    retry_key: Vec<u8>,
+    retry_key: rtdb_value::retry_identity::RetryIdentity,
     pub(crate) guards: Vec<tx::Guard>,
     pub(crate) ops: Vec<tx::Mutation>,
     pub(crate) alternative: Option<tx::Alternative>,
@@ -358,7 +358,7 @@ fn decode_transaction(
     let rows = bounded_rows(request, append_bytes)?;
     let (ops, alternative) = lower_branches(request, &rows)?;
     Ok(SubmitTransaction {
-        retry_key: request.retry_key.to_vec(),
+        retry_key: retry_identity(request.retry_identity.as_ref())?,
         guards: lower_common_guards(request)?,
         fence_lineage: fence_lineage(request, &ops, alternative.as_ref())?,
         ops,
@@ -769,7 +769,7 @@ mod tests {
         let submit = tx::Submit {
             fence_lineage: None,
             database_id: LogId::of(database).bytes(),
-            retry_key: vec![3; 16],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
             guards: vec![],
             ops: vec![],
             alternative: Some(tx::Alternative {
@@ -794,7 +794,7 @@ mod tests {
         let ops = vec![
             tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None }),
         ];
-        let submit = tx::Submit { fence_lineage: None, database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
+        let submit = tx::Submit { fence_lineage: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None };
         let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
         assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
@@ -820,7 +820,7 @@ mod tests {
         ];
         let submit = tx::Submit {
             fence_lineage: None,
-            database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
+            database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None,
         };
         let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None).unwrap();
@@ -837,7 +837,7 @@ mod tests {
         use rtdb_wire::admission::v1::ClientAdmissionTag;
 
         let mut request = proto::SubmitRequest {
-            database_id: to_wire(DatabaseId([6; 16])), retry_key: Bytes::from_static(&[8; 16]),
+            database_id: to_wire(DatabaseId([6; 16])), retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             ..Default::default()
         };
         for (version, len) in [(0, 0), (1, 1025)] {
@@ -860,7 +860,7 @@ mod tests {
     fn a_submit_decodes_the_dedicated_turn_deadline() {
         let request = proto::SubmitRequest {
             database_id: to_wire(DatabaseId([6; 16])),
-            retry_key: Bytes::from_static(&[8; 16]),
+            retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             reserve_dedicated_turn_before_micros: Some(12),
             ..Default::default()
         };
@@ -876,7 +876,7 @@ mod tests {
         let basis = SpeculativeGeneration { incarnation: [7; 16], generation: 4 };
         let mut request = proto::SubmitRequest {
             database_id: to_wire(database),
-            retry_key: Bytes::from_static(&[8; 16]),
+            retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             seal_evidence: proto::SealKind::Exact.into(),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
             dedicated_turn: Some(proto::DedicatedTurnTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
@@ -968,7 +968,7 @@ mod tests {
         for condition in [guard_condition, add_condition, unique_condition, unique_group, fit_condition] {
             let submit = tx::Submit {
                 fence_lineage: None,
-                database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![guard.clone()],
+                database_id: db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![guard.clone()],
                 ops: vec![
                     make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),
                     make_put(&another, b"other", Value::Struct(BTreeMap::new()), Some(tx::Instant::At(i64::MIN)), None),
@@ -1035,7 +1035,7 @@ mod tests {
         })).collect();
         let submit = tx::Submit {
             fence_lineage: None,
-            database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![], ops, alternative: None, within: None,
+            database_id: db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
         };
         let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
         let bytes = wire.encode_to_vec();
@@ -1172,7 +1172,7 @@ mod tests {
         });
         let submit = tx::Submit {
             fence_lineage: FenceLineageName::new("installation-a"), database_id: LogId::of(database).bytes(),
-            retry_key: vec![3; 16], guards: vec![], ops: vec![raise], alternative: None, within: None,
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops: vec![raise], alternative: None, within: None,
         };
         let mut wire = typed_wire::submit_to_wire(&submit, database, "ledger", Some(1), proto::SealKind::Exact, None).unwrap();
         assert_eq!(wire.fence_lineage.as_deref(), Some("installation-a"));

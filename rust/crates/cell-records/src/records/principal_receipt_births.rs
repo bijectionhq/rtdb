@@ -7,7 +7,7 @@
 //! (`prior_use_unknown`) and can never be misread as unused or bound to a fresh database.
 
 use rtdb_trust::actor::{Purpose, digest};
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::RetryIdentity, timestamp::Timestamp};
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use serde::{Deserialize, Serialize};
 
@@ -53,11 +53,11 @@ impl ReceiptBirth {
 #[serde(deny_unknown_fields)]
 pub struct ReceiptBirthOwner {
     actor: TenantSelector,
-    issued_key: Vec<u8>,
+    issued_key: RetryIdentity,
 }
 
 impl ReceiptBirthOwner {
-    pub fn new(actor: TenantSelector, issued_key: Vec<u8>) -> Self {
+    pub fn new(actor: TenantSelector, issued_key: RetryIdentity) -> Self {
         Self { actor, issued_key }
     }
 
@@ -66,14 +66,13 @@ impl ReceiptBirthOwner {
         if self.actor.member_in(&realm).is_none() {
             return Err(not_admitted());
         }
-        rtdb_tx::ledger::validate_key(&self.issued_key)?;
         let owner = digest(Purpose::ReceiptOwner, &self.actor);
-        ControlFamily::PrincipalReceiptBirth.key(cell.as_str(), &[&hex_bytes(&owner), &hex_bytes(&self.issued_key)])
+        ControlFamily::PrincipalReceiptBirth.key(cell.as_str(), &[&hex_bytes(&owner), &hex_bytes(self.issued_key.as_bytes())])
     }
 
     async fn claim<T>(&self, control: &ControlRecords, cell: &Cell, prepared: Result<T>) -> Result<T> {
         let floor = control.receipt_birth_floor(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
-        if let Some(horizon) = rtdb_value::retry_identity::horizon(&self.issued_key)
+        if let Some(horizon) = self.issued_key.horizon()
             && floor.is_some_and(|floor| floor >= horizon)
         {
             return Err(rtdb_tx::ledger::expired_key(horizon).with_prior_use_unknown());
@@ -154,7 +153,7 @@ impl ControlRecords {
             let mut parts = rest.split('/');
             let (Some(owner_hex), Some(key_hex), None) = (parts.next(), parts.next(), parts.next()) else { continue };
             let Some(issued_key) = decode_hex_bytes(key_hex) else { continue };
-            if !rtdb_value::retry_identity::expired(&issued_key, Some(floor)) {
+            if !RetryIdentity::expired_ledger_bytes(&issued_key, Some(floor))? {
                 continue;
             }
             let Ok(reg_key) = family.key(cell.as_str(), &[owner_hex, key_hex]) else { continue };
@@ -251,7 +250,7 @@ mod tests {
         ReceiptBirthOwner::new(TenantSelector::Local {
             realm: CellName::try_from("c1".to_owned()).unwrap(), subject: subject.to_owned(),
             incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([incarnation; 16]),
-        }, vec![key; 16])
+        }, RetryIdentity::perpetual([key.max(1); 16]).unwrap())
     }
 
     async fn publish(records: &ControlRecords, cell: &Cell, pool: &Pool, id: u128, name: &str) -> ReceiptBirth {
@@ -322,7 +321,7 @@ mod tests {
         let cell = Cell::new("c1");
         let pool = Pool::new("p1");
         let keyed = |horizon| {
-            let key = rtdb_value::retry_identity::bounded(rtdb_value::timestamp::Timestamp(horizon), &[7; 16]).unwrap();
+            let key = RetryIdentity::bounded(rtdb_value::timestamp::Timestamp(horizon), [7; 16]).unwrap();
             ReceiptBirthOwner { issued_key: key, ..owner("ada", 1) }
         };
         let original = publish(&records, &cell, &pool, 1, "orders").await;
@@ -414,15 +413,15 @@ mod tests {
         let replacement = publish(&records, &cell, &pool, 2, "orders").await;
 
         let bounded_100 = ReceiptBirthOwner {
-            issued_key: rtdb_value::retry_identity::bounded(Timestamp(100), &[1; 16]).unwrap(),
+            issued_key: RetryIdentity::bounded(Timestamp(100), [1; 16]).unwrap(),
             ..owner("ada", 1)
         };
         let bounded_200 = ReceiptBirthOwner {
-            issued_key: rtdb_value::retry_identity::bounded(Timestamp(200), &[2; 16]).unwrap(),
+            issued_key: RetryIdentity::bounded(Timestamp(200), [2; 16]).unwrap(),
             ..owner("ada", 2)
         };
         let perpetual = ReceiptBirthOwner {
-            issued_key: rtdb_value::retry_identity::perpetual([0xff; 16]).to_vec(),
+            issued_key: RetryIdentity::perpetual([0xff; 16]).unwrap(),
             ..owner("ada", 3)
         };
 

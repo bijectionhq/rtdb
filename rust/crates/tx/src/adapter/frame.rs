@@ -16,7 +16,7 @@ pub struct SubmitFrame {
     time: Timestamp,
     observed: Timestamp,
     principal: Digest,
-    retry_key: Vec<u8>,
+    retry_key: rtdb_value::retry_identity::RetryIdentity,
     fingerprint: Digest,
     publication_manifest: Option<Digest>,
     metadata_digest: Option<Digest>,
@@ -35,7 +35,7 @@ impl SubmitFrame {
             time: batch.time(),
             observed: batch.observed(),
             principal: *batch.principal(),
-            retry_key: batch.retry_key().to_vec(),
+            retry_key: batch.retry_key().clone(),
             fingerprint: *batch.fingerprint(),
             publication_manifest: None,
             metadata_digest: None,
@@ -157,7 +157,7 @@ impl SubmitFrame {
             time: Some(self.time.0),
             observed: Some(self.observed.0),
             principal: Some(self.principal.to_vec()),
-            retry_key: Some(self.retry_key().to_vec()),
+            retry_key: Some(self.retry_key().as_bytes().to_vec()),
             fingerprint: Some(self.fingerprint.to_vec()),
             publication_manifest: self.publication_manifest.map(|digest| digest.to_vec()),
             metadata_digest: self.metadata_digest.map(|digest| digest.to_vec()),
@@ -180,7 +180,8 @@ impl SubmitFrame {
         let position = present(frame.position)?;
         let time = Timestamp(present(frame.time)?);
         let observed = Timestamp(present(frame.observed)?);
-        let retry_key = present(frame.retry_key)?;
+        let retry_key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&present(frame.retry_key)?)
+            .map_err(|_| invalid_frame())?;
         let publication_manifest = frame.publication_manifest.map(|manifest| digest(Some(manifest))).transpose()?;
         let metadata_digest = frame.metadata_digest.map(|binding| digest(Some(binding))).transpose()?;
         let predecessor = Head {
@@ -212,7 +213,6 @@ impl SubmitFrame {
         if predecessor_position.checked_add(1) != Some(position)
             || time == Timestamp::MAX
             || previous.is_some_and(|last| time.0 < last)
-            || !(16..=64).contains(&retry_key.len())
         {
             return Err(invalid_frame());
         }
@@ -363,7 +363,7 @@ impl SubmitFrame {
         &self.principal
     }
 
-    pub fn retry_key(&self) -> &[u8] {
+    pub fn retry_key(&self) -> &rtdb_value::retry_identity::RetryIdentity {
         &self.retry_key
     }
 
@@ -427,7 +427,7 @@ mod tests {
             time: Some(101),
             observed: Some(100),
             principal: Some(vec![2; 32]),
-            retry_key: Some(vec![3; 16]),
+            retry_key: Some(rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap().into_bytes()),
             fingerprint: Some(vec![4; 32]),
             publication_manifest: None,
             metadata_digest: None,
@@ -511,6 +511,8 @@ mod tests {
             proto::SubmitFrame { time: Some(99), ..valid() },
             proto::SubmitFrame { time: Some(102), ..valid() },
             proto::SubmitFrame { retry_key: Some(vec![3; 15]), ..valid() },
+            proto::SubmitFrame { retry_key: Some(vec![3; 16]), ..valid() },
+            proto::SubmitFrame { retry_key: Some(vec![0x80; 23]), ..valid() },
             proto::SubmitFrame { database_id: Some(vec![1; 31]), ..valid() },
             proto::SubmitFrame { fingerprint: None, ..valid() },
             proto::SubmitFrame { outcome: None, ..valid() },

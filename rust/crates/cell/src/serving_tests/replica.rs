@@ -21,7 +21,7 @@ fn notes() -> TableRef {
 
 fn request(key: u8, then: impl Into<Effects>) -> GuardedWrite {
     GuardedWrite {
-        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(), key: vec![key; 16],
+        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(), key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
         require: vec![], window: Window::default(), guards: vec![], then: then.into(), otherwise: Effects::default(),
         requires: vec![],
     }

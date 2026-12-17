@@ -463,14 +463,14 @@ fn expired_receipt(event: &PageEvent, floor: Timestamp) -> Result<bool> {
 
 fn receipt_horizon(event: &PageEvent) -> Result<Option<Timestamp>> {
     use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, retry_identity::RetryIdentity, value::Value};
 
     if event.header().op != EventOp::Put { return Ok(None); }
     let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;
-    Ok(match key.as_ref() {
-        Value::Binary(key) => rtdb_value::retry_identity::horizon(key),
-        _ => None,
-    })
+    match key.as_ref() {
+        Value::Binary(key) => RetryIdentity::horizon_of_ledger_bytes(key),
+        _ => Ok(None),
+    }
 }
 
 fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {

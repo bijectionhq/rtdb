@@ -113,7 +113,7 @@ fn native_request_preserves_erase_and_alternate_operations() {
     let reservation = memory.reserve(64).unwrap();
     let table = rtdb_value::id::TableRef::parse("events").unwrap();
     let mut request = wire::ClientWrite {
-        key: vec![1; 16],
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
         require: vec!["physical-erasure".into()],
         window: wire::Window::default(),
         requires: vec![],
@@ -157,7 +157,7 @@ fn a_native_branch_lowers_its_declarations_to_catalog_effects_before_its_rows() 
     });
     then.declare(other.clone(), wire::Declaration::Erasable).unwrap();
     let request = wire::ClientWrite {
-        key: vec![1; 16], require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![], then,
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![], then,
         otherwise: Default::default(), anchor: None, client_admission_tag: None,
     };
     let transaction = native_transaction(request, memory.reserve(64).unwrap());

@@ -99,7 +99,7 @@ mod tests {
 
     fn request(digest: Option<[u8; 32]>) -> GuardedWrite {
         GuardedWrite {
-            key: vec![7; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: digest, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
         }
     }

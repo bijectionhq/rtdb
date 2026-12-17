@@ -119,7 +119,7 @@ pub struct MemoryDatabase {
     table_change_cuts: BTreeMap<TableName, Vec<u64>>,
     keyed_history: KeyedHistory,
     named_global_history: BTreeMap<Vec<u8>, BTreeSet<Version>>,
-    receipts: BTreeMap<(Digest, Vec<u8>), MemoryReceipt>,
+    receipts: BTreeMap<(Digest, rtdb_value::retry_identity::RetryIdentity), MemoryReceipt>,
     reservations: reservation::Book,
     reservation_limits: Option<reservation::Limits>,
     restores: Vec<(u64, u64)>,
@@ -738,7 +738,7 @@ impl MemoryDatabase {
     pub fn reclaim_expired_receipts(&mut self) -> usize {
         let Some(floor) = self.retention.witnessed_lower() else { return 0; };
         let before = self.receipts.len();
-        self.receipts.retain(|(_, key), _| !rtdb_value::retry_identity::expired(key, Some(floor)));
+        self.receipts.retain(|(_, key), _| !key.expired(Some(floor)));
         before - self.receipts.len()
     }
 

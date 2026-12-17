@@ -69,7 +69,7 @@ impl Predecessor for View {
 
     fn label_column(&self, table: &TableName) -> Option<&str> { self.label_columns.get(table).map(String::as_str) }
 
-    fn receipt(&self, _: &Digest, _: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
+    fn receipt(&self, _: &Digest, _: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
 
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.definitions.get(table)) }
 
@@ -177,7 +177,7 @@ fn binding_view() -> View {
 }
 
 fn submit(ops: Vec<Mutation>) -> Submit {
-    Submit { fence_lineage: None, database_id: DATABASE_ID.bytes(), retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None }
+    Submit { fence_lineage: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None }
 }
 
 fn put(id: &[u8], owner: &str) -> Mutation {
@@ -1181,7 +1181,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.0.generation_floor(protection) }
         fn head(&self) -> Head { self.0.head() }
         fn label_column(&self, table: &TableName) -> Option<&str> { self.0.label_column(table) }
-        fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { self.0.receipt(principal, key) }
+        fn receipt(&self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal> { self.0.receipt(principal, key) }
         fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { self.0.definition(table) }
         fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> { self.0.row(table, id) }
         fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> { self.0.versions(table, id) }

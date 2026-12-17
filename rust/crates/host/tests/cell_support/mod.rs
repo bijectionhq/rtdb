@@ -1440,7 +1440,7 @@ impl Node {
         let receipt = handle.adapter_submit(handle.adapter_writer().await?.epoch, [7; 32], Submit {
             fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::perpetual(uuid::Uuid::new_v4().into_bytes()).to_vec(), guards: vec![],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
             ops: declaration.into_iter().chain(writes).collect(), alternative: None, within: None,
         }, SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await?.0;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the fork fixture rows apply: {:?}", receipt.adapter);
@@ -1475,7 +1475,7 @@ impl Node {
         let (receipt, _) = writer.adapter_submit(bound.epoch, [7; 32], Submit {
             fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::perpetual(uuid::Uuid::new_v4().into_bytes()).to_vec(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(),
             guards: vec![],
             ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], hold: None })],
             alternative: None,
@@ -1507,7 +1507,7 @@ impl Node {
             adapter: None,
             request_digest: None,
             request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
-            key: key.to_vec(),
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap(),
             require,
             window: Window::default(),
             guards: vec![],

@@ -45,7 +45,7 @@ pub struct PreparedBatch {
     time: Timestamp,
     observed: Timestamp,
     principal: Digest,
-    retry_key: Vec<u8>,
+    retry_key: rtdb_value::retry_identity::RetryIdentity,
     fingerprint: Digest,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
@@ -92,7 +92,7 @@ impl PreparedBatch {
     pub fn principal(&self) -> &Digest {
         &self.principal
     }
-    pub fn retry_key(&self) -> &[u8] {
+    pub fn retry_key(&self) -> &rtdb_value::retry_identity::RetryIdentity {
         &self.retry_key
     }
     pub fn fingerprint(&self) -> &Digest {
@@ -1892,9 +1892,6 @@ impl SubmitJudge {
         let head = view.head();
         if submit.database_id != head.cut.log.bytes() {
             return Err(Refusal::HistoryRegressed { head });
-        }
-        if !(16..=64).contains(&submit.retry_key.len()) {
-            return Err(Refusal::InvalidKey);
         }
         submit.validate_unit_ids().map_err(|_| Refusal::UnitIdTooShort)?;
         // Only the writer sweeps, and a sweep is its submission's one operation.

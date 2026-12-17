@@ -1423,7 +1423,7 @@ mod tests {
         rtdb_typed::submit::Submit {
             fence_lineage: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
-            retry_key: vec![retry; 16],
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
             guards: vec![],
             ops,
             alternative: None,
@@ -1699,7 +1699,7 @@ mod tests {
             let submit = rtdb_typed::submit::Submit {
                 fence_lineage: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db_id)).bytes(),
-                retry_key: rk,
+                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(rk).unwrap(),
                 guards: vec![],
                 ops: vec![typed_put(b"p1", id.as_bytes(), b"val12345", seq as i64)],
                 alternative: None,

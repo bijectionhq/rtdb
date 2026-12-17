@@ -179,7 +179,7 @@ pub struct AppliedWrite {
 
 #[derive(Clone, Copy)]
 pub struct AnchoredReceipt<'a> {
-    pub key: &'a [u8],
+    pub key: &'a rtdb_value::retry_identity::RetryIdentity,
     pub namespace: Option<[u8; 32]>,
     pub anchor: Place,
     pub wanted: ReceiptMatch,
@@ -188,7 +188,7 @@ pub struct AnchoredReceipt<'a> {
 #[async_trait]
 pub trait WritePipeline: Send + Sync {
     async fn submit(&self, write: AdmittedWrite) -> Result<AppliedWrite>;
-    async fn receipt(&self, key: &[u8]) -> Result<Option<Receipt>>;
+    async fn receipt(&self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<Receipt>>;
     async fn anchored_receipt(&self, query: AnchoredReceipt<'_>) -> Result<Option<Receipt>>;
     fn progress(&self) -> AppliedWatch;
     async fn turns(&self) -> Result<Arc<dyn TurnAuthority>>;
@@ -292,7 +292,7 @@ impl WritePipeline for BasePipeline {
         Ok(AppliedWrite { receipt, frame: None })
     }
 
-    async fn receipt(&self, key: &[u8]) -> Result<Option<Receipt>> {
+    async fn receipt(&self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<Receipt>> {
         match self.0.tx_status(key).await {
             Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION => Ok(None),
             result => result.map(Some),

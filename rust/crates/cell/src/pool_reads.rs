@@ -231,7 +231,7 @@ mod tests {
         };
         GuardedWrite {
             adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
-            write_admission: None, anchor: Default::default(), key: vec![key; 16],
+            write_admission: None, anchor: Default::default(), key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
             require: vec![], window: Window::default(), guards: vec![], otherwise: Effects::default(), requires: vec![],
             then: RowEffect::Put { table: TableRef::new("public", table), rows: vec![row], if_absent: false }.into(),
         }

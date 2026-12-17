@@ -17,7 +17,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::row_deadline::{Refusal as SlotRefusal, Slots};
 use rtdb_index::total::Overflow;
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
-use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
+use rtdb_value::{id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
@@ -917,7 +917,7 @@ pub fn validate_unit_ids<'a>(
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Submit {
     pub database_id: [u8; 32],
-    pub retry_key: Vec<u8>,
+    pub retry_key: RetryIdentity,
     pub guards: Vec<Guard>,
     pub ops: Vec<Mutation>,
     pub alternative: Option<Alternative>,
@@ -1186,7 +1186,9 @@ impl Submit {
         }
         Self {
             fence_lineage: None,
-            database_id, retry_key: rtdb_value::retry_identity::perpetual(digest.finalize().to_vec()), guards: Vec::new(),
+            database_id,
+            retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
+            guards: Vec::new(),
             ops: vec![Mutation::SweepExpired(entries)], alternative: None, within: None,
         }
     }
@@ -1205,7 +1207,11 @@ impl Submit {
 
     pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {
         // The exact stage check makes retries idempotent even after the first receipt has retired.
-        let retry_key = rtdb_value::retry_identity::perpetual([expiry.stamp, attempt].concat());
+        let mut payload = [0u8; 63];
+        payload[0] = 1;
+        payload[1..33].copy_from_slice(&expiry.stamp);
+        payload[33..63].copy_from_slice(&attempt[..30]);
+        let retry_key = RetryIdentity::perpetual(payload).expect("index stage expiry payload is 63 non-zero bytes");
         Self {
             fence_lineage: None,
             database_id, retry_key, guards: Vec::new(), alternative: None, within: None,
@@ -1215,8 +1221,10 @@ impl Submit {
 
     pub fn index_stage_expiry(&self) -> Option<&crate::model::IndexStageExpiry> {
         let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
+        let RetryIdentity::Perpetual(perpetual) = &self.retry_key else { return None; };
+        let payload = perpetual.payload();
         (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && self.retry_key.len() == 64 && self.retry_key.starts_with(&rtdb_value::retry_identity::perpetual(expiry.stamp))).then_some(expiry)
+            && payload.len() == 63 && payload[0] == 1 && payload[1..33] == expiry.stamp).then_some(expiry)
     }
 
     pub fn names_index_expiry(&self) -> Option<usize> {
@@ -1639,7 +1647,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     }
     fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor;
     fn label_column(&self, table: &TableName) -> Option<&str>;
-    fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
+    fn receipt(&self, principal: &Digest, key: &RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
     /// The declared column keys from the ordered predecessor's active keyed enrollments.
@@ -1753,14 +1761,14 @@ impl From<Recorded> for Evidence {
 }
 
 /// The transaction key a submission's receipt is recorded under: `H(principal ‖ retry_key)`, as the adapter erase scopes its
-/// own, in the class and under the horizon of `retry_key` ([`rtdb_value::retry_identity`]).
-pub fn receipt_key(principal: &Digest, retry_key: &[u8]) -> Vec<u8> {
+/// own, in the class and under the horizon of `retry_key` ([`rtdb_value::retry_identity::RetryIdentity`]).
+pub fn receipt_key(principal: &Digest, retry_key: &RetryIdentity) -> RetryIdentity {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.adapter.v1.submit\0");
     digest.update(principal);
     digest.update(b"\0");
-    digest.update(retry_key);
-    rtdb_value::retry_identity::derived(retry_key, digest.finalize().into())
+    digest.update(retry_key.as_bytes());
+    retry_key.derived(digest.finalize().into()).expect("SHA-256 digest is non-zero")
 }
 
 /// The digest an applied receipt names its batch by: SHA-256 of the submit frame its record carries.
@@ -1949,7 +1957,7 @@ mod tests {
         let next = GenerationUnit { generation: 2, ..previous };
         let submit = Submit {
             fence_lineage: None,
-            database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], alternative: None, within: None,
+            database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], alternative: None, within: None,
             ops: vec![Mutation::Erase(EraseUnits {
                 units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32], hold: None,
             })],

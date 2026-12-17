@@ -622,7 +622,7 @@ impl ReceiptDirectory {
     }
 
     pub async fn lookup(
-        &self, key: &[u8], namespace: [u8; 32], anchor: rtdb_value::id::Place,
+        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
         labels: Option<&rtdb_value::labels::LabelScope>,
     ) -> Result<Option<rtdb_tx::transact::Receipt>> {
         if self.reader.head().meta.placed() {

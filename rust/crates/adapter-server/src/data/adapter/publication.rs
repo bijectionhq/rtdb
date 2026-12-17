@@ -12,7 +12,7 @@ use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_typed::generation_floor::GenerationLease;
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
-use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
+use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::Anomaly, hash::Digest, retry_identity::RetryIdentity, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
 use sha2::{Digest as _, Sha256};
 use tonic::Status;
@@ -32,7 +32,7 @@ pub(in crate::data) struct PublicationTarget {
     pub(in crate::data) name: String,
     pub(in crate::data) writer_epoch: Option<u64>,
     database: DatabaseId,
-    key: Bytes,
+    key: RetryIdentity,
     expected_incarnation: Option<FenceIncarnation>,
 }
 
@@ -40,14 +40,14 @@ pub(in crate::data) fn target(target: &Option<proto::PublicationTarget>) -> Resu
     let target = target.as_ref().ok_or_else(|| invalid_request_status("A publication must name its target"))?;
     fields::require(!target.database.is_empty(), "A publication must name its database")?;
     let database = database(&target.database_id)?;
-    fields::retry_key(&target.publication_key)?;
+    let key = fields::retry_identity(target.publication_identity.as_ref())?;
     let expected_incarnation = target.expected_incarnation.as_deref()
         .map(rtdb_adapter_api::typed::fences::incarnation).transpose()?;
     Ok(PublicationTarget {
         name: target.database.clone(),
         writer_epoch: target.writer_epoch,
         database,
-        key: target.publication_key.clone(),
+        key,
         expected_incarnation,
     })
 }
@@ -109,7 +109,7 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
         database: target.name.clone(),
         database_id: to_wire(target.database),
         writer_epoch: target.writer_epoch,
-        retry_key: target.key.clone(),
+        retry_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&target.key)),
         guards: part.guards,
         mutations: part.mutations,
         alternative: part.alternative,
@@ -159,7 +159,7 @@ impl WriteCall {
             return Err(pre(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) })));
         }
         let id = PublicationId {
-            database: binding.db_log, principal: self.receipt_principal(), key: target.key.to_vec(),
+            database: binding.db_log, principal: self.receipt_principal(), key: target.key.clone(),
         };
         Ok((binding, id))
     }
@@ -252,7 +252,7 @@ impl WriteCall {
         let manifest = request.manifest.clone();
         let receipt_key = rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key);
         let reply = self.publish_parts(target, request, tag, generation_lease).await?;
-        let mut pages = PublicationPages::of(manifest, receipt_key.into(), request_sha256, reply, memory)
+        let mut pages = PublicationPages::of(manifest, receipt_key.into_bytes().into(), request_sha256, reply, memory)
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         if let Some(capability) = self.principal.capability() {
             let signer = capability.pool_signer().ok_or_else(|| publish_refusal(Reason::Unavailable(proto::Empty {})))?;
@@ -350,9 +350,10 @@ mod tests {
     #[test]
     fn publication_target_binds_scope_and_preserves_stage_envelope() {
         let database = DatabaseId([6; 16]);
-        let key = Bytes::from_static(&[7; 16]);
+        let key = RetryIdentity::perpetual([7; 16]).unwrap();
         let mut wire = proto::PublicationTarget {
-            database: "orders".into(), database_id: to_wire(database), writer_epoch: Some(12), publication_key: key.clone(),
+            database: "orders".into(), database_id: to_wire(database), writer_epoch: Some(12),
+            publication_identity: Some(rtdb_adapter_api::typed::retry_key_to_wire(&key)),
             expected_incarnation: None,
         };
         let decoded = target(&Some(wire.clone())).unwrap();
@@ -369,7 +370,7 @@ mod tests {
         wire.database_id = Bytes::from_static(&[6; 15]);
         assert!(target(&Some(wire.clone())).is_err());
         wire.database_id = to_wire(database);
-        wire.publication_key = Bytes::new();
+        wire.publication_identity = None;
         assert!(target(&Some(wire)).is_err());
     }
 
@@ -421,7 +422,7 @@ mod tests {
     #[test]
     fn stage_accepts_an_add_with_local_fallback_and_a_false_arm_continuation() {
         let target = PublicationTarget {
-            name: "orders".into(), database: DatabaseId([6; 16]), writer_epoch: Some(12), key: Bytes::from_static(&[7; 16]),
+            name: "orders".into(), database: DatabaseId([6; 16]), writer_epoch: Some(12), key: RetryIdentity::perpetual([7; 16]).unwrap(),
             expected_incarnation: None,
         };
         let table = proto::Table { schema: "app".into(), name: "orders".into() };
@@ -455,7 +456,7 @@ mod tests {
         let database = DatabaseId([6; 16]);
         let incarnation = FenceIncarnation { database, marker: Version(2) };
         let mut target = PublicationTarget {
-            name: "orders".into(), database, writer_epoch: Some(12), key: Bytes::from_static(&[7; 16]),
+            name: "orders".into(), database, writer_epoch: Some(12), key: RetryIdentity::perpetual([7; 16]).unwrap(),
             expected_incarnation: Some(incarnation),
         };
         let expectation = proto::ExpectGlobal {

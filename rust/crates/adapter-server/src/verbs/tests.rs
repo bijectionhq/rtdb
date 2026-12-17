@@ -90,15 +90,21 @@ where
 fn submit(tag: i64) -> proto::SubmitRequest {
     let mut key = [0u8; 16];
     key[..8].copy_from_slice(&tag.to_le_bytes());
+    key[15] = 1;
     proto::SubmitRequest {
         database_id: Bytes::from_static(&DATABASE),
-        retry_key: Bytes::copy_from_slice(&key),
+        retry_identity: Some(proto::RetryKey {
+            kind: Some(proto::retry_key::Kind::Perpetual(Bytes::copy_from_slice(&key))),
+        }),
         ..Default::default()
     }
 }
 
 fn submit_tag(request: &proto::SubmitRequest) -> i64 {
-    i64::from_le_bytes(request.retry_key[..8].try_into().unwrap())
+    let Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(bytes)) }) = request.retry_identity.as_ref() else {
+        panic!("expected perpetual retry identity");
+    };
+    i64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
 
 fn cut(position: u64) -> proto::Cut {
@@ -4077,7 +4083,9 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
     let mut session = SubmitSession::new(Ok(writer));
     let request = proto::SubmitRequest {
-        database_id: Bytes::copy_from_slice(&database.0), retry_key: Bytes::from_static(&[9; 16]), ..Default::default()
+        database_id: Bytes::copy_from_slice(&database.0),
+        retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[9; 16]))) }),
+        ..Default::default()
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
@@ -4123,7 +4131,7 @@ fn arm_observations_round_trip_on_both_wire_arms() {
     let observed = |byte| tx::Guard::Witnessed { sealed: vec![byte; 32] };
     let request = tx::Submit {
         fence_lineage: None,
-        database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![observed(1)], within: None,
+        database_id: log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), guards: vec![observed(1)], within: None,
         ops: vec![tx::Mutation::Observe(observed(2))],
         alternative: Some(tx::Alternative {
             condition: tx::Condition::Guards(tx::AssertionGroup::new(vec![observed(3)]).unwrap()),
@@ -4151,7 +4159,7 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     let operation = FenceWrite::Raise { key, value: FenceValue::at(9).unwrap(), issued_under: None };
     let submit = tx::Submit {
         fence_lineage: rtdb_typed::fence::FenceLineageName::new("installation-a"),
-        database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![],
+        database_id: log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), guards: vec![],
         ops: vec![tx::Mutation::Fence(operation)], alternative: None, within: None,
     };
     let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
