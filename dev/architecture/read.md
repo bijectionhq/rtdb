@@ -234,6 +234,9 @@ The writer opens the seal and checks its scope, restore incarnation and retained
 It seeks the changed keys at the selected places, reconstructs the signed commits from the retained versions with the apply deriver, and uses the shared matcher to decide the guard.
 The guard admits each sign under the visibility of the version it names, including a retraction caused by a hidden replacement.
 An admitted write at a new family member invalidates the witness of the previous place enumeration.
+Every host judges a new family member by `DerivedFootprint::admits_member` before the shared matcher sees the commit.
+The shared matcher judges only the signed questions: point and successor candidates, membership deltas, exact sums with their contributor digest, and text statistics.
+Definition, erase, restore, row-history and family-member changes are the caller's channels: the first commit one of them fires on ends the fold at that version without being matched.
 An indexed place-set filter selects one named family through an ordered membership index on another typed table.
 A `PlaceSetUnion` carries a nonempty list of exact destinations and indexed selectors under one outer filter with an optional residual.
 An exact destination carries the logical place bytes, including an empty place, and contributes the data dependency of that place.

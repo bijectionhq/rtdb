@@ -39,14 +39,14 @@ pub(super) enum WitnessCheck {
     Checked { first: Option<Version>, expiry: Option<Timestamp> },
 }
 
-/// The first of `commits`, in version order, the footprint's matcher rechecks.
+/// The first of `commits`, in version order, that adds a family member or the footprint's matcher rechecks.
 fn first_recheck(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use,
     commits: impl IntoIterator<Item = (u64, (rtdb_index::section::IndexDelta, bool))>,
 ) -> Option<Version> {
     let mut matcher = witness.footprint().matcher(use_as);
     commits.into_iter().find_map(|(position, (writes, new_member))| {
-        (matcher.commit(&writes, new_member, |_, _| true, |_| true) == Matched::Recheck).then_some(Version(position))
+        (new_member || matcher.commit(&writes, |_, _| true, |_| true) == Matched::Recheck).then_some(Version(position))
     })
 }
 
@@ -573,8 +573,8 @@ fn witness_part_at(
         }
     }
     let commits = commits.into_iter().map(|(position, writes)| {
-        let new_member = !predicate.families.is_empty() && !indexed && writes.values().flatten().any(|entry| {
-            split_ordered_place(&entry.key).is_some_and(|(place, _)| !witness.footprint().covers_place(&place))
+        let new_member = !indexed && writes.values().flatten().any(|entry| {
+            split_ordered_place(&entry.key).is_some_and(|(place, _)| witness.footprint().admits_member(&predicate.families, &place))
         });
         (position, (writes, new_member))
     }).collect();
@@ -653,7 +653,7 @@ fn witness_part_at(
             if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
             if place_selection { return Some(Timestamp(expiry)); }
             let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
-            let matched = witness.footprint().matcher(use_as).commit(&writes, false, |_, _| true, |_| true);
+            let matched = witness.footprint().matcher(use_as).commit(&writes, |_, _| true, |_| true);
             (matched == rtdb_index_witness::footprint::Effect::Recheck).then_some(Timestamp(expiry))
         }).min()
     } else {
@@ -844,7 +844,7 @@ pub fn judge_witness_parts(
         for (position, (writes, new_member)) in merged {
             if unordered.is_some_and(|at| at.0 <= position) { break; }
             if let Some(time) = writes.values().flatten().next().map(|entry| Timestamp(entry.time))
-                && clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), new_member, &mut matcher) == Matched::Recheck
+                && (new_member || clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), &mut matcher) == Matched::Recheck)
             {
                 return Ok(super::LiveWitness::Invalidated { at: Version(position) });
             }

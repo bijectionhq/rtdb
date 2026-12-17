@@ -117,14 +117,14 @@ impl Matcher {
     /// `entries` contains both signs and only changes visible under this read's authority and temporal selection.
     /// Supply all partitions of the projection before asking for a verdict so their contributions can cancel.
     /// `residual` tests candidate changes (such as a covered filter or a distance bound).
-    /// Corpus changes bypass it. Erase, generation and placement invalidations are supplied separately by the owner.
+    /// Corpus changes bypass it.
+    /// This judges the signed point, successor and statistic questions only. Definition, erase, placement and family
+    /// membership changes are the owner's channels: it judges them first and does not fold a commit one of them fired on.
     pub fn commit<'e>(
         &mut self,
         entries: impl IntoIterator<Item = &'e SignedEntry>,
-        invalidated: bool,
         mut residual: impl FnMut(&SignedEntry) -> bool,
     ) -> Effect {
-        if invalidated { return Effect::Recheck; }
         let before = self.statistics.clone();
         let mut candidate = false;
         for entry in entries {
@@ -202,10 +202,9 @@ mod tests {
     fn one_matcher_checks_both_signs_range_ends_and_residuals() {
         let mut matcher = Arc::new(Footprint::keys(vec![(b"b".to_vec(), b"d".to_vec())])).matcher(Use::Unchanged);
         let removed = entry(b"c", Sign::Minus, 0);
-        assert_eq!(matcher.commit([&removed], false, |_| false), Effect::Stable);
-        assert_eq!(matcher.commit([&entry(b"d", Sign::Plus, 0)], false, |_| true), Effect::Stable);
-        assert_eq!(matcher.commit([&removed], false, |_| true), Effect::Recheck);
-        assert_eq!(matcher.commit([], true, |_| false), Effect::Recheck);
+        assert_eq!(matcher.commit([&removed], |_| false), Effect::Stable);
+        assert_eq!(matcher.commit([&entry(b"d", Sign::Plus, 0)], |_| true), Effect::Stable);
+        assert_eq!(matcher.commit([&removed], |_| true), Effect::Recheck);
     }
 
     #[test]
@@ -215,12 +214,12 @@ mod tests {
         let mut guard = footprint.matcher(Use::Unchanged);
         let non_hit = entry(b"documents/added", Sign::Plus, 50);
         for _ in 0..3 {
-            assert_eq!(live.commit([&non_hit], false, |_| false), Effect::Stable);
+            assert_eq!(live.commit([&non_hit], |_| false), Effect::Stable);
         }
-        assert_eq!(live.commit([&non_hit], false, |_| false), Effect::Recheck);
-        assert_eq!(guard.commit([&non_hit], false, |_| false), Effect::Recheck);
+        assert_eq!(live.commit([&non_hit], |_| false), Effect::Recheck);
+        assert_eq!(guard.commit([&non_hit], |_| false), Effect::Recheck);
         let posting = entry(b"postings/query/hit", Sign::Minus, 1);
-        assert_eq!(footprint.matcher(Use::Live).commit([&posting], false, |_| true), Effect::Recheck);
+        assert_eq!(footprint.matcher(Use::Live).commit([&posting], |_| true), Effect::Recheck);
     }
 
     #[test]
@@ -229,7 +228,7 @@ mod tests {
         let before = entry(b"documents/old", Sign::Minus, 50);
         let after = entry(b"documents/new", Sign::Plus, 50);
         for use_as in [Use::Live, Use::Unchanged] {
-            assert_eq!(footprint.matcher(use_as).commit([&before, &after], false, |_| false), Effect::Stable);
+            assert_eq!(footprint.matcher(use_as).commit([&before, &after], |_| false), Effect::Stable);
         }
     }
 
@@ -246,10 +245,10 @@ mod tests {
         let mut guard = footprint.matcher(Use::Unchanged);
         drop(footprint);
         let other = entry(b"documents/other", Sign::Plus, 12);
-        assert_eq!(live.commit([&other], false, |_| true), Effect::Stable);
-        assert_eq!(guard.commit([&other], false, |_| true), Effect::Recheck);
+        assert_eq!(live.commit([&other], |_| true), Effect::Stable);
+        assert_eq!(guard.commit([&other], |_| true), Effect::Recheck);
         let added = entry(b"documents/hit", Sign::Plus, 3);
         let posting = entry(b"postings/query/hit", Sign::Plus, 1);
-        assert_eq!(live.commit([&added, &posting], false, |_| true), Effect::Recheck);
+        assert_eq!(live.commit([&added, &posting], |_| true), Effect::Recheck);
     }
 }

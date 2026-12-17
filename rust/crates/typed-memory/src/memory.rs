@@ -866,8 +866,8 @@ impl MemoryDatabase {
         let captured_liveness = time.filter(|_| clock.is_none()).map(|time| time.frame.live_at);
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
             let changed = entry.changes.get(&selection.table);
-            let new_place = membership_tables.is_empty() && !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
-                predicate.admits_place(&row.place) && !witness.footprint().covers_place(&row.place)));
+            let new_place = membership_tables.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
+                predicate.admits_place(&row.place) && witness.footprint().admits_member(&selection.families, &row.place)));
             let table = entry.state.tables.get(&selection.table);
             let label = table.and_then(|table| table.visibility.as_ref());
             let access = scope.for_table(label.is_some());
@@ -916,7 +916,9 @@ impl MemoryDatabase {
                         || !entry.expiry_transfers.contains(&(section.clone(), write.version)));
                 }
             }
-            let matched = if let Some(clock) = &mut clock {
+            let matched = if invalidated {
+                Effect::Recheck
+            } else if let Some(clock) = &mut clock {
                 for (section, entries) in writes.to_mut() {
                     entries.retain(|entry| admitted(section, entry));
                 }
@@ -924,9 +926,9 @@ impl MemoryDatabase {
                     if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == rtdb_typed::model::PLACE), place) { return None; }
                     entry.state.carries.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
                 });
-                clock.commit(self.timed_cut(at, &entry.state).system_time, writes.into_owned(), kept, invalidated, &mut matcher)
+                clock.commit(self.timed_cut(at, &entry.state).system_time, writes.into_owned(), kept, &mut matcher)
             } else {
-                matcher.commit(&writes, invalidated, admitted, |_| true)
+                matcher.commit(&writes, admitted, |_| true)
             };
             if matched == Effect::Recheck {
                 return Ok(Some(Version(at)));

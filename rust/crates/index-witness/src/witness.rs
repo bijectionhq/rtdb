@@ -590,6 +590,13 @@ impl<A: Clone> DerivedFootprint<A> {
         self.projections.iter().flat_map(|part| part.sections.keys())
     }
 
+    /// Whether an admitted write at `place` adds a member the read's family selection enumerated without: the selection
+    /// names `families` and some projection has no dependency at the place. Every host judges a new family member by
+    /// this rule before folding the commit's signed entries.
+    pub fn admits_member(&self, families: &BTreeSet<Vec<u8>>, place: &[u8]) -> bool {
+        !families.is_empty() && !self.covers_place(place)
+    }
+
     /// Does every projection have a dependency at this place? An admitted write
     /// to a new family member invalidates the old enumeration.
     pub fn covers_place(&self, place: &[u8]) -> bool {
@@ -744,15 +751,16 @@ impl SummaryClock {
             let mut rows = Vec::new();
             let kept = self.due(time, &mut rows);
             let writes = IndexDelta::from([(self.section.clone(), rows)]);
-            if matcher.commit_with_kept(&writes, Some((&self.section, kept)), false, |_, _| true, |_| true) == Effect::Recheck {
+            if matcher.commit_with_kept(&writes, Some((&self.section, kept)), |_, _| true, |_| true) == Effect::Recheck {
                 return Effect::Recheck;
             }
         }
         Effect::Stable
     }
 
+    /// Fold one ordered commit the owner's channels did not fire on, after the boundaries due before it.
     pub fn commit<A: SummaryMatch>(
-        &mut self, time: Timestamp, mut writes: IndexDelta, kept: Vec<KeptCount>, invalidated: bool, matcher: &mut DerivedMatcher<A>,
+        &mut self, time: Timestamp, mut writes: IndexDelta, kept: Vec<KeptCount>, matcher: &mut DerivedMatcher<A>,
     ) -> Effect {
         let time = time.max(self.start);
         if time.0.checked_sub(1).is_some_and(|before| self.advance(Timestamp(before), matcher) == Effect::Recheck) {
@@ -761,7 +769,7 @@ impl SummaryClock {
         let entries = writes.entry(self.section.clone()).or_default();
         entries.retain(|entry| self.schedule(entry, time));
         let kept_rows = kept.into_iter().map(|count| self.admit_kept(count, time)).sum::<i128>() + self.due(time, entries);
-        matcher.commit_with_kept(&writes, Some((&self.section, kept_rows)), invalidated, |_, _| true, |_| true)
+        matcher.commit_with_kept(&writes, Some((&self.section, kept_rows)), |_, _| true, |_| true)
     }
 }
 
@@ -773,7 +781,7 @@ enum MatchRule<A> {
 impl<A: SummaryMatch> MatchRule<A> {
     fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>, kept_rows: i128, residual: &mut impl FnMut(&SignedEntry) -> bool) -> Effect {
         match self {
-            Self::Candidates(matcher) => matcher.commit(entries, false, residual),
+            Self::Candidates(matcher) => matcher.commit(entries, residual),
             Self::Summary(keys, summary) => summary.commit(entries.filter(|entry| keys.contains_candidate(&entry.key) && residual(entry)), kept_rows),
         }
     }
@@ -790,25 +798,24 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
 
     /// Match one ordered commit across its selected parts. The caller admits valid time, expiry and row authority
     /// independently of any candidate residual. The projection footprint excludes writes from every other generation.
+    /// The caller judges its definition, erase, row-history and [`DerivedFootprint::admits_member`] channels first and
+    /// folds only a commit none of them fired on: this judges the signed questions alone.
     pub fn commit(
         &mut self,
         writes: &IndexDelta,
-        invalidated: bool,
         admitted: impl FnMut(&SectionKey, &SignedEntry) -> bool,
         residual: impl FnMut(&SignedEntry) -> bool,
     ) -> Effect {
-        self.commit_with_kept(writes, None, invalidated, admitted, residual)
+        self.commit_with_kept(writes, None, admitted, residual)
     }
 
     fn commit_with_kept(
         &mut self,
         writes: &IndexDelta,
         kept: Option<(&SectionKey, i128)>,
-        invalidated: bool,
         mut admitted: impl FnMut(&SectionKey, &SignedEntry) -> bool,
         mut residual: impl FnMut(&SignedEntry) -> bool,
     ) -> Effect {
-        if invalidated { return Effect::Recheck; }
         let mut effect = Effect::Stable;
         for MatchedProjection { sections, rule: matcher, .. } in &mut self.projections {
             let result = match sections.as_ref() {
@@ -994,7 +1001,7 @@ mod tests {
         assert!(footprint.kept_counts(&delta, ValidSlice { from: 19, to: 20 }, kept_at).is_empty());
         assert!(footprint.kept_counts(&delta, all, |_, _, _, _| None).is_empty());
         let mut matcher = footprint.matcher(Use::Live);
-        assert_eq!(matcher.commit_with_kept(&delta, Some((&section, 2)), false, |_, _| true, |_| true), Effect::Recheck);
+        assert_eq!(matcher.commit_with_kept(&delta, Some((&section, 2)), |_, _| true, |_| true), Effect::Recheck);
     }
 
     #[test]
@@ -1037,9 +1044,9 @@ mod tests {
         let hits = BTreeMap::from([(key, vec![signed(&keep)])]);
         for use_as in [Use::Live, Use::Unchanged] {
             let mut matcher = footprint.matcher(use_as);
-            assert_eq!(matcher.commit(&misses, false, |_, _| true, |_| true), Effect::Stable);
-            assert_eq!(matcher.commit(&hits, false, |_, _| false, |_| true), Effect::Stable);
-            assert_eq!(matcher.commit(&hits, false, |_, _| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&misses, |_, _| true, |_| true), Effect::Stable);
+            assert_eq!(matcher.commit(&hits, |_, _| false, |_| true), Effect::Stable);
+            assert_eq!(matcher.commit(&hits, |_, _| true, |_| true), Effect::Recheck);
         }
     }
 
@@ -1065,7 +1072,7 @@ mod tests {
         let posting = writes(b"/posting/fox/new");
         for use_as in [Use::Live, Use::Unchanged] {
             let mut matcher = footprint.matcher(use_as);
-            assert_eq!(matcher.commit(&unrelated, false, |_, _| true, |_| true), Effect::Stable);
+            assert_eq!(matcher.commit(&unrelated, |_, _| true, |_| true), Effect::Stable);
             assert_eq!(matcher.first_epoch_change(|_, _, _| None), None);
             assert_eq!(matcher.first_epoch_change(|key, logical_place, epochs| {
                 assert_eq!(key, &section);
@@ -1073,7 +1080,7 @@ mod tests {
                 assert_eq!(epochs, &selected);
                 Some(Version(10))
             }), Some(Version(10)));
-            assert_eq!(matcher.commit(&posting, false, |_, _| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&posting, |_, _| true, |_| true), Effect::Recheck);
         }
     }
 
@@ -1091,10 +1098,10 @@ mod tests {
         };
         let crossed = BTreeMap::from([(text.clone(), vec![entry(b"vector-place")]), (vector.clone(), vec![entry(b"text-place")])]);
         let mut matcher = footprint.matcher(Use::Unchanged);
-        assert_eq!(matcher.commit(&crossed, false, |_, _| true, |_| true), Effect::Stable);
+        assert_eq!(matcher.commit(&crossed, |_, _| true, |_| true), Effect::Stable);
         for (key, place) in [(text, b"text-place".as_slice()), (vector, b"vector-place".as_slice())] {
             let matching = BTreeMap::from([(key, vec![entry(place)])]);
-            assert_eq!(matcher.commit(&matching, false, |_, _| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&matching, |_, _| true, |_| true), Effect::Recheck);
         }
     }
 
