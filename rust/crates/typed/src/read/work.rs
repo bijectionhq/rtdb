@@ -45,6 +45,8 @@ pub struct JoinWork {
 /// Logical work for one query. Counters describe only inputs admitted by the same cut and masks as its answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryWork {
+    /// Operator only. Selected scalar window before residuals, staging and deduplication.
+    pub ordered_candidate_estimate: Option<u64>,
     pub join: Option<JoinWork>,
     pub executor: Executor,
     pub access: AccessPath,
@@ -160,6 +162,7 @@ impl ReadReport {
         let Some(recorded) = &self.0.work else { return Vec::new(); };
         let mut work = std::mem::take(&mut *recorded.lock().expect("query work report"));
         for report in &mut work {
+            report.ordered_candidate_estimate = None;
             report.rows_returned = 0;
         }
         work
@@ -169,6 +172,7 @@ impl ReadReport {
 impl QueryWork {
     pub(super) fn empty() -> Self {
         Self {
+            ordered_candidate_estimate: None,
             join: None,
             executor: Executor::TypedPages, access: AccessPath::NoAccess, index: None, secondary_index: None, index_entries: 0,
             rows_examined: 0, rows_returned: 0, ranked_candidates: 0, sections_read: 0, serve_ns: 0, exact: true,
@@ -196,6 +200,7 @@ impl QueryWork {
     pub(super) fn fused(mut components: impl Iterator<Item = Self>) -> Self {
         let mut work = components.next().expect("fusion has a first ranking");
         work.access = AccessPath::Fuse;
+        work.ordered_candidate_estimate = None;
         for component in components {
             if work.secondary_index.is_none() { work.secondary_index = component.index; }
             work.index_entries = work.index_entries.saturating_add(component.index_entries);
@@ -253,6 +258,15 @@ impl QueryWork {
 #[cfg(test)]
 mod tests {
     use super::{JoinWork, QueryWork};
+
+    #[test]
+    fn component_estimate_is_not_a_composite_estimate() {
+        let mut component = QueryWork::empty();
+        assert_eq!(component.ordered_candidate_estimate, None);
+        component.ordered_candidate_estimate = Some(0);
+        let work = QueryWork::fused([component, QueryWork::empty()].into_iter());
+        assert_eq!(work.ordered_candidate_estimate, None);
+    }
 
     #[test]
     fn join_includes_empty_probes_without_counting_inputs_twice() {

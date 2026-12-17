@@ -584,6 +584,7 @@ async fn read_typed_at_mode_inner(
                     let returned = columnar.num_rows() as u64;
                     let resume = columnar.resume.clone();
                     let query_work = started.map(|started| QueryWork {
+                        ordered_candidate_estimate: None,
                         join: None,
                         executor: if query.predicate.row_filter().is_some() {
                             read::Executor::PrimaryArrowFilter
@@ -703,6 +704,18 @@ async fn read_typed_at_mode_inner(
     if let (Some((_, io)), Some(zones), Some(index)) = (&observation, &shared_zm_stats, &shared_index_stats)
         && let Ok(zones) = zones.lock() && let Ok(index) = index.lock()
     {
+        for (ordinal, report) in merged_work.iter().enumerate() {
+            if let Some(estimate) = report.ordered_candidate_estimate {
+                tracing::debug!(
+                    target: "rtdb::operator::physical_read",
+                    ordinal, ordered_candidate_estimate = estimate,
+                    access = ?report.access, executor = ?report.executor,
+                    rows_examined = report.rows_examined, rows_returned = report.rows_returned,
+                    batch_queries = queries.len(),
+                    "selected scalar window before residuals, staging and deduplication"
+                );
+            }
+        }
         tracing::debug!(
             target: "rtdb::operator::physical_read",
             queries = queries.len(), io = ?io,
@@ -3557,6 +3570,7 @@ async fn eval_index_only_count(
     };
 
     let query_work = started.map(|started| QueryWork {
+        ordered_candidate_estimate: None,
         join: None,
         executor: read::Executor::IndexOnlyCount,
         access: read::AccessPath::OrderedIndexSeek,
@@ -3752,6 +3766,7 @@ async fn eval_index_only_rows(
             resume: None,
         });
         let qwork = started.map(|started| QueryWork {
+            ordered_candidate_estimate: None,
             join: None,
             executor: read::Executor::IndexOnlyRows,
             access: read::AccessPath::OrderedIndexSeek,
@@ -3986,6 +4001,7 @@ async fn eval_index_only_rows(
 
     let returned = rows.len() as u64;
     let qwork = started.map(|started| QueryWork {
+        ordered_candidate_estimate: None,
         join: None,
         executor: read::Executor::IndexOnlyRows,
         access: read::AccessPath::OrderedIndexSeek,
@@ -4079,6 +4095,7 @@ async fn eval_late_materialize_rows(
             resume: None,
         });
         let qwork = started.map(|started| QueryWork {
+            ordered_candidate_estimate: None,
             join: None,
             executor: read::Executor::LateMaterialize,
             access: read::AccessPath::OrderedIndexSeek,
@@ -4429,6 +4446,7 @@ async fn eval_late_materialize_rows(
 
     let returned = rows.len() as u64;
     let qwork = started.map(|started| QueryWork {
+        ordered_candidate_estimate: None,
         join: None,
         executor: read::Executor::LateMaterialize,
         access: read::AccessPath::OrderedIndexSeek,
