@@ -101,7 +101,7 @@ impl<'a> PredecessorView<'a> {
                     data.unit_keys.range(lo..).take_while(move |entry| hi.is_empty() || entry.as_slice() < hi.as_slice())
                         .filter_map(|entry| rtdb_typed::seek::unit_row(entry))
                 }).collect();
-                for (key, events) in keys.iter().filter_map(|key| data.rows.get_key_value(key)) {
+                for (key, events) in keys.iter().filter_map(|key| Some((key, data.rows.get(key)?))) {
                     units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
                         let carried = event.units().filter(|carried| !carried.is_disjoint(&requested))?;
                         Some(UnitVersion {
