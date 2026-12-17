@@ -619,7 +619,7 @@ fn ledger_write_key(write: &Write) -> (TableName, Vec<u8>) {
     }
 }
 
-fn delete(table: TableName, key: Vec<u8>) -> Write { Write::Delete { table, key, valid: DeleteValidTime::FromCommit } }
+fn delete(table: TableName, key: Vec<u8>) -> Write { Write::Delete { table, key, valid: DeleteValidTime::FromCommit, units: BTreeSet::new() } }
 
 /// The bound rows the batch's definitions end (SHARD-v2 R59): for each table it drops or defines anew, every bound of its committed
 /// definition, and for each table it redefines, every bound the new definition no longer declares ([`bound::ending`]). Each ended

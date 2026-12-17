@@ -236,7 +236,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         if submit.erases() {
             predecessor.unit_versions = erasure::unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
             for version in &predecessor.unit_versions {
-                let key = (version.table.clone(), version.row.key());
+                let key = (version.table.clone(), version.key.clone());
                 if !predecessor.rows.contains_key(&key) {
                     let def = &predecessor.definitions[&version.table];
                     let rows = entity_rows(view, def, &key.1)?;
@@ -244,7 +244,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 }
             }
         }
-        let erased_rows = predecessor.unit_versions.iter().map(|version| (version.table.clone(), Some(version.row.key())));
+        let erased_rows = predecessor.unit_versions.iter().map(|version| (version.table.clone(), Some(version.key.clone())));
         let removable: BTreeSet<_> = submit.removable().into_iter().chain(erased_rows)
             .filter(|(table, _)| predecessor.definitions.contains_key(table)).collect();
         let held = all_read(removable.into_iter().map(|(table, key)| {
@@ -256,7 +256,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let held_generations = predecessor.unit_versions.iter()
             .chain(predecessor.hold_family.iter().flat_map(|versions| versions.iter().map(|version| &version.source)))
             .filter(|version| !version.table.is_legal_hold())
-            .flat_map(|version| version.row.units.iter())
+            .flat_map(|version| version.units.iter())
             .filter(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some()).cloned();
         let unique_units: BTreeSet<Vec<u8>> = submit.put_units().into_iter().chain(read_units).chain(held_generations)
             .filter(|unit| !predecessor.erased.contains_key(unit)).collect();
@@ -695,12 +695,12 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         let versions = self.hold_family.as_deref().ok_or(Refusal::EvidenceUnavailable)?;
         let issuer = self.view.cut.basis.database_id();
         let local: BTreeMap<_, _> = self.unit_versions.iter().map(|version| {
-            ((version.table.clone(), version.row.key(), version.version), &version.row)
+            ((version.table.clone(), version.key.clone(), version.version), &version.row)
         }).collect();
         let mut seen = BTreeMap::new();
         let mut selected = Vec::new();
-        for version in versions.iter().filter(|version| !version.source.row.units.is_disjoint(units)) {
-            let key = (version.source.table.clone(), version.source.row.key(), version.source.version);
+        for version in versions.iter().filter(|version| !version.source.units.is_disjoint(units)) {
+            let key = (version.source.table.clone(), version.source.key.clone(), version.source.version);
             let image = (&version.source.row, version.label_column.as_deref());
             if version.database.0 == issuer && let Some(local) = local.get(&key) {
                 if (*local, self.label_column(&version.source.table)) != image {

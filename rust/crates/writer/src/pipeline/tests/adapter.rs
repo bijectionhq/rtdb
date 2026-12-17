@@ -1137,7 +1137,7 @@ fn put_in_family(name: &[u8], value: &[u8], units: &[&[u8]]) -> adapter::Mutatio
 }
 
 fn delete_in_family(name: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec() }
+    adapter::Mutation::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec(), units: Default::default() }
 }
 
 /// The census group `name` of the adapter rows `selector` admits.
@@ -1839,7 +1839,7 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     assert!(matches!(submit(&mut writer, epoch, duplicate).await.adapter, Some(Evidence::Unrecorded(Refusal::Duplicate { .. }))));
     assert_eq!(adapter_rows(&writer).await, [(b"first".to_vec(), b"same".to_vec())]);
     cell.at(3_000);
-    let remove = adapter::Mutation::Delete { table: definition.table, place: ADAPTER_PLACE.to_vec(), id: b"first".to_vec() };
+    let remove = adapter::Mutation::Delete { table: definition.table, place: ADAPTER_PLACE.to_vec(), id: b"first".to_vec(), units: Default::default() };
     let replace = submission(&cell, &writer, 3, vec![], vec![condition, put_value(b"second", b"same"), remove]);
     assert!(matches!(submit(&mut writer, epoch, replace).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(adapter_rows(&writer).await, [(b"second".to_vec(), b"same".to_vec())]);

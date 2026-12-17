@@ -177,7 +177,7 @@ mod tests {
             enrollment(4, jobs.clone(), Some(Selector::Family(b"a".to_vec())), KeyHashRange::new(4, 5)),
             enrollment(5, other, None, None),
         ]).unwrap();
-        let touch = |place, id| Effect::Delete { table: jobs.table_ref(), id: EntityId::Binary(row_key(place, &[id])), valid: Interval::ALL };
+        let touch = |place, id| Effect::Delete { table: jobs.table_ref(), id: EntityId::Binary(row_key(place, &[id])), valid: Interval::ALL, units: Default::default() };
         let commit = [touch(b"a\0one", 1), touch(b"a\0one", 3), touch(b"a\0one", 3), touch(b"b\0two", 4)];
         let mut decision = ReactionDecision::new(Version(10));
         matching.0.observe(&mut decision, commit.iter().filter_map(changed_key), |_, key| u32::from(key[key.len() - 1])).unwrap();

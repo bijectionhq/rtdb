@@ -6,7 +6,7 @@ use super::*;
 /// rows each table's unit index names for them: the exact versions an erase by unit masks.
 pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(|unit| index::unit_entries(unit)).collect();
-    carrying_versions(view, definitions, &ranges, |row| !row.units.is_disjoint(units))
+    carrying_versions(view, definitions, &ranges, |carried| !carried.is_disjoint(units))
 }
 
 /// Reads the protected cut's primary history using retained definitions from the typed registry.
@@ -65,10 +65,13 @@ pub async fn retained_hold_versions(
                     .and_then(|generations| generations.get(&branch.generation)).ok_or_else(fenced)?;
                 let basis = cells::event_written_basis(event).ok_or_else(fenced)?;
                 let key = cells::event_binary(event, typed::ID).ok_or_else(fenced)?;
+                let row = cells::event_row(defined, event, key)?;
                 let source = UnitVersion {
                     table: name.clone(),
+                    key: key.to_vec(),
+                    units: row.units.clone(),
                     version: VersionAt { system_from: header.system_from, version: version.0, ordinal: header.ordinal() },
-                    row: cells::event_row(defined, event, key)?,
+                    row: Some(row),
                     origin: basis.position(),
                 };
                 Ok(adapter::FamilyHoldVersion {
@@ -91,13 +94,13 @@ pub async fn retained_hold_versions(
 /// only those of its own history are found.
 fn digest_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(index::digest_entries).collect();
-    carrying_versions(view, definitions, &ranges, |row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))
+    carrying_versions(view, definitions, &ranges, |carried| carried.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))
 }
 
 /// Every stored version, in every typed table, of the rows the `units` index entries in `ranges` name, that `carries`
 /// and that no erase already hides.
 fn carrying_versions(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&typed::Row) -> bool,
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&BTreeSet<Vec<u8>>) -> bool,
 ) -> Result<Vec<UnitVersion>> {
     let carrying = all_read(definitions.values().map(|defined| {
         let def = &defined.def;
@@ -114,13 +117,22 @@ fn carrying_versions(
             // A version an erase already hides is dropped, and one an erase by unit named reads as its tombstone, so
             // neither is found again; nothing below an erase of the whole entity is found either, whether or not its
             // masks are loaded yet.
-            for event in unerased_puts(unmasked(view, &table, events)) {
-                let StoredOperation::Put(stored) = &event.operation else { continue };
-                let row = cells::row(defined, id, event.valid_time, stored)?;
-                if carries(&row) {
+            for event in unerased_carriers(unmasked(view, &table, events)) {
+                let (units, row) = match &event.operation {
+                    StoredOperation::Put(stored) => {
+                        let row = cells::row(defined, id, event.valid_time, stored)?;
+                        (row.units.clone(), Some(row))
+                    }
+                    StoredOperation::Delete(units) => (units.iter().map(<[u8]>::to_vec).collect(), None),
+                    StoredOperation::Erase | StoredOperation::Redacted => continue,
+                };
+                if carries(&units) {
                     let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
-                    let origin = rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position());
-                    found.push(UnitVersion { table: defined.def.table.clone(), version, row, origin });
+                    let origin = match &row {
+                        Some(_) => rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position()),
+                        None => version.version,
+                    };
+                    found.push(UnitVersion { table: defined.def.table.clone(), key: key.clone(), version, units, row, origin });
                 }
             }
         }
@@ -133,9 +145,9 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
     let definitions = definitions(view)?;
     let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
     for found in digest_versions(view, &definitions, units)? {
-        let (versions, carried) = rows.entry((found.table.clone(), found.row.key())).or_default();
+        let (versions, carried) = rows.entry((found.table.clone(), found.key.clone())).or_default();
         versions.insert(found.version);
-        carried.extend(found.row.units.iter().filter(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).cloned());
+        carried.extend(found.units.iter().filter(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).cloned());
     }
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried))| {
         let table_ref = table.table_ref();
@@ -184,9 +196,9 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
     Ok(ops)
 }
 
-/// The put versions of one entity's `events`, newest first, above its newest erase marker: an erase of the whole entity
-/// erased every version below it, so none of them may be found, re-erased or held again.
-pub(super) fn unerased_puts<E: std::borrow::Borrow<StoredEvent>>(events: Vec<E>) -> impl Iterator<Item = E> {
+/// The versions of one entity's `events` that can carry a unit, newest first, above its newest erase marker: an erase of
+/// the whole entity erased every version below it, so none of them may be found, re-erased or held again.
+pub(super) fn unerased_carriers<E: std::borrow::Borrow<StoredEvent>>(events: Vec<E>) -> impl Iterator<Item = E> {
     events.into_iter().take_while(|event| !matches!(event.borrow().operation, StoredOperation::Erase))
-        .filter(|event| matches!(event.borrow().operation, StoredOperation::Put(_)))
+        .filter(|event| matches!(event.borrow().operation, StoredOperation::Put(_) | StoredOperation::Delete(_)))
 }

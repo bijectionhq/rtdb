@@ -1501,7 +1501,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed::submit::Mutation {
                 columns: [("text".to_owned(), Term::Value(rtdb_typed::model::Value::Utf8(text.into())))].into(),
             },
         },
-        None => Mutation::Delete { table: notes(), place: b"public".to_vec(), id: id.to_vec() },
+        None => Mutation::Delete { table: notes(), place: b"public".to_vec(), id: id.to_vec(), units: Default::default() },
     }
 }
 
@@ -2089,7 +2089,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    submit_typed!(&writer, epoch, 2, vec![Mutation::Delete { table: notes(), place: b"west".to_vec(), id: b"a".to_vec() }]);
+    submit_typed!(&writer, epoch, 2, vec![Mutation::Delete { table: notes(), place: b"west".to_vec(), id: b"a".to_vec(), units: Default::default() }]);
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let scope = ReaderScope::Unrestricted;
@@ -2168,7 +2168,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
     clock.advance_by(61_000_000);
     writer.flush().await.unwrap().unwrap();
     submit_typed!(&writer, epoch, 3, vec![Mutation::Delete {
-        table: right_table.clone(), place: b"public".to_vec(), id: b"same".to_vec(),
+        table: right_table.clone(), place: b"public".to_vec(), id: b"same".to_vec(), units: Default::default(),
     }]);
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));

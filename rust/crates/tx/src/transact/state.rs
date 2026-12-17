@@ -473,8 +473,8 @@ impl PreparedAppend {
                     }
                     referenced_tables.insert(table.clone());
                 }
-                Mutation::Delete { table, .. } => {
-                    if rtdb_typed::bound::is_bound_table(table) { return Ok(None); }
+                Mutation::Delete { table, units, .. } => {
+                    if rtdb_typed::bound::is_bound_table(table) || !units.is_empty() { return Ok(None); }
                     referenced_tables.insert(table.clone());
                 }
                 Mutation::Add(add) => {

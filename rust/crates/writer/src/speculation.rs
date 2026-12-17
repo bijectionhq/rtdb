@@ -1892,7 +1892,7 @@ mod tests {
                 adapter_put_item(b"p1", b"m1", b"a", "g1", 1),
                 adapter_put_item(b"p1", b"m2", b"b", "g2", 2),
                 adapter_put_item(b"p1", b"m3", b"c", "g1", 3),
-                Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec() },
+                Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec(), units: Default::default() },
             ],
             None,
             None,
@@ -1902,7 +1902,7 @@ mod tests {
         compare_adapter_rebound(adapter_write(
             12,
             vec![],
-            vec![Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec() }],
+            vec![Mutation::Delete { table: adapter_items_table(), place: b"p1".to_vec(), id: b"to_del".to_vec(), units: Default::default() }],
             None,
             None,
         )).await?;

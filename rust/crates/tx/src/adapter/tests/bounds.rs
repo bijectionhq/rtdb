@@ -93,7 +93,7 @@ fn put_group_seat(id: &[u8], amount: i64, label: &str) -> Mutation {
     }
 }
 
-fn delete_seat(id: &[u8]) -> Mutation { Mutation::Delete { table: seats(), place: b"home".to_vec(), id: id.to_vec() } }
+fn delete_seat(id: &[u8]) -> Mutation { Mutation::Delete { table: seats(), place: b"home".to_vec(), id: id.to_vec(), units: Default::default() } }
 
 /// A database whose `seats` total is bounded at `max` (of the row count where `sum` is empty), holding `rows`.
 fn view(max: u64, sum: &str, rows: &[Row]) -> View {

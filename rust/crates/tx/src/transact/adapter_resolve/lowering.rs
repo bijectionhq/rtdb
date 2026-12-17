@@ -18,6 +18,10 @@ pub(in crate::transact) enum LoweredOp {
         source: Option<usize>,
     },
     Row(RowEffect),
+    /// Ends one row, named with the locality value that places it, over `valid`. The removal depends on `units`.
+    Delete {
+        table: TableRef, id: EntityId, locality: Option<EntityId>, valid: Option<ValidTime>, units: BTreeSet<Vec<u8>>,
+    },
     EraseVersions {
         table: TableRef,
         id: EntityId,
@@ -52,7 +56,7 @@ pub(in crate::transact) fn closed_units(submit: &adapter::Submit, branch: adapte
 /// A table placed by its key's place (SHARD-v2) declares that placement, the one SQL `PLACE BY` declares, for itself and
 /// each of its index tables ahead of its storage, and every row and index entry of it is keyed at its place: a put
 /// carries the `_place` cell its locality is read from, and a delete or erase names the place as its row's locality value
-/// ([`RowEffect::DeletePlaced`], [`RowEffect::ErasePlaced`]). `placed` says which tables the head already places; a table
+/// ([`LoweredOp::Delete`], [`RowEffect::ErasePlaced`]). `placed` says which tables the head already places; a table
 /// the batch defines placed is placed from its define on. A table that is not placed lowers exactly as before.
 pub(in crate::transact) fn lower(
     writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64, commit_time: Timestamp,
@@ -154,7 +158,7 @@ pub(in crate::transact) fn lower(
                     entries(&mut ops, index::put_entries(table, row, position), None, is_placed, table.is_legal_hold().then_some(row))?;
                 }
             }
-            adapter::Write::Delete { table, key, valid } => {
+            adapter::Write::Delete { table, key, valid, units } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 let valid = match valid {
                     adapter::DeleteValidTime::FromCommit => Some(from_commit()?),
@@ -162,13 +166,14 @@ pub(in crate::transact) fn lower(
                     adapter::DeleteValidTime::Interval(valid) =>
                         Some(ValidTime::Literal(Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?)),
                 };
-                ops.push(LoweredOp::Row(match rtdb_value::place::split_key(key) {
-                    Some((place, _)) if is_placed => RowEffect::DeletePlaced { table: table.table_ref(), rows: vec![located(key, place)], valid },
-                    _ => RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid },
-                }));
+                ops.push(LoweredOp::Delete {
+                    table: table.table_ref(), id: entity_id(key),
+                    locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(place)),
+                    valid, units: units.clone(),
+                });
                 // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
                 if !rtdb_typed::bound::is_bound_table(table) {
-                    entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None, is_placed, None)?;
+                    entries(&mut ops, index::removal_entries(table, key, position, false, units), None, is_placed, None)?;
                 }
             }
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible } => {
@@ -247,11 +252,11 @@ pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec
             cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
             Ok(Effect::Put { table: table.table_ref(), valid, cells })
         }
-        adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::FromCommit } if *table == blocks
+        adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::FromCommit, units } if *table == blocks && units.is_empty()
             && account(key).is_some_and(|(_, _, granted)| granted == 0)
             && keys.insert((table.clone(), key.clone())) =>
         {
-            Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid })
+            Ok(Effect::Delete { table: table.table_ref(), id: entity_id(key), valid, units: BTreeSet::new() })
         }
         _ => Err(invalid_record()),
     }).collect()

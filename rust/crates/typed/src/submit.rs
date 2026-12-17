@@ -412,7 +412,8 @@ pub enum Mutation {
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     PutBound { table: TableName, row: PutRow, bindings: Vec<crate::erase::binding::BindingRef> },
-    Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
+    /// Ends the live row. `units` are what the removal depends on, judged whether or not the row is there.
+    Delete { table: TableName, place: Vec<u8>, id: Vec<u8>, units: BTreeSet<Vec<u8>> },
     Add(BoundedAdd),
     Erase(EraseUnits),
     RowDeadline(RowDeadlineEdit),
@@ -420,7 +421,8 @@ pub enum Mutation {
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
     /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
-    Retract { table: TableName, place: Vec<u8>, id: Vec<u8>, from: Option<Instant>, to: Option<Instant> },
+    /// Each ended slice depends on every one of `units`, judged as a delete's are.
+    Retract { table: TableName, place: Vec<u8>, id: Vec<u8>, from: Option<Instant>, to: Option<Instant>, units: BTreeSet<Vec<u8>> },
     /// Require at most one live row for the indexed tuple after the selected arm's writes.
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
@@ -857,7 +859,7 @@ pub fn row_addresses<'a>(
             Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
                 rows.insert((table.clone(), row_key(&row.place, &row.id)));
             }
-            Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } => {
+            Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => {
                 rows.insert((table.clone(), row_key(place, id)));
             }
             Mutation::RowDeadline(edit) => {
@@ -875,7 +877,7 @@ pub fn row_addresses<'a>(
     rows
 }
 
-/// Units carried by new row bytes in either arm or in the primary condition's adds.
+/// Units carried by new row bytes or by a removal in either arm, or by the primary condition's adds.
 pub fn new_units<'a>(
     ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &[BoundedAdd],
 ) -> BTreeSet<Vec<u8>> {
@@ -883,6 +885,7 @@ pub fn new_units<'a>(
     for op in ops {
         match op {
             Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => units.extend(row.units.iter().cloned()),
+            Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
             Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),
             Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => {
                 units.insert(crate::erase::hold_unit(&hold.id));
@@ -900,6 +903,7 @@ pub fn validate_unit_ids<'a>(
     let sets = ops.into_iter().filter_map(|op| match op {
         Mutation::Put { row, .. } => Some(&row.units),
         Mutation::PutBound { row, .. } => Some(&row.units),
+        Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
         Mutation::Add(add) => Some(&add.units_on_create),
         Mutation::Erase(erase) => Some(&erase.units),
         _ => None,
@@ -1133,7 +1137,8 @@ impl Submit {
         validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))
     }
 
-    /// Every unit supplied for a row either branch may write, including the condition's counter creations.
+    /// Every unit supplied for a row either branch may write or a removal it may make, including the condition's counter
+    /// creations.
     /// The live rows an add moves carry their current units, which the add reads at the head.
     pub fn put_units(&self) -> BTreeSet<Vec<u8>> {
         new_units(self.all_ops(), self.selected_adds(Branch::Primary))
@@ -1144,7 +1149,7 @@ impl Submit {
     /// units' versions are read.
     pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> {
         self.all_ops().filter_map(|op| match op {
-            Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } =>
+            Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } =>
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
@@ -1556,8 +1561,12 @@ pub struct VersionAt {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnitVersion {
     pub table: TableName,
+    /// The storage key of the row it is a version of.
+    pub key: Vec<u8>,
     pub version: VersionAt,
-    pub row: Row,
+    pub units: BTreeSet<Vec<u8>>,
+    /// The image a put stored. A delete has none.
+    pub row: Option<Row>,
     /// The position that wrote the version.
     pub origin: u64,
 }
@@ -1793,8 +1802,8 @@ pub enum Write {
     Drop(TableName),
     /// A whole row version, commit terms filled.
     Put { table: TableName, row: Row },
-    /// Ends the row at storage key `key` over the indicated valid time.
-    Delete { table: TableName, key: Vec<u8>, valid: DeleteValidTime },
+    /// Ends the row at storage key `key` over the indicated valid time. The removal depends on `units`.
+    Delete { table: TableName, key: Vec<u8>, valid: DeleteValidTime, units: BTreeSet<Vec<u8>> },
     /// Ends the `expires` entries at `expiries` naming the row at storage key `key`, and touches no row: a sweep's
     /// ([`Mutation::SweepExpired`]), for a row it removes or a version no longer visible.
     EndExpiries { table: TableName, key: Vec<u8>, expiries: BTreeSet<i64> },
@@ -1881,7 +1890,7 @@ mod tests {
     fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None }) }
 
     fn delete() -> Mutation {
-        Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec() }
+        Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new() }
     }
 
     fn guarded(on_false: Vec<Mutation>) -> Alternative {

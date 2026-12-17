@@ -10,7 +10,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::census;
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key};
+use rtdb_format::event::{ChangeEventOrder, DeleteUnits, StoredEvent, StoredOperation, change_event_key};
 pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{GROUP_COUNT_COLUMNS, group_counts_table};
@@ -500,7 +500,7 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
     let mut removals = RowRemovals::default();
     for effect in effects {
         let removed = match effect {
-            Effect::Delete { table, id, valid } | Effect::DeletePlaced { table, id, valid, .. } =>
+            Effect::Delete { table, id, valid, .. } | Effect::DeletePlaced { table, id, valid, .. } =>
                 valid.contains(cut.system_time).then_some((table, id)),
             Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
             Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
@@ -726,10 +726,14 @@ fn stage_over(
                     buffer.put(table.clone(), cells.clone(), *valid)?;
                 }
             }
-            Effect::Delete { table, id, valid } => {
+            Effect::Delete { table, id, valid, units } => {
                 buffer.delete(table.clone(), id, *valid)?;
+                buffer.record_last_delete_units(table, DeleteUnits::of(units.iter().map(Vec::as_slice)))?;
             }
-            Effect::DeletePlaced { table, iid, valid, .. } => buffer.delete_iid(table, *iid, *valid)?,
+            Effect::DeletePlaced { table, iid, valid, units, .. } => {
+                buffer.delete_iid(table, *iid, *valid)?;
+                buffer.record_last_delete_units(table, DeleteUnits::of(units.iter().map(Vec::as_slice)))?;
+            }
             Effect::Erase { table, id } => {
                 buffer.erase(table.clone(), id)?;
                 meta = meta.record_erase(erase_by()?)?;
@@ -1129,7 +1133,7 @@ fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     let table = TableRef::new("app", "jobs");
     let row = rtdb_value::place::row_key(b"input", b"x");
     let iid = Iid([5; 16]);
-    let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL };
+    let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL, units: BTreeSet::new() };
     let position = keyed_address_for_key(&keys, &table, keyed_effect_key(&effect).unwrap(), iid, [4; 32]).unwrap().unwrap();
     assert_eq!(position.writer_receipt, [4; 32]);
     assert_eq!(position.iid, iid);
@@ -1248,7 +1252,7 @@ mod tests {
         let id = EntityId::Binary(rtdb_value::place::row_key(b"place", b"key"));
         buffer.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL)?;
         buffer.delete(table.clone(), &id, Interval::ALL)?;
-        let effect = Effect::Delete { table: table.clone(), id, valid: Interval::ALL };
+        let effect = Effect::Delete { table: table.clone(), id, valid: Interval::ALL, units: BTreeSet::new() };
         let (addressed_table, header) = addressed_event(&buffer, &effect)?.unwrap();
         let receipt = rtdb_format::event::writer_change_key(addressed_table, header);
         assert_eq!(header.ordinal(), 1);

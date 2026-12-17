@@ -55,7 +55,7 @@
         "rust/crates/typed-memory/src/memory/purge.rs"
       ],
       "require": {
-        "embedded purge masks each event slot in place": "for feed in &mut entry\\.feed \\{\\s*StoredChange::mask\\(&mut feed\\.change, units\\);"
+        "embedded purge masks each event slot in place": "for feed in &mut entry\\.feed \\{\\s*feed\\.purge\\(units\\);"
       }
     },
     {

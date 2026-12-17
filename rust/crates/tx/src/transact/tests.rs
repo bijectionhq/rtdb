@@ -233,7 +233,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
 
     // The TxBatch descriptor immediately preceding the joint P9 and P11 cutover.
     let retired = SchemaId(hex_bytes("cbaad68599c979eca83d87810b36a3e6d9212cba88d06d5bc51e111a42cb7264").try_into().unwrap());
-    let put = Effect::Delete { table: TableRef::new("app", "rows"), id: EntityId::Integer(1), valid: Interval::ALL };
+    let put = Effect::Delete { table: TableRef::new("app", "rows"), id: EntityId::Integer(1), valid: Interval::ALL, units: Default::default() };
     for effects in [vec![], vec![put]] {
         let tx = ResolvedTransact {
             receipt_units: Default::default(), dated_units: Vec::new(),
@@ -412,7 +412,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, cached_base_fingerprint: std::sync::OnceLock::new(), submit: Submit {
             fence_lineage: None,
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
-            ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
+            ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
             alternative: None, within: None,
         } }),
         request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Place::Home,
@@ -525,7 +525,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
     let mut tx = ResolvedTransact {
         receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(&decoded.key), metadata: Metadata::default(), receipt_namespace: None,
-        effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }],
+        effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }],
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(stamped),
         adapter_frame: Some(Vec::new()), write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
@@ -761,13 +761,13 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
     assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::Delete {
         table: table(),
         id: EntityId::Binary(vec![1]),
-        valid: Interval::ALL,
+        valid: Interval::ALL, units: Default::default(),
     }));
     assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::DeletePlaced {
         table: table(),
         id: EntityId::Binary(vec![1]),
         iid: rtdb_value::id::Iid::default(),
-        valid: Interval::ALL,
+        valid: Interval::ALL, units: Default::default(),
     }));
 }
 
@@ -944,7 +944,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let placement = Effect::Place { table: typed.clone(), placement: rtdb_value::id::PlacementClass::Home };
     assert_eq!(state.index_reads(&tx(vec![placement])), BTreeSet::from([registry.clone()]));
     let id = EntityId::Binary(b"row".to_vec());
-    let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL }]));
+    let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL, units: Default::default() }]));
     let iid = head.snapshot().row_iid(&typed, &id, None)?;
     assert_eq!(keys, BTreeSet::from([ReadKey::Point { table: typed.clone(), iid }, registry.clone()]));
     let erased = Effect::EraseVersions {
@@ -1213,15 +1213,15 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: now };
     let open = Interval::new(now, Timestamp::MAX)?;
     let effects = vec![
-        Effect::Delete { table: typed.clone(), id: id(b"sql"), valid: open },
-        Effect::DeletePlaced { table: typed.clone(), id: id(b"placed"), iid: rtdb_value::id::Iid::default(), valid: Interval::new(Timestamp(50), Timestamp::MAX)? },
+        Effect::Delete { table: typed.clone(), id: id(b"sql"), valid: open, units: Default::default() },
+        Effect::DeletePlaced { table: typed.clone(), id: id(b"placed"), iid: rtdb_value::id::Iid::default(), valid: Interval::new(Timestamp(50), Timestamp::MAX)?, units: Default::default() },
         Effect::Erase { table: typed.clone(), id: id(b"erased") },
         Effect::EraseIid { table: typed.clone(), id: id(b"erased-placed"), iid: rtdb_value::id::Iid::default() },
         Effect::EraseVersions { table: typed.clone(), id: id(b"visible"), iid: rtdb_value::id::Iid::default(), versions: Vec::<EraseMark>::new(), ends_visible: true, kept_counts: Default::default() },
         Effect::EraseVersions { table: typed.clone(), id: id(b"history"), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: false, kept_counts: Default::default() },
-        Effect::Delete { table: typed.clone(), id: id(b"bounded"), valid: Interval::new(now, Timestamp(200))? },
-        Effect::Delete { table: typed.clone(), id: id(b"future"), valid: Interval::new(Timestamp(150), Timestamp::MAX)? },
-        Effect::Delete { table: plain.clone(), id: id(b"sql"), valid: open },
+        Effect::Delete { table: typed.clone(), id: id(b"bounded"), valid: Interval::new(now, Timestamp(200))?, units: Default::default() },
+        Effect::Delete { table: typed.clone(), id: id(b"future"), valid: Interval::new(Timestamp(150), Timestamp::MAX)?, units: Default::default() },
+        Effect::Delete { table: plain.clone(), id: id(b"sql"), valid: open, units: Default::default() },
     ];
     let removals = super::db_writer::row_removals(cut, &Metadata::default(), &effects);
     let row = |key: &[u8]| RowAddress { table: typed.clone(), row_key: key.to_vec() };
@@ -1489,12 +1489,12 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     let request = GuardedWrite::adapter(principal, Submit {
         fence_lineage: None,
         database_id: log.bytes(), retry_key: retry_key.clone(), guards: Vec::new(),
-        ops: vec![Mutation::Delete { table: table.clone(), place: b"home".to_vec(), id: b"a".to_vec() }],
+        ops: vec![Mutation::Delete { table: table.clone(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() }],
         alternative: None, within: None,
     }).with_custody_edep(Some(next.clone()))?;
     let submission = request.adapter.as_ref().unwrap();
     let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit, None).unwrap();
-    let write = Write::Delete { table, key: row_key(b"home", b"a"), valid: DeleteValidTime::All };
+    let write = Write::Delete { table, key: row_key(b"home", b"a"), valid: DeleteValidTime::All, units: Default::default() };
     let frame = proto::SubmitFrame {
         database_id: Some(log.bytes().to_vec()), predecessor_position: Some(2), predecessor_time: Some(20),
         position: Some(3), time: Some(30), observed: Some(30), principal: Some(principal.to_vec()),
@@ -1504,7 +1504,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         })),
         ..Default::default()
     }.encode_to_vec();
-    let effects = vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }];
+    let effects = vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }];
     let mut metadata = Metadata::default();
     metadata.set_custody_edep(Some(next), &effects);
     let tx = TransactionRecord::Tx(ResolvedTransact {

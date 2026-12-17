@@ -229,7 +229,7 @@ fn a_declared_reaction_key_refuses_a_put_even_after_an_earlier_delete_in_the_arm
 
     view.reaction_keys.insert(table(), vec![DeclaredReactionKey::bind(&def(), "owner").unwrap()]);
     assert!(matches!(outcome(&view, &submit(vec![put(b"a", "east")])), BatchOutcome::Writes { .. }));
-    let delete = |id: &[u8]| Mutation::Delete { table: table(), place: b"home".to_vec(), id: id.to_vec() };
+    let delete = |id: &[u8]| Mutation::Delete { table: table(), place: b"home".to_vec(), id: id.to_vec(), units: Default::default() };
     for arm in [vec![delete(b"a"), put(b"a", "west")], vec![put(b"b", "east"), delete(b"b"), put(b"b", "west")]] {
         let Err(Refusal::Reaction(error)) = decide(&view, &submit(arm)) else { panic!("the declared key changed"); };
         assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::KeyColumnChanged));
@@ -590,11 +590,62 @@ fn an_unchanged_guard_conflicts_with_a_row_that_expired_since_its_basis() {
 #[test]
 fn a_delete_or_a_row_deadline_finds_no_expired_row() {
     let expired = holding(counter_row(1, Some(110)));
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"c".to_vec() };
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"c".to_vec(), units: Default::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&expired, &submit(vec![delete.clone(), put(b"b", "bob")])) else { panic!("writes") };
     assert!(writes.iter().all(|write| !matches!(write, Write::Delete { .. })));
     let BatchOutcome::Writes { writes, .. } = outcome(&holding(counter_row(1, Some(130))), &submit(vec![delete])) else { panic!("writes") };
     assert!(matches!(writes[0], Write::Delete { .. }));
+}
+
+/// The stored put of `row` at `at`, as the predecessor names it for an erase.
+fn carrying(row: Row, at: i64) -> UnitVersion {
+    UnitVersion {
+        table: table(), key: row.key(), version: VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 },
+        units: row.units.clone(), row: Some(row), origin: 2,
+    }
+}
+
+#[test]
+fn a_removal_carries_its_units_and_refuses_a_closed_one_whether_or_not_the_row_is_there() {
+    let mut view = defined();
+    let held = row(b"a", "ada", &[]);
+    view.rows.insert((table(), held.key()), vec![held.clone()]);
+    let units: BTreeSet<_> = [b"unit/read".to_vec()].into();
+    let delete = |id: &[u8], units: &BTreeSet<Vec<u8>>| Mutation::Delete {
+        table: table(), place: b"home".to_vec(), id: id.to_vec(), units: units.clone(),
+    };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete(b"a", &units)])) else { panic!("writes") };
+    assert!(matches!(writes.as_slice(), [Write::Delete { key, units: carried, .. }] if *key == held.key() && *carried == units));
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete(b"gone", &units)])) else { panic!("writes") };
+    assert!(writes.is_empty(), "an absent row still writes nothing");
+
+    let erase = || Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None });
+    let invalid: BTreeSet<_> = [Vec::new()].into();
+    for id in [b"a".as_slice(), b"gone"] {
+        assert!(matches!(outcome(&view, &submit(vec![delete(id, &units), erase()])),
+            BatchOutcome::Refused(Refusal::Erased { mutation: 0, .. })), "a unit this batch closes");
+        assert!(matches!(outcome(&view, &submit(vec![delete(id, &invalid)])), BatchOutcome::Refused(_)));
+    }
+}
+
+#[test]
+fn an_erase_masks_a_delete_beside_its_put_once_and_copies_no_image_of_the_delete() {
+    let mut view = defined();
+    let put = row(b"a", "ada", &[b"unit/subject"]);
+    let tombstone = UnitVersion { row: None, ..carrying(put.clone(), 60) };
+    view.unit_versions = vec![carrying(put.clone(), 50), tombstone];
+    let erase = Mutation::Erase(EraseUnits {
+        units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+    });
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
+    let held = writes.iter().filter(|write| matches!(write, Write::Put { .. })).count();
+    assert_eq!(held, 1, "the delete has no image to hold");
+    let erased: Vec<_> = writes.iter().filter_map(|write| match write {
+        Write::Erase { key, versions, ends_visible, .. } => Some((key.clone(), versions.len(), *ends_visible)),
+        _ => None,
+    }).collect();
+    assert_eq!(erased, [(put.key(), 2, false)], "one erase names both versions and ends nothing visible");
 }
 
 #[test]
@@ -604,9 +655,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     view.rows.insert((table(), current.key()), vec![current.clone()]);
     let erased_a = row(b"a", "ada", &[b"unit/subject"]);
     view.rows.insert((table(), erased_a.key()), vec![erased_a.clone()]);
-    let version = |row: Row, at: i64| UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }, row, origin: 2,
-    };
+    let version = carrying;
     view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"unit/subject"]), 40)];
     let erase = Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()) }),
@@ -669,9 +718,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
         let mut source = row(b"a", "ada", &[b"unit/subject"]);
         source.place = place.to_vec();
         view.rows.insert((table(), source.key()), vec![source.clone()]);
-        view.unit_versions.push(UnitVersion {
-            table: table(), version: VersionAt { system_from: Timestamp(50), version: 0, ordinal: 0 }, row: source, origin: 2,
-        });
+        view.unit_versions.push(carrying(source, 50));
     }
     let erase = Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(),
@@ -782,9 +829,7 @@ fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_a
 
     let erased = row(b"b", "old", &[b"unit/subject"]);
     view.rows.insert((table(), erased.key()), vec![erased.clone()]);
-    view.unit_versions = vec![UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(50), version: 0, ordinal: 0 }, row: erased, origin: 2,
-    }];
+    view.unit_versions = vec![carrying(erased, 50)];
     let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     assert!(writes.iter().all(|write| matches!(write, Write::Erase { .. })), "an erase masks the entries of the versions it erases");
@@ -1700,7 +1745,7 @@ fn arming_a_deadline_on_a_row_absent_at_the_commit_refuses_row_absent() {
     let mut view = defined();
     let current = row(b"a", "ada", &[]);
     view.rows.insert((table(), current.key()), vec![current]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec() };
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
     assert_eq!(decide(&view, &submit(vec![delete.clone(), arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 1 });
     assert_eq!(decide(&view, &submit(vec![arm(b"a", 500), delete])).unwrap_err(), Refusal::RowAbsent { mutation: 0 },
         "a row the batch removes is absent at its commit, whatever the order");
@@ -1757,7 +1802,7 @@ fn ends(id: &[u8], expiries: &[i64]) -> Write {
     Write::EndExpiries { table: table(), key: expiring_row(id, None).key(), expiries: expiries.iter().copied().collect() }
 }
 
-fn removes(id: &[u8]) -> Write { Write::Delete { table: table(), key: expiring_row(id, None).key(), valid: DeleteValidTime::All } }
+fn removes(id: &[u8]) -> Write { Write::Delete { table: table(), key: expiring_row(id, None).key(), valid: DeleteValidTime::All, units: Default::default() } }
 
 #[test]
 fn a_sweep_removes_expired_rows_and_leaves_live_rows() {
@@ -1818,7 +1863,7 @@ fn a_sweep_is_authorised_alone_and_bounded() {
 #[test]
 fn a_guest_delete_of_an_expired_row_stays_a_no_op_beside_the_sweep_that_removes_it() {
     let (view, page) = expiring(vec![(vec![expiring_row(b"gone", Some(110))], &[110])]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"gone".to_vec() };
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"gone".to_vec(), units: Default::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete, put(b"b", "bob")])) else { panic!("writes") };
     assert!(writes.iter().all(|write| !matches!(write, Write::Delete { .. })));
     assert_eq!(swept_writes(&view, page)[0], removes(b"gone"));
@@ -1870,14 +1915,14 @@ fn a_retract_resolves_its_interval_at_ordering_and_uses_the_predecessors_deadlin
     view.definitions.get_mut(&table()).unwrap().def.valid_time = true;
     let retract = Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
-        from: Some(Instant::CommitTime { plus_micros: -5 }), to: Some(Instant::At(150)),
+        from: Some(Instant::CommitTime { plus_micros: -5 }), to: Some(Instant::At(150)), units: Default::default(),
     };
     view.deadlines[0].1.armed.event_id = uuid::Uuid::from_u128(42);
     let Resolution::Append(batch) = decide(&view, &submit(vec![retract.clone()])).unwrap() else { panic!("append") };
     let BatchOutcome::Writes { writes, cancelled, .. } = batch.outcome() else { panic!("writes") };
     assert_eq!(writes, &[Write::Delete {
         table: table(), key: row_key(b"home", b"a"),
-        valid: DeleteValidTime::Interval(ValidTime { from: 115, to: Some(150) }),
+        valid: DeleteValidTime::Interval(ValidTime { from: 115, to: Some(150) }), units: Default::default(),
     }]);
     assert_eq!(cancelled[0].armed.event_id.as_u128(), 42);
     assert_eq!(super::SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
@@ -1890,7 +1935,7 @@ fn a_retract_outside_the_commit_instant_keeps_the_rows_deadlines() {
     view.definitions.get_mut(&table()).unwrap().def.valid_time = true;
     let retract = Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
-        from: Some(Instant::At(140)), to: Some(Instant::At(150)),
+        from: Some(Instant::At(140)), to: Some(Instant::At(150)), units: Default::default(),
     };
     let BatchOutcome::Writes { writes, cancelled, .. } = outcome(&view, &submit(vec![retract.clone(), retract]))
         else { panic!("writes") };
@@ -1914,18 +1959,18 @@ fn a_retract_tombstones_only_live_intersections_and_keeps_deadlines_outside_them
     ]);
     let request = submit(vec![Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
-        from: Some(Instant::At(100)), to: Some(Instant::CommitTime { plus_micros: 30 }),
+        from: Some(Instant::At(100)), to: Some(Instant::CommitTime { plus_micros: 30 }), units: Default::default(),
     }]);
     let Resolution::Append(batch) = decide(&view, &request).unwrap() else { panic!("append") };
     let BatchOutcome::Writes { writes, cancelled, .. } = batch.outcome() else { panic!("writes") };
     assert_eq!(writes, &[(100, 110), (135, 150)].map(|(from, to)| Write::Delete {
-        table: table(), key: key.clone(), valid: DeleteValidTime::Interval(ValidTime { from, to: Some(to) }),
+        table: table(), key: key.clone(), valid: DeleteValidTime::Interval(ValidTime { from, to: Some(to) }), units: Default::default(),
     }));
     assert!(cancelled.is_empty());
     assert_eq!(SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
     let only_gap = submit(vec![Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
-        from: Some(Instant::At(110)), to: Some(Instant::At(135)),
+        from: Some(Instant::At(110)), to: Some(Instant::At(135)), units: Default::default(),
     }]);
     assert!(matches!(decide(&view, &only_gap), Ok(Resolution::Validated { branch: Branch::Primary, .. })));
 }
@@ -2014,7 +2059,7 @@ fn cancelled(outcome: BatchOutcome) -> Vec<(u32, Vec<u8>, String, u128)> {
 #[test]
 fn a_typed_delete_cancels_every_deadline_on_its_row_and_its_receipt_lists_them() {
     let view = holding_deadlines(&[b"a", b"b"]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec() };
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
     assert_eq!(cancelled(outcome(&view, &submit(vec![put(b"c", "cy"), delete.clone(), delete]))), vec![
         (1, row_key(b"home", b"a"), "expiry".to_owned(), 1),
         (1, row_key(b"home", b"a"), "owner".to_owned(), 10),
@@ -2024,9 +2069,7 @@ fn a_typed_delete_cancels_every_deadline_on_its_row_and_its_receipt_lists_them()
 #[test]
 fn an_erase_by_unit_cancels_the_deadlines_of_a_row_whose_visible_version_it_erases_only() {
     let mut view = holding_deadlines(&[b"a", b"b"]);
-    let version = |id: &[u8], at: i64| UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }, row: row(id, "old", &[b"unit/subject"]), origin: 2,
-    };
+    let version = |id: &[u8], at: i64| carrying(row(id, "old", &[b"unit/subject"]), at);
     view.unit_versions = vec![version(b"a", 50)];
     let current = row(b"b", "bob", &[]);
     view.rows.insert((table(), current.key()), vec![current]);
@@ -2041,7 +2084,7 @@ fn an_erase_by_unit_cancels_the_deadlines_of_a_row_whose_visible_version_it_eras
 #[test]
 fn a_table_drop_cancels_every_deadline_of_its_rows_once() {
     let view = holding_deadlines(&[b"a", b"b"]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"b".to_vec() };
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"b".to_vec(), units: Default::default() };
     let drop = Mutation::DropTable { table: table(), permit: [2; 32] };
     let ended = cancelled(outcome(&view, &submit(vec![delete, drop])));
     assert_eq!(ended.iter().filter(|(ordinal, ..)| *ordinal == 0).count(), 2, "the deleted row's deadlines at the delete");
@@ -2052,7 +2095,7 @@ fn a_table_drop_cancels_every_deadline_of_its_rows_once() {
 #[test]
 fn a_removal_cancels_the_predecessor_s_deadlines_and_a_deadline_the_batch_arms_on_a_recreated_row_stands() {
     let view = holding_deadlines(&[b"a"]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec() };
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
     let BatchOutcome::Writes { cancelled, row_deadlines, .. } = outcome(&view, &submit(vec![delete, put(b"a", "ada"), arm(b"a", 500)])) else { panic!("writes") };
     assert_eq!(cancelled.len(), 2);
     assert!(row_deadlines[0].armed.is_some());
@@ -2061,7 +2104,7 @@ fn a_removal_cancels_the_predecessor_s_deadlines_and_a_deadline_the_batch_arms_o
 #[test]
 fn a_decision_with_cancellations_is_deterministic_and_its_retry_replays_them() {
     let view = holding_deadlines(&[b"a"]);
-    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec() };
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
     let batch = submit(vec![delete]);
     let (Ok(Resolution::Append(first)), Ok(Resolution::Append(second))) = (decide(&view, &batch), decide(&view, &batch)) else { panic!("appended") };
     assert_eq!(first, second);

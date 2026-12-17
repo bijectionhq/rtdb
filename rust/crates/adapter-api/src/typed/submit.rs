@@ -292,7 +292,7 @@ fn mutations_to_wire<'a>(
                     _ => Op::Put(put),
                 }
             }
-            Mutation::Delete { table, place, id } => Op::Delete(row_id(table, place, id)),
+            Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), units: units_to_wire(units) }),
             Mutation::Add(add) => Op::Add(add_to_wire(add)),
             Mutation::Erase(erase) => Op::Erase(proto::EraseUnits {
                 units: erase.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())
@@ -310,7 +310,7 @@ fn mutations_to_wire<'a>(
             }),
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
             Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),
-            Mutation::Retract { table, place, id, from, to } => {
+            Mutation::Retract { table, place, id, from, to, units } => {
                 use proto::valid_time_bound::Bound;
 
                 let bound = |instant| proto::ValidTimeBound {
@@ -319,7 +319,7 @@ fn mutations_to_wire<'a>(
                         Instant::CommitTime { plus_micros } => Bound::CommitTimePlusMicros(plus_micros),
                     }),
                 };
-                Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound) })
+                Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound), units: units_to_wire(units) })
             }
             Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
             Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
@@ -357,6 +357,10 @@ fn unique_to_wire(condition: &UniqueCondition) -> proto::UniqueCondition {
         place: Bytes::copy_from_slice(&condition.place),
         values: condition.values.iter().map(super::value_to_wire).collect(),
     }
+}
+
+fn units_to_wire(units: &BTreeSet<Vec<u8>>) -> Vec<Bytes> {
+    units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect()
 }
 
 fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {

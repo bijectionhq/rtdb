@@ -133,11 +133,11 @@ impl State {
                     if let Some(expires) = row.expires {
                         self.expiries.insert((expires, table.clone(), key.clone()));
                     }
-                    self.apply_row(database, table, key, Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed);
+                    self.apply_row(database, table, key, EventOperation::Put(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed);
                 }
-                Write::Delete { table, key, valid } => {
+                Write::Delete { table, key, valid, units } => {
                     let valid = valid.at(time);
-                    self.apply_row(database, table, key.clone(), None, valid, at, time, ordinal, erased, delta, changes, feed);
+                    self.apply_row(database, table, key.clone(), EventOperation::Delete(units.clone()), valid, at, time, ordinal, erased, delta, changes, feed);
                 }
                 Write::Erase { table, key, versions, units, ends_visible, .. } => {
                     let stored = self.tables.get(table).and_then(|table| table.rows.get(key).map(|events| (table, events)));
@@ -154,9 +154,9 @@ impl State {
                         changed.images.extend(table_state.visible(events, |event| event.erased(erased)).into_iter()
                             .filter(|(_, event)| !removed(event)).map(|(row, _)| (Version(at), row)));
                         erasures.by_table.entry(table.clone()).or_default().extend(events.iter()
-                            .filter(|event| removed(event) && event.row().is_some()).map(|event| (key.clone(), event.valid)));
+                            .filter(|event| removed(event)).map(|event| (key.clone(), event.valid)));
                         if let Some((place, id)) = rtdb_value::place::split_key(key) {
-                            feed.push(StoredChange { visibility: table_state.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
+                            feed.push(StoredChange { removal: Default::default(), visibility: table_state.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
                             } });
                         }
@@ -212,7 +212,7 @@ impl State {
     }
 
     fn apply_row(
-        &mut self, database: [u8; 16], table: &TableName, key: Vec<u8>, row: Option<Row>, valid: ValidTime,
+        &mut self, database: [u8; 16], table: &TableName, key: Vec<u8>, operation: EventOperation, valid: ValidTime,
         at: u64, time: i64, ordinal: usize, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,
         changes: &mut BTreeMap<TableName, TableChanges>, feed: &mut Vec<StoredChange>,
     ) {
@@ -227,17 +227,29 @@ impl State {
             changed.images.extend(storage.visible(events, |event| event.erased(erased)).into_iter()
                 .filter(|(row, _)| row.valid.overlaps(&valid)).map(|(row, _)| (Version(at), row)));
         }
-        changed.images.extend(row.iter().cloned().map(|row| (Version(at), row)));
+        let row = match &operation { EventOperation::Put(row) => Some(row), EventOperation::Delete(_) | EventOperation::Erased => None };
+        changed.images.extend(row.cloned().map(|row| (Version(at), row)));
         let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
         let history = storage.rows.get(&key).map_or(&[][..], EventList::as_slice);
-        let (before, action) = match storage.feed_before(history, valid, row.is_none(), erased) {
-            Some(before) => (before, row.as_ref().map_or(ChangeAction::Delete, |row| ChangeAction::Put(row.clone()))),
-            None => (Vec::new(), ChangeAction::ErasedAddress),
+        let (before, action, removal) = match &operation {
+            EventOperation::Put(row) => (
+                storage.feed_before(history, valid, false, erased).unwrap_or_default(), ChangeAction::Put(row.clone()), Removal::default(),
+            ),
+            EventOperation::Delete(units) => {
+                let before = storage.feed_before(history, valid, true, erased);
+                let removal = Removal {
+                    units: units.iter().map(|unit| UnitDigest::of(unit)).collect(), masked: false, masks_image: before.is_none(),
+                };
+                let before = before.unwrap_or_else(|| {
+                    storage.images(history, valid, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect()
+                });
+                (before, ChangeAction::Delete, removal)
+            }
+            EventOperation::Erased => unreachable!("a batch writes no purged version"),
         };
-        feed.push(StoredChange { visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
+        feed.push(StoredChange { removal, visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
             table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
         } });
-        let operation = row.map_or(EventOperation::Delete, EventOperation::Put);
         storage.append(key, Event { version, at, owner: database, valid, operation }, erased, (at, time), delta);
     }
 }

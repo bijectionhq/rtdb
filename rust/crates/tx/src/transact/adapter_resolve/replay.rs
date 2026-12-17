@@ -148,30 +148,36 @@ pub(in crate::transact) fn check_record(
                             event.deadline <= receipt.system_time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
                         })
                     }
-                    (Some(entries), adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All }) => {
-                        entries.iter().any(|entry| entry.table == *table && entry.key == *key)
+                    (Some(entries), adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }) => {
+                        units.is_empty() && entries.iter().any(|entry| entry.table == *table && entry.key == *key)
                     }
                     (Some(entries), adapter::Write::EndExpiries { table, key, expiries }) => {
                         expiries.iter().all(|&expires| entries.iter().any(|entry|
                             entry.table == *table && entry.key == *key && entry.expires == expires))
                     }
                     (None, adapter::Write::EndExpiries { .. }) | (Some(_), _) => false,
-                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All }) => {
+                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }) => {
                         // The deciding view chooses the all-time span for a non-temporal table.
                         // Attachment adoption was already checked by check_binding_writes.
-                        *table == rtdb_typed::erase::binding::attachment_table()
+                        (*table == rtdb_typed::erase::binding::attachment_table() && units.is_empty())
                             || (!rtdb_typed::erase::binding::is_system_table(table)
-                                && ops.iter().any(|op| matches!(op, adapter::Mutation::Delete { table: target, place, id }
-                                    if target == table && rtdb_value::place::row_key(place, id) == *key)))
+                                && ops.iter().any(|op| matches!(op, adapter::Mutation::Delete { table: target, place, id, units: carried }
+                                    if target == table && rtdb_value::place::row_key(place, id) == *key && carried == units)))
                     }
-                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::Interval(valid) }) => {
+                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::Interval(valid), units }) => {
                         ops.iter().any(|op| match op {
-                            adapter::Mutation::Retract { table: target, place, id, from, to } => target == table
+                            adapter::Mutation::Retract { table: target, place, id, from, to, units: carried } => target == table && carried == units
                                 && rtdb_value::place::row_key(place, id) == *key
                                 && adapter::Instant::retract_interval(*from, *to, receipt.system_time)
                                     .is_some_and(|requested| requested.intersection(*valid) == Some(*valid)),
                             _ => false,
                         })
+                    }
+                    // The deciding view chooses the span from the commit for a valid-time table. A bound block's end is the
+                    // judge's own and carries no unit.
+                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::FromCommit, units }) => {
+                        units.is_empty() || ops.iter().any(|op| matches!(op, adapter::Mutation::Delete { table: target, place, id, units: carried }
+                            if target == table && rtdb_value::place::row_key(place, id) == *key && carried == units))
                     }
                     (None, _) => true,
                 };
@@ -312,6 +318,8 @@ pub(in crate::transact) fn check_record(
                 .unwrap_or_else(|| view.snapshot().placement(table)).placed_by_key_place();
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
             let mut written = BTreeSet::new();
+            // The units each deleted row and span carries, which its effect must repeat.
+            let mut removals = BTreeSet::new();
             for op in lowered {
                 match op {
                     LoweredOp::Put { table, id, cells, .. } => {
@@ -321,6 +329,14 @@ pub(in crate::transact) fn check_record(
                     }
                     LoweredOp::CloseUnits(units) => {
                         written.extend(units.iter().map(|unit| (erased_units::marker_table(), erased_units::marker_id(unit), 0, None)));
+                    }
+                    LoweredOp::Delete { table, id, locality, valid, units } => {
+                        let span = replay_delete_span(valid, from_commit)?;
+                        let cells = locality.map(|locality| StructFields::from([(typed::PLACE.to_owned(), locality.as_value())]));
+                        if owns(&table, &id, cells.as_ref())? {
+                            written.insert((table.clone(), id.clone(), 1, Some(span)));
+                            if !units.is_empty() { removals.insert((table, id, span, units)); }
+                        }
                     }
                     LoweredOp::Row(RowEffect::Delete { table, ids, valid }) => {
                         let span = replay_delete_span(valid, from_commit)?;
@@ -368,7 +384,7 @@ pub(in crate::transact) fn check_record(
                     Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0, None)),
                     _ => Err(invalid_record()),
                 },
-                Effect::Delete { table, id, valid } | Effect::DeletePlaced { table, id, valid, .. } => {
+                Effect::Delete { table, id, valid, .. } | Effect::DeletePlaced { table, id, valid, .. } => {
                     Ok((table.clone(), id.clone(), 1, Some((valid.lower(), valid.upper()))))
                 }
                 Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => {
@@ -376,6 +392,11 @@ pub(in crate::transact) fn check_record(
                 }
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
+            let removed = tx.effects.iter().filter_map(|effect| match effect {
+                Effect::Delete { table, id, valid, units } | Effect::DeletePlaced { table, id, valid, units, .. } if !units.is_empty() =>
+                    Some((table.clone(), id.clone(), (valid.lower(), valid.upper()), units.clone())),
+                _ => None,
+            }).collect::<BTreeSet<_>>();
             let folded = writes.iter().filter_map(|write| {
                 let adapter::Write::FoldExpired { table, place, projection, events } = write else { return None; };
                 let events = events.clone();
@@ -396,9 +417,9 @@ pub(in crate::transact) fn check_record(
             }).collect();
             let effects_match = if partial && tx.kept_owner.is_none() {
                 // A handoff can retain a subset of a previously authenticated owner share.
-                effected.is_subset(&written)
+                effected.is_subset(&written) && removed.is_subset(&removals)
             } else {
-                written == effected
+                written == effected && removed == removals
             };
             if receipt.outcome != Outcome::Then || !effects_match || folded != applied_folds
                 || tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))
@@ -598,8 +619,8 @@ fn check_binding_writes(
                     return Err(invalid_record());
                 }
             }
-            adapter::Write::Delete { table, key, valid } if *table == attachments => {
-                if *valid != adapter::DeleteValidTime::All || !removed.insert(key)
+            adapter::Write::Delete { table, key, valid, units } if *table == attachments => {
+                if !units.is_empty() || *valid != adapter::DeleteValidTime::All || !removed.insert(key)
                     || !refs().any(|binding| matches!(binding.intent, binding::BindingIntent::Adopt { .. })
                         && binding.attachment_key() == *key
                         && created.get(&binding.key()) == Some(&binding.intent.unit()))

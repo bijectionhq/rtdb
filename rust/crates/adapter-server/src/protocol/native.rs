@@ -621,6 +621,13 @@ fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
     Ok(tx::Hold { id: hold.id.to_vec(), at })
 }
 
+/// The units a removal carries, as a canonical set names them.
+fn removal_units(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, Status> {
+    let units: std::collections::BTreeSet<_> = wire.iter().map(|unit| unit.to_vec()).collect();
+    if units.len() != wire.len() { return Err(invalid_request_status("a removal repeats an erasure unit")); }
+    Ok(units)
+}
+
 fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
     use proto::valid_time_bound::Bound;
     let bound = |value: &proto::ValidTimeBound| match value.bound.as_ref() {
@@ -635,6 +642,7 @@ fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
         id: row.id.to_vec(),
         from: retract.from.as_ref().map(bound).transpose()?,
         to: retract.to.as_ref().map(bound).transpose()?,
+        units: removal_units(&retract.units)?,
     })
 }
 
@@ -682,9 +690,13 @@ fn lower_mutations(
                 row.bound_debits = lower_bound_debits(&mutation.bound_debits)?;
                 Ok(tx::Mutation::PutBound { table, row, bindings: binding_refs(&bound.bindings)? })
             }
-            Some(Op::Delete(row)) => Ok(tx::Mutation::Delete {
-                table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
-            }),
+            Some(Op::DeleteRow(delete)) => {
+                let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
+                Ok(tx::Mutation::Delete {
+                    table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
+                    units: removal_units(&delete.units)?,
+                })
+            }
             Some(Op::Retract(retract)) => Ok(lower_retract(retract)?),
             Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
             Some(Op::Erase(erase)) => Ok(tx::Mutation::Erase(tx::EraseUnits {
@@ -1119,7 +1131,7 @@ mod tests {
         let (guard, deletes) = duty::complete(&address, wake, 13).unwrap();
         assert!(matches!(typed_wire::guard(&guard).unwrap(), tx::Guard::Unchanged { since: 13, .. }));
         assert_eq!(lower_mutations(&deletes, &columnar_rows).unwrap(), address.row_ids().map(|id| tx::Mutation::Delete {
-            table: table.clone(), place: b"custody".to_vec(), id,
+            table: table.clone(), place: b"custody".to_vec(), id, units: Default::default(),
         }));
     }
 

@@ -2242,10 +2242,10 @@ mod tests {
     fn a_suspended_submit_session_wakes_for_erasure_only_on_an_erase_only_first_submit() {
         assert!(erases_only(&erase()));
         let mut mixed = erase();
-        mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Delete(proto::RowId {
+        mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(proto::Table { schema: "app".into(), name: "notes".into() }),
             id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
-        })) });
+        }), units: Vec::new() })) });
         assert!(!erases_only(&mixed), "an erase beside a delete is a write");
         let write = SubmitRequest { mutations: vec![mixed.mutations[1].clone()], ..erase() };
         assert!(!erases_only(&write), "a write never wakes a suspended database");
@@ -2270,9 +2270,9 @@ mod tests {
             ..erase()
         };
         assert!(erases_only(&alternative(erase().mutations)));
-        let delete = proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Delete(proto::RowId {
+        let delete = proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(table), id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
-        })) };
+        }), units: Vec::new() })) };
         assert!(!erases_only(&alternative(vec![delete])), "an alternative that writes never wakes it");
         assert!(!erases_only(&alternative(Vec::new())), "a submit with no mutation erases nothing");
     }

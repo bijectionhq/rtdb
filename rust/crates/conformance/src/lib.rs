@@ -1230,7 +1230,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 batch.ops.push(Mutation::Delete {
                     table: binding::attachment_table(),
                     place: place.clone(),
-                    id: observed.bound_units[unit].anchor().digest().0.to_vec(),
+                    id: observed.bound_units[unit].anchor().digest().0.to_vec(), units: Default::default(),
                 });
                 observed.decision(runner.submit_on(*database, &batch).await?, expected);
             }

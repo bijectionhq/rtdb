@@ -16,6 +16,12 @@ struct Own {
     versions: Vec<Version>,
 }
 
+/// What a write leaves over its valid time: a put's cells with their expiry, or a removal and the units it depends on.
+enum Written<'w> {
+    Put(StructFields<Value>, Option<Timestamp>),
+    Delete(&'w BTreeSet<Vec<u8>>),
+}
+
 pub(super) struct Candidate<'a> {
     view: &'a View<'a>,
     meta: DbHead,
@@ -316,10 +322,14 @@ impl<'a> Candidate<'a> {
                     let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     let effect = self.effects.len();
-                    self.write(&table, id, valid, Some((cells, expires_at)))?;
+                    self.write(&table, id, valid, Written::Put(cells, expires_at))?;
                     if let Some(source) = source && matches!(self.effects.get(effect), Some(Effect::Put { .. })) {
                         typed_puts.insert(source, effect);
                     }
+                }
+                super::adapter_resolve::LoweredOp::Delete { table, id, locality, valid, units } => {
+                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                    self.execute_delete(&table, [(&id, locality.as_ref())], valid, cut, &units)?;
                 }
                 super::adapter_resolve::LoweredOp::Row(effect) =>
                     self.execute_row(&effect, cut, &DecisionVisibility::unrestricted())?,
@@ -454,7 +464,28 @@ impl<'a> Candidate<'a> {
     fn close_unit(&mut self, unit: &[u8]) -> Result<()> {
         let id = erased_units::marker_id(unit);
         let cells = StructFields::from([("_id".to_owned(), id.as_value())]);
-        self.write(&erased_units::marker_table(), id, Interval::ALL, Some((cells, None)))
+        self.write(&erased_units::marker_table(), id, Interval::ALL, Written::Put(cells, None))
+    }
+
+    /// Ends each of `rows` of `table` over `valid`, every removal depending on `units`.
+    fn execute_delete<'r>(
+        &mut self, table: &TableRef, rows: impl IntoIterator<Item = (&'r EntityId, Option<&'r EntityId>)>,
+        valid: Option<ValidTime>, cut: Cut, units: &BTreeSet<Vec<u8>>,
+    ) -> Result<()> {
+        let definition = self.write_definition(table)?;
+        if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
+            return Err(labelled_time_error());
+        }
+        let valid = effective_valid(valid, cut.system_time)?;
+        for (id, locality) in rows {
+            let placed = self.key_placed_delete(table, id, locality)?;
+            self.authorize_write(table, id, valid, &definition, None)?;
+            match placed {
+                Some(iid) => self.delete_at(table, id.clone(), iid, valid, units)?,
+                None => self.write(table, id.clone(), valid, Written::Delete(units))?,
+            }
+        }
+        Ok(())
     }
 
     fn execute_row(&mut self, effect: &RowEffect, cut: Cut, visibility: &DecisionVisibility) -> Result<()> {
@@ -470,40 +501,13 @@ impl<'a> Candidate<'a> {
                     if *if_absent && self.present(table, &row.id, valid, visibility)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
                     }
-                    self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;
+                    self.write(table, row.id.clone(), valid, Written::Put(cells, expires_at))?;
                 }
             }
-            RowEffect::Delete { table, ids, valid } => {
-                let definition = self.write_definition(table)?;
-                if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
-                    return Err(labelled_time_error());
-                }
-                let valid = effective_valid(*valid, cut.system_time)?;
-                for id in ids {
-                    let placed = self.key_placed_delete(table, id, None)?;
-                    self.authorize_write(table, id, valid, &definition, None)?;
-                    if let Some(iid) = placed {
-                        self.delete_at(table, id.clone(), iid, valid)?;
-                        continue;
-                    }
-                    self.write(table, id.clone(), valid, None)?;
-                }
-            }
-            RowEffect::DeletePlaced { table, rows, valid } => {
-                let definition = self.write_definition(table)?;
-                if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
-                    return Err(labelled_time_error());
-                }
-                let valid = effective_valid(*valid, cut.system_time)?;
-                for row in rows {
-                    let placed = self.key_placed_delete(table, &row.id, Some(&row.locality))?;
-                    self.authorize_write(table, &row.id, valid, &definition, None)?;
-                    match placed {
-                        Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,
-                        None => self.write(table, row.id.clone(), valid, None)?,
-                    }
-                }
-            }
+            RowEffect::Delete { table, ids, valid } =>
+                self.execute_delete(table, ids.iter().map(|id| (id, None)), *valid, cut, &BTreeSet::new())?,
+            RowEffect::DeletePlaced { table, rows, valid } =>
+                self.execute_delete(table, rows.iter().map(|row| (&row.id, Some(&row.locality))), *valid, cut, &BTreeSet::new())?,
             RowEffect::Erase { table, ids, .. } => {
                 let definition = self.erase_definition(table)?;
                 for id in ids {
@@ -579,13 +583,14 @@ impl<'a> Candidate<'a> {
     }
 
     /// A put that expires inside its valid interval is a put up to the expiry and a delete after it.
-    fn write(&mut self, table: &TableRef, id: EntityId, valid: Interval, put: Option<(StructFields<Value>, Option<Timestamp>)>) -> Result<()> {
+    fn write(&mut self, table: &TableRef, id: EntityId, valid: Interval, written: Written<'_>) -> Result<()> {
         self.remember(table, &id)?;
         let system_from = self.cut.system_time;
         let position = Some(self.cut.basis.position());
         let mut writes = Vec::new();
-        match put {
-            Some((mut cells, expires_at)) => {
+        let mut units = BTreeSet::new();
+        match written {
+            Written::Put(mut cells, expires_at) => {
                 cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
                 let until = expires_at.map_or(valid.upper(), |at| at.clamp(valid.lower(), valid.upper()));
                 if until > valid.lower() {
@@ -595,7 +600,10 @@ impl<'a> Candidate<'a> {
                     writes.push((Interval::new(until, valid.upper())?, None));
                 }
             }
-            None => writes.push((valid, None)),
+            Written::Delete(carried) => {
+                units.clone_from(carried);
+                writes.push((valid, None));
+            }
         }
         let by_column = self.placement(table).column().is_some_and(|column| column != "_id");
         for (valid, cells) in writes {
@@ -604,8 +612,8 @@ impl<'a> Candidate<'a> {
                 Some(cells) => Effect::Put { table: table.clone(), valid, cells },
                 // A row of a table placed by another column is deleted at the iid the decision keyed it at (the TTL's
                 // trailing delete follows its put), as `delete_at` deletes it: staging cannot take its place from `_id`.
-                None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid },
-                None => Effect::Delete { table: table.clone(), id: id.clone(), valid },
+                None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid, units: units.clone() },
+                None => Effect::Delete { table: table.clone(), id: id.clone(), valid, units: units.clone() },
             });
         }
         self.touched.insert(table.clone());
@@ -614,12 +622,14 @@ impl<'a> Candidate<'a> {
 
     /// Deletes `id`'s row of a table placed by another column over `valid` at `iid`, where this decision keyed it:
     /// [`Self::write`]'s delete, named by the iid staging cannot take from `_id` alone.
-    fn delete_at(&mut self, table: &TableRef, id: EntityId, iid: rtdb_value::id::Iid, valid: Interval) -> Result<()> {
+    fn delete_at(
+        &mut self, table: &TableRef, id: EntityId, iid: rtdb_value::id::Iid, valid: Interval, units: &BTreeSet<Vec<u8>>,
+    ) -> Result<()> {
         self.remember(table, &id)?;
         let system_from = self.cut.system_time;
         let position = Some(self.cut.basis.position());
         self.own(table, &id).versions.insert(0, Version { system_from, position, valid, cells: None });
-        self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid });
+        self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid, units: units.clone() });
         self.touched.insert(table.clone());
         Ok(())
     }

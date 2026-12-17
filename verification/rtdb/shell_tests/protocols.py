@@ -1045,7 +1045,7 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
         self.check_rejected_replacements(
             "change-feed", "embedded purge masks each event slot in place",
-            "StoredChange::mask(&mut feed.change, units);", ("entry.feed.clear();",),
+            "feed.purge(units);", ("entry.feed.clear();",),
         )
 
     def test_embedded_cursor_acknowledgement_keeps_its_deadline(self):

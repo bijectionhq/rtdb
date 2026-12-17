@@ -11,7 +11,7 @@ pub(super) fn erase() -> adapter::Mutation {
 }
 
 fn delete() -> adapter::Mutation {
-    adapter::Mutation::Delete { table: table(), place: b"tenant".to_vec(), id: b"a".to_vec() }
+    adapter::Mutation::Delete { table: table(), place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default() }
 }
 
 pub(super) fn add() -> BoundedAdd {

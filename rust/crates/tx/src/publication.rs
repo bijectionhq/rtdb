@@ -232,7 +232,7 @@ impl Part {
         Ok(part)
     }
 
-    /// Units of data carried by rows this part can create, including the condition's counter creations.
+    /// Units carried by rows this part can create and by removals it can make, including the condition's counter creations.
     pub fn new_units(&self) -> BTreeSet<Vec<u8>> {
         let mut units = rtdb_typed::submit::new_units(self.ops(), self.condition_adds());
         units.extend(self.stage_binding_refs().map(|(_, binding)| binding.intent.unit().bytes()));
@@ -305,6 +305,8 @@ impl Part {
         for op in self.ops() {
             match op {
                 Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units)?,
+                Mutation::Delete { table, place, id, units } | Mutation::Retract { table, place, id, units, .. } =>
+                    collect(table, place, id, units)?,
                 Mutation::PutBound { table, row, .. } => {
                     let mut attached = row.units.clone();
                     attached.extend(op.binding_refs().iter().map(|binding| binding.intent.unit().bytes()));
@@ -587,6 +589,7 @@ mod tests {
             bound_debits: Default::default(), id: id.to_vec(), place: place.to_vec(), units,
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         };
+        let removed_from = table.clone();
         let primary = Mutation::PutBound {
             table: table.clone(), row: row(b"left", BTreeSet::new()),
             bindings: vec![bind(4, BindingIntent::Propose(proposed))],
@@ -626,6 +629,13 @@ mod tests {
         ]));
         assert_eq!(units.into_units(), part.new_units());
 
+        let removal = Part::new(Vec::new(), vec![Mutation::Delete {
+            table: removed_from, place: place.to_vec(), id: b"left".to_vec(), units: [common.clone()].into(),
+        }], None).unwrap();
+        let units = removal.validate_stage(&snapshot, PartCell::at(left)).unwrap();
+        assert_eq!(units.anchored_registrations().collect::<Vec<_>>(), [(UnitAnchorKey::of(&common).unwrap(), left)],
+            "a closure reaches the cell that holds only the delete");
+
         let mut malformed = part;
         let Mutation::PutBound { row, .. } = &mut malformed.on_false[0] else { unreachable!() };
         row.units.insert(vec![0; 7]);
@@ -635,7 +645,7 @@ mod tests {
     fn assert_staged_condition_joined(table: TableName, condition: Condition) {
         let declaration = Part::fragment(vec![], vec![], Some(condition.clone()), vec![]).unwrap();
         let declaration = Part::decode(&declaration.encode()).unwrap();
-        let row = |id: &[u8]| Mutation::Delete { table: table.clone(), place: b"registry".to_vec(), id: id.to_vec() };
+        let row = |id: &[u8]| Mutation::Delete { table: table.clone(), place: b"registry".to_vec(), id: id.to_vec(), units: BTreeSet::new() };
         let mutations = Part::fragment(vec![], vec![row(b"primary")], None, vec![row(b"alternative")]).unwrap();
         let database = LogId::of(rtdb_value::coord::DatabaseId([1; 16]));
         let joined = join(database, vec![3; 16], None, [&declaration, &mutations]).unwrap();

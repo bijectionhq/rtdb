@@ -176,7 +176,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|row\\|\\s*row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
+        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|carried\\|\\s*carried\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
       }
     },
     {
@@ -197,7 +197,7 @@
       "require": {
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included": "for\\s*\\(mutation,\\s*write\\)\\s+in\\s+initial\\.into_iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_legal_hold\\(\\) \\{[\\s\\S]*?\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\.map_err\\(\\|cause\\|\\s*\\{\\s*if condition\\.is_empty\\(\\) \\{ cause \\} else \\{ cause\\.at\\(SubmitSite::Condition\\) \\}\\s*\\}\\)\\?;(?:\\s*//[^\\n]*)*\\s*cancellations\\.removes\\(view,\\s*0,\\s*&write\\)\\?;[\\s\\S]*?bound_changes\\.record\\(&write\\);\\s*append\\(",
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included": "for\\s+write\\s+in\\s+emitted\\s*\\{\\s*//[^\\n]*\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_legal_hold\\(\\) \\{\\s*raised\\.require\\(predecessor_floor, judged\\.generations, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\?;\\s*cancellations\\.removes\\(view,\\s*ordinal,\\s*&write\\)\\?;\\s*bound_changes\\.record\\(&write\\);\\s*append\\(",
-        "a put whose units meet the batch's own erases is refused whatever the order": "if\\s+let\\s+Some\\(unit\\)\\s*=\\s*row\\.units\\.intersection\\(closing\\)\\.next\\(\\)\\s*\\{\\s*return\\s+Err\\(Refusal::Erased\\s*\\{\\s*mutation,\\s*unit:\\s*unit\\.clone\\(\\)\\s*\\}\\);"
+        "a put whose units meet the batch's own erases is refused whatever the order": "if\\s+let\\s+Some\\(unit\\)\\s*=\\s*units\\.intersection\\(closing\\)\\.next\\(\\)\\s*\\{\\s*return\\s+Err\\(Refusal::Erased\\s*\\{\\s*mutation,\\s*unit:\\s*unit\\.clone\\(\\)\\s*\\}\\);"
       }
     },
     {

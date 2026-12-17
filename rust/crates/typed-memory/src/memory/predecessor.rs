@@ -101,10 +101,13 @@ impl<'a> PredecessorView<'a> {
                     data.unit_keys.range(lo..).take_while(move |entry| hi.is_empty() || entry.as_slice() < hi.as_slice())
                         .filter_map(|entry| rtdb_typed::seek::unit_row(entry))
                 }).collect();
-                for events in keys.iter().filter_map(|key| data.rows.get(key)) {
+                for (key, events) in keys.iter().filter_map(|key| data.rows.get_key_value(key)) {
                     units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
-                        let row = event.stored_row(&data.def)?;
-                        (!row.units.is_disjoint(&requested)).then(|| UnitVersion { table: table.clone(), version: version_at(event.version), row, origin: event.at })
+                        let carried = event.units().filter(|carried| !carried.is_disjoint(&requested))?;
+                        Some(UnitVersion {
+                            table: table.clone(), key: key.clone(), version: version_at(event.version), units: carried.clone(),
+                            row: event.stored_row(&data.def), origin: event.at,
+                        })
                     }));
                 }
             }

@@ -75,6 +75,8 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.change_cursor_pin());
     vectors.push(f.held_census_ranges());
     vectors.push(f.erased_address());
+    vectors.push(f.closed_delete());
+    vectors.push(f.forked_closed_delete());
     vectors.push(f.held_unit_erasure());
     vectors.push(f.purge_family_mask());
     vectors.push(f.unit_bindings());
@@ -334,7 +336,7 @@ impl Fixture {
                 applied(self.batch(4, vec![insert(2, 2)]), "five"),
                 submit(self.batch(5, vec![insert(3, 1)]), denied(0)),
                 read(Some("five"), total(&def, None), summed(2, 5)),
-                applied(self.batch(6, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1] }]), "credit"),
+                applied(self.batch(6, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() }]), "credit"),
                 applied(self.batch(7, vec![insert(3, 3)]), "refilled"),
                 read(Some("refilled"), total(&def, None), summed(2, 5)),
             ],
@@ -396,7 +398,7 @@ impl Fixture {
                 census("defined", "empty", &[]),
                 applied(self.batch(2, vec![insert(b"z", 2), insert(b"a", 1)]), "occupied"),
                 applied(self.batch(3, vec![Mutation::Delete {
-                    table: def.table.clone(), place: b"a".to_vec(), id: vec![1],
+                    table: def.table.clone(), place: b"a".to_vec(), id: vec![1], units: Default::default(),
                 }]), "deleted"),
                 census("deleted", "before", &[b"a", b"z"]),
                 applied(self.batch(4, vec![insert(b"z", 3)]), "same-place"),
@@ -1060,7 +1062,7 @@ impl Fixture {
                     expected: cells(gap, 3, [("body", Value::Utf8("in the gap".into()))]),
                 },
                 applied(self.batch(7, vec![Mutation::Delete {
-                    table: def.table.clone(), place: gap.to_vec(), id: vec![3],
+                    table: def.table.clone(), place: gap.to_vec(), id: vec![3], units: Default::default(),
                 }]), "deleted"),
                 witness_conflicts(8, "selected"),
             ],
@@ -1072,7 +1074,7 @@ impl Fixture {
         let delete = |place: &[u8]| Mutation::Delete {
             table: def.table.clone(),
             place: place.to_vec(),
-            id: vec![1],
+            id: vec![1], units: Default::default(),
         };
         Vector {
             name: "A selected delete carries the last admitted before-image",
@@ -1606,7 +1608,7 @@ impl Fixture {
                 guard(3, "before", Expected::Validated),
                 applied(self.batch(4, vec![insert(2, 100)]), "occupied"),
                 applied(self.batch(5, vec![Mutation::Delete {
-                    table: def.table.clone(), place: HERE.to_vec(), id: vec![2],
+                    table: def.table.clone(), place: HERE.to_vec(), id: vec![2], units: Default::default(),
                 }]), "deleted"),
                 empty_range("defined", None, Some("occupied")),
                 guard(6, "before", Expected::Refused(Refusal::AssertFailed { guard: 0 })),
@@ -1686,7 +1688,7 @@ impl Fixture {
                 guard(3, "count", Expected::Validated),
                 guard(4, "groups", Expected::Validated),
                 applied(self.batch(5, vec![
-                    Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1] },
+                    Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() },
                     put(&def, row(HERE, 3, "same")),
                 ]), "replaced"),
                 read(Some("replaced"), count, expected_count()),
@@ -1856,7 +1858,7 @@ impl Fixture {
                         vec![Mutation::Delete {
                             table: missing.table.clone(),
                             place: HERE.to_vec(),
-                            id: vec![1],
+                            id: vec![1], units: Default::default(),
                         }],
                     ),
                     Expected::Refused(Refusal::UnknownTable {
@@ -2114,7 +2116,7 @@ impl Fixture {
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(2, vec![put(&def, erased)]), "put"),
-                applied(self.batch(3, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1] }]), "deleted"),
+                applied(self.batch(3, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() }]), "deleted"),
                 changes(Expected::ChangeImages(vec![Change {
                     place: HERE.to_vec(), id: vec![1],
                     before: vec![Row {
@@ -2127,6 +2129,84 @@ impl Fixture {
                 changes(Expected::ChangeImages(vec![Change {
                     place: vec![], id: vec![], before: vec![], action: rtdb_typed::changes::ChangeAction::ErasedAddress,
                 }])),
+            ],
+        }
+    }
+
+    /// Closing what a delete depends on masks its evidence and never the delete.
+    fn closed_delete(&self) -> Vector {
+        use rtdb_typed::changes::ChangeAction;
+
+        let def = self.def("closed_delete");
+        let subject = table_unit("closed_delete_subject");
+        let units: BTreeSet<_> = [subject.clone()].into();
+        let selection = Selection {
+            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, ids_only: false,
+        };
+        let image = || Row {
+            id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+            expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("removed".into()))]),
+        };
+        let change = |before, action| Change { place: HERE.to_vec(), id: vec![1], before, action };
+        let changes = |after, through, images| Check {
+            operation: Operation::Changes { after, through, selection: selection.clone() }, expected: Expected::ChangeImages(images),
+        };
+        let delete = |id, units: &BTreeSet<Vec<u8>>| Mutation::Delete {
+            table: def.table.clone(), place: HERE.to_vec(), id: vec![id], units: units.clone(),
+        };
+        let absent = || Expected::Rows { cells: vec![] };
+        let present = || cells(HERE, 1, [("body", Value::Utf8("removed".into()))]);
+        let closed = || Expected::Refused(Refusal::Erased { mutation: 0, unit: subject.clone() });
+        Vector {
+            name: "a closed delete keeps its row absent and reads as an erasure at its own position",
+            features: &["typed.delete-units"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![define(&def)]), "defined"),
+                applied(self.batch(2, vec![put(&def, row(HERE, 1, "removed"))]), "put"),
+                applied(self.batch(3, vec![delete(1, &units)]), "deleted"),
+                read(Some("put"), rows(&def), present()),
+                read(Some("deleted"), rows(&def), absent()),
+                changes("defined", "deleted", vec![
+                    change(vec![], ChangeAction::Put(image())), change(vec![image()], ChangeAction::Delete),
+                ]),
+                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None })]), "closed"),
+                read(Some("put"), rows(&def), present()),
+                read(Some("deleted"), rows(&def), absent()),
+                read(Some("closed"), rows(&def), absent()),
+                changes("defined", "closed", vec![
+                    change(vec![], ChangeAction::Put(image())), change(vec![], ChangeAction::Erased), change(vec![], ChangeAction::Erased),
+                ]),
+                changes("deleted", "closed", vec![change(vec![], ChangeAction::Erased)]),
+                submit(self.batch(5, vec![delete(1, &units)]), closed()),
+                submit(self.batch(6, vec![delete(9, &units)]), closed()),
+                applied(self.batch(7, vec![put(&def, row(HERE, 1, "removed"))]), "again"),
+                read(Some("again"), rows(&def), present()),
+                read(Some("closed"), rows(&def), absent()),
+            ],
+        }
+    }
+
+    fn forked_closed_delete(&self) -> Vector {
+        let def = self.def("forked_closed_delete");
+        let subject = table_unit("forked_delete_subject");
+        let child = || Check {
+            operation: Operation::Read { database: Database::Fork, at: None, query: rows(&def) }, expected: Expected::Rows { cells: vec![] },
+        };
+        Vector {
+            name: "a fork keeps an inherited delete whose unit its issuer closes",
+            features: &["typed.delete-units"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&def, row(HERE, 1, "removed"))]), "put"),
+                applied(self.batch(3, vec![Mutation::Delete {
+                    table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: [subject.clone()].into(),
+                }]), "deleted"),
+                Check { operation: Operation::Fork { at: "deleted" }, expected: Expected::Done },
+                child(),
+                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None })]), "closed"),
+                child(),
+                read(Some("closed"), rows(&def), Expected::Rows { cells: vec![] }),
             ],
         }
     }

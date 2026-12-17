@@ -147,7 +147,7 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
 }
 
 fn delete(id: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Delete { table: table(), place: PLACE.to_vec(), id: id.to_vec() }
+    adapter::Mutation::Delete { table: table(), place: PLACE.to_vec(), id: id.to_vec(), units: Default::default() }
 }
 
 fn erase(unit: &[u8]) -> adapter::Mutation {

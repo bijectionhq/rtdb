@@ -261,13 +261,14 @@ fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
     let put = || StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(b"a".to_vec()))]));
     let events = vec![
         event(40, put()),
-        event(35, StoredOperation::DELETE),
+        event(37, StoredOperation::DELETE),
+        event(35, StoredOperation::Delete(rtdb_format::event::DeleteUnits::of([b"removal".as_slice()]))),
         event(30, put()),
         event(20, StoredOperation::Erase),
         event(10, put()),
     ];
-    let found: Vec<i64> = erasure::unerased_puts(events).map(|event| event.system_from.0).collect();
-    assert_eq!(found, [40, 30]);
+    let found: Vec<i64> = erasure::unerased_carriers(events).map(|event| event.system_from.0).collect();
+    assert_eq!(found, [40, 37, 35, 30]);
 }
 
 fn row(id: &[u8], units: &[&[u8]], expires: Option<i64>) -> typed::Row {
@@ -286,6 +287,7 @@ fn written(ops: &[LoweredOp]) -> BTreeSet<(TableRef, Vec<u8>, u8)> {
     ops.iter().flat_map(|op| match op {
         LoweredOp::Put { table, id, .. } => vec![(table.clone(), key(id), 0)],
         LoweredOp::CloseUnits(units) => units.iter().map(|unit| (erased_units::marker_table(), key(&erased_units::marker_id(unit)), 0)).collect(),
+        LoweredOp::Delete { table, id, .. } => vec![(table.clone(), key(id), 1)],
         LoweredOp::Row(RowEffect::Delete { table, ids, .. }) => ids.iter().map(|id| (table.clone(), key(id), 1)).collect(),
         LoweredOp::Row(RowEffect::Erase { table, ids, .. }) => ids.iter().map(|id| (table.clone(), key(id), 2)).collect(),
         LoweredOp::EraseVersions { table, id, .. } => vec![(table.clone(), key(id), 2)],
@@ -317,11 +319,17 @@ fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
 fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only() {
     let key = row(b"a", &[], None).key();
     let place = b"tenant\0a".to_vec();
-    let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit }], &BTreeSet::new(), 8, Timestamp(20), &|_| false).unwrap();
+    let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit, units: Default::default() }], &BTreeSet::new(), 8, Timestamp(20), &|_| false).unwrap();
     assert_eq!(written(&deleted), BTreeSet::from([
         (table().table_ref(), key.clone(), 1),
         (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
     ]));
+    let carrying = lower(&[adapter::Write::Delete {
+        table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit, units: [b"u1".to_vec()].into(),
+    }], &BTreeSet::new(), 8, Timestamp(20), &|_| false).unwrap();
+    assert!(written(&carrying).contains(&(Index::Units.of(&table()), index::units_key(b"u1", &key), 0)),
+        "a delete's unit finds it for the unit's erase");
+    assert!(carrying.iter().any(|op| matches!(op, LoweredOp::Delete { units, .. } if units.contains(b"u1".as_slice()))));
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
     let erase = adapter::Write::Erase {
         table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
@@ -411,12 +419,12 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
         assert!(has_place, "{written}: every row and entry carries the place cell its locality is read from");
     }
     let key = put.key();
-    let deleted = lower(&[adapter::Write::Delete { table: table.clone(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit }], &BTreeSet::new(), 8, Timestamp(20), &placed).unwrap();
-    let deletes: Vec<_> = deleted.iter().filter_map(|op| match op { LoweredOp::Row(RowEffect::DeletePlaced { table, rows, .. }) => Some((table.clone(), rows.clone())), _ => None }).collect();
+    let deleted = lower(&[adapter::Write::Delete { table: table.clone(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit, units: Default::default() }], &BTreeSet::new(), 8, Timestamp(20), &placed).unwrap();
+    let deletes: Vec<_> = deleted.iter().filter_map(|op| match op { LoweredOp::Delete { table, id, locality: Some(locality), .. } => Some((table.clone(), vec![PlacedEntity { id: id.clone(), locality: locality.clone() }])), _ => None }).collect();
     assert_eq!(deletes.len(), 1);
     assert_eq!(deletes[0].0, table.table_ref());
     assert_eq!(deletes[0].1, vec![PlacedEntity { id: EntityId::Binary(key.clone()), locality: locality(b"tenant") }]);
-    assert!(!deleted.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::Delete { table: deleted, .. }) if *deleted == table.table_ref())),
+    assert!(!deleted.iter().any(|op| matches!(op, LoweredOp::Delete { table: deleted, locality: None, .. } if *deleted == table.table_ref())),
         "a placed row is never deleted by its _id alone");
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
     let erase = adapter::Write::Erase {
@@ -436,10 +444,10 @@ fn a_table_defined_in_the_same_batch_is_placed_from_its_define_on() {
     let key = typed::Row { id: b"a".to_vec(), place: b"tenant".to_vec(), units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires: None, columns: BTreeMap::new() };
     let writes = [
         adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() },
-        adapter::Write::Delete { table: placed_table(), key: key.key(), valid: adapter::DeleteValidTime::FromCommit },
+        adapter::Write::Delete { table: placed_table(), key: key.key(), valid: adapter::DeleteValidTime::FromCommit, units: Default::default() },
     ];
     let ops = lower(&writes, &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
-    assert!(ops.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::DeletePlaced { table, .. }) if *table == placed_table().table_ref())));
+    assert!(ops.iter().any(|op| matches!(op, LoweredOp::Delete { table, locality: Some(_), .. } if *table == placed_table().table_ref())));
 }
 
 #[test]
@@ -458,7 +466,7 @@ fn a_sweep_lowers_to_its_row_s_delete_and_change_and_ends_exactly_the_entries_it
     let key = row(b"a", &[], None).key();
     let place = b"tenant\0a".to_vec();
     let swept = [
-        adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::All },
+        adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::All, units: Default::default() },
         adapter::Write::EndExpiries { table: table(), key: key.clone(), expiries: [110, 300].into() },
     ];
     let lowered = lower(&swept, &BTreeSet::new(), 8, Timestamp(20), &|_| false).unwrap();
@@ -470,7 +478,7 @@ fn a_sweep_lowers_to_its_row_s_delete_and_change_and_ends_exactly_the_entries_it
     ]));
     assert_eq!(index::split_expires_key(&index::expires_key(&place, -7, b"a")), Some((place.clone(), -7, &b"a"[..])));
     for op in lowered {
-        if let LoweredOp::Row(RowEffect::Delete { valid, .. }) = op {
+        if let LoweredOp::Row(RowEffect::Delete { valid, .. }) | LoweredOp::Delete { valid, .. } = op {
             assert!(matches!(valid, Some(ValidTime::Literal(interval)) if interval == rtdb_value::time::Interval::ALL));
         }
     }

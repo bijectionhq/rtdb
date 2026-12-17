@@ -29,9 +29,9 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "the erase judge selects held versions by the unit posting set": "view\\.unit_versions\\(\\)\\?\\.iter\\(\\)\\.filter\\(\\|version\\| !version\\.row\\.units\\.is_disjoint\\(&erase\\.units\\)\\)",
-        "a new held image retains the hold and the source generations that stay open": "source\\.row\\.units\\.difference\\(closing\\)\\s*\\.filter\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*units\\.insert\\(hold_unit\\(&hold\\.id\\)\\);",
-        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(&source\\.row\\)\\)[\\s\\S]*?copies\\.push\\(held_copy\\(hold, source, &closing, None\\)\\);[\\s\\S]*?view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = legal_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);[\\s\\S]*?emitted\\.push\\(Write::Erase"
+        "the erase judge selects held versions by the unit posting set": "view\\.unit_versions\\(\\)\\?\\.iter\\(\\)\\.filter\\(\\|version\\| !version\\.units\\.is_disjoint\\(&erase\\.units\\)\\)",
+        "a new held image retains the hold and the source generations that stay open": "image\\.units\\.difference\\(closing\\)\\s*\\.filter\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*units\\.insert\\(hold_unit\\(&hold\\.id\\)\\);",
+        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(image\\)\\)[\\s\\S]*?copies\\.push\\(held_copy\\(hold, source, image, &closing, None\\)\\);[\\s\\S]*?view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = legal_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);[\\s\\S]*?emitted\\.push\\(Write::Erase"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "hosted erase decisions recheck the posting candidates by the same membership": "carrying_versions\\(view, definitions, &ranges, \\|row\\| !row\\.units\\.is_disjoint\\(units\\)\\)"
+        "hosted erase decisions recheck the posting candidates by the same membership": "carrying_versions\\(view, definitions, &ranges, \\|carried\\| !carried\\.is_disjoint\\(units\\)\\)"
       }
     },
     {

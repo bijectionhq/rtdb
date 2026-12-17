@@ -102,7 +102,7 @@ fn units(json: &Json) -> BTreeSet<Vec<u8>> {
 
 fn step(json: &Json) -> adapter::Mutation {
     if let Some(delete) = json.get("delete") {
-        return adapter::Mutation::Delete { table: table(), place: bytes(&delete["place"]), id: bytes(&delete["id"]) };
+        return adapter::Mutation::Delete { table: table(), place: bytes(&delete["place"]), id: bytes(&delete["id"]), units: Default::default() };
     }
     if let Some(erase) = json.get("erase") {
         return adapter::Mutation::Erase(adapter::EraseUnits { units: units(&erase["units"]), permit: [9; 32], hold: None });

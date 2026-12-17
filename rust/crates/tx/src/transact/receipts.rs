@@ -183,6 +183,7 @@ impl ResolvedTransact {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let written = self.effects.iter().flat_map(|effect| match effect {
             Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)),
+            Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => units.iter().cloned().collect(),
             _ => Vec::new(),
         });
         self.receipt_units = written.chain(set.read_units()).collect();

@@ -248,7 +248,10 @@ impl Family {
                     {
                         let Some(row) = event.stored_row(&table.def) else { continue };
                         copies.push(FamilyHoldVersion {
-                            source: UnitVersion { table: name.clone(), version: version_at(event.version), row, origin: event.at },
+                            source: UnitVersion {
+                                table: name.clone(), key: row.key(), version: version_at(event.version), units: row.units.clone(),
+                                row: Some(row), origin: event.at,
+                            },
                             database: DatabaseId(event.owner),
                             label_column: table.visibility.as_ref().map(|visibility| visibility.column.clone()),
                             presence: Default::default(),
@@ -464,6 +467,7 @@ impl MemoryDatabase {
             Some(StoredChange {
                 visibility: visibility.clone(),
                 column_coordinates: Default::default(),
+                removal: Default::default(),
                 change: RowChange { table, place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased },
             })
         }).collect();
@@ -525,7 +529,7 @@ impl MemoryDatabase {
             entry.expiry_transfers.retain(|(_, version)| !versions.contains(version));
             for changes in entry.changes.values_mut() { changes.images.retain(|(_, row)| !row_erased(row, units)); }
             for feed in &mut entry.feed {
-                StoredChange::mask(&mut feed.change, units);
+                feed.purge(units);
             }
         }
         self.state = Arc::clone(&self.history[&self.head].state);

@@ -229,6 +229,7 @@ message Effect {
     optional TableRef table = 1;
     optional EntityId id = 2;
     optional ValidInterval valid = 3;
+    repeated bytes units = 4;
   }
   message Erase {
     optional TableRef table = 1;
@@ -286,6 +287,7 @@ message Effect {
     optional EntityId id = 2;
     optional bytes iid = 3;
     optional ValidInterval valid = 4;
+    repeated bytes units = 5;
   }
   message CensusIndex {
     optional TableRef table = 1;
@@ -1343,6 +1345,7 @@ message Mutation {
     optional TypedTable table = 1;
     optional bytes place = 2;
     optional bytes id = 3;
+    repeated bytes units = 4;
   }
   message Retract {
     optional TypedTable table = 1;
@@ -1350,6 +1353,7 @@ message Mutation {
     optional bytes id = 3;
     optional Instant from = 4;
     optional Instant to = 5;
+    repeated bytes units = 6;
   }
   // The writer's bounded page of expiry-index entries (transaction.allium SweepExpiredRows).
   message SweepExpired {
@@ -1828,6 +1832,7 @@ message Write {
     optional bytes key = 2;
     bool all_valid_time = 3;
     optional TypedValidTime valid_interval = 4;
+    repeated bytes units = 5;
   }
   message Erase {
     optional TypedTable table = 1;

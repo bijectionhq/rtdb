@@ -642,8 +642,8 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         Effect::Put { table, valid, cells } => Kind::Put(message::Put {
             table: Some(table_ref(table)), valid: Some(interval(*valid)), cells: Some(fields(cells)),
         }),
-        Effect::Delete { table, id, valid } => Kind::Delete(message::Delete {
-            table: Some(table_ref(table)), id: Some(entity_id(id)), valid: Some(interval(*valid)),
+        Effect::Delete { table, id, valid, units } => Kind::Delete(message::Delete {
+            table: Some(table_ref(table)), id: Some(entity_id(id)), valid: Some(interval(*valid)), units: family::typed::set(units),
         }),
         Effect::Erase { table, id } => Kind::Erase(message::Erase { table: Some(table_ref(table)), id: Some(entity_id(id)) }),
         Effect::CountGroup { group, count } => Kind::CountGroup(message::CountGroup {
@@ -667,8 +667,8 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             }).collect(),
         }),
         Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
-        Effect::DeletePlaced { table, id, iid: placed, valid } => Kind::DeletePlaced(message::DeletePlaced {
-            table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)),
+        Effect::DeletePlaced { table, id, iid: placed, valid, units } => Kind::DeletePlaced(message::DeletePlaced {
+            table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)), units: family::typed::set(units),
         }),
         Effect::FamilyErase { issuer, position, units } => Kind::FamilyErase(message::FamilyErase {
             issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
@@ -718,7 +718,9 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
     use proto::effect::Kind;
     Ok(match required(effect.kind, "an effect's kind")? {
         Kind::Put(put) => Effect::Put { table: table_of(put.table)?, valid: interval_of(put.valid)?, cells: fields_of(put.cells)? },
-        Kind::Delete(delete) => Effect::Delete { table: table_of(delete.table)?, id: entity_id_of(delete.id)?, valid: interval_of(delete.valid)? },
+        Kind::Delete(delete) => Effect::Delete {
+            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(delete.units, "a delete's units")?,
+        },
         Kind::Erase(erase) => Effect::Erase { table: table_of(erase.table)?, id: entity_id_of(erase.id)? },
         Kind::CountGroup(count) => {
             let group = required(count.group, "a counted group")?;
@@ -809,7 +811,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             Effect::FoldExpired { table, place, projection, events }
         }
         Kind::DeletePlaced(delete) => Effect::DeletePlaced {
-            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?,
+            table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?, units: family::typed::set_of(delete.units, "a delete's units")?,
         },
         Kind::CensusIndex(census) => Effect::CensusIndex {
             table: table_of(census.table)?,
@@ -1002,7 +1004,7 @@ mod tests {
         let valid = Interval::new(Timestamp(1), Timestamp(9)).unwrap();
         vec![
             Effect::Put { table: table.clone(), valid, cells: StructFields::from([("_id".to_owned(), Value::I64(1)), ("n".to_owned(), Value::Utf8("x".into()))]) },
-            Effect::Delete { table: table.clone(), id: EntityId::String("a".into()), valid },
+            Effect::Delete { table: table.clone(), id: EntityId::String("a".into()), valid, units: [b"unit/removal".to_vec()].into() },
             Effect::Erase { table: table.clone(), id: EntityId::Uuid([4; 16]) },
             Effect::CountGroup {
                 group: rtdb_fold_persisted::history::CountedGroup { table: table.clone(), constraint: "c".into(), epoch: 2, group: [5; 32] },
@@ -1016,7 +1018,7 @@ mod tests {
                 kept_counts: Default::default(),
             },
             Effect::Place { table: table.clone(), placement: PlacementClass::Group { name: "g".into(), column: "tenant".into() } },
-            Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL },
+            Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL, units: [b"unit/removal".to_vec()].into() },
             Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
             Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]] },
         ]

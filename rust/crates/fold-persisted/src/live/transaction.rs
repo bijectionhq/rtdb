@@ -109,6 +109,18 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         Ok(())
     }
 
+    /// Attaches the erasure units the delete just staged depends on.
+    pub fn record_last_delete_units(&mut self, table: &TableRef, units: rtdb_format::event::DeleteUnits) -> Result<()> {
+        let Some(encoded) = units.encoded() else { return Ok(()); };
+        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Delete units require their buffered delete"))?;
+        if pending.last_batch().is_some() { return Err(invalid("Delete units require their buffered delete")); }
+        let event = pending.events.last_mut().filter(|event| event.operation == StoredOperation::DELETE)
+            .ok_or_else(|| invalid("Delete units require their buffered delete"))?;
+        pending.reservations.push(self.budget.reserve(encoded.len())?);
+        event.operation = StoredOperation::Delete(units);
+        Ok(())
+    }
+
     /// The key of the database this transaction writes.
     pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { self.base.lineage_keys() }
 

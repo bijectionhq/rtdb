@@ -1053,12 +1053,12 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
             carrier: Some(Put { table: Some(table(put)), row: Some(put_row(row)) }),
             bindings: bindings.iter().map(binding_ref).collect(),
         }),
-        Mutation::Delete { table: deleted, place, id } => Kind::Delete(Delete {
-            table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()),
+        Mutation::Delete { table: deleted, place, id, units } => Kind::Delete(Delete {
+            table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()), units: set(units),
         }),
-        Mutation::Retract { table: retracted, place, id, from, to } => Kind::Retract(Retract {
+        Mutation::Retract { table: retracted, place, id, from, to, units } => Kind::Retract(Retract {
             table: Some(table(retracted)), place: Some(place.clone()), id: Some(id.clone()),
-            from: from.map(instant), to: to.map(instant),
+            from: from.map(instant), to: to.map(instant), units: set(units),
         }),
         Mutation::Add(add) => Kind::Add(bounded_add(add)),
         Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
@@ -1142,6 +1142,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             table: table_name_of(delete.table)?,
             place: required(delete.place, "a delete's place")?,
             id: required(delete.id, "a delete's id")?,
+            units: removal_units(delete.units)?,
         },
         Kind::Retract(retract) => Mutation::Retract {
             table: table_name_of(retract.table)?,
@@ -1149,6 +1150,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             id: required(retract.id, "a retract's id")?,
             from: retract.from.map(instant_of).transpose()?,
             to: retract.to.map(instant_of).transpose()?,
+            units: removal_units(retract.units)?,
         },
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
         Kind::SetGlobal(wire) => Mutation::SetGlobal {
@@ -1687,7 +1689,8 @@ pub(crate) fn write(write: &Write) -> proto::Write {
         }),
         Write::Drop(dropped) => Kind::Drop(table(dropped)),
         Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
-        Write::Delete { table: written, key, valid } => Kind::Delete(Delete {
+        Write::Delete { table: written, key, valid, units } => Kind::Delete(Delete {
+            units: set(units),
             table: Some(table(written)), key: Some(key.clone()), all_valid_time: *valid == DeleteValidTime::All,
             valid_interval: match valid {
                 DeleteValidTime::Interval(valid) => Some(valid_time(*valid)),
@@ -1713,6 +1716,11 @@ pub(crate) fn write(write: &Write) -> proto::Write {
     proto::Write { kind: Some(kind) }
 }
 
+/// The units a removal carries: none, or a canonical set.
+fn removal_units(units: Vec<Vec<u8>>) -> Result<BTreeSet<Vec<u8>>> {
+    set_of(units, "a removal's units")
+}
+
 pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
     use proto::write::Kind;
     Ok(match required(write.kind, "a write's kind")? {
@@ -1726,6 +1734,7 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
         Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
         Kind::Delete(delete) => Write::Delete {
             table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")?,
+            units: removal_units(delete.units)?,
             valid: match (delete.all_valid_time, delete.valid_interval) {
                 (true, None) => DeleteValidTime::All,
                 (false, None) => DeleteValidTime::FromCommit,
@@ -1924,7 +1933,7 @@ mod tests {
                     columns: [("n".to_owned(), Term::CommitPosition), ("t".to_owned(), Term::Value(Value::Point { lon: F64(1.0), lat: F64(2.0) }))].into(),
                 } },
                 Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add.clone() }),
-                Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(),
+                Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
                 Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()) }) }),
                 Mutation::RowDeadline(RowDeadlineEdit {

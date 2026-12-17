@@ -313,8 +313,20 @@ impl ErasedAddresses {
 
 struct StoredChange {
     change: RowChange,
+    removal: Removal,
     visibility: Option<Visibility>,
     column_coordinates: BTreeMap<String, u32>,
+}
+
+/// What a delete's change needs to be shown again once an erasure reaches it or the images it ended.
+#[derive(Default)]
+struct Removal {
+    /// The units the delete carries. A purge clears them once one is closed.
+    units: BTreeSet<UnitDigest>,
+    /// Whether one of those units was closed.
+    masked: bool,
+    /// Whether an image the delete ended was masked.
+    masks_image: bool,
 }
 
 fn sort_feed(feed: &mut [StoredChange]) {
@@ -444,7 +456,9 @@ struct Event {
 #[derive(Clone)]
 enum EventOperation {
     Put(Row),
-    Delete,
+    /// A delete and the units it depends on.
+    Delete(BTreeSet<Vec<u8>>),
+    /// A put whose image was purged.
     Erased,
 }
 
@@ -452,7 +466,11 @@ impl EventOperation {
     /// Drops the payload of a masked version and keeps its place in the row's order.
     /// A purged delete stays a delete: only a put's image is masked to a later change of the row.
     fn purge(&mut self) {
-        if let Self::Put(_) = self { *self = Self::Erased; }
+        match self {
+            Self::Put(_) => *self = Self::Erased,
+            Self::Delete(units) => units.clear(),
+            Self::Erased => {}
+        }
     }
 }
 
@@ -1142,12 +1160,22 @@ impl Event {
     fn row(&self) -> Option<&Row> {
         match &self.operation {
             EventOperation::Put(row) => Some(row),
-            EventOperation::Delete | EventOperation::Erased => None,
+            EventOperation::Delete(_) | EventOperation::Erased => None,
         }
     }
 
+    /// The units an erase finds this version by.
+    fn units(&self) -> Option<&BTreeSet<Vec<u8>>> {
+        match &self.operation {
+            EventOperation::Put(row) => Some(&row.units),
+            EventOperation::Delete(units) => Some(units),
+            EventOperation::Erased => None,
+        }
+    }
+
+    /// Whether a closed unit masks this version. A masked delete is still a delete.
     fn erased(&self, erased: &BTreeSet<UnitDigest>) -> bool {
-        self.row().is_some_and(|row| row_erased(row, erased))
+        self.units().is_some_and(|units| carries_any(units, erased))
     }
 
     fn origin(&self, database: [u8; 16]) -> AdapterOrigin {
@@ -1199,11 +1227,10 @@ impl StoredChange {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
-        let mut change = self.change.clone();
-        Self::mask(&mut change, erased);
+        let (mut change, ended) = self.masked(erased, admitted);
         let visible = match &change.action {
             ChangeAction::Put(row) => admitted(row),
-            ChangeAction::Delete | ChangeAction::Erased => access == RowAccess::All
+            ChangeAction::Delete | ChangeAction::Erased => ended || access == RowAccess::All
                 || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place)))
                 || change.before.iter().any(admitted),
             ChangeAction::Touched | ChangeAction::ErasedAddress | ChangeAction::Schema => access == RowAccess::All,
@@ -1212,23 +1239,60 @@ impl StoredChange {
         change.select_valid(selection, valid, visible, time.0)
     }
 
-    fn mask(change: &mut RowChange, erased: &BTreeSet<UnitDigest>) {
+    /// The change under the closed units, and whether it names a masked removal to a reader of an image it ended.
+    /// A masked removal names its row only to such a reader, who otherwise would hold the row as live.
+    fn masked(&self, erased: &BTreeSet<UnitDigest>, admitted: impl Fn(&Row) -> bool) -> (RowChange, bool) {
+        let mut change = self.change.clone();
         match &change.action {
             ChangeAction::Put(row) if row_erased(row, erased) => {
                 change.action = ChangeAction::Erased;
                 change.before.clear();
             }
-            ChangeAction::Delete if change.before.iter().any(|row| row_erased(row, erased)) => {
-                change.action = ChangeAction::ErasedAddress;
-                change.before.clear();
+            ChangeAction::Delete => {
+                let masks_image = self.removal.masks_image || change.before.iter().any(|row| row_erased(row, erased));
+                change.before.retain(|row| !row_erased(row, erased));
+                if self.removal.masked || !self.removal.units.is_disjoint(erased) {
+                    let ended = change.before.iter().any(admitted);
+                    change.action = if ended { ChangeAction::Erased } else { ChangeAction::ErasedAddress };
+                    change.before.clear();
+                    return (change, ended);
+                }
+                if masks_image {
+                    change.action = ChangeAction::ErasedAddress;
+                    change.before.clear();
+                }
             }
             _ => change.before.retain(|row| !row_erased(row, erased)),
+        }
+        (change, false)
+    }
+
+    /// Drops what the closed units mask from the retained change and keeps how it is shown.
+    fn purge(&mut self, erased: &BTreeSet<UnitDigest>) {
+        match &self.change.action {
+            ChangeAction::Put(row) if row_erased(row, erased) => {
+                self.change.action = ChangeAction::Erased;
+                self.change.before.clear();
+            }
+            ChangeAction::Delete => {
+                self.removal.masks_image |= self.change.before.iter().any(|row| row_erased(row, erased));
+                if !self.removal.units.is_disjoint(erased) {
+                    self.removal.masked = true;
+                    self.removal.units.clear();
+                }
+                self.change.before.retain(|row| !row_erased(row, erased));
+            }
+            _ => self.change.before.retain(|row| !row_erased(row, erased)),
         }
     }
 }
 
+fn carries_any(units: &BTreeSet<Vec<u8>>, erased: &BTreeSet<UnitDigest>) -> bool {
+    !erased.is_empty() && units.iter().any(|unit| erased.contains(&UnitDigest::of(unit)))
+}
+
 fn row_erased(row: &Row, erased: &BTreeSet<UnitDigest>) -> bool {
-    row.units.iter().any(|unit| erased.contains(&UnitDigest::of(unit)))
+    carries_any(&row.units, erased)
 }
 
 impl Table {
@@ -1275,7 +1339,7 @@ impl Table {
                 EventOperation::Put(row) if row_erased(row, erased) => Some(PriorImage::Masked),
                 EventOperation::Put(_) => Some(PriorImage::Readable(event)),
                 EventOperation::Erased => Some(PriorImage::Masked),
-                EventOperation::Delete => None,
+                EventOperation::Delete(_) => None,
             };
             (event.valid, image)
         });
@@ -1302,12 +1366,11 @@ impl Table {
         };
         if let Some(row) = event.row() {
             let table = &self.def.def.table;
-            let units = &row.units;
-            self.unit_keys.extend(units.iter().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
             let posting = rtdb_index::occupancy::posting(&row.place, event.version, event.at, event.valid.from,
-                units.iter().map(|unit| UnitDigest::of(unit)));
+                row.units.iter().map(|unit| UnitDigest::of(unit)));
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
+        self.unit_keys.extend(event.units().into_iter().flatten().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
         if is_new_key
             && let Some((place, _)) = rtdb_value::place::split_key(&key)
         {

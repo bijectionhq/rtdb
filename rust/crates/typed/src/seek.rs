@@ -247,12 +247,16 @@ pub fn put_entries(table: &TableName, row: &Row, position: u64) -> Vec<Entry> {
 }
 
 /// The entries a delete (`erased` false) or an erase (`erased` true) of the row at storage key `key` writes: its change,
-/// and for an erase, the end of every `units` entry of the erased `units` the row carried.
+/// and one `units` entry per unit the delete carries, or the end of those of the erased `units` the row's versions carried.
 pub fn removal_entries(table: &TableName, key: &[u8], position: u64, erased: bool, units: &BTreeSet<Vec<u8>>) -> Vec<Entry> {
     let Some((place, id)) = split_key(key) else { return Vec::new() };
     let mut entries = vec![Entry::Put { index: Index::Changes.of(table), key: changes_key(place, position, id), row: key.to_vec(), place: place.to_vec() }];
     if erased {
         entries.extend(units.iter().map(|unit| Entry::Erase { index: Index::Units.of(table), key: units_key(unit, key), place: place.to_vec() }));
+    } else {
+        entries.extend(units.iter().map(|unit| Entry::Put {
+            index: Index::Units.of(table), key: units_key(unit, key), row: key.to_vec(), place: place.to_vec(),
+        }));
     }
     entries
 }

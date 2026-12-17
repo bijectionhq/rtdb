@@ -300,7 +300,7 @@ macro_rules! typed_submission_fixture {
         }
 
         fn delete(id: &[u8]) -> adapter::Mutation {
-            adapter::Mutation::Delete { table: adapter_table(), place: ADAPTER_PLACE.to_vec(), id: id.to_vec() }
+            adapter::Mutation::Delete { table: adapter_table(), place: ADAPTER_PLACE.to_vec(), id: id.to_vec(), units: Default::default() }
         }
 
         /// A bounded add of `delta` to the counter column of the adapter row `id`.

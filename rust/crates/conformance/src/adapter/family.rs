@@ -116,7 +116,7 @@ impl Adapter {
         let (descendant, unit) = self.descendant(4).await?;
         applied(self.put_bound(4, reference(4, BindingIntent::Attach { unit, descendant })).await?)?;
         let delete = fixture().batch(5, vec![Mutation::Delete {
-            table: binding::attachment_table(), place: place(4), id: unit.anchor().digest().0.to_vec(),
+            table: binding::attachment_table(), place: place(4), id: unit.anchor().digest().0.to_vec(), units: Default::default(),
         }]);
         assert_eq!(self.submit_batch(&delete).await?, Decision::Refused(Refusal::InvalidMutation { mutation: 0 }));
         self.check_hits(4, unit, descendant, unit).await

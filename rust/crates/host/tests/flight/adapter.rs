@@ -2444,9 +2444,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let row_at = |place: &[u8], id: &[u8]| Row { place: place.to_vec(), units: Default::default(), ..row(id, b"") };
         assert!(matches!(send(&mut client, define_and_put(1, &[row_at(b"a", b"old"), row_at(b"b", b"live")])).await,
             submit_reply::Outcome::Applied(_)));
-        let delete = submit(2, vec![proto::mutation::Op::Delete(proto::RowId {
+        let delete = submit(2, vec![proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(table()), place: Bytes::from_static(b"a"), id: Bytes::from_static(b"old"),
-        })], vec![]);
+        }), units: Vec::new() })], vec![]);
         assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
 
         let census = |start| proto::PlaceCensusRequest {
@@ -2519,9 +2519,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
             guard: Some(proto::guard::Guard::Witnessed(first.range_witness.unwrap())), answer_recipe: Bytes::new(),
         };
         assert!(matches!(send(&mut client, puts(8, &[row_at(b"d", b"transient")])).await, submit_reply::Outcome::Applied(_)));
-        let delete = submit(9, vec![proto::mutation::Op::Delete(proto::RowId {
+        let delete = submit(9, vec![proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(table()), place: Bytes::from_static(b"d"), id: Bytes::from_static(b"transient"),
-        })], vec![]);
+        }), units: Vec::new() })], vec![]);
         assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
         let tail = place_census(held_census(Some(Start::Continuation(cursor.clone())), 8)).await.unwrap();
@@ -3464,9 +3464,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         // An erase beside a write is a write: refused whole while suspended, and nothing of it reaches the writer.
         let mut mixed = erase(10, &[ERASED_UNIT]);
-        mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Delete(proto::RowId {
+        mixed.mutations.push(proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(table()), id: b"b".to_vec().into(), place: PLACE.to_vec().into(),
-        })) });
+        }), units: Vec::new() })) });
         match send(&mut client, mixed).await {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
                 assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));

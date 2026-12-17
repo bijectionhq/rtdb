@@ -1031,9 +1031,9 @@ mod tests {
         let id = EntityId::Integer(1);
 
         assert!(effect_masks(&Effect::Erase { table: table.clone(), id: id.clone() }));
-        assert!(!effect_masks(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL }),
+        assert!(!effect_masks(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL, units: Default::default() }),
             "a placed delete is a row write, as a delete is");
-        assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
+        assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL, units: Default::default() }));
 
         for entry in [
             section_entry(&rtdb_fold_persisted::sections::FlushCut::Own { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),

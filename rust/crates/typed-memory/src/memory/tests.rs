@@ -345,7 +345,7 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
         &routes, subject, ceiling, 1, next, &ReaderScope::Unrestricted, 1 << 20,
     )).unwrap();
     let native = DecisionVisibility::unrestricted();
-    let raw_delete = Mutation::Delete { table: binding::attachment_table(), place: place(1), id: first.anchor().digest().0.to_vec() };
+    let raw_delete = Mutation::Delete { table: binding::attachment_table(), place: place(1), id: first.anchor().digest().0.to_vec(), units: Default::default() };
     assert_eq!(submit(&mut parent, 4, vec![raw_delete], &native), Err(Refusal::InvalidMutation { mutation: 0 }));
     let intake = parent.cut().basis.position();
     apply(&mut parent, 4, vec![adopt(1, first)]);
@@ -640,7 +640,7 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     assert_eq!(first.places, [b"b".to_vec()]);
     let Next::HeldRange { continuation: Some(cursor), witness: prefix } = first.next else { panic!("expected a continuation") };
     apply(&mut db, 4, vec![census_put(b"b", 3, b"unit/extra"), census_put(b"c", 1, b"transient")]);
-    apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"c".to_vec(), id: vec![1] }]);
+    apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"c".to_vec(), id: vec![1], units: Default::default() }]);
     assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), after);
     assert!(matches!(census_guard(&mut db, 6, prefix.clone()), Ok(Evidence::Validated { .. })));
 
@@ -691,7 +691,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     let grant = db.reserve_after_conflict(previous, Timestamp(5), Timestamp(50)).unwrap();
     assert_eq!(grant.count, 1);
 
-    apply(&mut db, 6, vec![Mutation::Delete { table: table(), place: b"b".to_vec(), id: vec![1] }]);
+    apply(&mut db, 6, vec![Mutation::Delete { table: table(), place: b"b".to_vec(), id: vec![1], units: Default::default() }]);
     apply(&mut db, 7, vec![census_put(b"b", 4, b"different row at a retained place")]);
     apply(&mut db, 8, vec![census_put(b"a", 5, b"occupied since the original page"), census_put(b"d", 6, b"unit/unread")]);
     let fresh = page(&db, 2);
@@ -726,7 +726,7 @@ fn embedded_place_census_pages_retained_history_and_guards_the_ordered_predecess
     assert!(matches!(empty.next, Next::Witness(_)));
 
     apply(&mut db, 2, vec![census_put(b"a", 1, b"fixture/x"), census_put(b"b", 2, b"fixture/y")]);
-    apply(&mut db, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1] }]);
+    apply(&mut db, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1], units: Default::default() }]);
     let first = census_page(&db, Start::Head, 1).unwrap();
     assert_eq!(first.places, vec![b"a".to_vec()]);
     let Next::Continuation(cursor) = first.next else { panic!("expected a continuation") };
@@ -756,7 +756,7 @@ fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() 
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
     apply(&mut parent, 2, vec![census_put(b"a", 1, b"unit/subject"), census_put(b"b", 2, b"unit/other")]);
-    apply(&mut parent, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1] }]);
+    apply(&mut parent, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1], units: Default::default() }]);
     let cap = parent.cut().basis.position();
     apply(&mut parent, 4, vec![census_put(b"parent-later", 3, b"unit/other")]);
 
@@ -1351,7 +1351,7 @@ fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, (1..=4).map(|id| put(id, "row", b"fixture/primary")).collect());
     apply(&mut db, 3, (1..=3).map(|id| Mutation::Delete {
-        table: table(), place: b"one".to_vec(), id: vec![id],
+        table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default(),
     }).collect());
     let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None }, ..text() };
     let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(3), None)).unwrap();
@@ -1566,7 +1566,7 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
 
     apply(&mut db, 3, vec![put(1, "fox", b"fixture/u1")]);
     assert_eq!(submit(&mut db, 4, vec![condition.clone()], &ReaderScope::PublicOnly.for_decision()), Err(Refusal::ConstraintAboveWriter));
-    let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] };
+    let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
     assert!(matches!(submit(&mut db, 5, vec![condition.clone(), put(2, "fox", b"fixture/u2"), remove], &writer), Ok(Evidence::Applied { .. })));
     assert!(matches!(submit(&mut db, 6, vec![condition, put(3, "fox", b"fixture/u3")], &writer), Err(Refusal::Duplicate { .. })));
 }
@@ -1601,7 +1601,7 @@ fn uniqueness_selects_and_replays_the_receipt_arm_at_ordering() {
     let duplicate = request(3, 2);
     let receipt = db.submit(&duplicate, [4; 32], &writer, Timestamp(3)).unwrap();
     assert!(matches!(receipt, Evidence::Applied { branch: Branch::Alternative, .. }));
-    let probe = |id| Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id] };
+    let probe = |id| Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default() };
     assert!(matches!(apply(&mut db, 4, vec![probe(2)]), Evidence::Validated { .. }));
     assert!(matches!(apply(&mut db, 5, vec![probe(9)]), Evidence::Applied { .. }));
     apply(&mut db, 6, vec![probe(1)]);
@@ -1623,7 +1623,7 @@ fn a_uniqueness_group_checks_every_tuple_before_selecting_and_recording_an_arm()
     let tuple = |place: &[u8], body: &str| UniqueCondition {
         table: table(), index: "by_body".into(), place: place.to_vec(), values: vec![Value::Utf8(body.into())],
     };
-    let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] };
+    let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
     let request = |retry, tuples, ops| Submit {
         fence_lineage: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: vec![retry; 16], guards: vec![], ops,
@@ -2232,7 +2232,7 @@ fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_dele
     apply(&mut db, 2, live.iter().map(|(&id, &at)| point(id, at)).collect());
     live.insert(7, [2.29, 48.86]);
     live.remove(&9);
-    apply(&mut db, 3, vec![point(7, [2.29, 48.86]), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![9] }]);
+    apply(&mut db, 3, vec![point(7, [2.29, 48.86]), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![9], units: Default::default() }]);
 
     let scope = ReaderScope::Unrestricted;
     let at = db.cut().basis.position();
@@ -2453,7 +2453,7 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
 
     // Moving the polygon away and deleting the line retracts every cell posting of their old versions.
     let moved = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(100.0, 70.0, 110.0, 75.0)]), wgs84);
-    apply(&mut db, 3, vec![shape(1, &moved), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2] }]);
+    apply(&mut db, 3, vec![shape(1, &moved), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2], units: Default::default() }]);
     assert_eq!(ids(&db, region(&world, None, 10)).0, vec![3]);
     assert!(ids(&db, region(&east, None, 10)).0.is_empty());
 
@@ -2635,7 +2635,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     // Moving the square away and deleting the far box retracts their pairs.
     apply(&mut db, 3, vec![
         shape(14, b"two", &polygon(100.0, 70.0, 110.0, 75.0)),
-        Mutation::Delete { table: table(), place: b"two".to_vec(), id: vec![13] },
+        Mutation::Delete { table: table(), place: b"two".to_vec(), id: vec![13], units: Default::default() },
     ]);
     let (after_writes, _) = pairs(&db, &unrestricted, join(None, 100)).unwrap();
     assert_eq!(sorted(after_writes), vec![(1, 11), (1, 16), (3, 12)]);
@@ -3068,7 +3068,7 @@ fn a_place_scoped_nearest_read_ranks_only_admitted_places_like_its_exact_referen
     apply(&mut db, 3, [
         scoped_vector(b"two", 9, (1.0, 0.0), "keep", b""),
         scoped_vector(b"two", 10, (0.9, 0.0), "drop", b""),
-    ].into_iter().map(put_scoped_vector).chain([Mutation::Delete { table: table(), place: b"two".to_vec(), id: vec![8] }]).collect());
+    ].into_iter().map(put_scoped_vector).chain([Mutation::Delete { table: table(), place: b"two".to_vec(), id: vec![8], units: Default::default() }]).collect());
     let later = db.cut().basis.position();
     assert_eq!(scoped_vector_pages(&db, scoped_vector_query(&[b"one", b"two"], staged(true)), later, &scope), scoped);
 
@@ -3964,7 +3964,7 @@ fn a_retract_preserves_both_outer_slices_and_earlier_system_cuts() {
     let before = db.cut().basis.position();
     let result = apply(&mut db, 3, vec![Mutation::Retract {
         table: table(), place: b"one".to_vec(), id: vec![1],
-        from: Some(Instant::CommitTime { plus_micros: 2 }), to: Some(Instant::At(10)),
+        from: Some(Instant::CommitTime { plus_micros: 2 }), to: Some(Instant::At(10)), units: Default::default(),
     }]);
     assert!(matches!(result, Evidence::Applied { .. }));
     let valid = |cut, at| {
@@ -3977,6 +3977,50 @@ fn a_retract_preserves_both_outer_slices_and_earlier_system_cuts() {
     };
     assert_eq!((valid(None, 4), valid(None, 5), valid(None, 9), valid(None, 10)), (1, 0, 0, 1));
     assert_eq!(valid(Some(before), 5), 1);
+}
+
+#[test]
+fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_address() {
+    use rtdb_typed::submit::Instant;
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.valid_time = true;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let Mutation::Put { table: written, mut row } = put(1, "fox", b"unit/keep") else { unreachable!() };
+    row.valid_from = Some(Instant::At(1));
+    row.valid_to = Some(Instant::At(20));
+    apply(&mut db, 2, vec![Mutation::Put { table: written, row }]);
+    let retract = |from, to, units| Mutation::Retract {
+        table: table(), place: b"one".to_vec(), id: vec![1], from: Some(Instant::At(from)), to: Some(Instant::At(to)), units,
+    };
+    apply(&mut db, 3, vec![retract(8, 12, [b"unit/a".to_vec(), b"unit/b".to_vec()].into())]);
+    let rows = |db: &MemoryDatabase, at| {
+        let mut query = text();
+        query.predicate.valid = ValidSelect::At(at);
+        query.shape = Shape::Rows { project: Projection::All, order: Vec::new(), limit: 20, after: None };
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+        let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
+        rows.len()
+    };
+    let slices = |db: &MemoryDatabase| [5, 8, 11, 12].map(|at| rows(db, at));
+    assert_eq!(slices(&db), [1, 0, 0, 1]);
+    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None });
+    let markers = |db: &MemoryDatabase, after| {
+        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+        let Changes::Page { groups, .. } = db.changes(
+            ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted,
+        ).unwrap() else { panic!("a change page") };
+        groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at.0, event.change.action.clone()))).collect::<Vec<_>>()
+    };
+    apply(&mut db, 4, vec![erase(b"unit/a")]);
+    assert_eq!(slices(&db), [1, 0, 0, 1]);
+    assert_eq!(markers(&db, 2), [(3, ChangeAction::Erased), (4, ChangeAction::Erased)]);
+    apply(&mut db, 5, vec![erase(b"unit/b")]);
+    assert_eq!(markers(&db, 4), [], "a masked delete is found by no later closure");
+
+    apply(&mut db, 6, vec![retract(8, 16, BTreeSet::new())]);
+    assert_eq!(slices(&db), [1, 0, 0, 0]);
+    let [(6, ChangeAction::Delete)] = markers(&db, 5).as_slice() else { panic!("the later retraction names its row") };
 }
 
 #[test]
@@ -4070,7 +4114,7 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
         assert_eq!(pending[0].slot.armed.event_id, event_id);
         assert_eq!(DutyAddress::from_deadline(table.clone(), &pending[0].row.row_key, &pending[0].role), Some(address.clone()));
         let mut finish = Submit { retry_key: vec![8; 16], guards: vec![address.completion_guard(&rows[0].0, enrolled).unwrap()],
-            ops: address.row_ids().into_iter().map(|id| Mutation::Delete { table: table.clone(), place: address.place().to_vec(), id }).collect(), ..request };
+            ops: address.row_ids().into_iter().map(|id| Mutation::Delete { table: table.clone(), place: address.place().to_vec(), id, units: Default::default() }).collect(), ..request };
         let Evidence::Applied { cancelled, .. } = custody.submit(&finish, [4; 32], &visibility, Timestamp(8)).unwrap()
             else { panic!("expected an applied completion"); };
         assert_eq!(cancelled[0].armed.event_id, event_id);
@@ -4161,7 +4205,7 @@ fn embedded_deadline_preview_clears_the_old_lifetime_before_arming_the_recreated
     let old = row_deadlines[0].armed.unwrap();
 
     let Evidence::Applied { row_deadlines, cancelled, .. } = apply(&mut db, 3, vec![
-        Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] },
+        Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() },
         edit(Edit::SetAtCommit { plus_micros: 20 }),
         put(1, "new", b"unit/new"),
     ]) else { panic!("the recreated row was armed") };
@@ -4378,7 +4422,7 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
     apply(&mut db, 2, vec![put(2, "other", b"unit/private"), put(1, "original", b"unit/private")]);
     apply(&mut db, 3, vec![put(1, "updated", b"unit/private")]);
     let before_delete = db.cut().basis.position();
-    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
+    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
     let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
     let scope = ReaderScope::Unrestricted;
 
@@ -4427,7 +4471,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
     apply(&mut root, 2, vec![put(1, "older", b"unit/keep")]);
     apply(&mut root, 3, vec![put(1, "last", b"unit/erase")]);
     let mut db = root.fork([2; 16], 3, [8; 32], None).unwrap();
-    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
+    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
 
     let coordinate = db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[1]));
     let range = KeyHashRange::new(coordinate, u64::from(coordinate) + 1).unwrap();
@@ -4793,6 +4837,7 @@ fn embedded_keyed_postings_keep_declared_receipts_after_images_are_purged() {
         change: RowChange {
             table: table(), place: b"one".to_vec(), id: b"a".to_vec(), before: Vec::new(), action: ChangeAction::Erased,
         },
+        removal: Default::default(),
         visibility: None,
         column_coordinates: BTreeMap::from([("tenant".into(), 5)]),
     }];
@@ -4886,7 +4931,7 @@ fn latest_family_rows_collapse_only_the_covered_cursor_interval() {
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "initial", b"fixture/a"), put(2, "independent", b"fixture/b")]);
     apply(&mut db, 3, vec![put(1, "replacement", b"fixture/a")]);
-    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
+    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
     let rows = PlaceFamilyRows::new(table(), b"one".to_vec()).unwrap();
     let scope = ReaderScope::Unrestricted;
     let limits = ChangeLimits { groups: 2, ..Default::default() };
@@ -5726,7 +5771,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     let before = read(&db);
     let count = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
     let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(4)), &scope, 1 << 20, Timestamp(4))).unwrap();
-    apply(&mut db, 8, vec![Mutation::Delete { table: table(), place: a.to_vec(), id: vec![1] }, member(8, exact)]);
+    apply(&mut db, 8, vec![Mutation::Delete { table: table(), place: a.to_vec(), id: vec![1], units: Default::default() }, member(8, exact)]);
     let after = read(&db);
     assert_eq!(before.result.answers[0].answer, Answer::Count(4));
     assert_eq!(after.result.answers[0].answer, Answer::Count(4));
@@ -5928,7 +5973,7 @@ fn empty_hash_range_witness_remembers_transient_rows_and_guards_the_next_commit(
     assert!(matches!(guard(&mut db, 3), Ok(Evidence::Validated { .. })));
     apply(&mut db, 4, vec![row(2, 100)]);
     let occupied = db.cut().basis.version();
-    apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2] }]);
+    apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2], units: Default::default() }]);
     let history = read(&db, initial);
     assert_eq!(history.result.answers[0].answer, Answer::EmptyRange { first_occupied: Some(occupied) });
     assert!(history.witnesses[0].is_none());

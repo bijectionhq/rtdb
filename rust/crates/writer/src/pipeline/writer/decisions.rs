@@ -1473,7 +1473,7 @@ mod tests {
         let mut batch_requests = Vec::new();
         for i in 0..12u8 {
             let (ops, within) = match i {
-                0 => (vec![Mutation::Delete { table: typed_items_table(), place: b"p1".to_vec(), id: b"del_me".to_vec() }], None),
+                0 => (vec![Mutation::Delete { table: typed_items_table(), place: b"p1".to_vec(), id: b"del_me".to_vec(), units: Default::default() }], None),
                 1 => (vec![Mutation::Add(BoundedAdd {
                     table: typed_items_table(),
                     place: b"p1".to_vec(),

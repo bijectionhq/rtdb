@@ -242,6 +242,7 @@ impl MemoryDatabase {
             if let BatchOutcome::Writes { writes, .. } = prepared.outcome() {
                 units.extend(writes.iter().filter_map(|write| match write {
                     Write::Put { table, row } => Some(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)).collect::<Vec<_>>()),
+                    Write::Delete { units, .. } => Some(units.iter().map(|unit| UnitDigest::of(unit)).collect()),
                     _ => None,
                 }).flatten());
             }

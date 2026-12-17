@@ -28,7 +28,8 @@ pub struct KeptCount {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Put { table: TableRef, valid: Interval, cells: StructFields<Value> },
-    Delete { table: TableRef, id: EntityId, valid: Interval },
+    /// Deletes the row over `valid`. `units` are what the removal depends on.
+    Delete { table: TableRef, id: EntityId, valid: Interval, units: BTreeSet<Vec<u8>> },
     Erase { table: TableRef, id: EntityId },
     /// A grouped constraint's group count after the record's writes, written as its row of `store.group_counts`.
     CountGroup { group: CountedGroup, count: GroupCount },
@@ -44,7 +45,7 @@ pub enum Effect {
     Place { table: TableRef, placement: rtdb_value::id::PlacementClass },
     /// Deletes `id`'s row of a table placed by a column other than `_id` over `valid`, at `iid`: the iid its locality
     /// value keys it at, which `id` alone does not give (SHARD-v1 §7).
-    DeletePlaced { table: TableRef, id: EntityId, iid: Iid, valid: Interval },
+    DeletePlaced { table: TableRef, id: EntityId, iid: Iid, valid: Interval, units: BTreeSet<Vec<u8>> },
     /// Recomputes census secondary-index bytes for surviving pre-existing rows of `table` after an index declaration or drop.
     CensusIndex { table: TableRef, rows: Vec<(Iid, Vec<(Interval, u64)>)> },
     /// A fork family member's resolution of the erase by unit `issuer` issued at `position`, closing `units`: the
@@ -182,7 +183,7 @@ pub fn closed_by(effects: &[Effect]) -> Vec<UnitDigest> {
     }).collect()
 }
 
-/// The units put into rows and registered at a place or an anchor. A receipt row's `_units` attachment names the units
+/// The units put into rows, or carried by deletes, and registered at a place or an anchor. A receipt row's `_units` attachment names the units
 /// its receipt depends on, not units it writes, so it is never counted here (`spec/erasure.allium`
 /// ReceiptsRedactWhatErasureCovers).
 pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ {
@@ -190,6 +191,8 @@ pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ 
     effects.iter().flat_map(move |effect| match effect {
         Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
             .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
+        Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } =>
+            units.iter().map(|unit| UnitDigest::of(unit).0).collect::<Vec<_>>(),
         _ => Vec::new(),
     })
 }
@@ -217,7 +220,7 @@ mod tests {
         let domain_of = |table: &TableRef| if *table == grants { Some(&decl) } else if *table == stops { Some(&control) } else { None };
         let delete = |table: &TableRef, key: &[u8]| Effect::Delete {
             table: table.clone(), id: EntityId::Binary(key.to_vec()),
-            valid: Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp::MAX).unwrap(),
+            valid: Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp::MAX).unwrap(), units: BTreeSet::new(),
         };
         let put = Effect::Put {
             table: grants.clone(), valid: Interval::ALL,

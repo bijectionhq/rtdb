@@ -105,6 +105,16 @@ message Retract {
   RowId row = 1;
   ValidTimeBound from = 2;
   ValidTimeBound to = 3;
+  // What the removal depends on, as a delete's units.
+  repeated bytes units = 4;
+}
+
+// End the live row. Its units are judged whether or not the row exists, and a
+// closed unit refuses. Erasing one of them later clears the delete's units and
+// admission evidence, and the row stays absent.
+message Delete {
+  RowId row = 1;
+  repeated bytes units = 2;
 }
 
 // A store-applied add to an Int64 column of one row. A null column reads as
@@ -198,13 +208,12 @@ message ScopedUnique {
 }
 
 message Mutation {
-  reserved 13, 19, 23, 27;
-  reserved "raise_generation_floor", "escrow_tenure", "set_tenancy", "operator_seal_fence_range";
+  reserved 4, 13, 19, 23, 27;
+  reserved "delete", "raise_generation_floor", "escrow_tenure", "set_tenancy", "operator_seal_fence_range";
   oneof op {
     TableDef define = 1;
     DropTable drop_table = 2;
     Put put = 3;
-    RowId delete = 4;
     BoundedAdd add = 5;
     EraseUnits erase = 6;
     Floor floor = 7;
@@ -225,6 +234,7 @@ message Mutation {
     PutBound put_bound = 22;
     OwnerCounterAdd add_owner_counter = 24;
     OwnerCounterSettlement settle_owner_counter = 25;
+    Delete delete_row = 28;
   }
   repeated BoundDebit bound_debits = 26;
 }

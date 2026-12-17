@@ -236,7 +236,7 @@ impl WrittenKeys {
         for op in submit.all_ops() {
             match op {
                 Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => write(table, row.place.as_slice(), row.id.as_slice(), Some(row)),
-                Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice(), None),
+                Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice(), None),
                 Mutation::Add(add) => write(&add.table, add.place.as_slice(), add.id.as_slice(), None),
                 _ => {}
             }
@@ -751,7 +751,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
                 self.put.insert(table.clone());
                 self.replace(table, row.key(), row.valid, Some(row.clone()))?;
             }
-            Write::Delete { table, key, valid } => self.replace(table, key.clone(), valid.at(self.view.time), None)?,
+            Write::Delete { table, key, valid, .. } => self.replace(table, key.clone(), valid.at(self.view.time), None)?,
             Write::Erase { table, key, units, .. } => {
                 let kept = self.slices(table, key)?.iter().filter(|row| row.units.is_disjoint(units)).cloned().collect();
                 self.rows.insert((table.clone(), key.clone()), kept);
@@ -762,16 +762,16 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     }
 }
 
-/// The `sys.held` copy of one erased version under `hold`, keyed by the hold, the source row and the version: the decision's own,
+/// The `sys.held` copy of `image`, the put of one erased version under `hold`, keyed by the hold, the source row and the version: the decision's own,
 /// and a pre-copy's (§2.10-H.15.7), which write one copy of one version under one key.
 pub fn held_copy(
-    hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, closing: &BTreeSet<Vec<u8>>,
+    hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, image: &Row, closing: &BTreeSet<Vec<u8>>,
     source_database: Option<rtdb_value::coord::DatabaseId>,
 ) -> Row {
     use rtdb_value::unit_digest::GenerationUnit;
     let mut digest = Sha256::new();
     digest.update(b"rtdb.typed.v1/held\0");
-    for part in [hold.id.as_slice(), source.table.to_string().as_bytes(), &source.row.place, &source.row.id] {
+    for part in [hold.id.as_slice(), source.table.to_string().as_bytes(), &image.place, &image.id] {
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part);
     }
@@ -783,14 +783,14 @@ pub fn held_copy(
     }
     let id: Digest = digest.finalize().into();
     // A generation closed in this decision stays in the source image, while the hold takes custody of the copy.
-    let mut units: BTreeSet<_> = source.row.units.difference(closing)
+    let mut units: BTreeSet<_> = image.units.difference(closing)
         .filter(|unit| GenerationUnit::from_unit(unit).is_some()).cloned().collect();
     units.insert(hold_unit(&hold.id));
     Row {
         id: id.to_vec(),
         place: match &hold.at {
             crate::submit::HoldAt::Place(place) => place.clone(),
-            crate::submit::HoldAt::Source => source.row.place.clone(),
+            crate::submit::HoldAt::Source => image.place.clone(),
         },
         units,
         valid: ValidTime::ALWAYS,
@@ -798,10 +798,10 @@ pub fn held_copy(
         columns: [
             (HOLD_ID.to_owned(), Value::Id(hold.id.clone())),
             ("source_table".to_owned(), Value::Utf8(source.table.to_string())),
-            ("source_id".to_owned(), Value::Id(source.row.id.clone())),
-            ("source_place".to_owned(), Value::Binary(source.row.place.clone())),
+            ("source_id".to_owned(), Value::Id(image.id.clone())),
+            ("source_place".to_owned(), Value::Binary(image.place.clone())),
             ("origin".to_owned(), Value::Int64(i64::try_from(source.origin).unwrap_or(i64::MAX))),
-            (HELD_IMAGE.to_owned(), Value::Binary(held_image(&source.row))),
+            (HELD_IMAGE.to_owned(), Value::Binary(held_image(image))),
         ]
         .into(),
     }
@@ -930,6 +930,33 @@ impl Cancellations {
     }
 }
 
+/// Admits the units a removal carries, whether or not it finds a row: the answer must not tell a caller which.
+/// Refuses `Erased` for a unit this batch closes, or that an earlier erase closed, exactly as a put does.
+fn admit_removal(
+    view: &impl Predecessor, raised: &GenerationFloors, generations: Option<crate::generation_floor::LiveGenerations<'_>>,
+    closing: &BTreeSet<Vec<u8>>, units: &BTreeSet<Vec<u8>>, mutation: usize,
+) -> Result<(), Refusal> {
+    if !crate::model::admitted_row_units(units)
+        || units.iter().any(|unit| unit.is_empty() || unit.len() > crate::model::MAX_KEY_BYTES
+            || crate::erase::binding::BoundUnit::from_bytes(unit).is_some())
+    {
+        return Err(Refusal::InvalidMutation { mutation });
+    }
+    raised.require(|protection: &[u8; 32]| view.generation_floor(protection), generations, units, mutation)?;
+    unclosed(view, closing, units, mutation)
+}
+
+/// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
+fn unclosed(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, units: &BTreeSet<Vec<u8>>, mutation: usize) -> Result<(), Refusal> {
+    if let Some(unit) = units.intersection(closing).next() {
+        return Err(Refusal::Erased { mutation, unit: unit.clone() });
+    }
+    crate::erase::check_units(view, units.iter().map(Vec::as_slice)).map_err(|error| match error.erased_unit() {
+        Some(unit) => Refusal::Erased { mutation, unit: unit.to_vec() },
+        None => Refusal::EvidenceUnavailable,
+    })
+}
+
 /// Admits the stored attachments of each put, including puts produced by adds and by capture into a hold.
 /// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
@@ -937,13 +964,7 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
     if table.is_legal_hold() && !valid_held_attachments(row) {
         return Err(Refusal::InvalidMutation { mutation });
     }
-    if let Some(unit) = row.units.intersection(closing).next() {
-        return Err(Refusal::Erased { mutation, unit: unit.clone() });
-    }
-    crate::erase::check_units(view, row.units.iter().map(Vec::as_slice)).map_err(|error| match error.erased_unit() {
-        Some(unit) => Refusal::Erased { mutation, unit: unit.to_vec() },
-        None => Refusal::EvidenceUnavailable,
-    })
+    unclosed(view, closing, &row.units, mutation)
 }
 
 /// A scoped verdict first materializes only the edits that can change its indexed populations.
@@ -1143,7 +1164,7 @@ fn bind_carrier(
                     issued.insert(key, unit);
                     emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit, issued_at) });
                     if let Some(key) = attachment {
-                        emitted.push(Write::Delete { table: attachments.clone(), key, valid: DeleteValidTime::All });
+                        emitted.push(Write::Delete { table: attachments.clone(), key, valid: DeleteValidTime::All, units: BTreeSet::new() });
                     }
                 }
                 CarrierBindingVerdict::Binding { decision, adopted_from: descendant }
@@ -1320,16 +1341,17 @@ fn materialize<'v, V: Predecessor>(
                 }
                 emitted.push(Write::Put { table: table.clone(), row });
             }
-            Mutation::Delete { table, place, id } => {
+            Mutation::Delete { table, place, id, units } => {
                 if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
+                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
                     let valid = if def.valid_time { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
-                    emitted.push(Write::Delete { table: table.clone(), key, valid });
+                    emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
                 }
             }
-            Mutation::Retract { table, place, id, from, to } => {
+            Mutation::Retract { table, place, id, from, to, units } => {
                 if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
@@ -1339,6 +1361,7 @@ fn materialize<'v, V: Predecessor>(
                     return Err(invalid());
                 }
                 let valid = Instant::retract_interval(*from, *to, identity.time).ok_or_else(invalid)?;
+                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
                 let key = row_key(place, id);
                 let mut intervals = BTreeSet::new();
                 for row in overlay.slices(table, &key)?.iter()
@@ -1350,7 +1373,7 @@ fn materialize<'v, V: Predecessor>(
                     }
                 }
                 emitted.extend(intervals.into_iter().map(|valid| Write::Delete {
-                    table: table.clone(), key: key.clone(), valid: DeleteValidTime::Interval(valid),
+                    table: table.clone(), key: key.clone(), valid: DeleteValidTime::Interval(valid), units: units.clone(),
                 }));
             }
             Mutation::Add(add) => {
@@ -1394,29 +1417,32 @@ fn materialize<'v, V: Predecessor>(
                 // §2.10-H.15.7: an issuer version a pre-copy already copied below this decision is not copied again here.
                 let precopied: BTreeSet<(TableName, Vec<u8>, VersionAt)> = family.iter().flatten()
                     .filter(|version| version.presence == crate::submit::CopyPresence::PresentLocal)
-                    .map(|version| (version.source.table.clone(), version.source.row.key(), version.source.version)).collect();
+                    .map(|version| (version.source.table.clone(), version.source.key.clone(), version.source.version)).collect();
                 let mut copies = Vec::new();
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
-                for source in view.unit_versions()?.iter().filter(|version| !version.row.units.is_disjoint(&erase.units)) {
-                    if let Some(hold) = &erase.hold && !source.table.is_legal_hold() && !crate::erase::binding::is_system_table(&source.table) {
-                        judged.require_visible(&source.table, &source.row)?;
-                        if !precopied.contains(&(source.table.clone(), source.row.key(), source.version)) {
-                            copies.push(held_copy(hold, source, &closing, None));
+                // A delete among them stays a delete: closing what it depended on never uncovers what it removed.
+                for source in view.unit_versions()?.iter().filter(|version| !version.units.is_disjoint(&erase.units)) {
+                    // A hold copies images, and a delete has none.
+                    if let Some(hold) = &erase.hold && let Some(image) = &source.row && !source.table.is_legal_hold() && !crate::erase::binding::is_system_table(&source.table) {
+                        judged.require_visible(&source.table, image)?;
+                        if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {
+                            copies.push(held_copy(hold, source, image, &closing, None));
                         }
                     }
-                    let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
+                    let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
                     versions.insert(source.version);
-                    units.extend(source.row.units.intersection(&erase.units).cloned());
+                    units.extend(source.units.intersection(&erase.units).cloned());
                 }
                 if let Some((hold, family)) = erase.hold.as_ref().zip(family) {
                     for version in family {
                         let source = &version.source;
                         if crate::erase::binding::is_system_table(&source.table) { continue; }
-                        judged.require_label(version.label_column.as_deref(), &source.row)?;
+                        let Some(image) = &source.row else { continue; };
+                        judged.require_label(version.label_column.as_deref(), image)?;
                         if version.presence != crate::submit::CopyPresence::Absent { continue; }
-                        copies.push(held_copy(hold, source, &closing, Some(version.database)));
+                        copies.push(held_copy(hold, source, image, &closing, Some(version.database)));
                     }
                 }
                 if !copies.is_empty() {
@@ -1773,7 +1799,7 @@ fn sweep_expired<V: Predecessor>(view: &AtCommit<'_, V>, entries: &[ExpiryEntry]
         let versions = view.view.versions(table, key)?;
         let removes = !versions.is_empty() && versions.iter().all(|row| !row.live_at(view.time));
         if removes {
-            writes.push(Write::Delete { table: table.clone(), key: key.clone(), valid: DeleteValidTime::All });
+            writes.push(Write::Delete { table: table.clone(), key: key.clone(), valid: DeleteValidTime::All, units: BTreeSet::new() });
         }
         let expiries: BTreeSet<_> = group.iter().map(|entry| entry.expires)
             .filter(|expires| removes || versions.iter().all(|row| row.expires != Some(*expires)))

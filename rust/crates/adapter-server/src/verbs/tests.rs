@@ -3824,9 +3824,9 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     };
     let delete = || proto::Mutation {
         bound_debits: Vec::new(),
-        op: Some(proto::mutation::Op::Delete(proto::RowId {
+        op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(items()), id: Bytes::from_static(b"a"), place: Bytes::from_static(b"public"),
-        })),
+        }), units: Vec::new() })),
     };
     let asks = |mutations: Vec<proto::Mutation>, alternative: Option<proto::Alternative>| {
         let request = proto::SubmitRequest { mutations, alternative, ..submit(1) };
