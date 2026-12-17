@@ -146,8 +146,11 @@ pub fn join_access(inputs: JoinAccessInputs) -> JoinAccess {
 /// resume position or the probes the read set covers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProbeAccess {
-    /// One batched window over this probe and every later one. It settles
-    /// each probe strictly below its last key.
+    /// One batched window whose membership is this probe's key and every
+    /// greater unsettled probe of the left window. It settles each of them
+    /// strictly below its last key. Because it starts at this key, it
+    /// settles this probe or proves its run alone fills the window. Probes
+    /// an earlier window settled stay settled by that window.
     Batch,
     /// This probe's run alone, as resumable pages.
     Run,

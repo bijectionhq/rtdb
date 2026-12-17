@@ -248,7 +248,7 @@ entity TypedRead {
     -- A losing, replaced or refused candidate releases its admission before the winner executes.
     -- Exhausting the allowance or the read's admission while costing keeps the incumbent and never refuses or changes the answer.
     -- This precedes residuals, deduplication and staged edits and gives no authorization or absence evidence.
-    -- Equality join probes a batched right window has not settled are read again as one batched window from the first such probe, or as that probe's own run when a batch from it settled nothing or room or probes number fewer than two.
+    -- Equality join probes a batched right window has not settled are read again as one batched window over the next such probe's key and every greater unsettled probe, earlier windows keeping the probes they settled, or as that probe's own run when a batch from it settled nothing or room or probes number fewer than two.
     -- After consecutive batches that each settled nothing, the next batch waits for a doubling number of runs, so hot keys add at most a logarithmic number of reads beyond their runs.
     -- The access is chosen from this request's admitted reads only, consults no statistic, never enters a position or seal and changes no pair, order, refusal or covered probe.
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
