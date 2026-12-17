@@ -46,21 +46,38 @@ impl<'a> AggregateMerger<'a> {
 
     /// Merge one page, leaving the accumulated result intact if the fragment is invalid.
     pub fn push(&mut self, fragment: AggregateFragment) -> Result<()> {
+        self.push_bounded(fragment, usize::MAX).map(|_| ())
+    }
+
+    /// Return false without committing this page if its new distinct keys
+    /// would exceed the caller's bound across all pages.
+    pub fn push_bounded(&mut self, fragment: AggregateFragment, limit: usize) -> Result<bool> {
         match (&mut self.0, fragment) {
             (State::Count(total), AggregateFragment::Count(count)) => {
                 *total = total.checked_add(count).ok_or_else(overflow)?;
             }
             (State::Groups { key_width, measures, groups }, AggregateFragment::Groups(page)) => {
                 let mut updates = BTreeMap::new();
+                let mut distinct = groups.len();
+                if distinct > limit { return Ok(false); }
                 for GroupFragment { key, measures: terms } in page {
                     if key.len() != *key_width || terms.len() != measures.len() {
                         return Err(invalid_fragment());
                     }
-                    let slots = updates.entry(key.clone()).or_insert_with(|| {
-                        groups.get(&key).cloned().unwrap_or_else(|| {
-                            vec![MeasureFragment::Value(Value::Null); measures.len()]
-                        })
-                    });
+                    let slots = match updates.entry(key) {
+                        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                        std::collections::btree_map::Entry::Vacant(entry) => {
+                            let prior = match groups.get(entry.key()) {
+                                Some(slots) => slots.clone(),
+                                None => {
+                                    if distinct == limit { return Ok(false); }
+                                    distinct += 1;
+                                    vec![MeasureFragment::Value(Value::Null); measures.len()]
+                                }
+                            };
+                            entry.insert(prior)
+                        }
+                    };
                     for ((slot, term), measure) in slots.iter_mut().zip(terms).zip(measures.iter()) {
                         *slot = combine(measure, slot, term)?;
                     }
@@ -69,7 +86,7 @@ impl<'a> AggregateMerger<'a> {
             }
             _ => return Err(invalid_fragment()),
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Return the count or the groups in key order.
@@ -144,6 +161,21 @@ mod tests {
                 Value::Int64(3), Value::Int64(i64::MAX - 1), Value::Int64(-11), Value::Int64(i64::MAX),
             ] },
             Group { key: vec![Value::Int64(2)], measures: vec![Value::Int64(1), Value::Null, Value::Null, Value::Null] },
+        ]));
+    }
+
+    #[test]
+    fn a_distinct_bound_counts_overlaps_once_and_refuses_the_whole_page() {
+        let shape = Shape::Aggregate { group_by: vec!["key".into()], measures: vec![Measure::Count] };
+        let page = |keys: Vec<Value>| AggregateFragment::Groups(keys.into_iter().map(|key| GroupFragment {
+            key: vec![key], measures: vec![MeasureFragment::Value(Value::Int64(1))],
+        }).collect());
+        let mut merger = AggregateMerger::new(&shape).unwrap();
+        assert!(merger.push_bounded(page(vec![Value::Null]), 1).unwrap());
+        assert!(!merger.push_bounded(page(vec![Value::Null, Value::Int64(1)]), 1).unwrap());
+        assert!(merger.push_bounded(page(vec![Value::Null, Value::Null]), 1).unwrap());
+        assert_eq!(merger.finish(), MergedAggregate::Groups(vec![
+            Group { key: vec![Value::Null], measures: vec![Value::Int64(3)] },
         ]));
     }
 

@@ -125,9 +125,12 @@ impl SummaryMatch for SummaryWitness {
                     *deltas.entry(prefix.fields).or_default() += entry.signed_summary().rows;
                     after = after.combine(ContributorDigest::signed(entry));
                 }
+                // A different contributor set already requires a fresh read,
+                // even when its signed changes cancel in every group.
+                if after != *contributors { return Effect::Recheck; }
                 deltas.retain(|_, rows| *rows != 0);
                 if deltas.is_empty() {
-                    return if after == *contributors { Effect::Stable } else { Effect::Recheck };
+                    return Effect::Stable;
                 }
                 let answer = |inputs: &GroupInputs| {
                     let mut aggregate = AggregateFold::covered(keys, measures);
@@ -142,7 +145,7 @@ impl SummaryMatch for SummaryWitness {
                     *rows = next;
                 }
                 inputs.retain(|_, rows| *rows > 0);
-                answer(inputs) != before || after != *contributors
+                answer(inputs) != before
             }
             Self::Total(total) => return total.commit(entries, kept_rows),
             Self::Minimum(minimum) => minimum.changed(entries),
