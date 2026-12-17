@@ -1195,6 +1195,22 @@ impl<'a> IndexRead<'a> {
             }).min()
     }
 
+    /// The earliest clock boundary strictly after `at` among netted live slices in `range`.
+    /// Retracted, erased, and already-expired slices do not contribute false boundaries.
+    pub fn next_valid_boundary(&self, range: &KeyRange, at: i64, live_at: i64) -> Option<i64> {
+        let horizon = ValidSlice { from: at, to: i64::MAX };
+        self.scan_valid_slices(range, horizon, live_at)
+            .filter_map(temporal_bounds)
+            .filter_map(|(slice, expiry)| {
+                if expiry <= live_at || slice.to <= at { return None; }
+                let admission = clock_at_valid_boundary(live_at, at, slice.from);
+                if admission.is_some_and(|clock| clock >= expiry) { return None; }
+                let removal = clock_at_valid_boundary(live_at, at, slice.to);
+                admission.into_iter().chain(removal).chain((expiry < i64::MAX).then_some(expiry)).min()
+            })
+            .min()
+    }
+
     /// Produces each live version once, in either index direction.
     pub fn entries_valid<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, window: ValidSlice, now: i64,
@@ -1967,5 +1983,48 @@ mod tests {
         // The shared map is the run's: it may keep a view it could have pruned, and never prunes one that matches.
         assert_eq!(view.zone_map(&salt_a), expected_a);
         assert_eq!(view.zone_map(&salt_b), expected_b);
+    }
+
+    #[test]
+    fn next_valid_boundary_tracks_live_edges_and_ignores_retracted_or_expired_slices() {
+        use rtdb_value::index_key::ordered_place;
+
+        let make = |suffix: u8, id: u8, at: u64, sign: Sign, from: i64, to: i64, expiry: i64| {
+            let mut key = ordered_place(b"us");
+            key.push(suffix);
+            let mut item = entry(&key, id, at, sign, 1);
+            item.version.encode(&mut item.key);
+            ValidSlice { from, to }.append(&mut item.key);
+            item.payload = expiry.to_be_bytes().to_vec();
+            item
+        };
+
+        let section = Section::new(vec![
+            // Past slice ending exactly at 100: ignored at at=100.
+            make(1, 1, 1, Sign::Plus, 0, 100, i64::MAX),
+            // Active slice [100, 200): contributes 200.
+            make(2, 2, 1, Sign::Plus, 100, 200, i64::MAX),
+            // Retracted future slice [120, 160): netted to zero, must not wake at 120.
+            make(3, 3, 1, Sign::Plus, 120, 160, i64::MAX),
+            make(3, 3, 2, Sign::Minus, 120, 160, i64::MAX),
+            // Future slice expiring before it starts: ignored.
+            make(4, 4, 1, Sign::Plus, 180, 240, 150),
+            // Live future slice [250, 300): contributes 250 once active [100, 200) has passed.
+            make(5, 5, 1, Sign::Plus, 250, 300, i64::MAX),
+            // Active slice with earlier expiry 170: narrows boundary to 170 when live_at=100.
+            make(6, 6, 1, Sign::Plus, 90, 220, 170),
+        ]);
+        let mask = EraseMask::default();
+        let us_range = prefix_range(ordered_place(b"us"));
+        let reader = read(&[section], 5, &mask);
+
+        // At at=100, live_at=100: earliest live edge is expiry 170 (not retracted 120, not expired-before-start 150/180).
+        assert_eq!(reader.next_valid_boundary(&us_range, 100, 100), Some(170));
+        // Once live_at=170 passes slice 6's expiry, slice 2's end at 200 governs.
+        assert_eq!(reader.next_valid_boundary(&us_range, 170, 170), Some(200));
+        // In the gap [200, 250), next live edge is slice 5's start at 250.
+        assert_eq!(reader.next_valid_boundary(&us_range, 200, 200), Some(250));
+        // Past the final slice at 300, no further boundary exists.
+        assert_eq!(reader.next_valid_boundary(&us_range, 300, 300), None);
     }
 }
