@@ -415,7 +415,7 @@ impl Query {
         let Some(IndexKind::Vector { column, filter_fields, recall, .. }) = def.index(index).map(|index| &index.kind) else {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The vector query has no declared index"));
         };
-        let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
+        let mode = Nearness::resolve(*near, *recall);
         let window = match generation {
             Some(generation) => {
                 let cursor_layout = if def.valid_time && !matches!(self.predicate.valid, crate::filter::ValidSelect::At(_)) { 4u8 } else { 1u8 };
@@ -426,7 +426,7 @@ impl Query {
         };
         let candidates = VectorCandidates::new(&self.predicate, filter_fields, cut.system_time.0, vector.len(), &self.staged);
         Ok((candidates, VectorRanking {
-            column, components: vector, predicate: &self.predicate, mode, window, examined: 0, budget: vector::VectorBudget::Flat,
+            column, components: vector, predicate: &self.predicate, mode, window, examined: 0, budget: if mode.requires_exact() { vector::VectorBudget::Exact } else { vector::VectorBudget::Flat },
         }))
     }
 
@@ -439,7 +439,7 @@ impl Query {
     pub(crate) fn exact_vector_replay<'q>(&'q self, def: &'q TableDef, cut: Cut) -> Option<VectorRanking<'q, ()>> {
         let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { return None; };
         let Some(IndexKind::Vector { column, recall, .. }) = def.index(index).map(|index| &index.kind) else { return None; };
-        let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
+        let mode = Nearness::resolve(*near, *recall);
         let window = RankedWindow::replay(RankOrder::Ascending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid);
         Some(VectorRanking {
             column, components: vector, predicate: &self.predicate, mode,
@@ -712,8 +712,19 @@ mod tests {
     }
 
     #[test]
+    fn full_recall_scores_past_the_flat_threshold_and_preserves_the_requested_mode() {
+        let mode = Nearness::Approximate { recall: F64(1.0) };
+        assert_eq!(Nearness::resolve(None, Some(F64(1.0))), mode);
+        let mut visible: Vec<_> = (0..256).map(|id: u32| vector_row(&id.to_be_bytes(), b"p", [0.0, 1.0])).collect();
+        visible.push(vector_row(b"winner", b"p", [1.0, 0.0]));
+        let (page, served) = vector_page(&vector_query(Some(mode)), &visible, &[]).unwrap();
+        assert_eq!(page.rows[0].0.0.id, b"winner");
+        assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 257 });
+    }
+
+    #[test]
     fn a_calibrated_page_certifies_omitted_distances_and_refuses_an_uncertified_continuation() {
-        let mut read = vector_query(Some(Nearness::Approximate { recall: F64(1.0) }));
+        let mut read = vector_query(Some(Nearness::Approximate { recall: F64(0.95) }));
         let definition = vector_def();
         let visible = [vector_row(b"a", b"p", [1.0, 0.0]), vector_row(b"b", b"p", [0.0, 1.0])];
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();

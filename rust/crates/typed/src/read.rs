@@ -1991,7 +1991,11 @@ async fn vector_page<S: RankedPageSource>(
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No vector projection"))?;
     let mut ranges: Vec<_> = places.iter().map(|place| rtdb_index::projection::vector_flat_range(place)).collect();
     ranges.sort_unstable();
-    if access.rows() == RowAccess::All && !places.is_empty() && !matches!(near, Some(Nearness::Exact)) {
+    let Some(IndexKind::Vector { recall, .. }) = defined.def.index(name).map(|def| &def.kind) else {
+        return Err(invalid_predicate("No vector projection"));
+    };
+    let mode = Nearness::resolve(*near, *recall);
+    if access.rows() == RowAccess::All && !places.is_empty() && !mode.requires_exact() {
         let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;

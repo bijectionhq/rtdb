@@ -10,6 +10,19 @@ use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_section
 use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
 use rtdb_index::router::{FirstPageRecall, cosine_distance};
 
+impl Nearness {
+    pub(crate) fn resolve(request: Option<Self>, declared: Option<F64>) -> Self {
+        request.unwrap_or(Self::Approximate { recall: declared.unwrap_or(F64(0.95)) })
+    }
+
+    pub(crate) fn requires_exact(self) -> bool {
+        match self {
+            Self::Exact => true,
+            Self::Approximate { recall } => recall.0 == 1.0,
+        }
+    }
+}
+
 /// Small filtered populations use exact cosine scoring in either requested mode.
 const FLAT_CANDIDATES: u64 = 256;
 /// Bounds payload decoding and row point reads independently of the calibrated budget.
@@ -135,6 +148,7 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     pub fn calibrated(mut self) -> Self {
         let Nearness::Approximate { recall } = self.mode else { return self; };
+        if self.mode.requires_exact() { return self; }
         self.budget = VectorBudget::Calibrated(FirstPageRecall::new(self.window.required_hits(recall.0)));
         self
     }
@@ -189,6 +203,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         let Some(bound) = omitted_bound else { return Ok(self.finish()); };
         let uncertified = || Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
         let Nearness::Approximate { recall } = self.mode else { return Err(uncertified()); };
+        if self.mode.requires_exact() { return Err(uncertified()); }
         if !self.window.certifies_recall(bound, recall.0) {
             let error = uncertified();
             return Err(match self.window.required_distance_bound(recall.0) {

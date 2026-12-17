@@ -372,6 +372,7 @@ rule RankFlatVectorsAtCut {
     -- Covered filters are checked in the sections before point reads, and examined counts only vectors with a defined score that pass the entire predicate.
     -- The statistics phase counts inspected and covered candidates per place before the scoring phase reads candidates from those same pinned sections.
     -- The combined inspection bound applies across all selected places.
+    -- A recall target of one, explicit or declared, uses the exact flat path and retains its requested mode in the serving report.
     -- Exact requests and small filtered populations rank exactly within the logical work bound.
     -- An unmodelled place beyond the flat population bound refuses VectorWork without returning a heuristic approximation.
     -- A continuation with insufficient certified recall refuses VectorWork and carries the required hit's distance when diagnosed.
