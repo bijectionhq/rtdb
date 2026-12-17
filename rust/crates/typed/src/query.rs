@@ -24,6 +24,7 @@ mod fuse;
 mod spatial;
 mod spatial_join;
 mod staged;
+pub mod tuple_predicate;
 mod vector;
 
 pub use aggregate::{AggregateMerger, MergedAggregate};

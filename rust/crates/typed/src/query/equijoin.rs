@@ -3,7 +3,7 @@
 //! order to the continuation and projects only the selected row ordinals.
 //! Larger inputs are windows of a resumable caller, and [`JoinReduction`]
 //! folds the groups of a join across them. Nothing here admits a row.
-use super::{Group, LiveRows, MeasureFold, NULL, admit_group};
+use super::{Group, LiveRows, MeasureFold, NULL, admit_group, tuple_predicate::TuplePredicate};
 use crate::{
     errors::INVALID_PREDICATE,
     model::Value,
@@ -225,6 +225,8 @@ pub struct JoinReduction {
     mode: Mode,
     by: Vec<Column>,
     measures: Vec<JoinedMeasure>,
+    /// Tested on each pair before its group is admitted.
+    matching: Option<TuplePredicate<Column>>,
     empty: Vec<MeasureFold>,
     groups: BTreeMap<Vec<Value>, Vec<MeasureFold>>,
     limit: usize,
@@ -250,7 +252,18 @@ impl JoinReduction {
         }).collect();
         // The empty key's one group is bounded by the query's measures alone.
         let groups = if group.by.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
-        Ok(Self { mode, by: group.by.to_vec(), measures: group.measures.to_vec(), empty, groups, limit })
+        Ok(Self { mode, by: group.by.to_vec(), measures: group.measures.to_vec(), matching: None, empty, groups, limit })
+    }
+
+    /// Fold only the pairs that pass `predicate`. It runs after matching, so it never turns a matched left row into an
+    /// unmatched one. A pair it drops admits no group and charges no state, and still counts as folded work.
+    pub fn matching(mut self, predicate: TuplePredicate<Column>) -> Result<Self> {
+        predicate.check()?;
+        if matches!(self.mode, Mode::Semi | Mode::Anti) && predicate.columns().iter().any(|column| column.side == Side::Right) {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Semi and anti joins test left fields only"));
+        }
+        self.matching = (!predicate.is_trivial()).then_some(predicate);
+        Ok(self)
     }
 
     /// Groups admitted so far.
@@ -260,6 +273,9 @@ impl JoinReduction {
 
     /// Fold one pair, given its left row and its partner's row, if any.
     fn pair(&mut self, left: &JoinedRow, right: Option<&JoinedRow>, budget: &mut impl Admission) -> Result<bool> {
+        if let Some(predicate) = &self.matching && !predicate.holds(&|column: &Column| column.of(left, right)) {
+            return Ok(true);
+        }
         for measure in &self.measures {
             if let JoinedMeasure::Sum(column) = measure && !matches!(column.of(left, right), Value::Null | Value::Int64(_)) {
                 return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined sum takes an integer field"));
@@ -346,7 +362,7 @@ impl JoinReduction {
 #[cfg(test)]
 mod tests {
     use super::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, Mode, Pair, Receipt, Resume, SIDE_LIMIT, Side, page, probes};
-    use crate::query::Group;
+    use crate::{filter::Compare, query::{Group, tuple_predicate::{Operand, TuplePredicate}}};
     use crate::{
         model::Value, planning::{JOIN_SCRATCH_BYTES, JoinStrategy}, read::Admission, workspace::{OPERATOR_STATE_BYTES, Workspace},
     };
@@ -602,6 +618,55 @@ mod tests {
         assert!(JoinReduction::new(Mode::Inner, group, 0).is_err());
         let mut semi = JoinReduction::new(Mode::Semi, JoinedGroup { by: &[], measures: &[JoinedMeasure::Count] }, 1).unwrap();
         assert!(semi.run(&[&left[0]], &partners, 0, false, state).is_err());
+    }
+
+    /// A condition after a left join drops pairs. The same condition on the right read only removes partners.
+    #[test]
+    fn a_tuple_predicate_runs_after_matching() {
+        let by = [Column { side: Side::Left, name: "id".into() }];
+        let group = JoinedGroup { by: &by, measures: &[JoinedMeasure::Count] };
+        let test = |op, value| TuplePredicate::Compare {
+            left: Column { side: Side::Right, name: "x".into() }, op, right: Operand::Value(value),
+        };
+        let left = rows(&[("id", Value::Int64(1)), ("id", Value::Int64(2)), ("id", Value::Int64(3))]);
+        let left: Vec<&Row> = left.iter().collect();
+        let left_keys = [Some("a"), Some("b"), None];
+        let right = rows(&[("x", Value::Int64(7)), ("x", Value::Int64(9))]);
+        let right_keys = [Some("a"), Some("a")];
+        let kept = |predicate: TuplePredicate<Column>| {
+            let state = &mut Workspace::default();
+            let mut reduction = JoinReduction::new(Mode::Left, group, 8).unwrap().matching(predicate).unwrap();
+            let Fold::Folded(receipt) = reduction.window((&left_keys, &left), (&right_keys, &right), 0, state).unwrap() else { panic!() };
+            assert_eq!(receipt.enumerated, 4);
+            reduction.finish().into_iter().map(|group| (group.key[0].clone(), group.measures[0].clone())).collect::<Vec<_>>()
+        };
+        let counted = |id, pairs| (Value::Int64(id), Value::Int64(pairs));
+        assert_eq!(kept(test(Compare::Eq, Value::Null)), [counted(2, 1), counted(3, 1)]);
+        assert_eq!(kept(test(Compare::Gt, Value::Int64(7))), [counted(1, 1)]);
+        assert_eq!(kept(TuplePredicate::All(vec![])), [counted(1, 2), counted(2, 1), counted(3, 1)]);
+        // A run read by itself tests its one unmatched pair the same way, once it ended empty.
+        for (op, groups) in [(Compare::Eq, 1), (Compare::Ne, 0)] {
+            let state = &mut Workspace::default();
+            let mut reduction = JoinReduction::new(Mode::Left, group, 8).unwrap().matching(test(op, Value::Null)).unwrap();
+            assert_eq!(reduction.run(&left[..1], &[], 0, false, state).unwrap(), Fold::Folded(0));
+            assert_eq!(reduction.run(&left[..1], &[], 0, true, state).unwrap(), Fold::Folded(1));
+            assert_eq!(reduction.groups(), groups);
+        }
+        let semi = JoinReduction::new(Mode::Semi, group, 8).unwrap();
+        assert!(semi.matching(test(Compare::Eq, Value::Null)).is_err());
+    }
+
+    /// A dropped pair admits no group, so it neither fills the bound nor charges state.
+    #[test]
+    fn a_dropped_pair_holds_nothing() {
+        let by = [Column { side: Side::Right, name: "id".into() }];
+        let group = JoinedGroup { by: &by, measures: &[JoinedMeasure::Count] };
+        let predicate = TuplePredicate::Compare { left: by[0].clone(), op: Compare::Eq, right: Operand::Value(Value::Int64(5)) };
+        let mut reduction = JoinReduction::new(Mode::Inner, group, 1).unwrap().matching(predicate).unwrap();
+        let partners = rows(&[("id", Value::Int64(1)), ("id", Value::Int64(2))]);
+        let state = &mut Workspace::default();
+        assert_eq!(reduction.run(&[&Row::new()], &partners, 0, true, state).unwrap(), Fold::Folded(2));
+        assert_eq!((reduction.groups(), state.charged()), (0, 0));
     }
 
     /// One partner per group, each key `width` bytes wide.

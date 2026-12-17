@@ -8,7 +8,7 @@
 //! [`order`] chooses the order the relationships run in. A relationship extends a tuple by what its `from` field alone
 //! decides, whatever the tuple's other relations hold, so every order that runs a relation after the one it reads its
 //! key from yields the same multiset of tuples, under every mode. The order therefore changes work and never a group.
-use super::equijoin::{JoinedRow, Mode, SIDE_LIMIT};
+use super::{NULL, equijoin::{JoinedRow, Mode, SIDE_LIMIT}, tuple_predicate::TuplePredicate};
 use crate::{errors::INVALID_PREDICATE, model::Value, read::Admission, workspace::fields_bytes};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -71,6 +71,40 @@ pub fn column(relation: usize, field: &str) -> String {
     format!("{relation}.{field}")
 }
 
+/// A relation's field, as a predicate over the composed tuple names it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TupleColumn {
+    /// 0 is the base and `n` the relation of relationship `n - 1`.
+    pub relation: usize,
+    pub field: String,
+}
+
+/// Split a predicate over complete tuples into what each step of `run` can test: entry 0 once the base is read and entry
+/// `n` once `run[n - 1]` is composed. Every conjunct runs at the first entry that holds all its relations. Later
+/// relationships never change a composed field, an unmatched partner's nulls included, so the tuples that pass are those
+/// the whole predicate passes at the end, under every mode. Only the tuples held between steps shrink.
+pub fn stages(
+    predicate: TuplePredicate<TupleColumn>, relationships: &[Relationship], run: &[usize],
+) -> Result<Vec<TuplePredicate<TupleColumn>>> {
+    let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
+    predicate.check()?;
+    let mut stages: Vec<Vec<_>> = (0..=run.len()).map(|_| Vec::new()).collect();
+    for conjunct in predicate.conjuncts() {
+        let mut stage = 0;
+        for TupleColumn { relation, .. } in conjunct.columns() {
+            let Some(at) = relation.checked_sub(1) else { continue };
+            if !relationships.get(at).is_some_and(|related| matches!(related.mode, Mode::Inner | Mode::Left)) {
+                return Err(invalid("A tuple predicate names a relation that emits its rows"));
+            }
+            let step = run.iter().position(|&step| step == at)
+                .ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?;
+            stage = stage.max(step + 1);
+        }
+        stages[stage].push(conjunct);
+    }
+    Ok(stages.into_iter().map(TuplePredicate::All).collect())
+}
+
 /// A relation's disclosed row under its tuple names.
 pub fn qualified(relation: usize, row: JoinedRow) -> JoinedRow {
     row.into_iter().map(|(field, value)| (column(relation, &field), value)).collect()
@@ -94,6 +128,25 @@ impl Tuples {
         let held = rows.iter().fold(0u64, |bytes, row| bytes.saturating_add(fields_bytes(row) as u64));
         budget.charge(held)?;
         Ok(Self { rows, held })
+    }
+
+    /// The tuples that pass one of [`stages`], in their order. The bytes of the others are returned.
+    pub fn retain(mut self, predicate: &TuplePredicate<TupleColumn>, budget: &mut impl Admission) -> Self {
+        if predicate.is_trivial() {
+            return self;
+        }
+        let predicate = predicate.clone().map(&|named: TupleColumn| column(named.relation, &named.field));
+        let mut dropped = 0u64;
+        self.rows.retain(|row| {
+            let kept = predicate.holds(&|name: &String| row.get(name).unwrap_or(&NULL));
+            if !kept {
+                dropped = dropped.saturating_add(fields_bytes(row) as u64);
+            }
+            kept
+        });
+        self.held = self.held.saturating_sub(dropped);
+        budget.release(dropped);
+        self
     }
 
     /// Each tuple's value of `relation`'s `field`, a null or missing one as `None`, which matches nothing. The copies
@@ -142,13 +195,15 @@ impl Tuples {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_RELATIONSHIPS, Relationship, Tuples, column, order};
+    use super::{MAX_RELATIONSHIPS, Relationship, TupleColumn, Tuples, column, order, stages};
     use crate::{
+        filter::Compare,
         model::Value,
         planning::JOIN_SCRATCH_BYTES,
         query::{
             Group,
             equijoin::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, JoinedRow, Mode, Resume, SIDE_LIMIT, Side, page},
+            tuple_predicate::{Operand, TuplePredicate},
         },
         read::Admission,
         workspace::Workspace,
@@ -323,6 +378,47 @@ mod tests {
         assert!(Tuples::base(vec![JoinedRow::new(); SIDE_LIMIT + 1], budget).is_err());
         let window = Tuples::base(vec![JoinedRow::new()], budget).unwrap();
         assert!(window.extend(1, vec![(1, None)], budget).is_err());
+    }
+
+    fn equals(relation: usize, field: &str, value: Value) -> TuplePredicate<TupleColumn> {
+        TuplePredicate::Compare { left: TupleColumn { relation, field: field.to_owned() }, op: Compare::Eq, right: Operand::Value(value) }
+    }
+
+    #[test]
+    fn a_conjunct_runs_once_its_relations_are_composed() {
+        let relationships = [related(0, Mode::Left, false), related(0, Mode::Inner, true), related(0, Mode::Semi, true)];
+        let run = [2, 1, 0];
+        let across = TuplePredicate::Compare {
+            left: TupleColumn { relation: 2, field: "a".to_owned() }, op: Compare::Lt,
+            right: Operand::Column(TupleColumn { relation: 1, field: "a".to_owned() }),
+        };
+        let conjuncts = [equals(0, "a", Value::Null), equals(2, "a", Value::Null), across.clone()];
+        let staged = stages(TuplePredicate::All(conjuncts.to_vec()), &relationships, &run).unwrap();
+        assert_eq!(staged, [
+            TuplePredicate::All(vec![conjuncts[0].clone()]), TuplePredicate::All(vec![]),
+            TuplePredicate::All(vec![conjuncts[1].clone()]), TuplePredicate::All(vec![across]),
+        ]);
+        // A disjunction is one conjunct: it waits for every relation it names.
+        let any = TuplePredicate::Any(conjuncts[..2].to_vec());
+        assert_eq!(stages(any.clone(), &relationships, &run).unwrap()[2], TuplePredicate::All(vec![any]));
+        // A semi relation emits nothing, and relation 4 does not exist.
+        for relation in [3, 4] {
+            assert!(stages(equals(relation, "a", Value::Null), &relationships, &run).is_err());
+        }
+    }
+
+    #[test]
+    fn a_retained_window_returns_the_bytes_it_drops() {
+        let budget = &mut Workspace::default();
+        let window = Tuples::base(vec![row(&[("a", Value::Int64(1))]), row(&[("a", Value::Int64(2))])], budget).unwrap();
+        let held = budget.charged();
+        let window = window.extend(1, vec![(0, None), (1, Some(row(&[("x", text("kept"))])))], budget).unwrap();
+        // The unmatched partner reads as null.
+        let window = window.retain(&equals(1, "x", Value::Null), budget);
+        assert_eq!(window.rows(), [row(&[("0.a", Value::Int64(1))])]);
+        assert!(budget.charged() < 2 * held);
+        window.release(budget);
+        assert_eq!(budget.charged(), held);
     }
 
     /// Two relations that declare one field name keep both values.

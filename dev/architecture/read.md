@@ -1014,6 +1014,14 @@ A replay at ordering uses an account that never refuses: its inputs are already 
 It uses the mode, the uniqueness of the right key and the tree alone, never an estimate, and the order never changes a group.
 A caller holds at most one window of 1024 `Tuples` per relationship, charged to the request's account before it is copied, and folds the last relationship through `JoinReduction` without holding its pairs.
 
+`rtdb_typed::query::tuple_predicate` tests the composed tuple after matching, with null below every value and equal to null.
+It differs from a condition on a relation's own read, which only removes partners, so under a left join the two answer differently.
+`join_chain::stages` tests each conjunct as soon as every relation it names is composed.
+Later relationships never change a composed field, so this changes the tuples held and never the answer.
+`JoinReduction::matching` tests the rest on the last relationship's pairs, before a group is admitted or charged.
+An ungrouped join is the reduction by its output columns with one count, which is the bag of joined rows.
+`group_page::order_groups` pages either form, and every page folds the join again at the same cut.
+
 `rtdb_typed::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
 A batched window settles each probe strictly below its last key, so a hot key truncates it.
 An unsettled probe starts a new batched window over the unsettled probes from the least of them in key order, so windows advance in key order whatever the left order and each settles its least probe or proves it hot; a hot probe then reads its run; this happens unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.

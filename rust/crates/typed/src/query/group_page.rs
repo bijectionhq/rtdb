@@ -8,7 +8,7 @@
 //! The position is the last emitted key. The caller seals it with the input
 //! identity, so a resumed page sees the same groups in the same order.
 use super::Group;
-use crate::{errors::INVALID_PREDICATE, model::{MAX_ANSWER_ROWS, Value}};
+use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
 use std::cmp::Ordering;
 
@@ -63,13 +63,14 @@ fn compare(order: &[GroupOrder], a: &Group, b: &Group) -> Ordering {
 
 /// `width` is the key and measure arity every group shares. Duplicate keys
 /// mean the input is not one complete fold and refuse. An `after` key absent
-/// from the groups refuses: the caller restarts at an admitted snapshot.
+/// from the groups refuses: the caller restarts at an admitted snapshot. The
+/// caller already holds every group, so `size` needs no bound of its own.
 pub fn order_groups(
     mut groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder], after: Option<&[Value]>, size: usize,
 ) -> Result<GroupPage> {
     let (keys, measures) = width;
-    if !(1..=MAX_ANSWER_ROWS as usize).contains(&size) {
-        return Err(invalid("A group page holds 1 to 4096 groups"));
+    if size == 0 {
+        return Err(invalid("A group page holds at least one group"));
     }
     if order.iter().any(|order| match order.term {
         GroupTerm::Key(at) => at >= keys,
@@ -91,7 +92,7 @@ pub fn order_groups(
         Some(after) => 1 + groups.iter().position(|group| group.key == after)
             .ok_or_else(|| invalid("Stale group continuation"))?,
     };
-    let end = groups.len().min(start + size);
+    let end = groups.len().min(start.saturating_add(size));
     let resume = (end < groups.len()).then(|| groups[end - 1].key.clone());
     groups.truncate(end);
     groups.drain(..start);
@@ -160,6 +161,17 @@ mod tests {
             }
             assert_eq!(seen, (0..2048).map(Value::Int64).collect::<Vec<_>>());
         }
+    }
+
+    #[test]
+    fn one_page_may_hold_every_group_a_fold_admits() {
+        let groups: Vec<Group> = (0..8191).map(|at| Group { key: vec![Value::Int64(at)], measures: vec![Value::Int64(1)] }).collect();
+        for size in [8191, usize::MAX] {
+            let page = order_groups(groups.clone(), (1, 1), &[], Some(&[Value::Int64(0)]), size).unwrap();
+            assert_eq!((page.groups.len(), page.resume), (8190, None));
+        }
+        let page = order_groups(groups, (1, 1), &[], None, 5000).unwrap();
+        assert_eq!((page.groups.len(), page.resume), (5000, Some(vec![Value::Int64(4999)])));
     }
 
     #[test]

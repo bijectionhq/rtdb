@@ -25,6 +25,9 @@
 -- A join of several relationships is a tree over one base: each relationship reads its left key from the base or from an earlier relation that emits its rows.
 -- Each relationship decides its partners from that key alone, so every order that respects the tree folds the same groups.
 -- An unmatched left partner leaves its fields null, and a null key of a later relationship matches nothing.
+-- A tuple predicate tests each pair after matching, with null below every value and equal to null, so it drops an unmatched left row but never creates one.
+-- A conjunct may be tested as soon as every relation it names is composed, which changes the tuples held and never the groups.
+-- A dropped pair admits no group and charges no state, and still counts as folded.
 -- A group page orders complete groups by the declared terms and then by the full group key ascending, so every order is total.
 -- Group count, pairs folded and bytes held are separate bounds: one more group than declared is over bound, and state past the budget is ResourceExhausted.
 -- A group's key, accumulators, extrema and floating sums are charged before they are held, and a refused reduction answers nothing.
