@@ -17,10 +17,12 @@ pub mod spill;
 mod hash_spill;
 pub mod expression_execution;
 pub mod expressions;
+pub mod vectorized_filter;
 pub mod trace;
 pub mod join_filters;
 
 pub mod batch_join;
+mod vectorized_join;
 pub mod batches;
 pub mod unnest;
 pub mod cross;
@@ -42,6 +44,7 @@ pub fn cardinality_violation() -> rtdb_value::error::Anomaly {
 
 pub mod grouped;
 mod reduction;
+pub(crate) mod vectorized_agg;
 
 pub use reduction::{
     AggregateTypes, NumericCell, ScalarAccumulator, ScalarState, SumFactory,
@@ -66,3 +69,5 @@ mod scalar_key;
 pub use scalar_key::{ScalarColumn, ScalarKey, plain_key_metadata};
 pub mod window;
 pub mod errors;
+#[cfg(test)]
+mod vectorized_tests;

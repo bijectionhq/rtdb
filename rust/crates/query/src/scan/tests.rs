@@ -2494,7 +2494,7 @@ async fn grouped_reductions_keep_first_seen_keys_and_emit_counts_as_arrow() {
     let mut arrow = crate::operators::build_columns(Arc::clone(&runtime), execution.clone()).await.unwrap().expect("Expected Arrow aggregate");
     let batch = arrow.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
-    assert!(matches!(batch.columns[0], rtdb_columnar::Column::Selected(_)));
+    assert!(matches!(batch.columns[0], rtdb_columnar::Column::Arrow { .. }));
     assert!(matches!(batch.columns[1], rtdb_columnar::Column::Arrow { .. }));
     let rows: Vec<_> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect();
     assert_eq!(rows, [vec![Value::I64(2), Value::I64(2)], vec![Value::I64(1), Value::I64(1)]]);

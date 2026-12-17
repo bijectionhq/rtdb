@@ -18,7 +18,7 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
-use crate::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort};
+use crate::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
 
 use super::{
     BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, RunFile, RunReader, SortPlan, SortWork,
@@ -115,12 +115,54 @@ impl BatchSort {
         let limit = usize::try_from(self.plan.limit).unwrap_or(usize::MAX);
         let retained_rows = (limit != 0 && limit <= context.options().top_k_rows)
             .then(|| limit.saturating_mul(2).max(context.options().batch_rows));
+        let mut top_k = if self.semantic_page_rows.is_none()
+            && retained_rows.is_some()
+            && orders_consistently(&key_types.values)
+        {
+            TopKHeap::try_new(limit, &key_types.values, &self.plan, &self.key_columns)?
+        } else {
+            None
+        };
 
         while let Some(batch) = input.next_batch().await? {
             context.check_cancelled()?;
             if batch.len == 0 {
                 continue;
             }
+            let batch = if let Some(heap) = &mut top_k {
+                match heap.push_batch(batch, &self.plan)? {
+                    None => {
+                        if heap.len() >= limit
+                            && let Some(bound) = input.remaining()
+                            && heap.cutoff_precedes(&self.plan, self.shape, &bound)?
+                        {
+                            key_types.validate()?;
+                            let heap = top_k.take().expect("active TopK heap");
+                            let offset = usize::try_from(std::mem::take(&mut self.offset)).unwrap_or(usize::MAX);
+                            return Ok(Sorted::Memory(heap.finish(offset, &self.plan)?));
+                        }
+                        rtdb_effects::consume_budget().await;
+                        continue;
+                    }
+                    Some(fallback_batch) => {
+                        let heap = top_k.take().expect("active TopK heap");
+                        if let Some(surviving) = heap.into_fallback_batch(&self.plan)? {
+                            let row_bytes = sort_input_bytes(&surviving, &self.key_columns, context)?;
+                            block.append(
+                                surviving,
+                                row_bytes,
+                                &self.key_columns,
+                                self.shape,
+                                &mut key_types,
+                                &self.plan,
+                            )?;
+                        }
+                        fallback_batch
+                    }
+                }
+            } else {
+                batch
+            };
             if self.semantic_page_rows.is_some() {
                 total_rows = total_rows.checked_add(batch.len).ok_or_else(sort_size_error)?;
                 logical_run_rows += batch.len;
@@ -190,6 +232,13 @@ impl BatchSort {
             rtdb_effects::consume_budget().await;
         }
         drop(input);
+        if let Some(heap) = top_k.take() {
+            if heap.len() > 0 {
+                key_types.validate()?;
+            }
+            let offset = usize::try_from(std::mem::take(&mut self.offset)).unwrap_or(usize::MAX);
+            return Ok(Sorted::Memory(heap.finish(offset, &self.plan)?));
+        }
         if let Some(page_rows) = &mut self.semantic_page_rows {
             logical_runs += usize::from(logical_run_rows != 0);
             *page_rows = if logical_runs > 1 { BLOCK_ROWS + 1 } else { total_rows };
@@ -411,9 +460,9 @@ struct Block {
     scratch: Arc<MemoryReservation>,
 }
 
-struct Source {
-    batch: ColumnBatch,
-    remaining: usize,
+pub(super) struct Source {
+    pub(super) batch: ColumnBatch,
+    pub(super) remaining: usize,
 }
 
 impl Block {
@@ -636,7 +685,7 @@ fn types_cover_scalar(known: &LogicalType, scalar: &ScalarType) -> bool {
     }
 }
 
-fn is_bound_comparable_type(ty: &LogicalType) -> bool {
+pub(super) fn is_bound_comparable_type(ty: &LogicalType) -> bool {
     ty.legs().iter().all(|leg| {
         matches!(
             leg,
@@ -666,11 +715,11 @@ fn is_bound_comparable_type(ty: &LogicalType) -> bool {
     })
 }
 
-struct MemoryRun {
-    batches: Vec<Option<Source>>,
-    positions: Vec<(usize, usize)>,
-    order: std::vec::IntoIter<usize>,
-    _scratch: Arc<MemoryReservation>,
+pub(super) struct MemoryRun {
+    pub(super) batches: Vec<Option<Source>>,
+    pub(super) positions: Vec<(usize, usize)>,
+    pub(super) order: std::vec::IntoIter<usize>,
+    pub(super) _scratch: Arc<MemoryReservation>,
 }
 
 impl MemoryRun {
@@ -790,7 +839,7 @@ fn gather<'a>(
     gather_rows(&sources, &rows, columns, GatherCustody::Compact, memory)
 }
 
-fn key_bound(batch: &ColumnBatch, columns: &[usize], row: usize, slot: usize) -> Result<usize> {
+pub(super) fn key_bound(batch: &ColumnBatch, columns: &[usize], row: usize, slot: usize) -> Result<usize> {
     let base = columns
         .len()
         .checked_mul(slot)

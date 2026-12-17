@@ -1,0 +1,1396 @@
+//! Comprehensive unit and randomized differential equivalence tests for the
+//! four vectorized Arrow operator fast paths:
+//! 1. Vectorized columnar filter evaluation (`vectorized_filter.rs`)
+//! 2. Vectorized columnar aggregations and primitive `GROUP BY` (`vectorized_agg.rs`)
+//! 3. Vectorized bounded Top-K sort (`sort/top_k.rs`)
+//! 4. Vectorized primitive hash-join build & probe (`vectorized_join.rs`)
+
+use std::cmp::Ordering;
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use arrow_array::{
+    ArrayRef, BinaryArray, BooleanArray, Float64Array, Int64Array, NullArray, StringArray,
+    TimestampMicrosecondArray,
+};
+use async_trait::async_trait;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, SelectedColumn};
+use rtdb_eval::Program;
+use rtdb_plan::{
+    AggregateExpr, AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, NamedExpr,
+    Relation, RelationNode, Schema, SortExpr, UnaryOp,
+};
+use rtdb_value::{
+    error::Result,
+    float_order::f64_key,
+    id::{StatsSeed, TableIids},
+    logical::{LogicalType, ScalarType, TimeUnit},
+    order::{Direction, OrderKey},
+    value::Value,
+    zone::ZoneId,
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::aggregate::AggregateCursor;
+use crate::aggregate::fixtures::{TestExecution, TestOptions};
+use crate::batch_join::{BatchJoin, JoinWork, ProbeInput, key_order};
+use crate::join_filters::JoinProbe;
+use crate::join_key::JoinLayout;
+use crate::keys::KeyWork;
+use crate::sort::BatchSort;
+use crate::spill::{SpillFile, SpillReader, SpillRegion, SpillWriter};
+use crate::vectorized_filter::{try_eval_predicate_selection, try_eval_truth};
+use crate::{BatchInput, EmittedRelation};
+
+// ============================================================================
+// Shared helpers & deterministic PRNG
+// ============================================================================
+
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    fn range(&mut self, upper: usize) -> usize {
+        (self.next_u64() as usize) % upper
+    }
+}
+
+fn plan_field(id: u32, name: &str, data_type: LogicalType) -> Field {
+    Field {
+        id: ColumnId(id),
+        name: name.into(),
+        qualifier: None,
+        qualified_only: false,
+        unnamed: false,
+        data_type,
+    }
+}
+
+fn arrow_col(name: &str, array: ArrayRef, logical: LogicalType) -> Column {
+    let field = Arc::new(rtdb_columnar::to_field(name, &logical).unwrap());
+    Column::Arrow { array, field, logical: Some(logical) }
+}
+
+fn make_batch(columns: Vec<Column>, len: usize, memory: &Arc<MemoryBudget>) -> ColumnBatch {
+    let charge = memory.reserve(4096).unwrap();
+    ColumnBatch::settled(columns, len, charge).unwrap()
+}
+
+fn collect_rows(batches: &[ColumnBatch]) -> Vec<Vec<Value>> {
+    let mut rows = Vec::new();
+    for batch in batches {
+        for r in 0..batch.len {
+            let row = batch.columns.iter().map(|c| c.value(r).unwrap()).collect();
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+fn assert_value_bit_eq(actual: &Value, expected: &Value, context: &str) {
+    match (actual, expected) {
+        (Value::F64(a), Value::F64(b)) => {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "{context}: f64 bit mismatch: actual={a:?} ({:#x}) vs expected={b:?} ({:#x})",
+                a.to_bits(),
+                b.to_bits()
+            );
+        }
+        (Value::F32(a), Value::F32(b)) => {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "{context}: f32 bit mismatch: actual={a:?} vs expected={b:?}"
+            );
+        }
+        _ => assert_eq!(actual, expected, "{context}"),
+    }
+}
+
+fn assert_rows_bit_eq(actual: &[Vec<Value>], expected: &[Vec<Value>], context: &str) {
+    assert_eq!(
+        actual.len(),
+        expected.len(),
+        "{context}: row count mismatch: actual={} vs expected={}",
+        actual.len(),
+        expected.len()
+    );
+    for (i, (a, e)) in actual.iter().zip(expected.iter()).enumerate() {
+        assert_eq!(a.len(), e.len(), "{context} row {i}: column count mismatch");
+        for (c, (av, ev)) in a.iter().zip(e.iter()).enumerate() {
+            assert_value_bit_eq(av, ev, &format!("{context} row {i} col {c}"));
+        }
+    }
+}
+
+struct VecBatches(VecDeque<ColumnBatch>);
+
+#[async_trait]
+impl BatchCursor for VecBatches {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        Ok(self.0.pop_front())
+    }
+}
+
+async fn drain_cursor(mut cursor: impl BatchCursor) -> Result<Vec<ColumnBatch>> {
+    let mut out = Vec::new();
+    while let Some(batch) = cursor.next_batch().await? {
+        if batch.len > 0 {
+            out.push(batch);
+        }
+    }
+    Ok(out)
+}
+
+// ============================================================================
+// 1. Vectorized Filter Differential Tests
+// ============================================================================
+
+fn assert_filter_equiv(
+    expr: &Expr,
+    schema: &Schema,
+    batch: &ColumnBatch,
+    exec: &TestExecution,
+    expect_fast_path: bool,
+    label: &str,
+) {
+    let program = Program::bind_builtin(expr, schema).unwrap();
+    let vec_truth = try_eval_truth(&program, batch, &exec.expressions).unwrap();
+    let vec_sel = try_eval_predicate_selection(&program, batch, &exec.expressions).unwrap();
+    if expect_fast_path {
+        assert!(vec_truth.is_some(), "{label}: expected vectorized truth fast path");
+        assert!(vec_sel.is_some(), "{label}: expected vectorized selection fast path");
+    } else {
+        assert!(vec_truth.is_none(), "{label}: expected fallback on truth");
+        assert!(vec_sel.is_none(), "{label}: expected fallback on selection");
+    }
+    let ref_truth = exec.expressions.eval_program_truth_fallback(&program, batch).unwrap();
+    let ref_sel = exec.expressions.eval_program_selection_fallback(&program, batch).unwrap();
+
+    if let Some(vt) = vec_truth {
+        assert_eq!(vt, ref_truth, "{label}: 3-valued truth mismatch");
+    }
+    if let Some(vs) = vec_sel {
+        assert_eq!(vs.count(), ref_sel.count(), "{label}: selection count mismatch");
+        for row in 0..batch.len {
+            assert_eq!(vs.contains(row), ref_sel.contains(row), "{label}: selection bit mismatch at row {row}");
+        }
+    }
+    // Also verify the public entry point agrees with reference.
+    let pub_sel = exec.expressions.eval_program_selection(&program, batch).unwrap();
+    assert_eq!(pub_sel.count(), ref_sel.count(), "{label}: public selection count mismatch");
+    for row in 0..batch.len {
+        assert_eq!(pub_sel.contains(row), ref_sel.contains(row), "{label}: public selection mismatch at row {row}");
+    }
+}
+
+#[test]
+fn vectorized_filter_matches_reference_across_types_nulls_floats_and_3vl() {
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+    let ts_ty = LogicalType::Scalar(ScalarType::Timestamp {
+        unit: TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    })
+    .maybe();
+
+    let fields = vec![
+        plan_field(0, "i1", LogicalType::Scalar(ScalarType::I64).maybe()),
+        plan_field(1, "i2", LogicalType::Scalar(ScalarType::I64).maybe()),
+        plan_field(2, "f1", LogicalType::Scalar(ScalarType::F64).maybe()),
+        plan_field(3, "f2", LogicalType::Scalar(ScalarType::F64).maybe()),
+        plan_field(4, "b1", LogicalType::Scalar(ScalarType::Bool).maybe()),
+        plan_field(5, "b2", LogicalType::Scalar(ScalarType::Bool).maybe()),
+        plan_field(6, "s1", LogicalType::Scalar(ScalarType::Utf8).maybe()),
+        plan_field(7, "s2", LogicalType::Scalar(ScalarType::Utf8).maybe()),
+        plan_field(8, "bin1", LogicalType::Scalar(ScalarType::Binary).maybe()),
+        plan_field(9, "ts1", ts_ty.clone()),
+        plan_field(10, "all_null", LogicalType::Null),
+    ];
+    let schema = Schema::new(fields.clone()).unwrap();
+
+    // Non-64-aligned batch length (71 rows) with NULLs, -0.0, +0.0, NaN, -NaN, inf, empty strings.
+    let neg_nan = f64::from_bits(0xfff8_0000_0000_0007);
+    let len = 71;
+    let mut i1_vals = Vec::with_capacity(len);
+    let mut i2_vals = Vec::with_capacity(len);
+    let mut f1_vals = Vec::with_capacity(len);
+    let mut f2_vals = Vec::with_capacity(len);
+    let mut b1_vals = Vec::with_capacity(len);
+    let mut b2_vals = Vec::with_capacity(len);
+    let mut s1_vals = Vec::with_capacity(len);
+    let mut s2_vals = Vec::with_capacity(len);
+    let mut bin_vals: Vec<Option<&[u8]>> = Vec::with_capacity(len);
+    let mut ts_vals = Vec::with_capacity(len);
+
+    let float_pool = [
+        None,
+        Some(f64::NEG_INFINITY),
+        Some(-10.5),
+        Some(-0.0),
+        Some(0.0),
+        Some(1.5),
+        Some(f64::INFINITY),
+        Some(f64::NAN),
+        Some(neg_nan),
+    ];
+    let str_pool = [None, Some(""), Some("a"), Some("ab"), Some("b"), Some("long_prefix_12345")];
+    let bin_pool: [Option<&[u8]>; 4] = [None, Some(b""), Some(b"\x00\xff"), Some(b"xyz")];
+
+    for r in 0..len {
+        i1_vals.push(if r % 5 == 0 { None } else { Some((r as i64) - 20) });
+        i2_vals.push(if r % 7 == 0 { None } else { Some((r as i64 % 9) - 4) });
+        f1_vals.push(float_pool[r % float_pool.len()]);
+        f2_vals.push(float_pool[(r * 3 + 1) % float_pool.len()]);
+        b1_vals.push(match r % 3 { 0 => Some(true), 1 => Some(false), _ => None });
+        b2_vals.push(match (r / 3) % 3 { 0 => Some(true), 1 => Some(false), _ => None });
+        s1_vals.push(str_pool[r % str_pool.len()]);
+        s2_vals.push(str_pool[(r * 2 + 1) % str_pool.len()]);
+        bin_vals.push(bin_pool[r % bin_pool.len()]);
+        ts_vals.push(if r % 6 == 0 { None } else { Some(1_700_000_000_000_000 + (r as i64) * 1000) });
+    }
+
+    let batch = make_batch(
+        vec![
+            arrow_col("i1", Arc::new(Int64Array::from(i1_vals)), fields[0].data_type.clone()),
+            arrow_col("i2", Arc::new(Int64Array::from(i2_vals)), fields[1].data_type.clone()),
+            arrow_col("f1", Arc::new(Float64Array::from(f1_vals)), fields[2].data_type.clone()),
+            arrow_col("f2", Arc::new(Float64Array::from(f2_vals)), fields[3].data_type.clone()),
+            arrow_col("b1", Arc::new(BooleanArray::from(b1_vals)), fields[4].data_type.clone()),
+            arrow_col("b2", Arc::new(BooleanArray::from(b2_vals)), fields[5].data_type.clone()),
+            arrow_col("s1", Arc::new(StringArray::from(s1_vals)), fields[6].data_type.clone()),
+            arrow_col("s2", Arc::new(StringArray::from(s2_vals)), fields[7].data_type.clone()),
+            arrow_col("bin1", Arc::new(BinaryArray::from(bin_vals)), fields[8].data_type.clone()),
+            arrow_col(
+                "ts1",
+                Arc::new(TimestampMicrosecondArray::from(ts_vals).with_timezone("UTC")),
+                ts_ty.clone(),
+            ),
+            arrow_col("all_null", Arc::new(NullArray::new(len)), LogicalType::Null),
+        ],
+        len,
+        mem,
+    );
+
+    let ops = [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq];
+
+    // Int64 col-vs-lit, lit-vs-col, col-vs-col
+    for op in ops {
+        assert_filter_equiv(&Expr::binary(op, fields[0].expression(), Expr::Literal(Value::I64(0))), &schema, &batch, &exec, true, "i64 col op lit");
+        assert_filter_equiv(&Expr::binary(op, Expr::Literal(Value::I64(5)), fields[0].expression()), &schema, &batch, &exec, true, "i64 lit op col");
+        assert_filter_equiv(&Expr::binary(op, fields[0].expression(), fields[1].expression()), &schema, &batch, &exec, true, "i64 col op col");
+    }
+
+    // Float64 with -0.0, +0.0, NaN, finite, NULL
+    for lit in [Value::F64(-0.0), Value::F64(0.0), Value::F64(f64::NAN), Value::F64(1.5), Value::Null] {
+        for op in ops {
+            assert_filter_equiv(&Expr::binary(op, fields[2].expression(), Expr::Literal(lit.clone())), &schema, &batch, &exec, true, "f64 col op lit");
+        }
+    }
+    for op in ops {
+        assert_filter_equiv(&Expr::binary(op, fields[2].expression(), fields[3].expression()), &schema, &batch, &exec, true, "f64 col op col");
+    }
+
+    // Boolean, Utf8, Binary, Timestamp, all-NULL
+    for op in ops {
+        assert_filter_equiv(&Expr::binary(op, fields[4].expression(), Expr::Literal(Value::Bool(true))), &schema, &batch, &exec, true, "bool col op lit");
+        assert_filter_equiv(&Expr::binary(op, fields[4].expression(), fields[5].expression()), &schema, &batch, &exec, true, "bool col op col");
+        assert_filter_equiv(&Expr::binary(op, fields[6].expression(), Expr::Literal(Value::Utf8("ab".into()))), &schema, &batch, &exec, true, "utf8 col op lit");
+        assert_filter_equiv(&Expr::binary(op, fields[6].expression(), fields[7].expression()), &schema, &batch, &exec, true, "utf8 col op col");
+        assert_filter_equiv(&Expr::binary(op, fields[8].expression(), Expr::Literal(Value::Binary(b"\x00\xff".to_vec()))), &schema, &batch, &exec, true, "bin col op lit");
+        assert_filter_equiv(
+            &Expr::binary(op, fields[9].expression(), Expr::Literal(Value::Timestamp {
+                value: 1_700_000_000_020_000,
+                unit: TimeUnit::Microsecond,
+                timezone: Some("UTC".into()),
+            })),
+            &schema, &batch, &exec, true, "ts col op lit",
+        );
+    }
+
+    // Exhaustive 3-valued AND / OR / NOT / IS NULL / IS NOT NULL / IS TRUE / IS FALSE / IS UNKNOWN
+    for unary in [UnaryOp::Not, UnaryOp::IsNull, UnaryOp::IsNotNull, UnaryOp::IsTrue, UnaryOp::IsFalse, UnaryOp::IsUnknown] {
+        assert_filter_equiv(&Expr::unary(unary, fields[4].expression()), &schema, &batch, &exec, true, "unary on bool");
+    }
+    assert_filter_equiv(&Expr::unary(UnaryOp::IsNull, fields[10].expression()), &schema, &batch, &exec, true, "is null on NullArray");
+    assert_filter_equiv(&Expr::unary(UnaryOp::IsNotNull, fields[10].expression()), &schema, &batch, &exec, true, "is not null on NullArray");
+    assert_filter_equiv(&Expr::binary(BinaryOp::And, fields[4].expression(), fields[5].expression()), &schema, &batch, &exec, true, "3vl AND");
+    assert_filter_equiv(&Expr::binary(BinaryOp::Or, fields[4].expression(), fields[5].expression()), &schema, &batch, &exec, true, "3vl OR");
+
+    // IN and NOT IN (empty, small, large > 8, with NULL, with -0.0 and NaN)
+    let large_i64_set: Vec<Expr> = (0..12).map(|v| Expr::Literal(Value::I64(v * 3 - 10))).collect();
+    let mut large_with_null = large_i64_set.clone();
+    large_with_null.push(Expr::Literal(Value::Null));
+    for negated in [false, true] {
+        assert_filter_equiv(&Expr::In { expr: Box::new(fields[0].expression()), values: vec![], negated }, &schema, &batch, &exec, true, "i64 empty IN");
+        assert_filter_equiv(&Expr::In { expr: Box::new(fields[0].expression()), values: vec![Expr::Literal(Value::I64(-10)), Expr::Literal(Value::I64(5))], negated }, &schema, &batch, &exec, true, "i64 small IN");
+        assert_filter_equiv(&Expr::In { expr: Box::new(fields[0].expression()), values: large_i64_set.clone(), negated }, &schema, &batch, &exec, true, "i64 large IN");
+        assert_filter_equiv(&Expr::In { expr: Box::new(fields[0].expression()), values: large_with_null.clone(), negated }, &schema, &batch, &exec, true, "i64 large IN with NULL");
+        assert_filter_equiv(
+            &Expr::In {
+                expr: Box::new(fields[2].expression()),
+                values: vec![Expr::Literal(Value::F64(0.0)), Expr::Literal(Value::F64(f64::NAN)), Expr::Literal(Value::Null)],
+                negated,
+            },
+            &schema, &batch, &exec, true, "f64 IN with 0.0, NaN, NULL",
+        );
+        assert_filter_equiv(
+            &Expr::In {
+                expr: Box::new(fields[6].expression()),
+                values: vec![Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("".into())), Expr::Literal(Value::Null)],
+                negated,
+            },
+            &schema, &batch, &exec, true, "utf8 IN with NULL",
+        );
+    }
+
+    // Compound predicate tree
+    let compound = Expr::binary(
+        BinaryOp::Or,
+        Expr::binary(
+            BinaryOp::And,
+            Expr::binary(BinaryOp::Gt, fields[0].expression(), Expr::Literal(Value::I64(-5))),
+            Expr::unary(UnaryOp::Not, Expr::binary(BinaryOp::Lt, fields[2].expression(), Expr::Literal(Value::F64(0.0)))),
+        ),
+        Expr::binary(
+            BinaryOp::And,
+            Expr::unary(UnaryOp::IsNotNull, fields[6].expression()),
+            Expr::In {
+                expr: Box::new(fields[6].expression()),
+                values: vec![Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))],
+                negated: false,
+            },
+        ),
+    );
+    assert_filter_equiv(&compound, &schema, &batch, &exec, true, "compound 3vl filter");
+
+    // Cross-type coercion falls back cleanly (`expect_fast_path = false`) and still matches!
+    let cross_type = Expr::binary(BinaryOp::Eq, fields[0].expression(), fields[2].expression());
+    assert_filter_equiv(&cross_type, &schema, &batch, &exec, false, "i64 = f64 fallback");
+
+    // Empty batch
+    let empty_batch = make_batch(
+        vec![
+            arrow_col("i1", Arc::new(Int64Array::from(Vec::<Option<i64>>::new())), fields[0].data_type.clone()),
+            arrow_col("i2", Arc::new(Int64Array::from(Vec::<Option<i64>>::new())), fields[1].data_type.clone()),
+            arrow_col("f1", Arc::new(Float64Array::from(Vec::<Option<f64>>::new())), fields[2].data_type.clone()),
+            arrow_col("f2", Arc::new(Float64Array::from(Vec::<Option<f64>>::new())), fields[3].data_type.clone()),
+            arrow_col("b1", Arc::new(BooleanArray::from(Vec::<Option<bool>>::new())), fields[4].data_type.clone()),
+            arrow_col("b2", Arc::new(BooleanArray::from(Vec::<Option<bool>>::new())), fields[5].data_type.clone()),
+            arrow_col("s1", Arc::new(StringArray::from(Vec::<Option<&str>>::new())), fields[6].data_type.clone()),
+            arrow_col("s2", Arc::new(StringArray::from(Vec::<Option<&str>>::new())), fields[7].data_type.clone()),
+            arrow_col("bin1", Arc::new(BinaryArray::from(Vec::<Option<&[u8]>>::new())), fields[8].data_type.clone()),
+            arrow_col("ts1", Arc::new(TimestampMicrosecondArray::from(Vec::<Option<i64>>::new()).with_timezone("UTC")), ts_ty),
+            arrow_col("all_null", Arc::new(NullArray::new(0)), LogicalType::Null),
+        ],
+        0,
+        mem,
+    );
+    assert_filter_equiv(&compound, &schema, &empty_batch, &exec, true, "empty batch compound");
+
+    drop((batch, empty_batch));
+    let mem_budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(mem_budget.used_bytes(), 0);
+}
+
+#[test]
+fn vectorized_filter_randomized_differential_fuzz() {
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+    let fields = vec![
+        plan_field(0, "a", LogicalType::Scalar(ScalarType::I64).maybe()),
+        plan_field(1, "b", LogicalType::Scalar(ScalarType::F64).maybe()),
+        plan_field(2, "c", LogicalType::Scalar(ScalarType::Bool).maybe()),
+        plan_field(3, "d", LogicalType::Scalar(ScalarType::Utf8).maybe()),
+    ];
+    let schema = Schema::new(fields.clone()).unwrap();
+    let mut rng = Rng::new(0xdead_beef_cafe_1234);
+
+    let ops = [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq];
+    let float_vals = [-0.0, 0.0, 1.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+    let str_vals = ["", "alpha", "beta", "gamma", "delta"];
+
+    for trial in 0..40 {
+        let len = match trial % 5 {
+            0 => 0,
+            1 => 1,
+            2 => 63,
+            3 => 64,
+            _ => 137,
+        };
+        let a: Vec<Option<i64>> = (0..len).map(|_| if rng.range(4) == 0 { None } else { Some(rng.range(11) as i64 - 5) }).collect();
+        let b: Vec<Option<f64>> = (0..len).map(|_| if rng.range(4) == 0 { None } else { Some(float_vals[rng.range(float_vals.len())]) }).collect();
+        let c: Vec<Option<bool>> = (0..len).map(|_| match rng.range(3) { 0 => None, 1 => Some(false), _ => Some(true) }).collect();
+        let d: Vec<Option<&str>> = (0..len).map(|_| if rng.range(4) == 0 { None } else { Some(str_vals[rng.range(str_vals.len())]) }).collect();
+        let batch = make_batch(
+            vec![
+                arrow_col("a", Arc::new(Int64Array::from(a)), fields[0].data_type.clone()),
+                arrow_col("b", Arc::new(Float64Array::from(b)), fields[1].data_type.clone()),
+                arrow_col("c", Arc::new(BooleanArray::from(c)), fields[2].data_type.clone()),
+                arrow_col("d", Arc::new(StringArray::from(d)), fields[3].data_type.clone()),
+            ],
+            len,
+            mem,
+        );
+
+        let mk_atom = |rng: &mut Rng| -> Expr {
+            match rng.range(7) {
+                0 => Expr::binary(ops[rng.range(6)], fields[0].expression(), Expr::Literal(Value::I64(rng.range(11) as i64 - 5))),
+                1 => Expr::binary(ops[rng.range(6)], fields[1].expression(), Expr::Literal(Value::F64(float_vals[rng.range(float_vals.len())]))),
+                2 => fields[2].expression(),
+                3 => Expr::binary(ops[rng.range(6)], fields[3].expression(), Expr::Literal(Value::Utf8(str_vals[rng.range(str_vals.len())].into()))),
+                4 => Expr::unary(if rng.range(2) == 0 { UnaryOp::IsNull } else { UnaryOp::IsNotNull }, fields[rng.range(4)].expression()),
+                5 => {
+                    let n = rng.range(5);
+                    let mut vals: Vec<Expr> = (0..n).map(|_| Expr::Literal(Value::I64(rng.range(11) as i64 - 5))).collect();
+                    if rng.range(2) == 0 { vals.push(Expr::Literal(Value::Null)); }
+                    Expr::In { expr: Box::new(fields[0].expression()), values: vals, negated: rng.range(2) == 0 }
+                }
+                _ => Expr::unary(UnaryOp::Not, fields[2].expression()),
+            }
+        };
+
+        let p1 = mk_atom(&mut rng);
+        let p2 = mk_atom(&mut rng);
+        let p3 = mk_atom(&mut rng);
+        let pred = Expr::binary(
+            if rng.range(2) == 0 { BinaryOp::And } else { BinaryOp::Or },
+            Expr::binary(if rng.range(2) == 0 { BinaryOp::And } else { BinaryOp::Or }, p1, p2),
+            if rng.range(2) == 0 { Expr::unary(UnaryOp::Not, p3) } else { p3 },
+        );
+        assert_filter_equiv(&pred, &schema, &batch, &exec, true, &format!("fuzz trial {trial}"));
+    }
+}
+
+// ============================================================================
+// 2. Vectorized Aggregation & GROUP BY Differential Tests
+// ============================================================================
+
+#[tokio::test]
+async fn vectorized_global_aggregates_match_reference_with_edge_cases() {
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+
+    let f_i64 = plan_field(0, "vi", LogicalType::Scalar(ScalarType::I64).maybe());
+    let f_f64 = plan_field(1, "vf", LogicalType::Scalar(ScalarType::F64).maybe());
+    let f_str = plan_field(2, "vs", LogicalType::Scalar(ScalarType::Utf8).maybe());
+    let f_null = plan_field(3, "vn", LogicalType::Scalar(ScalarType::I64).maybe());
+    let input_schema = Schema::new(vec![f_i64.clone(), f_f64.clone(), f_str.clone(), f_null.clone()]).unwrap();
+    let input_rel = Arc::new(Relation::new(input_schema.clone(), RelationNode::Values { rows: vec![] }).unwrap());
+
+    let aggs = vec![
+        AggregateExpr { field: plan_field(10, "c_star", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(11, "c_i64", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::Count, argument: Some(f_i64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(12, "sum_i64", LogicalType::Scalar(ScalarType::I64).maybe()), function: AggregateFunction::Sum, argument: Some(f_i64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(13, "avg_i64", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Average, argument: Some(f_i64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(14, "min_i64", LogicalType::Scalar(ScalarType::I64).maybe()), function: AggregateFunction::Min, argument: Some(f_i64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(15, "max_i64", LogicalType::Scalar(ScalarType::I64).maybe()), function: AggregateFunction::Max, argument: Some(f_i64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(16, "sum_f64", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Sum, argument: Some(f_f64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(17, "avg_f64", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Average, argument: Some(f_f64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(18, "min_f64", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Min, argument: Some(f_f64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(19, "max_f64", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Max, argument: Some(f_f64.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(20, "min_str", LogicalType::Scalar(ScalarType::Utf8).maybe()), function: AggregateFunction::Min, argument: Some(f_str.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(21, "max_str", LogicalType::Scalar(ScalarType::Utf8).maybe()), function: AggregateFunction::Max, argument: Some(f_str.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(22, "sum_all_null", LogicalType::Scalar(ScalarType::I64).maybe()), function: AggregateFunction::Sum, argument: Some(f_null.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(23, "cnt_all_null", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::Count, argument: Some(f_null.expression()), distinct: false, filter: None, order_by: vec![] },
+    ];
+    let out_schema = Schema::new(aggs.iter().map(|a| a.field.clone()).collect()).unwrap();
+    let rel = Arc::new(Relation::new(out_schema, RelationNode::Aggregate {
+        input: input_rel,
+        groups: vec![],
+        aggregates: aggs.clone(),
+    }).unwrap());
+    let runtime = EmittedRelation::derive(rel, &[], mem).unwrap();
+
+    // Multi-batch with i64 wrapping overflow (i64::MAX + 10), -0.0 / +0.0, NaN, NULLs, all-NULL col.
+    let b1 = make_batch(
+        vec![
+            arrow_col("vi", Arc::new(Int64Array::from(vec![Some(i64::MAX), None, Some(10)])), f_i64.data_type.clone()),
+            arrow_col("vf", Arc::new(Float64Array::from(vec![Some(-0.0), Some(0.0), None])), f_f64.data_type.clone()),
+            arrow_col("vs", Arc::new(StringArray::from(vec![Some("zeta"), None, Some("alpha")])), f_str.data_type.clone()),
+            arrow_col("vn", Arc::new(NullArray::new(3)), LogicalType::Null),
+        ],
+        3,
+        mem,
+    );
+    let b2 = make_batch(
+        vec![
+            arrow_col("vi", Arc::new(Int64Array::from(vec![Some(-5), Some(i64::MIN)])), f_i64.data_type.clone()),
+            arrow_col("vf", Arc::new(Float64Array::from(vec![Some(2.5), Some(f64::NAN)])), f_f64.data_type.clone()),
+            arrow_col("vs", Arc::new(StringArray::from(vec![Some(""), Some("omega")])), f_str.data_type.clone()),
+            arrow_col("vn", Arc::new(Int64Array::from(vec![None, None])), f_null.data_type.clone()),
+        ],
+        2,
+        mem,
+    );
+
+    let cursor = AggregateCursor::from_batches(
+        BatchInput::native(Box::new(VecBatches(VecDeque::from([b1, b2])))),
+        input_schema,
+        vec![],
+        aggs,
+        runtime,
+        exec.clone(),
+    )
+    .unwrap();
+    let out = drain_cursor(cursor).await.unwrap();
+    let rows = collect_rows(&out);
+    assert_eq!(rows.len(), 1);
+    let r = &rows[0];
+    assert_eq!(r[0], Value::I64(5)); // COUNT(*)
+    assert_eq!(r[1], Value::I64(4)); // COUNT(vi)
+    let expected_sum_i64 = i64::MAX.wrapping_add(10).wrapping_add(-5).wrapping_add(i64::MIN);
+    assert_eq!(r[2], Value::I64(expected_sum_i64));
+    let expected_avg_i64 = ((i64::MAX as f64) + 10.0 + (-5.0) + (i64::MIN as f64)) / 4.0;
+    assert_value_bit_eq(&r[3], &Value::F64(expected_avg_i64), "avg_i64");
+    assert_eq!(r[4], Value::I64(i64::MIN)); // MIN(vi)
+    assert_eq!(r[5], Value::I64(i64::MAX)); // MAX(vi)
+    assert!(matches!(r[6], Value::F64(v) if v.is_nan())); // SUM(vf) with NaN
+    assert!(matches!(r[7], Value::F64(v) if v.is_nan())); // AVG(vf) with NaN
+    assert_value_bit_eq(&r[8], &Value::F64(-0.0), "min_f64 preserves -0.0 < +0.0");
+    assert!(matches!(r[9], Value::F64(v) if v.is_nan())); // MAX(vf) = NaN (> +inf)
+    assert_eq!(r[10], Value::Utf8("".into())); // MIN(vs)
+    assert_eq!(r[11], Value::Utf8("zeta".into())); // MAX(vs)
+    assert_eq!(r[12], Value::Null); // SUM(all_null)
+    assert_eq!(r[13], Value::I64(0)); // COUNT(all_null)
+
+    drop((out, rows));
+    let mem_budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(mem_budget.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn vectorized_grouped_multi_key_and_filter_matches_reference_row_evaluator() {
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+    let ts_ty = LogicalType::Scalar(ScalarType::Timestamp {
+        unit: TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    })
+    .maybe();
+
+    let f_k1 = plan_field(0, "k1", LogicalType::Scalar(ScalarType::I64).maybe());
+    let f_k2 = plan_field(1, "k2", LogicalType::Scalar(ScalarType::Utf8).maybe());
+    let f_k3 = plan_field(2, "k3", LogicalType::Scalar(ScalarType::Bool).maybe());
+    let f_k4 = plan_field(3, "k4", ts_ty.clone());
+    let f_vi = plan_field(4, "vi", LogicalType::Scalar(ScalarType::I64).maybe());
+    let f_vf = plan_field(5, "vf", LogicalType::Scalar(ScalarType::F64).maybe());
+    let f_vs = plan_field(6, "vs", LogicalType::Scalar(ScalarType::Utf8).maybe());
+    let input_schema = Schema::new(vec![
+        f_k1.clone(), f_k2.clone(), f_k3.clone(), f_k4.clone(), f_vi.clone(), f_vf.clone(), f_vs.clone(),
+    ])
+    .unwrap();
+    let input_rel = Arc::new(Relation::new(input_schema.clone(), RelationNode::Values { rows: vec![] }).unwrap());
+
+    let mut rng = Rng::new(0x1337_babe_9999);
+    let total_rows = 450usize;
+    let mut k1_all = Vec::with_capacity(total_rows);
+    let mut k2_all = Vec::with_capacity(total_rows);
+    let mut k3_all = Vec::with_capacity(total_rows);
+    let mut k4_all = Vec::with_capacity(total_rows);
+    let mut vi_all = Vec::with_capacity(total_rows);
+    let mut vf_all = Vec::with_capacity(total_rows);
+    let mut vs_all = Vec::with_capacity(total_rows);
+    let str_keys = ["", "g0", "g1", "g2", "g3", "g4", "g5"];
+    let float_vals = [-0.0, 0.0, 1.25, -3.5, 42.0, f64::NAN];
+
+    for _ in 0..total_rows {
+        k1_all.push(if rng.range(6) == 0 { None } else { Some((rng.range(12) as i64) - 2) });
+        k2_all.push(if rng.range(6) == 0 { None } else { Some(str_keys[rng.range(str_keys.len())].to_owned()) });
+        k3_all.push(match rng.range(3) { 0 => None, 1 => Some(false), _ => Some(true) });
+        k4_all.push(if rng.range(5) == 0 { None } else { Some(1_000_000 * (rng.range(4) as i64)) });
+        vi_all.push(if rng.range(5) == 0 { None } else { Some((rng.range(200) as i64) - 100) });
+        vf_all.push(if rng.range(5) == 0 { None } else { Some(float_vals[rng.range(float_vals.len())]) });
+        vs_all.push(if rng.range(5) == 0 { None } else { Some(format!("val_{}", rng.range(30))) });
+    }
+
+    // Split across uneven batches (sizes 0, 17, 64, 100, rest) to exercise multi-batch rehashing.
+    let splits = [0, 0, 17, 81, 181, total_rows];
+    let build_batches = || -> VecDeque<ColumnBatch> {
+        let mut q = VecDeque::new();
+        for w in splits.windows(2) {
+            let (s, e) = (w[0], w[1]);
+            let len = e - s;
+            let b = make_batch(
+                vec![
+                    arrow_col("k1", Arc::new(Int64Array::from(k1_all[s..e].to_vec())), f_k1.data_type.clone()),
+                    arrow_col("k2", Arc::new(StringArray::from(k2_all[s..e].iter().map(|v| v.as_deref()).collect::<Vec<_>>())), f_k2.data_type.clone()),
+                    arrow_col("k3", Arc::new(BooleanArray::from(k3_all[s..e].to_vec())), f_k3.data_type.clone()),
+                    arrow_col("k4", Arc::new(TimestampMicrosecondArray::from(k4_all[s..e].to_vec()).with_timezone("UTC")), ts_ty.clone()),
+                    arrow_col("vi", Arc::new(Int64Array::from(vi_all[s..e].to_vec())), f_vi.data_type.clone()),
+                    arrow_col("vf", Arc::new(Float64Array::from(vf_all[s..e].to_vec())), f_vf.data_type.clone()),
+                    arrow_col("vs", Arc::new(StringArray::from(vs_all[s..e].iter().map(|v| v.as_deref()).collect::<Vec<_>>())), f_vs.data_type.clone()),
+                ],
+                len,
+                mem,
+            );
+            q.push_back(b);
+        }
+        q
+    };
+
+    // Test single-key I64, single-key Utf8, single-key Bool, single-key Timestamp, and multi-key (I64, Utf8, Bool).
+    let key_configs: Vec<Vec<usize>> = vec![vec![0], vec![1], vec![2], vec![3], vec![0, 1], vec![0, 2, 3]];
+
+    for key_cols in key_configs {
+        let groups: Vec<NamedExpr> = key_cols
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                let src = &input_schema.fields()[c];
+                NamedExpr { field: plan_field(100 + i as u32, &src.name, src.data_type.clone()), expr: src.expression() }
+            })
+            .collect();
+        let filter_expr = Some(Expr::binary(BinaryOp::Gt, f_vi.expression(), Expr::Literal(Value::I64(-50))));
+        let aggs = vec![
+            AggregateExpr { field: plan_field(200, "c_star", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] },
+            AggregateExpr { field: plan_field(201, "c_vi_f", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::Count, argument: Some(f_vi.expression()), distinct: false, filter: filter_expr.clone(), order_by: vec![] },
+            AggregateExpr { field: plan_field(202, "sum_vi", LogicalType::Scalar(ScalarType::I64).maybe()), function: AggregateFunction::Sum, argument: Some(f_vi.expression()), distinct: false, filter: None, order_by: vec![] },
+            AggregateExpr { field: plan_field(203, "avg_vi", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Average, argument: Some(f_vi.expression()), distinct: false, filter: filter_expr.clone(), order_by: vec![] },
+            AggregateExpr { field: plan_field(204, "min_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Min, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
+            AggregateExpr { field: plan_field(205, "max_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Max, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
+            AggregateExpr { field: plan_field(206, "min_vs", LogicalType::Scalar(ScalarType::Utf8).maybe()), function: AggregateFunction::Min, argument: Some(f_vs.expression()), distinct: false, filter: None, order_by: vec![] },
+            AggregateExpr { field: plan_field(207, "max_vs", LogicalType::Scalar(ScalarType::Utf8).maybe()), function: AggregateFunction::Max, argument: Some(f_vs.expression()), distinct: false, filter: None, order_by: vec![] },
+        ];
+        let mut out_fields: Vec<Field> = groups.iter().map(|g| g.field.clone()).collect();
+        out_fields.extend(aggs.iter().map(|a| a.field.clone()));
+        let rel = Arc::new(Relation::new(
+            Schema::new(out_fields).unwrap(),
+            RelationNode::Aggregate { input: Arc::clone(&input_rel), groups: groups.clone(), aggregates: aggs.clone() },
+        ).unwrap());
+        let runtime = EmittedRelation::derive(rel, &[], mem).unwrap();
+
+        let cursor = AggregateCursor::from_batches(
+            BatchInput::native(Box::new(VecBatches(build_batches()))),
+            input_schema.clone(),
+            groups,
+            aggs,
+            runtime,
+            exec.clone(),
+        )
+        .unwrap();
+        let actual_batches = drain_cursor(cursor).await.unwrap();
+        let actual = collect_rows(&actual_batches);
+
+        // Compute independent reference row-by-row in first-seen group order.
+        #[derive(Default)]
+        struct RefGroup {
+            c_star: i64,
+            c_vi_f: i64,
+            sum_vi: Option<i64>,
+            avg_sum: f64,
+            avg_cnt: i64,
+            min_vf: Option<f64>,
+            max_vf: Option<f64>,
+            min_vs: Option<String>,
+            max_vs: Option<String>,
+        }
+        let mut key_order_list: Vec<Vec<Value>> = Vec::new();
+        let mut ref_states: Vec<RefGroup> = Vec::new();
+
+        for r in 0..total_rows {
+            let key: Vec<Value> = key_cols
+                .iter()
+                .map(|&c| match c {
+                    0 => k1_all[r].map_or(Value::Null, Value::I64),
+                    1 => k2_all[r].clone().map_or(Value::Null, Value::Utf8),
+                    2 => k3_all[r].map_or(Value::Null, Value::Bool),
+                    3 => k4_all[r].map_or(Value::Null, |v| Value::Timestamp {
+                        value: v,
+                        unit: TimeUnit::Microsecond,
+                        timezone: Some("UTC".into()),
+                    }),
+                    _ => unreachable!(),
+                })
+                .collect();
+            let gid = match key_order_list.iter().position(|existing| existing == &key) {
+                Some(id) => id,
+                None => {
+                    let id = ref_states.len();
+                    key_order_list.push(key);
+                    ref_states.push(RefGroup::default());
+                    id
+                }
+            };
+            let st = &mut ref_states[gid];
+            st.c_star += 1;
+            let pass_filter = vi_all[r].is_some_and(|v| v > -50);
+            if let Some(v) = vi_all[r] {
+                st.sum_vi = Some(st.sum_vi.map_or(v, |s| s.wrapping_add(v)));
+                if pass_filter {
+                    st.c_vi_f += 1;
+                    if st.avg_cnt == 0 { st.avg_sum = v as f64; } else { st.avg_sum += v as f64; }
+                    st.avg_cnt += 1;
+                }
+            }
+            if let Some(v) = vf_all[r] {
+                if st.min_vf.is_none_or(|p| f64_key(v) < f64_key(p)) { st.min_vf = Some(v); }
+                if st.max_vf.is_none_or(|p| f64_key(v) > f64_key(p)) { st.max_vf = Some(v); }
+            }
+            if let Some(s) = &vs_all[r] {
+                if st.min_vs.as_ref().is_none_or(|p| s.as_bytes() < p.as_bytes()) { st.min_vs = Some(s.clone()); }
+                if st.max_vs.as_ref().is_none_or(|p| s.as_bytes() > p.as_bytes()) { st.max_vs = Some(s.clone()); }
+            }
+        }
+
+        let expected: Vec<Vec<Value>> = key_order_list
+            .into_iter()
+            .zip(ref_states)
+            .map(|(mut key, st)| {
+                key.push(Value::I64(st.c_star));
+                key.push(Value::I64(st.c_vi_f));
+                key.push(st.sum_vi.map_or(Value::Null, Value::I64));
+                key.push(if st.avg_cnt == 0 { Value::Null } else { Value::F64(st.avg_sum / st.avg_cnt as f64) });
+                key.push(st.min_vf.map_or(Value::Null, Value::F64));
+                key.push(st.max_vf.map_or(Value::Null, Value::F64));
+                key.push(st.min_vs.map_or(Value::Null, Value::Utf8));
+                key.push(st.max_vs.map_or(Value::Null, Value::Utf8));
+                key
+            })
+            .collect();
+
+        assert_rows_bit_eq(&actual, &expected, &format!("GROUP BY cols={key_cols:?}"));
+    }
+
+    let mem_budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(mem_budget.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn vectorized_grouped_demotes_cleanly_on_midstream_selected_batch() {
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+    let f_k = plan_field(0, "k", LogicalType::Scalar(ScalarType::I64).maybe());
+    let f_v = plan_field(1, "v", LogicalType::Scalar(ScalarType::I64).maybe());
+    let schema = Schema::new(vec![f_k.clone(), f_v.clone()]).unwrap();
+    let input_rel = Arc::new(Relation::new(schema.clone(), RelationNode::Values { rows: vec![] }).unwrap());
+    let groups = vec![NamedExpr { field: plan_field(10, "k", f_k.data_type.clone()), expr: f_k.expression() }];
+    let aggs = vec![AggregateExpr {
+        field: plan_field(11, "s", f_v.data_type.clone()),
+        function: AggregateFunction::Sum,
+        argument: Some(f_v.expression()),
+        distinct: false,
+        filter: None,
+        order_by: vec![],
+    }];
+    let rel = Arc::new(Relation::new(
+        Schema::new(vec![groups[0].field.clone(), aggs[0].field.clone()]).unwrap(),
+        RelationNode::Aggregate { input: input_rel, groups: groups.clone(), aggregates: aggs.clone() },
+    ).unwrap());
+    let runtime = EmittedRelation::derive(rel, &[], mem).unwrap();
+
+    // Batch 1: flat Arrow (uses VectorizedGroupTable + VectorizedAccumulator).
+    let b1 = make_batch(
+        vec![
+            arrow_col("k", Arc::new(Int64Array::from(vec![Some(1), Some(2), None])), f_k.data_type.clone()),
+            arrow_col("v", Arc::new(Int64Array::from(vec![Some(10), Some(20), Some(30)])), f_v.data_type.clone()),
+        ],
+        3,
+        mem,
+    );
+    // Batch 2: SelectedColumn (forces mid-stream demotion of both key table and accumulator).
+    let k_src: ArrayRef = Arc::new(Int64Array::from(vec![Some(2), Some(3), None]));
+    let v_src: ArrayRef = Arc::new(Int64Array::from(vec![Some(5), Some(7), Some(11)]));
+    let k_field = Arc::new(rtdb_columnar::to_field("k", &f_k.data_type).unwrap());
+    let v_field = Arc::new(rtdb_columnar::to_field("v", &f_v.data_type).unwrap());
+    let sel_k = Column::Selected(SelectedColumn::new(
+        vec![Some((k_src, k_field, Some(f_k.data_type.clone()), None))],
+        Arc::new(vec![(0, 0), (0, 1), (0, 2)]),
+    ));
+    let sel_v = Column::Selected(SelectedColumn::new(
+        vec![Some((v_src, v_field, Some(f_v.data_type.clone()), None))],
+        Arc::new(vec![(0, 0), (0, 1), (0, 2)]),
+    ));
+    let b2 = make_batch(vec![sel_k, sel_v], 3, mem);
+
+    let cursor = AggregateCursor::from_batches(
+        BatchInput::native(Box::new(VecBatches(VecDeque::from([b1, b2])))),
+        schema,
+        groups,
+        aggs,
+        runtime,
+        exec.clone(),
+    )
+    .unwrap();
+    let out = drain_cursor(cursor).await.unwrap();
+    let rows = collect_rows(&out);
+    assert_eq!(
+        rows,
+        vec![
+            vec![Value::I64(1), Value::I64(10)],
+            vec![Value::I64(2), Value::I64(25)],
+            vec![Value::Null, Value::I64(41)],
+            vec![Value::I64(3), Value::I64(7)],
+        ]
+    );
+}
+
+// ============================================================================
+// 3. Vectorized Bounded Top-K Differential Tests
+// ============================================================================
+
+#[tokio::test]
+async fn vectorized_top_k_matches_full_stable_sort_across_types_ties_nulls_and_offsets() {
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+    let ts_ty = LogicalType::Scalar(ScalarType::Timestamp {
+        unit: TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    })
+    .maybe();
+
+    let f_i = plan_field(0, "ki", LogicalType::Scalar(ScalarType::I64).maybe());
+    let f_f = plan_field(1, "kf", LogicalType::Scalar(ScalarType::F64).maybe());
+    let f_s = plan_field(2, "ks", LogicalType::Scalar(ScalarType::Utf8).maybe());
+    let f_t = plan_field(3, "kt", ts_ty.clone());
+    let f_id = plan_field(4, "seq", LogicalType::Scalar(ScalarType::I64));
+    let schema = Schema::new(vec![f_i.clone(), f_f.clone(), f_s.clone(), f_t.clone(), f_id.clone()]).unwrap();
+
+    let mut rng = Rng::new(0xfeed_face_4242);
+    let total_rows = 320usize;
+    let float_pool = [f64::NEG_INFINITY, -2.5, -0.0, 0.0, 2.5, f64::INFINITY, f64::NAN];
+    // Include long shared >8-byte prefixes to exercise byte-prefix tie-breaking!
+    let str_pool = [
+        "",
+        "same_8bp_aaa",
+        "same_8bp_aab",
+        "same_8bp_aac",
+        "same_8bp_a",
+        "zzz",
+    ];
+    let mut ki = Vec::with_capacity(total_rows);
+    let mut kf = Vec::with_capacity(total_rows);
+    let mut ks = Vec::with_capacity(total_rows);
+    let mut kt = Vec::with_capacity(total_rows);
+    let mut seq = Vec::with_capacity(total_rows);
+    for r in 0..total_rows {
+        ki.push(if rng.range(6) == 0 { None } else { Some((rng.range(15) as i64) - 7) });
+        kf.push(if rng.range(6) == 0 { None } else { Some(float_pool[rng.range(float_pool.len())]) });
+        ks.push(if rng.range(6) == 0 { None } else { Some(str_pool[rng.range(str_pool.len())].to_owned()) });
+        kt.push(if rng.range(6) == 0 { None } else { Some(1_000_000 * (rng.range(20) as i64)) });
+        seq.push(r as i64);
+    }
+
+    let make_input = || -> VecDeque<ColumnBatch> {
+        let mut q = VecDeque::new();
+        let mut pos = 0;
+        let sizes = [11, 0, 37, 64, 53, 80, 75];
+        for sz in sizes {
+            let end = (pos + sz).min(total_rows);
+            let len = end - pos;
+            q.push_back(make_batch(
+                vec![
+                    arrow_col("ki", Arc::new(Int64Array::from(ki[pos..end].to_vec())), f_i.data_type.clone()),
+                    arrow_col("kf", Arc::new(Float64Array::from(kf[pos..end].to_vec())), f_f.data_type.clone()),
+                    arrow_col("ks", Arc::new(StringArray::from(ks[pos..end].iter().map(|s| s.as_deref()).collect::<Vec<_>>())), f_s.data_type.clone()),
+                    arrow_col("kt", Arc::new(TimestampMicrosecondArray::from(kt[pos..end].to_vec()).with_timezone("UTC")), ts_ty.clone()),
+                    arrow_col("seq", Arc::new(Int64Array::from(seq[pos..end].to_vec())), f_id.data_type.clone()),
+                ],
+                len,
+                mem,
+            ));
+            pos = end;
+        }
+        q
+    };
+
+    let full_rows: Vec<Vec<Value>> = (0..total_rows)
+        .map(|r| {
+            vec![
+                ki[r].map_or(Value::Null, Value::I64),
+                kf[r].map_or(Value::Null, Value::F64),
+                ks[r].clone().map_or(Value::Null, Value::Utf8),
+                kt[r].map_or(Value::Null, |v| Value::Timestamp { value: v, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+                Value::I64(seq[r]),
+            ]
+        })
+        .collect();
+
+    let order_specs: Vec<Vec<(usize, bool, bool)>> = vec![
+        vec![(0, false, false)],
+        vec![(0, true, true)],
+        vec![(1, false, false)],
+        vec![(1, true, false)],
+        vec![(2, false, true)],
+        vec![(2, true, false)],
+        vec![(3, false, false)],
+        vec![(1, false, false), (2, true, true)],
+        vec![(0, true, false), (2, false, false), (3, true, true)],
+    ];
+
+    for spec in order_specs {
+        let order: Vec<SortExpr> = spec
+            .iter()
+            .map(|&(col, desc, nf)| SortExpr {
+                expr: schema.fields()[col].expression(),
+                descending: desc,
+                nulls_first: nf,
+            })
+            .collect();
+
+        // Compute full stable reference sort using exact `OrderKey`.
+        let mut indices: Vec<usize> = (0..total_rows).collect();
+        let zone = ZoneId::utc();
+        indices.sort_by(|&a, &b| {
+            for &(col, desc, nf) in &spec {
+                let dir = Direction::new(desc, nf);
+                let ka = OrderKey::from_value(&full_rows[a][col], zone).unwrap();
+                let kb = OrderKey::from_value(&full_rows[b][col], zone).unwrap();
+                let ord = dir.compare_scalar(&ka, &kb).unwrap();
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            a.cmp(&b)
+        });
+
+        for (offset, fetch) in [(0u64, 10u64), (5, 15), (25, 25), (315, 20), (400, 10)] {
+            let limit = offset + fetch;
+            let sort = BatchSort::new(
+                BatchInput::native(Box::new(VecBatches(make_input()))),
+                schema.clone(),
+                order.clone(),
+                Arc::new(exec.clone()),
+                offset,
+                limit,
+            )
+            .unwrap();
+            let actual_batches = drain_cursor(sort).await.unwrap();
+            let actual = collect_rows(&actual_batches);
+
+            let start = (offset as usize).min(total_rows);
+            let end = (limit as usize).min(total_rows);
+            let expected: Vec<Vec<Value>> = indices[start..end].iter().map(|&i| full_rows[i].clone()).collect();
+
+            assert_rows_bit_eq(
+                &actual,
+                &expected,
+                &format!("TopK spec={spec:?} offset={offset} fetch={fetch}"),
+            );
+        }
+    }
+
+    let mem_budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(mem_budget.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn vectorized_top_k_compacts_large_unused_payloads_to_bounded_memory() {
+    // Tight sort_memory_bytes forces compaction across many batches with large payloads.
+    let exec = TestExecution::new(
+        TestOptions { batch_rows: 16, sort_memory_bytes: 128 * 1024 },
+        4 << 20,
+    );
+    let mem = &exec.context.memory;
+    let f_k = plan_field(0, "k", LogicalType::Scalar(ScalarType::I64));
+    let f_p = plan_field(1, "p", LogicalType::Scalar(ScalarType::Utf8));
+    let schema = Schema::new(vec![f_k.clone(), f_p.clone()]).unwrap();
+    let order = vec![SortExpr { expr: f_k.expression(), descending: false, nulls_first: false }];
+
+    let mut q = VecDeque::new();
+    for b in 0..20i64 {
+        let keys: Vec<i64> = (0..16).map(|i| (20 - b) * 100 + i).collect();
+        let payloads: Vec<String> = (0..16).map(|_| "x".repeat(4096)).collect();
+        q.push_back(make_batch(
+            vec![
+                arrow_col("k", Arc::new(Int64Array::from(keys)), f_k.data_type.clone()),
+                arrow_col("p", Arc::new(StringArray::from(payloads)), f_p.data_type.clone()),
+            ],
+            16,
+            mem,
+        ));
+    }
+
+    let sort = BatchSort::new(
+        BatchInput::native(Box::new(VecBatches(q))),
+        schema,
+        order,
+        Arc::new(exec.clone()),
+        2,
+        7,
+    )
+    .unwrap();
+    let out = drain_cursor(sort).await.unwrap();
+    let rows = collect_rows(&out);
+    let got_keys: Vec<i64> = rows
+        .iter()
+        .map(|r| match r[0] { Value::I64(v) => v, _ => panic!("expected i64") })
+        .collect();
+    assert_eq!(got_keys, vec![102, 103, 104, 105, 106]);
+
+    drop((out, rows));
+    let mem_budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(mem_budget.used_bytes(), 0);
+}
+
+// ============================================================================
+// 4. Vectorized Primitive Hash-Join Differential Tests
+// ============================================================================
+
+struct TestJoinWork {
+    memory: Arc<MemoryBudget>,
+    spill: Arc<SpillRegion>,
+    build_rows_limit: i64,
+}
+
+impl BatchWork for TestJoinWork {
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+    fn check_cancelled(&self) -> Result<()> { Ok(()) }
+}
+
+impl KeyWork for TestJoinWork {
+    fn timezone(&self) -> &str { "UTC" }
+    fn compare_key_values(
+        &self,
+        left: &Value,
+        right: &Value,
+        scope: &rtdb_budget::allocation::AllocationScope,
+    ) -> Result<Option<bool>> {
+        rtdb_lang::sql_eq_in_timezone(left, right, "UTC", scope)
+    }
+}
+
+impl JoinProbe for TestJoinWork {
+    fn default_database(&self) -> &str { "rtdb" }
+    fn table_rows(&self, _table: &rtdb_plan::QualifiedTable) -> Option<u64> { None }
+    fn table_iids(&self, _table: &rtdb_plan::QualifiedTable) -> Option<TableIids> { None }
+    fn stats_seed(&self, _database: &str) -> Option<StatsSeed> { None }
+}
+
+#[async_trait]
+impl JoinWork for TestJoinWork {
+    fn join_build_rows(&self) -> i64 { self.build_rows_limit }
+    async fn create_spill(&self) -> Result<SpillWriter> {
+        self.spill.create(&self.memory).await
+    }
+    async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader> {
+        file.reader(Arc::clone(&self.memory), [CancellationToken::new(), CancellationToken::new()]).await
+    }
+}
+
+fn reference_join(
+    build_rows: &[Vec<Value>],
+    probe_rows: &[Vec<Value>],
+    kind: JoinKind,
+    swapped: bool,
+) -> Vec<Vec<Value>> {
+    let build_left = !swapped;
+    let preserves_probe = matches!(kind, JoinKind::Full | JoinKind::Single)
+        || (kind == JoinKind::Left && !build_left)
+        || (kind == JoinKind::Right && build_left);
+    let tracks_build = kind == JoinKind::Full
+        || (kind == JoinKind::Left && build_left)
+        || (kind == JoinKind::Right && !build_left);
+
+    let keys_eq = |a: &Value, b: &Value| -> bool {
+        let an = matches!(a, Value::Null | Value::Undefined);
+        let bn = matches!(b, Value::Null | Value::Undefined);
+        if an || bn {
+            preserves_probe && an && bn
+        } else {
+            a == b
+        }
+    };
+
+    if matches!(kind, JoinKind::Semi | JoinKind::Anti) {
+        let want = kind == JoinKind::Semi;
+        return probe_rows
+            .iter()
+            .filter(|pr| {
+                let matched = build_rows.iter().any(|br| keys_eq(&br[0], &pr[0]));
+                matched == want
+            })
+            .cloned()
+            .collect();
+    }
+
+    let b_width = build_rows.first().map_or(2, Vec::len);
+    let p_width = probe_rows.first().map_or(2, Vec::len);
+    let mut unmatched = vec![true; build_rows.len()];
+    let mut out = Vec::new();
+
+    for pr in probe_rows {
+        let mut matched = false;
+        for (bi, br) in build_rows.iter().enumerate() {
+            if keys_eq(&br[0], &pr[0]) {
+                matched = true;
+                unmatched[bi] = false;
+                let mut row = Vec::with_capacity(b_width + p_width);
+                if swapped {
+                    row.extend(pr.iter().cloned());
+                    row.extend(br.iter().cloned());
+                } else {
+                    row.extend(br.iter().cloned());
+                    row.extend(pr.iter().cloned());
+                }
+                out.push(row);
+            }
+        }
+        if !matched && preserves_probe {
+            let mut row = Vec::with_capacity(b_width + p_width);
+            if swapped {
+                row.extend(pr.iter().cloned());
+                row.extend(std::iter::repeat_n(Value::Null, b_width));
+            } else {
+                row.extend(std::iter::repeat_n(Value::Null, b_width));
+                row.extend(pr.iter().cloned());
+            }
+            out.push(row);
+        }
+    }
+
+    if tracks_build {
+        for (bi, br) in build_rows.iter().enumerate() {
+            if unmatched[bi] {
+                let mut row = Vec::with_capacity(b_width + p_width);
+                if swapped {
+                    row.extend(std::iter::repeat_n(Value::Null, p_width));
+                    row.extend(br.iter().cloned());
+                } else {
+                    row.extend(br.iter().cloned());
+                    row.extend(std::iter::repeat_n(Value::Null, p_width));
+                }
+                out.push(row);
+            }
+        }
+    }
+    out
+}
+
+async fn run_primitive_join_case(
+    key_ty: LogicalType,
+    build_batches: Vec<ColumnBatch>,
+    probe_batches: Vec<ColumnBatch>,
+    kind: JoinKind,
+    swapped: bool,
+    count_only: bool,
+    exec: &TestExecution,
+) -> Result<Vec<ColumnBatch>> {
+    let mem = &exec.context.memory;
+    let b_key = plan_field(0, "bk", key_ty.clone());
+    let b_val = plan_field(1, "bv", LogicalType::Scalar(ScalarType::I64));
+    let p_key = plan_field(2, "pk", key_ty);
+    let p_val = plan_field(3, "pv", LogicalType::Scalar(ScalarType::I64));
+
+    let b_schema = Schema::new(vec![b_key.clone(), b_val]).unwrap();
+    let p_schema = Schema::new(vec![p_key.clone(), p_val]).unwrap();
+    let b_rel = Arc::new(Relation::new(b_schema, RelationNode::Values { rows: vec![] }).unwrap());
+    let p_rel = Arc::new(Relation::new(p_schema, RelationNode::Values { rows: vec![] }).unwrap());
+    let cond = Expr::binary(BinaryOp::Eq, b_key.expression(), p_key.expression());
+    let layout = JoinLayout::new(&b_rel, &p_rel, Some(&cond), mem).unwrap();
+    let order = key_order(&layout).unwrap();
+    let probe_runtime = EmittedRelation::derive(p_rel, &[], mem).unwrap();
+
+    let probe_input = ProbeInput::new(probe_runtime, crate::BatchShape::Native, None, move |_| {
+        Box::pin(async move {
+            Ok(Some(Box::new(VecBatches(VecDeque::from(probe_batches))) as rtdb_columnar::BoxBatchCursor))
+        })
+    });
+    let work = Arc::new(TestJoinWork {
+        memory: Arc::clone(mem),
+        spill: Arc::new(SpillRegion::new(u64::MAX).unwrap()),
+        build_rows_limit: 100_000,
+    });
+    let mut join = BatchJoin::new(
+        BatchInput::native(Box::new(VecBatches(VecDeque::from(build_batches)))),
+        probe_input,
+        layout,
+        order,
+        exec.expressions.clone(),
+        work,
+    )
+    .with_kind(kind);
+    if swapped {
+        join = join.swapped(Some(mem.reserve(256).unwrap()));
+    }
+    if count_only {
+        join = join.counting_rows();
+    }
+    drain_cursor(join).await
+}
+
+#[tokio::test]
+async fn vectorized_primitive_hash_join_matches_reference_across_types_and_kinds() {
+    let exec = TestExecution::new(TestOptions::default(), 64 << 20);
+    let mem = &exec.context.memory;
+
+    // 1. Int64 keys with duplicates, NULLs, unmatched build & probe, across all join kinds!
+    let i64_ty = LogicalType::Scalar(ScalarType::I64).maybe();
+    let build_k: Vec<Option<i64>> = vec![Some(10), None, Some(20), Some(10), Some(30), None, Some(20)];
+    let build_v: Vec<i64> = (0..build_k.len() as i64).collect();
+    let probe_k: Vec<Option<i64>> = vec![Some(20), None, Some(99), Some(10), Some(20)];
+    let probe_v: Vec<i64> = (100..100 + probe_k.len() as i64).collect();
+
+    let build_ref: Vec<Vec<Value>> = build_k.iter().zip(&build_v).map(|(k, &v)| vec![k.map_or(Value::Null, Value::I64), Value::I64(v)]).collect();
+    let probe_ref: Vec<Vec<Value>> = probe_k.iter().zip(&probe_v).map(|(k, &v)| vec![k.map_or(Value::Null, Value::I64), Value::I64(v)]).collect();
+
+    let mk_i64_build = || {
+        vec![
+            make_batch(vec![
+                arrow_col("bk", Arc::new(Int64Array::from(build_k[..3].to_vec())), i64_ty.clone()),
+                arrow_col("bv", Arc::new(Int64Array::from(build_v[..3].to_vec())), LogicalType::Scalar(ScalarType::I64)),
+            ], 3, mem),
+            make_batch(vec![
+                arrow_col("bk", Arc::new(Int64Array::from(build_k[3..].to_vec())), i64_ty.clone()),
+                arrow_col("bv", Arc::new(Int64Array::from(build_v[3..].to_vec())), LogicalType::Scalar(ScalarType::I64)),
+            ], build_k.len() - 3, mem),
+        ]
+    };
+    let mk_i64_probe = || {
+        vec![
+            make_batch(vec![
+                arrow_col("pk", Arc::new(Int64Array::from(probe_k[..2].to_vec())), i64_ty.clone()),
+                arrow_col("pv", Arc::new(Int64Array::from(probe_v[..2].to_vec())), LogicalType::Scalar(ScalarType::I64)),
+            ], 2, mem),
+            make_batch(vec![
+                arrow_col("pk", Arc::new(Int64Array::from(probe_k[2..].to_vec())), i64_ty.clone()),
+                arrow_col("pv", Arc::new(Int64Array::from(probe_v[2..].to_vec())), LogicalType::Scalar(ScalarType::I64)),
+            ], probe_k.len() - 2, mem),
+        ]
+    };
+
+    for (kind, swapped) in [
+        (JoinKind::Inner, false),
+        (JoinKind::Inner, true),
+        (JoinKind::Left, false),
+        (JoinKind::Left, true),
+        (JoinKind::Right, false),
+        (JoinKind::Right, true),
+        (JoinKind::Full, false),
+        (JoinKind::Full, true),
+        (JoinKind::Semi, false),
+        (JoinKind::Anti, false),
+    ] {
+        let out = run_primitive_join_case(i64_ty.clone(), mk_i64_build(), mk_i64_probe(), kind, swapped, false, &exec)
+            .await
+            .unwrap();
+        let actual = collect_rows(&out);
+        let expected = reference_join(&build_ref, &probe_ref, kind, swapped);
+        assert_rows_bit_eq(&actual, &expected, &format!("I64 join kind={kind:?} swapped={swapped}"));
+    }
+
+    // Inner count_only fast path
+    let count_out = run_primitive_join_case(i64_ty.clone(), mk_i64_build(), mk_i64_probe(), JoinKind::Inner, false, true, &exec)
+        .await
+        .unwrap();
+    let count_rows: usize = count_out.iter().map(|b| b.len).sum();
+    let expected_inner = reference_join(&build_ref, &probe_ref, JoinKind::Inner, false).len();
+    assert_eq!(count_rows, expected_inner, "Inner count_only row count mismatch");
+
+    // Single join cardinality violation error on duplicate key
+    let single_err = run_primitive_join_case(i64_ty.clone(), mk_i64_build(), mk_i64_probe(), JoinKind::Single, false, false, &exec)
+        .await;
+    assert!(single_err.is_err(), "Single join must fail on duplicate key match");
+
+    // 2. Utf8, Binary, and Zoned Timestamp primitive equi-joins across Inner, Left, Semi, Anti!
+    let utf8_ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let bk_s = vec![Some("alpha"), None, Some("beta"), Some("alpha"), Some("")];
+    let pk_s = vec![Some("beta"), Some("missing"), None, Some("alpha"), Some("")];
+    let b_ref_s: Vec<Vec<Value>> = bk_s.iter().enumerate().map(|(i, k)| vec![k.map_or(Value::Null, |s| Value::Utf8(s.into())), Value::I64(i as i64)]).collect();
+    let p_ref_s: Vec<Vec<Value>> = pk_s.iter().enumerate().map(|(i, k)| vec![k.map_or(Value::Null, |s| Value::Utf8(s.into())), Value::I64(10 + i as i64)]).collect();
+    for kind in [JoinKind::Inner, JoinKind::Left, JoinKind::Full, JoinKind::Semi, JoinKind::Anti] {
+        let bb = vec![make_batch(vec![
+            arrow_col("bk", Arc::new(StringArray::from(bk_s.clone())), utf8_ty.clone()),
+            arrow_col("bv", Arc::new(Int64Array::from((0..bk_s.len() as i64).collect::<Vec<_>>())), LogicalType::Scalar(ScalarType::I64)),
+        ], bk_s.len(), mem)];
+        let pb = vec![make_batch(vec![
+            arrow_col("pk", Arc::new(StringArray::from(pk_s.clone())), utf8_ty.clone()),
+            arrow_col("pv", Arc::new(Int64Array::from((10..10 + pk_s.len() as i64).collect::<Vec<_>>())), LogicalType::Scalar(ScalarType::I64)),
+        ], pk_s.len(), mem)];
+        let out = run_primitive_join_case(utf8_ty.clone(), bb, pb, kind, false, false, &exec).await.unwrap();
+        assert_rows_bit_eq(&collect_rows(&out), &reference_join(&b_ref_s, &p_ref_s, kind, false), &format!("Utf8 join {kind:?}"));
+    }
+
+    let bin_ty = LogicalType::Scalar(ScalarType::Binary).maybe();
+    let bk_b: Vec<Option<&[u8]>> = vec![Some(b"\x01\x02"), None, Some(b"\xff"), Some(b"\x01\x02")];
+    let pk_b: Vec<Option<&[u8]>> = vec![Some(b"\x01\x02"), Some(b"\x00"), None];
+    let b_ref_b: Vec<Vec<Value>> = bk_b.iter().enumerate().map(|(i, k)| vec![k.map_or(Value::Null, |s| Value::Binary(s.to_vec())), Value::I64(i as i64)]).collect();
+    let p_ref_b: Vec<Vec<Value>> = pk_b.iter().enumerate().map(|(i, k)| vec![k.map_or(Value::Null, |s| Value::Binary(s.to_vec())), Value::I64(10 + i as i64)]).collect();
+    for kind in [JoinKind::Inner, JoinKind::Left, JoinKind::Semi, JoinKind::Anti] {
+        let bb = vec![make_batch(vec![
+            arrow_col("bk", Arc::new(BinaryArray::from(bk_b.clone())), bin_ty.clone()),
+            arrow_col("bv", Arc::new(Int64Array::from((0..bk_b.len() as i64).collect::<Vec<_>>())), LogicalType::Scalar(ScalarType::I64)),
+        ], bk_b.len(), mem)];
+        let pb = vec![make_batch(vec![
+            arrow_col("pk", Arc::new(BinaryArray::from(pk_b.clone())), bin_ty.clone()),
+            arrow_col("pv", Arc::new(Int64Array::from((10..10 + pk_b.len() as i64).collect::<Vec<_>>())), LogicalType::Scalar(ScalarType::I64)),
+        ], pk_b.len(), mem)];
+        let out = run_primitive_join_case(bin_ty.clone(), bb, pb, kind, false, false, &exec).await.unwrap();
+        assert_rows_bit_eq(&collect_rows(&out), &reference_join(&b_ref_b, &p_ref_b, kind, false), &format!("Binary join {kind:?}"));
+    }
+
+    let ts_ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe();
+    let bk_t = vec![Some(1000i64), None, Some(2000), Some(1000)];
+    let pk_t = vec![Some(1000i64), Some(3000), None];
+    let b_ref_t: Vec<Vec<Value>> = bk_t.iter().enumerate().map(|(i, k)| vec![
+        k.map_or(Value::Null, |v| Value::Timestamp { value: v, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        Value::I64(i as i64),
+    ]).collect();
+    let p_ref_t: Vec<Vec<Value>> = pk_t.iter().enumerate().map(|(i, k)| vec![
+        k.map_or(Value::Null, |v| Value::Timestamp { value: v, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        Value::I64(10 + i as i64),
+    ]).collect();
+    for kind in [JoinKind::Inner, JoinKind::Left, JoinKind::Semi, JoinKind::Anti] {
+        let bb = vec![make_batch(vec![
+            arrow_col("bk", Arc::new(TimestampMicrosecondArray::from(bk_t.clone()).with_timezone("UTC")), ts_ty.clone()),
+            arrow_col("bv", Arc::new(Int64Array::from((0..bk_t.len() as i64).collect::<Vec<_>>())), LogicalType::Scalar(ScalarType::I64)),
+        ], bk_t.len(), mem)];
+        let pb = vec![make_batch(vec![
+            arrow_col("pk", Arc::new(TimestampMicrosecondArray::from(pk_t.clone()).with_timezone("UTC")), ts_ty.clone()),
+            arrow_col("pv", Arc::new(Int64Array::from((10..10 + pk_t.len() as i64).collect::<Vec<_>>())), LogicalType::Scalar(ScalarType::I64)),
+        ], pk_t.len(), mem)];
+        let out = run_primitive_join_case(ts_ty.clone(), bb, pb, kind, false, false, &exec).await.unwrap();
+        assert_rows_bit_eq(&collect_rows(&out), &reference_join(&b_ref_t, &p_ref_t, kind, false), &format!("Timestamp join {kind:?}"));
+    }
+
+    // 3. All-NULL probe batch (`NullArray`) and mid-stream SelectedColumn probe fallback!
+    let all_null_probe = vec![make_batch(vec![
+        arrow_col("pk", Arc::new(NullArray::new(3)), LogicalType::Null),
+        arrow_col("pv", Arc::new(Int64Array::from(vec![100, 101, 102])), LogicalType::Scalar(ScalarType::I64)),
+    ], 3, mem)];
+    let all_null_ref: Vec<Vec<Value>> = (100..103).map(|v| vec![Value::Null, Value::I64(v)]).collect();
+    let out_anti_null = run_primitive_join_case(i64_ty.clone(), mk_i64_build(), all_null_probe, JoinKind::Anti, false, false, &exec)
+        .await
+        .unwrap();
+    assert_rows_bit_eq(&collect_rows(&out_anti_null), &reference_join(&build_ref, &all_null_ref, JoinKind::Anti, false), "Anti all-NULL probe");
+
+    let sel_src: ArrayRef = Arc::new(Int64Array::from(probe_k.clone()));
+    let sel_field = Arc::new(rtdb_columnar::to_field("pk", &i64_ty).unwrap());
+    let sel_col = Column::Selected(SelectedColumn::new(
+        vec![Some((sel_src, sel_field, Some(i64_ty.clone()), None))],
+        Arc::new((0..probe_k.len()).map(|r| (0, r)).collect()),
+    ));
+    let sel_probe = vec![make_batch(vec![
+        sel_col,
+        arrow_col("pv", Arc::new(Int64Array::from(probe_v.clone())), LogicalType::Scalar(ScalarType::I64)),
+    ], probe_k.len(), mem)];
+    let out_sel = run_primitive_join_case(i64_ty.clone(), mk_i64_build(), sel_probe, JoinKind::Inner, false, false, &exec)
+        .await
+        .unwrap();
+    assert_rows_bit_eq(&collect_rows(&out_sel), &reference_join(&build_ref, &probe_ref, JoinKind::Inner, false), "SelectedColumn probe fallback");
+
+    drop((count_out, out_anti_null, out_sel));
+    let mem_budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(mem_budget.used_bytes(), 0);
+}

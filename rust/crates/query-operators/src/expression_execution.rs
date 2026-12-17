@@ -80,6 +80,17 @@ impl ExpressionExecution {
         program: &Program,
         batch: &ColumnBatch,
     ) -> Result<PredicateSelection> {
+        if let Some(selection) = crate::vectorized_filter::try_eval_predicate_selection(program, batch, self)? {
+            return Ok(selection);
+        }
+        self.eval_program_selection_fallback(program, batch)
+    }
+
+    pub fn eval_program_selection_fallback(
+        &self,
+        program: &Program,
+        batch: &ColumnBatch,
+    ) -> Result<PredicateSelection> {
         let scope = self.scope()?;
         let cancellation = TokenCancellation {
             query: self.context.cancellation(),
@@ -96,6 +107,17 @@ impl ExpressionExecution {
     }
 
     pub fn eval_program_truth(
+        &self,
+        program: &Program,
+        batch: &ColumnBatch,
+    ) -> Result<Vec<Option<bool>>> {
+        if let Some(truth) = crate::vectorized_filter::try_eval_truth(program, batch, self)? {
+            return Ok(truth);
+        }
+        self.eval_program_truth_fallback(program, batch)
+    }
+
+    pub fn eval_program_truth_fallback(
         &self,
         program: &Program,
         batch: &ColumnBatch,

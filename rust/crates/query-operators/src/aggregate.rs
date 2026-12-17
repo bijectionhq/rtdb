@@ -20,6 +20,7 @@ use crate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_plan::EmissionMode;
 use crate::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
+use crate::vectorized_agg::{VectorizedAccumulator, VectorizedGroupTable, try_accumulate_counts};
 use rtdb_columnar::gather::{SelectionCustody, project_columns};
 use crate::{invalid, sort::{SortOptions, SortWork}};
 use crate::{hash_spill::{self, HashLayout, HashPartitions, HashWriter}, spill::SpillAccess};
@@ -129,13 +130,30 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let bytes = self.aggregates.len().checked_mul(std::mem::size_of::<AggregateColumn>())
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate column container overflow"))?;
         let reservation = self.execution.memory().reserve(bytes)?;
-        let columns = self.aggregates.iter().map(|aggregate| AggregateColumn::new(aggregate, &self.schema, &self.execution)).collect::<Result<_>>()?;
+        let columns = self.aggregates.iter()
+            .zip(self.runtime.aggregates()?)
+            .map(|(aggregate, types)| AggregateColumn::new(aggregate, types, &self.schema, &self.execution))
+            .collect::<Result<_>>()?;
         Ok((columns, reservation))
     }
 
     async fn reduce_grouped(
         &mut self, input: BatchInput, mut spill: Option<GroupSpill>,
     ) -> Result<(Option<ReducedGroups>, Option<HashPartitions<1>>)> {
+        enum GroupIndex {
+            Vectorized(VectorizedGroupTable),
+            General(BatchKeyIndex),
+        }
+
+        impl GroupIndex {
+            fn len(&self) -> usize {
+                match self {
+                    Self::Vectorized(table) => table.len(),
+                    Self::General(index) => index.len(),
+                }
+            }
+        }
+
         let BatchInput { mut batches, shape } = input;
         let context = &self.execution;
         let memory = context.memory();
@@ -143,7 +161,10 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let key_schema = Schema::new(self.runtime.schema().fields()[..group_width].to_vec())?;
         let positions = Self::positions(&self.schema, &self.groups, &self.aggregates).ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
         let (group_positions, arguments) = positions.split_at(group_width);
-        let mut index = BatchKeyIndex::vector_hashing(context)?;
+        let mut index = match VectorizedGroupTable::try_new(&key_schema, memory)? {
+            Some(table) => GroupIndex::Vectorized(table),
+            None => GroupIndex::General(BatchKeyIndex::vector_hashing(context)?),
+        };
         let (mut columns, reservation) = self.accumulators()?;
         loop {
             let mut allowance = spill.as_ref().map(|spill| {
@@ -156,13 +177,13 @@ impl<W: AggregateWork> AggregateCursor<W> {
             if batch.len == 0 { continue; }
             let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>() + size_of::<bool>())
                 .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Group mapping exceeds addressable memory"))?)?;
-            let keys = KeyColumns::projection(&batch, group_positions);
             let mut mapping = Vec::with_capacity(batch.len);
             let mut admitted = Vec::with_capacity(batch.len);
-            index.admit_groups(keys, shape, context, &key_schema, |row, ordinal, first| {
+            let num_aggs = self.aggregates.len();
+            let mut admit_row = |row: usize, ordinal: usize, first: bool| -> Result<bool> {
                 // Once a key is deferred, freeze admissions so its later rows also go to spill.
                 let keep = if let Some(allowance) = &mut allowance && first {
-                    let bytes = group_positions.iter().try_fold(192 + 64 * self.aggregates.len(), |bytes, &position| {
+                    let bytes = group_positions.iter().try_fold(192 + 64 * num_aggs, |bytes, &position| {
                         Ok::<_, rtdb_value::error::Anomaly>(bytes.saturating_add(2usize.saturating_mul(batch.columns[position].bound(row)?)))
                     })?;
                     let keep = ordinal == 0 || bytes <= *allowance;
@@ -177,7 +198,36 @@ impl<W: AggregateWork> AggregateCursor<W> {
                     mapping.push(ordinal as i32);
                 }
                 Ok(keep)
-            })?;
+            };
+            let used_vectorized = match &mut index {
+                GroupIndex::Vectorized(table) => {
+                    table.try_admit_batch(&batch, group_positions, context, &mut admit_row)?
+                }
+                GroupIndex::General(_) => false,
+            };
+            if !used_vectorized {
+                if matches!(index, GroupIndex::Vectorized(_)) {
+                    let GroupIndex::Vectorized(table) = std::mem::replace(
+                        &mut index,
+                        GroupIndex::General(BatchKeyIndex::vector_hashing(context)?),
+                    ) else {
+                        unreachable!();
+                    };
+                    let GroupIndex::General(general) = &mut index else { unreachable!(); };
+                    if let Some(existing_keys) = table.into_group_keys(&key_schema)? {
+                        general.admit_groups(
+                            KeyColumns::from(&existing_keys),
+                            BatchShape::Native,
+                            context,
+                            &key_schema,
+                            |_, _, _| Ok(true),
+                        )?;
+                    }
+                }
+                let GroupIndex::General(general) = &mut index else { unreachable!(); };
+                let keys = KeyColumns::projection(&batch, group_positions);
+                general.admit_groups(keys, shape, context, &key_schema, admit_row)?;
+            }
             let batch = if mapping.len() == batch.len { batch } else {
                 let spill = spill.as_mut().expect("Only the initial grouping defers new keys");
                 let deferred = PredicateSelection::build(batch.len, memory, |bits| {
@@ -211,8 +261,11 @@ impl<W: AggregateWork> AggregateCursor<W> {
             }
             _ => None,
         };
-        let groups = index.into_group_keys(group_width, context)?
-            .map(|keys| ReducedGroups { keys, columns, _reservation: reservation });
+        let keys = match index {
+            GroupIndex::Vectorized(table) => table.into_group_keys(&key_schema)?,
+            GroupIndex::General(index) => index.into_group_keys(group_width, context)?,
+        };
+        let groups = keys.map(|keys| ReducedGroups { keys, columns, _reservation: reservation });
         Ok((groups, partitions))
     }
 }
@@ -275,6 +328,11 @@ impl<W: AggregateWork> AggregateCursor<W> {
                     let (counts, charge) = counts.into_parts();
                     let array = Arc::new(arrow_array::Int64Array::from(counts));
                     batch.append_column(Column::Arrow { array, field, logical: Some(logical) }, charge, context.memory())?;
+                    continue;
+                }
+                Accumulation::Vectorized(vectorized) => {
+                    let (column, charge) = vectorized.finish(batch.len, field, context)?;
+                    batch.append_column(column, charge, context.memory())?;
                     continue;
                 }
                 Accumulation::Scalar(states) => states,
@@ -441,9 +499,19 @@ impl AggregateMask {
     }
 }
 
-enum Accumulation { Counts(GroupStates<i64>), Scalar(ScalarGroups), Vectors(CollectionVectors) }
+enum Accumulation {
+    Counts(GroupStates<i64>),
+    Vectorized(VectorizedAccumulator),
+    Scalar(ScalarGroups),
+    Vectors(CollectionVectors),
+}
 impl AggregateColumn {
-    fn new(aggregate: &AggregateExpr,schema: &Schema,execution: &impl AggregateWork) -> Result<Self> {
+    fn new(aggregate: &AggregateExpr, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork) -> Result<Self> {
+        let distinct = if aggregate.distinct && !matches!(aggregate.function, AggregateFunction::Min | AggregateFunction::Max) {
+            Some(DistinctSeen::FirstBatch)
+        } else {
+            None
+        };
         let accumulation = match aggregate.function {
             AggregateFunction::Count | AggregateFunction::CountStar =>
                 Accumulation::Counts(GroupStates::new(execution.memory())?),
@@ -451,10 +519,17 @@ impl AggregateColumn {
                 let order = CollectionOrder::new(aggregate, schema)?;
                 Accumulation::Vectors(CollectionVectors::new(execution.memory(), order)?)
             }
-            _ => Accumulation::Scalar(ScalarGroups::new(execution.memory())?),
+            _ => {
+                if distinct.is_none()
+                    && let Some(vectorized) = VectorizedAccumulator::try_new(aggregate, types, execution.memory())?
+                {
+                    Accumulation::Vectorized(vectorized)
+                } else {
+                    Accumulation::Scalar(ScalarGroups::new(execution.memory())?)
+                }
+            }
         };
-        let distinct = if aggregate.distinct && !matches!(aggregate.function,AggregateFunction::Min | AggregateFunction::Max) { Some(DistinctSeen::FirstBatch) } else { None };
-        Ok(Self { accumulation,distinct })
+        Ok(Self { accumulation, distinct })
     }
     #[allow(clippy::too_many_arguments)]
     async fn aggregate(&mut self,input: Rows<'_>,mapping: GroupMapping<'_>,group_count: usize,aggregate: &AggregateExpr,filter: Option<&rtdb_eval::Program>,types: &AggregateTypes,schema: &Schema,execution: &impl AggregateWork) -> Result<()> {
@@ -473,11 +548,42 @@ impl AggregateColumn {
             Accumulation::Counts(counts) => {
                 counts.ensure(group_count)?;
                 let all = aggregate.function == AggregateFunction::CountStar;
-                for (row, group) in mapping.iter().enumerate() {
-                    execution.check_cancelled_at(row)?;
-                    if mask.contains(row) && (all || count_is_present(input, row, argument)?) {
-                        counts.values[group] = counts.values[group].wrapping_add(1);
+                let fast_done = match &mask {
+                    AggregateMask::All => {
+                        try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, None, execution)?
                     }
+                    AggregateMask::Bitmap(selection) => {
+                        try_accumulate_counts(&mut counts.values, input.batch, mapping, all, argument, Some(selection), execution)?
+                    }
+                    AggregateMask::Flags(_) => false,
+                };
+                if !fast_done {
+                    for (row, group) in mapping.iter().enumerate() {
+                        execution.check_cancelled_at(row)?;
+                        if mask.contains(row) && (all || count_is_present(input, row, argument)?) {
+                            counts.values[group] = counts.values[group].wrapping_add(1);
+                        }
+                    }
+                }
+            }
+            Accumulation::Vectorized(vectorized) => {
+                let fast_done = match &mask {
+                    AggregateMask::All => {
+                        vectorized.try_accumulate(input.batch, argument, mapping, None, group_count, execution)?
+                    }
+                    AggregateMask::Bitmap(selection) => {
+                        vectorized.try_accumulate(input.batch, argument, mapping, Some(selection), group_count, execution)?
+                    }
+                    AggregateMask::Flags(_) => false,
+                };
+                if !fast_done {
+                    let placeholder = Accumulation::Scalar(ScalarGroups::new(execution.memory())?);
+                    let Accumulation::Vectorized(vectorized) = std::mem::replace(&mut self.accumulation, placeholder) else {
+                        unreachable!();
+                    };
+                    let mut states = vectorized.into_scalar_groups()?;
+                    states.aggregate(input, mapping, |row| mask.contains(row), group_count, argument, aggregate, types, &scope, execution, execution.timezone())?;
+                    self.accumulation = Accumulation::Scalar(states);
                 }
             }
             Accumulation::Scalar(states) => {
