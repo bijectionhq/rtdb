@@ -30,10 +30,19 @@ use crate::lifecycle::acts::{Born, PreparedFork};
 use rtdb_cell_records::standing::Standing;
 use rtdb_cell_records::records::ParkedSeal;
 
-/// How long a birth's edge on the parent may stay open before its due item closes it, when the node that opened it did
-/// not. The bound is no judgment that the birth stopped: the edge only holds the root while the birth references it, and a
-/// birth that finds the root gone is refused ([`rtdb_fold_persisted::durable_roots::put_birth_root`]).
+/// How long a birth's edge on the parent may stay open before its due item or collection closes it, when the node
+/// that opened it did not. Bound is measured in keeper time (`expires_at = keeper_upper + FORK_EDGE_BOUND`), never
+/// local host wall clock alone, and each edge carries its attempt token so a stale closer never removes a newer
+/// attempt's live edge.
 const FORK_EDGE_BOUND: Duration = Duration::from_secs(300);
+
+/// Durable ownership handle for one fork-edge birth attempt armed on `parent`.
+pub(super) struct ArmedForkEdge {
+    pub(super) parent: Db,
+    pub(super) child: Db,
+    pub(super) attempt: uuid::Uuid,
+    pub(super) marker: DueMarker,
+}
 
 fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
@@ -132,46 +141,84 @@ impl Seats {
             )
         });
         let selection = selection.as_ref();
-        let (root, basis) = self
+        let staged = self
             .write_fork_staging(child, |staging| async move {
                 let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent).await?;
                 self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, Some(staging)).await
             })
-            .await?;
+            .await;
+        let (root, basis) = match staged {
+            Ok(pair) => pair,
+            Err(error) => {
+                self.abort_fork_edge(&edge).await;
+                return Err(error);
+            }
+        };
 
-        let adopted = self.adopt_fork_head(child, fork, selection, root, basis, feed_key).await?;
-        self.settle_fork_edge(parent, child, &edge, true).await;
+        let adopted = match self.adopt_fork_head(child, fork, selection, root, basis, feed_key).await {
+            Ok(adopted) => adopted,
+            Err(error) => {
+                self.abort_fork_edge(&edge).await;
+                return Err(error);
+            }
+        };
+        self.settle_fork_edge(&edge, true).await;
         self.born(child, adopted).await
     }
 
-    /// Arms the due item that closes `child`'s edge on `parent`, before anything can open the edge, so that no crash leaves
-    /// an edge with no owner: an open edge to a child that was never born fences every family hold of `parent` and blocks
-    /// its disposal.
-    pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db) -> Result<DueMarker> {
+    /// Arms the attempt-scoped due item that closes `child`'s edge on `parent` once keeper time passes its deadline,
+    /// and immediately opens the [`EdgeOwner::BirthAttempt`] edge on `parent`'s lineage manifest.
+    /// No crash or >5-minute stall can leave an unowned edge: the due item never deletes itself before keeper time
+    /// passes `expires_at`, only closes its own `attempt`, and parent collection prunes any expired `BirthAttempt`
+    /// edge even if a delayed open lands after the due item fired.
+    pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db) -> Result<ArmedForkEdge> {
+        let (lo, hi) = self.fork_time().await?;
+        let bound_micros = i64::try_from(FORK_EDGE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let expires_at = hi.saturating_add(bound_micros);
+        let attempt = uuid::Uuid::new_v4();
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
-        let edge = DueMarker::of_db(
+        let mut marker = DueMarker::of_db(
             self.pool.clone(),
             wall.saturating_add(rtdb_cell_records::timing::millis(FORK_EDGE_BOUND)),
             DueKind::ForkEdge,
             child,
         );
-        self.registers.timers().arm_named(&edge, self.node.as_str(), Some(&parent.to_string())).await?;
-        Ok(edge)
+        marker.id = format!("{child}.{}", attempt.simple());
+        let payload = format!("{parent}:{attempt}:{expires_at}");
+        self.registers.timers().arm_named(&marker, self.node.as_str(), Some(&payload)).await?;
+        let store = self.databases.opener().buffers().object_store();
+        rtdb_lineage::lineage::open_birth_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at, None).await?;
+        Ok(ArmedForkEdge { parent, child, attempt, marker })
     }
 
     /// Closes the edge of a child that has its head, whose birth reference holds the catalog from then on. The due item
     /// closes it when this does not. `collect` runs the parent's collection pass after it, which a database whose declared
     /// loss is not yet sealed leaves to its release.
-    pub(super) async fn settle_fork_edge(&self, parent: Db, child: Db, edge: &DueMarker, collect: bool) {
+    pub(super) async fn settle_fork_edge(&self, edge: &ArmedForkEdge, collect: bool) {
         let opener = self.databases.opener();
         let closed = if collect {
-            self.databases.collection().close_fork_edge(opener, &self.log(parent), child.0).await
+            self.databases.collection().close_fork_edge(opener, &self.log(edge.parent), edge.child.0).await
         } else {
-            rtdb_lineage::lineage::close_edge(opener.buffers().object_store().as_ref(), parent.0, child.0).await
+            rtdb_lineage::lineage::close_edge(opener.buffers().object_store().as_ref(), edge.parent.0, edge.child.0).await
         };
         match closed {
-            Ok(()) => { let _ = self.registers.timers().clear(edge).await; }
-            Err(error) => tracing::warn!(%child, code = %error.code.name, "A settled birth's edge stays open until its timer"),
+            Ok(()) => { let _ = self.registers.timers().clear(&edge.marker).await; }
+            Err(error) => tracing::warn!(child = %edge.child, code = %error.code.name, "A settled birth's edge stays open until its timer"),
+        }
+    }
+
+    /// Closes only `edge`'s own birth attempt after a failed preparation before head creation, leaving any newer
+    /// retry's edge intact, and clears `edge`'s timer once closed.
+    pub(super) async fn abort_fork_edge(&self, edge: &ArmedForkEdge) {
+        let opener = self.databases.opener();
+        match rtdb_lineage::lineage::close_birth_edge(
+            opener.buffers().object_store().as_ref(),
+            edge.parent.0,
+            edge.child.0,
+            edge.attempt,
+        ).await {
+            Ok(_) => { let _ = self.registers.timers().clear(&edge.marker).await; }
+            Err(error) => tracing::warn!(child = %edge.child, code = %error.code.name, "An aborted birth's edge stays open until its timer"),
         }
     }
 
@@ -689,19 +736,23 @@ impl Seats {
     }
 
     /// Runs `write` under a fresh fork-staging attempt of `child`. The preparer publishes its own cleanup (the
-    /// pool-level collection item) before admitting any storage write, then checks after publishing `Writing`
-    /// that no disposition owns the reservation. A disposer that closes the reservation either sees this
-    /// attempt or wins before it touches storage. Birth still requires the create-only head write.
+    /// pool-level collection item) before admitting any storage write, with a keeper-witnessed expiry deadline (never
+    /// host wall clock), then checks after publishing `Writing` that no disposition owns the reservation. A disposer
+    /// that closes the reservation either sees this attempt or wins before it touches storage. If `write` fails, the
+    /// staging attempt closes immediately (`abort`) so collection drains without waiting for expiry.
     pub(super) async fn write_fork_staging<T, F: Future<Output = Result<T>>>(
         &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
     ) -> Result<T> {
         let attempt = uuid::Uuid::new_v4();
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
+        let (_, hi) = self.fork_time().await?;
+        let bound_ms = rtdb_cell_records::timing::millis(STAGING_BOUND);
+        let keeper_deadline = hi.div_euclid(1_000).saturating_add(bound_ms);
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
-        let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(rtdb_cell_records::timing::millis(STAGING_BOUND)), DueKind::ForkStaging, child);
+        let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(bound_ms), DueKind::ForkStaging, child);
         due.id = format!("{child}.{token}");
-        let preparing = stages.prepare(attempt, due.at).await?;
+        let preparing = stages.prepare(attempt, keeper_deadline).await?;
         self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;
         let writing = stages.start(preparing).await?;
         let admission = async {
@@ -714,9 +765,16 @@ impl Seats {
             writing.finish().await?;
             return Err(error);
         }
-        let staged = write(writing.clone()).await?;
-        writing.finish().await?;
-        Ok(staged)
+        match write(writing.clone()).await {
+            Ok(staged) => {
+                writing.finish().await?;
+                Ok(staged)
+            }
+            Err(error) => {
+                let _ = writing.abort().await;
+                Err(error)
+            }
+        }
     }
 
     /// The signed birth `child`'s head carries, once it has one.

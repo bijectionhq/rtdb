@@ -671,6 +671,63 @@ impl PoolHeads {
         }
     }
 
+    /// Durably fences an abandoned birth that never created a Logkeeper head, using Logkeeper's create-only
+    /// `retire_unborn` slot. If a head already occupies the slot (concurrent birth won), answers
+    /// [`super::acts::AbandonedUnborn::Occupied`]; if an earlier discard or cleanup already fenced the slot unborn,
+    /// answers [`super::acts::AbandonedUnborn::Retired`]. Unknown or transient failures propagate so no reference is
+    /// ever released without durable proof.
+    pub async fn retire_abandoned_unborn(&self, db: Db) -> Result<super::acts::AbandonedUnborn> {
+        use sha2::{Digest as _, Sha256};
+
+        let log = self.log(db);
+        match log.head().await {
+            Ok(_) => return Ok(super::acts::AbandonedUnborn::Occupied),
+            Err(Refusal::RetiredUnborn { .. }) => return Ok(super::acts::AbandonedUnborn::Retired),
+            Err(Refusal::NotFound) => {}
+            Err(error) => return Err(log_error(error)),
+        }
+        let feed_bytes = match self.records.named(&self.cell, db).await? {
+            Some(named) if !named.value.feed_key.is_empty() => named.value.feed_key,
+            _ => rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0),
+        };
+        let feed_key = FeedKey::new(feed_bytes)
+            .or_else(|| FeedKey::new(rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0)))
+            .ok_or_else(fork_conflict)?;
+        let hash = |label: &[u8]| -> [u8; 32] {
+            let mut hasher = Sha256::new();
+            hasher.update(label);
+            hasher.update(db.0.as_bytes());
+            hasher.finalize().into()
+        };
+        let retirement = RetireUnborn {
+            child: log.db.clone(),
+            feed_key,
+            reservation: hash(b"rtdb/abandoned-birth-reservation"),
+            decision: hash(b"rtdb/abandoned-birth-decision"),
+        };
+        match log.heads.retire_unborn(retirement).await {
+            Ok(RetireUnbornOutcome::RetiredUnborn(_)) => Ok(super::acts::AbandonedUnborn::Retired),
+            Ok(RetireUnbornOutcome::Occupied(_)) => Ok(super::acts::AbandonedUnborn::Occupied),
+            Err(WriteError::Definite(Refusal::RetireUnbornConflict)) => Ok(super::acts::AbandonedUnborn::Retired),
+            Err(error) => Err(rtdb_log::write_error(error)),
+        }
+    }
+
+    /// Classifies `lost`'s committed head relative to a candidate declared-loss `successor`.
+    pub async fn loss_successor_status(&self, lost: Db, successor: Db) -> Result<super::acts::LossSuccessorStatus> {
+        let log = self.log(lost);
+        match log.head().await {
+            Ok(head) => match &head.value {
+                Head::End { cause: EndCause::Lost { successor: Some((_, id)) }, .. }
+                    if id.0 == successor.0.as_u128() => Ok(super::acts::LossSuccessorStatus::Accepted),
+                Head::Hot { .. } => Ok(super::acts::LossSuccessorStatus::LossStillHot),
+                Head::Cold(_) | Head::End { .. } => Ok(super::acts::LossSuccessorStatus::Superseded),
+            },
+            Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => Ok(super::acts::LossSuccessorStatus::Superseded),
+            Err(error) => Err(log_error(error)),
+        }
+    }
+
     /// The declared-loss wait, from the keepers' required limits (never 0 ms).
     pub fn quiet_window(&self) -> Result<QuietWindow> { QuietWindow::from_limits(self.own.limits) }
 }

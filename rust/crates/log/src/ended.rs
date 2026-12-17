@@ -79,6 +79,14 @@ impl LogEnded {
         Ok(Self { db, end: Lsn(0), kind: EndKind::Unborn, retain_until: None })
     }
 
+    /// Constructs an unborn disposal witness from an authenticated head-slot [`UnbornFenceReceipt`]
+    /// observed on `db`'s head register in the same cell and database.
+    pub fn from_unborn_receipt(db: &logkeeper_contract::DbRef, receipt: &UnbornFenceReceipt) -> Result<Self> {
+        let id = crate::log_address::database(db);
+        if !receipt.child.same_database(db) { return Err(not_ended(id)); }
+        Ok(Self { db: id, end: Lsn(0), kind: EndKind::Unborn, retain_until: None })
+    }
+
     pub fn unsealed_fork(db: Uuid, head: &Head, inherited: Lsn) -> Result<Self> {
         let ended = Self::checked(db, EndWitness::Drop(head))?;
         if ended.end != inherited { return Err(not_ended(db)); }
@@ -164,6 +172,10 @@ mod tests {
         let receipt = request.receipt();
         let ended = LogEnded::retired_unborn(&request, &receipt).unwrap();
         assert_eq!((ended.db(), ended.end(), ended.kind()), (db, Lsn(0), EndKind::Unborn));
+        let from_receipt = LogEnded::from_unborn_receipt(&request.child, &receipt).unwrap();
+        assert_eq!(from_receipt, ended);
+        let other_db = DbRef { db: DbId(Uuid::from_u128(2).as_u128()), ..request.child.clone() };
+        assert_eq!(LogEnded::from_unborn_receipt(&other_db, &receipt).unwrap_err().code.name, NOT_ENDED);
 
         let other_feed = RetireUnborn { feed_key: FeedKey::new(b"other".to_vec()).unwrap(), ..request.clone() };
         let decoded = UnbornFenceReceipt::decode(&other_feed.receipt().bytes()).unwrap();

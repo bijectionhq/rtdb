@@ -268,9 +268,12 @@ impl LifecycleActs {
         match self.execute_seal_plan(db, plan, records(born.loss_cut.clone())).await {
             Ok(SealOutcome::Sealed { lsn, .. }) => Ok(loss_outcome(db, successor, lsn, born)),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
-            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)) =>
+            Err(error)
+                if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted))
+                    || error.code == rtdb_cell_records::errors::LOSS_DURABLE
+                    || error.code == rtdb_log::errors::HEAD_MOVED =>
             {
-                let _ = self.end_unbound(successor).await;
+                let _ = self.end_rejected_loss_successor(successor).await;
                 Err(error)
             }
             Err(error) => Err(error),
@@ -333,72 +336,128 @@ impl LifecycleActs {
         Ok(LifecycleOutcome::QuarantineCleared { database: db })
     }
 
-    /// Ends an unbound database or an expired unattached fork reservation (Pass C §3.3).
+    /// Ends an unbound database or an expired unattached fork reservation (Pass C §3.3), including an abandoned
+    /// admitted birth whose Logkeeper head was never created (fenced via `retire_unborn` before arming `DueKind::Dispose`).
     ///
-    /// Never ends a database whose pool name binds it or a fork reservation whose disposition has
-    /// selected `Attaching` / `Attached`. Returns `Ok(true)` when this call ended or fenced the
-    /// database, and `Ok(false)` when nothing remained to end (already bound, attached, or ended).
+    /// Never ends a database whose pool name binds it, a fork reservation whose disposition has selected
+    /// `Attaching` / `Attached`, or a declared-loss successor accepted by its lost predecessor's `End{Lost}`.
+    /// Returns `Ok(true)` when this call ended or fenced the database, and `Ok(false)` when nothing remained to end.
     pub async fn end_unbound(&self, db: Db) -> Result<bool> {
         let ended = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
-            self.end_unbound_locked(db, &tenancy).await
+            self.end_unbound_locked(db, &tenancy, false).await
         };
 
         ended
     }
 
-    async fn end_unbound_locked(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
-        if let Some(named) = self.records.named(&self.cell, db).await?.map(|observed| observed.value) {
-            if let Some(name) = named.name.as_deref()
-                && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db)
-            {
-                return Ok(false);
-            }
-            if let Some(reservation) = named.fork_reservation_pool {
-                if let Some(state) = self.records.fork_disposition(&reservation, db).await? {
-                    match state.value {
-                        ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(false),
-                        ForkDisposition::Discarded { .. } => return Ok(false),
-                        ForkDisposition::Discarding { .. } => {}
+    async fn end_rejected_loss_successor(&self, db: Db) -> Result<bool> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        self.end_unbound_locked(db, &tenancy, true).await
+    }
+
+    async fn end_unbound_locked(&self, db: Db, tenancy: &Tenancy, allow_hot_loss: bool) -> Result<bool> {
+        for _ in 0..2 {
+            let named = self.records.named(&self.cell, db).await?.map(|observed| observed.value);
+            if let Some(named) = &named {
+                if let Some(name) = named.name.as_deref()
+                    && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db)
+                {
+                    return Ok(false);
+                }
+                if let Some(reservation) = &named.fork_reservation_pool {
+                    if let Some(state) = self.records.fork_disposition(reservation, db).await? {
+                        match state.value {
+                            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(false),
+                            ForkDisposition::Discarded { fence, .. } => {
+                                if matches!(fence, rtdb_cell_records::records::ForkDiscardFence::Unborn(_)) {
+                                    self.heads.arm_unborn_disposal(db).await?;
+                                }
+                                return Ok(false);
+                            }
+                            ForkDisposition::Discarding { .. } => {}
+                        }
                     }
                 }
             }
-        }
-        let Some(view) = self.heads.head_view(db).await? else {
-            return Ok(false);
-        };
-        if let Standing::Ended(decision) = view.standing {
-            if matches!(decision, TerminalDecision::Dropped { .. }) {
-                let evidence = self.heads.selected_drop(db, view.version).await?;
-                if matches!(evidence, DropEvidence::Unbound { .. }) {
-                    let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                    self.write_post_seal_records(db, super::drop_projections(db, evidence)).await?;
-                    self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, Lsn(view.position)), &dropped).await?;
-                    self.heads.run_hygiene(db).await?;
+            let loss_predecessor = match named.as_ref().and_then(|record| record.succeeds) {
+                Some(lost) => Some(lost),
+                None => self.heads.loss_predecessor(db).await?,
+            };
+            let loss_still_hot = if let Some(lost) = loss_predecessor {
+                match self.heads.loss_successor_status(lost, db).await? {
+                    super::LossSuccessorStatus::Accepted => return Ok(false),
+                    super::LossSuccessorStatus::LossStillHot => true,
+                    super::LossSuccessorStatus::Superseded => false,
                 }
+            } else {
+                false
+            };
+            let view = match self.heads.head_view(db).await {
+                Ok(Some(view)) => view,
+                Ok(None) => match self.heads.retire_abandoned_unborn(db).await? {
+                    super::AbandonedUnborn::Retired => {
+                        self.heads.arm_unborn_disposal(db).await?;
+                        return Ok(true);
+                    }
+                    super::AbandonedUnborn::Occupied => continue,
+                },
+                Err(error) if error.is_gone() => match self.heads.retire_abandoned_unborn(db).await? {
+                    super::AbandonedUnborn::Retired => {
+                        self.heads.arm_unborn_disposal(db).await?;
+                        return Ok(true);
+                    }
+                    super::AbandonedUnborn::Occupied => return Err(error),
+                },
+                Err(error) => return Err(error),
+            };
+            if let Standing::Ended(decision) = view.standing {
+                if matches!(decision, TerminalDecision::Dropped { .. }) {
+                    let evidence = self.heads.selected_drop(db, view.version).await?;
+                    if matches!(evidence, DropEvidence::Unbound { .. }) {
+                        let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+                        self.write_post_seal_records(db, super::drop_projections(db, evidence)).await?;
+                        self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, Lsn(view.position)), &dropped).await?;
+                        self.heads.run_hygiene(db).await?;
+                    }
+                }
+                return Ok(false);
             }
-            return Ok(false);
+            if loss_still_hot && !allow_hot_loss {
+                // Never drop a born Cold loss successor while `lost` is still Hot during background cleanup:
+                // a delayed `End{Lost{db}}` could still land on `lost`. Keep the due item armed until `lost`
+                // either accepts `db` or moves on (explicit `declare_lost` rejection passes `allow_hot_loss`).
+                return Err(Anomaly::from_code(
+                    rtdb_log::errors::LOG_BUSY,
+                    format!("{db}'s declared-loss predecessor is still hot; retry unbound cleanup"),
+                ));
+            }
+            view.standing.require_not_resuming()?;
+            self.retain_completed_resume(db, &view.standing).await?;
+            let (lo, _) = self.heads.fork_time().await?;
+            let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, rtdb_cell_records::records::DropOrigin::default());
+            let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
+            let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+            let plan = SealPlan::for_drop(
+                &standing_set,
+                dropped_set,
+                SealOp::Drop {
+                    expected_version: view.version,
+                    standing: view.standing,
+                    evidence: DropEvidence::Unbound { record: drop_record },
+                },
+                view.version + 1,
+            );
+            return match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
+                SealOutcome::Sealed { .. } => Ok(true),
+                SealOutcome::Equivocated(_) => Err(quarantined_during("unbound cleanup")),
+            };
         }
-        view.standing.require_not_resuming()?;
-        self.retain_completed_resume(db, &view.standing).await?;
-        let (lo, _) = self.heads.fork_time().await?;
-        let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, rtdb_cell_records::records::DropOrigin::default());
-        let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-        let plan = SealPlan::for_drop(
-            &standing_set,
-            dropped_set,
-            SealOp::Drop {
-                expected_version: view.version,
-                standing: view.standing,
-                evidence: DropEvidence::Unbound { record: drop_record },
-            },
-            view.version + 1,
-        );
-        match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
-            SealOutcome::Sealed { .. } => Ok(true),
-            SealOutcome::Equivocated(_) => Err(quarantined_during("unbound cleanup")),
-        }
+        Err(Anomaly::from_code(
+            rtdb_log::errors::LOG_BUSY,
+            format!("{db}'s head moved between unborn retirement and unbound inspection; retry"),
+        ))
     }
 }

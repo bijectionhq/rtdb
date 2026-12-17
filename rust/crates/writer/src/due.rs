@@ -269,8 +269,8 @@ pub enum DuePurpose {
     Unbound { at_micros: i64 },
     /// Pool-level lifecycle hygiene: end an abandoned fork.
     Fork { at_micros: i64 },
-    /// Pool-level lifecycle hygiene: close an abandoned fork edge on `parent`.
-    ForkEdge { parent: Uuid, at_micros: i64 },
+    /// Pool-level lifecycle hygiene: close an abandoned fork edge attempt on `parent` once keeper time passes `at_micros`.
+    ForkEdge { parent: Uuid, attempt: Option<Uuid>, at_micros: i64 },
     /// Pool-level lifecycle hygiene: collect an abandoned fork staging attempt (T9a).
     ForkStaging { attempt: String, at_micros: i64 },
     /// Pool-level disposal of a dropped database.
@@ -317,7 +317,7 @@ impl DuePurpose {
             Self::App(_) => DueKey::App,
             Self::Unbound { .. } => DueKey::Unbound,
             Self::Fork { .. } => DueKey::Fork,
-            Self::ForkEdge { parent, .. } => DueKey::ForkEdge { parent: *parent },
+            Self::ForkEdge { parent, attempt, .. } => DueKey::ForkEdge { parent: *parent, attempt: *attempt },
             Self::ForkStaging { attempt, .. } => DueKey::ForkStaging { attempt: attempt.clone() },
             Self::Dispose { .. } => DueKey::Dispose,
             Self::Awake { .. } => DueKey::Awake,
@@ -350,8 +350,8 @@ impl DuePurpose {
                 Self::Unbound { at_micros: a.min(b) }
             }
             (Self::Fork { at_micros: a }, Self::Fork { at_micros: b }) => Self::Fork { at_micros: a.min(b) },
-            (Self::ForkEdge { parent, at_micros: a }, Self::ForkEdge { at_micros: b, .. }) => {
-                Self::ForkEdge { parent, at_micros: a.min(b) }
+            (Self::ForkEdge { parent, attempt, at_micros: a }, Self::ForkEdge { at_micros: b, .. }) => {
+                Self::ForkEdge { parent, attempt, at_micros: a.min(b) }
             }
             (Self::ForkStaging { attempt, at_micros: a }, Self::ForkStaging { at_micros: b, .. }) => {
                 Self::ForkStaging { attempt, at_micros: a.min(b) }
@@ -386,7 +386,7 @@ pub enum DueKey {
     App,
     Unbound,
     Fork,
-    ForkEdge { parent: Uuid },
+    ForkEdge { parent: Uuid, attempt: Option<Uuid> },
     ForkStaging { attempt: String },
     Dispose,
     Awake,

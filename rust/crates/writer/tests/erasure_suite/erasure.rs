@@ -3468,3 +3468,55 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     // Erasure now settles cleanly on CHILD.
     Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap();
 }
+
+/// P7-07 (unrun): collection prunes expired BirthAttempt edges and disjoint-owner loser birth references
+/// while never pruning an unexpired BirthAttempt edge, a LogPin edge, or a born child's winning reference.
+#[tokio::test]
+async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_without_releasing_a_born_child() {
+    use rtdb_lineage::{lineage, lineage_secrets};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    cell.create(OTHER).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put_many(1, 1..=2)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let store = cell.store.as_ref();
+
+    // 1. BirthAttempt edge survives before keeper expiry and is pruned once keeper time passes expiry,
+    // while a LogPin edge survives.
+    let expired_attempt = Uuid::from_u128(0x701);
+    let live_attempt = Uuid::from_u128(0x702);
+    lineage::open_birth_edge(store, DATABASE, CHILD, 1_000, expired_attempt, 5_000, None).await.unwrap();
+    lineage::open_birth_edge(store, DATABASE, SIBLING, 1_000, live_attempt, 50_000, None).await.unwrap();
+    lineage::open_edge(store, DATABASE, OTHER, 1_000, None).await.unwrap();
+
+    // 2. A losing reference on DATABASE for a child admitted under OTHER is released, while a legitimate
+    // child admitted under DATABASE keeps its reference.
+    let won_elsewhere = Uuid::from_u128(0x703);
+    let won_here = Uuid::from_u128(0x704);
+    lineage_secrets::write_birth(store, won_elsewhere, OTHER).await.unwrap();
+    lineage_secrets::write_birth(store, won_here, DATABASE).await.unwrap();
+    lineage::reference_birth_root(store, DATABASE, won_elsewhere, at, root).await.unwrap();
+    lineage::reference_birth_root(store, OTHER, won_elsewhere, at, root).await.unwrap();
+    lineage::reference_birth_root(store, DATABASE, won_here, at, root).await.unwrap();
+    let birth = lineage::Birth::fork(at, None, None);
+    lineage::record_child(store, OTHER, won_elsewhere, birth, None).await.unwrap();
+    lineage::record_child(store, DATABASE, won_here, birth, None).await.unwrap();
+
+    cell.at(6_000);
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE))
+        .collect_db(&cell.logs.observer(DATABASE))
+        .await
+        .unwrap();
+
+    let edges = lineage::edges(store, DATABASE).await.unwrap();
+    assert!(!edges.contains_key(&lineage::edge_key(CHILD)), "expired BirthAttempt edge is pruned by parent collection");
+    assert!(edges.contains_key(&lineage::edge_key(SIBLING)), "unexpired BirthAttempt edge is kept");
+    assert!(edges.contains_key(&lineage::edge_key(OTHER)), "LogPin edge is never pruned by birth expiry");
+    assert_eq!(lineage::birth_root_reference(store, DATABASE, won_elsewhere).await.unwrap(), None);
+    assert_eq!(lineage::birth_root_reference(store, OTHER, won_elsewhere).await.unwrap(), Some((at, root)));
+    assert!(lineage_secrets::has_birth(store, won_elsewhere).await.unwrap());
+    assert_eq!(lineage::birth_root_reference(store, DATABASE, won_here).await.unwrap(), Some((at, root)));
+}

@@ -121,6 +121,23 @@ impl WritingForkStaging {
             ForkStagingPhase::Preparing { .. } | ForkStagingPhase::Writing { .. } | ForkStagingPhase::Draining { .. } | ForkStagingPhase::Finished => Err(staging_pending()),
         }).await
     }
+
+    /// Closes an aborted or failed staging attempt immediately so collection can drain any staged uploads without
+    /// waiting for the keeper-time expiry deadline.
+    pub async fn abort(self) -> Result<()> {
+        self.staging.update(self.attempt, |phase| match phase {
+            ForkStagingPhase::Writing { uploads, .. } if uploads.is_empty() => {
+                *phase = ForkStagingPhase::Finished;
+                Ok(true)
+            }
+            ForkStagingPhase::Writing { uploads, .. } => {
+                *phase = ForkStagingPhase::Draining { uploads: std::mem::take(uploads) };
+                Ok(true)
+            }
+            ForkStagingPhase::Draining { .. } | ForkStagingPhase::Finished => Ok(false),
+            ForkStagingPhase::Preparing { .. } => Err(staging_pending()),
+        }).await
+    }
 }
 
 #[derive(Clone)]

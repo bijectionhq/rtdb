@@ -51,6 +51,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     /// Closes an abandoned fork edge `parent -> child` from the parent's lineage manifest alone.
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
+    /// Closes `parent -> child` only if the open edge still belongs to `attempt`.
+    async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()>;
     /// Drains and settles an abandoned fork staging attempt (T9a).
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()>;
     /// Converts the exact superseded event if this keyed wake belongs to an older layout.
@@ -446,6 +448,13 @@ impl PoolDueWork for NodePoolDueWork {
         self.databases.collection().close_fork_edge(self.databases.opener(), &self.log.database(parent.0), child.0).await
     }
 
+    async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()> {
+        self.databases
+            .collection()
+            .close_fork_edge_attempt(self.databases.opener(), &self.log.database(parent.0), child.0, attempt)
+            .await
+    }
+
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()> {
         let stages = self.databases.collection().fork_staging(child)?;
         let Some(mut observed) = stages.observe(attempt).await? else {
@@ -685,6 +694,13 @@ impl NodeDueExecutor {
                 rtdb_log::checked_head(&log, &head.value)?;
                 head.value
             }
+            Err(Refusal::RetiredUnborn { receipt }) => {
+                let ended = LogEnded::from_unborn_receipt(&log.db, &receipt)?;
+                return match self.work.dispose(ended).await? {
+                    None => Ok(FireOutcome::Done),
+                    Some(at) => Ok(FireOutcome::Later { at }),
+                };
+            }
             Err(Refusal::NotFound) => return Ok(FireOutcome::Superseded),
             Err(error) => return Err(log_error(error)),
         };
@@ -806,7 +822,16 @@ impl DueExecutor for NodeDueExecutor {
                 }
             },
             DuePurpose::Dispose { .. } => self.run_dispose(db).await,
-            DuePurpose::Unbound { .. } => {
+            DuePurpose::Unbound { at_micros } => {
+                if *at_micros > 0 {
+                    let (lo, _) = self.acts.heads().fork_time().await?;
+                    if !rtdb_value::lapse::lapsed(
+                        rtdb_value::timestamp::Timestamp(*at_micros),
+                        Some(rtdb_value::timestamp::Timestamp(lo)),
+                    ) {
+                        return Ok(FireOutcome::NotYet);
+                    }
+                }
                 if self.acts.end_unbound(db).await? {
                     Ok(FireOutcome::Done)
                 } else {
@@ -815,7 +840,10 @@ impl DueExecutor for NodeDueExecutor {
             }
             DuePurpose::Fork { at_micros } => {
                 let (lo, _) = self.acts.heads().fork_time().await?;
-                if lo < *at_micros {
+                if !rtdb_value::lapse::lapsed(
+                    rtdb_value::timestamp::Timestamp(*at_micros),
+                    Some(rtdb_value::timestamp::Timestamp(lo)),
+                ) {
                     return Ok(FireOutcome::NotYet);
                 }
                 if self.acts.end_unbound(db).await? {
@@ -824,8 +852,20 @@ impl DueExecutor for NodeDueExecutor {
                     Ok(FireOutcome::Superseded)
                 }
             }
-            DuePurpose::ForkEdge { parent, .. } => {
-                self.work.close_fork_edge(Db(*parent), db).await?;
+            DuePurpose::ForkEdge { parent, attempt, at_micros } => {
+                if *at_micros > 0 {
+                    let (lo, _) = self.acts.heads().fork_time().await?;
+                    if !rtdb_value::lapse::lapsed(
+                        rtdb_value::timestamp::Timestamp(*at_micros),
+                        Some(rtdb_value::timestamp::Timestamp(lo)),
+                    ) {
+                        return Ok(FireOutcome::NotYet);
+                    }
+                }
+                match attempt {
+                    Some(attempt) => self.work.close_fork_edge_attempt(Db(*parent), db, *attempt).await?,
+                    None => self.work.close_fork_edge(Db(*parent), db).await?,
+                }
                 Ok(FireOutcome::Done)
             }
             DuePurpose::ForkStaging { attempt, .. } => {

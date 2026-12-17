@@ -42,9 +42,10 @@ struct LogHeads(PoolLog);
 
 #[async_trait::async_trait]
 impl DatabaseHeads for LogHeads {
-    async fn head(&self, _pool: &Pool, db: Db) -> Result<Option<Versioned<Head>>> {
+    async fn head(&self, _pool: &Pool, db: Db) -> Result<Option<ObservedHead>> {
         match self.0.database(db.0).head().await {
-            Ok(head) => Ok(Some(head)),
+            Ok(head) => Ok(Some(ObservedHead::Head(head))),
+            Err(logkeeper_contract::Refusal::RetiredUnborn { receipt }) => Ok(Some(ObservedHead::RetiredUnborn(receipt))),
             Err(logkeeper_contract::Refusal::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
@@ -55,7 +56,7 @@ struct FinalHead(Versioned<Head>);
 
 #[async_trait::async_trait]
 impl DatabaseHeads for FinalHead {
-    async fn head(&self, _pool: &Pool, _db: Db) -> Result<Option<Versioned<Head>>> { Ok(Some(self.0.clone())) }
+    async fn head(&self, _pool: &Pool, _db: Db) -> Result<Option<ObservedHead>> { Ok(Some(ObservedHead::Head(self.0.clone()))) }
 }
 
 #[tokio::test]

@@ -184,6 +184,15 @@ async fn lineage_protected_roots(
     let fork_edge_roots: BTreeSet<(u64, [u8; 32])> = lineage.edges.values().flat_map(|edge| edge.pinned().copied()).collect();
     let mut birth_roots = BTreeSet::new();
     for (child, reference) in lineage::birth_root_references(store, db).await? {
+        let recorded = lineage::lineage(store, child).await?;
+        if recorded.birth_refused() {
+            lineage::refuse_birth(store, db, child).await?;
+            continue;
+        }
+        if recorded.birth_admitted() && !lineage::admits_birth_owner(store, db, child).await? {
+            lineage::release_birth_root(store, db, child).await?;
+            continue;
+        }
         let replaced = records.read_root_register(child).await?
             .is_some_and(|registry| registry.root_published().next().is_some());
         if !lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await? {

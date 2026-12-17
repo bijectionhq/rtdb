@@ -59,34 +59,51 @@ impl Seats {
         let edge = match plan {
             BirthPlan::Created { .. } => None,
             BirthPlan::Forked { parent, .. } | BirthPlan::LossSuccessor { lost: parent, .. } =>
-                Some((*parent, self.arm_fork_edge(*parent, db).await?)),
+                Some(self.arm_fork_edge(*parent, db).await?),
         };
-        let (root, basis) = match plan {
-            BirthPlan::Created { window, census, custody_edep, .. } => {
-                let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_custody_edep(*custody_edep)?;
-                // Before the head: a failover finds the birth window only in this object.
-                let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
-                (cold.root, RootBasis::Empty)
+        let prepared: Result<(Bytes, RootBasis)> = async {
+            match plan {
+                BirthPlan::Created { window, census, custody_edep, .. } => {
+                    let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_custody_edep(*custody_edep)?;
+                    // Before the head: a failover finds the birth window only in this object.
+                    let buffers = self.databases.opener().buffers();
+                    rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
+                    Ok((cold.root, RootBasis::Empty))
+                }
+                BirthPlan::Forked { parent, cut_position, filter, window, custody_edep } => {
+                    self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window, *custody_edep).await
+                }
+                BirthPlan::LossSuccessor { lost, custody_edep, .. } => self.loss_successor_root(*lost, db, *custody_edep).await,
             }
-            BirthPlan::Forked { parent, cut_position, filter, window, custody_edep } => {
-                let (root, basis) = self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window, *custody_edep).await?;
-                (root, basis)
+        }.await;
+        let (root, basis) = match prepared {
+            Ok(pair) => pair,
+            Err(error) => {
+                if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
+                return Err(error);
             }
-            BirthPlan::LossSuccessor { lost, custody_edep, .. } => self.loss_successor_root(*lost, db, *custody_edep).await?,
         };
         let log = self.log(db);
-        let created = match basis {
-            RootBasis::Empty => log.create(root).await,
-            basis => {
-                let registered = self.registered_fork_image(db, &root, &basis).await?;
-                let folded = self.fold_fork_birth(&registered).await?;
-                self.arm_filtered_birth_erasures(&registered, &folded).await?;
-                rtdb_cell_records::fences::FenceEnrollments::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
-                    .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
-                let deadlines = self.fork_reaction_roots(&registered, &folded).await?;
-                let image = registered.image();
-                log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines).await
+        let created = async {
+            match basis {
+                RootBasis::Empty => Ok(log.create(root).await),
+                basis => {
+                    let registered = self.registered_fork_image(db, &root, &basis).await?;
+                    let folded = self.fold_fork_birth(&registered).await?;
+                    self.arm_filtered_birth_erasures(&registered, &folded).await?;
+                    rtdb_cell_records::fences::FenceEnrollments::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
+                        .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
+                    let deadlines = self.fork_reaction_roots(&registered, &folded).await?;
+                    let image = registered.image();
+                    Ok(log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines).await)
+                }
+            }
+        }.await;
+        let created = match created {
+            Ok(created) => created,
+            Err(error) => {
+                if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
+                return Err(error);
             }
         };
         let born = match created {
@@ -94,16 +111,62 @@ impl Seats {
             Err(WriteError::Definite(Refusal::Exists)) => {
                 let existing = self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
                 if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::End { .. }) {
+                    if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
                     return Err(decide::claim_refused(&db.to_string(), db, &existing.head.value));
                 }
                 existing
             }
-            Err(error) => return Err(write_error(error)),
+            Err(error) => {
+                if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
+                return Err(write_error(error));
+            }
         };
-        if let Some((parent, edge)) = &edge {
-            self.settle_fork_edge(*parent, db, edge, matches!(plan, BirthPlan::Forked { .. })).await;
+        if let Some(edge) = &edge {
+            self.settle_fork_edge(edge, matches!(plan, BirthPlan::Forked { .. })).await;
         }
         self.born(db, born).await
+    }
+
+    /// Arms a durable `DueKind::Unbound` timer before a birth begins, with a keeper-witnessed expiry deadline so an
+    /// abandoned admitted birth (whether or not its head was created) is fenced unborn or dropped and disposed.
+    pub(super) async fn arm_unbound_birth(&self, db: Db) -> Result<rtdb_cell_due::due_queue::DueMarker> {
+        use rtdb_cell_due::due_queue::{DueKind, DueMarker};
+        const UNBOUND_BIRTH_BOUND: std::time::Duration = std::time::Duration::from_secs(300);
+
+        let (_, hi) = self.fork_time().await?;
+        let bound_micros = i64::try_from(UNBOUND_BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let expires_at = hi.saturating_add(bound_micros);
+        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
+        let marker = DueMarker::of_db(
+            self.pool.clone(),
+            wall.saturating_add(rtdb_cell_records::timing::millis(UNBOUND_BIRTH_BOUND)),
+            DueKind::Unbound,
+            db,
+        );
+        self.registers.timers().arm_named(&marker, self.node.as_str(), Some(&expires_at.to_string())).await?;
+        Ok(marker)
+    }
+
+    pub(super) async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> {
+        let _ = self.registers.timers().clear(marker).await;
+        Ok(())
+    }
+
+    /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`, so storage disposal
+    /// sweeps its birth object, unlinks its lineage entry, and releases its parent's birth reference.
+    pub(super) async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
+        use rtdb_cell_due::due_queue::{DueKind, DueMarker};
+        let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Dispose, db);
+        self.registers.timers().arm(&marker, self.node.as_str()).await
+    }
+
+    /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
+    pub(super) async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
+        let store = self.databases.opener().buffers().object_store();
+        let manifest = rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?;
+        Ok(manifest.born_of
+            .filter(|parent| parent.birth == rtdb_lineage::lineage::Birth::DeclaredLoss)
+            .map(|parent| Db(parent.database)))
     }
 
     pub async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>> {

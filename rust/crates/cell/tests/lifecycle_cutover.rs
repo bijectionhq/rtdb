@@ -14,7 +14,8 @@ use parking_lot::Mutex;
 use rtdb_cell::decide::Place;
 use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use rtdb_cell::lifecycle::acts::{
-    BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat,
+    AbandonedUnborn, BirthPlan, Born, HeadAuthority, LifecycleActs, LossSuccessorStatus, PreparedFork, SealOp,
+    SealOutcome, VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
     AccessAuthorizer, ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
@@ -62,6 +63,10 @@ struct FakeHeads {
     restores: Mutex<std::collections::BTreeMap<(Db, [u8; 32]), (Option<Db>, RestoreReceipt)>>,
     fail_next_exact_report: Mutex<bool>,
     occupied_children: Mutex<BTreeSet<Db>>,
+    retired_unborn: Mutex<BTreeSet<Db>>,
+    unborn_disposals: Mutex<Vec<Db>>,
+    loss_predecessors: Mutex<BTreeMap<Db, Db>>,
+    loss_statuses: Mutex<BTreeMap<(Db, Db), LossSuccessorStatus>>,
     fork_time_lo: Mutex<i64>,
     wakes: Mutex<Vec<Db>>,
 }
@@ -310,7 +315,30 @@ impl HeadAuthority for FakeHeads {
         if self.occupied_children.lock().contains(&child) {
             return Ok(RetireOutcome::Occupied);
         }
+        self.retired_unborn.lock().insert(child);
         Ok(RetireOutcome::Unborn(b"fence".to_vec()))
+    }
+    async fn retire_abandoned_unborn(&self, db: Db) -> Result<AbandonedUnborn> {
+        if self.heads.lock().contains_key(&db) || self.occupied_children.lock().contains(&db) {
+            return Ok(AbandonedUnborn::Occupied);
+        }
+        self.retired_unborn.lock().insert(db);
+        Ok(AbandonedUnborn::Retired)
+    }
+    async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
+        self.unborn_disposals.lock().push(db);
+        Ok(())
+    }
+    async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
+        Ok(self.loss_predecessors.lock().get(&db).copied())
+    }
+    async fn loss_successor_status(&self, lost: Db, successor: Db) -> Result<LossSuccessorStatus> {
+        Ok(self
+            .loss_statuses
+            .lock()
+            .get(&(lost, successor))
+            .copied()
+            .unwrap_or(LossSuccessorStatus::Superseded))
     }
     async fn await_quiet(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn prepared_move_version(&self, _: Db, _: &Pool, _: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> { Ok(0) }
@@ -1059,6 +1087,10 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("close_fork_edge:{parent}->{child}"));
         Ok(())
     }
+    async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()> {
+        self.ops.lock().push(format!("close_fork_edge_attempt:{parent}->{child}:{attempt}"));
+        Ok(())
+    }
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<()> {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
         Ok(())
@@ -1319,7 +1351,7 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     // Pool-level storage and app work dispatch cleanly.
     assert_eq!(runner.fire_purpose(db, &DuePurpose::Erase { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
     assert_eq!(runner.fire_purpose(db, &DuePurpose::Collect { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkEdge { parent: parent_db.0, at_micros: 0 }).await.unwrap(), FireOutcome::Done);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkEdge { parent: parent_db.0, attempt: None, at_micros: 0 }).await.unwrap(), FireOutcome::Done);
     let attempt = Uuid::from_u128(77);
     assert_eq!(runner.fire_purpose(db, &DuePurpose::ForkStaging { attempt: attempt.to_string(), at_micros: 0 }).await.unwrap(), FireOutcome::Done);
     assert_eq!(runner.fire_purpose(db, &DuePurpose::App(AppDue { at_micros: 55, opaque: vec![1] })).await.unwrap(), FireOutcome::Done);
@@ -1358,4 +1390,58 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     *heads.fork_time_lo.lock() = 6_000;
     assert_eq!(runner.fire_purpose(fork_db, &DuePurpose::Fork { at_micros: 5_000 }).await.unwrap(), FireOutcome::Done);
     assert!(matches!(heads.heads.lock().get(&fork_db).unwrap().3, Standing::Ended(TerminalDecision::Dropped { .. })));
+}
+
+#[tokio::test]
+async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_accepted_loss_successors() {
+    use rtdb_cell_due::due::DuePurpose;
+    use rtdb_cell_due::due_runner::FireOutcome;
+
+    let (_records, heads, _acts, work, _executor, runner) = due_harness();
+    let parent = Db(Uuid::from_u128(800));
+    let unborn = Db(Uuid::from_u128(801));
+    let accepted_successor = Db(Uuid::from_u128(802));
+    let pending_successor = Db(Uuid::from_u128(803));
+    let lost = Db(Uuid::from_u128(804));
+    let attempt = Uuid::from_u128(805);
+
+    // Unbound waits for keeper time >= at_micros before fencing an abandoned unborn birth.
+    *heads.fork_time_lo.lock() = 1_000;
+    assert_eq!(runner.fire_purpose(unborn, &DuePurpose::Unbound { at_micros: 5_000 }).await.unwrap(), FireOutcome::NotYet);
+    assert!(!heads.retired_unborn.lock().contains(&unborn));
+    *heads.fork_time_lo.lock() = 5_000;
+    assert_eq!(runner.fire_purpose(unborn, &DuePurpose::Unbound { at_micros: 5_000 }).await.unwrap(), FireOutcome::Done);
+    assert!(heads.retired_unborn.lock().contains(&unborn));
+    assert_eq!(*heads.unborn_disposals.lock(), vec![unborn]);
+
+    // Accepted declared-loss successor is never ended by unbound cleanup.
+    heads.insert_live(accepted_successor, 1, 5, 1);
+    heads.loss_predecessors.lock().insert(accepted_successor, lost);
+    heads.loss_statuses.lock().insert((lost, accepted_successor), LossSuccessorStatus::Accepted);
+    assert_eq!(
+        runner.fire_purpose(accepted_successor, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap(),
+        FireOutcome::Superseded,
+    );
+    assert!(matches!(heads.heads.lock().get(&accepted_successor).unwrap().3, Standing::Live { .. }));
+
+    // Born Cold loss successor whose predecessor is still Hot is deferred retryably instead of racing declare_lost.
+    heads.insert_live(pending_successor, 1, 5, 1);
+    heads.loss_predecessors.lock().insert(pending_successor, lost);
+    heads.loss_statuses.lock().insert((lost, pending_successor), LossSuccessorStatus::LossStillHot);
+    let err = runner.fire_purpose(pending_successor, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap_err();
+    assert_eq!(err.code, rtdb_log::errors::LOG_BUSY);
+    assert!(matches!(heads.heads.lock().get(&pending_successor).unwrap().3, Standing::Live { .. }));
+
+    // Attempt-scoped ForkEdge waits for keeper time >= at_micros and dispatches close_fork_edge_attempt.
+    *heads.fork_time_lo.lock() = 4_000;
+    assert_eq!(
+        runner.fire_purpose(unborn, &DuePurpose::ForkEdge { parent: parent.0, attempt: Some(attempt), at_micros: 6_000 }).await.unwrap(),
+        FireOutcome::NotYet,
+    );
+    *heads.fork_time_lo.lock() = 6_000;
+    assert_eq!(
+        runner.fire_purpose(unborn, &DuePurpose::ForkEdge { parent: parent.0, attempt: Some(attempt), at_micros: 6_000 }).await.unwrap(),
+        FireOutcome::Done,
+    );
+    assert!(work.ops.lock().iter().any(|op| op == &format!("close_fork_edge_attempt:{parent}->{unborn}:{attempt}")));
 }

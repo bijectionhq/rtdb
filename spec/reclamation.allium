@@ -182,10 +182,11 @@ entity SegmentRetirement {
 -- A reader whose claim has ended may race a retirement; object keys name their content, so its next read finds the object missing and refuses, never another object's bytes.
 -- A collector re-reads the protections just before deleting and restarts on the newest root when a read root has gone.
 -- Progress (C10-3): a leased claim whose holder died ends only when a keeper witness passes its deadline, so ReclamationProgress needs keeper witnesses to keep advancing (WitnessedInstant.EventuallyAdvances, a recovery premise).
--- An unleased claim (a registered root, an open fork edge, a birth reference) ends only by its owner's durable end record: a born child's reference waits for its root or its disposal, which no timer forces.
--- An open fork edge is a claim only until its birth's reference is durable, so its due item may close it at any time: a birth that then finds the root no longer kept is refused.
--- A reference whose child's manifest records no parent belongs to a birth that was never admitted.
--- Once nothing else keeps its root, a collection pass refuses that birth in the child's manifest first and removes the reference second.
+-- An unleased claim (a registered root, a LogPin edge, a born child's birth reference) ends only by its owner's durable end record: a born child's reference waits for its root or its disposal, which no timer forces.
+-- A birth-attempt fork edge carries a unique attempt token and keeper-witnessed expiry; its attempt-scoped due item closes only that attempt after keeper-witnessed expiry, and parent collection or disposal prunes expired BirthAttempt edges under the same keeper lapse law (rtdb_value::lapse::lapsed) so a delayed open or lost timer never strands an edge.
+-- A birth whose head was never created is durably completed via Logkeeper retire_unborn (HeadSlot::RetiredUnborn), which blocks any delayed birth head and drives EndKind::Unborn storage and register disposal; an unsealed fork ended at its inherited cut with no root register disposes via EndKind::UnsealedFork.
+-- A reference whose child's manifest records no parent belongs to a birth that was never admitted, and a reference whose child was admitted under a disjoint lineage owner is a stale loser reference.
+-- Once nothing else keeps an unadmitted birth's root, a collection pass refuses that birth in the child's manifest first and removes the reference second; a disjoint-owner loser reference is released from the losing parent alone without touching the winning child.
 -- A claim that outlives an erase's legal deadline wins over the deadline: the object or segment stays, the erase's Log line stays Pending, and an incident names the hold (EraseFrameDestruction).
 
 rule EraseFrameDestruction {

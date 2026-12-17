@@ -94,10 +94,12 @@
 -- Every birth on another database's catalog is admitted in one order: its reference, a check that the catalog is still kept by something else, its parent in its own lineage manifest, and then its birth object.
 -- The child's manifest is the one register that admits or refuses a birth, and a refused child id is never born.
 -- An attempt that fails, however late, never drops the reference of a child whose manifest records its parent.
--- An edge opened for a birth has a due item armed before it, so it closes whether or not the birth is retried.
+-- A losing parent whose child was admitted under a different lineage owner releases only its own stale reverse birth reference and never touches the winning child's manifest or birth secret.
+-- An edge opened for a birth carries a durable birth-attempt identity and keeper-witnessed expiry, and has an attempt-scoped due item armed before it so it closes only for its own attempt or after keeper-witnessed expiry whether or not the birth is retried.
+-- Every birth arms a keeper-timed unbound due item before creating its head so an abandoned unborn birth is durably fenced RetiredUnborn and swept through storage and register disposal without ever releasing a bound, attached, or accepted-loss child.
 -- For an unprojected exact fork each successive loss root keeps the original version, recorded time, system-time cap and valid-time limit alongside the immediate loss predecessor.
 -- The registered predecessor determines the inherited selection before publication, and reopening needs no predecessor birth object.
--- The format 6 parent manifest records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
+-- The format 7 lineage manifest wraps its payload with a fresh per-write identity and explicit edge ownership (BirthAttempt with attempt token and keeper-witnessed expiry, or LogPin) and records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
 -- Birth publication retains the first bound across retries and after the parent's fork edge closes.
 -- A parent record without a bound cannot serve as timed birth evidence.
 -- If the recorded birth has no archived copy, restore can use the original signed batch while the log retains it.
@@ -917,7 +919,7 @@ invariant BirthOffsetZero {
 
 -- The database records one aligned stream and preserves the existing single-log checkpoint, annex and operation encodings.
 -- A Reservation is an aligned record and does not establish a placement.
--- Unflagged lineage manifests keep their existing bytes.
+-- Format 7 lineage manifests emit a fresh non-nil per-write identity on every CAS so returning to an earlier logical manifest never aliases object bytes or ETags.
 -- Before adopting a loss successor the writer authenticates the retained tail beyond the surviving point and refuses a retired record or critical frame.
 -- A custody dependency recorded by a birth joins the new stream at its first version.
 -- Restore rewinds the register to the surviving cut and joins the admitted client cover when the marker lands.

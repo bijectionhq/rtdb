@@ -80,12 +80,17 @@ impl LifecycleActs {
         if claim == IdClaim::Genesis {
             self.claim_genesis_birth(db, name, &named).await?;
         }
-        let admission = if claim == IdClaim::First
-            && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db)
-        {
+        let already_bound = takes_name
+            && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db);
+        let admission = if claim == IdClaim::First && !already_bound {
             BirthAdmission::Fresh
         } else {
             BirthAdmission::Replay
+        };
+        let unbound_due = if !already_bound {
+            self.heads.arm_unbound_birth(db).await?
+        } else {
+            None
         };
         let is_created = matches!(plan, BirthPlan::Created { .. });
         let mut born = self.heads.birth(db, plan, admission).await?;
@@ -102,6 +107,17 @@ impl LifecycleActs {
         }
         if takes_name {
             self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
+            let live_head = self.heads.head_view(db).await?;
+            if live_head.as_ref().is_none_or(|head| head.standing.is_ended()) {
+                self.records.drop_name(&self.pool, name, db).await?;
+                return Err(Anomaly::from_code(
+                    rtdb_cell_records::errors::LIFECYCLE_CONFLICT,
+                    format!("{db}: the birth ended before its name bound; retry"),
+                ));
+            }
+            if let Some(marker) = &unbound_due {
+                let _ = self.heads.clear_unbound_birth(marker).await;
+            }
         }
         if is_created && born.birth_bytes.is_empty() {
             let _permit = self.residency.admit_wake(db)?;
@@ -393,6 +409,9 @@ impl LifecycleActs {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
             }
             Some(ForkDisposition::Discarded { order: recorded, fence }) if *recorded == order => {
+                if matches!(fence, ForkDiscardFence::Unborn(_)) {
+                    self.heads.arm_unborn_disposal(child).await?;
+                }
                 self.heads.run_hygiene(child).await?;
                 return Ok(LifecycleOutcome::ForkDiscarded {
                     child,
@@ -472,6 +491,9 @@ impl LifecycleActs {
             },
         };
 
+        if matches!(fence, ForkDiscardFence::Unborn(_)) {
+            self.heads.arm_unborn_disposal(child).await?;
+        }
         let finished = ForkDisposition::Discarded { order, fence: fence.clone() };
         match self.records.put_fork_disposition(&self.pool, child, prior_tag.as_ref(), &finished).await? {
             CasOutcome::Applied(_) => {}

@@ -212,6 +212,7 @@ impl ByReachability {
             return Ok(DisposalStep::Remaining { until });
         }
         let disposed = async {
+            reclamation.prune_expired_birth_edges(ended.db()).await?;
             if let Some(predecessor) = reclamation.lost_predecessor(ended.db()).await?
                 && let Some(lost) = pool.lost_end(predecessor).await?
             {
@@ -262,6 +263,15 @@ impl ByReachability {
 
     pub async fn close_fork_edge(&self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
         Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
+    }
+
+    pub async fn close_fork_edge_attempt(
+        &self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid, attempt: Uuid,
+    ) -> Result<()> {
+        Reclamation::over(storage, KeeperTime::new(parent))
+            .with_retirement_opt(self.retirement.as_ref())
+            .close_fork_edge_attempt(parent, child, attempt)
+            .await
     }
 
     pub async fn page_unfinished_drop(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
@@ -740,6 +750,11 @@ async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: boo
             lineage::refuse_birth(store, owner, child).await?;
         } else if !recorded.birth_admitted() {
             unadmitted.push((child, reference));
+        } else if !lineage::admits_birth_owner(store, owner, child).await? {
+            // `child` was admitted under a different lineage owner (e.g. a losing multi-parent
+            // attempt left this stale reverse reference). Release only our reference; never touch
+            // `child`'s winning manifest or birth secret.
+            lineage::release_birth_root(store, owner, child).await?;
         } else if CollectionRecords::new(store).read_root_register(child).await?
             .is_none_or(|registry| registry.root_published().next().is_none())
         {
@@ -765,6 +780,36 @@ impl Reclamation<'_> {
         lineage::close_edge(self.storage.store().as_ref(), database, child).await?;
         if let Err(error) = self.collect_db(parent).await {
             tracing::warn!(%database, code = %error.code.name, "Could not collect after a fork edge closed");
+        }
+        Ok(())
+    }
+
+    /// Closes `child`'s birth edge from `parent`'s lineage manifest only if the edge still belongs to `attempt`.
+    /// A collection pass follows only when the edge was removed.
+    pub async fn close_fork_edge_attempt(&self, parent: &DatabaseLog, child: Uuid, attempt: Uuid) -> Result<()> {
+        let database = parent.database();
+        if lineage::close_birth_edge(self.storage.store().as_ref(), database, child, attempt).await? {
+            if let Err(error) = self.collect_db(parent).await {
+                tracing::warn!(%database, code = %error.code.name, "Could not collect after a fork birth edge closed");
+            }
+        }
+        Ok(())
+    }
+
+    /// Prunes expired `BirthAttempt` edges on `owner` using a keeper-witnessed lower bound.
+    /// Does not invoke a keeper round when no `BirthAttempt` edge is present.
+    pub(crate) async fn prune_expired_birth_edges(&self, owner: Uuid) -> Result<()> {
+        let store = self.storage.store().as_ref();
+        let has_birth_attempt = lineage::lineage(store, owner)
+            .await?
+            .edges
+            .values()
+            .any(|edge| matches!(edge.owner, lineage::EdgeOwner::BirthAttempt { .. }));
+        if !has_birth_attempt {
+            return Ok(());
+        }
+        if let Some(lower) = self.witnessed_lower(owner).await {
+            lineage::prune_expired_edges(store, owner, lower).await?;
         }
         Ok(())
     }
@@ -903,6 +948,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
         let disposal = disposal(store, db).await?;
+        self.prune_expired_birth_edges(db).await?;
         settle_interrupted_births(store, db, matches!(disposal, Disposal::Disposing)).await?;
         match disposal {
             Disposal::Disposing => return Ok(self.dispose_pass(db, log).await?.0),

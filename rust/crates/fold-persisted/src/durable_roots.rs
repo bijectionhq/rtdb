@@ -1325,7 +1325,8 @@ pub async fn put_birth_root(
     };
     let t_birth_hi = witnessed.map(|witness| witness.upper());
     record_birth(store, child, &root).await?;
-    if let Some((owner, at, digest)) = borrowed_catalog(child, &root) {
+    let borrowed = borrowed_catalog(child, &root);
+    if let Some((owner, at, digest)) = borrowed {
         rtdb_lineage::lineage::reference_birth_root(store, owner, child, at, digest).await?;
         // What kept the catalog until now may have let it go before the reference was durable: a fork edge that its timer
         // or another attempt closed, or a lost birth that was released. Collection may then have passed without seeing the
@@ -1338,9 +1339,9 @@ pub async fn put_birth_root(
         }
     }
     // Recording the parent admits the birth. From here the reference ends only with the child's disposal.
-    match (source, root.lost(), &root) {
+    let admitted = match (source, root.lost(), &root) {
         (Some(version), Some(lost), _) => {
-            rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await?;
+            rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await
         }
         (Some(version), None, ColdRoot::Fork(fork)) => {
             let as_of = match (&fork.filtered, fork.cut) {
@@ -1353,9 +1354,20 @@ pub async fn put_birth_root(
                 as_of.map(|time| time.0),
                 fork.valid_time().map(|time| time.0),
             );
-            rtdb_lineage::lineage::record_child(store, fork.parent, child, birth, t_birth_hi).await?;
+            rtdb_lineage::lineage::record_child(store, fork.parent, child, birth, t_birth_hi).await
         }
-        _ => {}
+        _ => Ok(()),
+    };
+    if let Err(error) = admitted {
+        // If `child` was refused or admitted under another parent while this attempt held a reference under `owner`,
+        // `refuse_birth` drops only the losing `owner`'s reference and never touches the winning birth.
+        if let Some((owner, ..)) = borrowed
+            && (error.code == rtdb_lineage::errors::FORK_PARENT_CONFLICT
+                || error.code == rtdb_lineage::errors::LINEAGE_UNLINKED)
+        {
+            let _ = rtdb_lineage::lineage::refuse_birth(store, owner, child).await;
+        }
+        return Err(error);
     }
     birth_object_path(child)?.write(store, cold.object().encode()?).await?;
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence

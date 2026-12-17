@@ -276,6 +276,30 @@ impl HeadAuthority for NodeHeads {
         self.heads.retire_unborn(child, order, expected_feed_key).await
     }
 
+    async fn retire_abandoned_unborn(&self, db: Db) -> Result<super::acts::AbandonedUnborn> {
+        self.heads.retire_abandoned_unborn(db).await
+    }
+
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> {
+        self.seats.arm_unbound_birth(db).await.map(Some)
+    }
+
+    async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> {
+        self.seats.clear_unbound_birth(marker).await
+    }
+
+    async fn arm_unborn_disposal(&self, db: Db) -> Result<()> {
+        self.seats.arm_unborn_disposal(db).await
+    }
+
+    async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
+        self.seats.loss_predecessor(db).await
+    }
+
+    async fn loss_successor_status(&self, lost: Db, successor: Db) -> Result<super::acts::LossSuccessorStatus> {
+        self.heads.loss_successor_status(lost, successor).await
+    }
+
     /// A declared loss can seal without a fence quorum: one quiet window from the keepers' required limits
     /// outlasts any segment lease started before the operator's evidence of termination.
     async fn await_quiet(&self, _db: Db) -> Result<()> {

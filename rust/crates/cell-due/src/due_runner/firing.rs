@@ -246,17 +246,31 @@ impl DueRunner {
                 return self.fire_purpose(db, &DuePurpose::RowDeadline(row)).await;
             }
             DueKind::ForkEdge => {
-                let parent = timers.marker_name(claimed).await?
-                    .and_then(|name| Uuid::try_parse(&name).ok())
+                let payload = timers.marker_name(claimed).await?.ok_or_else(|| malformed("fork edge"))?;
+                let mut parts = payload.split(':');
+                let parent = parts.next().and_then(|value| Uuid::try_parse(value).ok())
                     .ok_or_else(|| malformed("fork parent"))?;
-                DuePurpose::ForkEdge { parent, at_micros }
+                let attempt = parts.next().and_then(|value| Uuid::try_parse(value).ok())
+                    .ok_or_else(|| malformed("fork edge attempt"))?;
+                let expires_at = parts.next().and_then(|value| value.parse::<i64>().ok())
+                    .ok_or_else(|| malformed("fork edge expiry"))?;
+                if parts.next().is_some() {
+                    return Err(malformed("fork edge payload"));
+                }
+                DuePurpose::ForkEdge { parent, attempt: Some(attempt), at_micros: expires_at }
             }
             DueKind::ForkStaging => {
                 let attempt = timers.marker_name(claimed).await?.ok_or_else(|| malformed("staging attempt"))?;
                 DuePurpose::ForkStaging { attempt, at_micros }
             }
             DueKind::Fork => DuePurpose::Fork { at_micros: timers.marker_deadline(claimed).await?.saturating_mul(1_000) },
-            DueKind::Unbound => DuePurpose::Unbound { at_micros },
+            DueKind::Unbound => {
+                let at_micros = match timers.marker_name(claimed).await? {
+                    Some(payload) => payload.parse::<i64>().map_err(|_| malformed("unbound expiry"))?,
+                    None => at_micros,
+                };
+                DuePurpose::Unbound { at_micros }
+            }
             DueKind::Awake => DuePurpose::Awake { at_micros },
             DueKind::Dispose => DuePurpose::Dispose { at_micros },
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },

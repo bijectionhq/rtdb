@@ -263,6 +263,26 @@ pub enum BirthAdmission {
     Replay,
 }
 
+/// Outcome of fencing an abandoned birth whose Logkeeper head was never created.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AbandonedUnborn {
+    /// The database's head slot is durably fenced `RetiredUnborn`; no delayed birth can succeed.
+    Retired,
+    /// A live or ended head already occupies the slot (a concurrent birth won the race).
+    Occupied,
+}
+
+/// Standing of a declared-loss predecessor's head relative to one candidate successor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LossSuccessorStatus {
+    /// The lost database's `End{Lost}` accepted this successor; it must never be ended as unbound.
+    Accepted,
+    /// The lost database is still `Hot`; a born `Cold` successor must wait rather than race `declare_lost`.
+    LossStillHot,
+    /// The lost database moved off `Hot` without accepting this successor.
+    Superseded,
+}
+
 /// The one injected storage port backing [`LifecycleActs`] (Pass C §4: `seam` deleted, one
 /// injected storage port stays). It keeps `LifecycleActs` testable over in-memory or real
 /// Logkeeper heads.
@@ -336,6 +356,20 @@ pub trait HeadAuthority: Send + Sync {
     /// Retires an unborn reserved child, answering either the keepers' fence receipt bytes or `Occupied`
     /// when a head already exists for `child`.
     async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome>;
+    /// Durably fences an abandoned unborn birth via `retire_unborn`, or reports `Occupied` if a head already exists.
+    async fn retire_abandoned_unborn(&self, _db: Db) -> Result<AbandonedUnborn> { Ok(AbandonedUnborn::Occupied) }
+    /// Arms a durable `DueKind::Unbound` timer before a birth begins, paced by keeper time.
+    async fn arm_unbound_birth(&self, _db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
+    /// Clears an armed `DueKind::Unbound` timer once the birth bound its name or completed.
+    async fn clear_unbound_birth(&self, _marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
+    /// Arms `DueKind::Dispose` for a database whose head slot is durably fenced `RetiredUnborn`.
+    async fn arm_unborn_disposal(&self, _db: Db) -> Result<()> { Ok(()) }
+    /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
+    async fn loss_predecessor(&self, _db: Db) -> Result<Option<Db>> { Ok(None) }
+    /// Whether `lost`'s committed head accepted `successor`, is still `Hot`, or moved on without it.
+    async fn loss_successor_status(&self, _lost: Db, _successor: Db) -> Result<LossSuccessorStatus> {
+        Ok(LossSuccessorStatus::Superseded)
+    }
     /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
     /// required limits (never 0 ms).
     async fn await_quiet(&self, db: Db) -> Result<()>;
