@@ -365,11 +365,7 @@ impl IndexHead {
         &self, version: Option<Version>, expected: &EpochExpectation,
     ) -> std::result::Result<ObservedEpochs, EpochRefusal> {
         let independent = self.ancestors().is_empty();
-        if expected.erasure.is_some() && !independent {
-            return Err(EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_ANCESTRY,
-                "An erasure epoch expectation requires an independent root")
-                .with_context("feature", serde_json::Value::String("structural-epochs.ancestor-erasure".into()))));
-        }
+        expected.require_complete_erasure(independent)?;
         match version {
             None => self.structural_epochs.head().check(expected, independent),
             Some(version) => self.structural_epochs_at(version).map_err(EpochRefusal::Refused)?.check(expected, independent),

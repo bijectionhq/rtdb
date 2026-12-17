@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use crate::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
+use crate::error::{Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
 
 pub const ACCOUNT_ID: Code = Code::new(
     "rtdb.identity/account-id",
@@ -87,3 +87,10 @@ pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(
     "rtdb.format/unresolvable-object-name",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A fresh decision or read whose structural epoch expectation differs from the epochs in force; nothing was applied.
+pub const STRUCTURAL_EPOCHS_MOVED: Code = Code::new("rtdb.epochs/moved", Kind::Conflict(ConflictKind::HeadMoved));
+/// An erasure epoch expectation on a database with ancestors, whose masks can change it without a local commit.
+pub const STRUCTURAL_EPOCHS_ANCESTRY: Code = Code::new("rtdb.epochs/ancestor-erasure", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// An expectation naming a dependency domain no table declares at the checked cut, or naming it in a shape it does not
+/// take; nothing was applied, and no domain is ever defaulted.
+pub const STRUCTURAL_EPOCHS_UNDECLARED: Code = Code::new("rtdb.epochs/undeclared-domain", Kind::Unsupported(UnsupportedKind::Unsupported));

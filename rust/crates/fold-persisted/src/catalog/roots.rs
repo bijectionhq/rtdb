@@ -519,7 +519,7 @@ mod tests {
         let Err(crate::history::EpochRefusal::Refused(refusal)) = child.index().check_structural_epochs(None, &erasure) else {
             panic!("an erasure expectation on a database with ancestors is refused")
         };
-        assert_eq!(refusal.code, crate::errors::STRUCTURAL_EPOCHS_ANCESTRY);
+        assert_eq!(refusal.code, rtdb_value::errors::STRUCTURAL_EPOCHS_ANCESTRY);
         let observed = child.index().check_structural_epochs(None, &catalog).unwrap_or_else(|refusal| panic!("{refusal:?}"));
         assert_eq!(observed.erasure, None, "a database with ancestors observes no erasure epoch");
         Ok(())

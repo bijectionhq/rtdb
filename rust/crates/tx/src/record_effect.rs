@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
     meta::BranchTable,
 };
 use rtdb_value::{
-    domain::{DomainBucket, DomainDecl, DomainShape},
+    domain::{DomainBucket, DomainDecl},
     id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, unit_digest::UnitDigest, value::Value,
 };
 
@@ -140,21 +140,10 @@ pub fn structural_change<'d>(
             mask = mask.union(&StructuralMask::ERASURE_ONLY);
         }
         let Some(domain) = domain_of(table) else { continue };
-        let advance = match domain.shape() {
-            DomainShape::Whole => DomainAdvance::Whole,
-            DomainShape::Partitioned => {
-                let row = DomainBucket::of_row(&key_bytes(&id));
-                let mut buckets = 1u64 << row.index();
-                if let Effect::Put { cells, .. } = effect {
-                    for column in domain.partition_columns() {
-                        if let Some(bucket) = cells.get(column).and_then(|value| DomainBucket::of_value(column, value)) {
-                            buckets |= 1 << bucket.index();
-                        }
-                    }
-                }
-                DomainAdvance::Partitioned { buckets }
-            }
-        };
+        let advance = domain.row_advance(&key_bytes(&id), |column| match effect {
+            Effect::Put { cells, .. } => cells.get(column).and_then(|value| DomainBucket::of_value(column, value)),
+            _ => None,
+        });
         mask.add(&domain.name, advance);
     }
     mask
