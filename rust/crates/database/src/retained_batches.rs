@@ -72,8 +72,7 @@ fn visit_file_writes(
     trie: &rtdb_catalog::CatalogTrie, events: &rtdb_format::batch::EventBatch, mut keep: impl FnMut(StoredEvent) -> Result<()>,
 ) -> Result<()> {
     for row in 0..events.len() {
-        let event = events.read_event(row)?;
-        if trie.hides(&event.header()) { continue; }
+        let Some(event) = trie.clip_event(events.read_event(row)?) else { continue; };
         keep(event)?;
     }
     Ok(())
@@ -243,4 +242,38 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
     };
     let key = event.entity_key.as_ref().map_or(0, |key| key.len());
     Ok((document.saturating_add(key) as u64).saturating_add(EVENT_OVERHEAD))
+}
+
+#[test]
+fn inherited_file_writes_clip_change_rows_to_the_fork_window() {
+    use crate::feeds::{ChangeImages, append_change_rows};
+    use rtdb_catalog::{CatalogTrie, ForkCap, proto::publication};
+    use rtdb_format::{batch::{EventBatch, build_event_batch}, table_keys::TrieKey};
+    use rtdb_value::{object::PhysicalObjectName, time::Interval};
+
+    let object = |sequence| {
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        Some(publication::PhysicalObject {
+            name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+            sha256: Some(vec![1; 32]), length: Some(8), ..Default::default()
+        })
+    };
+    let trie = CatalogTrie::published(&publication::File {
+        data: object(1), metadata: object(2),
+        trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()), ..Default::default()
+    }).unwrap().with_fork_cap(Some(ForkCap {
+        at: 4, position: 3, system_time: Timestamp(30), valid_time: Some(Timestamp(5)),
+    }));
+    let delete = StoredEvent {
+        admission: None, position: None, origin: None, entity_key: None,
+        iid: Iid::default(), system_from: Timestamp(20), commit_position: 0,
+        valid_time: Interval::from_micros(1, 10).unwrap(), recency: None, operation: StoredOperation::Delete,
+    };
+    let events = EventBatch::new(build_event_batch(&[delete], None, None).unwrap()).unwrap();
+    let mut rows = Vec::new();
+    visit_file_writes(&trie, &events, |write| {
+        append_change_rows(&mut rows, &TableRef::new("public", "facts"), &EntityId::Integer(2), &write, &[], ChangeImages::Both)
+    }).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].valid, Some(Interval::from_micros(1, 6).unwrap()));
 }
