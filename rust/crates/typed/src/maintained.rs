@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::{exact_sum::ExactSum, model::F64};
+use rtdb_value::exact_sum::ExactSum;
+
+use crate::model::F64;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -388,7 +390,8 @@ mod tests {
 
     #[test]
     fn float_sums_follow_the_exact_rule_under_cancellation_and_retraction() {
-        use crate::{exact_sum::ExactSum, model::F64};
+        use rtdb_value::exact_sum::ExactSum;
+        use crate::model::F64;
 
         let answer = |groups: &mut Groups<(), ()>| {
             let mut answer = None;
