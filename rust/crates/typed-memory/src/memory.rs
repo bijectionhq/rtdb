@@ -116,6 +116,7 @@ pub struct MemoryDatabase {
     binding_proposal_window: Option<(std::time::Duration, std::time::Duration)>,
     state: Arc<State>,
     history: BTreeMap<u64, Entry>,
+    table_change_cuts: BTreeMap<TableName, Vec<u64>>,
     keyed_history: KeyedHistory,
     named_global_history: BTreeMap<Vec<u8>, BTreeSet<Version>>,
     receipts: BTreeMap<(Digest, Vec<u8>), MemoryReceipt>,
@@ -177,18 +178,25 @@ struct State {
     time: Option<Timestamp>,
     incarnation: u64,
     tables: imbl::OrdMap<TableName, Arc<Table>>,
+    definitions: Arc<BTreeMap<TableName, Defined>>,
     sections: imbl::OrdMap<rtdb_index::section::SectionKey, HeadSection>,
     deadlines: deadlines::DeadlineSlots,
     reactions: Arc<ReactionRegistry>,
     reaction_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
     reaction_progress: imbl::OrdMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,
     expiries: imbl::OrdSet<(i64, TableName, Vec<u8>)>,
+    expiries_by_table: imbl::OrdMap<TableName, imbl::OrdSet<(i64, Vec<u8>)>>,
     carries: Arc<CarryBook>,
     /// The structural epochs in force at this cut ([`epochs`]).
     epochs: Arc<rtdb_value::epochs::StructuralEpochs>,
 }
 
 impl State {
+    fn insert_table(&mut self, name: TableName, table: Table) {
+        Arc::make_mut(&mut self.definitions).insert(name.clone(), table.def.clone());
+        self.tables.insert(name, Arc::new(table));
+    }
+
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
         use rtdb_typed::submit::GlobalRef;
         match record {
@@ -506,14 +514,14 @@ impl MemoryDatabase {
         let name = held.table.clone();
         let held_ref = name.table_ref();
         let mut state = State::default();
-        state.tables.insert(name, Arc::new(Table::new(
+        state.insert_table(name, Table::new(
             Defined::fresh(held), Version(0), Visibility::builtin(&held_ref).cloned(), 0,
-        )));
+        ));
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
         for def in [rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()] {
-            state.tables.insert(def.table.clone(), Arc::new(Table::new(
+            state.insert_table(def.table.clone(), Table::new(
                 Defined::fresh(def), Version(0), None, 0,
-            )));
+            ));
         }
         let mut family = purge::Family::default();
         let member = family.join(DatabaseId(id), None).expect("an empty family has no member");
@@ -532,6 +540,7 @@ impl MemoryDatabase {
         member.remember(birth, &state);
         Self {
             id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
+            table_change_cuts: BTreeMap::new(),
             binding_proposal_window: None,
             keyed_history: KeyedHistory::default(),
             named_global_history: BTreeMap::new(),
@@ -736,6 +745,7 @@ impl MemoryDatabase {
         let _family = family.lock().expect("memory erase ledger");
         self.state = Arc::default();
         self.history.clear();
+        self.table_change_cuts.clear();
         self.keyed_history = KeyedHistory::default();
         self.answers.get_mut().expect("memory answer holds").clear();
         self.receipts.clear();
@@ -942,10 +952,10 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             (family.closed_units(id), family.reflect(id, state)?)
         };
-        let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
+        let definitions = state.definitions.as_ref();
         let source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
         let mut budget = source::Budget::new(budget);
-        let interest = selection.capture(&source, &definitions, cut, self.state.incarnation, scope, now, true, &mut budget).await?;
+        let interest = selection.capture(&source, definitions, cut, self.state.incarnation, scope, now, true, &mut budget).await?;
         self.admit_witness_interest(interest, scope)
     }
 
@@ -1325,24 +1335,70 @@ impl Table {
         SectionCoverage { held: u64::from(has_rows && maintained), missing: u64::from(has_rows && !maintained), owners: 1 }
     }
 
-    fn selected_events(&self, predicate: &Predicate) -> Vec<&[Event]> {
+    fn visit_selected_events<'e>(&'e self, predicate: &Predicate, mut visit: impl FnMut(&'e [Event])) {
+        if let Some(keys) = predicate.pinned_keys() {
+            for key in &keys {
+                if let Some(events) = self.rows.get(key) {
+                    visit(events.as_slice());
+                }
+            }
+            return;
+        }
         if predicate.every_place() {
-            return self.rows.values().map(EventList::as_slice).collect();
+            for events in self.rows.values() {
+                visit(events.as_slice());
+            }
+            return;
         }
         let places = if predicate.has_membership() || !predicate.families.is_empty() {
             self.places().filter(|place| predicate.admits_place(place)).collect::<BTreeSet<_>>()
         } else {
             predicate.places.iter().map(Vec::as_slice).collect()
         };
-        let mut selected = BTreeMap::new();
         for place in places {
             let (lo, hi) = rtdb_typed::seek::place_rows(place);
-            selected.extend(self.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()));
+            for (_, events) in self.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()) {
+                visit(events.as_slice());
+            }
         }
-        selected.into_values().map(EventList::as_slice).collect()
+    }
+
+    fn selected_events(&self, predicate: &Predicate) -> Vec<&[Event]> {
+        let mut selected = Vec::new();
+        self.visit_selected_events(predicate, |events| selected.push(events));
+        selected
+    }
+
+    fn visit_visible_rows<'e>(&'e self, events: &'e [Event], hidden: impl Fn(&Event) -> bool, mut visit: impl FnMut(&'e Row)) {
+        if let Some(last) = events.last()
+            && last.valid == ValidTime::ALWAYS
+        {
+            if !hidden(last)
+                && let Some(row) = last.row()
+            {
+                visit(row);
+            }
+            return;
+        }
+        let edits = events.iter().rev().map(|event| {
+            (event.valid, (!hidden(event)).then(|| event.row()).flatten())
+        });
+        for (_, row) in prior_images(edits, ValidTime::ALWAYS) {
+            visit(row);
+        }
     }
 
     fn images<'e>(&self, events: &'e [Event], replaced: ValidTime, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
+        if replaced == ValidTime::ALWAYS
+            && let Some(last) = events.last()
+            && last.valid == ValidTime::ALWAYS
+        {
+            if hidden(last) { return Vec::new(); }
+            return last.stored_row(&self.def).map(|mut row| {
+                row.valid = ValidTime::ALWAYS;
+                vec![(row, last)]
+            }).unwrap_or_default();
+        }
         let edits = events.iter().rev().map(|event| {
             (event.valid, (!hidden(event)).then(|| event.stored_row(&self.def)).flatten().map(|row| (row, event)))
         });

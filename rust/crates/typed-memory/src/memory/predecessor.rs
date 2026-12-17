@@ -14,7 +14,8 @@ pub(super) struct PredecessorView<'a> {
     pub(super) erased: &'a BTreeSet<UnitDigest>,
     pub(super) scope: &'a ReaderScope,
     principal: Digest,
-    changes: Vec<(Predicate, Version, Result<TableChanges, ChangeError>)>,
+    commit_time: Timestamp,
+    changes: BTreeMap<(Predicate, Version), Result<TableChanges, ChangeError>>,
     indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
     observed_arm: Option<rtdb_typed::submit::Branch>,
@@ -103,7 +104,7 @@ impl<'a> PredecessorView<'a> {
     pub(super) fn new(
         db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &Submit,
         erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, visibility: &'a DecisionVisibility,
-        binding_time: BindingTime, principal: Digest,
+        binding_time: BindingTime, principal: Digest, commit_time: Timestamp,
     ) -> Result<Self, Refusal> {
         let requested = submit.erased_units();
         let mut units = Vec::new();
@@ -136,7 +137,7 @@ impl<'a> PredecessorView<'a> {
         let adoption = AdoptionEvidence { births, ..Default::default() };
         let scope = visibility.read_scope();
         let mut view = Self {
-            db, reflected, family, erased, scope, principal, changes: Vec::new(), indexed_guards: BTreeMap::new(),
+            db, reflected, family, erased, scope, principal, commit_time, changes: BTreeMap::new(), indexed_guards: BTreeMap::new(),
             units, observed_arm: None, adoption, reaction_keys, binding_time, read_units: Default::default(), folded: Default::default(),
         };
         view.read_guards(submit.selection_guards());
@@ -158,28 +159,120 @@ impl<'a> PredecessorView<'a> {
     }
 
     fn read_guards<'guard>(&mut self, guards: impl Iterator<Item = &'guard Guard>) {
-        let Self { db, erased, scope, .. } = *self;
+        let Self { db, erased, scope, commit_time, .. } = *self;
         let guards: Vec<_> = guards.collect();
         // A guard's verdict, and any refusal or branch it selects, depends on the rows of its selection.
+        // Deduplicate scanned tables/places/keys across guards and skip tables that carry no erasure units.
+        let mut noted_all_tables: BTreeSet<&TableName> = BTreeSet::new();
+        let mut noted_places: BTreeMap<&TableName, BTreeSet<Vec<u8>>> = BTreeMap::new();
+        let mut noted_keys: BTreeSet<(&TableName, Vec<u8>)> = BTreeSet::new();
         for predicate in guards.iter().filter_map(|guard| guard.predicate()) {
+            if noted_all_tables.contains(&predicate.table) { continue; }
             let Some(data) = db.state.tables.get(&predicate.table) else { continue; };
-            let rows: Vec<_> = data.selected_events(predicate).into_iter()
-                .flat_map(|events| data.visible(events, |event| event.erased(erased))).map(|(row, _)| row).collect();
-            self.note(&predicate.table, &rows);
+            let is_bound = rtdb_typed::bound::is_bound_table(&predicate.table);
+            let is_hold = predicate.table.is_legal_hold();
+            if data.unit_keys.is_empty() && !is_bound && !is_hold {
+                noted_all_tables.insert(&predicate.table);
+                continue;
+            }
+            let mut units = self.read_units.borrow_mut();
+            let mut record_events = |events: &[Event]| {
+                data.visit_visible_rows(events, |event| event.erased(erased), |row| {
+                    if is_bound {
+                        match rtdb_typed::bound::read_parent_key(row) {
+                            Some(bound) => self.note_fold(&bound.table),
+                            None => self.folded.borrow_mut().any = true,
+                        }
+                    }
+                    units.extend(rtdb_typed::erase::row_units(&predicate.table, row).iter().map(|unit| UnitDigest::of(unit)));
+                });
+            };
+            if let Some(keys) = predicate.pinned_keys() {
+                let table_places = noted_places.get(&predicate.table);
+                for key in keys {
+                    if table_places.is_some_and(|places| rtdb_value::place::split_key(&key).is_some_and(|(place, _)| places.contains(place))) {
+                        continue;
+                    }
+                    if noted_keys.insert((&predicate.table, key.clone()))
+                        && let Some(events) = data.rows.get(&key)
+                    {
+                        record_events(events.as_slice());
+                    }
+                }
+            } else if predicate.every_place() {
+                noted_all_tables.insert(&predicate.table);
+                for events in data.rows.values() {
+                    record_events(events.as_slice());
+                }
+            } else {
+                let places: Vec<&[u8]> = if predicate.has_membership() || !predicate.families.is_empty() {
+                    data.places().filter(|place| predicate.admits_place(place)).collect()
+                } else {
+                    predicate.places.iter().map(Vec::as_slice).collect()
+                };
+                let seen_places = noted_places.entry(&predicate.table).or_default();
+                for place in places {
+                    if !seen_places.insert(place.to_vec()) { continue; }
+                    let (lo, hi) = rtdb_typed::seek::place_rows(place);
+                    for (_, events) in data.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()) {
+                        record_events(events.as_slice());
+                    }
+                }
+            }
         }
         for (predicate, since) in guards.iter().filter_map(|guard| guard.indexed_basis()) {
             if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
             self.indexed_guards.entry((predicate.clone(), since)).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
         }
-        let indexed_guards = &self.indexed_guards;
-        self.changes.extend(guards.into_iter().filter_map(|guard| {
-            let Guard::Unchanged { predicate, since } = guard else { return None };
+        for guard in guards {
+            let Guard::Unchanged { predicate, since } = guard else { continue };
             let predicate = if predicate.has_membership() {
-                indexed_guards.get(&(predicate.clone(), Some(Version(*since))))?.as_ref().ok()?.data.as_ref()?
+                let Some(Ok(selection)) = self.indexed_guards.get(&(predicate.clone(), Some(Version(*since)))) else { continue };
+                let Some(data) = selection.data.as_ref() else { continue };
+                data
             } else { predicate };
-            let mut changes = TableChanges::default();
+            let key = (predicate.clone(), Version(*since));
+            if self.changes.contains_key(&key) { continue; }
+            let Ok(since_state) = db.retained(*since) else { continue };
+            let result = Self::unchanged_changes(db, since_state, *since, predicate, erased, commit_time);
+            self.changes.insert(key, result);
+        }
+    }
+
+    fn unchanged_changes(
+        db: &MemoryDatabase, since_state: &State, since: u64, predicate: &Predicate,
+        erased: &BTreeSet<UnitDigest>, commit_time: Timestamp,
+    ) -> Result<TableChanges, ChangeError> {
+        let mut changes = TableChanges::default();
+        let since_table = since_state.tables.get(&predicate.table);
+        let head_table = db.state.tables.get(&predicate.table);
+        let table_cuts = db.table_change_cuts.get(&predicate.table);
+        let table_unchanged = table_cuts.is_none_or(|cuts| cuts.last().copied().unwrap_or(0) <= since)
+            && since_state.incarnation == db.state.incarnation
+            && match (since_table, head_table) {
+                (Some(old), Some(cur)) => Arc::ptr_eq(old, cur),
+                (None, None) => true,
+                _ => false,
+            };
+        debug_assert!({
+            let expected: Vec<u64> = db.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
+                .filter(|(_, entry)| entry.changes.contains_key(&predicate.table) || entry.erased.of(&predicate.table).next().is_some())
+                .map(|(&at, _)| at)
+                .collect();
+            let actual: Vec<u64> = if table_unchanged {
+                Vec::new()
+            } else {
+                table_cuts.map(|cuts| cuts[cuts.partition_point(|&at| at <= since)..].to_vec()).unwrap_or_default()
+            };
+            actual == expected
+        });
+        if !table_unchanged
+            && let Some(cuts) = table_cuts
+        {
             let erased_addresses = predicate.erased_addresses();
-            for (&at, entry) in db.history.range((std::ops::Bound::Excluded(*since), std::ops::Bound::Unbounded)) {
+            let start = cuts.partition_point(|&at| at <= since);
+            for &at in &cuts[start..] {
+                let Some(entry) = db.history.get(&at) else { continue };
                 if let Some(change) = entry.changes.get(&predicate.table) {
                     changes.images.extend(change.images.iter().filter(|(_, row)| predicate.admits_place(&row.place)).cloned());
                     changes.wholesale = changes.wholesale.or(change.wholesale);
@@ -187,19 +280,39 @@ impl<'a> PredecessorView<'a> {
                 let mut removed = entry.erased.of(&predicate.table);
                 if entry.erased.inherited {
                     if removed.any(|(key, _)| inherited_erase_touches(predicate, key)) {
-                        return Some((predicate.clone(), Version(*since), Err(ChangeError::Unavailable)));
+                        return Err(ChangeError::Unavailable);
                     }
                 } else if removed.any(|(key, valid)| erased_addresses.admits(key, valid)) {
                     changes.redacted = changes.redacted.or(Some(Version(at)));
                 }
             }
-            if let Ok(state) = db.retained(*since) && let Some(table) = state.tables.get(&predicate.table) {
-                let time = state.time.unwrap_or(Timestamp::MIN).0;
-                changes.expiring.extend(table.selected_events(predicate).into_iter().flat_map(|events| table.visible(events, |event| event.erased(erased)))
-                    .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(time)).map(|(row, _)| row));
+        }
+        if let Some(table) = since_table
+            && table.def.def.expires
+            && let Some(expiries) = since_state.expiries_by_table.get(&predicate.table)
+        {
+            let since_time = since_state.time.unwrap_or(Timestamp::MIN).0;
+            if since_time < commit_time.0 {
+                let lower = (since_time + 1, Vec::new());
+                let pinned = predicate.pinned_keys();
+                let mut candidate_keys = BTreeSet::new();
+                for (_, key) in expiries.range(lower..).take_while(|(expires, _)| *expires <= commit_time.0) {
+                    if pinned.as_ref().is_some_and(|keys| !keys.contains(key)) { continue; }
+                    if rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)) {
+                        candidate_keys.insert(key.as_slice());
+                    }
+                }
+                for key in candidate_keys {
+                    let Some(events) = table.rows.get(key) else { continue };
+                    changes.expiring.extend(
+                        table.visible(events, |event| event.erased(erased)).into_iter()
+                            .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(since_time) && !row.live_at(commit_time.0))
+                            .map(|(row, _)| row),
+                    );
+                }
             }
-            Some((predicate.clone(), Version(*since), Ok(changes)))
-        }));
+        }
+        Ok(changes)
     }
 }
 
@@ -345,8 +458,8 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> {
         if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.retention.floor) }); }
-        self.changes.iter().find(|(held, since, _)| held == predicate && *since == after).ok_or(ChangeError::Unavailable)?
-            .2.as_ref().map_err(|error| *error)
+        self.changes.get(&(predicate.clone(), after)).ok_or(ChangeError::Unavailable)?
+            .as_ref().map_err(|error| *error)
     }
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let codec = TokenSealer::new(self.db.id);

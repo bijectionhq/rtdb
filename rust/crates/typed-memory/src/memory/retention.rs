@@ -40,10 +40,10 @@ impl RegistryHistory for EmbeddedRegistryHistory<'_> {
     async fn capture(&mut self, position: u64) -> Result<RegistrySnapshot> {
         let state = self.database.retained(position)?;
         let cut = self.database.timed_cut(position, state);
-        let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
+        let definitions = state.definitions.as_ref();
         let source = super::source::MemorySections::new(self.database, cut, self.scope, state, &state.carries, self.erased);
         let (id, selection) = self.interest;
-        let observed = selection.registry_at(&source, &definitions, cut, self.scope, &mut self.budget).await?;
+        let observed = selection.registry_at(&source, definitions, cut, self.scope, &mut self.budget).await?;
         Ok(RegistrySnapshot::new(cut, BTreeMap::from([(id, observed)])))
     }
 }
@@ -345,6 +345,12 @@ impl MemoryDatabase {
         for (version, entry) in std::mem::replace(&mut self.history, retained) {
             self.keyed_history.forget(version, &entry.feed, &self.row_iids);
         }
+        let retained_floor = self.retention.floor;
+        self.table_change_cuts.retain(|_, cuts| {
+            let first = cuts.partition_point(|&version| version < retained_floor);
+            cuts.drain(..first);
+            !cuts.is_empty()
+        });
         if let Some(member) = &self.member {
             member.forget_before(self.retention.floor);
         }

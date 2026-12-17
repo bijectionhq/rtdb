@@ -42,6 +42,11 @@ impl State {
         self.deadlines.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some()
             || filter.contains(&row.table, &row.row_key));
         self.expiries = self.expiries.iter().filter(|(_, table, key)| filter.contains(&table.table_ref(), key)).cloned().collect();
+        self.expiries_by_table = self.expiries_by_table.iter().filter_map(|(table, entries)| {
+            let table_ref = table.table_ref();
+            let kept: imbl::OrdSet<_> = entries.iter().filter(|(_, key)| filter.contains(&table_ref, key)).cloned().collect();
+            (!kept.is_empty()).then(|| (table.clone(), kept))
+        }).collect();
         Arc::make_mut(&mut self.carries).inherit(filter);
         Ok(())
     }
@@ -98,6 +103,7 @@ impl State {
                     table.defined_at = Version(at);
                     table.def = lineage.defined(def.clone(), at, uncovered_fields.clone());
                     if let Some(visibility) = visibility { table.visibility = Some(visibility.clone()); }
+                    Arc::make_mut(&mut self.definitions).insert(def.table.clone(), table.def.clone());
                     let missing = index_targets(&table.def, table.generation, time).filter(|target| !previous.contains(&target.key)).collect::<Vec<_>>();
                     if !missing.is_empty() {
                         for target in &missing {
@@ -116,6 +122,7 @@ impl State {
                 }
                 Write::Drop(table) => {
                     if let Some(removed) = self.tables.remove(table) {
+                        Arc::make_mut(&mut self.definitions).remove(table);
                         for (_, projection, _, key) in maintained_keys(&removed.def, removed.generation, time) {
                             if matches!(projection.kind, rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::TotalClearance { .. })) {
                                 delta.remove(&key);
@@ -123,6 +130,7 @@ impl State {
                         }
                     }
                     self.expiries = self.expiries.iter().filter(|(_, name, _)| name != table).cloned().collect();
+                    self.expiries_by_table.remove(table);
                     self.sections = self.sections.iter()
                         .filter(|(key, _)| key.table != table.table_ref())
                         .map(|(key, section)| (key.clone(), section.clone()))
@@ -134,6 +142,7 @@ impl State {
                     let key = row.key();
                     if let Some(expires) = row.expires {
                         self.expiries.insert((expires, table.clone(), key.clone()));
+                        self.expiries_by_table.entry(table.clone()).or_default().insert((expires, key.clone()));
                     }
                     self.apply_row(database, table, key, EventOperation::Put(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed);
                 }
@@ -192,6 +201,14 @@ impl State {
                 Write::EndExpiries { table, key, expiries } => {
                     for &expires in expiries {
                         self.expiries.remove(&(expires, table.clone(), key.clone()));
+                    }
+                    if let Some(entries) = self.expiries_by_table.get_mut(table) {
+                        for &expires in expiries {
+                            entries.remove(&(expires, key.clone()));
+                        }
+                        if entries.is_empty() {
+                            self.expiries_by_table.remove(table);
+                        }
                     }
                 }
                 Write::FoldExpired { table, place, projection, events } => {

@@ -7028,3 +7028,197 @@ fn an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased() {
         }
     }
 }
+
+#[test]
+fn state_definitions_stay_shared_across_data_commits_and_update_on_ddl() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let governed = TableName::new("app", "governed").unwrap();
+    apply(&mut db, 1, vec![
+        definition(),
+        Mutation::DefineGoverned {
+            def: TableDef {
+                table: governed.clone(),
+                columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+                indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None,
+            },
+            visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+        },
+    ]);
+    let defined_cut = db.cut().basis.position();
+    let defs_at_define = Arc::clone(&db.state.definitions);
+    assert_eq!(defs_at_define.len(), db.state.tables.len());
+    for (name, stored) in &db.state.tables {
+        assert_eq!(defs_at_define.get(name), Some(&stored.def));
+    }
+
+    apply(&mut db, 2, vec![put(1, "alpha", b"unit/one")]);
+    assert!(Arc::ptr_eq(&db.state.definitions, &defs_at_define));
+    apply(&mut db, 3, vec![put(2, "beta", b"unit/two")]);
+    assert!(Arc::ptr_eq(&db.state.definitions, &defs_at_define));
+    apply(&mut db, 4, vec![Mutation::Delete {
+        table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new(),
+    }]);
+    assert!(Arc::ptr_eq(&db.state.definitions, &defs_at_define));
+
+    let Mutation::Define(mut evolved) = definition() else { unreachable!() };
+    evolved.columns.push(ColumnDef { name: "extra".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    apply(&mut db, 5, vec![Mutation::Define(evolved)]);
+    assert!(!Arc::ptr_eq(&db.state.definitions, &defs_at_define));
+    assert!(Arc::ptr_eq(&db.retained(defined_cut).unwrap().definitions, &defs_at_define));
+    assert_eq!(db.state.definitions.get(&table()), Some(&db.state.tables[&table()].def));
+    assert!(db.state.definitions[&table()].def.columns.iter().any(|column| column.name == "extra"));
+
+    apply(&mut db, 6, vec![Mutation::DropTable { table: governed.clone(), permit: [1; 32] }]);
+    assert!(!db.state.definitions.contains_key(&governed));
+    assert_eq!(db.state.definitions.len(), db.state.tables.len());
+
+    db.restore(defined_cut, Timestamp(7)).unwrap();
+    assert!(Arc::ptr_eq(&db.state.definitions, &defs_at_define));
+    assert!(db.state.definitions.contains_key(&governed));
+}
+
+#[test]
+fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let other = TableName::new("app", "other").unwrap();
+    let timed = TableName::new("app", "timed").unwrap();
+    let other_def = TableDef {
+        table: other.clone(),
+        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None,
+    };
+    let timed_def = TableDef {
+        table: timed.clone(),
+        columns: vec![ColumnDef { name: "tag".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: true, place_by: None, domain: None,
+    };
+    apply(&mut db, 1, vec![definition(), Mutation::Define(other_def), Mutation::Define(timed_def)]);
+    apply(&mut db, 2, vec![
+        put(1, "alpha", b"unit/alpha"),
+        Mutation::Put { table: timed.clone(), row: PutRow {
+            bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(),
+            valid_from: None, valid_to: None, expires: Some(Instant::At(50)),
+            columns: BTreeMap::from([("tag".into(), Term::Value(Value::Utf8("soon".into())))]),
+        } },
+        Mutation::Put { table: timed.clone(), row: PutRow {
+            bound_debits: Default::default(), id: vec![2], place: b"one".to_vec(), units: BTreeSet::new(),
+            valid_from: None, valid_to: None, expires: Some(Instant::At(200)),
+            columns: BTreeMap::from([("tag".into(), Term::Value(Value::Utf8("later".into())))]),
+        } },
+    ]);
+    let since = db.cut().basis.position();
+
+    let mut seq = 10u64;
+    let mut submit_guarded = |db: &mut MemoryDatabase, time: i64, guards: Vec<Guard>, ops: Vec<Mutation>| {
+        seq += 1;
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: seq.to_be_bytes().repeat(2),
+            guards, alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time))
+    };
+
+    let put_other = |id: u8| Mutation::Put { table: other.clone(), row: PutRow {
+        bound_debits: Default::default(), id: vec![id], place: b"other".to_vec(), units: BTreeSet::new(),
+        valid_from: None, valid_to: None, expires: None,
+        columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("noise".into())))]),
+    } };
+    let watch_notes = Predicate {
+        table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(),
+        valid: ValidSelect::All, filter: None,
+    };
+    let watch_timed = Predicate {
+        table: timed.clone(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(),
+        valid: ValidSelect::All, filter: None,
+    };
+    let watch_later = Predicate {
+        filter: Some(Filter::Compare { column: Column::Field("tag".into()), op: Compare::Eq, value: Value::Utf8("later".into()) }),
+        ..watch_timed.clone()
+    };
+
+    // Unrelated writes leave watched tables untouched (Arc::ptr_eq fast path) and guards succeed, including duplicates.
+    submit_guarded(&mut db, 10, Vec::new(), vec![put_other(1)]).unwrap();
+    let watched_retry_key = {
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: vec![77; 16],
+            guards: vec![
+                Guard::Unchanged { predicate: watch_notes.clone(), since },
+                Guard::Unchanged { predicate: watch_notes.clone(), since },
+                Guard::Unchanged { predicate: watch_timed.clone(), since },
+            ],
+            alternative: None, within: None, ops: vec![put_other(2)],
+        };
+        assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(20)), Ok(Evidence::Applied { .. })));
+        (request, db.cut().basis.version())
+    };
+
+    // Non-conflicting write to another place in the watched table keeps the place-scoped guard satisfied.
+    submit_guarded(&mut db, 25, Vec::new(), vec![Mutation::Put { table: table(), row: PutRow {
+        bound_debits: Default::default(), id: vec![9], place: b"two".to_vec(), units: BTreeSet::from([b"unit/two".to_vec()]),
+        valid_from: None, valid_to: None, expires: None,
+        columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("other-place".into())))]),
+    } }]).unwrap();
+    assert!(matches!(
+        submit_guarded(&mut db, 30, vec![Guard::Unchanged { predicate: watch_notes.clone(), since }], vec![put_other(3)]),
+        Ok(Evidence::Applied { .. })
+    ));
+
+    // Expiry crossing since -> now fails the matching guard while a guard filtered to the still-live row succeeds.
+    assert!(matches!(
+        submit_guarded(&mut db, 40, vec![Guard::Unchanged { predicate: watch_timed.clone(), since }], vec![put_other(4)]),
+        Ok(Evidence::Applied { .. })
+    ));
+    assert_eq!(
+        submit_guarded(&mut db, 50, vec![Guard::Unchanged { predicate: watch_timed.clone(), since }], vec![put_other(5)]),
+        Err(Refusal::AssertFailed { guard: 0 })
+    );
+    assert!(matches!(
+        submit_guarded(&mut db, 51, vec![Guard::Unchanged { predicate: watch_later.clone(), since }], vec![put_other(6)]),
+        Ok(Evidence::Applied { .. })
+    ));
+    assert_eq!(
+        submit_guarded(&mut db, 200, vec![Guard::Unchanged { predicate: watch_later.clone(), since }], vec![put_other(7)]),
+        Err(Refusal::AssertFailed { guard: 0 })
+    );
+
+    // Fork before erasing so we test both local erase and inherited erase settled via child.purge().
+    let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    let child_since = child.cut().basis.position();
+
+    // Erasing the watched row's unit conflicts with the Unchanged guard AND redacts the earlier guarded receipt.
+    submit_guarded(&mut db, 210, Vec::new(), vec![erase_unit(b"unit/alpha")]).unwrap();
+    assert_eq!(
+        submit_guarded(&mut db, 211, vec![Guard::Unchanged { predicate: watch_notes.clone(), since }], vec![put_other(8)]),
+        Err(Refusal::AssertFailed { guard: 0 })
+    );
+    let retry_after_erase = db.submit(&watched_retry_key.0, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(212));
+    assert_eq!(retry_after_erase, Err(Refusal::RetryUnverifiable { position: watched_retry_key.1 }));
+
+    // Inherited erase settled via child.purge() keeps table Arcs shared across purge unless tracked via table_change_cuts.
+    child.purge(Timestamp(215)).unwrap();
+    let child_guard_req = Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId(child.id)).bytes(),
+        retry_key: vec![99; 16],
+        guards: vec![Guard::Unchanged { predicate: watch_notes.clone(), since: child_since }],
+        alternative: None, within: None, ops: vec![put_other(9)],
+    };
+    assert_eq!(
+        child.submit(&child_guard_req, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(220)),
+        Err(Refusal::EvidenceUnavailable)
+    );
+
+    // Conflicting write to the watched place fails Unchanged.
+    let since_after_erase = db.cut().basis.position();
+    submit_guarded(&mut db, 230, Vec::new(), vec![put(2, "conflict", b"unit/beta")]).unwrap();
+    assert_eq!(
+        submit_guarded(&mut db, 231, vec![Guard::Unchanged { predicate: watch_notes, since: since_after_erase }], vec![put_other(10)]),
+        Err(Refusal::AssertFailed { guard: 0 })
+    );
+}

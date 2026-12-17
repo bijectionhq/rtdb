@@ -154,7 +154,7 @@ impl MemoryDatabase {
             }
             (family.closed_units(id), family.reflect(id, state)?)
         };
-        let definitions: BTreeMap<_, _> = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
+        let definitions = state.definitions.as_ref();
         let mut source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
@@ -169,7 +169,7 @@ impl MemoryDatabase {
         };
         let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
         let mut result = read::TypedPages::plan(queries).evaluate(
-            &mut source, &mut budget, &definitions, cut, scope,
+            &mut source, &mut budget, definitions, cut, scope,
             erasures, self.state.incarnation, clock, report,
         ).await?;
         if let Some(([query], observation, request)) = &redemption {
@@ -199,11 +199,11 @@ impl MemoryDatabase {
         let mut recorded_answers = Vec::with_capacity(queries.len());
         let mut fuse_records = BTreeMap::new();
         for (index, (answer, query)) in result.answers.iter().zip(queries).enumerate() {
-            let recorded = RecordedAnswer::record(&source, &mut budget, &definitions, cut, self.state.incarnation, scope, query, answer).await?;
+            let recorded = RecordedAnswer::record(&source, &mut budget, definitions, cut, self.state.incarnation, scope, query, answer).await?;
             if recorded.is_none() && let Some(inputs) = result.fuse_inputs.get(&index) {
                 let mut records = Vec::with_capacity(inputs.len());
                 for (component, input) in query.fuse_queries().expect("fusion inputs have queries").zip(inputs) {
-                    let record = RecordedAnswer::record(&source, &mut budget, &definitions, cut, self.state.incarnation, scope, &component, input).await?;
+                    let record = RecordedAnswer::record(&source, &mut budget, definitions, cut, self.state.incarnation, scope, &component, input).await?;
                     records.push(record.map(|record| self.hold_read_answer(record)).transpose()?);
                 }
                 fuse_records.insert(index, records);

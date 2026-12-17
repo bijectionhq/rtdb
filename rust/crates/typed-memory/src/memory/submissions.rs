@@ -155,7 +155,7 @@ impl MemoryDatabase {
         );
         let erased = family.closed_units(id);
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time, principal)?;
+        let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time, principal, time)?;
         let resolution = loop {
             let verdict = SubmitJudge::judge_at_with_fences(
                 &view, visibility, principal, request, time, |request| fingerprint(request, cover),
@@ -284,6 +284,12 @@ impl MemoryDatabase {
         let Effects { delta, expiry_transfers, changes, erased, mut feed, named_globals, .. } = effects;
         for key in named_globals {
             self.named_global_history.entry(key).or_default().insert(Version(position));
+        }
+        for table in changes.keys().chain(erased.by_table.keys()) {
+            let cuts = self.table_change_cuts.entry(table.clone()).or_default();
+            if cuts.last() != Some(&position) {
+                cuts.push(position);
+            }
         }
         sort_feed(&mut feed);
         self.keyed_history.record(position, &feed, &self.row_iids);
