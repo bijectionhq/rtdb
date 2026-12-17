@@ -11,9 +11,12 @@ use crate::{read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::
 
 fn stamp_cap(stamp: &mut Sha256, cap: Option<rtdb_catalog::ForkCap>) {
     if let Some(cap) = cap {
-        stamp.update([1]);
+        stamp.update([if cap.valid_time.is_some() { 2 } else { 1 }]);
         stamp.update(cap.position.to_be_bytes());
         stamp.update(cap.system_time.0.to_be_bytes());
+        if let Some(valid_time) = cap.valid_time {
+            stamp.update(valid_time.0.to_be_bytes());
+        }
     } else {
         stamp.update([0]);
     }
@@ -103,4 +106,19 @@ pub(crate) async fn page(
         |evidence| async move { tokens.seal_witness(&evidence).await?.ok_or_else(DerivedReadToken::invalid) },
     ).await?;
     Ok(ObservedPage { page, custody_edep: report.evidence().cover })
+}
+
+#[test]
+fn census_stamp_distinguishes_valid_time_cuts() {
+    use rtdb_value::timestamp::Timestamp;
+
+    let digest = |valid_time| {
+        let mut stamp = Sha256::new();
+        stamp_cap(&mut stamp, Some(rtdb_catalog::ForkCap {
+            at: 4, position: 3, system_time: Timestamp(30), valid_time,
+        }));
+        stamp.finalize()
+    };
+    assert_ne!(digest(Some(Timestamp(5))), digest(Some(Timestamp(6))));
+    assert_ne!(digest(Some(Timestamp(0))), digest(None));
 }
