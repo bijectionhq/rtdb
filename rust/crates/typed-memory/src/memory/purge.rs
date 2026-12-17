@@ -21,11 +21,11 @@ use rtdb_typed::{
     submit::Refusal,
     index_projection::{keeps_on_erase, kept_group, maintained_keys},
     purge::{ErasureState, PurgeFacts},
-    submit::{FamilyHoldVersion, TableChanges, UnitVersion, erasure_of},
+    submit::{FamilyHoldVersion, UnitVersion, erasure_of},
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, Event, EventOperation, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{CarryBook, Effects, ErasedAddresses, Event, EventOperation, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -382,7 +382,7 @@ impl MemoryDatabase {
 
         let position = self.next_cut(observed)?;
         let units = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
-        let (changes, mut feed) = self.purge_changes(&units, Version(position));
+        let (erased, mut feed) = self.purge_changes(&units);
         let deadline_state = if self.state.reactions.enrollments().any(|entry| entry.interest.keyed().is_some()) {
             let mut state = self.state.as_ref().clone();
             state.apply_reactions(Version(position), None, &[], self, &mut feed, &BTreeSet::new())?;
@@ -402,7 +402,7 @@ impl MemoryDatabase {
             state.reaction_progress = staged.reaction_progress;
         }
         state.time = Some(observed);
-        self.publish(position, state, Effects { changes, feed, ..Effects::default() });
+        self.publish(position, state, Effects { erased, feed, ..Effects::default() });
         Ok(())
     }
 
@@ -431,18 +431,23 @@ impl MemoryDatabase {
         erase.members.insert(own, MemberPurge::Settled { observed, work });
     }
 
-    fn purge_changes(&self, units: &BTreeSet<UnitDigest>, position: Version) -> (BTreeMap<rtdb_typed::model::TableName, TableChanges>, Vec<StoredChange>) {
-        let mut changes = BTreeMap::new();
+    /// The addresses an ancestor's erases remove from this member's retained history, and their feed changes.
+    fn purge_changes(&self, units: &BTreeSet<UnitDigest>) -> (ErasedAddresses, Vec<StoredChange>) {
+        let mut addresses = BTreeSet::new();
         let mut rows = BTreeMap::new();
         for entry in self.history.values() {
             for (name, table) in &entry.state.tables {
                 for (key, history) in &table.rows {
                     if history.iter().any(|event| event.erased(units)) {
-                        changes.insert(name.clone(), TableChanges { wholesale: Some(position), ..TableChanges::default() });
+                        addresses.extend(history.iter().filter(|event| event.erased(units)).map(|event| (name.clone(), key.clone(), event.valid)));
                         rows.insert((name.clone(), key), &table.visibility);
                     }
                 }
             }
+        }
+        let mut erased = ErasedAddresses { inherited: true, ..ErasedAddresses::default() };
+        for (table, key, valid) in addresses {
+            erased.by_table.entry(table).or_default().push((key, valid));
         }
         let feed = rows.into_iter().filter_map(|((table, key), visibility)| {
             let (place, id) = rtdb_value::place::split_key(key)?;
@@ -452,7 +457,7 @@ impl MemoryDatabase {
                 change: RowChange { table, place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased },
             })
         }).collect();
-        (changes, feed)
+        (erased, feed)
     }
 
     pub(super) fn purge_payloads(&mut self, units: &BTreeSet<UnitDigest>) -> PurgeWork {

@@ -597,6 +597,10 @@ impl Predicate {
         Some(self.places.iter().flat_map(|place| ids.iter().map(move |id| row_key(place, id))).collect())
     }
 
+    /// The selection an erased row's address must fall in to change an `Unchanged` guard over this predicate once
+    /// the erase has removed the row's payload.
+    pub fn erased_addresses(&self) -> ErasedAddresses<'_> { ErasedAddresses { predicate: self, pinned: self.pinned_keys() } }
+
     pub fn and(&self, conjunct: Filter) -> Self {
         let filter = match &self.filter {
             None => conjunct,
@@ -643,6 +647,23 @@ impl Predicate {
 
     /// The ids the predicate pins its rows to, if its filter does.
     pub fn pinned_ids(&self) -> Option<BTreeSet<Vec<u8>>> { self.filter.as_ref().and_then(Filter::pinned_ids) }
+}
+
+/// The one rule both typed hosts use for erase evidence under an `Unchanged` guard.
+/// An erased address is the storage key and valid slice of a version whose payload an erase removed: only its place,
+/// its id when the predicate pins ids, and its valid slice can place it in the guard's selection, so an erase anywhere
+/// else in the table never influences the guard's verdict.
+pub struct ErasedAddresses<'p> {
+    predicate: &'p Predicate,
+    pinned: Option<BTreeSet<Vec<u8>>>,
+}
+
+impl ErasedAddresses<'_> {
+    pub fn admits(&self, key: &[u8], valid: &ValidTime) -> bool {
+        rtdb_value::place::split_key(key).is_some_and(|(place, _)| self.predicate.admits_place(place))
+            && self.pinned.as_ref().is_none_or(|keys| keys.contains(key))
+            && self.predicate.valid.admits(valid)
+    }
 }
 
 #[cfg(test)]

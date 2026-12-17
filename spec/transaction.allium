@@ -1003,7 +1003,15 @@ rule JudgeTypedGuards {
     -- An erase with a readable image conflicts where that image satisfies the predicate. A redacted image invalidates
     -- an unfiltered guard over its authorized address and valid slice. A filtered guard with an erased candidate
     -- requires an earlier known conflict or refuses unavailable evidence.
-    -- A restore, a new generation or a new definition of the table after since fails every guard on it.
+    -- Both typed hosts decide whether a redacted address falls in a guard's selection by one rule: its place, its key
+    -- where the predicate pins ids, and its valid slice. An erase at an address outside that selection never changes the
+    -- guard's verdict.
+    -- An erase another family member issued, not ordered on this history, refuses unavailable evidence for a guard
+    -- whose places it touches.
+    -- MemoryDatabase purges an issued erase's payloads at its commit, so its verdicts are the persisted host's after the
+    -- purge: before the purge the persisted host may still judge a readable image.
+    -- A restore, a new generation or a new definition of the table after since fails every guard on it. An erase never
+    -- changes a table as a whole.
     -- A catalog generation uses a point Unchanged guard at its observed cut; a moved catalog row fails through the same assertion conflict.
     when: TypedSubmitJudged(submit)
     requires: submit.absent_match or submit.unchanged_conflict

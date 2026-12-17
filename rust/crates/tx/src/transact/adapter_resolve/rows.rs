@@ -210,7 +210,7 @@ fn place_changes_after(
     let boundaries = erasures.boundaries(&table);
     let meta = view.meta();
     let mut changes = TableChanges::default();
-    let pinned = predicate.pinned_keys();
+    let erased_addresses = predicate.erased_addresses();
     for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?)? {
         let id = &key;
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
@@ -254,12 +254,10 @@ fn place_changes_after(
             _ => {
                 let (slot, later) = mask(event);
                 erased_since = erased_since.into_iter().chain(later).min();
-                if slot.is_none() && matches!(event.operation, StoredOperation::Redacted)
-                    && pinned.as_ref().is_none_or(|keys| keys.contains(&key))
-                {
+                if slot.is_none() && matches!(event.operation, StoredOperation::Redacted) {
                     let to = event.valid_time.upper().0;
                     let valid = typed::ValidTime { from: event.valid_time.lower().0, to: (to < i64::MAX).then_some(to) };
-                    if predicate.valid.admits(&valid) {
+                    if erased_addresses.admits(&key, &valid) {
                         let redacted = later.or_else(|| event_after(event, basis)
                             .then(|| event_version(event).map_or(latest, Version)));
                         changes.redacted = changes.redacted.into_iter().chain(redacted).min();

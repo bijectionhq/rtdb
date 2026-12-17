@@ -184,7 +184,26 @@ struct Entry {
     delta: IndexDelta,
     expiry_transfers: BTreeSet<(SectionKey, VersionId)>,
     changes: BTreeMap<TableName, TableChanges>,
+    erased: ErasedAddresses,
     feed: Vec<StoredChange>,
+}
+
+/// The addresses whose versions an erase removed at one entry: each version's storage key and valid slice, by table.
+/// The embedded host purges an issued erase's payloads at its commit and a family member's on settling, so an
+/// `Unchanged` guard has the address and valid slice as evidence and nothing else, as the persisted host has of a
+/// redacted row. An erase never changes a table as a whole.
+#[derive(Default)]
+struct ErasedAddresses {
+    by_table: BTreeMap<TableName, Vec<(Vec<u8>, ValidTime)>>,
+    /// Whether the entry settles erases another family member issued: they are not ordered on this history, so a
+    /// guard whose places they touch has no evidence of when, as `inherited_erase_since` in the persisted host.
+    inherited: bool,
+}
+
+impl ErasedAddresses {
+    fn of(&self, table: &TableName) -> impl Iterator<Item = &(Vec<u8>, ValidTime)> {
+        self.by_table.get(table).into_iter().flatten()
+    }
 }
 
 struct StoredChange {
@@ -300,6 +319,7 @@ struct Effects {
     delta: IndexDelta,
     expiry_transfers: BTreeSet<(SectionKey, VersionId)>,
     changes: BTreeMap<TableName, TableChanges>,
+    erased: ErasedAddresses,
     feed: Vec<StoredChange>,
     named_globals: BTreeSet<Vec<u8>>,
     closed: BTreeSet<UnitDigest>,
@@ -354,7 +374,8 @@ impl MemoryDatabase {
         erasures: Arc<Mutex<purge::Family>>, member: Arc<purge::MemberHistory>,
     ) -> Self {
         let history = BTreeMap::from([(birth, Entry {
-            state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(), feed: Vec::new(),
+            state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(),
+            erased: ErasedAddresses::default(), feed: Vec::new(),
         })]);
         member.remember(birth, &state);
         Self {
@@ -860,9 +881,19 @@ impl MemoryDatabase {
                         && access.admits(label.and_then(|label| row.visibility_label(&label.column)))
                 })
             });
-            let membership_replaced = membership_tables.values().filter_map(|table| entry.changes.get(table))
-                .any(|change| change.wholesale.is_some());
-            let invalidated = place_changed || new_place || membership_replaced || changed.is_some_and(|change| change.wholesale.is_some());
+            // An erase hides its rows without a signed entry: it touches a place selection at its own places, and any
+            // other footprint, which names no places, anywhere in the table.
+            let place_erased = entry.erased.of(&selection.table).any(|(key, _)| {
+                match (row_scope, rtdb_value::place::split_key(key)) {
+                    (Some((places, _)), Some((place, _))) => places.contains(place),
+                    (None, Some((place, _))) if witness.footprint().is_place_selection() => predicate.admits_place(place),
+                    _ => true,
+                }
+            });
+            let membership_replaced = membership_tables.values()
+                .any(|table| entry.changes.get(table).is_some_and(|change| change.wholesale.is_some()) || entry.erased.of(table).next().is_some());
+            let invalidated = place_changed || place_erased || new_place || membership_replaced
+                || changed.is_some_and(|change| change.wholesale.is_some());
             let admitted = |section: &SectionKey, signed: &rtdb_index::section::SignedEntry| {
                 let (table, valid, live_at) = if let Some(registry) = membership_tables.get(section) {
                     (entry.state.tables.get(registry), ValidSelect::All, None)

@@ -522,6 +522,87 @@ fn an_exact_destination_union_guards_only_its_named_places() {
     assert_eq!(db.submit(&absent, [4; 32], &scope, Timestamp(6)), Err(Refusal::AssertFailed { guard: 0 }));
 }
 
+fn unchanged_guard(db: &mut MemoryDatabase, time: u8, predicate: &Predicate, since: u64) -> Result<Evidence, Refusal> {
+    let request = Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+        guards: vec![Guard::Unchanged { predicate: predicate.clone(), since }], ops: Vec::new(), alternative: None, within: None,
+    };
+    db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+}
+
+fn erase_unit(unit: &[u8]) -> Mutation {
+    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None })
+}
+
+fn filtered_at(place: &[u8], body: &str) -> Predicate {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    Predicate {
+        table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All,
+        filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8(body.into()) }),
+    }
+}
+
+#[test]
+fn an_erase_at_a_disjoint_place_leaves_a_filtered_unchanged_guard_holding() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![census_put(b"p1", 1, b"unit/ada"), census_put(b"p2", 2, b"unit/other")]);
+    let since = db.head;
+    apply(&mut db, 3, vec![erase_unit(b"unit/other")]);
+    assert!(matches!(unchanged_guard(&mut db, 4, &filtered_at(b"p1", "occupied"), since), Ok(Evidence::Validated { .. })));
+}
+
+#[test]
+fn an_erase_at_the_guarded_place_conflicts_an_unfiltered_guard_at_the_erase() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![census_put(b"p1", 1, b"unit/ada"), census_put(b"p2", 2, b"unit/other")]);
+    let since = db.head;
+    let unfiltered = |place: &[u8]| Predicate {
+        table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+    };
+    apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
+    assert!(matches!(unchanged_guard(&mut db, 4, &unfiltered(b"p2"), since), Ok(Evidence::Validated { .. })));
+    assert_eq!(unchanged_guard(&mut db, 5, &unfiltered(b"p1"), since), Err(Refusal::AssertFailed { guard: 0 }));
+}
+
+#[test]
+fn an_erase_at_the_guarded_place_leaves_a_filtered_guard_without_evidence() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![census_put(b"p1", 1, b"unit/ada")]);
+    let since = db.head;
+    apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
+    assert_eq!(unchanged_guard(&mut db, 4, &filtered_at(b"p1", "occupied"), since), Err(Refusal::EvidenceUnavailable));
+}
+
+#[test]
+fn an_erase_before_the_basis_is_no_evidence_against_a_later_guard() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![census_put(b"p1", 1, b"unit/ada")]);
+    apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
+    let since = db.head;
+    apply(&mut db, 4, vec![census_put(b"p2", 2, b"unit/other")]);
+    assert!(matches!(unchanged_guard(&mut db, 5, &filtered_at(b"p1", "occupied"), since), Ok(Evidence::Validated { .. })));
+}
+
+#[test]
+fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places() {
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut parent, 1, vec![definition()]);
+    apply(&mut parent, 2, vec![census_put(b"p1", 1, b"unit/ada"), census_put(b"p2", 2, b"unit/other")]);
+    let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
+    apply(&mut child, 3, vec![census_put(b"p3", 3, b"unit/child")]);
+    let since = child.head;
+    apply(&mut parent, 4, vec![erase_unit(b"unit/ada")]);
+    child.purge(Timestamp(5)).unwrap();
+    assert!(matches!(unchanged_guard(&mut child, 6, &filtered_at(b"p2", "occupied"), since), Ok(Evidence::Validated { .. })));
+    assert_eq!(unchanged_guard(&mut child, 7, &filtered_at(b"p1", "occupied"), since), Err(Refusal::EvidenceUnavailable));
+}
+
 fn census_page(
     db: &MemoryDatabase, start: rtdb_typed::place_census::Start, limit: usize,
 ) -> Result<rtdb_typed::place_census::Page, read::ReadRefusal> {

@@ -256,7 +256,7 @@ impl MemoryDatabase {
     }
 
     pub(super) fn publish(&mut self, position: u64, state: State, effects: Effects) {
-        let Effects { delta, expiry_transfers, changes, mut feed, named_globals, .. } = effects;
+        let Effects { delta, expiry_transfers, changes, erased, mut feed, named_globals, .. } = effects;
         for key in named_globals {
             self.named_global_history.entry(key).or_default().insert(Version(position));
         }
@@ -264,7 +264,7 @@ impl MemoryDatabase {
         self.keyed_history.record(position, &feed, &self.row_iids);
         self.head = position;
         self.state = Arc::new(state);
-        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, feed });
+        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, erased, feed });
         self.remember_cut(position);
     }
 

@@ -35,7 +35,7 @@ impl State {
         &mut self, database: [u8; 16], request: &Submit, batch: &PreparedBatch, head: Head, erased: &BTreeSet<UnitDigest>,
         effects: &mut Effects,
     ) -> Result<Evidence, Refusal> {
-        let Effects { delta, expiry_transfers, changes, feed, named_globals, closed, held, kept_totals } = effects;
+        let Effects { delta, expiry_transfers, changes, erased: erasures, feed, named_globals, closed, held, kept_totals } = effects;
         let at = batch.position().0;
         let time = batch.time().0;
         let (writes, evidence) = match batch.outcome() {
@@ -116,10 +116,19 @@ impl State {
                 Write::Erase { table, key, versions, units, ends_visible, .. } => {
                     let stored = self.tables.get(table).and_then(|table| table.rows.get(key).map(|events| (table, events)));
                     if let Some((table_state, events)) = stored {
+                        // The erase changes only this row, never its table as a whole. Every version visible now changes
+                        // at this position, as the persisted host's images of a row's first later change. The issuer
+                        // purges the removed versions' payloads at this commit, scrubbing their images from the entry,
+                        // so each also leaves its address and valid slice, the evidence the persisted host keeps of a
+                        // redacted row.
+                        let removed = |event: &Event| versions.contains(&version_at(event.version)) && !event.erased(erased);
                         let changed = changes.entry(table.clone()).or_default();
-                        changed.wholesale = Some(Version(at));
-                        changed.images.extend(events.iter().filter(|event| versions.contains(&version_at(event.version)))
-                            .filter_map(|event| event.row().cloned()).map(|row| (Version(at), row)));
+                        changed.images.extend(events.iter().filter(|event| removed(event)).filter_map(|event| event.row().cloned())
+                            .map(|row| (Version(at), row)));
+                        changed.images.extend(table_state.visible(events, |event| event.erased(erased)).into_iter()
+                            .filter(|(_, event)| !removed(event)).map(|(row, _)| (Version(at), row)));
+                        erasures.by_table.entry(table.clone()).or_default().extend(events.iter()
+                            .filter(|event| removed(event) && event.row().is_some()).map(|event| (key.clone(), event.valid)));
                         if let Some((place, id)) = rtdb_value::place::split_key(key) {
                             feed.push(StoredChange { visibility: table_state.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,

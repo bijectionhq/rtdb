@@ -14,7 +14,7 @@ pub(super) struct PredecessorView<'a> {
     pub(super) erased: &'a BTreeSet<UnitDigest>,
     pub(super) scope: &'a ReaderScope,
     principal: Digest,
-    changes: Vec<(Predicate, Version, TableChanges)>,
+    changes: Vec<(Predicate, Version, Result<TableChanges, ChangeError>)>,
     indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
     observed_arm: Option<rtdb_typed::submit::Branch>,
@@ -142,10 +142,19 @@ impl<'a> PredecessorView<'a> {
                 indexed_guards.get(&(predicate.clone(), Some(Version(*since))))?.as_ref().ok()?.data.as_ref()?
             } else { predicate };
             let mut changes = TableChanges::default();
-            for (_, entry) in db.history.range((std::ops::Bound::Excluded(*since), std::ops::Bound::Unbounded)) {
+            let erased_addresses = predicate.erased_addresses();
+            for (&at, entry) in db.history.range((std::ops::Bound::Excluded(*since), std::ops::Bound::Unbounded)) {
                 if let Some(change) = entry.changes.get(&predicate.table) {
                     changes.images.extend(change.images.iter().filter(|(_, row)| predicate.admits_place(&row.place)).cloned());
                     changes.wholesale = changes.wholesale.or(change.wholesale);
+                }
+                let mut removed = entry.erased.of(&predicate.table);
+                if entry.erased.inherited {
+                    if removed.any(|(key, _)| inherited_erase_touches(predicate, key)) {
+                        return Some((predicate.clone(), Version(*since), Err(ChangeError::Unavailable)));
+                    }
+                } else if removed.any(|(key, valid)| erased_addresses.admits(key, valid)) {
+                    changes.redacted = changes.redacted.or(Some(Version(at)));
                 }
             }
             if let Ok(state) = db.retained(*since) && let Some(table) = state.tables.get(&predicate.table) {
@@ -153,9 +162,16 @@ impl<'a> PredecessorView<'a> {
                 changes.expiring.extend(table.selected_events(predicate).into_iter().flat_map(|events| table.visible(events, |event| event.erased(erased)))
                     .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(time)).map(|(row, _)| row));
             }
-            Some((predicate.clone(), Version(*since), changes))
+            Some((predicate.clone(), Version(*since), Ok(changes)))
         }));
     }
+}
+
+/// Whether an erase another family member issued touches a guard: at one of its explicit places, or anywhere in the
+/// table when it names families or every place, as `inherited_erase_since` decides in the persisted host.
+fn inherited_erase_touches(predicate: &Predicate, key: &[u8]) -> bool {
+    if predicate.places.is_empty() || !predicate.families.is_empty() { return true; }
+    rtdb_value::place::split_key(key).is_none_or(|(place, _)| predicate.places.contains(place))
 }
 
 impl ErasedUnits for PredecessorView<'_> {
@@ -263,7 +279,8 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> {
         if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.retention.floor) }); }
-        self.changes.iter().find(|(held, since, _)| held == predicate && *since == after).map(|(_, _, changes)| changes).ok_or(ChangeError::Unavailable)
+        self.changes.iter().find(|(held, since, _)| held == predicate && *since == after).ok_or(ChangeError::Unavailable)?
+            .2.as_ref().map_err(|error| *error)
     }
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let codec = TokenSealer::new(self.db.id);
