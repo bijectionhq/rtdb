@@ -167,7 +167,8 @@ use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 pub struct DurablePurge<'a> {
     /// Databases whose log carries every masking `Punctured` the erase owes it: logical evidence only.
     pub logged: u64,
-    /// Databases whose frames at or before the erase are destroyed, their segment keys tombstoned and leases lapsed.
+    /// Databases whose frames at or before the erase no holder can read: each segment key is tombstoned in both regions
+    /// and its leases are past. Keepers may still hold ciphertext.
     pub frames_destroyed: u64,
     pub log_databases: u64,
     pub punctured: u64,

@@ -189,6 +189,8 @@ rule EraseFrameDestruction {
     -- A Cold or End head also bounds them at its recorded position once a keeper-witnessed lower bound read after the head passes t_e.
     -- They are destroyed once the settled and lapsed prefix of the segment journal passes that bound, or once the member's disposal receipt is past its lease deadline.
     -- A member still parked at its birth, with no journalled segment and no checkpoint of its own, holds no frame.
+    -- Destroyed means that the segment's key is destroyed in both regions and no lease on it is left, so no holder of the bytes can read a frame.
+    -- The receipt therefore reports the log Punctured and never Deleted: a keeper, a returning one of a declared loss included, may still hold the ciphertext.
     -- The result is recorded once as an erase progress fact (FramesDestroyed), which a restart reads back and no later root or segment withdraws.
     -- The erase pass arms one follow-up per reached member, and per database whose declared loss the family continues, before it records coverage.
     -- The issuer owns each follow-up, so a member's disposal does not remove it.
@@ -196,7 +198,10 @@ rule EraseFrameDestruction {
     -- Inside the margin the follow-up retries admitted drops and parks a cold member again, then reviews once more.
     -- A hot member rolls its segment within the segment lifetime, which the margin exceeds, so it is not interrupted.
     -- Frames still held after that raise rtdb_erasure_frames_held_late_total with the hold (unpublished root, undropped segment, unacknowledged key tombstone, live key lease or declared loss) and the refusal, and the follow-up backs off and runs again.
-    -- A declared loss is a permanent hold today: its head names no segment, so no drop can be sent for one its journal does not settle.
+    -- A member whose log ended in a declared loss counts only once its whole log is destroyed, because the lost segment can hold frames past the recorded end.
+    -- The control record committed with the loss names the lost segment.
+    -- Once the successor has its own published root or has ended, and the release is admitted, the lost segment and every sealed predecessor still live are dropped under the same journal.
+    -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis cannot be read stays a reported hold.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
     when: EraseFrameReview(erase, member, frames_through, destroyed_through)
 

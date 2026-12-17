@@ -20,15 +20,15 @@ impl TerminalSegment {
 }
 
 impl DatabaseLog {
-    /// Opens the local chain of an ending already recorded as dropped by the disposal caller.
+    /// Opens the local chain of an ending the disposal caller already recorded as dropped or as a released loss.
     pub async fn terminal_segments(&self, end: Lsn) -> ReadResult<TerminalSegments> {
         let head = match self.head().await {
-            Ok(head) => head.value,
+            Ok(head) => head,
             Err(Refusal::NotFound) => return Ok(TerminalSegments::Unconfirmed),
             Err(error) => return Err(error),
         };
-        self.check_head(&head)?;
-        let Head::End { end: current, basis, cause, .. } = &head else {
+        self.check_head(&head.value)?;
+        let Head::End { end: current, basis, cause, .. } = &head.value else {
             return Ok(TerminalSegments::Unconfirmed);
         };
         if *current != end {
@@ -47,6 +47,11 @@ impl DatabaseLog {
             {
                 self.describe_terminal_segment(checkpoint.genesis()).await?
             }
+            // The lost segment may hold frames past `end`. They were given up with it, and its one key covers them all.
+            (EndCause::Lost { .. }, RootBasis::Lost { .. }) => match self.lost_segment(&head).await? {
+                Some(lost) => Some(lost),
+                None => return Ok(TerminalSegments::Unconfirmed),
+            },
             _ => return Ok(TerminalSegments::Unconfirmed),
         };
         let mut through = end;

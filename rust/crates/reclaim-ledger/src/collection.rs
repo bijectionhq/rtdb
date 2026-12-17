@@ -743,6 +743,17 @@ pub fn segment_collection_frontier(
     logkeeper_contract::Lsn(through.min(unsettled).max(already_collected.0))
 }
 
+/// What the drop journal says of a log that ended in a declared loss.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LostLog {
+    /// The loss names no segment, so nothing says which keys are left.
+    Unnamed,
+    /// A segment, sealed or lost, has no acknowledged drop.
+    Held,
+    /// Every segment's key is tombstoned in both regions, and every lease on one ends by this deadline.
+    Settled(rtdb_log::WitnessedDeadline),
+}
+
 /// A whole-log tile must start with an authenticated local genesis and reach the exact admitted end.
 fn tiled_log_deadline(
     end: u64, mut retirements: Vec<(Uuid, SegmentRetirement)>,
@@ -1314,6 +1325,29 @@ impl<'a> CollectionRecords<'a> {
         if ending.database != log.database() {
             return Err(malformed_retirement());
         }
+        self.retire_local_segments(log, end).await
+    }
+
+    /// Drops the keys of every segment a released declared loss left, the lost one among them. The caller has admitted
+    /// the release, so the successor rests on its own published root and no read goes to this log again.
+    pub async fn retire_lost_segments(&self, log: &DatabaseLog, end: u64) -> Result<()> {
+        self.retire_local_segments(log, end).await.map(drop)
+    }
+
+    /// Whether the drop journal accounts for the whole log that `head`, a declared loss, ended.
+    pub async fn lost_log(&self, log: &DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<LostLog> {
+        let Some(lost) = log.lost_segment(head).await.map_err(rtdb_log::log_error)? else { return Ok(LostLog::Unnamed) };
+        let lost = Uuid::from_u128(lost.id.0);
+        let retirements = self.segment_retirements(log.database()).await?;
+        // With no durable position of its own the lost segment's extent is empty, and the tile closes without it.
+        if !retirements.iter().any(|(segment, _)| *segment == lost) {
+            return Ok(LostLog::Held);
+        }
+        Ok(tiled_log_deadline(head.value.recorded().0, retirements).map_or(LostLog::Held, LostLog::Settled))
+    }
+
+    /// Whether the local log is proven empty. Every extent it opens is journalled before its key is deleted.
+    async fn retire_local_segments(&self, log: &DatabaseLog, end: u64) -> Result<bool> {
         let local = match log.terminal_segments(Lsn(end)).await.map_err(rtdb_log::log_error)? {
             TerminalSegments::Unconfirmed => return Ok(false),
             TerminalSegments::Empty => return Ok(true),
@@ -1595,6 +1629,20 @@ fn malformed_disposal() -> Anomaly {
 mod tests {
     use std::sync::Arc;
     use super::*;
+
+    /// P5-10-lost-log-destruction: a segment lost above the durable point has an empty extent, and its drop still counts.
+    #[test]
+    fn a_lost_segment_with_no_durable_position_holds_the_tile_until_it_settles() {
+        let until = rtdb_log::WitnessedDeadline::from_micros;
+        let row = |base, end, begins_log, state| (Uuid::from_u128(u128::from(base)), SegmentRetirement {
+            format: COLLECTION_FORMAT, extent: SegmentExtent { base, end, begins_log }, state,
+        });
+        let sealed = || row(1, 10, true, SegmentRetirementState::Settled(until(5)));
+        let lost = |state| row(11, 10, false, state);
+        assert_eq!(tiled_log_deadline(10, vec![sealed(), lost(SegmentRetirementState::Pending)]), None);
+        assert_eq!(tiled_log_deadline(10, vec![sealed(), lost(SegmentRetirementState::Settled(until(9)))]), Some(until(9)));
+        assert_eq!(tiled_log_deadline(10, vec![lost(SegmentRetirementState::Settled(until(9)))]), None, "the sealed predecessor is not dropped");
+    }
 
     #[test]
     fn collection_key_round_trips_every_variant_and_refuses_unknown_or_malformed_keys() {

@@ -1,4 +1,4 @@
-use logkeeper_contract::{DurablePoint, EndCause, Head, RootBasis};
+use logkeeper_contract::{DurablePoint, EndCause, Head, RootBasis, SegmentGenesis, SegmentRef};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -49,6 +49,24 @@ impl LostEnd {
     pub fn durable(self) -> Option<u64> { self.durable }
 }
 
+/// The hot segment a declared loss gave up, committed in the End's control record. The `Lost` head names only the
+/// durable point, so without this no reader could find the segment to destroy its key.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct LostSegment(Vec<u8>);
+
+impl LostSegment {
+    pub fn of(genesis: &SegmentGenesis) -> Self { Self(genesis.bytes()) }
+
+    pub fn open(&self) -> Option<SegmentRef> { SegmentGenesis::decode(&self.0).map(SegmentRef::new) }
+}
+
+/// The one field of a declared loss's control record this crate reads. The cell owns the rest of the record.
+#[derive(serde::Deserialize)]
+pub(crate) struct LossRecord {
+    pub(crate) segment: LostSegment,
+}
+
 fn durable_position(durable: &DurablePoint) -> u64 {
     match durable {
         DurablePoint::Empty => 0,
@@ -76,6 +94,15 @@ mod tests {
     fn decided_head() -> Head {
         let memo = TerminalMemo { successor: Uuid::from_u128(9), capture_digest: [7; 32] };
         end(terminal(memo.encode().bytes().clone()))
+    }
+
+    /// P5-10-lost-log-destruction: a control record that names no segment, or an unreadable one, names nothing to destroy.
+    #[test]
+    fn a_loss_record_yields_only_the_segment_it_carries() {
+        let record: LossRecord = serde_json::from_str(r#"{"predecessor":4,"order":{},"segment":[1,2]}"#).unwrap();
+        assert_eq!(record.segment, LostSegment(vec![1, 2]));
+        assert!(record.segment.open().is_none());
+        assert!(serde_json::from_str::<LossRecord>(r#"{"predecessor":4,"order":{}}"#).is_err());
     }
 
     #[test]

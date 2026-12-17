@@ -2743,9 +2743,23 @@ Model reseal as replacement by an injective generation unit and prove that closi
   5. Deadline, conditional. Under fair due firing, keeper witnesses that advance, a hot writer that rolls within `D_SEG` and no outstanding claim, `framesDestroyed(e)` holds by `erase_by`. Without those premises the only conclusion is an incident inside the margin.
 - refinement map: journal row to the Logkeeper `Step.dropKey` of its segment; `Settled(until)` to the tombstone held in both regions with every holder's lease ended by `until`.
 - negative controls: count a `Pending` row as destroyed; judge a lease by the witness's upper bound; take the newest root's `through` from before `t_e`; read the Cold head after the witness; derive the Log line from `logged` alone; drop a lost database from the counted logs.
-- open: propositions 1 and 4 assume commit times strictly increase across a member's wake, failover and fork birth. A declared-lost database's segments have no drop path, so proposition 5 excludes them.
+- premise: propositions 1 and 4 rest on RTDB's own C1 `InstantsStrictlyIncrease`, kept by the writer's clamp, across a member's wake, failover and fork birth.
 - maps-to: `spec/reclamation.allium` `EraseFrameDestruction`, `SegmentRetirement`; `spec/erasure.allium` "Logical and physical completion"; `spec/rtdb.allium` `PhysicalErasure`.
 - regression sources (unrun): `only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers`, `the_log_line_settles_only_once_every_covered_frame_is_destroyed`, `an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_dropped`, `frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owed`, `frame_destruction_is_one_due_per_member_at_the_issuer`.
+- Verify: none yet.
+
+## P5-10-lost-log-destruction A released loss destroys the lost log before its lineage goes
+
+- status: todo (implementation only, Phase 5 lane 10; nothing proved, model-checked or run).
+- files: `rust/crates/log/src/lost_end.rs` (`LostSegment`), `rust/crates/log/src/database_scope.rs` (`lost_segment`), `rust/crates/log/src/database_scope/terminal_segments.rs`, `rust/crates/reclaim-ledger/src/collection.rs` (`lost_log`, `retire_lost_segments`), `rust/crates/erasure/src/passes/collection.rs` (`retire_lost_log`, `forget_ended`), `rust/crates/cell/src/lifecycle/seats/loss.rs` (the control record).
+- propositions:
+  1. Naming. A committed `End{Lost}` selects a control record whose `segment` is the hot genesis the loss was judged over, in the same CAS.
+  2. Order. No key of the lost log is deleted through this path before the release is admitted, so the successor rests on a published root that covers the durable point, or has ended.
+  3. Completeness. `lost_log = Settled(d)` implies the lost segment's key and the key of every local segment up to `end` are tombstoned in both regions, with every lease past by `d`.
+  4. Retention. `lineage::remove` of a released loss implies (3), unless the log has no scoped register or no head.
+- negative controls: judge the tile without requiring the lost segment's row (its extent can be empty); retire before the successor is rooted; remove the lineage record on a pending row.
+- maps-to: `spec/reclamation.allium` `EraseFrameDestruction`; `spec/log.allium` `RecordDeclaredLoss`.
+- regression sources (unrun): `a_loss_record_yields_only_the_segment_it_carries`, `a_lost_segment_with_no_durable_position_holds_the_tile_until_it_settles`. No source drives a loss with scoped registers through release to settlement.
 - Verify: none yet.
 
 ## P4-04-durable-prefix-visibility The cuts of `DurablePrefixCuts` refine Logkeeper's synced positions, and an idle writer's commit becomes provable by every quorum

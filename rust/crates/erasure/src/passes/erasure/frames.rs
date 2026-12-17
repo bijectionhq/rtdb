@@ -5,10 +5,10 @@
 //! key tombstoned in both regions and its leases past. The segment drop journal
 //! ([`rtdb_reclaim_ledger::collection::SegmentRetirement`]) is the only evidence read here, and a `Pending` row is none.
 
-use logkeeper_contract::{Head, Lsn, Refusal};
+use logkeeper_contract::{Head, Lsn, Refusal, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 use rtdb_log::{DatabaseLog, Witnessed};
-use rtdb_reclaim_ledger::collection::{SegmentRetirement, SegmentRetirementState, segment_collection_frontier};
+use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirementState, segment_collection_frontier};
 
 use super::*;
 use crate::progress::{EraseProgress, EraseProgressRecords};
@@ -27,8 +27,7 @@ pub enum FramesHeld {
     KeyTombstone,
     /// The key is tombstoned and a lease on it is not yet past by keeper time.
     KeyLease,
-    /// The member's log ended in a declared loss with a covered segment undropped. No head names those segments to a drop, so
-    /// nothing here ends this hold.
+    /// The member's log ended in a declared loss that does not name the segment it gave up, so no drop can be sent.
     DeclaredLoss,
 }
 
@@ -80,7 +79,7 @@ impl Collector {
         let head = match log.head().await {
             Ok(head) => {
                 log.check_head(&head.value).map_err(rtdb_log::log_error)?;
-                Some(head.value)
+                Some(head)
             }
             Err(Refusal::NotFound) => None,
             Err(error) => return Err(rtdb_log::log_error(error)),
@@ -91,8 +90,6 @@ impl Collector {
                 self.record_frames_destroyed(issuer, position, member, through).await?;
                 return Ok(FrameStanding::Settled);
             }
-            Err(FramesHeld::Undropped | FramesHeld::Unpublished) if head.as_ref().is_some_and(rtdb_log::lost_end::LostEnd::is_lost) =>
-                FramesHeld::DeclaredLoss,
             Err(held) => held,
         };
         let paging = paging_from(entry.erase_by);
@@ -104,15 +101,24 @@ impl Collector {
 
     /// The position that bounds the member's frames at or before `t_e`, once every one of them is destroyed.
     async fn frames_through(
-        &self, log: &DatabaseLog, head: Option<&Head>, t_e: Timestamp, now: Witnessed,
+        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, t_e: Timestamp, now: Witnessed,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
         let (store, member) = (self.storage.store().as_ref(), log.database());
         let records = CollectionRecords::new(store);
         if let Some(disposal) = records.disposal_settled(member).await? {
             return Ok(if disposal.lease_deadline.judge(now) == Verdict::Past { Ok(disposal.end) } else { Err(FramesHeld::KeyLease) });
         }
+        // The lost segment may hold frames past the recorded end, so only the destruction of the whole log counts.
+        if let Some(head) = head && rtdb_log::lost_end::LostEnd::is_lost(&head.value) {
+            return Ok(match records.lost_log(log, head).await? {
+                LostLog::Settled(until) if until.judge(now) == Verdict::Past => Ok(head.value.recorded().0),
+                LostLog::Settled(_) => Err(FramesHeld::KeyLease),
+                LostLog::Held => Err(FramesHeld::Undropped),
+                LostLog::Unnamed => Err(FramesHeld::DeclaredLoss),
+            });
+        }
         let retirements: Vec<_> = records.segment_retirements(member).await?.into_iter().map(|(_, record)| record).collect();
-        let closed = head.filter(|head| now.lower() > t_e && matches!(head, Head::Cold(..) | Head::End { .. }));
+        let closed = head.map(|head| &head.value).filter(|head| now.lower() > t_e && matches!(head, Head::Cold(..) | Head::End { .. }));
         if let Some(head) = closed
             && retirements.is_empty()
             && head.checkpoint().is_none_or(|checkpoint| !checkpoint.db.same_database(&log.db))

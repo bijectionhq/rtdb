@@ -53,6 +53,10 @@ impl Seats {
                 DurablePoint::Empty | DurablePoint::Fork { .. } => None,
             },
         };
+        let Head::Hot { genesis, .. } = &current.head.value else {
+            return Err(head_moved(db, "a declared loss needs the hot segment it gives up"));
+        };
+        let segment = rtdb_log::lost_end::LostSegment::of(genesis);
         let next = decide::lost(&order.evidence, Some(continued));
         let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
             predecessor: version,
@@ -64,6 +68,7 @@ impl Seats {
                 frame_digest: current.cut.frame_digest,
             },
             order,
+            segment,
         })?;
         let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope).await?;
         self.release(db).await;

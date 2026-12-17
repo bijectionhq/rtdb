@@ -49,7 +49,7 @@ use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use rtdb_reclaim_ledger::{collection::Claim, collection::CollectionRecords, collection::DisposalEnd, collection::DisposalSettled, collection::FinalRetirement, collection::RegisteredRoot, collection::Retirement, collection::RootRegister, collection::Tombstone};
+use rtdb_reclaim_ledger::{collection::Claim, collection::CollectionRecords, collection::DisposalEnd, collection::DisposalSettled, collection::FinalRetirement, collection::LostLog, collection::RegisteredRoot, collection::Retirement, collection::RootRegister, collection::Tombstone};
 use rtdb_unit_store::publication::claims::Claimant;
 use rtdb_lineage::{lineage, lineage::REACH_ENTRIES, lineage::reach_limit, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
@@ -236,6 +236,7 @@ impl ByReachability {
             Ok(predecessor) => {
                 collected.deleted += predecessor.deleted;
                 collected.pending += predecessor.pending;
+                collected.pending += usize::from(!reclamation.retire_lost_log(&pool.database(lost), ended).await?);
             }
             Err(LossReleaseRefusal::Await(
                 rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage,
@@ -741,11 +742,16 @@ impl Reclamation<'_> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
-            if pending_keys != 0 {
+            let records = CollectionRecords::new(self.storage.store().as_ref());
+            // A released loss owns its pending drops and sends them again below.
+            if pending_keys != 0 && !self.loss_released(&records, lost.db()).await? {
                 return Ok(Collected { deleted: 0, pending: pending_keys });
             }
             return match self.release_lost(lost).await {
-                Ok(collected) => Ok(collected),
+                Ok(mut collected) => {
+                    collected.pending += usize::from(!self.retire_lost_log(log, lost).await?);
+                    Ok(collected)
+                }
                 Err(LossReleaseRefusal::Await(
                     rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage,
                 )) => Ok(Collected { deleted: 0, pending: 1 }),
@@ -1506,6 +1512,27 @@ impl Reclamation<'_> {
         Ok(self.collect_after_head(db_id, true, None, None).await?)
     }
 
+    async fn loss_released(&self, records: &CollectionRecords<'_>, database: Uuid) -> Result<bool> {
+        Ok(records.has_final_retirement(database).await? || records.is_disposed(database).await?)
+    }
+
+    /// Drops what is left of a released lost database's log, and answers whether nothing is still owed. Its successor is
+    /// rooted or ended by then. It runs while the successor lives, because an erase the lost log's frames are covered by
+    /// is due long before the successor leaves the lineage.
+    async fn retire_lost_log(&self, log: &DatabaseLog, lost: rtdb_log::lost_end::LostEnd) -> Result<bool> {
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        if !self.loss_released(&records, lost.db()).await? {
+            return Ok(true);
+        }
+        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        log.check_head(&head.value).map_err(rtdb_log::log_error)?;
+        if records.lost_log(log, &head).await? == LostLog::Held {
+            records.retire_lost_segments(log, lost.end()).await?;
+            return Ok(records.lost_log(log, &head).await? != LostLog::Held);
+        }
+        Ok(true)
+    }
+
     pub async fn release_lost_to_dropped(
         &self, lost: rtdb_log::lost_end::LostEnd, dropped: rtdb_log::ended::LogEnded,
     ) -> Result<()> {
@@ -1701,7 +1728,23 @@ impl Reclamation<'_> {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
             }
         }
-        if tombstone.ending() != DisposalEnd::DeclaredLoss {
+        if tombstone.ending() == DisposalEnd::DeclaredLoss {
+            // The lineage record is the last thing that leads to the lost log, so it stays until that log is destroyed.
+            let destroyed = match log {
+                Some(log) => match log.head().await {
+                    Ok(head) => {
+                        let lost = rtdb_log::lost_end::LostEnd::checked(db_id, &head.value)?;
+                        self.retire_lost_log(log, lost).await?
+                    }
+                    Err(logkeeper_contract::Refusal::NotFound) => true,
+                    Err(error) => return Err(rtdb_log::log_error(error)),
+                },
+                None => false,
+            };
+            if !destroyed {
+                return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+            }
+        } else {
             let empty_log = match (tombstone.ending(), log) {
                 (DisposalEnd::Unborn, _) => true,
                 (DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. }, Some(log)) => {
