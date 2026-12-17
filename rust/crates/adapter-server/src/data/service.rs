@@ -535,7 +535,12 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
     // The peer supplies the actual writer tip. Only a scoped exact request
     // may select an older prefix, and only on the same database.
     let basis = match request.at {
-        ReadAt::Head => basis,
+        ReadAt::Head => {
+            if request.database.is_some_and(|id| id != DatabaseId(basis.database_id())) {
+                return Err(invalid_request_status("The requested head belongs to another database"));
+            }
+            basis
+        }
         ReadAt::Exact(position) if request.writer_epoch.is_some() && position <= basis.position() => {
             if request.database != Some(DatabaseId(basis.database_id())) {
                 return Err(invalid_request_status("The requested position belongs to another database"));
@@ -939,11 +944,14 @@ impl DataService {
         request.work = report.clone();
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let speculative = request.at == ReadAt::Speculative;
-        if expect_epochs.is_some() && (read_index.is_some() || request.at != ReadAt::Head) {
+        // Only observation may follow the authenticated writer certificate.
+        // Predicates require a definitive comparison even if a replica is ahead.
+        let compare = matches!(expect_epochs, Some(ExpectedEpochs::At(_)));
+        if expect_epochs.is_some() && (request.at != ReadAt::Head || read_index.is_some() && compare) {
             return Err(unsupported_status("typed.head-epoch", "Epochs require the committed writer head"));
         }
         let scoped_exact = request.writer_epoch.is_some() && request.at.exact().is_some();
-        let writer_only = speculative || request.describes || expect_epochs.is_some();
+        let writer_only = speculative || request.describes || compare;
         let eligible = !writer_only && (request.at == ReadAt::Head || scoped_exact);
         let (reading, held) = if writer_only {
             let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
@@ -1038,7 +1046,9 @@ impl DataService {
         };
         let mut metadata = MetadataMap::new();
         if let (Some(expected), Some(proto::read_reply::Outcome::Page(page))) = (expect_epochs, &first.outcome) {
-            let observed = epoch.flatten().filter(|epoch| page.cut.as_ref().is_some_and(|cut| cut.position == epoch.0));
+            let observed = epoch.flatten().filter(|epoch| page.cut.as_ref().is_some_and(|cut| {
+                cut.database_id.as_ref() == bound.0.as_slice() && cut.position == epoch.0
+            }));
             if let ExpectedEpochs::At(position) = expected {
                 let current = observed.ok_or_else(|| unsupported_status("typed.head-epoch", "No independent root head"))?;
                 if current.0 != position {
@@ -1268,7 +1278,11 @@ impl DataService {
         } else {
             None
         };
-        let peer_observed_epochs = replies.metadata().get(OBSERVED_EPOCHS_HEADER).cloned();
+        let mut observations = replies.metadata().get_all(OBSERVED_EPOCHS_HEADER).iter();
+        let peer_observed_epochs = observations.next().cloned();
+        if observations.next().is_some() {
+            return Err(invalid_request_status("Duplicate peer epoch observation"));
+        }
         let mut replies = replies.into_inner();
         let fenced = wire_deadline.is_some();
         let routed = admitted.routed_delivery();
@@ -1963,6 +1977,8 @@ mod tests {
         metadata.insert_bin(READ_INDEX_HEADER, value.clone());
         assert!(peer_read_index(false, &metadata, &DecodedRead::try_from(&request).unwrap()).is_err());
         assert_eq!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).unwrap(), Some(CertifiedCut { basis, covering_seal: None }));
+        let replaced = proto::ReadRequest { database_id: Some(to_wire(DatabaseId([3; 16]))), ..Default::default() };
+        assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&replaced).unwrap()).is_err());
         let pinned = proto::ReadRequest {
             database_id: Some(to_wire(DatabaseId([2; 16]))),
             selector: ReadAt::Exact(43).to_wire(),

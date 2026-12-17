@@ -524,7 +524,12 @@ For an epoch-bound exact read, the writer certifies its tip and the authenticate
 For example, an exact read at 40 with a certified tip of 42 still waits for and answers 40, even if the follower has reached 43.
 A request for 43 against that certificate refuses.
 Minimum cuts with an epoch stay on the writer to admit the requested floor and wait for future commits.
-Structural epoch headers require the writer's own counters, including `gb=17` to observe bucket 17 without comparing it.
+A head observation (`x-rtdb-expect-epochs: cut`) can use this authenticated writer index on an independent root.
+For example, tip 42 on an applied head of 42 can return `cut=42` with that page.
+At 41 the follower must catch up or refuse, and at 43 it can answer 42 but omits the observation because subsequent erasure can affect older answers.
+Exact requests never publish a head observation, even at 42.
+The writer alone judges `cut=N` comparisons.
+Submit rejects this header because the read certificate cannot constrain the ordered predecessor.
 Every replica page rechecks live provisioning and name binding.
 The serving process emits the route and returned position at debug level on page handoff.
 Both `AtLeast` and `Exact` refuse below the live floor, and the admitted capture uses current durable masks.

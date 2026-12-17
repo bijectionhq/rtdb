@@ -124,6 +124,8 @@ enum TypedCut {
     AtLeast(MinCut),
     /// One exact position a followed replica answers once it has applied it.
     ExactApplied(MinCut),
+    /// A prefix selected by a writer certificate over the authenticated relay.
+    CertifiedApplied(MinCut),
 }
 
 /// One version of the database line for all witnesses on a feed page.
@@ -913,7 +915,7 @@ impl HostedDatabase {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The read index belongs to another database"));
                 }
                 self.handle.push_certified(basis.position())?;
-                TypedCut::ExactApplied(min_cut)
+                TypedCut::CertifiedApplied(min_cut)
             }
         };
         self.typed_read(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar).await
@@ -996,7 +998,7 @@ impl HostedDatabase {
                         self.handle.admit_replica_read(None).await?
                     }
                     TypedCut::Exact(position) => self.handle.admit_replica_read(Some(position)).await?,
-                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {
+                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
                         let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
                         self.handle.admitted_head(min_cut.position, min_cut.until).await?;
                         admission
@@ -1008,7 +1010,8 @@ impl HostedDatabase {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
                         TypedCut::Head => None,
-                        TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),
+                        TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. })
+                        | TypedCut::CertifiedApplied(MinCut { position, .. }) => Some(position),
                         TypedCut::AtLeast(min_cut) => {
                             min_cut.admits(&head)?;
                             None
@@ -1044,7 +1047,15 @@ impl HostedDatabase {
                     }
                     let mut rows = rows?;
                     let meta = &head.fold().meta;
-                    if matches!(at, TypedCut::Head) && meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
+                    // An ahead replica can answer the older prefix, but its current
+                    // erasure view need not describe that prefix's structural state.
+                    let current = match at {
+                        TypedCut::Head => true,
+                        TypedCut::CertifiedApplied(certified) => certified.position == head.cut().basis.position()
+                            && rows.cut.basis.position() == certified.position,
+                        TypedCut::Exact(_) | TypedCut::ExactApplied(_) | TypedCut::AtLeast(_) => false,
+                    };
+                    if current && meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
                         rows.head_epoch = Some(crate::epochs::ObservedEpochs(rows.cut.basis.position()));
                     }
                     let position = rows.cut.basis.position();

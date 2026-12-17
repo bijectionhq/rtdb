@@ -654,7 +654,9 @@ impl ReadCall {
                     .map_err(retained_refusal)?, None)
             }
         };
-        let head_epoch = read.head_epoch;
+        // Scoped exact reads can also carry a writer certificate. They
+        // never establish that the caller selected the certified tip.
+        let head_epoch = read.head_epoch.filter(|_| at == typed_wire::ReadAt::Head);
         let mut read = read;
         let page = async {
             let cut = read_cut(database, &read);
@@ -2773,7 +2775,14 @@ mod tests {
                     Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await
                 }
             };
-            let mut chunks = read_on(basis).await.unwrap().chunks;
+            let current = writer.handle().certify_read_index(None).await.unwrap();
+            assert_eq!(current, applied);
+            let fresh = read_on(current).await.unwrap();
+            assert_eq!(fresh.head_epoch, Some(rtdb_database::epochs::ObservedEpochs(current.position())));
+            drop(fresh);
+            let historical = read_on(basis).await.unwrap();
+            assert_eq!(historical.head_epoch, None);
+            let mut chunks = historical.chunks;
             let page = chunks.next().await.unwrap().unwrap();
             assert_eq!(page.cut.unwrap().position, basis.position());
             assert_eq!(page.work[0].served_by_replica, Some(true));
