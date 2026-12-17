@@ -14,6 +14,15 @@ The unit provides the frame's page and column keys and binds the locator and log
 The same frame codec seals and opens process-local scratch blocks.
 `rtdb-unit-store` consumes `OpenedProvider`'s private `UnitSpace` to seal, publish immutably, verify digests on read (`read_object` and `observe_object`), and settle `UploadIntent`s.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.
+The shared `CacheBudget` also funds process-local decoded Arrow batches, which never enter the disk or peer tiers.
+For a persisted ordered window, `PageReader` checks the pool, object and frame digests, ordinal, projection and opening lease before reusing a batch.
+A hit can charge the row window from the verified batch length without reading the frame metadata again.
+The reader still reserves the decode and builder bounds and applies the current cut and erase mask to the physical events.
+For example, correcting a series observation creates a new version while an older page can still supply history at an earlier cut.
+A patched view skips decoded retention because its base and patch may have independent keyring leases.
+The keyring slot owns revocation callbacks through weak references, so neither the cache nor outstanding scans extend the lease.
+Invalidation fences pending fills across the shared budget and evicts every projection of the named object.
+Readers already holding a batch keep their query reservation until they release it.
 A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of its units, so a merge or range scan reads a large unit in windows through the cache rather than spilling a second copy.
 A dedicated blocking writer serializes region appends, whole-region second-chance eviction and durable tombstones.
 The read tier serves memory-funded pending keeps directly and verifies only the CRC32 blocks a disk read covers.

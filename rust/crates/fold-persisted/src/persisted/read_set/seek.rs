@@ -385,7 +385,7 @@ impl RowWindowAllowance {
         Self { unread: rows, unretained: rows, unexamined_history: rows }
     }
 
-    pub(super) fn read(&mut self, rows: usize) -> Result<()> {
+    pub(in crate::persisted) fn read(&mut self, rows: usize) -> Result<()> {
         self.unread = self.unread.checked_sub(rows).ok_or_else(row_window_exhausted)?;
         Ok(())
     }

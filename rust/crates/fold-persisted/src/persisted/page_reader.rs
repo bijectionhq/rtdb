@@ -2,6 +2,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
+use super::read_set::RowWindowAllowance;
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -82,13 +83,16 @@ struct CachedEventPage {
     events: Option<Arc<EventBatch>>,
 }
 
-/// Immutable decoded full scan page cached inside the buffer pool's sharded `DecodedBatchCache`.
-struct CachedScanPage {
-    batch: Arc<arrow_array::RecordBatch>,
+struct ResidentPage {
+    entry: Arc<CachedEventPage>,
+    lease: rtdb_unit_store::cache::DecodedLease,
+    projection: [u8; 32],
+    object: Option<[u8; 32]>,
+    digest: Option<[u8; 32]>,
     bound: usize,
 }
 
-fn projection_fingerprint(kind_tag: u8, columns: Option<&[String]>) -> u64 {
+fn projection_fingerprint(kind_tag: u8, columns: Option<&[String]>) -> [u8; 32] {
     use sha2::{Digest, Sha256};
 
     let mut hasher = Sha256::new();
@@ -100,11 +104,10 @@ fn projection_fingerprint(kind_tag: u8, columns: Option<&[String]>) -> u64 {
             hasher.update(col.as_bytes());
         }
     }
-    let digest = hasher.finalize();
-    u64::from_le_bytes(digest[..8].try_into().expect("sha256 digest is 32 bytes"))
+    hasher.finalize().into()
 }
 
-fn data_projection_fingerprint(projection: DataProjection<'_>) -> u64 {
+fn data_projection_fingerprint(projection: DataProjection<'_>) -> [u8; 32] {
     match projection {
         DataProjection::Full => projection_fingerprint(0x01, None),
         DataProjection::PutColumns(columns) => projection_fingerprint(0x02, Some(columns)),
@@ -120,6 +123,7 @@ pub struct PageReader {
     storage: Arc<BufferPool>,
     key: ObjectKey,
     published_size: Option<u64>,
+    published_digest: Option<[u8; 32]>,
     opened: Option<OpenedLayout>,
 }
 
@@ -273,11 +277,12 @@ impl PageReader {
     }
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
-        Self { storage: Arc::clone(storage), key, published_size: None, opened: None }
+        Self { storage: Arc::clone(storage), key, published_size: None, published_digest: None, opened: None }
     }
 
     pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
         let mut reader = Self::new(storage, trie.data_key());
+        reader.published_digest = trie.data.expected.as_ref().map(|object| object.sha256);
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
         Ok(reader)
     }
@@ -364,7 +369,10 @@ impl PageReader {
     pub async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
         self.open(memory).await?;
         let opened = self.opened.as_ref().expect("the data file is open");
-        let decoder = &opened.layout.decoder;
+        self.opened_page_rows(page, memory, &opened.layout.decoder).await
+    }
+
+    async fn opened_page_rows(&self, page: usize, memory: &Arc<MemoryBudget>, decoder: &PageDecoder) -> Result<usize> {
         let metadata = self.read_range(decoder.page_metadata_range(page)?, memory).await?;
         decoder.page_rows(page, metadata.as_slice())
     }
@@ -387,43 +395,80 @@ impl PageReader {
         self.decode_opened_event_batch(page, memory, projection, include_builder_bound).await
     }
 
-    async fn decode_opened_event_entry(
-        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+    async fn decode_entry(
+        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
+        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
-        let fp = data_projection_fingerprint(projection);
-        if let Some(cached) = self.storage.budget().get_decoded::<CachedEventPage>(&self.key, page, fp) {
-            return Ok((cached, memory.reserve(0)?));
-        }
         let opened = self.opened.as_ref().expect("the data file is open");
-        let reader = &opened.layout.decoder;
-        let bytes = self.read_page(page, memory).await?;
-        let bound = opened.layout.page_decode_bound(page, &bytes, include_builder_bound)?;
+        let layout = &opened.layout;
+        let reader = &layout.decoder;
+        let identity = data_projection_fingerprint(projection);
+        let digest = layout.directory.as_ref().map(|directory| directory.digest(page)).transpose()?;
+        if let Some(bytes) = &wire { layout.verify_page(page, bytes)?; }
+        // The small fingerprint selects a candidate only. Bind the complete projection,
+        // published object and page commitment before considering it a hit.
+        let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
+        let reusable = digest.is_some() && self.published_digest.is_some();
+        if reusable && let Some(cached) = self.storage.budget().get_decoded::<ResidentPage>(
+            &self.key, page, fp, |cached| {
+                cached.lease.admits(&self.storage, &self.key)
+                    && cached.projection == identity && cached.digest == digest
+                    && cached.object == self.published_digest
+            },
+        ) {
+            if let Some(window) = allowance { window.read(cached.entry.batch.num_rows())?; }
+            let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
+            return Ok((Arc::clone(&cached.entry), memory.reserve(bound)?));
+        }
+        if let Some(window) = allowance {
+            window.read(self.opened_page_rows(page, memory, reader).await?)?;
+        }
+        let bytes = match wire {
+            Some(bytes) => bytes,
+            None => self.read_page(page, memory).await?,
+        };
+        let lease = bytes.decoded_lease().cloned();
+        let base = reader.page_bound(page, bytes.as_slice())?;
+        let bound = layout.with_builder_bound(base, include_builder_bound)?;
         let charged = memory.reserve(bound)?;
         // Copy wire bytes into a standalone buffer before decoding so the cached RecordBatch owns
         // no CacheLease or caller-fallback reservation and its memory is strictly accounted by DecodedBatchCache.
-        let owned = Buffer::from(bytes.as_slice().to_vec());
-        drop(bytes);
+        let owned = if reusable && lease.is_some() {
+            let copy = Buffer::from(bytes.as_slice().to_vec());
+            drop(bytes);
+            copy
+        } else {
+            page_buffer(bytes)
+        };
         let batch = match projection {
             DataProjection::Full => reader.decode_page(page, owned)?,
             DataProjection::PutColumns(columns) => reader.decode_event_page(page, owned, columns)?,
         };
         self.storage.budget().record_page_decode();
-        let size_bytes = batch.get_array_memory_size().max(1);
+        let size_bytes = batch.get_array_memory_size().max(base)
+            .saturating_add(std::mem::size_of::<ResidentPage>())
+            .saturating_add(std::mem::size_of::<EventBatch>());
         let events = EventBatch::new(batch.clone()).ok().map(Arc::new);
         let entry = Arc::new(CachedEventPage {
             batch: Arc::new(batch),
             events,
         });
-        self.storage
-            .budget()
-            .insert_decoded(self.key.clone(), page, fp, Arc::clone(&entry), size_bytes);
+        if reusable && let Some(lease) = lease {
+            lease.publish(&self.storage, &self.key, || {
+                let resident = Arc::new(ResidentPage {
+                    entry: Arc::clone(&entry), lease: lease.clone(), projection: identity,
+                    object: self.published_digest, digest, bound: base,
+                });
+                self.storage.budget().insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
+            });
+        }
         Ok((entry, charged))
     }
 
     pub async fn decode_opened_event_page(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
-        let (entry, charged) = self.decode_opened_event_entry(page, memory, projection, include_builder_bound).await?;
+        let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None, None).await?;
         Ok((entry.batch.as_ref().clone(), charged))
     }
 
@@ -431,7 +476,14 @@ impl PageReader {
     pub async fn decode_opened_event_batch(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        let (entry, charged) = self.decode_opened_event_entry(page, memory, projection, include_builder_bound).await?;
+        self.admit_event_batch(page, memory, projection, include_builder_bound, None).await
+    }
+
+    async fn admit_event_batch(
+        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
+        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
+        let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None, allowance).await?;
         let events = match &entry.events {
             Some(events) => Arc::clone(events),
             None => Arc::new(EventBatch::new(entry.batch.as_ref().clone())?),
@@ -469,37 +521,10 @@ impl PageReader {
         let selected = put_columns();
         let narrow = reader.narrow_put_projection(&selected);
         if narrow.is_none() {
-            let fp = projection_fingerprint(0x03, None);
-            if let Some(wire) = &wire {
-                opened.layout.verify_page(page, wire)?;
-            }
-            if let Some(cached) = self.storage.budget().get_decoded::<CachedScanPage>(&self.key, page, fp) {
-                let _ = opened.layout.ensure_builder_bound();
-                let charged = memory.reserve(cached.bound)?;
-                return IndexBatch::from_funded(
-                    FundedBatch::admit_transport(cached.batch.as_ref().clone(), charged, None)?,
-                    memory,
-                );
-            }
-            let wire = match wire {
-                Some(wire) => wire,
-                None => self.read_page(page, memory).await?,
-            };
-            let bound = opened.layout.page_decode_bound(page, &wire, true)?;
-            let charged = memory.reserve(bound)?;
-            let owned = Buffer::from(wire.as_slice().to_vec());
-            drop(wire);
-            let batch = reader.decode_page(page, owned)?;
-            self.storage.budget().record_page_decode();
-            let size_bytes = batch.get_array_memory_size().max(1);
-            let cached = Arc::new(CachedScanPage {
-                batch: Arc::new(batch.clone()),
-                bound,
-            });
-            self.storage
-                .budget()
-                .insert_decoded(self.key.clone(), page, fp, cached, size_bytes);
-            return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
+            let (entry, charged) = self.decode_entry(page, memory, DataProjection::Full, true, wire, None).await?;
+            return IndexBatch::from_funded(
+                FundedBatch::admit_transport(entry.batch.as_ref().clone(), charged, None)?, memory,
+            );
         }
 
         let wire = match wire {
@@ -606,6 +631,18 @@ fn decode_projected_page(
     Ok(Some((batch, charge)))
 }
 
+pub(super) async fn next_prefetched<F: std::future::Future>(
+    cancellation: &tokio_util::sync::CancellationToken, pending: &mut FuturesOrdered<F>,
+) -> Result<Option<F::Output>> {
+    use futures::future::{Either, select};
+    let cancelled = cancellation.cancelled();
+    futures::pin_mut!(cancelled);
+    match select(cancelled, pending.next()).await {
+        Either::Right((item, _)) if !cancellation.is_cancelled() => Ok(item),
+        _ => Err(point_cancelled()),
+    }
+}
+
 /// Bounded async parallel lookahead prefetcher over an already-opened [`PageReader`].
 ///
 /// Uses [`FuturesOrdered`] to fetch up to `prefetch.lookahead_pages` pages concurrently while
@@ -652,7 +689,7 @@ async fn visit_opened_pages_prefetched<M>(
             });
         }
 
-        let Some((page, meta, est_bytes, decoded)) = in_flight.next().await else {
+        let Some((page, meta, est_bytes, decoded)) = next_prefetched(cancellation, &mut in_flight).await? else {
             break;
         };
         in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
@@ -1307,31 +1344,14 @@ impl KeyedTrie {
         self.file.estimated_page_bytes(page)
     }
 
-    pub(crate) async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
-        self.file.page_rows(page, memory).await
-    }
-
-    /// Every event of `page`, its documents narrowed to `put_columns` where given.
-    pub(crate) async fn events(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-    ) -> Result<Vec<super::StoredEvent>> {
-        let (events, _charge) = self.event_page(page, memory, put_columns).await?;
-        (0..events.len()).map(|row| events.read_event(row)).collect()
-    }
-
-    /// Shared-reference variant of [`Self::events`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
-    pub(crate) async fn opened_events(
-        &self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-    ) -> Result<Vec<super::StoredEvent>> {
-        let (events, _charge) = self.opened_event_batch(page, memory, put_columns).await?;
-        (0..events.len()).map(|row| events.read_event(row)).collect()
-    }
-
     pub(crate) async fn event_page(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+        allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-        self.file.decode_event_batch(page, memory, projection, true).await
+        self.ensure_open(memory).await?;
+        self.file.storage().record_batch_requested();
+        self.file.admit_event_batch(page, memory, projection, true, allowance).await
     }
 
     /// Shared-reference variant of [`Self::event_page`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
@@ -1575,10 +1595,6 @@ pub struct CachedLayout {
 impl CachedLayout {
     pub fn cached_builder_bound(&self) -> Option<Option<usize>> { self.builder_bound.get().copied() }
 
-    fn ensure_builder_bound(&self) -> Option<usize> {
-        *self.builder_bound.get_or_init(|| self.add_builder_bound(0).ok())
-    }
-
     fn verify_page(&self, page: usize, bytes: &CacheLease) -> Result<()> {
         if let Some(directory) = &self.directory { directory.verify(page, bytes.as_slice())?; }
         Ok(())
@@ -1586,6 +1602,10 @@ impl CachedLayout {
 
     pub fn page_decode_bound(&self, page: usize, wire: &CacheLease, include_builder_bound: bool) -> Result<usize> {
         let bound = self.decoder.page_bound(page, wire.as_slice())?;
+        self.with_builder_bound(bound, include_builder_bound)
+    }
+
+    fn with_builder_bound(&self, bound: usize, include_builder_bound: bool) -> Result<usize> {
         // Arrow-only visitors can project a file whose full schema has no SQL builder layout.
         if !include_builder_bound {
             return Ok(bound);
@@ -2005,6 +2025,27 @@ pub(in crate::persisted) mod audit_sink_tests {
     }
 
     #[tokio::test]
+    async fn cancellation_releases_a_blocked_lookahead_without_a_storage_reply() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let memory = MemoryBudget::new(64);
+        let held = memory.reserve(64).unwrap();
+        let mut pending = FuturesOrdered::new();
+        pending.push_back(async move {
+            let _held = held;
+            futures::future::pending::<()>().await
+        });
+        {
+            let next = next_prefetched(&cancel, &mut pending);
+            futures::pin_mut!(next);
+            assert!(futures::poll!(&mut next).is_pending());
+            cancel.cancel();
+            assert!(matches!(futures::poll!(&mut next), std::task::Poll::Ready(Err(_))));
+        }
+        drop(pending);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn repeated_scans_hit_decoded_cache_with_one_decode_and_purge_on_erasure() {
         use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -2128,6 +2169,32 @@ pub(in crate::persisted) mod audit_sink_tests {
         assert!(stats.resident_bytes > 0);
         assert_eq!(memory.used_bytes(), 0, "query memory must be completely released after scans");
 
+        {
+            let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
+            let mut window = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
+            let reads = data_reads.load(Ordering::SeqCst);
+            file.admit_event_batch(0, &memory, DataProjection::Full, true, Some(&mut window)).await.unwrap();
+            assert!(window.read(rtdb_format::trie::TrieConfig::default().page_limit() + 1).is_err());
+            assert_eq!(reads, data_reads.load(Ordering::SeqCst));
+            let tiny = MemoryBudget::new(1);
+            assert!(file.decode_opened_event_batch(0, &tiny, DataProjection::Full, true).await.is_err());
+            assert_eq!(tiny.used_bytes(), 0);
+            let (_, base) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, false).await.unwrap();
+            let (_, built) = file.decode_opened_event_batch(0, &memory, DataProjection::Full, true).await.unwrap();
+            assert!(built.bytes() > base.bytes() && base.bytes() > 0);
+            file.decode_scan_page(0, &memory, None, || vec!["_id".into(), "payload".into()]).await.unwrap();
+            assert_eq!(PageReader::page_decodes(&storage), 1);
+
+            // A pool for another store cannot borrow a page through a shared budget,
+            // even with the same published descriptor and already-opened directory.
+            let other = Arc::new(BufferPool::with_budget(
+                rtdb_unit_store::memory::writer(), Arc::clone(storage.budget()),
+            ));
+            file.storage = other;
+            assert!(file.decode_opened_event_batch(0, &memory, DataProjection::Full, true).await.is_err());
+        }
+        assert_eq!(memory.used_bytes(), 0);
+
         // A projected scan on the same page must not collide with the full decoded entry.
         let id_only = ["_id".to_owned()];
         for _ in 0..3 {
@@ -2163,6 +2230,14 @@ pub(in crate::persisted) mod audit_sink_tests {
             |_| Ok(()),
         ).await.unwrap();
         assert_eq!(PageReader::page_decodes(&storage), 3);
+
+        let file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
+        let wire = file.read_page(0, &memory).await.unwrap();
+        let late = wire.decoded_lease().unwrap();
+        units.writer().puncture_object(&data_key, stored_data.sealed.unwrap().seal).await.unwrap();
+        assert_eq!(storage.budget().decoded_cache_stats().entry_count, 0);
+        late.publish(&storage, &data_key, || panic!("a revoked lease admitted a late fill"));
+        assert!(file.decode_opened_event_batch(0, &memory, DataProjection::Full, true).await.is_err());
     }
 
     #[tokio::test]

@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
-use rtdb_keys::keyrings::{Keyring, KeyringCommit};
+use rtdb_keys::keyrings::{Keyring, KeyringCommit, RangeLease};
 use rtdb_layout::Paging;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
@@ -490,10 +490,20 @@ impl UnitStore {
 
     /// The keyring `seal` names, once it is a member of the lineage this store is confined to.
     async fn lease(&self, key: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, Duration)> {
+        self.check_lineage(key, seal)?;
+        self.keys.lease(key, seal).await
+    }
+
+    async fn range_lease(&self, key: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, RangeLease)> {
+        self.check_lineage(key, seal)?;
+        self.keys.range_lease(key, seal).await
+    }
+
+    fn check_lineage(&self, key: &ObjectKey, seal: UnitSeal) -> Result<()> {
         if self.lineage.is_some_and(|lineage| lineage != seal.lineage) {
             return Err(Error::ForeignKeyring { key: key.to_string() });
         }
-        self.keys.lease(key, seal).await
+        Ok(())
     }
 
     async fn open_sealed(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
@@ -870,19 +880,23 @@ impl UnitStore {
     }
 
     async fn read_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        Ok(self.leased_range(key, range).await?.0)
+    }
+
+    async fn leased_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<(Bytes, Option<RangeLease>)> {
         if !sealed_family(key)? {
             let ctx = self.read_ctx.current();
-            return self.inner.read_object(key, ObjectRead::Range(range), &ctx).await;
+            return self.inner.read_object(key, ObjectRead::Range(range), &ctx).await.map(|bytes| (bytes, None));
         }
-        if let Some(view) = PageView::parse(key)? { return self.read_view_range(&view, range).await }
+        if let Some(view) = PageView::parse(key)? { return self.read_view_range(&view, range).await.map(|bytes| (bytes, None)) }
         let range = &range;
         self.tiered(key, move |source| async move {
             let header = Self::header(source, key).await?;
             let frames = header.covering(key, range)?;
-            if frames.is_empty() { return Ok(Bytes::new()); }
-            let keyring = self.keyring(key, header.seal).await?;
+            if frames.is_empty() { return Ok((Bytes::new(), None)); }
+            let (keyring, lease) = self.range_lease(key, header.seal).await?;
             let sealed = source.read_range(key, header.physical(&frames)).await?;
-            unit::open_range(&keyring, key, &header, range.clone(), &sealed)
+            unit::open_range(&keyring, key, &header, range.clone(), &sealed).map(|bytes| (bytes, Some(lease)))
         }).await
     }
 }
@@ -1136,16 +1150,18 @@ impl UnitStore {
 
     async fn get_reserved_scan_range_with_length(
         &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
-    ) -> Result<RetainedBytes> {
+    ) -> Result<(RetainedBytes, Option<RangeLease>)> {
         if range.start > range.end || range.end > length {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
-        self.get_reserved_scan_range(key, range, reservation).await
+        reservation.check_range(&range)?;
+        let (bytes, lease) = self.leased_range(key, range).await?;
+        Ok((reservation.finish(bytes)?, lease))
     }
 
     /// Reads each range in order under its own reservation. Adjacent ranges may share a sealed read;
     /// each range opens and checks its chunks only when the scan reaches it.
-    pub fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
+    pub fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<(RetainedBytes, Option<RangeLease>)>> {
         use futures::{StreamExt, stream};
         stream::once(async move {
             let window = self.coalesced_scan_window(&read).await.ok().flatten().map(Arc::new);
@@ -1157,7 +1173,7 @@ impl UnitStore {
                     if let Some(window) = window {
                         reservation.check_range(&range)?;
                         match window.open(&store, &key, range.clone()).await {
-                            Ok(bytes) => return reservation.finish(bytes),
+                            Ok((bytes, lease)) => return Ok((reservation.finish(bytes)?, Some(lease))),
                             Err(Error::CorruptUnit { .. }) => {
                                 if let Some(tiers) = store.tiers(&key) { tiers.forget(&key).await; }
                             }
@@ -1202,13 +1218,13 @@ struct ScanWindow {
 }
 
 impl ScanWindow {
-    async fn open(&self, store: &UnitStore, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+    async fn open(&self, store: &UnitStore, key: &ObjectKey, range: Range<u64>) -> Result<(Bytes, RangeLease)> {
         let chunks = self.header.covering(key, &range)?;
         let physical = self.header.physical(&chunks);
         let start = (physical.start - self.physical_start) as usize;
         let end = (physical.end - self.physical_start) as usize;
-        let keyring = store.keyring(key, self.header.seal).await?;
-        unit::open_range(&keyring, key, &self.header, range, &self.sealed[start..end])
+        let (keyring, lease) = store.range_lease(key, self.header.seal).await?;
+        unit::open_range(&keyring, key, &self.header, range, &self.sealed[start..end]).map(|bytes| (bytes, lease))
     }
 }
 
@@ -2215,8 +2231,15 @@ mod tests {
         let pool = crate::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20, rtdb_effects::system::monotonic());
         assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
 
+        let wire = pool.scan_known_range(&unit, 11, 0..4, pool.read_memory()).await.unwrap();
+        let lease = wire.decoded_lease().unwrap();
+        assert!(lease.admits(&pool, &unit));
+        pool.invalidate(&unit).await.unwrap();
+        lease.publish(&pool, &unit, || panic!("an invalidated fill was published"));
+
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
         clock.advance(keyhome::L_KEY);
+        assert!(!lease.admits(&pool, &unit));
         let refused = pool.get(&unit).await.err().unwrap();
         assert_eq!(rtdb_value::error::Anomaly::from(refused).code.name, "rtdb/unit-unreadable");
     }

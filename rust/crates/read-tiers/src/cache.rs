@@ -1,6 +1,6 @@
 //! Unified memory admission budget (Monitor Object) for buffer-pool reads (Pass L §3.3).
 //!
-//! `rtdb-read-tiers` holds no keys and no plaintext: a buffer pool's lease (`rtdb_unit_store::cache::CacheLease`)
+//! `rtdb-read-tiers` holds no keys: a buffer pool's lease (`rtdb_unit_store::cache::CacheLease`)
 //! is charged to the [`CacheBudget`] until it drops.
 
 use std::{
@@ -26,6 +26,7 @@ pub struct CacheBudget {
     monotonic: Arc<dyn Monotonic>,
     memory: Arc<MemoryBudget>,
     decoded_batches: DecodedBatchCache<dyn Any + Send + Sync>,
+    fills: parking_lot::RwLock<u64>,
     pools: AtomicU64,
     /// Reads any pool on this budget sent to its store, upstream's `memory-cache-misses`.
     misses: AtomicU64,
@@ -55,6 +56,7 @@ impl CacheBudget {
             monotonic,
             memory,
             decoded_batches,
+            fills: parking_lot::RwLock::new(0),
             pools: AtomicU64::new(0),
             misses: AtomicU64::new(0),
             record_batch_requests: AtomicU64::new(0),
@@ -123,10 +125,11 @@ impl CacheBudget {
         unit: &ObjectKey,
         page: usize,
         projection_fingerprint: u64,
+        accepts: impl FnOnce(&T) -> bool,
     ) -> Option<Arc<T>> {
         let key = DecodedCacheKey::new(unit.clone(), page, projection_fingerprint);
         self.decoded_batches
-            .get(&key)
+            .get_if(&key, |value| value.downcast_ref::<T>().is_some_and(accepts))
             .and_then(|value| value.downcast::<T>().ok())
     }
 
@@ -144,13 +147,25 @@ impl CacheBudget {
         self.decoded_batches.insert(key, erased, size_bytes)
     }
 
+    pub fn fill_generation(&self) -> u64 { *self.fills.read() }
+
+    /// Serialize only publication with invalidation. Never hold the guard across I/O.
+    pub fn publish_if_current(&self, generation: u64, publish: impl FnOnce()) {
+        let current = self.fills.read();
+        if *current == generation { publish(); }
+    }
+
     /// Immediately purges every cached decoded page belonging to `unit` and releases its memory credit.
     pub fn invalidate_decoded_unit(&self, unit: &ObjectKey) -> usize {
+        let mut generation = self.fills.write();
+        *generation = generation.wrapping_add(1);
         self.decoded_batches.invalidate_unit(unit)
     }
 
     /// Drops every resident decoded page in the hot-batch cache and releases its memory credit.
     pub fn clear_decoded_cache(&self) -> usize {
+        let mut generation = self.fills.write();
+        *generation = generation.wrapping_add(1);
         self.decoded_batches.clear()
     }
 

@@ -318,12 +318,17 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
 
     /// O(1) lookup: promotes the entry to MRU in its shard and returns an `Arc::clone` on hit.
     pub fn get(&self, key: &DecodedCacheKey) -> Option<Arc<V>> {
+        self.get_if(key, |_| true)
+    }
+
+    pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<Arc<V>> {
         if self.max_bytes == 0 {
             self.misses.fetch_add(1, Ordering::Relaxed);
             return None;
         }
         let shard_idx = key.shard_index();
-        let hit = self.shards[shard_idx].lock().get(key);
+        let candidate = self.shards[shard_idx].lock().get(key);
+        let hit = candidate.filter(|value| accepts(value.as_ref()));
         if hit.is_some() {
             self.hits.fetch_add(1, Ordering::Relaxed);
         } else {

@@ -1,6 +1,6 @@
 use super::*;
-use crate::persisted::page_reader::PrefetchConfig;
-use futures::stream::{FuturesOrdered, StreamExt};
+use crate::persisted::page_reader::{PrefetchConfig, next_prefetched};
+use futures::stream::FuturesOrdered;
 use rtdb_value::coord::Version;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
@@ -603,21 +603,21 @@ impl<'a> Reader<'a> {
                             let memory_ref = &self.memory;
                             let id_cols = identity.as_slice();
                             in_flight.push_back(async move {
-                                let events = trie_ref.opened_events(ppage, memory_ref, Some(id_cols)).await;
+                                let events = trie_ref.opened_event_batch(ppage, memory_ref, Some(id_cols)).await;
                                 (ptrie, ppage, est_bytes, events)
                             });
                         }
                         let (trie, page, est_bytes, events_res) =
-                            in_flight.next().await.expect("in_flight contains the next nominated page");
+                            next_prefetched(&self.cancellation, &mut in_flight).await?.expect("in_flight contains the next nominated page");
                         in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
                         next += 1;
                         if let Some(s) = stats.as_deref_mut() {
                             s.record_decoded();
                         }
-                        let events = events_res?;
+                        let (events, _charge) = events_res?;
                         decoded.insert((trie, page), events.len() as u64);
-                        for event in events {
-                            let Some(event) = tries[trie].clip_event(event) else { continue; };
+                        for row in 0..events.len() {
+                            let Some(event) = tries[trie].clip_event(events.read_event(row)?) else { continue; };
                             if !admitted(&event) { continue; }
                             let StoredOperation::Put(cells) = &event.operation else { continue };
                             let Some(id) = cells.get("_id") else { continue };
@@ -688,16 +688,14 @@ impl<'a> Reader<'a> {
                     if live_advanced { continue; }
                     if settled < room && let Some((trie, page, _)) = pages.get(next) {
                         next += 1;
-                        if let Some(allowance) = allowance.as_deref_mut() && !decoded.contains_key(&(*trie, *page)) {
-                            allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;
-                        }
+                        let window = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(*trie, *page)));
+                        let (events, _charge) = keyed[*trie].event_page(*page, &self.memory, Some(&identity), window).await?;
                         if let Some(s) = stats.as_deref_mut() {
                             s.record_decoded();
                         }
-                        let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
                         decoded.insert((*trie, *page), events.len() as u64);
-                        for event in events {
-                            let Some(event) = tries[*trie].clip_event(event) else { continue; };
+                        for row in 0..events.len() {
+                            let Some(event) = tries[*trie].clip_event(events.read_event(row)?) else { continue; };
                             if !admitted(&event) { continue; }
                             let StoredOperation::Put(cells) = &event.operation else { continue };
                             let Some(id) = cells.get("_id") else { continue };
@@ -785,7 +783,9 @@ impl<'a> Reader<'a> {
         pages.sort_unstable();
         for (first, trie, page) in pages {
             if past(&iids, first) { break; }
-            for event in keyed[trie].events(page, &self.memory, Some(&columns)).await? {
+            let (events, _charge) = keyed[trie].event_page(page, &self.memory, Some(&columns), None).await?;
+            for row in 0..events.len() {
+                let event = events.read_event(row)?;
                 if lo <= event.iid && event.iid <= hi
                     && let Some(event) = tries[trie].clip_event(event)
                 {
@@ -899,13 +899,11 @@ impl<'a> Reader<'a> {
                     }
                 }
                 if !keyed.admits_points(page, iids, &self.memory).await? { continue; }
-                if let Some(allowance) = allowance.as_deref_mut() && !decoded.contains_key(&(trie, page)) {
-                    allowance.read(keyed.page_rows(page, &self.memory).await?)?;
-                }
+                let window = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(trie, page)));
+                let (events, _charge) = keyed.event_page(page, &self.memory, None, window).await?;
                 if let Some(s) = stats.as_deref_mut() {
                     s.record_decoded();
                 }
-                let (events, _charge) = keyed.event_page(page, &self.memory, None).await?;
                 decoded.insert((trie, page), events.len() as u64);
                 let mut held = Vec::new();
                 for row in 0..events.len() {
@@ -1029,7 +1027,7 @@ impl<'a> Reader<'a> {
                         Ok((page, bounds, newest, est_bytes, Some((events, charge_res))))
                     });
                 }
-                let Some(outcome) = in_flight.next().await else { break };
+                let Some(outcome) = next_prefetched(&self.cancellation, &mut in_flight).await? else { break };
                 let (page, bounds, newest, est_bytes, maybe_events) = outcome?;
                 in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
                 let Some((events, _charge)) = maybe_events else { continue };

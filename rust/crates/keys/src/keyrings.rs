@@ -89,12 +89,74 @@ fn keyring_name(id: [u8; 16]) -> KeyringName {
     KeyringName::new(hex(&id)).expect("32 hex digits are a keyring name")
 }
 
+// Only the lease slot owns this list. Readers hold weak references so outstanding
+// reads cannot extend a lease or retain key material after a local puncture.
+type Eviction = dyn Fn() + Send + Sync;
+
+#[derive(Default)]
+struct Dependents(Vec<std::sync::Weak<Eviction>>);
+
+impl Drop for Dependents {
+    fn drop(&mut self) {
+        for evict in self.0.iter().filter_map(std::sync::Weak::upgrade) {
+            evict();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct RangeLease {
+    active: std::sync::Weak<()>,
+    dependents: std::sync::Weak<parking_lot::Mutex<Dependents>>,
+    clock: Arc<dyn LeaseClock>,
+    until: Duration,
+}
+
+impl RangeLease {
+    pub fn live(&self) -> bool {
+        self.active.strong_count() != 0 && self.clock.now() < self.until
+    }
+
+    /// The cache keeps the callback alive only as long as it retains the page.
+    pub fn on_expiry(&self, evict: &Arc<Eviction>) -> bool {
+        let Some(owner) = self.dependents.upgrade() else { return false };
+        let mut entries = owner.lock();
+        if !self.live() { return false; }
+        if entries.0.len() == entries.0.capacity() {
+            entries.0.retain(|entry| entry.strong_count() != 0);
+        }
+        entries.0.push(Arc::downgrade(evict));
+        true
+    }
+}
+
+#[derive(Clone)]
+struct HeldRing {
+    keyring: Arc<Keyring>,
+    // Registration can briefly hold the list while a concurrent puncture
+    // drops the slot. Keep liveness independent of that temporary reference.
+    active: Arc<()>,
+    dependents: Arc<parking_lot::Mutex<Dependents>>,
+}
+
+impl HeldRing {
+    fn open(self, clock: &Arc<dyn LeaseClock>, until: Duration) -> (Arc<Keyring>, RangeLease) {
+        let lease = RangeLease {
+            active: Arc::downgrade(&self.active),
+            dependents: Arc::downgrade(&self.dependents),
+            clock: Arc::clone(clock),
+            until,
+        };
+        (self.keyring, lease)
+    }
+}
+
 /// Passive: the keyrings this node's units open under.
 pub struct UnitKeyrings {
     lineages: Arc<LineageSecrets>,
     keyrings: Keyrings,
     clock: Arc<dyn LeaseClock>,
-    leases: Leases<KeyringId, Arc<Keyring>>,
+    leases: Leases<KeyringId, HeldRing>,
 }
 
 impl UnitKeyrings {
@@ -151,16 +213,25 @@ impl UnitKeyrings {
         object: &ObjectKey,
         seal: UnitSeal,
     ) -> Result<(Arc<Keyring>, Duration)> {
+        let (keyring, lease) = self.range_lease(object, seal).await?;
+        Ok((keyring, lease.until))
+    }
+
+    pub async fn range_lease(&self, object: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, RangeLease)> {
         let slot = self.leases.slot(seal.ring());
         let _guard = slot.lock().await;
-        if let Some(held) = slot.live() {
-            return Ok(held);
+        if let Some((held, until)) = slot.live() {
+            return Ok(held.open(&self.clock, until));
         }
         for _ in 0..2 {
             let until = self.now() + L_KEY;
-            let keyring = Arc::new(self.fresh(object, seal).await?);
-            if slot.store(Arc::clone(&keyring), until) {
-                return Ok((keyring, until));
+            let held = HeldRing {
+                keyring: Arc::new(self.fresh(object, seal).await?),
+                active: Arc::new(()),
+                dependents: Arc::default(),
+            };
+            if slot.store(held.clone(), until) {
+                return Ok(held.open(&self.clock, until));
             }
         }
         Err(expired_keyring_read(object))

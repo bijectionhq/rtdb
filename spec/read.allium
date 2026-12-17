@@ -14,6 +14,10 @@
 -- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- A selection disjoint from the inclusive bounds of a published file’s IID prefixes can skip that file before opening its directory.
+-- Ordered lookahead consumes page results in request order and drops outstanding work on cancellation or early exit.
+-- A queued nomination keeps its decoded page reservation until consumption or drop.
+-- Reuse of decoded persisted pages never substitutes for the current cut, fork, mask, admission or erasure decisions.
+-- Every reader reserves its page bound including any required builder charge even on a hit.
 -- A persisted point lookup may omit a trie route when complete physical IID evidence rules the point out.
 -- A new sealed run records one sorted physical IID per row in each leaf, including repeated versions, deletes and erases.
 -- The authenticated prefix binds each block digest, page and row count and determines every block extent in leaf order before the statistics suffix.

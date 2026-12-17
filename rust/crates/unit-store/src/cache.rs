@@ -13,6 +13,7 @@ use rtdb_read_tiers::cache::CacheBudget;
 #[derive(Clone)]
 pub struct CacheLease {
     allocation: Arc<RetainedBytes>,
+    decoded: Option<DecodedLease>,
     range: Range<usize>,
 }
 
@@ -20,9 +21,36 @@ impl AsRef<[u8]> for CacheLease {
     fn as_ref(&self) -> &[u8] { self.as_slice() }
 }
 
+#[derive(Clone)]
+pub struct DecodedLease {
+    lease: crate::keyrings::RangeLease,
+    generation: u64,
+    pool: u64,
+    budget: std::sync::Weak<CacheBudget>,
+    unit: ObjectKey,
+    evict: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl DecodedLease {
+    pub fn admits(&self, pool: &BufferPool, key: &ObjectKey) -> bool {
+        self.pool == pool.id && self.unit == *key
+            && self.budget.ptr_eq(&Arc::downgrade(&pool.budget)) && self.lease.live()
+    }
+
+    pub fn publish(&self, pool: &BufferPool, key: &ObjectKey, insert: impl FnOnce()) {
+        if self.admits(pool, key) && self.lease.on_expiry(&self.evict) {
+            pool.budget.publish_if_current(self.generation, || {
+                if self.lease.live() { insert(); }
+            });
+        }
+    }
+}
+
 impl CacheLease {
+    pub fn decoded_lease(&self) -> Option<&DecodedLease> { self.decoded.as_ref() }
+
     pub fn new(allocation: Arc<RetainedBytes>, range: Range<usize>) -> Self {
-        Self { allocation, range }
+        Self { allocation, range, decoded: None }
     }
 
     pub fn as_slice(&self) -> &[u8] { &self.allocation.as_slice()[self.range.clone()] }
@@ -36,7 +64,7 @@ impl CacheLease {
                 end: range.end as u64, length: self.range.len() as u64,
             });
         }
-        Ok(Self { allocation: self.allocation.clone(), range: self.range.start + range.start..self.range.start + range.end })
+        Ok(Self { allocation: self.allocation.clone(), decoded: self.decoded.clone(), range: self.range.start + range.start..self.range.start + range.end })
     }
 }
 
@@ -165,8 +193,9 @@ impl BufferPool {
         self.budget.reserve_in(&self.memory, bytes)
     }
 
-    /// Drops the object's disk copy from this pool's store. Outstanding leases keep their bytes.
+    /// Drops decoded pages and the object's disk copy from this pool's store. Outstanding leases keep their bytes.
     pub async fn invalidate(&self, key: &ObjectKey) -> Result<()> {
+        self.budget.invalidate_decoded_unit(key);
         self.store.forget(key).await
     }
 
@@ -225,11 +254,26 @@ impl BufferPool {
         }).collect::<Result<Vec<_>>>()?;
         let read = ScanRead { key: key.clone(), length, ranges, scratch: Arc::clone(fallback) };
         let budget = Arc::clone(&self.budget);
+        let pool = self.id;
+        let unit = key.clone();
+        let generation = budget.fill_generation();
         Ok(Arc::clone(&self.store).get_reserved_scan_ranges(read).map(move |result| {
             budget.missed();
-            result.map(|bytes| {
+            result.map(|(bytes, lease)| {
                 let len = bytes.len();
-                CacheLease::new(Arc::new(bytes), 0..len)
+                let decoded = lease.map(|lease| {
+                    let weak = Arc::downgrade(&budget);
+                    let key = unit.clone();
+                    DecodedLease {
+                        lease, generation, pool, unit: unit.clone(), budget: weak.clone(),
+                        evict: Arc::new(move || {
+                            if let Some(budget) = weak.upgrade() {
+                                budget.invalidate_decoded_unit(&key);
+                            }
+                        }),
+                    }
+                });
+                CacheLease { allocation: Arc::new(bytes), range: 0..len, decoded }
             })
         }).boxed())
     }
