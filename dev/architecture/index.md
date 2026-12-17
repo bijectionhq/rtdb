@@ -121,6 +121,7 @@ The embedded memory backend supplies its own key and uses the same authenticated
   The normal maintenance pass calls `plan_router_maintenance` on a confirmed head, processes one place at a time, and submits each change through the fenced router transaction.
   It samples up to 4,096 admitted version identities by deterministic hash priority from the signed flat section, reads those versions, and records their training-unit digests.
   A model whose training data was erased no longer occupies the place's maintenance slot.
+  `committed_routers` also masks any router whose `training_units` contains a unit closed in `LineageErasures`, closing cross-fork and post-restore leaks before a descendant records its own model-row erase mark.
   Exact vector reads (`Nearness::Exact`, `recall == 1.0`, or label-scoped vector reads) seal `Sections::ExactVector`, keeping them quiet on router lifecycle transitions and calibrations while approximate reads and `NoActiveRouter` fallbacks continue watching routers.
   When coverage depends on a pending flush, the pass requests the existing flush policy and the paced backstop retries.
 - `IndexSurface` names the purge surfaces of an index (I8): segment sections, head sections, and for vectors the router generations.

@@ -2371,6 +2371,94 @@ fn exact_vector_footprints_omit_router_sections_while_approximate_fallback_keeps
 }
 
 #[test]
+fn x13_4_erased_ranked_document_stays_absent_across_erase_restore_and_fork() {
+    use rtdb_typed::{model::{F32, F64}, query::{Nearness, SpatialArea}};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes.push(IndexDef {
+        name: "by_vec".into(),
+        kind: IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
+    });
+    def.indexes.push(IndexDef {
+        name: "by_point".into(),
+        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+    });
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+
+    let doc = |id: u8, body: &str, vec: [f32; 2], lon: f64, unit: &[u8]| {
+        let Mutation::Put { table: tbl, mut row } = put(id, body, unit) else { unreachable!() };
+        row.columns.insert("embedding".into(), Term::Value(Value::Vector(vec![F32(vec[0]), F32(vec[1])])));
+        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
+        Mutation::Put { table: tbl, row }
+    };
+    // Row 1 ranks #1 in text ("fox fox"), vector ([1, 0]), and spatial (lon 0.1).
+    apply(&mut db, 2, vec![
+        doc(1, "fox fox rare", [1.0, 0.0], 0.1, b"unit/erased"),
+        doc(2, "fox meadow", [0.8, 0.6], 1.0, b"unit/kept"),
+        doc(3, "fox valley", [0.6, 0.8], 2.0, b"unit/kept"),
+    ]);
+    let pre_erase_cap = db.cut().basis.position();
+    let fork_before = db.fork([2; 16], pre_erase_cap, [8; 32], None).unwrap();
+
+    // Additional write undone later by restore, followed by erasing unit/erased.
+    apply(&mut db, 3, vec![doc(4, "other", [0.0, 1.0], 5.0, b"unit/kept")]);
+    let text_query = Query {
+        shape: Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 2, after: None },
+        ..text()
+    };
+    let vector_query = Query {
+        shape: Shape::Vector {
+            index: "by_vec".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+            within: None, project: Projection::All, limit: 2, after: None,
+        },
+        ..text()
+    };
+    let spatial_query = Query {
+        shape: Shape::Spatial {
+            index: "by_point".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+            project: Projection::All, limit: 2, after: None,
+        },
+        ..text()
+    };
+    let scope = ReaderScope::Unrestricted;
+    let ranked_ids = |target: &MemoryDatabase, query: &Query| -> Vec<Vec<u8>> {
+        let read = complete(target.read(std::slice::from_ref(query), None, &scope, 1 << 20, Timestamp(20), None)).unwrap();
+        match &read.result.answers[0].answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.iter().map(|((row, _), _)| row.id.clone()).collect(),
+            other => panic!("expected ranked answer, got {other:?}"),
+        }
+    };
+
+    assert_eq!(ranked_ids(&db, &text_query), vec![vec![1], vec![2]]);
+    assert_eq!(ranked_ids(&db, &vector_query), vec![vec![1], vec![2]]);
+    assert_eq!(ranked_ids(&db, &spatial_query), vec![vec![1], vec![2]]);
+
+    // Erase unit/erased: row 1 vanishes from text, vector, and spatial top-2 and row 3 refills slot 2.
+    apply(&mut db, 4, vec![erase_unit(b"unit/erased")]);
+    let fork_after = db.fork([3; 16], db.cut().basis.position(), [7; 32], None).unwrap();
+
+    // Restore primary back to pre_erase_cap (before the erase): closed unit must stay erased.
+    db.restore(pre_erase_cap, Timestamp(5)).unwrap();
+
+    for target in [&db, &fork_before, &fork_after] {
+        for query in [&text_query, &vector_query, &spatial_query] {
+            let ids = ranked_ids(target, query);
+            assert!(!ids.contains(&vec![1]), "erased row 1 resurfaced in ranked answer: {ids:?}");
+            assert_eq!(ids, vec![vec![2], vec![3]]);
+        }
+        // A term present only on erased row 1 ("rare") must return empty with no df/idf resurfacing.
+        let rare_query = Query {
+            shape: Shape::Text { index: "body".into(), query: "rare".into(), project: Projection::All, limit: 2, after: None },
+            ..text()
+        };
+        assert!(ranked_ids(target, &rare_query).is_empty());
+    }
+}
+
+#[test]
 fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_deletes_and_continuations() {
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind, predicates::point_distance};
     use rtdb_typed::{model::F64, query::SpatialArea};

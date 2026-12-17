@@ -743,3 +743,59 @@ fn adapter_head_follows_the_applied_control_frontier() {
     assert_eq!(adapter_head.cut.through, Version(11));
     assert_eq!(adapter_head.time, Some(Timestamp(20)));
 }
+
+#[test]
+fn committed_routers_masks_fork_router_whose_training_unit_is_closed_in_family_ledger() {
+    use std::sync::Arc;
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_fold_persisted::{HeadState, history::DbHead};
+    use rtdb_index::{generation::{RouterGeneration, RouterScope}, lifecycle::SectionCoverage, router::RouterModel};
+    use rtdb_unit_store::unit_store::UnitStore;
+    use rtdb_value::{coord::SpaceId, id::Iid, unit_digest::UnitDigest};
+    use crate::typed::routers::{RouterTraining, committed_routers, generation_cells, training_cells};
+
+    let points: Vec<[f32; 2]> = (0..1024).map(|i| [1.0, (i / 2) as f32 - 256.0]).collect();
+    let inputs: Vec<_> = points.iter().map(|point| point.as_slice()).collect();
+    let model = RouterModel::train(2, &inputs).unwrap().unwrap();
+    let closed_unit = UnitDigest::of(b"unit/erased-on-ancestor").0;
+    let kept_unit = UnitDigest::of(b"unit/kept").0;
+
+    let scope = RouterScope {
+        table: table().table_ref(),
+        projection: [7; 32],
+        table_generation: 1,
+        place: b"here".to_vec(),
+    };
+    let coverage = SectionCoverage { held: 1, missing: 0, owners: 1 };
+    let active = RouterGeneration::staged(scope, Version(5)).activate(Version(8), coverage).unwrap();
+    let event = |iid: u8, cells| StoredEvent {
+        admission: None, position: None, origin: None, entity_key: None, iid: Iid([iid; 16]),
+        system_from: Timestamp(10), commit_position: 8, valid_time: rtdb_value::time::Interval::ALL,
+        operation: StoredOperation::Put(cells), recency: None,
+    };
+    let lifecycle = vec![vec![event(1, generation_cells(&active).unwrap())]];
+    let training = RouterTraining { model: model.encode(), units: BTreeSet::from([closed_unit, kept_unit]) };
+    let models = vec![vec![event(2, training_cells(active.id(), &training).unwrap())]];
+
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        SpaceId([3; 32]), DbHead::genesis([2; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(budget),
+        rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    assert_eq!(committed_routers(&lifecycle, &models, head.snapshot()).unwrap().len(), 1);
+
+    // Ancestor closes `closed_unit` without any EraseVersions mark on this fork's local router model row.
+    let mut masks = LineageErasures::default();
+    masks.close_units([closed_unit], Timestamp(20));
+    let masked_head = head.with_lineage_erasures(Arc::new(masks));
+    assert!(committed_routers(&lifecycle, &models, masked_head.snapshot()).unwrap().is_empty());
+
+    // Closing an unrelated unit keeps the router admitted.
+    let mut unrelated = LineageErasures::default();
+    unrelated.close_units([UnitDigest::of(b"unit/other").0], Timestamp(20));
+    let kept_head = head.with_lineage_erasures(Arc::new(unrelated));
+    assert_eq!(committed_routers(&lifecycle, &models, kept_head.snapshot()).unwrap().len(), 1);
+}

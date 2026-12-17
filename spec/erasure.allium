@@ -408,6 +408,8 @@ rule FamilyReadAdmitsCommittedErase {
 -- The read half covers the guards, bounds, selected branch and refusal causes the decision judged.
 -- A count is a read of the rows it counts: a count guard, a grouped constraint, a unique-holder count and an ordered-prefix holder count add every row they counted (fold-persisted ReadSet counted).
 -- An erased router model is named by its row, so the subject entry covers the exact-version erase that a training unit digest selects.
+-- A committed router whose training units include any unit closed by the lineage erase ledger is masked immediately on read and maintenance, including across forks and restores before the fork records its own model-row erase mark.
+-- While a family unit erase remains unresolved on a member, witnesses over unit-bearing tables, router-dependent vector footprints, and inherited-masked text epochs invalidate rather than certifying silence.
 -- More than 256 subjects widen to the aggregates of their tables, and more than 256 tables to the lineage-wide entry, which bounds the receipt row and its record.
 -- A closed unit redacts a receipt whatever their order.
 -- An erase closes each subject it names, whole or by exact version, the aggregate of each table it names a row of, and the lineage-wide entry, for the receipts below its version on the receiving history (fold-core LineageErasures closes_dependency).

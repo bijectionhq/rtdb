@@ -329,7 +329,8 @@ pub fn committed_routers(
     lifecycle: &[Vec<StoredEvent>], models: &[Vec<StoredEvent>], snapshot: &Snapshot,
 ) -> Result<Vec<CommittedRouter>> {
     let models_table = router_models_table();
-    let masked = masked_router_sections(snapshot.lineage_erasures());
+    let erasures = snapshot.lineage_erasures();
+    let masked = masked_router_sections(erasures);
     let mut admitted = BTreeMap::new();
     for history in models {
         let Some(event) = history.first() else { continue };
@@ -354,6 +355,9 @@ pub fn committed_routers(
             if masked.contains(&router_section_identity(expected)) { return Ok(None); }
             let (model_iid, cells) = admitted.get(id.as_str()).ok_or_else(invalid_record)?;
             if masked.contains(&router_section_identity(*model_iid)) { return Ok(None); }
+            // A fork's locally trained router is not named by an ancestor's model erase marks;
+            // closing any training unit in the family erase ledger immediately masks it.
+            if training_units(cells)?.any(|unit| erasures.closes(&unit)) { return Ok(None); }
             let model = decode_model(cells)?;
             let calibration = decode_calibration(cells, &model)?;
             let calibrated_in = decode_calibrated_in(cells)?;

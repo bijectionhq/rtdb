@@ -449,7 +449,13 @@ fn witness_part_at(
     };
     let admitted_places = selected.as_ref().unwrap_or(&predicate);
     let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());
-    if !data_empty && inherited_erase_since(view, &table, admitted_places, at.basis.version()) {
+    let snapshot = view.head.snapshot();
+    let erasures = snapshot.lineage_erasures();
+    if !data_empty && (
+        inherited_erase_since(view, &table, admitted_places, at.basis.version())
+        || (!erasures.unresolved().is_empty()
+            && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &table).is_empty())
+    ) {
         return stale(conflict);
     }
     let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
@@ -551,28 +557,35 @@ fn witness_part_at(
         .filter(|key| matches!(sections.get(*key), Some(rtdb_index::projection::Kind::Vector { .. })))
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
-    let snapshot = view.head.snapshot();
-    let erasures = snapshot.lineage_erasures();
     let router = if !data_empty && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
-        let (lo, hi) = crate::typed::routers::generation_bounds(&table)?;
-        let rows = view.reads.range(&lifecycle, &lo, &hi)?;
-        let transition = first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?;
-        // A model row holds the whole router, so it is read only where one was written since the witness.
-        let models = crate::typed::routers::router_models_table();
-        let calibration = if crate::typed::routers::router_table_changed(view.head, &models, since) {
-            let rows = view.reads.range(&models, &lo, &hi)?;
-            first_calibration(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
+        if !erasures.unresolved().is_empty() {
+            Some(Version(latest.max(since)))
         } else {
-            None
-        };
-        transition.into_iter().chain(calibration).min()
+            let (lo, hi) = crate::typed::routers::generation_bounds(&table)?;
+            let rows = view.reads.range(&lifecycle, &lo, &hi)?;
+            let transition = first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?;
+            // A model row holds the whole router, so it is read only where one was written since the witness.
+            let models = crate::typed::routers::router_models_table();
+            let calibration = if crate::typed::routers::router_table_changed(view.head, &models, since) {
+                let rows = view.reads.range(&models, &lo, &hi)?;
+                first_calibration(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
+            } else {
+                None
+            };
+            transition.into_iter().chain(calibration).min()
+        }
     } else {
         None
     };
     let mut corpus_expiry = None;
     let epoch = witness.footprint().matcher(use_as).first_epoch_change(|section, place, selected| {
         if !owned(place) { return None; }
-        if !meta.admits_text_statistics(&section.table, erasures) { return Some(Version(latest.max(since))); }
+        if !meta.admits_text_statistics(&section.table, erasures)
+            || (erasures.has_inherited_unit_masks()
+                && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &section.table).is_empty())
+        {
+            return Some(Version(latest.max(since)));
+        }
         let Some(epochs) = meta.text_epochs(section, place) else { return Some(Version(latest.max(since))); };
         corpus_expiry = corpus_expiry.into_iter().chain(epochs.earliest_expiry(selected, Version(latest)).map(Timestamp)).min();
         epochs.first_change(selected, Version(since), Version(latest.max(since)))
