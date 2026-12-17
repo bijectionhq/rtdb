@@ -633,7 +633,7 @@ impl DeadlineAppendFailure {
     fn from_write(error: WriteError) -> Self {
         match AppendFailure::of(error) {
             AppendFailure::Definite(error) => Self::Unsent(AttemptError::SegmentLog(error)),
-            AppendFailure::Unknown(error) => Self::Unknown(AttemptError::SegmentLog(error)),
+            AppendFailure::Unknown(error) => Self::Unknown(AttemptError::MayHold(error)),
         }
     }
 
@@ -642,8 +642,7 @@ impl DeadlineAppendFailure {
             Self::Unknown(error) => Self::Unknown(error),
             Self::Unsent(AttemptError::BeforeAppend(error) | AttemptError::Local(error)) =>
                 Self::Unknown(AttemptError::Local(error)),
-            Self::Unsent(AttemptError::SegmentLog(error)) =>
-                Self::Unknown(AttemptError::Local(super::super::segment_log_error(error))),
+            Self::Unsent(AttemptError::SegmentLog(error) | AttemptError::MayHold(error)) => Self::Unknown(AttemptError::MayHold(error)),
         }
     }
 }
@@ -687,12 +686,12 @@ impl DeadlineWriter {
                     self.seat.witnessed.committed(at, ack.end);
                     let quorum = self.seat.log.verifier.replication().quorum();
                     if !rtdb_log::segment_log::valid_append(&ack, quorum, max_wall_us) {
-                        return Err(DeadlineAppendFailure::Unknown(AttemptError::SegmentLog(SegmentLogError::Corrupted)));
+                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
                     }
                     let upper = ack.stamps.time_floor().map_or(Timestamp::MAX, Timestamp);
                     self.seat.witnessed.witnessed(ack.end, ack.stamps);
                     if ack.end != expected {
-                        return Err(DeadlineAppendFailure::Unknown(AttemptError::SegmentLog(SegmentLogError::Unavailable)));
+                        return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Unavailable)));
                     }
                     if let Some(reserved) = reserved {
                         reserved.settle().await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;

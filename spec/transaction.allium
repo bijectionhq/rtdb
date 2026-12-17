@@ -635,6 +635,10 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A commit ending undecided ends Cancelled or DeadlineExceeded while its standing is clean, and CompletionUnknown once it is in doubt.
 -- Any other refusal that ends a commit in doubt keeps its reason and marks the key's prior use unknown, so it reports MAY_HAVE_APPLIED and asks the caller to resolve before retrying.
 -- pgwire reports such a refusal as statement completion unknown (40003); Flight SQL and the C ABI carry its MAY_HAVE_APPLIED effect in the typed error beside the reason's own code.
+-- A write's reply is definite only on evidence that the log holds none of its batch; a refusal the log gave after any group of the batch committed, or an equivocation answer, reports MAY_HAVE_APPLIED (spec/writer.allium).
+-- A TxStatus miss (rtdb/unknown-transaction) observes that no outcome is recorded under the key in the selected history at the answering node's applied cut; it is not evidence that the keyed write did not apply.
+-- Its NOT_APPLIED effect is the effect of the TxStatus read alone. A send still held by the log, a follower behind the writer, or a writer that has not yet recovered its log end can each answer a miss for a write that later applies.
+-- Only a Transact under the same key converts a miss into an answer: the writer decides the key after it has settled every batch its log may hold, so the held send and the retry cannot both apply. A miss never permits re-executing the operation under another key.
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.

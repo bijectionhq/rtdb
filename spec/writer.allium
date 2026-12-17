@@ -189,6 +189,8 @@ rule ReleaseAbandonedPublication {
 -- A keeper observation alone cannot establish lapse.
 -- An ambiguous append is resolved at its original cut before a retry can receive another ordered time.
 -- A definite fence or authorization refusal withdraws the writer and returns its typed refusal without marking the outcome unknown.
+-- A refusal is definite only when the log holds none of the batch. A fence, authorization, cutoff, expiry or capacity refusal of a later group after an earlier group of the same batch committed leaves the batch possibly held: the writer still withdraws or recovers as that refusal requires, but answers every write of the batch unknown (MAY_HAVE_APPLIED, resolve first) with the refusal as its cause.
+-- An append answered as equivocation raises the incident, quarantines the writer and answers MAY_HAVE_APPLIED with no retry: the batch's positions may be held either way.
 -- A write refused before sending a frame abandons its speculative tail and can resume from its acknowledged cut while its seat remains held and has no unknown outcome.
 -- Lapse alone leaves the part and its stock held in the Home directory.
 -- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.

@@ -410,10 +410,12 @@ impl TransactState {
     }
 }
 
+/// An observation of the selected history, never evidence that the keyed write did not apply: a send the log still
+/// holds, or a reader behind the writer, answers the same miss. Only a Transact under the same key settles it.
 pub(super) fn unknown_receipt() -> Anomaly {
     Anomaly::from_code(
         crate::errors::UNKNOWN_TRANSACTION,
-        "No transaction outcome is recorded for this key in the selected history",
+        "No transaction outcome is recorded for this key in the selected history yet; this does not show the write did not apply. Retry the write under the same key to settle it",
     )
 }
 

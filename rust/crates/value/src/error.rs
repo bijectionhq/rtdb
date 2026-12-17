@@ -628,7 +628,9 @@ impl Kind {
     pub fn effect(&self) -> OutcomeEffect {
         match self {
             Self::Unavailable(UnavailableKind::VectorUncalibrated) => OutcomeEffect::NotApplied,
-            Self::Interrupted(InterruptedKind::CompletionUnknown) | Self::Unavailable(_) | Self::Fault(_)
+            // An equivocated append's own batch may be held: Logkeeper's definite form stored nothing of it, but its
+            // positions may hold the other signer's records, and its unknown form may hold the batch itself.
+            Self::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) | Self::Unavailable(_) | Self::Fault(_)
             | Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => {
                 OutcomeEffect::MayHaveApplied
             }
@@ -638,7 +640,7 @@ impl Kind {
             | Self::Forbidden(_)
             | Self::Conflict(_)
             | Self::Busy(_)
-            | Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded | InterruptedKind::Equivocated)
+            | Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded)
             | Self::Route(_) => OutcomeEffect::NotApplied,
         }
     }
@@ -1410,7 +1412,6 @@ mod tests {
         for (leaf, was) in [
             (Kind::Unavailable(UnavailableKind::KeyMissing), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Unavailable(UnavailableKind::OutcomeUnknown), Kind::Unavailable(UnavailableKind::Unavailable)),
-            (Kind::Interrupted(InterruptedKind::Equivocated), Kind::Interrupted(InterruptedKind::Cancelled)),
             (Kind::Incorrect(IncorrectKind::NotDisposed), Kind::Incorrect(IncorrectKind::Invalid)),
             (Kind::Incorrect(IncorrectKind::NotEnded), Kind::Incorrect(IncorrectKind::Invalid)),
             (Kind::NotFound(NotFoundKind::NoHead), Kind::NotFound(NotFoundKind::NotFound)),
@@ -1447,6 +1448,12 @@ mod tests {
         }
         let fenced = Kind::Conflict(ConflictKind::Fenced);
         assert_eq!((fenced.retry(), fenced.effect()), (Retry::Now, OutcomeEffect::NotApplied), "the current writer takes a fenced request");
+        let equivocated = Kind::Interrupted(InterruptedKind::Equivocated);
+        assert_eq!((equivocated.category(), equivocated.retry(), equivocated.effect()),
+            (AnomalyCategory::Interrupted, Retry::Never, OutcomeEffect::MayHaveApplied),
+            "an equivocation incident never retries and never claims its batch absent");
+        let json = serde_json::to_value(&equivocated).unwrap();
+        assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), equivocated);
     }
 
     #[test]

@@ -2247,7 +2247,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
     let status = |key| v1::TxStatusRequest { key: vec![key; 16], ..Default::default() };
     let missing = |status| {
         let detail = error(status, Kind::NotFound(NotFoundKind::NotFound));
-        assert_eq!(detail.message, "No transaction outcome is recorded for this key in the selected history");
+        assert_eq!(detail.message, "No transaction outcome is recorded for this key in the selected history yet; this does not show the write did not apply. Retry the write under the same key to settle it");
     };
 
     let first = alice.transact(put(1, 10)).await.unwrap();

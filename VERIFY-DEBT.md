@@ -739,6 +739,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(writer): never answer a write the log may hold as not applied (P3-05, lane 05).
+  Run `cargo test --locked -p rtdb-writer recovery::tests`, `cargo test --locked -p rtdb-writer submission::tests`, `cargo test --locked -p rtdb-value error::tests` and `cargo test --locked -p rtdb-host --features hosted --test flight v1_contract`, then the `group-commit`, `append-witness` and `fired-row-dues` shell rules after their P3-05 re-points.
+  Qualify a burst whose batch splits across keeper groups, with the second group refused `Fenced`, `PastEnd` or `Expired` after the first committed: every write of the batch answers `rtdb.writer/write-outcome-unknown` (`MAY_HAVE_APPLIED`, `40003` on pgwire) and a same-key retry after the writer recovers returns the first receipt. Qualify an injected equivocation reaching a native client as `MAY_HAVE_APPLIED` with no retry.
 - pc-d37 named-writer absence and exact recovery basis (slice 3).
   Run `cargo test --locked -p rtdb-cell --lib the_writers_own_advertisement_key_settles_its_named_absence`, `cargo test --locked -p rtdb-cell --lib a_renewal_after_the_listed_lease_defeats_the_summary_negative`, `cargo test --locked -p rtdb-cell --lib a_wake_of_a_head_another_node_writes_redirects_unless_the_exact_writer_is_absent` and `cargo test --locked -p rtdb-cell --lib an_absence_of_another_predecessor_or_writer_seals_nothing`.
   Run `cargo test --locked -p rtdb-cell --test lifecycle`, `cargo test --locked -p rtdb-cell --test declared_loss`, `cargo test --locked -p rtdb-cell --test lifecycle_cutover` and `cargo test --locked -p rtdb-host --features hosted --test cell a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it_over` (the failover now settles on the expired exact advertisement of the bound writer node).

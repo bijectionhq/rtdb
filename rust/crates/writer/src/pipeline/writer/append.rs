@@ -425,7 +425,7 @@ impl Authority {
                 Err(AppendFailure::Definite(error)) => {
                     return Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) });
                 }
-                Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::SegmentLog(error))),
+                Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),
             };
             let upper = witnessed.map_or(Timestamp::MAX, |witness| witness.time_floor().map_or(Timestamp::MAX, Timestamp));
             batch.acknowledge(head, upper)

@@ -18,6 +18,9 @@ enum AttemptFailureKind {
     Expired,
     DefiniteSegmentLog,
     Indefinite,
+    /// The batch was sent and the log may hold it ([`AttemptError::MayHold`]): never definite, never reset locally,
+    /// always answered as an unknown outcome whatever the log's diagnostic.
+    MayHold,
 }
 
 impl AttemptFailureKind {
@@ -36,17 +39,18 @@ impl AttemptFailureKind {
                 | SegmentLogError::StorageDenied { .. },
             ) => Self::DefiniteSegmentLog,
             AttemptError::SegmentLog(_) | AttemptError::Local(_) => Self::Indefinite,
+            AttemptError::MayHold(_) => Self::MayHold,
         }
     }
 
     fn is_definite(self) -> bool {
-        !matches!(self, Self::Indefinite)
+        !matches!(self, Self::Indefinite | Self::MayHold)
     }
 
     fn recovery_cause(self) -> RecoveryCause {
         match self {
             Self::Expired => RecoveryCause::Expired,
-            Self::Unsent | Self::DefiniteSegmentLog | Self::Indefinite => RecoveryCause::Other,
+            Self::Unsent | Self::DefiniteSegmentLog | Self::Indefinite | Self::MayHold => RecoveryCause::Other,
         }
     }
 }
@@ -96,7 +100,7 @@ impl FailureDisposition {
             && match failure {
                 AttemptFailureKind::Expired => ctx.fence_seen,
                 AttemptFailureKind::Unsent => !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix,
-                AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite => false,
+                AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold => false,
             };
         let kind = if can_local_reset {
             RecoveryDispositionKind::LocalReset
@@ -106,7 +110,7 @@ impl FailureDisposition {
         Self {
             kind,
             note_flush_pressure,
-            wrap_interrupted: !(flush_pressure || definite),
+            wrap_interrupted: failure == AttemptFailureKind::MayHold || !(flush_pressure || definite),
         }
     }
 
@@ -278,7 +282,9 @@ impl Writes<'_> {
     }
 
     pub(super) async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
-        if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent }) = error {
+        if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent })
+            | AttemptError::MayHold(SegmentLogError::Equivocated { held, sent }) = error
+        {
             let incident = WriterEquivocation { database: self.database.options.database, held, sent };
             let error = incident.raise(self.database.options.incidents.as_ref());
             self.database.quarantine_writer(held, sent).await;
@@ -292,8 +298,11 @@ impl Writes<'_> {
         let anomaly = match error {
             AttemptError::SegmentLog(
                 error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }),
+            )
+            | AttemptError::MayHold(
+                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }),
             ) => self.mutation_failed(error),
-            AttemptError::SegmentLog(error) => super::super::segment_log_error(error),
+            AttemptError::SegmentLog(error) | AttemptError::MayHold(error) => super::super::segment_log_error(error),
             AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,
         };
         let (has_seat, fence_seen, unknown_seen) = self
@@ -543,6 +552,54 @@ mod tests {
         assert_eq!(after.basis.position(), version.0 + 1);
     }
 
+    /// Paired histories: a batch every member refused `Fenced` holds nothing, while a batch whose first group committed
+    /// before its second was refused `Fenced` may hold the first. The same log error is definite only in the first.
+    #[test]
+    fn a_refusal_after_part_of_the_batch_may_have_landed_is_never_definite() {
+        let refusals = [
+            SegmentLogError::Fenced,
+            SegmentLogError::Expired,
+            SegmentLogError::PastEnd { last_allowed: Lsn(9), end: None },
+            SegmentLogError::Unauthorized,
+            SegmentLogError::Ended { size: Lsn(9), split: true },
+            SegmentLogError::Full,
+        ];
+        for refusal in refusals {
+            let unsent = AttemptFailureKind::of(&AttemptError::SegmentLog(refusal.clone()));
+            let held = AttemptFailureKind::of(&AttemptError::MayHold(refusal.clone()));
+            assert_eq!(held, AttemptFailureKind::MayHold, "{refusal:?}");
+            assert!(!held.is_definite(), "{refusal:?}");
+            let ctx = LocalResetContext {
+                has_prefix: true, has_seat: true, fence_seen: true, unknown_seen: false, serving_at_prefix: true, has_quota: true,
+            };
+            let kind = super::super::super::segment_log_error(refusal.clone()).kind;
+            let disposition = FailureDisposition::classify(held, &kind, ctx);
+            assert!(disposition.wrap_interrupted, "{refusal:?} after a committed group is answered as unknown");
+            assert_eq!(disposition.kind, RecoveryDispositionKind::Recover(RecoveryCause::Other), "{refusal:?} never resets locally");
+            if !matches!(refusal, SegmentLogError::Full) {
+                assert!(unsent.is_definite(), "{refusal:?} with nothing held stays definite");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fenced_group_behind_a_committed_one_answers_the_outcome_unknown() {
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        let refused = db.writes().append_failed(AttemptError::SegmentLog(SegmentLogError::Fenced)).await;
+        assert_eq!(refused.code, rtdb_log::errors::WRITER_FENCED, "every member refused: nothing landed");
+        assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+
+        let held = db.writes().append_failed(AttemptError::MayHold(SegmentLogError::Fenced)).await;
+        assert_eq!(held.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+        assert_eq!(held.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+        assert_eq!(held.retry(), rtdb_value::error::Retry::ResolveFirst);
+        assert_eq!(held.context["cause"], rtdb_log::errors::WRITER_FENCED.name);
+    }
+
     #[test]
     fn failure_disposition_exhaustive_matrix_matches_contract() {
         let failures = [
@@ -550,6 +607,7 @@ mod tests {
             AttemptFailureKind::Expired,
             AttemptFailureKind::DefiniteSegmentLog,
             AttemptFailureKind::Indefinite,
+            AttemptFailureKind::MayHold,
         ];
         let kinds = [
             Kind::Conflict(ConflictKind::Quarantined),
@@ -592,7 +650,7 @@ mod tests {
                             AttemptFailureKind::Unsent => {
                                 !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix
                             }
-                            AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite => false,
+                            AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold => false,
                         };
                     if expected_local_reset {
                         assert_eq!(d.kind, RecoveryDispositionKind::LocalReset);
@@ -600,9 +658,10 @@ mod tests {
                         assert_eq!(d.kind, RecoveryDispositionKind::Recover(failure.recovery_cause()));
                     }
 
-                    // Interrupted wrapping: indefinite non-flush-pressure errors wrap as interrupted.
-                    let expected_wrap = !failure.is_definite()
-                        && anomaly_kind != &Kind::Busy(BusyKind::FlushPressure);
+                    // Interrupted wrapping: a batch the log may hold always wraps; other indefinite non-flush-pressure
+                    // errors wrap as interrupted.
+                    let expected_wrap = failure == AttemptFailureKind::MayHold
+                        || !failure.is_definite() && anomaly_kind != &Kind::Busy(BusyKind::FlushPressure);
                     assert_eq!(d.wrap_interrupted, expected_wrap);
 
                     // Mode after resume fallback.

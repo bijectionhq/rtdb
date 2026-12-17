@@ -1317,7 +1317,12 @@ pub fn record_min_census_moment(
 pub enum AttemptError {
     BeforeAppend(Anomaly),
     Local(Anomaly),
+    /// The log refused the batch and holds none of it (Logkeeper API-v1 §5.2), or nothing was sent.
     SegmentLog(SegmentLogError),
+    /// The batch was sent and the log may hold some of it: a lost or short acknowledgement, or a group refused after an
+    /// earlier group of the same batch committed. The error is the log's diagnostic and is never evidence that nothing
+    /// landed, whatever refusal it names (`Fenced`, `PastEnd`, `Expired`, ...). Only the writer's recovery settles it.
+    MayHold(SegmentLogError),
 }
 
 struct Writer {
