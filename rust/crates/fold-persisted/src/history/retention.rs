@@ -77,13 +77,13 @@ impl Retention {
     /// scoped hold on a projected basis of another line, stays. An ended name is free: its consumer, rebuilding from the cap,
     /// enrolls it again as a new claim below its old cursor.
     pub(crate) fn end_undone_claims(&mut self, database: [u8; 16], position: u64, cap: Timestamp) {
-        self.pins.retain(|_, pin| match pin.after {
+        self.pins = self.pins.iter().filter(|(_, pin)| match pin.after {
             Some(after) => after <= position,
             None => pin.time <= cap,
-        });
-        self.scoped.retain(|_, held| {
+        }).map(|(name, pin)| (name.clone(), *pin)).collect();
+        self.scoped = self.scoped.iter().filter(|(_, held)| {
             held.hold.basis.database_id() != database || held.hold.basis.position() <= position
-        });
+        }).map(|(key, held)| (*key, held.clone())).collect();
     }
 
     pub(crate) fn set_window(&mut self, micros: u64) -> Result<()> {
