@@ -76,7 +76,24 @@ Each admitted row has its own geometry allowance.
 The footprint covers the sought ranges, including empty ranges.
 Over a geometry column a region first drops, by the payload alone, every posting not where it meets its row (`SpatialProbe::meets_here`): another cell of a shape, or a point a cell seek passes.
 
-A spatial join (`Shape::SpatialJoin`, `crates/typed/src/query/spatial_join.rs`) pairs a left spatial page with a right spatial index at one cut. The evaluator reads the left page (at most 32 facts, every column) as an ordinary spatial read, then one ordinary right spatial read per left fact whose area is that fact's stored geometry with the join's distance. Each side therefore keeps its cover, once-per-read deduplication, exact predicate, labels, staged overlay and footprint, and no side scans a partition. `Answer::Joined` carries the projected left facts, one right page each with its own footprint, the right table's definition and a `JoinCursor`. The cursor resumes inside a left fact's right read when its matches fill the page, and otherwise after the completed left facts. It names the join's cut and a reader generation over the reader's scope and erasure mask, so a cursor holding only a skip still counts the same left page. Joins refuse indexed place sets on either side, and seal no selection witness or recorded answer; a speculative read refuses a join continuation.
+A spatial join (`Shape::SpatialJoin`, `crates/typed/src/query/spatial_join.rs`) pairs a left spatial page with a right spatial index at one cut.
+The evaluator reads up to 32 left facts with all columns, then probes the right index with each stored geometry and the requested distance.
+Each side uses its own cover, deduplication, exact predicate, labels, staged overlay and footprint.
+`Answer::Joined` carries the projected left facts, one right page per visited fact, the right table definition and an optional `JoinCursor`.
+Keep the left footprint and every attempted right footprint under the read's custody cover, even when no pair is returned.
+Joins refuse indexed place sets on either side and seal no selection witness or recorded answer.
+A speculative read refuses a join continuation.
+
+A right probe can stop at its candidate bound with zero matches.
+Only the absence of a right cursor completes that fact.
+For example, if two matches consume two of three pair slots, the next probe may return one pair and a cursor.
+That probe resumes first with all three slots and the same exclusive position.
+A pending probe always names an existing left fact.
+After the final fact the join advances by the left page cursor, including across empty left pages.
+
+The cursor digest binds both selections, indexes, projections and overlays, the area, distance and limit, the timed cut, database incarnation, reader scope, erasure mask and nested positions.
+A within-page position also binds the left fact's place, id, valid interval, origin and score.
+An adapter exposing a continuation to an untrusted caller must authenticate the complete cursor.
 
 ## Remaining adapter requirements
 
