@@ -2,14 +2,10 @@
 //! operator writes them and `rtdb.operator.v1` carries them.
 
 use std::num::NonZeroU64;
-use std::time::Duration;
 
-use rtdb_catalog::{IndexBuildCheckpoint, IndexBuildPhase};
-use rtdb_maintenance::online_index::BackfillPacing;
 use rtdb_store::register::{Db, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_domain::tenant::TenantSelectors;
-use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::restore_points::RestorePoints;
@@ -96,44 +92,6 @@ pub enum Request {
     /// The pool-signer entry of `pool`'s current grant root set, which verifies the pool's signed births, restore
     /// markers and purge receipts. `name` is the database the operator binds under it; the answer echoes it.
     PoolSigner { name: String, pool: Pool },
-    /// Initiate an online, zero-stall resumable index build on `table` in database `name`.
-    CreateOnlineIndex {
-        name: String,
-        index_id: String,
-        table: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_rows_per_chunk: Option<usize>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_bytes_per_chunk: Option<usize>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        min_inter_chunk_delay_millis: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        checkpoint_every_chunks: Option<u64>,
-    },
-    /// Inspect the durable checkpoint phase, progress, and live execution state of an online index build.
-    OnlineIndexStatus {
-        name: String,
-        index_id: String,
-    },
-    /// Resume an interrupted online index build from its persisted checkpoint cursor without restarting from zero.
-    ResumeOnlineIndex {
-        name: String,
-        index_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_rows_per_chunk: Option<usize>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_bytes_per_chunk: Option<usize>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        min_inter_chunk_delay_millis: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        checkpoint_every_chunks: Option<u64>,
-    },
-    /// Abort a non-terminal online index build, persist `Aborted`, and clean up staged artefacts.
-    AbortOnlineIndex {
-        name: String,
-        index_id: String,
-        reason: String,
-    },
     /// A critical operation interpreted by the installed operator extension.
     Extension(ExtensionPayload),
 }
@@ -142,12 +100,11 @@ impl Request {
     pub(crate) fn mutates(&self) -> bool {
         match self {
             Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
-            | Self::ReadStaleWorkBound { .. } | Self::OnlineIndexStatus { .. } => false,
+            | Self::ReadStaleWorkBound { .. } => false,
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
             | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. }
-            | Self::CreateOnlineIndex { .. } | Self::ResumeOnlineIndex { .. } | Self::AbortOnlineIndex { .. }
             | Self::Extension(_) => true,
         }
     }
@@ -189,8 +146,6 @@ pub enum Reply {
     },
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.
     PoolSigner { name: String, pool_signer: PublishedPoolSigner },
-    /// Durable checkpoint status and live execution state of an online index build.
-    OnlineIndex { name: String, status: OnlineIndexStatusView },
     Extension(ExtensionPayload),
 }
 
@@ -226,84 +181,6 @@ impl PublishedPoolSigner {
             pool: pool.to_owned(),
             activation: slot.version(),
             key: base64::engine::general_purpose::STANDARD.encode(slot.key().spki()),
-        }
-    }
-}
-
-/// Resolves optional operator pacing overrides onto [`BackfillPacing::default`] and validates every bound.
-pub fn online_index_pacing(
-    max_rows_per_chunk: Option<usize>,
-    max_bytes_per_chunk: Option<usize>,
-    min_inter_chunk_delay_millis: Option<u64>,
-    checkpoint_every_chunks: Option<u64>,
-) -> Result<BackfillPacing> {
-    let mut pacing = BackfillPacing::default();
-    if let Some(rows) = max_rows_per_chunk {
-        pacing.max_rows_per_chunk = rows;
-    }
-    if let Some(bytes) = max_bytes_per_chunk {
-        pacing.max_bytes_per_chunk = bytes;
-    }
-    if let Some(delay_millis) = min_inter_chunk_delay_millis {
-        pacing.min_inter_chunk_delay = Duration::from_millis(delay_millis);
-    }
-    if let Some(every) = checkpoint_every_chunks {
-        pacing.checkpoint_every_chunks = every;
-    }
-    pacing.validate()?;
-    Ok(pacing)
-}
-
-/// Serializable status snapshot of one online index build derived from its durable [`IndexBuildCheckpoint`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OnlineIndexStatusView {
-    pub index_id: String,
-    pub schema: String,
-    pub table: String,
-    pub phase: String,
-    pub checkpoint_seq: u64,
-    pub start_cut: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tail_cut: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub active_since_cut: Option<u64>,
-    pub has_cursor: bool,
-    pub rows_indexed: u64,
-    pub bytes_indexed: u64,
-    pub chunks_completed: u64,
-    pub delta_events_applied: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub abort_reason: Option<String>,
-    pub running: bool,
-}
-
-impl OnlineIndexStatusView {
-    pub fn from_checkpoint(checkpoint: &IndexBuildCheckpoint, running: bool) -> Self {
-        let active_since_cut = match &checkpoint.phase {
-            IndexBuildPhase::Active { active_since_cut, .. } => Some(active_since_cut.0),
-            _ => None,
-        };
-        let abort_reason = match &checkpoint.phase {
-            IndexBuildPhase::Aborted { reason, .. } => Some(reason.clone()),
-            _ => None,
-        };
-        Self {
-            index_id: checkpoint.phase.index_id().as_str().to_owned(),
-            schema: checkpoint.table.schema.clone(),
-            table: checkpoint.table.table.clone(),
-            phase: checkpoint.phase.phase_name().to_owned(),
-            checkpoint_seq: checkpoint.checkpoint_seq,
-            start_cut: checkpoint.start_cut.0,
-            tail_cut: checkpoint.phase.tail_cut().map(|cut| cut.0),
-            active_since_cut,
-            has_cursor: checkpoint.phase.cursor().is_some(),
-            rows_indexed: checkpoint.rows_indexed,
-            bytes_indexed: checkpoint.bytes_indexed,
-            chunks_completed: checkpoint.chunks_completed,
-            delta_events_applied: checkpoint.delta_events_applied,
-            abort_reason,
-            running,
         }
     }
 }
@@ -481,51 +358,16 @@ mod tests {
     }
 
     #[test]
-    fn online_index_admin_requests_and_status_replies_round_trip() {
-        let create_wire = r#"{"operation":"create_online_index","name":"orders","index_id":"idx_orders_sku","table":"sales.orders","max_rows_per_chunk":64,"checkpoint_every_chunks":2}"#;
-        let create: Request = serde_json::from_str(create_wire).unwrap();
-        assert!(create.mutates());
-        assert_eq!(serde_json::to_string(&create).unwrap(), create_wire);
-
-        let status_wire = r#"{"operation":"online_index_status","name":"orders","index_id":"idx_orders_sku"}"#;
-        let status: Request = serde_json::from_str(status_wire).unwrap();
-        assert!(!status.mutates());
-        assert_eq!(serde_json::to_string(&status).unwrap(), status_wire);
-
-        let resume_wire = r#"{"operation":"resume_online_index","name":"orders","index_id":"idx_orders_sku"}"#;
-        let resume: Request = serde_json::from_str(resume_wire).unwrap();
-        assert!(resume.mutates());
-        assert_eq!(serde_json::to_string(&resume).unwrap(), resume_wire);
-
-        let abort_wire = r#"{"operation":"abort_online_index","name":"orders","index_id":"idx_orders_sku","reason":"operator cancelled"}"#;
-        let abort: Request = serde_json::from_str(abort_wire).unwrap();
-        assert!(abort.mutates());
-        assert_eq!(serde_json::to_string(&abort).unwrap(), abort_wire);
-
-        let reply = Reply::OnlineIndex {
-            name: "orders".into(),
-            status: OnlineIndexStatusView {
-                index_id: "idx_orders_sku".into(),
-                schema: "sales".into(),
-                table: "orders".into(),
-                phase: "Active".into(),
-                checkpoint_seq: 9,
-                start_cut: 10,
-                tail_cut: Some(15),
-                active_since_cut: Some(15),
-                has_cursor: false,
-                rows_indexed: 500,
-                bytes_indexed: 24_000,
-                chunks_completed: 8,
-                delta_events_applied: 12,
-                abort_reason: None,
-                running: false,
-            },
-        };
-        let encoded = serde_json::to_value(&reply).unwrap();
-        assert_eq!(encoded["outcome"], "online_index");
-        assert_eq!(encoded["status"]["phase"], "Active");
-        assert_eq!(encoded["status"]["active_since_cut"], 15);
-        assert_eq!(serde_json::from_value::<Reply>(encoded).unwrap(), reply);
+    fn refuses_the_retired_online_index_operations() {
+        for retired in [
+            serde_json::json!({ "operation": "create_online_index", "name": "orders", "index_id": "idx_orders_sku", "table": "sales.orders" }),
+            serde_json::json!({ "operation": "online_index_status", "name": "orders", "index_id": "idx_orders_sku" }),
+            serde_json::json!({ "operation": "resume_online_index", "name": "orders", "index_id": "idx_orders_sku" }),
+            serde_json::json!({ "operation": "abort_online_index", "name": "orders", "index_id": "idx_orders_sku", "reason": "operator cancelled" }),
+        ] {
+            assert!(serde_json::from_value::<Request>(retired).is_err(), "an index is built by its stage and the define that activates it");
+        }
+        let reply = serde_json::json!({ "outcome": "online_index", "name": "orders", "status": {} });
+        assert!(serde_json::from_value::<Reply>(reply).is_err());
     }
 }

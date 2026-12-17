@@ -12,7 +12,6 @@ pub mod copy_export;
 pub mod desk;
 pub(crate) mod move_fence;
 pub mod node_heads;
-pub mod online_index;
 pub mod placement;
 pub mod pool_heads;
 pub mod receipt_step;

@@ -5,7 +5,6 @@
 
 pub mod derived;
 pub mod errors;
-pub mod index_build;
 pub mod io;
 mod publication;
 mod erasure_behind;
@@ -22,9 +21,6 @@ mod unit_segments;
 mod unit_set;
 
 pub use page_view::{page_overlay, page_view};
-pub use index_build::{
-    IndexBuildCheckpoint, IndexBuildPhase, IndexBuildStateMachine, IndexId,
-};
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
 pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};

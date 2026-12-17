@@ -2855,8 +2855,4 @@ entity ScopeDueAdvance {
 -- FinishBlock resolves the authorized database name in the selected node's pool and checks the current UUID attachment without creating or waking a database.
 -- Health serves no block flush route.
 
--- Control admits operator CreateOnlineIndex, OnlineIndexStatus, ResumeOnlineIndex and AbortOnlineIndex scoped to the named database under a live operator permit.
--- OnlineIndexStatus is read-only; CreateOnlineIndex, ResumeOnlineIndex and AbortOnlineIndex require write operator authority and advance the permit before mutating or releasing the answer.
--- Online index builds persist self-authenticating IndexBuildCheckpoint records in Control registers under tagged CAS with strictly monotonic checkpoint_seq and immutable terminal Active and Aborted phases.
--- Background backfill and live delta catch-up execute under SharedQosGovernor (BackgroundQosBudget) without pausing foreground reads or writes, resume from the exact persisted checkpoint cursor across Control restarts, and flip index visibility atomically at one cut.
--- AbortOnlineIndex cancels any in-flight background builder before persisting Aborted and cleaning up staged index artefacts, and subsequent ResumeOnlineIndex refuses an aborted build.
+-- Operator administration builds no index: an index is staged, backfilled and activated only through the transaction path (index.allium StageIndex, DeriveMissingSection).
