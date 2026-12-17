@@ -96,7 +96,9 @@ It first retires the staged payload keys that writers below the hot segment clai
 A family erase still owed from an imported birth root stays owed, because resolving it appends a record and only a writer appends.
 The projection hides its units, and the recovered root carries the debt as `RootRef::owed`.
 A declared-loss successor or a fork born on that root inherits it as `ForkRoot::owed`, holds it from its first read, and resolves it before it serves.
-A root a writer cuts owes nothing, so its bytes are unchanged.
+A restore of a parked database seats no writer, so the root it cuts carries the debt of the root it opened.
+A read that loads a parked root without a seat holds its debt too.
+A root a seated writer cuts owes nothing, so its bytes are unchanged.
 
 Two kinds of object are stored before a root names them and hold no row file.
 

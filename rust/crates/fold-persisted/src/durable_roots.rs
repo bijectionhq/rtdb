@@ -69,8 +69,8 @@ const OWING: u8 = 6;
 /// A root: the catalog its `publish` names, exact at `through`, with `last_masking` the newest masking position at or
 /// below `through`, of a database `depth` forks deep.
 /// `owed` holds the family erases the database was born owing and had not resolved at `through`
-/// ([`ImportedRoot::owed`]). Only a root recovered without a writer carries any: a writer resolves each before it cuts
-/// a root of its own.
+/// ([`ImportedRoot::owed`]). Only a root cut with no writer seated carries any, by a boundary recovery or by a restore of
+/// a parked database: a writer resolves each before it cuts a root of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRef {
     pub root_publish: RootPublish,

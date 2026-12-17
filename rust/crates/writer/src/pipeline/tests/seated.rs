@@ -803,6 +803,72 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     assert_eq!(handle.head().await.unwrap().value.recorded(), at);
 }
 
+/// A fork born owing a family erase is restored at its head before any writer woke it. No writer resolved the erase, so the
+/// restored root still owes it, every seatless read masks it, and the first writer resolves it. The control owes nothing.
+#[tokio::test]
+async fn a_restore_of_a_never_woken_fork_keeps_the_family_erase_it_was_born_owing() {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+    use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::AppliedClosure};
+    use rtdb_value::{coord::TerminalCut, timestamp::Timestamp};
+
+    let unit = [0x0d; 32];
+    for owes in [true, false] {
+        let cell = Cell::new();
+        let parent = cell.logs.scoped_log(1, DATABASE);
+        let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+        let cold = parent.create(empty.root).await.unwrap();
+        let mut writer = wake(&cell, &parent, cold).await;
+        writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+        writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+        let (picked, basis) = cell.storage.reader_state(DATABASE).await.unwrap()
+            .forks().fork_cold(CHILD, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let ColdRoot::Fork(mut fork) = picked.decode().unwrap() else { panic!("a fork root") };
+        if owes {
+            fork.owed = vec![AppliedClosure {
+                issuer: Uuid::from_u128(0x5eed), position: 7,
+                erase: FamilyEraseEffect { t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [unit].into() },
+            }];
+        }
+        let owed = fork.owed.clone();
+        let image = ColdImage::of(&ColdRoot::Fork(fork), basis.clone()).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &image, None).await.unwrap();
+        let child = parent.sibling(CHILD);
+        let born = child.adopt_fork(image.root.clone(), basis).await.unwrap();
+
+        let mut unseated = cell.storage.reader_state(CHILD).await.unwrap();
+        unseated.forks().load_birth_root().await.unwrap();
+        unseated.refresh().await.unwrap();
+        assert_eq!(unseated.erasure_reader.current().closes(&unit), owes, "a read of the parked birth root masks the debt");
+        let inherited = unseated.head().meta.inherited_birth_version().unwrap();
+
+        let scope = RestoreScopeChange {
+            database: CHILD.into_bytes(), retry_digest: [8; 32], kept_database: None,
+            predecessor_epoch: child.observe_head().await.unwrap().writer_epoch, successor_epoch: born.version.0 + 1,
+            pool: child.db.pool.name.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+        };
+        let to = TerminalCut { position: inherited.0, time_micros: None };
+        let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
+        let (head, rewind) = restorer.forks().restore_cold_cut(&child, to, born.version, scope, Some(11)).await.unwrap();
+        assert!(rewind.is_none(), "the restore stamped the head");
+        let ColdRoot::Root(root) = ColdImage::of_cold_head(&head.value).unwrap().decode().unwrap() else { panic!("a root of its own") };
+        assert_eq!(root.owed, owed, "no writer resolved the erase, so the restored root still owes it");
+
+        let mut unseated = cell.storage.reader_state(CHILD).await.unwrap();
+        unseated.forks().load_newest_root().await.unwrap();
+        unseated.refresh().await.unwrap();
+        let held = unseated.erasure_reader.current();
+        assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, usize::from(owes)));
+
+        let mut woken = wake(&cell, &child, head).await;
+        woken.erasure_work().hold_family_closure().await.unwrap();
+        let held = woken.erasure_reader.current();
+        assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, 0), "its first writer resolves the erase it was born owing");
+    }
+}
+
 #[tokio::test]
 async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor() {
     use rtdb_tx::log_entry::RecordLog;

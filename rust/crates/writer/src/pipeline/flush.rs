@@ -1568,9 +1568,13 @@ impl FlushWriter<'_> {
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
     /// A parked restore supplies the reopened checkpoint's lane hold, and a park supplies the current lane hold.
+    /// `owed` is the family erases the root still owes ([`RootRef::owed`]): none under a writer, which resolved them before
+    /// it served, and those of the root a parked restore opened, since it seats no writer to resolve them.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn cut_root(
         &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: rtdb_value::hash::Digest, last_masking: Lsn,
         writer_history_floor: u64, lane: Option<rtdb_value::coord::Version>,
+        owed: Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
     ) -> Result<RootRef> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
@@ -1601,7 +1605,7 @@ impl FlushWriter<'_> {
         let retirement = image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?;
         CollectionRecords::new(&self.database.store).write_retirement(self.database.options.database, &retirement).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed: Vec::new() })
+        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth(), owed })
     }
 }
 

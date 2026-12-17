@@ -463,7 +463,7 @@ impl Forks<'_> {
         // The restored root answers for the history the head it replaces held: the floor in force before the restore.
         let history_floor = RestorableFloor::from_head(&base).map_err(log_anomaly)?.position;
         let lane = self.require_restorable_lane_history(log, &base, Version(recorded.restore.position), history_floor).await?;
-        let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor, lane).await?;
+        let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor, lane, parked.owed.clone()).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let options = &self.database.options;
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication());
@@ -602,7 +602,9 @@ impl Forks<'_> {
         let chain = rtdb_fold_core::digest::chain_link(seed, digest);
         let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
         let lane = self.require_restorable_lane_history(log, base, cut, floor).await?;
-        let root = self.database.flush_writer().cut_root(epoch, at, chain, cold_head.cut.last_masking, floor, lane).await?;
+        let root = self.database.flush_writer().cut_root(
+            epoch, at, chain, cold_head.cut.last_masking, floor, lane, cold.owed().to_vec(),
+        ).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let options = &self.database.options;
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.replication());
@@ -900,8 +902,10 @@ impl Forks<'_> {
         Ok(root)
     }
 
+    /// Installs `cold` with no writer seated, holding the family erases it still owes so that every read masks them.
     async fn install_cold(&mut self, cold: &ColdRoot) -> Result<()> {
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, cold).await?;
+        self.database.hold_birth_erases(cold)?;
         self.database.install_committed(state);
         Ok(())
     }
