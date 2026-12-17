@@ -14,7 +14,7 @@ pub const BATCH_LABELS: &str = "labels";
 pub const RECEIPT_NAMESPACE: &str = "namespace";
 pub const RECEIPT_KEY: &str = "key";
 pub const RECEIPT_BODY: &str = "receipt";
-/// A receipt's erasure attachment: the units it depends on, under the same column name an application row's units take,
+/// A receipt's erasure attachment: what it depends on ([`crate::erasure::dependency`]), under the same column name an application row's units take,
 /// so the lineage's family mask redacts it like any attached row (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
 pub const RECEIPT_UNITS: &str = rtdb_value::unit_digest::UNITS;
 
@@ -34,7 +34,7 @@ pub fn batches_columns() -> StructFields<LogicalType> {
 }
 
 /// `{namespace, key, receipt, _units}`: the retry key's scope and bytes, the encoded `StoredReceipt`, and the erasure
-/// units the receipt depends on.
+/// entries the receipt depends on.
 pub fn receipts_columns() -> StructFields<LogicalType> {
     StructFields::from([
         (RECEIPT_NAMESPACE.to_owned(), LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::FixedSizeBinary(32))))),

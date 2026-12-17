@@ -21,6 +21,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
+use super::dependency;
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -132,6 +133,11 @@ pub struct LineageErasures {
     /// The ledger masks after binding their source coordinates to the receiving history.
     projected: Option<Arc<BTreeMap<TableRef, ErasedIids>>>,
     boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<LedgerBoundary>>>,
+    /// Every ledger entry read, by issuer and version, whatever it reached.
+    entries: BTreeSet<([u8; 16], Version)>,
+    /// The first version no entry orders after, once the entries are bound to the receiving history.
+    projected_entries: Option<u64>,
+    dependents: Dependents,
     custody_edeps: BTreeMap<([u8; 16], u64), u64>,
     issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
@@ -156,6 +162,29 @@ pub struct LineageErasures {
     /// The in-flight deadline each erase recorded, by its admission time: the earliest where two share one.
     inflight_until: BTreeMap<Timestamp, Timestamp>,
 }
+
+/// What receipt dependencies these masks close ([`dependency`]), derived on first use and dropped by every change.
+#[derive(Debug, Default)]
+struct Dependents(std::sync::OnceLock<ClosedDependencies>);
+
+/// Each bound is a version of the receiving history: receipts below it are closed. A history orders its receipts by
+/// version alone, since a member may decide after an erase's admission time and before it reflects the erase.
+#[derive(Debug, Default)]
+struct ClosedDependencies {
+    aggregate: u64,
+    subjects: BTreeMap<[u8; 32], u64>,
+}
+
+// A derived index: a copy derives its own, and two masks are equal by what they mask.
+impl Clone for Dependents {
+    fn clone(&self) -> Self { Self::default() }
+}
+
+impl PartialEq for Dependents {
+    fn eq(&self, _: &Self) -> bool { true }
+}
+
+impl Eq for Dependents {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct BulkUnitMask {
@@ -299,9 +328,12 @@ impl LineageErasures {
     /// Records a ledger entry with its original issuer so a receiving history can bind its source masks.
     pub fn record_boundaries(&mut self, issuer: [u8; 16], subjects: &ErasedSubjects) {
         self.projected = None;
+        self.projected_entries = None;
+        self.dependents = Dependents::default();
         self.issuers.insert(issuer);
         let version = Version(subjects.version);
         let time = subjects.t_e;
+        self.entries.insert((issuer, version));
         for (table, iids) in &subjects.tables {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
             for (&iid, &ordinal) in iids {
@@ -353,6 +385,7 @@ impl LineageErasures {
         let mut next = self.clone();
         if !has_foreign {
             next.projected = None;
+            next.projected_entries = None;
             return Cow::Owned(next);
         }
         let mut tables = self.local.clone();
@@ -389,6 +422,10 @@ impl LineageErasures {
             }
         }
         next.projected = Some(Arc::new(tables));
+        next.projected_entries = self.entries.iter().map(|&(issuer, version)| {
+            let common = issuer == receiving || shared_prefix(issuer).is_some_and(|through| version.0 <= through);
+            if common { version.0 } else { reflection(issuer, version.0).map_or(u64::MAX, |at| at.0) }
+        }).max();
         Cow::Owned(next)
     }
 
@@ -420,6 +457,50 @@ impl LineageErasures {
     /// Whether an erase of the chain closed the unit whose digest is `unit`.
     pub fn closes(&self, unit: &[u8; 32]) -> bool {
         self.closed.contains_key(unit) || self.bulk.values().any(|mask| mask.units.binary_search(unit).is_ok())
+    }
+
+    /// Whether an erase of the chain closed the dependency a receipt recorded at `version` names by `digest`: its unit, the
+    /// row it names, or, for the aggregate entry, anything. A row or aggregate entry is closed only for a receipt ordered before
+    /// the erase, so the erase's own receipt and every later one keep theirs. An inherited erase this member has not
+    /// resolved has no place in its order yet and closes every aggregate entry.
+    pub fn closes_dependency(&self, digest: &[u8; 32], version: u64) -> bool {
+        if self.closes(digest) { return true; }
+        if self.is_empty() && self.entries.is_empty() { return false; }
+        let closed = self.dependents.0.get_or_init(|| self.closed_dependencies());
+        if *digest == dependency::aggregate_digest() {
+            return version < closed.aggregate || self.family.keys().any(|erase| !self.resolved.contains(erase));
+        }
+        closed.subjects.get(digest).is_some_and(|bound| version < *bound)
+    }
+
+    /// Whether these masks can close any dependency of a receipt.
+    pub fn has_closed_dependencies(&self) -> bool { !self.is_empty() || !self.entries.is_empty() || !self.family.is_empty() }
+
+    fn closed_dependencies(&self) -> ClosedDependencies {
+        let mut closed = ClosedDependencies {
+            aggregate: if self.projected.is_some() { self.projected_entries } else {
+                self.entries.iter().map(|(_, version)| version.0).max()
+            }.unwrap_or_default(),
+            subjects: BTreeMap::new(),
+        };
+        for (table, rows) in self.projected.as_deref().unwrap_or(&self.tables) {
+            // A mark through a version's last ordinal already stops below the receiving reflection; any other is the
+            // coordinate of the erase itself, whose own receipt stays. A mark past every version orders by time alone, so
+            // it closes what the last bound entry does.
+            let latest = self.projected_entries.unwrap_or(u64::MAX);
+            let whole = rows.marks().map(|(iid, mark)| (iid, match mark {
+                EraseMark { version: u64::MAX, .. } => latest,
+                EraseMark { version, ordinal: u64::MAX, .. } => version + 1,
+                EraseMark { version, .. } => version,
+            }));
+            let exact = rows.exact().map(|(iid, _, (_, version))| (iid, version));
+            for (iid, bound) in whole.chain(exact) {
+                let held = closed.subjects.entry(dependency::subject_digest(table, iid)).or_default();
+                *held = (*held).max(bound);
+                closed.aggregate = closed.aggregate.max(bound);
+            }
+        }
+        closed
     }
 
     /// Whether a lineage closure can stand in for the local anchor's closure.
@@ -538,6 +619,7 @@ impl LineageErasures {
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
     /// such erase is kept.
     pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: (Timestamp, u64)) {
+        self.dependents = Dependents::default();
         self.local.entry(table.clone()).or_default().erase_version(iid, version, t_e);
         self.tables.entry(table.clone()).or_default().erase_version(iid, version, t_e);
         if let Some(projected) = &mut self.projected {
@@ -547,6 +629,7 @@ impl LineageErasures {
 
     /// Masks every version of `iid` in `table` at or below `mark`.
     pub fn erase_through(&mut self, table: &TableRef, iid: Iid, mark: EraseMark) {
+        self.dependents = Dependents::default();
         self.local.entry(table.clone()).or_default().erase_through(iid, mark);
         self.tables.entry(table.clone()).or_default().erase_through(iid, mark);
         if let Some(projected) = &mut self.projected {
@@ -596,7 +679,10 @@ impl LineageErasures {
         }
         for (table, iids) in &other.tables { self.tables.entry(table.clone()).or_default().merge(iids); }
         for (table, iids) in &other.local { self.local.entry(table.clone()).or_default().merge(iids); }
+        self.entries.extend(&other.entries);
         self.projected = None;
+        self.projected_entries = None;
+        self.dependents = Dependents::default();
     }
 
     /// Adds every erase `other`, another database's ledger, holds, as erases this database's own log never folds.
@@ -771,6 +857,56 @@ mod tests {
 
     fn erase(t_e: i64, table: &TableRef, iids: &[u8]) -> ErasedSubjects {
         ErasedSubjects { t_e: Timestamp(t_e), version: 0, tables: BTreeMap::from([(table.clone(), iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]), versions: BTreeMap::new() }
+    }
+
+    /// C09-1 to C09-3: an erase closes the row and aggregate entries of the receipts before it and no others. Negative
+    /// control: without the order, the receipt at 8, which read masked rows, would lose its answer too.
+    #[test]
+    fn an_erase_closes_the_dependencies_of_the_receipts_before_it() {
+        let table = TableRef::new("public", "docs");
+        let (row, other) = (Iid([1; 16]), Iid([2; 16]));
+        let at = |time, version| EraseMark { time: Timestamp(time), version, ordinal: 0 };
+        let subject = |iid| dependency::subject_digest(&table, iid);
+        let erased = |t_e, version, whole: bool| ErasedSubjects {
+            t_e: Timestamp(t_e), version,
+            tables: if whole { BTreeMap::from([(table.clone(), BTreeMap::from([(row, 3)]))]) } else { BTreeMap::new() },
+            versions: if whole { BTreeMap::new() } else {
+                BTreeMap::from([(table.clone(), BTreeMap::from([(row, BTreeSet::from([at(10, 1)]))]))])
+            },
+        };
+        for whole in [true, false] {
+            let mut masks = LineageErasures::default();
+            assert!(!masks.closes_dependency(&dependency::aggregate_digest(), 1));
+            masks.record_boundaries([1; 16], &erased(70, 7, whole));
+            assert!(masks.closes_dependency(&subject(row), 6));
+            assert!(!masks.closes_dependency(&subject(other), 6), "an erase names its rows");
+            assert!(masks.closes_dependency(&dependency::aggregate_digest(), 6));
+            for kept in [7, 8] {
+                assert!(!masks.closes_dependency(&subject(row), kept), "the erase's own receipt and later ones stay");
+                assert!(!masks.closes_dependency(&dependency::aggregate_digest(), kept));
+            }
+            masks.record_boundaries([1; 16], &ErasedSubjects { versions: BTreeMap::new(), tables: BTreeMap::new(), ..erased(90, 9, whole) });
+            assert!(masks.closes_dependency(&dependency::aggregate_digest(), 8), "an erase that reached no row closes aggregates");
+            assert!(!masks.closes_dependency(&subject(row), 8));
+        }
+    }
+
+    /// An erase inherited from another line is ordered at this member's reflection of it, whatever the clocks read. Negative
+    /// control: ordered by admission time, a receipt this member decided later but before the reflection would survive.
+    #[test]
+    fn an_inherited_erase_closes_dependencies_below_its_reflection() {
+        let aggregate = dependency::aggregate_digest();
+        let mut issuer = LineageErasures::default();
+        issuer.record_boundaries([1; 16], &ErasedSubjects { t_e: Timestamp(70), version: 40, tables: BTreeMap::new(), versions: BTreeMap::new() });
+        issuer.close_units([[7; 32]], Timestamp(75));
+        issuer.issue_family([1; 16], 40, [[7; 32]]);
+        let mut member = LineageErasures::default();
+        member.extend_inherited(&issuer);
+        assert!(member.closes_dependency(&aggregate, 12), "an unresolved family erase closes every aggregate entry");
+        member.resolve([1; 16], 40);
+        let bound = member.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));
+        assert!(bound.closes_dependency(&aggregate, 9));
+        assert!(!bound.closes_dependency(&aggregate, 10));
     }
 
     #[test]

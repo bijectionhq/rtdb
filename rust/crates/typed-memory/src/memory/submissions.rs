@@ -173,6 +173,7 @@ impl MemoryDatabase {
             }
         };
         let read_units = view.read_units();
+        let read_aggregate = view.read_aggregate();
         let reaction_edits = request.has_reaction_edits();
         if reaction_edits && !matches!(&resolution, Resolution::Replay(_)) {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
@@ -247,7 +248,9 @@ impl MemoryDatabase {
                 }).flatten());
             }
             let retained = RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded };
-            self.receipts.insert((principal, request.retry_key.clone()), MemoryReceipt { retained, position: Version(position), units });
+            self.receipts.insert((principal, request.retry_key.clone()), MemoryReceipt {
+                retained, position: Version(position), units, aggregate_since: read_aggregate.then(|| family.erase_epoch()),
+            });
         }
         self.publish(position, state, effects);
         if erasing { self.settle_issued(&mut family, Version(position), time); }

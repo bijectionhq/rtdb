@@ -1380,8 +1380,8 @@ pub struct ResolvedTransact {
     metadata: Metadata,
     effects: Vec<Effect>,
     dated_units: Vec<DatedUnitAdmission>,
-    /// The erasure units its receipt row depends on, as raw unit ids: the units of every row it writes and of every row
-    /// its decision read ([`ResolvedTransact::bind_receipt_units`]). Its record carries them, so every replica writes
+    /// What its receipt row depends on: the units of every row it writes and everything its decision read
+    /// ([`ResolvedTransact::bind_receipt_units`]). Its record carries them, so every replica writes
     /// the same receipt row, whose `_units` attachment the family mask redacts once an erase closes any of them.
     receipt_units: BTreeSet<Vec<u8>>,
     write_admission: Option<rtdb_format::event::EventAdmission>,

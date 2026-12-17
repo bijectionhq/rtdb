@@ -178,8 +178,8 @@ impl ResolvedTransact {
     /// The erasure units its receipt row depends on ([`Self::bind_receipt_units`]).
     pub(crate) fn receipt_units(&self) -> &BTreeSet<Vec<u8>> { &self.receipt_units }
 
-    /// Binds its receipt to the units it depends on: those of every row it writes, and those of every row version its
-    /// decision read in `set`, so its guards, bounds, selected branch and refusal causes are covered. A later family
+    /// Binds its receipt to what it depends on: the units of every row it writes, and everything its decision read in `set`
+    /// ([`ReadSet::dependencies`]), so its guards, bounds, selected branch and refusal causes are covered. A later family
     /// erase closing any of them redacts the receipt row's body; the row keeps occupying its key, so the request is never
     /// executed again ([`Retained::Redacted`]). Receipt rows are no rows of the transaction: their attachments are not
     /// counted.
@@ -190,7 +190,7 @@ impl ResolvedTransact {
             Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => units.iter().cloned().collect(),
             _ => Vec::new(),
         });
-        self.receipt_units = written.chain(set.read_units()).collect();
+        self.receipt_units = rtdb_fold_core::erasure::dependency::bounded(written.chain(set.dependencies()).collect());
     }
 }
 

@@ -6790,3 +6790,45 @@ fn an_undone_receipt_answers_as_a_redacted_one() {
     assert_eq!(unverifiable(retry(&mut db, 3, vec![put(2, "erased", b"unit/two")], 7)), Some(erased), "erased then undone");
     assert!(retry(&mut db, 1, vec![definition()], 8).is_ok(), "a receipt at the cap replays");
 }
+
+/// C09-1, C09-2 (lane 09, unrun): a receipt over a bounded total folds rows it cannot list, so an erase of another row it
+/// counted redacts it, and every other such receipt with it. The key stays occupied. Negative controls: without the bound
+/// the same history replays, and so do the erase itself and a bounded write decided after it.
+#[test]
+fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total() {
+    use rtdb_typed::model::TotalBound;
+
+    for bounded in [true, false] {
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        if bounded {
+            def.indexes.push(IndexDef { name: "seats".into(), kind: IndexKind::Total {
+                group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+                bound: Some(TotalBound::new(String::new(), 9, Vec::new())),
+            } });
+        }
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![put(1, "gone", b"unit/one")]);
+        apply(&mut db, 3, vec![put(2, "kept", b"unit/two")]);
+        let third = db.cut().basis.version();
+        apply(&mut db, 4, vec![put(3, "kept", b"unit/three")]);
+        let fourth = db.cut().basis.version();
+        apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
+        apply(&mut db, 6, vec![put(4, "later", b"unit/four")]);
+        let head = db.cut().basis.version();
+        let mut retry = |key: u8, ops: Vec<Mutation>| match db.submit(&Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![key; 16],
+            guards: Vec::new(), alternative: None, within: None, ops,
+        }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(7)) {
+            Ok(_) => None,
+            Err(refusal) => match refusal.site_and_cause().1 {
+                Refusal::RetryUnverifiable { position } => Some(*position),
+                refusal => panic!("unexpected refusal {refusal:?}"),
+            },
+        };
+        assert_eq!(retry(3, vec![put(2, "kept", b"unit/two")]), bounded.then_some(third));
+        assert_eq!(retry(4, vec![put(3, "kept", b"unit/three")]), bounded.then_some(fourth));
+        assert_eq!(retry(6, vec![put(4, "later", b"unit/four")]), None, "a receipt decided over masked rows stays");
+        assert_eq!(db.cut().basis.version(), head, "no retry executes");
+    }
+}

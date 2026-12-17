@@ -395,17 +395,29 @@ rule FamilyReadAdmitsCommittedErase {
 
 ---- Receipts under erasure (M23)
 
--- A retained receipt row of rtdb$receipts carries its erasure dependencies as its _units attachment: the units of every row its transaction writes and of every row version its decision read.
--- The read half covers the guards, bounds, selected branch and refusal causes the decision judged over rows.
--- A count is a read of the rows it counts: a count guard, a grouped constraint, a unique-holder count and an ordered-prefix holder count add the units of every row version they counted (fold-persisted ReadSet count_units, the embedded unique_holders note), so a duplicate, fit or capacity verdict over a count is redacted when an erase closes a counted row's unit.
--- An erase by exact versions lowered from a unit closure names only versions that carry a closed unit (tx adapter_resolve erasure resolution_ops), so a receipt that read or wrote one of them already depends on that unit, and no exact-version erase of such a version leaves a dependent receipt body.
--- The leader binds the set from the decision's read set and written effects (tx ResolvedTransact::bind_receipt_units), and the transaction record carries it as TransactionRecord.receipt_units, so every replica writes the same receipt row and fold.
--- The set over-approximates: every read version counts, not only the one a predicate selected, so an erase can redact a receipt whose outcome did not depend on the erased row, never the reverse.
+-- A retained receipt row of rtdb$receipts carries its erasure dependencies as its _units attachment, which the leader binds from the decision's read set and written effects (tx ResolvedTransact::bind_receipt_units).
+-- The transaction record carries the set as TransactionRecord.receipt_units, so every replica writes the same receipt row and fold.
+-- A dependency is one of three entries (fold-core erasure::dependency):
+-- a unit, for every row its transaction writes and every row version its decision read or counted;
+-- a subject, the digest of a table and row IID, for every row its decision read, counted or looked for, so an erase that names the row without a unit of it reaches the receipt;
+-- the aggregate entry, where the decision read a fold whose contributing rows no bounded read lists: a bound's ledger rows, a total clearance, or a count of occupied places.
+-- The read half covers the guards, bounds, selected branch and refusal causes the decision judged.
+-- A count is a read of the rows it counts: a count guard, a grouped constraint, a unique-holder count and an ordered-prefix holder count add every row they counted (fold-persisted ReadSet counted).
+-- An erased router model is named by its row, so the subject entry covers the exact-version erase that a training unit digest selects.
+-- More than 256 subjects widen to the aggregate entry, which bounds the receipt row and its record.
+-- A closed unit redacts a receipt whatever their order.
+-- An erase closes a subject it names, whole or by exact version, and the aggregate entry, for the receipts below its version on the receiving history (fold-core LineageErasures closes_dependency).
+-- An inherited erase is ordered at the member's reflection of it, and closes every aggregate entry of the member until its resolution.
+-- The receipt of the erase itself stays, as does every later one, since its decision read masked rows.
+-- The aggregate entry is closed by every erase, whatever it reached, so the redaction discloses that an erase followed and never which row it named.
+-- The set over-approximates: an erase can redact a receipt whose outcome did not depend on the erased row, never the reverse.
+-- In particular a write into a table with a capacity bound loses its recorded answer at the next erase of the lineage, also where the total keeps erased contributions.
 -- A receipt attachment is no application row's: it registers no unit at an anchor, owes no erase ledger entry, is never checked against closed units and counts in no written-unit set (tx record_effect::written_units).
--- The embedded host keeps the same dependency set beside each retained receipt, the units of every row its predecessor view handed the judge, every unique holder it counted included, and of every row it wrote, and reads it under the family's closed units.
+-- The embedded host keeps the units beside each retained receipt, and the family's erase epoch where its decision judged an aggregate.
+-- It needs no subject entry, because its every erase closes a unit of the rows it names.
 
 entity RedactedReceipt {
-    -- A receipt row as a reader finds it once the admitted family closure closes a unit it depends on.
+    -- A receipt row as a reader finds it once the admitted family closure closes an entry it depends on.
     occupies_key: Boolean
     discloses_body: Boolean
     retry_executes: Boolean
@@ -429,13 +441,14 @@ entity RedactedReceipt {
 
 rule ReceiptsRedactWhatErasureCovers {
     -- The captured mask redacts a receipt row by its attachment exactly as an attached application put: the payload-free tombstone keeps its slot, position and system time.
-    -- A rewound receipt, one recorded above a restore's cap, is absent; a redacted receipt never is.
+    -- A receipt a restore undid keeps its row, which this mask and purge reach like any other, and reads as a redacted one (history.allium UndoneReceiptReadsAsRedacted).
     -- Physical purge searches rtdb$receipts files by attachment as it searches held copies, and patches each reached receipt version to a payload-free tombstone in its original slot.
     -- Redaction keeps prior-use occupancy: a key whose receipt is redacted for a counted row is still occupied and answers RetryUnverifiable, never absent.
-    -- Open: three dependencies are not enumerable rows, so no receipt unit covers them (P4-09-aggregate-dependencies):
-    -- a capacity disclosure of a bound over a total that does not keep erased contributions, whose free headroom and fit bit fold every spend in its scope group and which an erase refunds;
-    -- a total clearance support and a census or newly-occupied-place count, which count groups and places rather than row versions;
-    -- a router model version that an exact-version erase removes for a training unit it carries as a digest, which a unit-byte attachment cannot name, and a whole-subject erase by table and iid mark over a row without units.
+    -- Every erase searches the receipt ledger for the units it closed and, among the receipts before it, for the subjects it names and the aggregate entry (erasure ReceiptDependencies).
+    -- Open: the receipt of a submit that both erases and judges an aggregate keeps the aggregate it read before its own erase (P5-09-receipt-dependencies).
+    -- A fork's own receipts are reached by the issuer's pass up to the erase's time and by the pass of the fork's own resolution beyond it.
+    -- Open: an erase without units has no resolution entry, so a receipt a fork recorded after the erase's time and before its reflection is redacted by mask and keeps its stored bytes until a later erase reaches it.
+    -- Open: a bulk closure runs no ordinary purge pass, so it redacts receipts by mask alone.
     when: ErasePassReached(masked)
     ensures:
         masked.slotted = true
@@ -459,9 +472,9 @@ rule ReceiptsRedactWhatErasureCovers {
 -- Staged parts and detached payloads: unit custody release, evidenced by both regions' key retirement (R37).
 -- Backups and uncatalogued copies outside the store: no component owns them; their destruction is an external premise.
 
--- The Log surface line reports Punctured once every log database of the family has logged a masking Punctured section for the erase.
--- That is logical evidence carried in the log, which readers and recovery honour, not destruction of a pre-erase frame.
--- Open: no rule bounds the covered drop of a segment holding a pre-erase frame by the erase's legal deadline, so purged does not imply that such frames are destroyed; frame destruction needs a per-segment Dropped disposition for every segment based at or below the erase position, or a deadline-driven drop (P4-09-log-frame-destruction).
+-- The Log surface line reports Punctured once every log database of the family has logged a masking Punctured section for the erase and every log's frames at or before the erase are destroyed.
+-- A logged section is logical evidence, which readers and recovery honour; destruction is the settled and lapsed drop of each segment holding such a frame (reclamation.allium EraseFrameDestruction).
+-- Until then the line stays Pending, the receipt is not archived, and near the legal deadline an incident names the hold (P5-10-log-frame-destruction).
 
 ---- R106 bulk closures
 

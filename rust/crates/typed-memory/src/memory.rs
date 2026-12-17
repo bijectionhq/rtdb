@@ -135,13 +135,16 @@ struct MemoryReceipt {
     retained: RetainedReceipt,
     position: Version,
     units: BTreeSet<UnitDigest>,
+    /// The family's erase epoch at its decision, where the decision judged an aggregate: every later erase of the lineage
+    /// redacts it, since the rows the aggregate folded cannot be listed.
+    aggregate_since: Option<usize>,
 }
 
 impl MemoryReceipt {
-    /// The receipt as a retry reads it under the family's `closed` units: once an erase closes a unit it depends on, it
-    /// answers its position only and still occupies its key, never its recorded outcome.
-    fn read(&self, closed: &BTreeSet<UnitDigest>) -> RetainedReceipt {
-        if self.units.is_disjoint(closed) { self.retained.clone() } else { RetainedReceipt::Redacted { position: self.position } }
+    /// The receipt as a retry reads it under the family's `closed` units and the erases it issued since an epoch: once an
+    /// erase closes a unit it depends on, or follows an aggregate it judged, it answers its position only and still occupies its key, never its recorded outcome.
+    fn read(&self, closed: &BTreeSet<UnitDigest>, erased_since: impl FnOnce(usize) -> bool) -> RetainedReceipt {
+        if self.units.is_disjoint(closed) && !self.aggregate_since.is_some_and(erased_since) { self.retained.clone() } else { RetainedReceipt::Redacted { position: self.position } }
     }
 }
 

@@ -1,5 +1,5 @@
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
-use rtdb_fold_core::erasure::{LineageErasures, Slot};
+use rtdb_fold_core::{erasure::{LineageErasures, Slot}, temporal::time_map::receipts_table};
 use rtdb_index::projection::VersionId;
 use rtdb_typed::erase::unit_columns;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::RowAccess, timestamp::Timestamp, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
@@ -23,7 +23,8 @@ pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
 
 /// The additional put columns required to apply the captured family mask.
 pub fn unit_mask_columns(masks: &LineageErasures, table: &TableRef) -> &'static [&'static str] {
-    if masks.has_closed_units() {
+    let closes = if *table == receipts_table() { masks.has_closed_dependencies() } else { masks.has_closed_units() };
+    if closes {
         unit_columns(table)
     } else {
         &[]
@@ -65,8 +66,12 @@ fn event_mask<E>(
     })
 }
 
-fn closes_any(masks: &LineageErasures, units: &[UnitDigest]) -> bool {
-    units.iter().any(|unit| masks.closes(&unit.0))
+/// Whether `masks` close an attachment of the event at `header`: one of its units, or, for a receipt, anything its
+/// decision depended on.
+fn closes_any(masks: &LineageErasures, table: &TableRef, header: EventHeader, units: &[UnitDigest]) -> bool {
+    if *table != receipts_table() { return units.iter().any(|unit| masks.closes(&unit.0)); }
+    let recorded = header.version().transaction_version().0;
+    units.iter().any(|unit| masks.closes_dependency(&unit.0, recorded))
 }
 
 /// The operation to resolve or persist, with attachments opened only when the mask needs them.
@@ -86,7 +91,7 @@ fn captured_mask(
     masks: &LineageErasures, table: &TableRef, header: EventHeader,
     read_event_units: impl FnOnce() -> Result<Vec<UnitDigest>>,
 ) -> Result<EventMask> {
-    event_mask::<Anomaly>(masks, table, header, |_| Ok(closes_any(masks, &read_event_units()?)))
+    event_mask::<Anomaly>(masks, table, header, |_| Ok(closes_any(masks, table, header, &read_event_units()?)))
 }
 
 /// Applies the captured family mask before an event is copied into another stored page.
@@ -114,7 +119,7 @@ pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event
         };
         let [column] = columns else { unreachable!("a unit mask selects one attachment column") };
         Ok(rtdb_catalog::attachment_digests(columns, cells.get(*column))
-            .map_or(true, |units| closes_any(masks, &units)))
+            .map_or(true, |units| closes_any(masks, table, event.header(), &units)))
     }).unwrap()
 }
 

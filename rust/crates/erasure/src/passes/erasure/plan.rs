@@ -12,7 +12,7 @@ use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, database_id};
 use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
-use rtdb_fold_core::erasure::ErasedSubjects;
+use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
 use rtdb_index::generation::{router_models_table, router_section_identity};
 use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
@@ -127,10 +127,10 @@ impl Erased<'_> {
             let held = rtdb_typed::model::legal_hold_definition().table;
             tables.insert(held.table_ref());
             tables.insert(rtdb_typed::seek::Index::Units.of(&held));
-            // A receipt attached to a closed unit keeps its slot and loses its body bytes (`spec/erasure.allium`
-            // ReceiptsRedactWhatErasureCovers): physical settlement covers the receipt ledger as it covers held copies.
-            tables.insert(rtdb_fold_core::temporal::time_map::receipts_table());
         }
+        // A receipt that depends on anything the erase closes keeps its slot and loses its body bytes (`spec/erasure.allium`
+        // ReceiptsRedactWhatErasureCovers). Every erase closes the aggregate entry, so every pass covers the receipt ledger.
+        tables.insert(receipts_table());
         let routers = retired_router_sections(self.subjects);
         if !routers.is_empty() {
             for member in members {
@@ -239,12 +239,14 @@ pub(super) struct SegmentPages<'a> {
     storage: &'a ErasureStorage,
     buffers: Arc<BufferPool>,
     closed_units: &'a [[u8; 32]],
+    dependencies: ReceiptDependencies,
     located: Mutex<BTreeMap<(SourceCut, TableRef, ObjectKey), BTreeSet<u32>>>,
 }
 
 impl<'a> SegmentPages<'a> {
-    pub(super) fn new(storage: &'a ErasureStorage, closed_units: &'a [[u8; 32]]) -> Self {
+    pub(super) fn new(storage: &'a ErasureStorage, subjects: &ErasedSubjects, closed_units: &'a [[u8; 32]]) -> Self {
         Self {
+            dependencies: ReceiptDependencies::of(subjects),
             storage,
             buffers: storage.unshared_buffers(storage.options().buffer_bytes),
             closed_units,
@@ -258,10 +260,11 @@ impl<'a> SegmentPages<'a> {
 
     pub(super) async fn held_versions(
         &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, file: &publication::File, trie: &CatalogTrie,
+        source: SourceCut,
     ) -> Result<Option<rtdb_fold_persisted::persisted::HeldVersions>> {
-        if !may_hold_attachment_versions(table, file, self.closed_units)? { return Ok(None); }
+        if !self.dependencies.may_hold(table, file, self.closed_units)? { return Ok(None); }
         let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, trie, table);
-        let found = content.held_versions(self.closed_units).await?;
+        let found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
         Ok((!found.versions.is_empty()).then_some(found))
     }
 }
@@ -296,11 +299,59 @@ impl PageIndex for RootPages<'_, '_> {
     }
 }
 
+/// The receipt entries one erase closes beside its units (`rtdb_fold_core::erasure::dependency`): the rows it names and the
+/// aggregate, for the receipts ordered before it.
+pub(super) struct ReceiptDependencies {
+    digests: Vec<[u8; 32]>,
+    t_e: rtdb_value::timestamp::Timestamp,
+    version: u64,
+}
+
+impl ReceiptDependencies {
+    pub(super) fn of(subjects: &ErasedSubjects) -> Self {
+        let rows = subjects.table_refs().into_iter().flat_map(|table| {
+            subjects.reach(&table).into_iter().flat_map(BTreeMap::into_keys)
+                .map(|iid| dependency::subject_digest(&table, iid)).collect::<Vec<_>>()
+        });
+        Self {
+            digests: rows.chain([dependency::aggregate_digest()]).collect(),
+            t_e: subjects.t_e,
+            version: subjects.version,
+        }
+    }
+
+    /// Whether `file` of `table` may hold a version the erase reaches through its attachment.
+    pub(super) fn may_hold(&self, table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
+        Ok(may_hold_attachment_versions(table, file, closed_units)?
+            || *table == receipts_table() && may_hold_attachment_versions(table, file, &self.digests)?)
+    }
+
+    /// Whether the erase orders after the receipt at `recorded` in a file of the line `source` binds. A line that left the
+    /// issuer's before the erase orders it at its own reflection, which this job does not read: there it reaches the
+    /// receipts recorded by the erase's time, and the member's own resolution entry reaches the rest.
+    fn follows(&self, source: SourceCut, recorded: &EraseMark) -> bool {
+        if source.through >= self.version { return recorded.version < self.version; }
+        recorded.version <= source.through || recorded.time <= self.t_e
+    }
+
+    /// The versions of `table` in `content` that carry a closed unit, and the receipts before the erase that name one of
+    /// these entries.
+    pub(super) async fn held_versions(
+        &self, content: &FileContent<'_>, table: &TableRef, closed_units: &[[u8; 32]], source: SourceCut,
+    ) -> Result<rtdb_fold_persisted::persisted::HeldVersions> {
+        let mut found = content.held_versions(closed_units).await?;
+        if *table == receipts_table() {
+            found.absorb(content.held_versions(&self.digests).await?, |recorded| self.follows(source, recorded));
+        }
+        Ok(found)
+    }
+}
+
 /// Whether `file` of `table` may hold a version an erase by unit reaches through its attachment rather than its ledger
 /// subjects: a held copy, or a receipt whose `_units` name a closed unit. A receipt file without attachment evidence may.
 pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
     let attached = table.is_legal_hold() || rtdb_typed::seek::is_held_units(table)
-        || *table == rtdb_fold_core::temporal::time_map::receipts_table();
+        || *table == receipts_table();
     if closed_units.is_empty() || !attached {
         return Ok(false);
     }
@@ -543,7 +594,7 @@ impl<'a> ErasePlan<'a> {
     pub async fn erased_data_pages(
         &self, catalog: &BoundedCatalog, table: &TableRef, file: &publication::File, subjects: &ErasedSubjects,
     ) -> Result<Option<BTreeSet<u32>>> {
-        SegmentPages::new(self.storage, &[]).at(catalog, SourceCut::SAME_LINE_FIXTURE).data_pages(table, file, subjects).await
+        SegmentPages::new(self.storage, subjects, &[]).at(catalog, SourceCut::SAME_LINE_FIXTURE).data_pages(table, file, subjects).await
     }
 }
 
@@ -634,7 +685,32 @@ mod tests {
         assert!(may_hold_attachment_versions(&receipts, &file, &[attached.0]).unwrap());
         assert!(!may_hold_attachment_versions(&receipts, &file, &[absent.0]).unwrap());
         assert!(may_hold_attachment_versions(&receipts, &publication::File::default(), &[attached.0]).unwrap(), "no evidence may hold");
-        assert!(!may_hold_attachment_versions(&receipts, &file, &[]).unwrap(), "an erase that closes no unit reaches no receipt");
+        assert!(!may_hold_attachment_versions(&receipts, &file, &[]).unwrap());
+
+        let (row, unnamed) = (Iid([8; 16]), Iid([9; 16]));
+        let rows = TableRef::new("public", "rows");
+        let erase = ErasedSubjects {
+            t_e: Timestamp(10), version: 3, tables: BTreeMap::from([(rows.clone(), BTreeMap::from([(row, 2)]))]), versions: BTreeMap::new(),
+        };
+        let dependencies = ReceiptDependencies::of(&erase);
+        let naming = |digest| {
+            let mut entries = rtdb_catalog::SegmentUnits::for_table(&receipts);
+            entries.observe_unit(UnitDigest(digest), &memory).unwrap();
+            publication::File { unit_filter: Some(entries.finish().unwrap().filter), ..Default::default() }
+        };
+        assert!(!dependencies.may_hold(&receipts, &file, &[]).unwrap());
+        assert!(dependencies.may_hold(&receipts, &naming(dependency::subject_digest(&rows, row)), &[]).unwrap());
+        assert!(dependencies.may_hold(&receipts, &naming(dependency::aggregate_digest()), &[]).unwrap());
+        assert!(!dependencies.may_hold(&receipts, &naming(dependency::subject_digest(&rows, unnamed)), &[]).unwrap());
+        assert!(!dependencies.may_hold(&rows, &naming(dependency::aggregate_digest()), &[]).unwrap(), "only receipts name dependencies");
+        let recorded = |time, version| EraseMark { time: Timestamp(time), version, ordinal: 0 };
+        let issuer = SourceCut::SAME_LINE_FIXTURE;
+        assert!(dependencies.follows(issuer, &recorded(9, 2)));
+        assert!(!dependencies.follows(issuer, &recorded(10, 3)), "the erase's own receipt stays");
+        assert!(!dependencies.follows(issuer, &recorded(10, 4)));
+        let member = SourceCut { line: SpaceId([1; 32]), through: 1 };
+        assert!(dependencies.follows(member, &recorded(9, 8)), "a member numbers its own line");
+        assert!(!dependencies.follows(member, &recorded(11, 2)), "its own resolution reaches the rest");
 
         let iid = Iid([5; 16]);
         let version = EraseMark { time: Timestamp(12), version: 6, ordinal: 0 };

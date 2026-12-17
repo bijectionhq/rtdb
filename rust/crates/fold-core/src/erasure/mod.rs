@@ -1,6 +1,7 @@
 //! Pure logical-erasure values and decisions: masks, ledger marks, publication admission, and deployment
 //! erasure policy. No `async`, no store, no clock, and no ports.
 
+pub mod dependency;
 mod ledger_mark;
 mod mask;
 pub mod policy;

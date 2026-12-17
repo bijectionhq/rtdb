@@ -1234,6 +1234,20 @@ pub struct HeldVersions {
     pub versions: BTreeMap<Iid, BTreeSet<rtdb_fold_core::erasure::EraseMark>>,
     pub pages: usize,
     _memory: Arc<MemoryReservation>,
+    _absorbed: Vec<Arc<MemoryReservation>>,
+}
+
+impl HeldVersions {
+    /// Adds the versions of `other` that `keep` admits, with the charge it holds for them.
+    pub fn absorb(&mut self, other: Self, keep: impl Fn(&rtdb_fold_core::erasure::EraseMark) -> bool) {
+        self.pages += other.pages;
+        for (iid, mut versions) in other.versions {
+            versions.retain(&keep);
+            if !versions.is_empty() { self.versions.entry(iid).or_default().extend(versions); }
+        }
+        self._absorbed.push(other._memory);
+        self._absorbed.extend(other._absorbed);
+    }
 }
 
 /// The exact held puts of this physical file that carry a closed hold or generation attachment.
@@ -1246,7 +1260,9 @@ pub async fn held_versions_of(
     use rtdb_fold_core::erasure::EraseMark;
     use rtdb_value::error::{FaultKind, Kind};
 
-    let mut found = HeldVersions { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)? };
+    let mut found = HeldVersions { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)?, _absorbed: Vec::new() };
+    if units.is_empty() { return Ok(found); }
+    let wanted: BTreeSet<_> = units.iter().collect();
     let columns: Vec<_> = rtdb_typed::erase::unit_columns(table).iter().map(|column| (*column).to_owned()).collect();
     let mut file = PageReader::for_trie(storage, trie)?;
     let count = match file.open(memory).await {
@@ -1269,7 +1285,7 @@ pub async fn held_versions_of(
         let events = EventBatch::new(batch)?;
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
-            if rtdb_catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| units.contains(&unit.0)) {
+            if rtdb_catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| wanted.contains(&unit.0)) {
                 let header = event.header();
                 let charge = Arc::get_mut(&mut found._memory).expect("held selection owns its charge");
                 charge.grow_to(charge.bytes().saturating_add(128))?;

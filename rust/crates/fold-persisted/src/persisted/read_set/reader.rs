@@ -1160,11 +1160,11 @@ impl<'a> Reader<'a> {
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
     ///
-    /// Beside the count it adds to `units` the erasure units of every row version the count counted ([`CountedUnits`]), which
+    /// Beside the count it adds to `counted` every row the count counted and its erasure units ([`Counted`]), which
     /// a decision's receipt depends on like the units of a row it read (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers):
     /// a count difference, a unique holder or a capacity it judged discloses the rows it counted. A count over occupied places
-    /// counts places, not row versions, and adds none.
-    pub(super) async fn count(&self, table: &TableRef, range: &CountRange, units: &mut CountedUnits) -> Result<u64> {
+    /// counts places, not rows, and adds none: the read set names it an aggregate ([`ReadSet::dependencies`]).
+    pub(super) async fn count(&self, table: &TableRef, range: &CountRange, counted: &mut Counted) -> Result<u64> {
         if let CountRange::CensusPage { generation, since, range } = range {
             let mut frontier = rtdb_index::occupancy::Frontier::for_guard();
             crate::index::visit_occupancy_runs(
@@ -1207,7 +1207,7 @@ impl<'a> Reader<'a> {
                     held.push(memory.reserve(event_bytes(event)?)?);
                     Ok(())
                 }).await?;
-                units.extend_events(table, &events);
+                counted.extend_events(table, &events);
             }
             return Ok(count);
         }
@@ -1234,7 +1234,7 @@ impl<'a> Reader<'a> {
             }).await?;
             let Some(cells) = visible_at(&events, valid_at).filter(|cells| range.matches(cells)) else { continue; };
             // Every counted row is a dependency, in every group: the largest group's size is judged against all of them.
-            units.extend_cells(table, cells);
+            counted.extend_row(table, iid, cells);
             match range.group(cells)? {
                 Some(key) => {
                     let group = groups.entry(key.to_vec()).or_default();

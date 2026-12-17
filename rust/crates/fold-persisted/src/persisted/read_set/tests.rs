@@ -400,7 +400,7 @@ fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
     assert!(matches!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Body(_))));
     let deleted = StoredEvent { operation: StoredOperation::DELETE, ..row };
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: deleted.iid, events: vec![deleted], at: Timestamp(4) });
-    assert_eq!(reads.receipt(anchor, None, key).unwrap(), None, "a rewound receipt is absent, a redacted one never is");
+    assert_eq!(reads.receipt(anchor, None, key).unwrap(), None, "a deleted row is absent, a redacted one never is");
 }
 
 #[test]
@@ -452,9 +452,9 @@ fn a_batch_is_visible_when_one_of_its_labels_is_in_scope() {
     assert!(!labels_meet(None, &read));
 }
 
-/// P4-09-count-dependencies: the rows a count counted are dependencies of the decision's receipt, and a count summed across
-/// shards depends on every shard's counted rows. Negative control: a set whose count kept no units (the pre-fix behaviour)
-/// leaves the counted unit out of `read_units`, so an erase of the counted row would not redact the receipt.
+/// P5-09-receipt-dependencies: the rows a count counted are dependencies of the decision's receipt, and a count summed across
+/// shards depends on every shard's counted rows. Negative control: a set whose count kept no rows leaves them out of
+/// `dependencies`, so an erase of a counted row would not redact the receipt.
 #[test]
 fn a_count_is_a_read_of_the_rows_it_counted_on_every_shard() {
     let table = TableRef::new("public", "seats");
@@ -462,26 +462,55 @@ fn a_count_is_a_read_of_the_rows_it_counted_on_every_shard() {
     let units = |unit: &[u8]| StructFields::from([
         ("_units".into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
     ]);
-    let counted = |unit: &[u8]| {
-        let mut counted = CountedUnits::default();
-        counted.extend_events(&table, &[put(1, 1, (0, i64::MAX), units(unit))]);
+    let row = |iid: u8, unit: &[u8]| put(iid, 1, (0, i64::MAX), units(unit));
+    let counted = |iid: u8, unit: &[u8]| {
+        let mut counted = Counted::default();
+        counted.extend_events(&table, &[row(iid, unit)]);
         counted
     };
+    let entries = |rows: &[(u8, &[u8])]| rows.iter()
+        .flat_map(|(iid, unit)| [unit.to_vec(), dependency::subject(&table, row(*iid, unit).iid)]).collect::<BTreeSet<_>>();
 
     let mut set = read_at(4);
     set.counts.insert((table.clone(), range.clone()), 1);
-    assert!(set.read_units().is_empty(), "negative control: a count without units depends on no row");
-    set.count_units.insert((table.clone(), range.clone()), counted(b"u1"));
-    assert_eq!(set.read_units(), BTreeSet::from([b"u1".to_vec()]), "the counted row's unit is a dependency");
+    assert!(set.dependencies().is_empty(), "negative control: a count without its rows depends on none");
+    set.counted.insert((table.clone(), range.clone()), counted(1, &b"u1"[..]));
+    assert_eq!(set.dependencies(), entries(&[(1, &b"u1"[..])]));
 
     let mut other = read_at(4);
     other.counts.insert((table.clone(), range.clone()), 1);
-    other.count_units.insert((table.clone(), range.clone()), counted(b"u2"));
+    other.counted.insert((table.clone(), range.clone()), counted(2, &b"u2"[..]));
     set.adopt(other).unwrap();
     assert_eq!(set.count(&ReadKey::Count { table: table.clone(), range: range.clone() }), Some(2));
-    assert_eq!(set.read_units(), BTreeSet::from([b"u1".to_vec(), b"u2".to_vec()]), "a summed count depends on every shard's rows");
+    assert_eq!(set.dependencies(), entries(&[(1, &b"u1"[..]), (2, &b"u2"[..])]), "a summed count depends on every shard's rows");
 
-    let mut receipts = CountedUnits::default();
-    receipts.extend_events(&receipts_table(), &[put(2, 1, (0, i64::MAX), units(b"r"))]);
-    assert_eq!(receipts, CountedUnits::default(), "a receipt row adds no application unit");
+    let mut receipts = Counted::default();
+    receipts.extend_events(&receipts_table(), &[row(2, b"r")]);
+    assert_eq!(receipts, Counted::default(), "a receipt row is no row of the read");
+}
+
+/// A read that folds rows it cannot list depends on the aggregate entry, a row without a unit on its own subject entry, and
+/// a row the decision looked for and did not find on that row.
+#[test]
+fn an_unlisted_fold_depends_on_every_later_erase_and_a_bare_row_on_its_own() {
+    let table = TableRef::new("public", "seats");
+    let bare = put(1, 1, (0, i64::MAX), StructFields::default());
+    let mut set = read_at(4);
+    set.points.insert((table.clone(), bare.iid), vec![bare.clone()]);
+    let absent = Iid([9; 16]);
+    set.points.insert((table.clone(), absent), Vec::new());
+    let rows = BTreeSet::from([dependency::subject(&table, bare.iid), dependency::subject(&table, absent)]);
+    assert_eq!(set.dependencies(), rows, "negative control: rows alone are no aggregate");
+
+    let aggregate = rows.iter().cloned().chain([dependency::aggregate()]).collect::<BTreeSet<_>>();
+    let mut places = set.clone();
+    places.counts.insert((table.clone(), CountRange::NewlyOccupiedPlaces { generation: 1, since: 0 }), 0);
+    assert_eq!(places.dependencies(), aggregate, "a count of zero places still answers about every place");
+
+    let bounds = rtdb_typed::bound::bounds_table().table.table_ref();
+    let mut bounded = set.clone();
+    bounded.points.insert((bounds.clone(), Iid([3; 16])), Vec::new());
+    assert_eq!(bounded.dependencies(), rows, "a bound never lent folds no row");
+    bounded.points.insert((bounds, Iid([3; 16])), vec![put(3, 1, (0, i64::MAX), StructFields::default())]);
+    assert_eq!(bounded.dependencies(), aggregate);
 }

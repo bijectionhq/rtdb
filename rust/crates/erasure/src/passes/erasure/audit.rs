@@ -90,6 +90,7 @@ pub(super) struct AuditRecord<'a> {
 pub(super) struct ContentAudit<'a> {
     subjects: &'a ErasedSubjects,
     closed_units: &'a [[u8; 32]],
+    dependencies: super::plan::ReceiptDependencies,
     buffers: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
     /// Each object read clean, by [`audited_name`]: by an earlier pass, or by this one.
@@ -160,7 +161,7 @@ impl<'a> ContentAudit<'a> {
         &mut self, table: &TableRef, slug: &TableSlug, file: &publication::File, source: SourceCut,
     ) -> Result<Read> {
         let erased = source.subjects(self.subjects);
-        let held = super::plan::may_hold_attachment_versions(table, file, self.closed_units)?;
+        let held = self.dependencies.may_hold(table, file, self.closed_units)?;
         if !held && erased.reach(table).is_none() { return Ok(Read::Clean) }
         let Some(key) = data_key(file)? else { return Ok(Read::Clean) };
         let name = source.audit_name(&key);
@@ -170,7 +171,7 @@ impl<'a> ContentAudit<'a> {
         let trie = CatalogTrie::published(file)?;
         let content = FileContent::new(&self.buffers, &self.memory, slug, &trie, table);
         let held_pages = if held {
-            let found = content.held_versions(self.closed_units).await?;
+            let found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
             if !found.versions.is_empty() {
                 return Ok(self.settle(name, true, found.pages));
             }
@@ -244,7 +245,7 @@ impl<'a> ErasureAudit<'a> {
         clean: BTreeSet<String>, record: Option<AuditRecord<'content>>,
     ) -> ContentAudit<'content> {
         ContentAudit {
-            subjects, closed_units, buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
+            subjects, closed_units, dependencies: super::plan::ReceiptDependencies::of(subjects), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
             clean, pending: BTreeSet::new(), held: BTreeSet::new(), record,
             remaining: self.storage.options().erase_audit_pages, unfinished: false,
         }
