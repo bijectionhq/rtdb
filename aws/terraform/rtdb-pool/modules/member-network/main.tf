@@ -18,7 +18,7 @@ variable "cell" {
     member_transit = object({
       gateways = map(object({ gateway_id = string, peer_cidrs = set(string) }))
       peer_cidrs = set(string)
-      ports      = object({ peer = number, client = number, jobs = number, cache = number })
+      ports      = object({ peer = number, client = number })
     })
   })
   nullable = false

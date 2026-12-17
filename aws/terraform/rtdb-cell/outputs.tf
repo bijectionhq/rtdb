@@ -90,7 +90,7 @@ output "ingress_endpoint" {
 }
 
 output "store_endpoint_service" {
-  description = "Pass to modules/store-endpoint in each approved client VPC. Null without endpoint principals."
+  description = "Pass to modules/store-endpoint in each approved client VPC. Null unless ingress.endpoint_service is set."
   value = one([for service in aws_vpc_endpoint_service.store : {
     id   = service.id
     name = service.service_name

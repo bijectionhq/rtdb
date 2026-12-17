@@ -40,6 +40,16 @@ variable "subnet_ids" {
   }
 }
 
+variable "provisioning_role_arn" {
+  description = "The exact IAM role that creates this endpoint. The cell admits it to the service for this endpoint. Null when the cell root names its endpoint principals."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.provisioning_role_arn == null ? true : can(regex("^arn:[a-z-]+:iam::[0-9]{12}:role/([a-zA-Z0-9+=,.@_-]+/)*[a-zA-Z0-9+=,.@_-]{1,64}$", var.provisioning_role_arn))
+    error_message = "Name the provisioning role by its exact IAM role ARN."
+  }
+}
+
 variable "tags" {
   type    = map(string)
   default = {}
@@ -75,6 +85,13 @@ resource "aws_vpc_security_group_ingress_rule" "endpoint" {
   to_port                      = var.service.port
 }
 
+resource "aws_vpc_endpoint_service_allowed_principal" "store" {
+  provider                = aws.cell
+  count                   = var.provisioning_role_arn == null ? 0 : 1
+  vpc_endpoint_service_id = var.service.id
+  principal_arn           = var.provisioning_role_arn
+}
+
 resource "aws_vpc_endpoint" "store" {
   vpc_id              = var.vpc_id
   service_name        = var.service.name
@@ -86,7 +103,8 @@ resource "aws_vpc_endpoint" "store" {
   dns_options {
     dns_record_ip_type = "ipv6"
   }
-  tags = var.tags
+  tags       = var.tags
+  depends_on = [aws_vpc_endpoint_service_allowed_principal.store]
 }
 
 # The cell accepts only this module's group-restricted endpoint.

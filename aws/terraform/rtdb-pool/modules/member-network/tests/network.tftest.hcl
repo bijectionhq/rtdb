@@ -40,7 +40,7 @@ variables {
         next = { gateway_id = "tgw-22222222", peer_cidrs = ["fd00:2::/40"] }
       }
       peer_cidrs = ["fd00:1::/40", "fd00:2::/40"]
-      ports      = { client = 6432, peer = 3001, jobs = 3002, cache = 3003 }
+      ports      = { client = 6432, peer = 3001 }
     }
   }
   network = {

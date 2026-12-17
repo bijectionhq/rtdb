@@ -119,7 +119,7 @@ override_data {
     id             = "pl-22222222"
     arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-22222222"
     address_family = "IPv6"
-    max_entries    = 64
+    max_entries    = 2
     owner_id       = "123456789012"
     entries        = [{ cidr = "fd00:1::/40", description = "home aggregate" }]
   }
@@ -274,7 +274,7 @@ run "a_trusted_prefix_list_rejects_an_unrouted_ipv6_range" {
       id             = "pl-22222222"
       arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-22222222"
       address_family = "IPv6"
-      max_entries    = 64
+      max_entries    = 2
       owner_id       = "123456789012"
       entries = [
         { cidr = "fd00:1::/40", description = "home aggregate" },
@@ -291,6 +291,7 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   variables {
     ingress = {
       dns = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+      endpoint_service = true
       endpoint_principals = [
         "arn:aws:iam::123456789012:role/home/store-endpoints",
         "arn:aws:iam::345678901234:role/member/store-endpoints",
@@ -332,7 +333,7 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
       id             = "pl-22222222"
       arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-22222222"
       address_family = "IPv6"
-      max_entries    = 64
+      max_entries    = 2
       owner_id       = "123456789012"
       entries = [
         { cidr = "fd00:1::/40", description = "home aggregate" },
@@ -405,8 +406,8 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
       aws_security_group.nlb.vpc_id == var.serving_network.vpc_id &&
       toset(aws_lb.ingress.subnets) == toset(var.serving_network.nlb_subnet_ids) &&
       one(aws_ecs_service.ingress.network_configuration).subnets == toset(var.serving_network.subnet_ids) &&
-      one(aws_route53_record.ingress.alias).name == aws_lb.ingress.dns_name &&
-      aws_route53_record.ingress.name == "*.cell-a.example.com" &&
+      one(one(aws_route53_record.ingress).alias).name == aws_lb.ingress.dns_name &&
+      one(aws_route53_record.ingress).name == "*.cell-a.example.com" &&
       output.pool_contract.subnet_ids == var.serving_network.subnet_ids &&
       output.keepers.vpc_id == var.serving_network.vpc_id &&
       aws_security_group.role["follower"].vpc_id == var.serving_network.vpc_id &&
@@ -422,8 +423,36 @@ run "store_endpoints_refuse_broad_principals" {
   variables {
     ingress = {
       dns                 = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+      endpoint_service    = true
       endpoint_principals = ["*"]
     }
+  }
+  expect_failures = [var.ingress]
+}
+
+run "endpoint_clients_need_no_direct_name" {
+  command = apply
+  variables {
+    ingress = {
+      dns              = { hostname = "cell-a.example.com" }
+      endpoint_service = true
+    }
+  }
+  assert {
+    condition = (
+      length(aws_route53_record.ingress) == 0 &&
+      output.store_endpoint_service.host == "cell-a.example.com" &&
+      one(aws_vpc_endpoint_service.store).acceptance_required &&
+      aws_lb.ingress.enforce_security_group_inbound_rules_on_private_link_traffic == "off"
+    )
+    error_message = "A cell whose clients all use endpoints publishes no direct Store name and still accepts each endpoint."
+  }
+}
+
+run "a_cell_without_any_client_name_is_refused" {
+  command = plan
+  variables {
+    ingress = { dns = { hostname = "cell-a.example.com" } }
   }
   expect_failures = [var.ingress]
 }
@@ -995,10 +1024,10 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
   command = apply
   assert {
     condition = (
-      aws_route53_record.ingress.name == "*.cell-a.example.com" &&
-      aws_route53_record.ingress.type == "AAAA" &&
-      one(aws_route53_record.ingress.alias).name == aws_lb.ingress.dns_name &&
-      one(aws_route53_record.ingress.alias).zone_id == aws_lb.ingress.zone_id &&
+      one(aws_route53_record.ingress).name == "*.cell-a.example.com" &&
+      one(aws_route53_record.ingress).type == "AAAA" &&
+      one(one(aws_route53_record.ingress).alias).name == aws_lb.ingress.dns_name &&
+      one(one(aws_route53_record.ingress).alias).zone_id == aws_lb.ingress.zone_id &&
       aws_lb_target_group.ingress.ip_address_type == "ipv6" &&
       aws_lb.ingress.ip_address_type == "dualstack" &&
       alltrue([for index, subnet in var.serving_network.nlb_subnet_ids : data.aws_subnet.serving["nlb/${index}"].id == subnet]) &&

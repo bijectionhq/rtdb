@@ -416,22 +416,30 @@ variable "ingress" {
     Supply the PEM anchors for workload pool certificates
     (client_ca_pem defaults to the cell CA), and the private DNS zone and Store suffix.
     Clients name pool p as p.<hostname> through a wildcard record in their VPC.
-    Only the named IAM roles can request Store PrivateLink endpoints.
-    An empty set leaves the cell without an endpoint service.
+    A null dns.zone_id publishes no direct name: every client then uses an endpoint in its own VPC.
+    endpoint_service creates the Store PrivateLink service. Only exact IAM roles can request endpoints.
+    endpoint_principals names them all here. When null, each modules/store-endpoint adds its own role.
   EOT
   type = object({
     client_ca_pem       = optional(string)
-    endpoint_principals = optional(set(string), [])
+    endpoint_service    = optional(bool, false)
+    endpoint_principals = optional(set(string))
     dns = object({
-      zone_id  = string
+      zone_id  = optional(string)
       hostname = string
     })
   })
   validation {
-    condition = alltrue([for principal in var.ingress.endpoint_principals :
-      can(regex("^arn:${local.partition}:iam::[0-9]{12}:role/([a-zA-Z0-9+=,.@_-]+/)*[a-zA-Z0-9+=,.@_-]{1,64}$", principal))
-    ])
+    condition = var.ingress.endpoint_principals == null ? true : (
+      length(var.ingress.endpoint_principals) > 0 && alltrue([for principal in var.ingress.endpoint_principals :
+        can(regex("^arn:${local.partition}:iam::[0-9]{12}:role/([a-zA-Z0-9+=,.@_-]+/)*[a-zA-Z0-9+=,.@_-]{1,64}$", principal))
+      ])
+    )
     error_message = "Name each PrivateLink endpoint provisioning role by its exact IAM role ARN in the cell partition."
+  }
+  validation {
+    condition     = var.ingress.endpoint_service || (var.ingress.endpoint_principals == null && var.ingress.dns.zone_id != null)
+    error_message = "Without an endpoint service, supply the direct DNS zone and no endpoint principals."
   }
   validation {
     condition = (

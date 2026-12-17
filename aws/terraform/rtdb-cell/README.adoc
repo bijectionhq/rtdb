@@ -49,8 +49,11 @@ An omitted bound commissions a signed founder entry with an absent bound.
 | `operator_principals` | Operator names mapped to sets of IAM principal ARNs allowed to assume the corresponding home-account issuance roles.
 | `storage` | The storage domain, an optional object prefix and the `domainStorage` timings. `legal_erasure_bound` is required and is a legal-regime choice (how long after an erase every version of its units may remain in the database's files; the engine's own default of `P30D` is never inherited here). `erase_rewrite_bound` (`P28D`), `erase_window` (`P1D`), `erase_inflight` (`PT1H`) and `erase_rewrite_throughput` (64 MiB/s) are companion legal-regime choices; the engine refuses a set that does not fit inside the legal bound.
 | `ingress`, `ingress_tasks` | The Store DNS suffix and private zone, optional client CA anchors and edge task sizing.
-The optional `ingress.endpoint_principals` set names exact IAM role ARNs allowed to request PrivateLink endpoints.
-An empty set (the default) creates no endpoint service.
+`ingress.endpoint_service` creates the Store's PrivateLink service and is off by default.
+With it, `ingress.endpoint_principals` can name every exact IAM role ARN allowed to request an endpoint.
+Leave it null when client VPCs join and leave on their own: each `modules/store-endpoint` then adds its own `provisioning_role_arn`.
+Use one of the two, because the cell root removes any role its list does not name.
+A null `ingress.dns.zone_id` publishes no direct wildcard, for a cell whose clients all use endpoints.
 | `node_configuration_secret`, `secrets_kms_key_arns` | Optional node engine settings for every pool, read by the node execution role.
 They state no `authn`: the launcher appends the node's `authn` from `configured_access`, and a node whose secret repeats the key refuses to start.
 | `allow_domain_rebind` | Break-glass: let the control role delete any pool's storage-domain binding.
@@ -69,7 +72,7 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 | `pool_contract` | Pass unchanged as `cell` to every pool and member network root. It includes the Cell cluster, serving subnets and role groups, the member transit contract, and the shared storage, deployment, grants and identity settings.
 | `genesis_databases` | Map keyed by `<role>/<pool_class>` whose values contain `database_id`, `pool`, and `name` strings. The UUID is available after the first apply, and `pool` is the initial route.
 | `ingress_endpoint` | The Store `host`, shared TLS `port` (5432), serving `vpc_id`, `nlb_security_group_id` and the `store_client_security_group_id` to attach to authorized clients in that VPC.
-| `store_endpoint_service` | The PrivateLink service ID, name, Store host and port for `modules/store-endpoint`, or null without endpoint principals.
+| `store_endpoint_service` | The PrivateLink service ID, name, Store host and port for `modules/store-endpoint`, or null unless `ingress.endpoint_service` is set.
 | `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
 | `registers` | The registers bucket and the control role.
 | `keepers` | The keepers' serving VPC, zones, security group, role and timings.
@@ -269,14 +272,15 @@ It renders the read follower's statements too: a node's reads, `kms:Decrypt` onl
 
 The internal NLB admits direct TCP 5432 only from the serving VPC's `store_client` security group.
 The ingress task accepts TCP 5432 only from the NLB group, including health checks.
-Store publishes one wildcard AAAA alias in the serving VPC to the NLB, whose target group reaches the ingress tasks over IPv6.
+With a direct DNS zone, Store publishes one wildcard AAAA alias in that zone to the NLB, whose target group reaches the ingress tasks over IPv6.
 The Network Load Balancer requires dual-stack subnets to expose IPv6, so its subnets are supplied separately from the Fargate task subnets.
 Fargate can use IPv6-only task subnets in supported Regions with an Amazon ECR dual-stack image URI and IPv6 egress to AWS services.
 Task subnets with local IPv4 use their VPC NAT path for AWS HTTPS endpoints.
 Every workload that runs customer code lives in the member's separate sandbox VPC, whose ranges are absent from the trusted list and which has no transit attachment.
 Home ingress serves bootstrap only.
 When the Cell enables member transit, its Store NLB and ingress tasks move to the trusted member VPC that supplies `serving_network`, alongside its Cell-owned pools and keepers.
-The member owner shares those serving and keeper subnets to the Cell account, provisions their attachment and routes, and associates the Cell's Store private zone using Route 53 Profiles.
+The member owner shares those serving and keeper subnets to the Cell account, and provisions their attachment and routes.
+Every client VPC, Home included, then reaches the Store through its own endpoint and the endpoint's local private zone.
 The Cell account retains the attested ingress and keeper roles.
 The trusted IPv6 prefix list gives no access to the Store NLB.
 Cell-owned nodes accept the same-VPC edge's spliced client connections from the ingress security group on port 6432; other member nodes use the Cell's trusted IPv6 prefix list.
@@ -294,13 +298,14 @@ Reserve the NLB and ingress task groups for those resources alone.
 Keep guest-code sandboxes outside every Store client group.
 
 For clients in another VPC or account, use PrivateLink even when transit routes exist.
-In the cell root, name the exact IAM roles that provision interface endpoints in those VPCs.
+In the cell root, enable the endpoint service and name the exact IAM roles that provision interface endpoints in those VPCs, or pass each role to its own endpoint module.
 For example, set this argument on the cell module.
 
 [source,hcl]
 ----
 ingress = {
   dns                 = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+  endpoint_service    = true
   endpoint_principals = ["arn:aws:iam::345678901234:role/network/store-endpoints"]
 }
 ----
@@ -309,7 +314,7 @@ Apply `modules/store-endpoint` once per approved remote VPC in the cell region u
 Run it under trusted deployment automation with the named role in the VPC owner account and a separate cell provider authorized to accept connections to this service.
 Select IPv6-only subnets in supported physical availability zones, at most one per zone.
 Enable VPC DNS support and DNS hostnames.
-The module creates a private zone for the Store suffix in this VPC, so keep the serving VPC's zone association local to the serving VPC.
+The module creates a private zone for the Store suffix in this VPC, so no other zone of that name may be associated with it.
 The example uses a local checkout of the released cell module.
 
 [source,hcl]
@@ -332,6 +337,7 @@ The cell provider accepts the specific endpoint after the group rule is in place
 The local wildcard AAAA alias directs `<pool>.<host>` to the regional endpoint and preserves the TLS name.
 PrivateLink traffic skips the NLB's source check, so restrict endpoint and group changes to trusted deployment roles and never accept other endpoints.
 To revoke access, destroy the endpoint module or reject the connection as well as removing the role from `endpoint_principals`.
+Destroying a module that was given `provisioning_role_arn` removes that role too.
 
 == Replacing an `rtdb-cluster` cell
 

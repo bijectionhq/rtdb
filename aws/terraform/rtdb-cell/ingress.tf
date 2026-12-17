@@ -164,7 +164,7 @@ resource "aws_lb" "ingress" {
 
   # PrivateLink conveys no source group to the NLB. Each accepted endpoint
   # enforces its local store_client reference. Direct traffic always takes the rule above.
-  enforce_security_group_inbound_rules_on_private_link_traffic = length(var.ingress.endpoint_principals) == 0 ? "on" : "off"
+  enforce_security_group_inbound_rules_on_private_link_traffic = var.ingress.endpoint_service ? "off" : "on"
 
   lifecycle {
     precondition {
@@ -222,7 +222,7 @@ resource "aws_lb_listener" "ingress" {
 }
 
 resource "aws_vpc_endpoint_service" "store" {
-  count                      = length(var.ingress.endpoint_principals) == 0 ? 0 : 1
+  count                      = var.ingress.endpoint_service ? 1 : 0
   network_load_balancer_arns = [aws_lb.ingress.arn]
   supported_ip_address_types = ["ipv6"]
   allowed_principals         = var.ingress.endpoint_principals
@@ -231,7 +231,7 @@ resource "aws_vpc_endpoint_service" "store" {
   depends_on                 = [aws_lb_listener.ingress]
 }
 
-# The wildcard publishes only the edge's IPv6 addresses for every pool.
+# The wildcard publishes only the edge's IPv6 addresses for every pool, to direct clients in the zone's VPC.
 resource "aws_route53_record" "ingress" {
   zone_id = var.ingress.dns.zone_id
   name    = "*.${var.ingress.dns.hostname}"
@@ -241,6 +241,7 @@ resource "aws_route53_record" "ingress" {
     zone_id                = aws_lb.ingress.zone_id
     evaluate_target_health = false
   }
+  count = var.ingress.dns.zone_id == null ? 0 : 1
 }
 
 # The ingress reads pool membership and the cell's routes. Its dedicated identity terminates HTTP/2 client TLS and

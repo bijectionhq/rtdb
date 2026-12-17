@@ -66,6 +66,28 @@ run "only_local_store_clients_can_reach_the_accepted_endpoint" {
   }
 }
 
+run "the_cell_admits_only_the_role_that_creates_the_endpoint" {
+  command = apply
+  variables {
+    provisioning_role_arn = "arn:aws:iam::345678901234:role/network/store-endpoints"
+  }
+  assert {
+    condition = (
+      one(aws_vpc_endpoint_service_allowed_principal.store).vpc_endpoint_service_id == var.service.id &&
+      one(aws_vpc_endpoint_service_allowed_principal.store).principal_arn == var.provisioning_role_arn
+    )
+    error_message = "The service admits the endpoint's exact provisioning role."
+  }
+}
+
+run "a_client_cannot_admit_an_account_or_wildcard" {
+  command = plan
+  variables {
+    provisioning_role_arn = "arn:aws:iam::345678901234:root"
+  }
+  expect_failures = [var.provisioning_role_arn]
+}
+
 run "a_client_cannot_choose_another_port" {
   command = plan
   variables {

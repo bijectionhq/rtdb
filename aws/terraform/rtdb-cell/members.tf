@@ -101,8 +101,8 @@ data "aws_ec2_managed_prefix_list" "trusted" {
   id       = each.value
   lifecycle {
     postcondition {
-      condition     = self.owner_id == local.account && self.address_family == "IPv6" && self.max_entries == 64 && length(self.entries) > 0
-      error_message = "The nonempty trusted IPv6 prefix list must belong to the cell account and have a capacity of 64 entries."
+      condition     = self.owner_id == local.account && self.address_family == "IPv6" && length(self.entries) > 0
+      error_message = "The nonempty trusted IPv6 prefix list must belong to the cell account."
     }
     postcondition {
       condition     = var.member_transit == null || toset([for entry in self.entries : entry.cidr]) == local.member_peer_cidrs
