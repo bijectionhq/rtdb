@@ -46,8 +46,8 @@ Ledger rules:
 
 ## P3 PlacementToken::continues
 
-- status: written dc2fba27fa
-- files: `rust/crates/node` catalog placement (`PlacementToken`, `PlacementAt`, `PlacementOrigin::SameWriterRoll`) (`0d3ec78b01`)
+- status: written dc2fba27fa (superseded by `P6-04-placement-is-the-tenure` and `P7-10-authority-and-tenure`)
+- files: `rust/crates/node` catalog placement (`PlacementToken`, `PlacementAt`, `PlacementOrigin::SameWriterRoll`) (`0d3ec78b01`) — deleted in `023c9cfdf6`; `verification/rtdb/RTDB/Serve/Placement.lean` still models the deleted Phase 3 `(database, version, segment)` token and must be replaced under `P7-10-authority-and-tenure`
 - obligation: a token minted at `(database, version, segment)` continues only at that head, or through `SameWriterRoll` to a later version of the same database; every other head CAS (wake, failover, handoff, move, restore, End, declared loss) places afresh.
 - maps-to: `allium/rtdb-multi.allium` `NativeSqlCheckpointReads`
 - mutation-controls: accept an equal segment at another version; accept a roll to another database; accept a roll to an earlier version.
@@ -3614,4 +3614,117 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - `rtdb-cell-due` `due_queue::tests::due_bucket_names_preserve_the_claim_bytes_and_rank_key`
   - `rtdb-identity-issuer` `pool_domains::tests::pool_domain_envelopes_use_the_cell_format_and_a_single_safe_segment`
 - maps-to: `spec/storage.allium` `CreateOnlyRegister`, `CompareAndSwapRegister`; `02-contract.md`; `01-contract.md` Regime II.
+- Verify: none yet.
+
+## P7-10-authority-and-tenure Placement, writer epoch, residency and delayed callbacks reconcile with real ownership
+
+- status: todo
+- note: Phase 7 lane 10. Source only; nothing was compiled, tested, linted, generated or proved. Builds on `P6-04-placement-is-the-tenure`, `P6-01-tenure-is-an-epoch`, `P6-06-cancelled-restore`, and `P4-11-tenure-binding`. Codex-only proof implementation (`verification/rtdb/**` was not edited by Lane 10).
+- supersedes: `verification/rtdb/RTDB/Serve/Placement.lean` (stale Phase 3 model: `Head { database, version, segment }`, `Origin`, `CanRoll`, `RollChain`, where `CanRoll` accepted any higher `HeadVersion` on the same database with no `writer_epoch`, no real ownership, no restore, no stale reopen claim, and no delayed callbacks). Replace `RTDB.Serve.Placement` in full and update `verification/rtdb/TRACE.md` and `verification/rtdb/inventory.tsv`; do not keep the deleted Phase 3 token beside the replacement.
+- files:
+  - `rust/crates/database/src/attached.rs` (`AttachmentGeneration`, `LocalCatalog::{insert_open, reopen, reopens, reopen_settled, detach}`)
+  - `rust/crates/session/src/connection/attached_connection.rs` (`SessionPlacement::{check_open, answer_release, while_placed, wait_for_admitted_reopen}`, `Node::admit_attached`)
+  - `rust/crates/session/src/serving/held_query_delivery.rs` (`HeldQueryDelivery::before_page`)
+  - `rust/crates/cell/src/residency.rs` (`Seated`, `TenancyState`, `Residency::has_unserved_seat`, `Holdings::{attach, swap_state, enter, leave, record_progress}`)
+  - `rust/crates/cell/src/lifecycle/seats/wake.rs` (`Seats::{seat_from, roll}`)
+  - `rust/crates/cell/src/lifecycle/seats/parking.rs` (`Seats::park_for`)
+  - `rust/crates/cell/src/lifecycle/seats/restore.rs` (`Seats::restore`, `restore_private`, `expose_stamped_head`)
+  - `rust/crates/cell/src/agent/residency.rs` (`NodeServing::{settle_unparked, serve_unparked, park, park_idle, refresh_parked, reseal, prune_history, plan_jobs}`, `Parking::drop`, `InUse::drop`)
+  - `rust/crates/cell/src/lifecycle/acts/on_writer.rs` (`LifecycleActs::on_writer_locked`)
+  - `rust/crates/cell/src/node_dues.rs` (`fire_after_erase`, `fire_hold_fence_close`)
+  - `rust/crates/cell/src/handoff.rs` (`LocalPreWarmTarget::pre_warm_seat`, `PreWarmedSeat::activate_after_fence`)
+  - `rust/crates/log/src/scoped_head.rs` (`roll_epoch`, `restore_register_cas`, `cancel_unstarted_restore`, `cancel_fenced_empty_restore`)
+  - `rust/crates/writer/src/pipeline/seat.rs` (`open_writer`, `SeatLifecycle`)
+  - `rust/crates/writer/src/due.rs` (`DueSet::apply_report`, `ReportPosition`)
+  - `rust/crates/adapter-server/src/data/service.rs` (compile-break fix removing deleted `AttachmentAt` fixture calls)
+- model (replacement for `RTDB.Serve.Placement`):
+  ```lean
+  structure Token where
+    database : Nat
+    epoch : Nat
+    deriving DecidableEq, Repr
+
+  def Token.continues (current earlier : Token) : Bool :=
+    current == earlier
+
+  inductive HeadKind where
+    | hot (writer : Nat) (epoch : Nat) (segment : Nat)
+    | cold (epoch : Nat)
+    | ended
+    deriving DecidableEq, Repr
+
+  structure RegisterHead where
+    version : Nat
+    kind : HeadKind
+    deriving DecidableEq, Repr
+
+  inductive HeadTransition where
+    | birth
+    | coldWake (writer : Nat)
+    | sameWriterRoll (writer : Nat) (priorEpoch : Nat)
+    | annexWrite
+    | takeover (writer : Nat)
+    | handoff (successor : Nat)
+    | movePool (destPool : Nat)
+    | park
+    | restoreCold (successorEpoch : Nat)
+    | stampedRestore (preservedEpoch : Nat)
+    | cancelledPrivateRestore (nonce : Nat)
+    | terminate
+    deriving DecidableEq, Repr
+
+  structure SeatRef where
+    id : Nat
+    token : Token
+    served : Bool
+    deriving DecidableEq, Repr
+
+  structure CatalogSlot where
+    attached : Option (Nat × Token)        -- (attachmentId, placement token)
+    reopenClaim : Option (Nat × Token)     -- (claimId, placement token being reopened)
+    deriving DecidableEq, Repr
+  ```
+- propositions:
+  1. **Carried epoch & register monotonicity.** Along every public head history of database `d`, `head.version` increases strictly on every non-cancelled transition; `epoch <= head.version` on every `Hot` and `Cold` head; every tenure-starting `Hot` seal (`coldWake`, `takeover`, `handoff`, `resume`) installs `epoch = next.version` (strictly greater than every earlier public `head.version` and `epoch`); `restoreCold` installs `Cold(v_end, epoch = base.version + 1)` with `epoch > observed.epoch`; `stampedRestore` preserves `predecessor_epoch` on the parked `Cold` head while its next `coldWake` installs `Hot(v_wake, epoch = v_wake > v_end)`; `sameWriterRoll` and `annexWrite` alone preserve `epoch`. Every `TenancyState::Held(Seated { writer_epoch, seat, .. })` installed by `Seats::seat_from`, `Seats::roll`, or `PreWarmedSeat::activate_after_fence` satisfies `Seated.writer_epoch == opened Role::Writer(epoch) == AttachmentGeneration.writer_epoch == head.writer_epoch`, and `Seats::roll` under `scoped_heads` requires `new_epoch == prior_epoch`.
+  2. **Placement exactness.** Two public attachments `a`, `b` of database `d` satisfy `b.token.continues a.token` iff every public transition strictly between `a`'s install and `b`'s install is `sameWriterRoll` or `annexWrite` (equivalently, `a` and `b` lie in the same writer tenure). Takeover, handoff (even away and back to the same node), failover back, park + cold wake on the same node, pool move away and back, committed restore + wake, stamped restore + wake, and terminal End all yield `continues = false`.
+  3. **Reopen claim eviction & `check_open` soundness.** A `ReopenClaim` for `t_old` never extends placement continuity across a non-continuing attachment `t_new`: `insert_open(t_new)` atomically clears any `reopenClaim` with `!t_new.continues(t_old)` and wakes waiting stale sessions; `SessionPlacement::check_open` admits a reopen claim only when `catalog.attached.isNone` and `reopens(name, t_old)`; `SessionPlacement::answer_release` and `HeldQueryDelivery::before_page` wait across a same-tenure reopen and reject any replacement tenure.
+  4. **No orphaned unserved `Held` seat.** Whenever a turn (`wake`, `handoff`, `park`, `park_idle`, `refresh_parked`, `on_writer`, `fire_after_erase`, `fire_hold_fence_close`) finishes outside an active serving loop on node `N`, either `TenancyState` is `Released`, or a `ServingAttachment` is attached for the exact `Seat` (so `has_unserved_seat == false` and the idle tick supervises and parks it). Specifically: a fenced roll inside `Seats::park_for` whose park subsequently fails never leaves the replacement seat unserved; a failed `park` / `park_idle` / `refresh_parked` reconciles via `settle_unparked` (serving on eligible nodes, releasing on draining/ineligible nodes); a transient due wake on a parked non-suspended database treats the unserved `SeatKind::Serving` seat as transient and parks/releases it.
+  5. **`on_writer` hygiene.** `LifecycleActs::on_writer_locked` checks `run_hygiene(db)` before acting on a `Held` seat, releasing any seat whose head moved to another writer, epoch, `Cold`, or `End` before invoking the closure or parking.
+  6. **Delayed callback isolation.** Every delayed callback (`Parking::drop`, `InUse::drop`, `Holdings::record_progress`, `NodeServing::plan_jobs`, `NodeServing::prune_history`, `DueSet::apply_report`, `MaintenancePermit`, `ResidentTenures`, `RootRegister`, `WriterCore::require_scope_admitting`, `StandingScope`) carries its exact `Seat` pointer (`Weak::ptr_eq` / `Arc::ptr_eq`) or `writer_epoch` rank and has zero effect on any replacement `Seat` or higher-epoch tenure.
+  7. **Cancelled private restore isolation.** Under `P6-06-cancelled-restore` (and `HeadSettlement.lean` C13-13), a cancelled private restore (`cancel_unstarted_restore`, `cancel_fenced_empty_restore`) never enters `Residency`, `LocalCatalog`, or `ServingScope`, and restores the register to `base` with a fresh header nonce; therefore a subsequent public wake at `base.version + 1` never inherits a session placement, due rank, or seat callback from the cancelled private writer.
+- refinement map:
+  - `Token.{database, epoch}` ↔ `rtdb_database::attached::AttachmentGeneration.{database, writer_epoch}`
+  - `Token.continues` ↔ `AttachmentGeneration::continues`
+  - `CatalogSlot.{attached, reopenClaim}` ↔ `LocalCatalog.{value, reopening}` (`insert_open`, `reopen`, `reopens`, `reopen_settled`, `detach`)
+  - `SeatRef.{id, token, served}` ↔ `TenancyState::Held(Seated { writer_epoch, seat, .. })` + `Entry.attachment` (`Residency::has_unserved_seat`)
+  - `HeadTransition::sameWriterRoll` ↔ `rtdb_log::scoped_head::roll_epoch` preserving `predecessor_epoch` and `Seats::roll` checking `writer_epoch == prior_epoch`
+  - `HeadTransition::handoff` ↔ `PreWarmedSeat::activate_after_fence` checking `won.version.0 > self.predecessor_epoch` and opened `Role::Writer(epoch) == successor_epoch`
+  - `HeadTransition::restoreCold` / `stampedRestore` / `cancelledPrivateRestore` ↔ `Seats::restore` (`restore_private`, `expose_stamped_head`), `scoped_head::{restore_register_cas, cancel_unstarted_restore, cancel_fenced_empty_restore}`
+  - `on_writer` hygiene ↔ `LifecycleActs::on_writer_locked` calling `self.heads.run_hygiene(db)`
+  - Delayed callbacks ↔ `Parking::drop` / `InUse::drop` / `Holdings::record_progress` (`Weak::ptr_eq`), `NodeServing::plan_jobs` (`Arc::ptr_eq` before `job_root()`), `NodeServing::prune_history` (`hold.attachment.upgrade()`), `DueSet::apply_report` (`ReportPosition` rank)
+- rejection histories (each must be proved rejected / isolated by the model):
+  1. **Takeover + ABA on same node with held reopen claim:** Node N holds D at epoch 3, starts `reopen("orders")` and detaches; M seals takeover at epoch 5; N wins back D at epoch 8 and calls `insert_open` while epoch 3's `Reopen` guard is still alive. Epoch 3's reopen claim is evicted immediately, `reopen_settled` wakes, `check_open` and `answer_release` reject epoch 3's stale session, and `continues(8, 3) = false`.
+  2. **Park + cold wake on same node:** N holds D at epoch 3, parks to `Cold(v=4, epoch=3)`, wakes on N to `Hot(v=5, epoch=5)`. Session from epoch 3 is rejected (`continues(5, 3) = false`).
+  3. **Committed restore + post-restore wake:** N holds D at epoch 3 (`v=4`), restores to `v_target` installing `Cold(v=5, epoch=5)`, then wakes on N at `Hot(v=6, epoch=6)`. Session from epoch 3 is rejected (`continues(6, 3) = false`).
+  4. **Stamped restore + post-restore wake:** Parked `Cold(v=4, epoch=3)` restored via `expose_stamped_head` at `target == frontier` preserves `epoch=3` on `Cold(v=5, epoch=3)`; subsequent wake installs `Hot(v=6, epoch=6)`. Session from epoch 3 is rejected (`continues(6, 3) = false`).
+  5. **Cancelled private restore:** Private restore opens private writer at `v = base + 1`, cancels back to `base` with fresh nonce, never publishes to `Residency` or `LocalCatalog`; later public wake at `base + 1` shares no session, seat, or due rank with the cancelled writer.
+  6. **Stale `on_writer` seat:** N still holds `Seated(epoch=3)` locally after M took over at epoch 5 (or parked/ended D). `on_writer_locked` runs `run_hygiene(db)`, releases `Seated(epoch=3)`, and never runs the writer callback against epoch 3.
+  7. **Failed park after fenced roll:** `Seats::park_for` runs a fenced `self.roll` (detaching the serving attachment and installing a new unserved `Seated`), then `park_cold` or `observe` fails. Either `park_for` releases it on non-recoverable refusal or `NodeServing::settle_unparked` serves it again on an eligible node (or releases it on a draining/ineligible node), never leaving `has_unserved_seat == true`.
+  8. **Transient due wake on parked non-suspended database:** `fire_after_erase` or `fire_hold_fence_close` wakes a parked non-suspended database (opening unserved `SeatKind::Serving`), detects `has_unserved_seat == true`, and parks (or releases on park error) instead of stranding the seat.
+  9. **Mismatched `PreWarmedSeat` activation / mismatched `seat_from` writer role:** A pre-warmed seat whose won version does not exceed `predecessor_epoch` or whose opened `Role::Writer` epoch disagrees with `successor_epoch` shuts down its handle and returns `Err` without seating; `seat_from` likewise rejects and shuts down any writer whose opened `Role::Writer` epoch disagrees with `seated_epoch`.
+  10. **Delayed callbacks after seat replacement:** After seat `S1` (epoch 3) is replaced by `S2` (epoch 8, or self-sealed `S2` at epoch 3): delayed `Parking::drop(S1)` does not clear `S2`'s `Usage::Parking`; delayed `InUse::drop(S1)` does not decrement `S2`'s request count; delayed `record_progress(S1)` does not mark `S2` appended; delayed `plan_jobs(S1)` exits before calling `S1.writer().job_root()` and does not update `S2`'s `JobPlan`; delayed `prune_history` uses `hold.attachment.upgrade()` rather than re-fetching `self.seats().held(db)`.
+- negative controls (each mutant must fail the corresponding law):
+  - (a) Restore Phase 3 `CanRoll` (`after.database == before.database && before.version < after.version`): breaks (2) on Histories 1, 2, 3, 4.
+  - (b) Omit `insert_open` eviction of non-continuing `reopening` claims or drop the `database().is_err()` check in `check_open`: breaks (3) on History 1.
+  - (c) Omit `while_placed` in `SessionPlacement::answer_release`: breaks streaming-page continuity across a same-writer self-seal roll.
+  - (d) Omit `Role::Writer(opened_epoch) == seated_epoch` check in `seat_from` or `writer_epoch == prior_epoch` check in `Seats::roll` or `won.version.0 > self.predecessor_epoch` check in `PreWarmedSeat::activate_after_fence`: breaks (1) on History 9.
+  - (e) Revert `settle_unparked` to handle only `UncertifiedCoverage` or omit `settle_unparked` in `NodeServing::park`, or revert `transient` in `node_dues.rs` to `seated.transient_erase()` only: breaks (4) on Histories 7 and 8.
+  - (f) Remove `self.heads.run_hygiene(db)` from `LifecycleActs::on_writer_locked`: breaks (5) on History 6.
+  - (g) Remove `Arc::ptr_eq` check before `serving.writer().job_root()` in `plan_jobs`, or re-fetch `self.seats().held(db)` in `prune_history`, or drop `Weak::ptr_eq` in `Parking::drop` / `InUse::drop`: breaks (6) on History 10.
+- pre-existing shell drift observed (Codex-owned; untouched by Lane 10): `verification/rtdb/shells/standing.json` still matches an older `matches!(&committed, SealOutcome::Sealed ...)` pattern in `rust/crates/cell/src/lifecycle/seats/wake.rs` that was already simplified before Phase 7 Lane 10. Re-bind under Codex proof maintenance.
+- regression sources (authored, unrun):
+  - `rust/crates/database/src/attached.rs` `placement_tests::{a_claim_held_across_a_takeover_does_not_join_the_tenures, a_placement_is_continued_exactly_within_its_own_tenure}`
+  - `rust/crates/cell/src/agent/residency.rs` `{unserved_held_seat_is_distinguished_from_serving_and_released, requests_and_progress_follow_the_owning_attachment}`
+  - `rust/crates/host/tests/cell.rs` `{a_session_reads_on_across_a_fenced_self_seal, a_park_and_a_wake_on_the_same_node_end_a_sessions_placement, a_handoff_away_and_back_ends_a_sessions_placement, a_statement_prepared_before_a_handoff_away_and_back_is_not_delivered, a_failover_back_ends_a_sessions_placement, a_restore_in_place_ends_a_sessions_placement, a_pool_move_away_and_back_ends_a_sessions_placement, a_drop_ends_a_sessions_placement}`
+- maps-to: `spec/log.allium` `HeldSeatAnswersOnlyForItsTenure`, `SegmentFenceRejectsStaleEpoch`; `verification/rtdb/TRACE.md` (`RTDB.Serve.Placement`, `RTDB.Writer.Tenure`).
 - Verify: none yet.

@@ -184,6 +184,7 @@ pub struct CutoverReport {
 pub struct PreWarmedSeat {
     handle: Arc<WriterHandle>,
     ready: PreWarmReady,
+    predecessor_epoch: u64,
 }
 
 impl PreWarmedSeat {
@@ -206,20 +207,21 @@ impl PreWarmedSeat {
         parked_cut: Lsn,
     ) -> Result<(Arc<WriterHandle>, CutoverReport)> {
         let cutover_started = Instant::now();
-        if won.version.0 <= self.ready.head_version.0 {
+        if won.version.0 <= self.ready.head_version.0 || won.version.0 <= self.predecessor_epoch {
             return Err(Anomaly::from_code(
                 rtdb_cell_records::errors::TAKEOVER,
                 format!(
-                    "Refused pre-warmed writer activation for {}: successor epoch {} is not strictly above predecessor {}",
-                    self.ready.db_id, won.version.0, self.ready.head_version.0
+                    "Refused pre-warmed writer activation for {}: successor epoch {} is not strictly above predecessor version {} / epoch {}",
+                    self.ready.db_id, won.version.0, self.ready.head_version.0, self.predecessor_epoch
                 ),
             ));
         }
         let successor_epoch = WriterEpoch(won.version.0);
         self.handle.open_writer_with_grant(won, grant).await?;
         match self.handle.status().role {
-            Role::Writer(epoch) if epoch == successor_epoch => {}
+            Role::Writer(epoch) if epoch == successor_epoch && epoch.0 > self.predecessor_epoch => {}
             other => {
+                let _ = self.handle.shutdown().await;
                 return Err(Anomaly::from_code(
                     rtdb_cell_records::errors::TAKEOVER,
                     format!("Pre-warmed activation did not seat expected epoch {}: {other:?}", successor_epoch.0),
@@ -266,7 +268,9 @@ impl LocalPreWarmTarget {
         }
         let db = Db(db_id.uuid());
         let read_log = self.log.database(db.0);
-        let head = read_log.head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
+        let observed = read_log.observe_head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
+        let predecessor_epoch = observed.writer_epoch;
+        let head = observed.head;
         if head.pool != read_log.db.pool {
             return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
         }
@@ -330,7 +334,7 @@ impl LocalPreWarmTarget {
                     lag_batches,
                     elapsed: started.elapsed(),
                 };
-                return Ok(PreWarmedSeat { handle, ready });
+                return Ok(PreWarmedSeat { handle, ready, predecessor_epoch });
             }
             if started.elapsed() >= config.timeout {
                 return Err(PreWarmAbort::TimedOut { through, head: live_head });

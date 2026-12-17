@@ -93,15 +93,26 @@ impl Seats {
         // A wake, a failover and a handoff each begin a tenure, whose epoch is the version of its seal.
         let seated_epoch = won.version.0;
         if is_resume && seated_epoch != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
+        if seated_epoch < writer_epoch {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated_epoch}, below the retired floor's successor {writer_epoch}")));
+        }
         let seated_head = won.clone();
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
             let _ = serving.shutdown().await;
             return Ok(SealOutcome::Equivocated(report));
         }
+        let Role::Writer(WriterEpoch(opened_epoch)) = serving.writer().status().role else {
+            let _ = serving.shutdown().await;
+            return Err(not_held(db));
+        };
+        if opened_epoch != seated_epoch {
+            let _ = serving.shutdown().await;
+            return Err(head_moved(db, format!("the opened writer epoch {opened_epoch} differs from the sealed epoch {seated_epoch}")));
+        }
         let tenancy = self.residency.tenancy(db);
         tenancy.swap_state(TenancyState::Held(Seated {
-            writer_epoch: seated_epoch, grant, seat: Arc::clone(&serving), opened, kind,
+            writer_epoch: opened_epoch, grant, seat: Arc::clone(&serving), opened, kind,
         }));
         let committed = match self.commit_seated_standing_on(db, seated_head, next_standing).await {
             Ok(committed) => committed,
@@ -253,7 +264,7 @@ impl Seats {
     /// holds it until that writer serves.
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
-        let Some(Seated { grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
+        let Some(Seated { writer_epoch: prior_epoch, grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
         let status = serving.writer().status();
         match decide::reseal(status.needs_reseal, status.handed_off) {
             Reseal::Keep => return Ok(Rolled::Kept),
@@ -296,6 +307,11 @@ impl Seats {
             let _ = serving.shutdown().await;
             return Ok(Rolled::Released);
         };
+        if self.log(db).scoped_heads.is_some() && writer_epoch != prior_epoch {
+            // A self-seal under scoped heads keeps its tenure's writer epoch; never seat a mismatched epoch.
+            let _ = serving.shutdown().await;
+            return Ok(Rolled::Released);
+        }
         self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
             writer_epoch, grant, seat: serving, opened, kind,
         }));

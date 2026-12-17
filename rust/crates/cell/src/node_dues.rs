@@ -627,9 +627,13 @@ impl NodeDueExecutor {
             let _ = self.acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;
         }
         let ran = self.work.after_erase(issuer, after).await;
-        let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
+        let transient = self.acts.residency().has_unserved_seat(issuer)
+            || self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
         if transient {
             let parking = self.acts.park(issuer).await;
+            if parking.is_err() {
+                self.acts.release_unserved(issuer).await;
+            }
             ran?;
             parking?;
         } else {
@@ -655,7 +659,8 @@ impl NodeDueExecutor {
             acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;
         }
         let ran = self.work.hold_fence_close(due).await;
-        let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
+        let transient = self.acts.residency().has_unserved_seat(issuer)
+            || self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
         let left = if transient {
             let parking = self.acts.park(issuer).await;
             let left = ran?;

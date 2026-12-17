@@ -463,6 +463,12 @@ impl Residency {
     pub fn held_count(&self) -> usize {
         self.holdings.lock().entries.values().filter(|entry| !matches!(entry.state, TenancyState::Released)).count()
     }
+
+    /// Whether `db` holds a seated writer with no attached serving region (transient wake or post-roll gap).
+    pub fn has_unserved_seat(&self, db: Db) -> bool {
+        self.holdings.lock().entries.get(&db)
+            .is_some_and(|entry| matches!(entry.state, TenancyState::Held(_)) && entry.attachment.is_none())
+    }
 }
 
 #[cfg(test)]

@@ -80,6 +80,10 @@ impl LifecycleActs {
         let (_, _, standing) = self.heads.read_standing(db).await?;
         standing.require_not_resuming()?;
         if tenancy.held().is_some() {
+            // Release a stale seat whose tenure the head already left before acting on it.
+            self.heads.run_hygiene(db).await?;
+        }
+        if tenancy.held().is_some() {
             return act(WriterSeat::Serving).await;
         }
         if let Standing::Ended(_) = standing {
@@ -92,10 +96,22 @@ impl LifecycleActs {
         }
         let acted = act(WriterSeat::Transient).await;
         let parked = self.park_locked(db, tenancy).await;
+        if parked.is_err() && self.residency.has_unserved_seat(db) {
+            self.heads.release(db).await;
+        }
         let value = acted?;
         match parked? {
             SealOutcome::Sealed { .. } => Ok(value),
             SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while parking after an act on it; database quarantined"))),
+        }
+    }
+
+    /// Releases `db` under the database's turn only if its writer is still held without a serving attachment.
+    pub(crate) async fn release_unserved(&self, db: Db) {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        if self.residency.has_unserved_seat(db) {
+            self.heads.release(db).await;
         }
     }
 }

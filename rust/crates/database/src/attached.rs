@@ -139,7 +139,24 @@ impl<A: LocalAttachment> LocalCatalog<A> {
         if value.contains_key(database.name()) {
             return Err(Anomaly::from_code(crate::errors::DB_EXISTS, "Database already exists").with_context("db-name", database.name().into()));
         }
-        Arc::make_mut(&mut value).insert(database.name().to_owned(), database);
+        let name = database.name().to_owned();
+        let placement = Arc::clone(database.attachment_generation());
+        Arc::make_mut(&mut value).insert(name.clone(), database);
+        // Any reopen claim for an earlier tenure or another database is superseded the moment a non-continuing
+        // attachment opens at `name`: wake waiting stale sessions so they reject immediately instead of waiting.
+        let superseded = {
+            let mut reopening = self.reopening.lock();
+            if reopening.get(&name).is_some_and(|active| !placement.continues(&active.placement)) {
+                reopening.remove(&name);
+                true
+            } else {
+                false
+            }
+        };
+        drop(value);
+        if superseded {
+            self.reopened.notify_waiters();
+        }
         Ok(())
     }
     /// Removes `name`'s attachment and cancels it.
@@ -222,17 +239,25 @@ mod placement_tests {
         assert!(!catalog.reopens("orders", &replacement));
     }
 
-    /// A claim held while the database changed tenure makes a session wait for the replacement, and no more: the
-    /// replacement answers with its own epoch.
+    /// A claim held while the database changed tenure neither joins the tenures nor keeps stale sessions waiting:
+    /// attaching the replacement tenure supersedes the claim at once and the replacement answers with its own epoch.
     #[tokio::test]
     async fn a_claim_held_across_a_takeover_does_not_join_the_tenures() {
+        use std::{future::poll_fn, task::Poll, time::Duration};
+        use tokio::time::Instant;
+
         let catalog = Arc::new(LocalCatalog::new());
         let before = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 3 };
         catalog.insert_open(Arc::new(Attachment(Arc::new(before)))).unwrap();
         let claim = catalog.reopen("orders");
         catalog.detach("orders").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut stale_wait = std::pin::pin!(catalog.reopen_settled("orders", &before, deadline));
+        assert_eq!(poll_fn(|cx| Poll::Ready(stale_wait.as_mut().poll(cx))).await, Poll::Pending);
+
         catalog.insert_open(Arc::new(Attachment(Arc::new(AttachmentGeneration { writer_epoch: 8, ..before })))).unwrap();
-        assert!(catalog.reopens("orders", &before), "a session of the replaced attachment waits");
+        assert!(!catalog.reopens("orders", &before), "a non-continuing tenure ends the stale reopen claim at once");
+        assert_eq!(poll_fn(|cx| Poll::Ready(stale_wait.as_mut().poll(cx))).await, Poll::Ready(true));
         drop(claim);
         assert!(!catalog.database("orders").unwrap().attachment_generation().continues(&before));
     }

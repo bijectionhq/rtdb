@@ -520,19 +520,23 @@ impl SessionPlacement {
     pub(crate) fn user(&self) -> Option<&str> { self.identity.user_id() }
     pub(crate) fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;
-        // A reopen of the session's own placement leaves it open: its reads wait for the replacement.
+        // A reopen of the session's own placement leaves it open only while the slot is vacant for that reopen:
+        // once any non-continuing attachment occupies `self.database`, the earlier tenure has ended.
         match self.database() {
-            Err(_) if self.node.catalog().reopens(&self.database, self.placement.token()) => Ok(()),
+            Err(_) if self.node.catalog().database(&self.database).is_err()
+                && self.node.catalog().reopens(&self.database, self.placement.token()) => Ok(()),
             attached => attached.map(drop),
         }
     }
     pub(crate) async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
 
     /// The release of one answer page of the session's database, under the principal's current Read admission of its
-    /// own placement.
+    /// own placement, waiting across a same-tenure reopen as [`crate::serving::HeldQueryDelivery`] does.
     pub(crate) async fn answer_release(&self, cancellation: &CancellationToken) -> Result<AnswerRelease> {
-        let (_, admission) = self.node.admit_attached(&self.database, Right::Read, &self.identity, Some(&self.placement()), cancellation).await?;
-        admission.into_answer_release(&self.identity, &self.database, &self.node)
+        self.while_placed(&self.database, || async {
+            let (_, admission) = self.node.admit_attached(&self.database, Right::Read, &self.identity, Some(&self.placement()), cancellation).await?;
+            admission.into_answer_release(&self.identity, &self.database, &self.node)
+        }).await
     }
 
     pub(crate) async fn admit_retained_statement(&self, read: &crate::StatementRead, cancellation: &CancellationToken) -> Result<AnswerRelease> {

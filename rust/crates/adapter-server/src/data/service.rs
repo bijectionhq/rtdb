@@ -2341,7 +2341,7 @@ mod tests {
         use rtdb_cell::seat::Seat;
         use rtdb_cell_due::due_store::DueStore;
         use rtdb_database::{
-            attached::{AttachmentAt, AttachmentGeneration, LocalAttachment, LocalCatalog},
+            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
             serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
         };
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
@@ -2407,10 +2407,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = catalog.attachment_generation_for(
-            "orders",
-            AttachmentAt { database: db_uuid, version: 1, segment: 1 },
-        );
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "orders".into(),
@@ -2567,7 +2564,7 @@ mod tests {
         use rtdb_cell::seat::Seat;
         use rtdb_cell_due::due_store::DueStore;
         use rtdb_database::{
-            attached::{AttachmentAt, AttachmentGeneration, LocalAttachment, LocalCatalog},
+            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
             serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
         };
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
@@ -2633,10 +2630,7 @@ mod tests {
             .with_attachment_access(AttachmentAccess::Open);
 
         let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = catalog.attachment_generation_for(
-            "orders",
-            AttachmentAt { database: db_uuid, version: 1, segment: 1 },
-        );
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
         catalog
             .insert_open(Arc::new(OneAttachment {
                 name: "orders".into(),

@@ -605,7 +605,7 @@ impl NodeServing {
         let kind = WakeKind::Erasure;
         let (_, hold) = self.wake_admitted(database, kind, DispatchBudget::standard()).await?;
         let hold = hold.ok_or_else(not_held)?;
-        let handle = self.seats().held(db).ok_or_else(not_held)?;
+        let handle = hold.attachment.upgrade().ok_or_else(not_held)?;
         let cancellation = tokio_util::sync::CancellationToken::new();
         let result = async {
             handle.writer().flush().await?;
@@ -639,10 +639,21 @@ impl NodeServing {
                 format!("No admission for recovery wake of {db}: {}", cause.dimension()))
         })?;
         let result = self.acts.refresh_park_recovery(db, expected_version).await;
-        if result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::UncertifiedCoverage))) {
-            self.serve_unparked(db).await;
+        if result.is_err() {
+            self.settle_unparked(db).await;
         }
         result
+    }
+
+    /// Reconciles any writer a refused park or refresh left seated without a serving region: a live node serves it
+    /// again so its idle tick supervises and parks it; a draining or ineligible node releases it cleanly.
+    async fn settle_unparked(&self, db: Db) {
+        if !self.residency.has_unserved_seat(db) { return }
+        if self.presence.is_draining() || !self.standing.borrow().may_hold() {
+            self.acts.release_unserved(db).await;
+        } else {
+            self.serve_unparked(db).await;
+        }
     }
 
     /// Serves the writer a refused park or refresh left seated without a serving region, so its idle tick parks it
@@ -657,11 +668,17 @@ impl NodeServing {
         }
     }
 
-    /// Park of a held database (a drain, a displaced node): `LifecycleActs::park`, whose plan reports what the parked
-    /// database owes before and after its seal.
+    /// Park of a held database (a drain, a displaced node, or maintenance): `LifecycleActs::park`, whose plan reports
+    /// what the parked database owes before and after its seal. Any writer left seated without a serving region on
+    /// refusal is served again on an eligible node or released on a draining/displaced one.
     pub async fn park(&self, db_id: DatabaseId) -> Result<()> {
+        let db = Db(db_id.uuid());
         self.plan_jobs(db_id).await?;
-        self.acts.park(Db(db_id.uuid())).await.map(drop)
+        let parked = self.acts.park(db).await.map(drop);
+        if parked.is_err() {
+            self.settle_unparked(db).await;
+        }
+        parked
     }
 
     /// Park when idle (`Hot{me} → Cold{root, through: E}`), once no request uses it: the [`Parking`] guard keeps
@@ -679,8 +696,8 @@ impl NodeServing {
         };
         let parked = self.acts.park(Db(db_id.uuid())).await;
         drop(parking);
-        if parked.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::UncertifiedCoverage))) {
-            self.serve_unparked(Db(db_id.uuid())).await;
+        if parked.is_err() {
+            self.settle_unparked(Db(db_id.uuid())).await;
         }
         parked.map(|_| true)
     }
@@ -779,6 +796,9 @@ impl NodeServing {
         let db = Db(db_id.uuid());
         let Some(tenancy) = self.acts.residency().get(db) else { return Ok(()); };
         let _turn = tenancy.lock_turn().await;
+        if !self.residency.holdings.lock().get(&db_id).is_some_and(|(seated, _)| Arc::ptr_eq(&seated.seat, &serving)) {
+            return Ok(());
+        }
         let home = serving.writer().job_root().await?;
         let inputs = JobInputs { home, owners: Vec::new(), appended };
         {
@@ -933,6 +953,51 @@ async fn requests_and_progress_follow_the_owning_attachment() {
     assert!(holdings.leave(db, &replacement, now));
     assert_eq!(holdings.requests, 0);
     assert_eq!(holdings.take_due(now), vec![db]);
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
+    use crate::residency::{Opened, Seated, TenancyState};
+
+    let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+    let db_id = DatabaseId::from_log_number(7);
+    let db = Db(db_id.uuid());
+    cell.create(db.0).await;
+    let residency = Residency::new(10, 10);
+    assert!(!residency.has_unserved_seat(db));
+
+    let first = Arc::new(Seat::new(cell.reader(db.0).await));
+    let tenancy = residency.tenancy(db);
+    tenancy.swap_state(TenancyState::Held(Seated {
+        writer_epoch: 1,
+        grant: Default::default(),
+        seat: Arc::clone(&first),
+        kind: SeatKind::Serving,
+        opened: Opened { feed_key: Vec::new(), rolled: false },
+    }));
+    assert!(residency.has_unserved_seat(db), "a Held seat without a serving attachment is unserved");
+
+    let now = Instant::now();
+    assert!(residency.holdings.lock().attach(db_id, &first, ServingAttachment {
+        erase_only: None, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(now),
+        jobs: JobPlan::Deferred { recovering: false },
+    }, now));
+    assert!(!residency.has_unserved_seat(db), "attaching the serving region clears unserved state");
+
+    // Replacing the seat (as a fenced roll inside park_for does) detaches the serving attachment and leaves the new seat unserved.
+    let second = Arc::new(Seat::new(cell.reader(db.0).await));
+    tenancy.swap_state(TenancyState::Held(Seated {
+        writer_epoch: 1,
+        grant: Default::default(),
+        seat: second,
+        kind: SeatKind::Serving,
+        opened: Opened { feed_key: Vec::new(), rolled: true },
+    }));
+    assert!(residency.has_unserved_seat(db), "a replacement seat without a serving attachment must be reconciled");
+
+    tenancy.swap_state(TenancyState::Released);
+    assert!(!residency.has_unserved_seat(db), "a released tenancy has no unserved seat");
 }
 
 #[cfg(test)]

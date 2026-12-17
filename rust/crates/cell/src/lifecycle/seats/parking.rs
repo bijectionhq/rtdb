@@ -48,34 +48,50 @@ impl Seats {
 
     pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<Versioned<Head>> {
         if self.held(db).is_none() { return Err(not_held(db)) }
-        if let Rolled::Released = self.roll(db, no_reopening()).await? { return Err(not_held(db)) }
-        let serving = self.held(db).ok_or_else(|| not_held(db))?;
-        let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        let purpose = if matches!(&purpose, ParkPurpose::Idle)
-            && self.residency.get(db).and_then(|tenancy| tenancy.held()).is_some_and(|held| held.transient_erase())
-        {
-            let standing = Standing::read_live(&self.log(db), &before.head).await?;
-            ParkPurpose::Erase { writer_epoch: before.writer_epoch, standing }
-        } else {
-            purpose
+        let reseated = match self.roll(db, no_reopening()).await? {
+            Rolled::Released => return Err(not_held(db)),
+            Rolled::Reseated(_) => true,
+            Rolled::Kept | Rolled::InPlace => false,
         };
-        let authority = match &purpose {
-            ParkPurpose::Idle => None,
-            ParkPurpose::Suspend { identity, standing } => Some((identity.writer_epoch, standing)),
-            ParkPurpose::Erase { writer_epoch, standing } | ParkPurpose::Move { writer_epoch, standing, .. } => {
-                Some((*writer_epoch, standing))
+        let prepared: Result<_> = async {
+            let serving = self.held(db).ok_or_else(|| not_held(db))?;
+            let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            let purpose = if matches!(&purpose, ParkPurpose::Idle)
+                && self.residency.get(db).and_then(|tenancy| tenancy.held()).is_some_and(|held| held.transient_erase())
+            {
+                let standing = Standing::read_live(&self.log(db), &before.head).await?;
+                ParkPurpose::Erase { writer_epoch: before.writer_epoch, standing }
+            } else {
+                purpose
+            };
+            let authority = match &purpose {
+                ParkPurpose::Idle => None,
+                ParkPurpose::Suspend { identity, standing } => Some((identity.writer_epoch, standing)),
+                ParkPurpose::Erase { writer_epoch, standing } | ParkPurpose::Move { writer_epoch, standing, .. } => {
+                    Some((*writer_epoch, standing))
+                }
+            };
+            if let Some((epoch, allowed)) = authority
+                && (before.writer_epoch != epoch || Standing::read_live(&self.log(db), &before.head).await? != *allowed)
+            {
+                return Err(head_moved(db, "the writer changed before the controlled Park"));
+            }
+            let certify = match self.park_recovery.get() {
+                Some(certify) if self.records.read_route(&self.cell, db).await?.is_some() => Some(certify.clone()),
+                _ => None,
+            };
+            let segment = decide::parked_segment(&before.head.value, self.me);
+            Ok((serving, purpose, certify, segment))
+        }.await;
+        let (serving, purpose, certify, segment) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                if reseated {
+                    self.release(db).await;
+                }
+                return Err(error);
             }
         };
-        if let Some((epoch, allowed)) = authority
-            && (before.writer_epoch != epoch || Standing::read_live(&self.log(db), &before.head).await? != *allowed)
-        {
-            return Err(head_moved(db, "the writer changed before the controlled Park"));
-        }
-        let certify = match self.park_recovery.get() {
-            Some(certify) if self.records.read_route(&self.cell, db).await?.is_some() => Some(certify.clone()),
-            _ => None,
-        };
-        let segment = decide::parked_segment(&before.head.value, self.me);
         let parked = match serving.park_cold(certify.clone()).await {
             Ok(parked) => parked,
             Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => return Err(error),
@@ -87,9 +103,27 @@ impl Seats {
                     }
                     let serving = self.held(db).ok_or_else(|| not_held(db))?;
                     // The roll left the writer on a fresh segment, which is the one this park fences.
-                    let rolled = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+                    let rolled = match self.observe(db).await {
+                        Ok(Some(observed)) => observed,
+                        Ok(None) => {
+                            self.release(db).await;
+                            return Err(log_error(Refusal::NotFound));
+                        }
+                        Err(err) => {
+                            self.release(db).await;
+                            return Err(err);
+                        }
+                    };
                     let segment = decide::parked_segment(&rolled.head.value, self.me);
-                    return self.seal_park(db, &serving, serving.park_cold(certify).await?, segment, ParkPurpose::Idle).await;
+                    let parked = match serving.park_cold(certify).await {
+                        Ok(parked) => parked,
+                        Err(err) if err.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => return Err(err),
+                        Err(err) => {
+                            self.release(db).await;
+                            return Err(err);
+                        }
+                    };
+                    return self.seal_park(db, &serving, parked, segment, ParkPurpose::Idle).await;
                 }
                 decide::ParkRefused::Again | decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
                     self.release(db).await;
