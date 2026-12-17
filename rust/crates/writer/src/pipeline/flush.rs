@@ -1206,19 +1206,24 @@ impl FlushWriter<'_> {
             && self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty())
     }
 
+    /// Appends `root_publish`, then runs the chain's erase jobs for the root it publishes. The root is withheld from the
+    /// register as published ([`super::WriterCore::withheld_root`]) from before the append, whose outcome can be
+    /// unknown, until each job ran or is armed as a due item. The `RootPublish` stands either way, so a root whose jobs
+    /// did neither stays pending: a crash then leaves the register saying they are owed, and the next root runs them.
     async fn append_root(
         &mut self, writer_epoch: AppendAuthority, root_publish: RootPublish, retires: bool,
         planned: Option<&rtdb_fold_core::erasure::LedgerMark>, dropped: bool,
     ) -> Result<Option<Lsn>> {
         if !self.root_erasure_current(planned).await? { return Ok(None); }
+        let root = (root_publish.through.0, root_publish.root);
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
+        self.database.seat.withheld_roots = self.database.withheld_root().into_iter().chain(std::iter::once(root)).collect();
         let root_published = self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
-        // The root is registered and published; an erase it escaped is run for it here. A failure re-arms the issuer's
-        // job as a due item, so it does not fail the publish.
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
         }
+        if self.database.flush_cut.unrooted.is_none() { self.database.seat.withheld_roots.clear(); }
         if let Err(error) = self.log_punctures(writer_epoch).await {
             tracing::warn!(code = %error.code, database = %self.database.options.database,
                 "The punctures of the chain's erase jobs were not logged; the next root logs them");
@@ -1425,13 +1430,31 @@ impl FlushWriter<'_> {
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARKED_ROOT_UNAPPLIED, "The parked root did not apply"))?;
         let (frontier, through, root) = (newest.root_publish.frontier, Lsn(newest.root_publish.through.0), newest.root);
         self.database.flush_read().register_roots(writer_epoch, None).await?;
+        self.require_covered_root()?;
         self.drop_covered_segments(writer_epoch).await?;
         let (_, due) = self.database.erasure().due_report(false, Disposition::Parked).await?;
         Ok(Parked { frontier, through, root, publish_at: at, due })
     }
 
+    /// Before a park cuts the root its Cold head publishes: where erase jobs are still owed, publishes a root whose
+    /// append runs them, and refuses the park while they neither ran nor are armed, since the Cold head would publish
+    /// the files they owe and their mark would go with this writer.
+    pub(super) async fn cover_before_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        if self.database.flush_cut.unrooted.is_none() && self.database.withheld_root().is_none() { return Ok(()); }
+        self.publish_current_root(writer_epoch).await?;
+        self.database.flush_read().register_roots(writer_epoch, None).await?;
+        self.require_covered_root()
+    }
+
+    fn require_covered_root(&self) -> Result<()> {
+        if self.database.withheld_root().is_none() { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::PARKING,
+            "The erase jobs of the newest root neither ran nor could be armed; park again once they do"))
+    }
+
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
-    /// past the newest root. With no write to flush, an idle database names a published rewrite only so.
+    /// past the newest root or that root is withheld. With no write to flush, an idle database names a published rewrite,
+    /// or replaces a withheld root, only so.
     pub(super) async fn publish_catalog(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
         if !self.catalog_due(writer_epoch)? { return Ok(None); }
         let at = self.publish_current_root(writer_epoch).await?;
@@ -1452,7 +1475,9 @@ impl FlushWriter<'_> {
         }
         match state.root_publishes.clone() {
             Some((_, newest)) => {
-                if !head.catalog().image_complete(newest.root_publish.frontier) || state.names_newest_root()? {
+                if !head.catalog().image_complete(newest.root_publish.frontier)
+                    || (self.database.withheld_root().is_none() && state.names_newest_root()?)
+                {
                     return Ok(false);
                 }
             }

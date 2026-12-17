@@ -57,19 +57,16 @@ impl ErasureWork<'_> {
     /// own new root, since the issuer's Erasure timer does not know the root exists.
     ///
     /// An issuer whose run fails gets an Erasure due item, due now, so that its job runs again without waiting for the
-    /// issuer's own next pass; where none can be armed, the mark is kept for this writer's next root.
+    /// issuer's own next pass; where none can be armed, the mark is kept, and the root it covers stays unpublished in
+    /// the register until a later root's run ([`FlushWriter::append_root`](super::flush::FlushWriter)). The mark stays
+    /// in place while the jobs run, so a run cut short covers nothing.
     pub async fn cover_unrooted(&mut self) -> Result<()> {
-        let Some(mark) = self.database.flush_cut.unrooted.take() else { return Ok(()) };
+        let Some(mark) = self.database.flush_cut.unrooted.clone() else { return Ok(()) };
         let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = match self.database.chain_of(ancestors).await {
-            Ok(chain) => chain,
-            Err(error) => {
-                self.database.flush_cut.unrooted = Some(mark);
-                return Err(error);
-            }
-        };
+        let chain = self.database.chain_of(ancestors).await?;
         let mut failed = None;
+        let mut armed = true;
         for issuer in chain {
             let ran = async {
                 let newest = rtdb_erase_ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
@@ -80,12 +77,11 @@ impl ErasureWork<'_> {
                 Ok::<_, Anomaly>(())
             }.await;
             if let Err(error) = ran {
-                if !self.database.erasure().arm_erasure(issuer).await {
-                    self.database.flush_cut.unrooted = Some(mark.clone());
-                }
+                armed &= self.database.erasure().arm_erasure(issuer).await;
                 failed.get_or_insert(error);
             }
         }
+        if armed { self.database.flush_cut.unrooted = None; }
         failed.map_or(Ok(()), Err)
     }
 

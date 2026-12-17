@@ -117,6 +117,7 @@ impl SeatLifecycle<'_> {
                 return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
                     "A write is still applying or awaiting settlement; park again once it settles"));
             }
+            self.database.flush_writer().cover_before_park(writer_epoch).await?;
             self.drop_rolled_for_park(writer_epoch).await?;
             // An idle writer opened from the root at this position holds an empty segment, whose fence Logkeeper does not
             // take as a parked basis: order a beacon, so the park's root lies in the segment it seals.

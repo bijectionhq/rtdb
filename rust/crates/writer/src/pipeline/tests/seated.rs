@@ -3609,7 +3609,101 @@ async fn a_failover_keeps_publishing_the_published_root_it_opened_from() {
     drop(first);
     let (second, won) = fail_over(&cell, &log, [2; 32]).await;
     assert_eq!(won.root.through, published.through());
-    assert!(second.seat.withheld_root.is_none());
+    assert!(second.seat.withheld_roots.is_empty());
+}
+
+/// The writer's reclaim port with every erase job refused; each other call goes to `inner`.
+struct RefusedJobs(Arc<dyn crate::reclaim::WriterReclaim>);
+
+#[async_trait::async_trait]
+impl crate::reclaim::WriterReclaim for RefusedJobs {
+    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { self.0.erase_retirement_windows() }
+
+    async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> { self.0.collect(log, head).await }
+
+    async fn run_erasures(&self, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> {
+        Err(Anomaly::from_code(crate::errors::PARKING, "the erase jobs are unavailable"))
+    }
+
+    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { self.0.erasure_behind(database) }
+
+    async fn dispose_ended(
+        &self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
+    ) -> Result<crate::reclaim::DisposalProgress> {
+        self.0.dispose_ended(pool, ended).await
+    }
+}
+
+/// N12-3: a root's `RootPublish` lands while the erase job it owes can neither run nor be armed. The register keeps it
+/// pending, so the debt outlives the writer: a park refuses, and either this writer's next root or a successor's
+/// replaces it. The control arms the job instead, and the root is published at once.
+#[tokio::test]
+async fn a_root_whose_erase_jobs_neither_ran_nor_were_armed_is_not_registered_as_published() {
+    use rtdb_fold_persisted::durable_roots::durable_point;
+
+    for (armable, crash) in [(true, false), (false, false), (false, true)] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, cold) = born(&cell, &log).await;
+        let mut writer = wake(&cell, &handle, cold).await;
+        writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+        writer.apply_transaction(&super::erase(3, 1)).await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
+        let (before, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+
+        let jobs = Arc::clone(&writer.options.reclaim);
+        writer.options.reclaim = Arc::new(RefusedJobs(Arc::clone(&jobs)));
+        writer.options.due_reporter = if armable { Some(Arc::new(super::DueItems::default())) } else { None };
+        writer.flush_cut.unrooted = Some(rtdb_fold_core::erasure::LedgerMark::empty());
+        writer.apply_transaction(&put(4, 2, "kept")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().expect("the root publishes whatever its jobs do");
+        let root = writer.state().newest_root().unwrap().root_publish.through;
+        let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+        if armable {
+            assert_eq!(point.through().0, root.0, "the due item carries the job, so the root is published");
+            continue;
+        }
+        assert_eq!(point, before, "a root whose jobs are owed is no durable point");
+        assert_eq!(writer.seat_lifecycle().park_cold().await.unwrap_err().code, crate::errors::PARKING);
+
+        if crash {
+            drop(writer);
+            let (second, _) = fail_over(&cell, &log, [2; 32]).await;
+            assert!(second.flush_cut.unrooted.is_none(), "the successor ran the jobs its predecessor owed");
+        } else {
+            writer.options.reclaim = jobs;
+            writer.reclaim_keys().await.unwrap();
+            assert!(writer.seat.withheld_roots.is_empty());
+        }
+        let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+        assert!(point.through().0 > root.0, "a covered root replaces it");
+    }
+}
+
+/// 13 N13-10: a database with nothing to write and a catalog its newest root already names still replaces a withheld
+/// root in its next reclaim pass. The control pass, with nothing withheld, cuts nothing.
+#[tokio::test]
+async fn an_idle_database_replaces_a_withheld_root() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    writer.reclaim_keys().await.unwrap();
+    let root = |writer: &WriterCore| {
+        let newest = writer.state().newest_root().unwrap();
+        (newest.root_publish.through.0, newest.root_publish.root)
+    };
+    let held = root(&writer);
+    writer.reclaim_keys().await.unwrap();
+    assert_eq!(root(&writer), held);
+
+    writer.seat.withheld_roots.push(held);
+    writer.reclaim_keys().await.unwrap();
+    assert!(root(&writer).0 > held.0);
+    assert!(writer.seat.withheld_roots.is_empty());
 }
 
 /// Erases the row [`super::put_subject`] writes.
