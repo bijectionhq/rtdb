@@ -669,7 +669,7 @@ mod tests {
                 RankOrder::Fused, Cut::new([1; 16], 5), GENERATION, RANKING, after, &project, 1, footprint.clone(),
             ).unwrap();
             for (table, place) in [(&omega, "a"), (&omega, "z"), (&alpha, "z")] {
-                window.add_fused(table, &row(place, "event", 0), &table, F64(1.0));
+                window.add_fused(table, row(place, "event", 0), table, F64(1.0));
             }
             window.finish()
         };

@@ -123,9 +123,10 @@ mod tests {
 
     #[test]
     fn empty_connectives_and_nested_conjunctions() {
+        let (all, any) = (TuplePredicate::All(vec![]), TuplePredicate::Any(vec![]));
         let nothing = |_: &usize| -> &Value { unreachable!() };
-        assert!(TuplePredicate::All(vec![]).holds(&nothing));
-        assert!(!TuplePredicate::Any(vec![]).holds(&nothing));
+        assert!(all.holds(&nothing));
+        assert!(!any.holds(&nothing));
         let term = |at| compare(at, Compare::Eq, Operand::Value(Value::Null));
         let nested = TuplePredicate::All(vec![term(0), TuplePredicate::All(vec![term(1), TuplePredicate::Any(vec![term(2), term(3)])])]);
         assert_eq!(nested.columns(), [&0, &1, &2, &3]);

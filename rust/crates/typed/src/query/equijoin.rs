@@ -572,7 +572,7 @@ mod tests {
                 match key {
                     Some("hot") => fold_run(&mut slots, mode, &[&left[slot]], &right, SIDE_LIMIT),
                     Some(_) => fold_run(&mut slots, mode, &[&left[slot]], &[], SIDE_LIMIT),
-                    None => assert!(matches!(slots.window((&[None], &[&left[slot]]), (&[], &[]), 0, &mut Workspace::default()).unwrap(), Fold::Folded(_))),
+                    None => assert!(matches!(slots.window((&[*key], &[&left[slot]]), (&[], &[]), 0, &mut Workspace::default()).unwrap(), Fold::Folded(_))),
                 }
             }
             // Settled slots as one window, every hot row against pages of 7.
