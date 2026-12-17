@@ -1350,6 +1350,50 @@ pub(crate) fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibi
     }
 }
 
+/// How a ranked page reads the places it opens.
+///
+/// A learned router, its calibration and its cell bounds, and a text corpus's statistics, derive from every row of their
+/// place, so ranking from them is noninterferent only where the reader sees that whole population. A scope on the
+/// structural place label admits each selected place whole or not at all: the read opens only the admitted places and
+/// reads them with full row access, so an unadmitted place contributes no posting, statistic, candidate, router or
+/// footprint range. A scope on any other label column can hide rows inside an opened place, so its versions are admitted
+/// by their stored labels before statistics and scoring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RankedAccess<'a> {
+    /// The reader sees every version at every selected place.
+    Unrestricted,
+    /// A scope on the structural place label, opened only at the selected places it admits.
+    AdmittedPlaces,
+    /// Stored row labels admit versions inside each opened place.
+    Versions(&'a BTreeSet<Vec<u8>>),
+    /// The reader sees no row of the table.
+    Hidden,
+}
+
+impl<'a> RankedAccess<'a> {
+    /// The places a ranked read at `places` opens, and how it reads them.
+    pub(crate) fn scope(
+        places: BTreeSet<Vec<u8>>, visibility: Option<&str>, access: RowAccess<'a>,
+    ) -> (BTreeSet<Vec<u8>>, Self) {
+        match access {
+            RowAccess::All => (places, Self::Unrestricted),
+            RowAccess::Hidden => (places, Self::Hidden),
+            RowAccess::Labels(_) if visibility == Some(crate::model::PLACE) =>
+                (places.into_iter().filter(|place| access.admits(Some(place))).collect(), Self::AdmittedPlaces),
+            RowAccess::Labels(labels) => (places, Self::Versions(labels)),
+        }
+    }
+
+    /// The row access inside each opened place.
+    fn rows(self) -> RowAccess<'a> {
+        match self {
+            Self::Unrestricted | Self::AdmittedPlaces => RowAccess::All,
+            Self::Versions(labels) => RowAccess::Labels(labels),
+            Self::Hidden => RowAccess::Hidden,
+        }
+    }
+}
+
 pub(crate) fn ordered_row_plan(
     def: &TableDef, query: &Query, order: &[crate::filter::OrderKey], after: Option<&Keyset>,
 ) -> Option<index::OrderedPage> {
@@ -1588,6 +1632,8 @@ async fn spatial_answer<S: SectionSource>(
     let Shape::Spatial { index, .. } = &query.shape else { unreachable!() };
     if let Some(work) = &mut work { work.path(AccessPath::Spatial, Some(index)); }
     let table = defined.def.table.table_ref();
+    let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
+    let places = &places;
     let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
     let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
@@ -1613,7 +1659,7 @@ async fn spatial_answer<S: SectionSource>(
     if let Some((first, last)) = spans.first().zip(spans.last()) {
         let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
         let read = sections.read();
-        let unrestricted = access == RowAccess::All;
+        let unrestricted = access.rows() == RowAccess::All;
         loop {
             let mut ranges = Vec::new();
             for range in places.iter().flat_map(|place| probe.ranges(place)) {
@@ -1835,12 +1881,12 @@ async fn vector_page<S: RankedPageSource>(
     }
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let table = defined.def.table.table_ref();
+    let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
+    let places = &places;
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No vector projection"))?;
-    let whole = whole_place_eligibility(access, captured.visibility_column(&table), places);
-    let places = whole.as_ref().unwrap_or(places);
     let mut ranges: Vec<_> = places.iter().map(|place| rtdb_index::projection::vector_flat_range(place)).collect();
     ranges.sort_unstable();
-    if whole.is_some() && !places.is_empty() && !matches!(near, Some(Nearness::Exact)) {
+    if access.rows() == RowAccess::All && !places.is_empty() && !matches!(near, Some(Nearness::Exact)) {
         let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;
@@ -1868,7 +1914,7 @@ async fn vector_page<S: RankedPageSource>(
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
     let (plan, mut ranking) = boundary.vector_rank(query, &defined.def, generation)?;
     // Without an active router at any admitted place, a scoped read keeps exact flat ranking rather than the small-population refusal.
-    if captured.vector_routing() == VectorRouting::Exact || matches!(access, RowAccess::Labels(_)) { ranking = ranking.without_router(); }
+    if captured.vector_routing() == VectorRouting::Exact || access != RankedAccess::Unrestricted { ranking = ranking.without_router(); }
     if let Some(work) = &mut work { work.path(AccessPath::VectorExact, Some(name)); }
     for row in additions {
         if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
@@ -1879,7 +1925,7 @@ async fn vector_page<S: RankedPageSource>(
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), places, &[], budget).await?;
         let mut sources = sections.sources(places);
-        let admitted = if matches!(access, RowAccess::Labels(_)) && whole.is_none() {
+        let admitted = if let RankedAccess::Versions(_) = access {
             let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
                 .collect::<Result<BTreeSet<_>>>()?;
             let rows = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
@@ -1904,22 +1950,6 @@ async fn vector_page<S: RankedPageSource>(
         work.section(work.index_entries > previous_entries);
     }
     Ok(Answer::Nearest { page, served })
-}
-
-/// The selected places whose entire vector population the reader may rank, or `None` when row labels can hide part of a place.
-///
-/// A learned router, its calibration and its cell bounds are derived from every row of its place. Ranking through them is
-/// noninterferent only when the reader sees all of those rows, so eligibility is decided per place before any router,
-/// section or row is read. A scope on the place label admits a place wholly or not at all: an inadmissible place holds no
-/// row the reader can rank, and leaves the routing, the reported bound, the work counters and the footprint untouched.
-/// Any other label column can hide rows inside an admitted place, which leaves only the exact route.
-fn whole_place_eligibility(access: RowAccess<'_>, visibility: Option<&str>, places: &BTreeSet<Vec<u8>>) -> Option<BTreeSet<Vec<u8>>> {
-    match access {
-        RowAccess::All => Some(places.clone()),
-        RowAccess::Labels(labels) if visibility == Some(crate::model::PLACE) =>
-            Some(places.iter().filter(|place| RowAccess::Labels(labels).admits(Some(place.as_slice()))).cloned().collect()),
-        RowAccess::Labels(_) | RowAccess::Hidden => None,
-    }
 }
 
 async fn vector_ann_answer<S: RankedPageSource>(
@@ -2108,6 +2138,8 @@ async fn text_page<S: RankedPageSource>(
     let mut text = TextRead::new(*analyzer, terms, &valid, cut.system_time.0)?
         .with_filter(filter_fields, query.predicate.row_filter());
     let table = defined.def.table.table_ref();
+    let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
+    let (places, access) = (&places, access.rows());
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
     let ranges = text.ranges(places);
     let corpus_error = |error| rtdb_text_epochs::text_corpus_admission_error(access, error);
@@ -2573,21 +2605,21 @@ mod point_keys_tests {
 }
 
 #[cfg(test)]
-mod vector_eligibility_tests {
+mod ranked_access_tests {
     use super::*;
 
     #[test]
-    fn learned_routing_admits_only_places_the_reader_sees_whole() {
+    fn a_place_label_scope_opens_only_the_places_it_admits_whole() {
         let places: BTreeSet<Vec<u8>> = [b"one".to_vec(), b"two".to_vec(), Vec::new()].into();
         let labels: BTreeSet<Vec<u8>> = [b"one".to_vec(), b"three".to_vec(), Vec::new()].into();
-        assert_eq!(whole_place_eligibility(RowAccess::All, None, &places), Some(places.clone()));
-        assert_eq!(
-            whole_place_eligibility(RowAccess::Labels(&labels), Some(crate::model::PLACE), &places),
-            Some([b"one".to_vec()].into()),
-        );
+        let scope = |access, visibility| RankedAccess::scope(places.clone(), visibility, access);
+        assert_eq!(scope(RowAccess::All, None), (places.clone(), RankedAccess::Unrestricted));
+        assert_eq!(scope(RowAccess::Labels(&labels), Some(crate::model::PLACE)), ([b"one".to_vec()].into(), RankedAccess::AdmittedPlaces));
         let revoked = BTreeSet::new();
-        assert_eq!(whole_place_eligibility(RowAccess::Labels(&revoked), Some(crate::model::PLACE), &places), Some(BTreeSet::new()));
-        assert_eq!(whole_place_eligibility(RowAccess::Labels(&labels), Some("label"), &places), None);
-        assert_eq!(whole_place_eligibility(RowAccess::Hidden, Some(crate::model::PLACE), &places), None);
+        assert_eq!(scope(RowAccess::Labels(&revoked), Some(crate::model::PLACE)), (BTreeSet::new(), RankedAccess::AdmittedPlaces));
+        assert_eq!(scope(RowAccess::Labels(&labels), Some("label")), (places.clone(), RankedAccess::Versions(&labels)));
+        assert_eq!(scope(RowAccess::Hidden, Some(crate::model::PLACE)), (places.clone(), RankedAccess::Hidden));
+        assert_eq!(RankedAccess::AdmittedPlaces.rows(), RowAccess::All);
+        assert_eq!(RankedAccess::Versions(&labels).rows(), RowAccess::Labels(&labels));
     }
 }

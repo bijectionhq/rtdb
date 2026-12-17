@@ -2481,6 +2481,114 @@ fn a_sparse_label_nearest_read_falls_back_to_exact_ranking_with_hidden_rows_unob
 }
 
 #[test]
+fn a_place_scoped_text_rank_ignores_unadmitted_places_in_its_corpus_and_page() {
+    let body = |id: u8| match id { 1 => "fox", 2 => "fox den", 3 => "owl fox fox", _ => "fox" };
+    place_scoped_rank(definition(), |place, id| {
+        let Mutation::Put { table, mut row } = put(id, body(id), b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        Mutation::Put { table, row }
+    }, Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 2, after: None });
+}
+
+#[test]
+fn a_place_scoped_vector_rank_ignores_unadmitted_places_in_its_candidates_and_page() {
+    use rtdb_typed::{model::F32, query::Nearness};
+
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_vector".into(),
+        kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
+    }];
+    place_scoped_rank(Mutation::Define(def), |place, id| {
+        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        let angle = if place == b"one" { f32::from(id) / 2.0 } else { 0.0 };
+        row.columns.insert("vector".into(), Term::Value(Value::Vector(vec![F32(angle.cos()), F32(angle.sin())])));
+        Mutation::Put { table, row }
+    }, Shape::Vector {
+        index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+        project: Projection::All, limit: 2, after: None,
+    });
+}
+
+#[test]
+fn a_place_scoped_spatial_rank_ignores_unadmitted_places_in_its_candidates_and_page() {
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_point".into(),
+        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+    }];
+    place_scoped_rank(Mutation::Define(def), |place, id| {
+        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        let lon = if place == b"one" { f64::from(id) } else { 0.0 };
+        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
+        Mutation::Put { table, row }
+    }, Shape::Spatial {
+        index: "by_point".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+        project: Projection::All, limit: 2, after: None,
+    });
+}
+
+/// Two worlds differ only in the rows at a place the reader's place label does not admit.
+fn place_scoped_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, shape: Shape) {
+    use rtdb_typed::{model::F64, query::RankedCursor};
+    use rtdb_value::labels::LabelScope;
+
+    let Mutation::Define(def) = definition else { unreachable!() };
+    let governed = Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } };
+    let world = |hidden: u8| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![governed.clone(), row(b"one", 1), row(b"one", 2), row(b"one", 3)]);
+        apply(&mut db, 2, (0..hidden).map(|id| row(b"two", 10 + id)).collect());
+        db
+    };
+    let (quiet, loud) = (world(1), world(24));
+    let selected = |places: &[&[u8]]| Query {
+        predicate: Predicate { places: places.iter().map(|place| place.to_vec()).collect(), ..text().predicate },
+        shape: shape.clone(), ..text()
+    };
+    let tick = std::time::Instant::now();
+    let clock = || tick;
+    type Ranked = (Vec<(Vec<u8>, Vec<u8>, F64)>, Option<RankedCursor>);
+    let read = |db: &MemoryDatabase, query: Query, scope: &ReaderScope| -> (Ranked, read::QueryWork) {
+        let mut read = complete(db.read(&[query], None, scope, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
+        let (Answer::Ranked(page) | Answer::Nearest { page, .. }) = read.result.answers.remove(0).answer else { panic!("ranked page") };
+        let rows = page.rows.into_iter().map(|((row, _), score)| (row.place, row.id, score)).collect();
+        ((rows, page.resume), read.result.work.remove(0))
+    };
+    let scoped = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
+    let both = selected(&[b"one", b"two"]);
+
+    let (quiet_scoped, quiet_work) = read(&quiet, both.clone(), &scoped);
+    let (loud_scoped, loud_work) = read(&loud, both.clone(), &scoped);
+    assert_eq!(quiet_scoped, loud_scoped);
+    assert_eq!((quiet_work.ranked_candidates, quiet_work.rows_examined, quiet_work.index_entries),
+        (loud_work.ranked_candidates, loud_work.rows_examined, loud_work.index_entries));
+    assert!(quiet_scoped.0.iter().all(|(place, _, _)| place == b"one"));
+    assert_eq!(quiet_scoped.0.len(), 2);
+
+    let (admitted, admitted_work) = read(&loud, selected(&[b"one"]), &ReaderScope::Unrestricted);
+    assert_eq!(loud_scoped.0, admitted.0);
+    assert_eq!((loud_work.ranked_candidates, loud_work.rows_examined), (admitted_work.ranked_candidates, admitted_work.rows_examined));
+
+    let admits = |db: &MemoryDatabase, budget| complete(db.read(std::slice::from_ref(&both), None, &scoped, budget, Timestamp(3), None)).is_ok();
+    let least = (0..=20).rev().fold(1usize << 20, |budget, bit| {
+        let lower = budget - (1 << bit).min(budget);
+        if admits(&quiet, lower) { lower } else { budget }
+    });
+    assert!(admits(&loud, least), "the unadmitted place must not consume the scoped read's admission");
+
+    let (quiet_all, _) = read(&quiet, both.clone(), &ReaderScope::Unrestricted);
+    let (loud_all, _) = read(&loud, both, &ReaderScope::Unrestricted);
+    assert_ne!(quiet_all.0, loud_all.0, "the hidden place would change an unrestricted rank");
+}
+
+#[test]
 fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
 
