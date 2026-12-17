@@ -20,7 +20,11 @@ use crate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_plan::EmissionMode;
 use crate::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
-use crate::vectorized_agg::{VectorizedAccumulator, VectorizedGroupTable, try_accumulate_counts};
+use crate::morsel::MorselConfig;
+use crate::vectorized_agg::{
+    ParallelAggTarget, VectorizedAccumulator, VectorizedGroupTable, try_accumulate_counts,
+    try_accumulate_global_parallel, try_accumulate_grouped_parallel,
+};
 use rtdb_columnar::gather::{SelectionCustody, project_columns};
 use crate::{invalid, sort::{SortOptions, SortWork}};
 use crate::{hash_spill::{self, HashLayout, HashPartitions, HashWriter}, spill::SpillAccess};
@@ -50,6 +54,7 @@ pub struct AggregateCursor<W: AggregateWork> {
     /// Each aggregate's `FILTER`, bound once when the operator is built; a bind error fails the build.
     filters: Vec<Option<rtdb_eval::Program>>,
     runtime: Arc<dyn AggregateSchema>, execution: W,
+    morsel_config: MorselConfig,
 }
 
 struct ReducedGroups {
@@ -85,7 +90,13 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let filters = aggregates.iter()
             .map(|aggregate| aggregate.filter.as_ref().map(|filter| rtdb_eval::Program::bind_builtin(filter, &schema)).transpose())
             .collect::<Result<_>>()?;
-        Ok(Self { input: Some(input), partitions: None, schema, groups, aggregates, filters, runtime, execution })
+        Ok(Self { input: Some(input), partitions: None, schema, groups, aggregates, filters, runtime, execution, morsel_config: MorselConfig::default() })
+    }
+
+    /// Overrides the morsel-driven intra-query parallelism configuration for this aggregate cursor.
+    pub fn with_morsel_config(mut self, config: MorselConfig) -> Self {
+        self.morsel_config = config;
+        self
     }
     fn positions(schema: &Schema, groups: &[NamedExpr], aggregates: &[AggregateExpr]) -> Option<Vec<usize>> {
         let mut positions = Vec::new();
@@ -119,6 +130,53 @@ impl<W: AggregateWork> AggregateCursor<W> {
             let positions = positions.as_ref().ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "A batch input reached an aggregate that reads whole rows"))?;
             let rows = Rows::columns(&batch, positions, shape, &self.execution)?;
             self.execution.check_cancelled()?;
+            if self.morsel_config.should_parallelize(batch.len)
+                && !columns.is_empty()
+                && columns.iter().all(|c| {
+                    c.distinct.is_none()
+                        && matches!(c.accumulation, Accumulation::Counts(_) | Accumulation::Vectorized(_))
+                })
+            {
+                let mut valid_inputs = true;
+                for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
+                    validate_aggregate_input(aggregate, types)?;
+                }
+                let mut arg_positions = Vec::with_capacity(self.aggregates.len());
+                for aggregate in &self.aggregates {
+                    match aggregate.argument.as_ref().map(|arg| argument_position(arg, &self.schema)).transpose() {
+                        Ok(pos) => arg_positions.push(pos),
+                        Err(_) => {
+                            valid_inputs = false;
+                            break;
+                        }
+                    }
+                }
+                if valid_inputs {
+                    let mut targets: Vec<ParallelAggTarget<'_>> = columns
+                        .iter_mut()
+                        .zip(&self.aggregates)
+                        .zip(&self.filters)
+                        .zip(&arg_positions)
+                        .map(|(((column, aggregate), filter), &argument)| match &mut column.accumulation {
+                            Accumulation::Counts(counts) => ParallelAggTarget::Counts {
+                                counts,
+                                all: aggregate.function == AggregateFunction::CountStar,
+                                argument,
+                                filter: filter.as_ref(),
+                            },
+                            Accumulation::Vectorized(acc) => ParallelAggTarget::Vectorized {
+                                acc,
+                                argument,
+                                filter: filter.as_ref(),
+                            },
+                            _ => unreachable!(),
+                        })
+                        .collect();
+                    if try_accumulate_global_parallel(&batch, &mut targets, &self.execution, self.morsel_config)? {
+                        continue;
+                    }
+                }
+            }
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
                 column.aggregate(rows, mapping, 1, aggregate, filter.as_ref(), types, &self.schema, &self.execution).await?;
             }
@@ -175,6 +233,64 @@ impl<W: AggregateWork> AggregateCursor<W> {
             context.check_cancelled()?;
             crate::keys::validate_distinct_types(&key_schema)?;
             if batch.len == 0 { continue; }
+            if self.morsel_config.should_parallelize(batch.len)
+                && spill.as_ref().is_none_or(|s| s.writer.is_none())
+                && columns.iter().all(|c| {
+                    c.distinct.is_none()
+                        && matches!(c.accumulation, Accumulation::Counts(_) | Accumulation::Vectorized(_))
+                })
+                && let GroupIndex::Vectorized(table) = &mut index
+            {
+                let mut valid_inputs = true;
+                let mut arg_positions = Vec::with_capacity(self.aggregates.len());
+                for aggregate in &self.aggregates {
+                    match aggregate.argument.as_ref().map(|arg| argument_position(arg, &self.schema)).transpose() {
+                        Ok(pos) => arg_positions.push(pos),
+                        Err(_) => {
+                            valid_inputs = false;
+                            break;
+                        }
+                    }
+                }
+                if valid_inputs {
+                    // Validate argument columns (O(1) for flat Arrow columns) and aggregate input types.
+                    let _ = Rows::columns(&batch, arguments, shape, context)?;
+                    for (aggregate, types) in self.aggregates.iter().zip(self.runtime.aggregates()?) {
+                        validate_aggregate_input(aggregate, types)?;
+                    }
+                    let mut targets: Vec<ParallelAggTarget<'_>> = columns
+                        .iter_mut()
+                        .zip(&self.aggregates)
+                        .zip(&self.filters)
+                        .zip(&arg_positions)
+                        .map(|(((column, aggregate), filter), &argument)| match &mut column.accumulation {
+                            Accumulation::Counts(counts) => ParallelAggTarget::Counts {
+                                counts,
+                                all: aggregate.function == AggregateFunction::CountStar,
+                                argument,
+                                filter: filter.as_ref(),
+                            },
+                            Accumulation::Vectorized(acc) => ParallelAggTarget::Vectorized {
+                                acc,
+                                argument,
+                                filter: filter.as_ref(),
+                            },
+                            _ => unreachable!(),
+                        })
+                        .collect();
+                    if try_accumulate_grouped_parallel(
+                        &batch,
+                        group_positions,
+                        table,
+                        &mut targets,
+                        allowance,
+                        context,
+                        self.morsel_config,
+                    )? {
+                        continue;
+                    }
+                }
+            }
             let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>() + size_of::<bool>())
                 .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Group mapping exceeds addressable memory"))?)?;
             let mut mapping = Vec::with_capacity(batch.len);

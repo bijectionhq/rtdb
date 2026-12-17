@@ -8,7 +8,7 @@ mod range_tests;
 #[cfg(test)]
 mod periods_tests;
 
-use std::{marker::PhantomData, mem::size_of, sync::Arc};
+use std::{collections::VecDeque, marker::PhantomData, mem::size_of, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, StructArray, make_array};
 use arrow_buffer::NullBuffer;
@@ -25,6 +25,7 @@ use rtdb_columnar::{
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
 use crate::expression_execution::ExpressionExecution;
+use crate::morsel::MorselConfig;
 use crate::trace::{OperatorObservation, discarding_operator_observation};
 #[cfg(test)]
 use fixtures::fixture_context;
@@ -39,6 +40,9 @@ pub struct BatchFilter {
     stages: Arc<[rtdb_plan::Expr]>,
     compiled: Arc<[Program]>,
     execution: ExpressionExecution,
+    morsel_config: MorselConfig,
+    pending: VecDeque<ColumnBatch>,
+    pending_reservation: Option<Arc<MemoryReservation>>,
     stage_analysis: Option<FilterStageAnalysis>,
     observation: Arc<dyn OperatorObservation>,
 }
@@ -56,11 +60,15 @@ impl BatchFilter {
         execution: ExpressionExecution,
     ) -> Result<Self> {
         let compiled: Arc<[Program]> = Arc::from([Program::bind_builtin(&predicate, &schema)?]);
+        let morsel_config = execution.context.morsel_config();
         Ok(Self {
             input,
             stages: vec![predicate].into(),
             compiled,
             execution,
+            morsel_config,
+            pending: VecDeque::new(),
+            pending_reservation: None,
             stage_analysis: None,
             observation: discarding_operator_observation(),
         })
@@ -72,14 +80,24 @@ impl BatchFilter {
         predicates: &crate::Predicates,
         execution: ExpressionExecution,
     ) -> Self {
+        let morsel_config = execution.context.morsel_config();
         Self {
             input,
             stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
             execution,
+            morsel_config,
+            pending: VecDeque::new(),
+            pending_reservation: None,
             stage_analysis: None,
             observation: discarding_operator_observation(),
         }
+    }
+
+    /// Overrides the morsel-driven intra-query parallelism configuration for this filter.
+    pub fn with_morsel_config(mut self, config: MorselConfig) -> Self {
+        self.morsel_config = config;
+        self
     }
 
     pub fn observing(mut self, observation: Arc<dyn OperatorObservation>) -> Self {
@@ -124,6 +142,12 @@ impl BatchFilter {
 #[async_trait::async_trait]
 impl BatchCursor for BatchFilter {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        if let Some(batch) = self.pending.pop_front() {
+            if self.pending.is_empty() {
+                self.pending_reservation = None;
+            }
+            return Ok(Some(batch));
+        }
         let stages = self.stages.len();
         'batches: loop {
             let started = self.stage_analysis.as_ref().map(|analysis| analysis.monotonic.now());
@@ -131,8 +155,40 @@ impl BatchCursor for BatchFilter {
                 self.observe_stages(0, stages, started, None)?;
                 return Ok(None);
             };
+            if let Some((out_batches, stage_rows)) = crate::vectorized_filter::try_filter_batch_parallel(
+                &batch,
+                &self.compiled,
+                &self.execution,
+                self.morsel_config,
+            )? {
+                for (index, &kept) in stage_rows.iter().enumerate() {
+                    if kept == 0 {
+                        self.observe_stages(index, stages, started, None)?;
+                        break;
+                    }
+                    self.observe_stages(index, index + 1, started, Some(kept))?;
+                }
+                let mut iter = out_batches.into_iter();
+                let Some(first) = iter.next() else {
+                    continue 'batches;
+                };
+                let rest: Vec<ColumnBatch> = iter.collect();
+                if !rest.is_empty() {
+                    let bytes = rest
+                        .len()
+                        .saturating_mul(size_of::<ColumnBatch>())
+                        .saturating_add(256);
+                    self.pending_reservation = Some(self.execution.context.memory().reserve(bytes)?);
+                    self.pending.extend(rest);
+                }
+                return Ok(Some(first));
+            }
             for index in 0..stages {
-                let selection = admitted_predicate_selection(&batch, &self.execution, &self.compiled[index])?;
+                let selection = self.execution.eval_program_selection_with_config(
+                    &self.compiled[index],
+                    &batch,
+                    self.morsel_config,
+                )?;
                 if selection.count() == 0 {
                     self.observe_stages(index, stages, started, None)?;
                     continue 'batches;

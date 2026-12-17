@@ -35,6 +35,9 @@ pub trait ExpressionContext: BatchWork + Send {
     fn cancellation(&self) -> &CancellationToken;
     fn owner_cancellation(&self) -> &CancellationToken;
     fn observes_operators(&self) -> bool;
+    fn morsel_config(&self) -> crate::morsel::MorselConfig {
+        crate::morsel::MorselConfig::default()
+    }
 }
 
 #[derive(Clone)]
@@ -80,7 +83,18 @@ impl ExpressionExecution {
         program: &Program,
         batch: &ColumnBatch,
     ) -> Result<PredicateSelection> {
-        if let Some(selection) = crate::vectorized_filter::try_eval_predicate_selection(program, batch, self)? {
+        self.eval_program_selection_with_config(program, batch, self.context.morsel_config())
+    }
+
+    pub fn eval_program_selection_with_config(
+        &self,
+        program: &Program,
+        batch: &ColumnBatch,
+        config: crate::morsel::MorselConfig,
+    ) -> Result<PredicateSelection> {
+        if let Some(selection) = crate::vectorized_filter::try_eval_predicate_selection_with_config(
+            program, batch, self, config,
+        )? {
             return Ok(selection);
         }
         self.eval_program_selection_fallback(program, batch)
@@ -111,7 +125,18 @@ impl ExpressionExecution {
         program: &Program,
         batch: &ColumnBatch,
     ) -> Result<Vec<Option<bool>>> {
-        if let Some(truth) = crate::vectorized_filter::try_eval_truth(program, batch, self)? {
+        self.eval_program_truth_with_config(program, batch, self.context.morsel_config())
+    }
+
+    pub fn eval_program_truth_with_config(
+        &self,
+        program: &Program,
+        batch: &ColumnBatch,
+        config: crate::morsel::MorselConfig,
+    ) -> Result<Vec<Option<bool>>> {
+        if let Some(truth) = crate::vectorized_filter::try_eval_truth_with_config(
+            program, batch, self, config,
+        )? {
             return Ok(truth);
         }
         self.eval_program_truth_fallback(program, batch)

@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::mem::size_of;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use arrow_array::{
     Array, BinaryArray, BooleanArray, Float64Array, Int64Array, StringArray,
@@ -19,7 +20,10 @@ use arrow_array::{
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
+use rtdb_columnar::{
+    Column, ColumnBatch, PredicateSelection,
+    gather::{GatherCustody, gather_rows},
+};
 use rtdb_eval::{LoweredNode, ParameterValues, Program, ProgramNode, SelectionNode};
 use rtdb_plan::{BinaryOp, UnaryOp};
 use rtdb_value::{
@@ -30,12 +34,86 @@ use rtdb_value::{
 };
 
 use crate::expression_execution::{ExpressionExecution, ExpressionInputs};
+use crate::morsel::{
+    MorselConfig, run_morsels_ordered, slice_arrow_batch_for_filter, slice_arrow_batch_readonly,
+};
 use crate::reduction::without_nullability;
 
-/// Evaluates `program` over `batch` directly on Arrow column arrays, returning a
-/// funded [`PredicateSelection`] when the entire predicate is supported.
+/// Evaluates `program` over `batch` directly on Arrow column arrays using the
+/// execution context's [`MorselConfig`], returning a funded [`PredicateSelection`]
+/// when the entire predicate is supported.
 /// Returns `Ok(None)` to fall back to `rtdb_eval::ProgramRun`.
 pub fn try_eval_predicate_selection(
+    program: &Program,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+) -> Result<Option<PredicateSelection>> {
+    try_eval_predicate_selection_with_config(
+        program,
+        batch,
+        execution,
+        execution.context.morsel_config(),
+    )
+}
+
+/// Evaluates `program` over `batch` directly on Arrow column arrays with an
+/// explicit [`MorselConfig`].
+///
+/// Batches smaller than `config.min_parallel_rows` (or when `max_threads <= 1`)
+/// stay strictly on the single-threaded fast path with zero thread spawns.
+pub fn try_eval_predicate_selection_with_config(
+    program: &Program,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+    config: MorselConfig,
+) -> Result<Option<PredicateSelection>> {
+    if !config.should_parallelize(batch.len) {
+        return try_eval_predicate_selection_serial(program, batch, execution);
+    }
+    let memory = execution.context.memory();
+    execution.context.check_cancelled()?;
+    if !supports_parallel_vectorized_filter(program, batch, execution)? {
+        return try_eval_predicate_selection_serial(program, batch, execution);
+    }
+
+    let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
+    let morsels = run_morsels_ordered(
+        config,
+        &ranges,
+        || execution.context.check_cancelled(),
+        |_, range, aborted| {
+            let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
+                aborted.store(true, Ordering::Release);
+                return Ok(None);
+            };
+            let Some(mut truth) = try_eval_truth_bits(program.root(), &view, execution)? else {
+                aborted.store(true, Ordering::Release);
+                return Ok(None);
+            };
+            mask_trailing_bits(&mut truth.values, truth.len);
+            Ok(Some((truth.values, truth.len, truth._reservation)))
+        },
+    )?;
+
+    if morsels.iter().any(Option::is_none) {
+        return Ok(None);
+    }
+    let Some(reservation) = memory.try_reserve(PredicateSelection::bitmap_bound(batch.len)) else {
+        return Ok(None);
+    };
+    let mut words = vec![0u64; TruthBits::words(batch.len)];
+    for (range, morsel) in ranges.iter().zip(morsels) {
+        let (m_words, m_len, _res) = morsel.expect("verified all morsels succeeded");
+        copy_bits_at(&mut words, range.start, &m_words, m_len);
+    }
+    mask_trailing_bits(&mut words, batch.len);
+    let count: usize = words.iter().map(|w| w.count_ones() as usize).sum();
+    let buffer = Buffer::from_vec(words);
+    let booleans = BooleanArray::new(BooleanBuffer::new(buffer, 0, batch.len), None);
+    PredicateSelection::settled(booleans, count, reservation).map(Some)
+}
+
+fn try_eval_predicate_selection_serial(
     program: &Program,
     batch: &ColumnBatch,
     execution: &ExpressionExecution,
@@ -56,10 +134,64 @@ pub fn try_eval_predicate_selection(
     PredicateSelection::settled(booleans, count, reservation).map(Some)
 }
 
-/// Evaluates `program` over `batch` directly on Arrow column arrays, returning
-/// three-valued SQL truth per row when the entire predicate is supported.
+/// Evaluates `program` over `batch` directly on Arrow column arrays using the
+/// execution context's [`MorselConfig`], returning three-valued SQL truth per
+/// row when the entire predicate is supported.
 /// Returns `Ok(None)` to fall back to `rtdb_eval::ProgramRun`.
 pub fn try_eval_truth(
+    program: &Program,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+) -> Result<Option<Vec<Option<bool>>>> {
+    try_eval_truth_with_config(program, batch, execution, execution.context.morsel_config())
+}
+
+/// Evaluates `program` over `batch` directly on Arrow column arrays with an
+/// explicit [`MorselConfig`], returning three-valued SQL truth per row.
+pub fn try_eval_truth_with_config(
+    program: &Program,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+    config: MorselConfig,
+) -> Result<Option<Vec<Option<bool>>>> {
+    if !config.should_parallelize(batch.len) {
+        return try_eval_truth_serial(program, batch, execution);
+    }
+    let memory = execution.context.memory();
+    execution.context.check_cancelled()?;
+    if !supports_parallel_vectorized_filter(program, batch, execution)? {
+        return try_eval_truth_serial(program, batch, execution);
+    }
+
+    let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
+    let morsels = run_morsels_ordered(
+        config,
+        &ranges,
+        || execution.context.check_cancelled(),
+        |_, range, aborted| {
+            let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
+                aborted.store(true, Ordering::Release);
+                return Ok(None);
+            };
+            let Some(truth) = try_eval_truth_bits(program.root(), &view, execution)? else {
+                aborted.store(true, Ordering::Release);
+                return Ok(None);
+            };
+            Ok(Some(truth_bits_to_vec(&truth)))
+        },
+    )?;
+
+    if morsels.iter().any(Option::is_none) {
+        return Ok(None);
+    }
+    let mut out = Vec::with_capacity(batch.len);
+    for morsel in morsels {
+        out.extend(morsel.expect("verified all morsels succeeded"));
+    }
+    Ok(Some(out))
+}
+
+fn try_eval_truth_serial(
     program: &Program,
     batch: &ColumnBatch,
     execution: &ExpressionExecution,
@@ -68,6 +200,10 @@ pub fn try_eval_truth(
     let Some(truth) = try_eval_truth_bits(program.root(), batch, execution)? else {
         return Ok(None);
     };
+    Ok(Some(truth_bits_to_vec(&truth)))
+}
+
+fn truth_bits_to_vec(truth: &TruthBits) -> Vec<Option<bool>> {
     let mut out = Vec::with_capacity(truth.len);
     match &truth.valid {
         None => {
@@ -85,7 +221,142 @@ pub fn try_eval_truth(
             }
         }
     }
-    Ok(Some(out))
+    out
+}
+
+/// Fast zero-row AST + Arrow column compatibility probe so unsupported fallback
+/// expressions never spawn worker threads.
+fn supports_parallel_vectorized_filter(
+    program: &Program,
+    batch: &ColumnBatch,
+    execution: &ExpressionExecution,
+) -> Result<bool> {
+    let memory = execution.context.memory();
+    let Some(empty_view) = slice_arrow_batch_readonly(batch, 0..0, memory)? else {
+        return Ok(false);
+    };
+    Ok(try_eval_truth_bits(program.root(), &empty_view, execution)?.is_some())
+}
+
+/// Evaluates all compiled filter `programs` AND filters `batch` into ordered
+/// surviving morsel batches in parallel across cores.
+///
+/// Returns:
+/// - `Ok(None)` if `batch` is below `config.min_parallel_rows`, `max_threads <= 1`,
+///   contains non-Arrow columns, or any stage requires `ProgramRun` fallback (no
+///   worker threads are spawned in those cases).
+/// - `Ok(Some((batches, stage_rows)))` where `batches` are the non-empty filtered
+///   morsels in **exact ascending morsel order**, and `stage_rows[i]` is the total
+///   number of rows surviving stage `i`.
+pub(crate) fn try_filter_batch_parallel(
+    batch: &ColumnBatch,
+    programs: &[Program],
+    execution: &ExpressionExecution,
+    config: MorselConfig,
+) -> Result<Option<(Vec<ColumnBatch>, Vec<usize>)>> {
+    if programs.is_empty() || !config.should_parallelize(batch.len) {
+        return Ok(None);
+    }
+    let memory = execution.context.memory();
+    execution.context.check_cancelled()?;
+    for program in programs {
+        if !supports_parallel_vectorized_filter(program, batch, execution)? {
+            return Ok(None);
+        }
+    }
+
+    let ranges = config.balanced_morsel_ranges(batch.len, 1, 64);
+    let width = batch.columns.len();
+    let stage_count = programs.len();
+
+    let morsel_results = run_morsels_ordered(
+        config,
+        &ranges,
+        || execution.context.check_cancelled(),
+        |_, range, aborted| -> Result<Option<(Option<ColumnBatch>, Vec<usize>)>> {
+            let Some(mut current) = slice_arrow_batch_for_filter(batch, range.clone(), memory)? else {
+                aborted.store(true, Ordering::Release);
+                return Ok(None);
+            };
+            let mut stage_counts = vec![0usize; stage_count];
+            let mut pass_through = true;
+            for (stage_idx, program) in programs.iter().enumerate() {
+                let Some(selection) = try_eval_predicate_selection_serial(program, &current, execution)? else {
+                    aborted.store(true, Ordering::Release);
+                    return Ok(None);
+                };
+                let kept = selection.count();
+                stage_counts[stage_idx] = kept;
+                if kept == 0 {
+                    return Ok(Some((None, stage_counts)));
+                }
+                if kept < current.len {
+                    if let Some(span) = selection.contiguous_span() {
+                        // Compact contiguous slice explicitly so output owns its own exact
+                        // buffers rather than a view backed by the temporary morsel reservation.
+                        let scratch_bytes = span
+                            .len()
+                            .saturating_mul(size_of::<(usize, usize)>())
+                            .saturating_add(width.saturating_mul(size_of::<usize>()));
+                        let _scratch = memory.reserve(scratch_bytes)?;
+                        let all_cols: Vec<usize> = (0..width).collect();
+                        let rows: Vec<(usize, usize)> = span.map(|r| (0, r)).collect();
+                        current = gather_rows(&[&current], &rows, &all_cols, GatherCustody::Compact, memory)?;
+                    } else {
+                        current = current.select_predicate(&selection, memory)?;
+                    }
+                    pass_through = false;
+                }
+            }
+            let out_batch = if pass_through {
+                // Retain parent's live reservation cleanly via zero-copy slice.
+                drop(current);
+                batch.try_clone(memory)?.slice(range.start, range.len(), memory)?
+            } else {
+                current
+            };
+            Ok(Some((Some(out_batch), stage_counts)))
+        },
+    )?;
+
+    if morsel_results.iter().any(Option::is_none) {
+        return Ok(None);
+    }
+
+    let mut out_batches = Vec::new();
+    let mut totals = vec![0usize; stage_count];
+    for result in morsel_results {
+        let (maybe_batch, counts) = result.expect("verified all morsels succeeded");
+        for (dst, src) in totals.iter_mut().zip(counts) {
+            *dst += src;
+        }
+        if let Some(b) = maybe_batch && b.len > 0 {
+            out_batches.push(b);
+        }
+    }
+    Ok(Some((out_batches, totals)))
+}
+
+#[inline]
+fn copy_bits_at(dst: &mut [u64], bit_offset: usize, src: &[u64], src_len: usize) {
+    if src_len == 0 {
+        return;
+    }
+    let word_offset = bit_offset >> 6;
+    let bit_shift = bit_offset & 63;
+    let src_words = src_len.div_ceil(64);
+    if bit_shift == 0 {
+        dst[word_offset..word_offset + src_words].copy_from_slice(&src[..src_words]);
+    } else {
+        let inv_shift = 64 - bit_shift;
+        for (i, &w) in src[..src_words].iter().enumerate() {
+            dst[word_offset + i] |= w << bit_shift;
+            let hi = w >> inv_shift;
+            if hi != 0 {
+                dst[word_offset + i + 1] |= hi;
+            }
+        }
+    }
 }
 
 /// Word-parallel three-valued SQL truth vector.

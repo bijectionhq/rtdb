@@ -38,9 +38,14 @@ use crate::batch_join::{BatchJoin, JoinWork, ProbeInput, key_order};
 use crate::join_filters::JoinProbe;
 use crate::join_key::JoinLayout;
 use crate::keys::KeyWork;
+use crate::expressions::BatchFilter;
+use crate::morsel::MorselConfig;
 use crate::sort::BatchSort;
 use crate::spill::{SpillFile, SpillReader, SpillRegion, SpillWriter};
-use crate::vectorized_filter::{try_eval_predicate_selection, try_eval_truth};
+use crate::vectorized_filter::{
+    try_eval_predicate_selection, try_eval_predicate_selection_with_config, try_eval_truth,
+    try_eval_truth_with_config,
+};
 use crate::{BatchInput, EmittedRelation};
 
 // ============================================================================
@@ -1438,3 +1443,611 @@ async fn vectorized_primitive_hash_join_matches_reference_across_types_and_kinds
     drop(exec);
     assert_eq!(mem_budget.used_bytes(), 0);
 }
+
+// ============================================================================
+// 5. Morsel-Driven Intra-Query Parallelism Equivalence & Safety Tests
+// ============================================================================
+
+async fn run_primitive_join_with_config(
+    key_ty: LogicalType,
+    build_batches: Vec<ColumnBatch>,
+    probe_batches: Vec<ColumnBatch>,
+    kind: JoinKind,
+    swapped: bool,
+    count_only: bool,
+    exec: &TestExecution,
+    config: MorselConfig,
+) -> Result<Vec<ColumnBatch>> {
+    let mem = &exec.context.memory;
+    let b_key = plan_field(0, "bk", key_ty.clone());
+    let b_val = plan_field(1, "bv", LogicalType::Scalar(ScalarType::I64));
+    let p_key = plan_field(2, "pk", key_ty);
+    let p_val = plan_field(3, "pv", LogicalType::Scalar(ScalarType::I64));
+
+    let b_schema = Schema::new(vec![b_key.clone(), b_val]).unwrap();
+    let p_schema = Schema::new(vec![p_key.clone(), p_val]).unwrap();
+    let b_rel = Arc::new(Relation::new(b_schema, RelationNode::Values { rows: vec![] }).unwrap());
+    let p_rel = Arc::new(Relation::new(p_schema, RelationNode::Values { rows: vec![] }).unwrap());
+    let cond = Expr::binary(BinaryOp::Eq, b_key.expression(), p_key.expression());
+    let layout = JoinLayout::new(&b_rel, &p_rel, Some(&cond), mem).unwrap();
+    let order = key_order(&layout).unwrap();
+    let probe_runtime = EmittedRelation::derive(p_rel, &[], mem).unwrap();
+
+    let probe_input = ProbeInput::new(probe_runtime, crate::BatchShape::Native, None, move |_| {
+        Box::pin(async move {
+            Ok(Some(Box::new(VecBatches(VecDeque::from(probe_batches))) as rtdb_columnar::BoxBatchCursor))
+        })
+    });
+    let work: Arc<dyn JoinWork> = Arc::new(TestJoinWork {
+        memory: Arc::clone(mem),
+        spill: Arc::new(SpillRegion::new(u64::MAX).unwrap()),
+        build_rows_limit: 1_000_000,
+    });
+    let mut join = BatchJoin::new(
+        BatchInput::native(Box::new(VecBatches(VecDeque::from(build_batches)))),
+        probe_input,
+        layout,
+        order,
+        exec.expressions.clone(),
+        work,
+    )
+    .with_kind(kind)
+    .with_morsel_config(config);
+    if swapped {
+        let charge = mem.reserve(64).unwrap();
+        join = join.swapped(Some(charge));
+    }
+    if count_only {
+        join = join.counting_rows();
+    }
+    drain_cursor(join).await
+}
+
+#[tokio::test]
+async fn morsel_filter_1t_vs_4t_bit_exact_and_fallback() {
+    let exec = TestExecution::new(TestOptions::default(), 256 << 20);
+    let mem = &exec.context.memory;
+    let n = 80_000usize;
+    let mut rng = Rng::new(0x5EED_F117);
+
+    let mut i_vals = Vec::with_capacity(n);
+    let mut f_vals = Vec::with_capacity(n);
+    let mut s_vals = Vec::with_capacity(n);
+    let mut b_vals = Vec::with_capacity(n);
+    let dict = ["alpha", "beta", "gamma", "delta", "epsilon"];
+    for _ in 0..n {
+        let r = rng.next_u64();
+        i_vals.push(if r & 15 == 0 { None } else { Some((r % 1000) as i64 - 500) });
+        f_vals.push(match r % 11 {
+            0 => None,
+            1 => Some(-0.0),
+            2 => Some(0.0),
+            3 => Some(f64::NAN),
+            4 => Some(f64::INFINITY),
+            _ => Some(((r % 200) as f64) - 100.0),
+        });
+        s_vals.push(if r % 9 == 0 { None } else { Some(dict[(r as usize) % dict.len()]) });
+        b_vals.push(if r % 7 == 0 { None } else { Some((r & 1) != 0) });
+    }
+
+    let fields = vec![
+        plan_field(0, "i", LogicalType::Scalar(ScalarType::I64).maybe()),
+        plan_field(1, "f", LogicalType::Scalar(ScalarType::F64).maybe()),
+        plan_field(2, "s", LogicalType::Scalar(ScalarType::Utf8).maybe()),
+        plan_field(3, "b", LogicalType::Scalar(ScalarType::Bool).maybe()),
+    ];
+    let schema = Schema::new(fields.clone()).unwrap();
+    let batch = make_batch(
+        vec![
+            arrow_col("i", Arc::new(Int64Array::from(i_vals)), fields[0].data_type.clone()),
+            arrow_col("f", Arc::new(Float64Array::from(f_vals)), fields[1].data_type.clone()),
+            arrow_col("s", Arc::new(StringArray::from(s_vals)), fields[2].data_type.clone()),
+            arrow_col("b", Arc::new(BooleanArray::from(b_vals)), fields[3].data_type.clone()),
+        ],
+        n,
+        mem,
+    );
+
+    let pred = Expr::binary(
+        BinaryOp::And,
+        Expr::binary(
+            BinaryOp::Or,
+            Expr::binary(BinaryOp::GtEq, fields[0].expression(), Expr::Literal(Value::I64(-100))),
+            Expr::unary(UnaryOp::IsNull, fields[1].expression()),
+        ),
+        Expr::binary(
+            BinaryOp::And,
+            Expr::binary(BinaryOp::NotEq, fields[1].expression(), Expr::Literal(Value::F64(0.0))),
+            Expr::unary(
+                UnaryOp::Not,
+                Expr::binary(BinaryOp::Eq, fields[2].expression(), Expr::Literal(Value::Utf8("gamma".into()))),
+            ),
+        ),
+    );
+    let program = Program::bind_builtin(&pred, &schema).unwrap();
+
+    let serial_cfg = MorselConfig::serial();
+    let par_cfg = MorselConfig::with_threads(4);
+    // Unaligned morsel size exercises arbitrary bit-offset stitching!
+    let odd_cfg = MorselConfig::with_threads(4).with_morsel_rows(3_137).with_min_parallel_rows(6_000);
+
+    let sel_1t = try_eval_predicate_selection_with_config(&program, &batch, &exec.expressions, serial_cfg).unwrap().unwrap();
+    let sel_4t = try_eval_predicate_selection_with_config(&program, &batch, &exec.expressions, par_cfg).unwrap().unwrap();
+    let sel_odd = try_eval_predicate_selection_with_config(&program, &batch, &exec.expressions, odd_cfg).unwrap().unwrap();
+    assert_eq!(sel_4t.count(), sel_1t.count());
+    assert_eq!(sel_odd.count(), sel_1t.count());
+    for row in 0..n {
+        assert_eq!(sel_4t.contains(row), sel_1t.contains(row), "selection bit mismatch at row {row}");
+        assert_eq!(sel_odd.contains(row), sel_1t.contains(row), "odd morsel bit mismatch at row {row}");
+    }
+
+    let truth_1t = try_eval_truth_with_config(&program, &batch, &exec.expressions, serial_cfg).unwrap().unwrap();
+    let truth_4t = try_eval_truth_with_config(&program, &batch, &exec.expressions, par_cfg).unwrap().unwrap();
+    let truth_odd = try_eval_truth_with_config(&program, &batch, &exec.expressions, odd_cfg).unwrap().unwrap();
+    assert_eq!(truth_4t, truth_1t);
+    assert_eq!(truth_odd, truth_1t);
+
+    // End-to-end BatchFilter parallel execution vs serial execution.
+    let f_1t = BatchFilter::new(
+        Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()]))),
+        schema.clone(),
+        pred.clone(),
+        exec.expressions.clone(),
+    )
+    .unwrap()
+    .with_morsel_config(serial_cfg);
+    let f_4t = BatchFilter::new(
+        Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()]))),
+        schema.clone(),
+        pred.clone(),
+        exec.expressions.clone(),
+    )
+    .unwrap()
+    .with_morsel_config(par_cfg);
+
+    let rows_1t = collect_rows(&drain_cursor(f_1t).await.unwrap());
+    let rows_4t = collect_rows(&drain_cursor(f_4t).await.unwrap());
+    assert_rows_bit_eq(&rows_4t, &rows_1t, "BatchFilter 1T vs 4T");
+
+    // Unsupported arithmetic fallback returns Ok(None) cleanly without spawning threads.
+    let fallback_expr = Expr::binary(
+        BinaryOp::Gt,
+        Expr::binary(BinaryOp::Add, fields[0].expression(), Expr::Literal(Value::I64(1))),
+        Expr::Literal(Value::I64(10)),
+    );
+    let fb_prog = Program::bind_builtin(&fallback_expr, &schema).unwrap();
+    assert!(try_eval_predicate_selection_with_config(&fb_prog, &batch, &exec.expressions, par_cfg).unwrap().is_none());
+
+    drop((sel_1t, sel_4t, sel_odd, batch));
+    let budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn morsel_group_by_and_global_agg_1t_vs_4t_bit_exact() {
+    let exec = TestExecution::new(TestOptions::default(), 256 << 20);
+    let mem = &exec.context.memory;
+    let n = 80_000usize;
+    let mut rng = Rng::new(0xA66_9A2A);
+
+    let f_ki = plan_field(0, "ki", LogicalType::Scalar(ScalarType::I64).maybe());
+    let f_ks = plan_field(1, "ks", LogicalType::Scalar(ScalarType::Utf8).maybe());
+    let f_vi = plan_field(2, "vi", LogicalType::Scalar(ScalarType::I64).maybe());
+    let f_vf = plan_field(3, "vf", LogicalType::Scalar(ScalarType::F64).maybe());
+    let f_vs = plan_field(4, "vs", LogicalType::Scalar(ScalarType::Utf8).maybe());
+    let schema = Schema::new(vec![f_ki.clone(), f_ks.clone(), f_vi.clone(), f_vf.clone(), f_vs.clone()]).unwrap();
+
+    let s_keys = ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"];
+    let v_strs = ["apple", "banana", "cherry", "date", "elderberry", "fig"];
+    let mut ki = Vec::with_capacity(n);
+    let mut ks = Vec::with_capacity(n);
+    let mut vi = Vec::with_capacity(n);
+    let mut vf = Vec::with_capacity(n);
+    let mut vs = Vec::with_capacity(n);
+    for _ in 0..n {
+        let r = rng.next_u64();
+        ki.push(if r % 23 == 0 { None } else { Some((r % 64) as i64) });
+        ks.push(if r % 19 == 0 { None } else { Some(s_keys[(r as usize) % s_keys.len()]) });
+        vi.push(if r % 13 == 0 { None } else { Some(((r % 20_000) as i64) - 10_000) });
+        vf.push(match r % 17 {
+            0 => None,
+            1 => Some(-0.0),
+            2 => Some(0.0),
+            3 => Some(f64::NAN),
+            _ => Some((((r % 1000) as f64) - 500.0) * 0.125),
+        });
+        vs.push(if r % 11 == 0 { None } else { Some(v_strs[(r as usize) % v_strs.len()]) });
+    }
+
+    let batch = make_batch(
+        vec![
+            arrow_col("ki", Arc::new(Int64Array::from(ki)), f_ki.data_type.clone()),
+            arrow_col("ks", Arc::new(StringArray::from(ks)), f_ks.data_type.clone()),
+            arrow_col("vi", Arc::new(Int64Array::from(vi)), f_vi.data_type.clone()),
+            arrow_col("vf", Arc::new(Float64Array::from(vf)), f_vf.data_type.clone()),
+            arrow_col("vs", Arc::new(StringArray::from(vs)), f_vs.data_type.clone()),
+        ],
+        n,
+        mem,
+    );
+
+    let filter_expr = Some(Expr::binary(BinaryOp::Gt, f_vi.expression(), Expr::Literal(Value::I64(-2000))));
+    let aggregates = vec![
+        AggregateExpr { field: plan_field(10, "c_star", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(11, "c_vi", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::Count, argument: Some(f_vi.expression()), distinct: false, filter: filter_expr.clone(), order_by: vec![] },
+        AggregateExpr { field: plan_field(12, "sum_vi", LogicalType::Scalar(ScalarType::I64).maybe()), function: AggregateFunction::Sum, argument: Some(f_vi.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(13, "avg_vi", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Average, argument: Some(f_vi.expression()), distinct: false, filter: filter_expr, order_by: vec![] },
+        AggregateExpr { field: plan_field(14, "sum_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Sum, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(15, "avg_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Average, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(16, "min_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Min, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(17, "max_vf", LogicalType::Scalar(ScalarType::F64).maybe()), function: AggregateFunction::Max, argument: Some(f_vf.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(18, "min_vs", LogicalType::Scalar(ScalarType::Utf8).maybe()), function: AggregateFunction::Min, argument: Some(f_vs.expression()), distinct: false, filter: None, order_by: vec![] },
+        AggregateExpr { field: plan_field(19, "max_vs", LogicalType::Scalar(ScalarType::Utf8).maybe()), function: AggregateFunction::Max, argument: Some(f_vs.expression()), distinct: false, filter: None, order_by: vec![] },
+    ];
+
+    let serial_cfg = MorselConfig::serial();
+    let par_cfg = MorselConfig::with_threads(4);
+
+    // 1. Global (ungrouped) aggregation: 1T vs 4T bit-exact!
+    {
+        let out_schema = Schema::new(aggregates.iter().map(|a| a.field.clone()).collect()).unwrap();
+        let rel = Arc::new(Relation::new(out_schema, RelationNode::Aggregate {
+            input: Arc::new(Relation::empty(schema.clone())),
+            groups: vec![],
+            aggregates: aggregates.clone(),
+        }).unwrap());
+        let runtime = crate::aggregate::fixtures::EmittedRelation::derive(rel, &[], mem).unwrap();
+        let c_1t = AggregateCursor::from_batches(
+            BatchInput::native(Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()])))),
+            schema.clone(), vec![], aggregates.clone(), Arc::clone(&runtime) as _, exec.clone(),
+        ).unwrap().with_morsel_config(serial_cfg);
+        let c_4t = AggregateCursor::from_batches(
+            BatchInput::native(Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()])))),
+            schema.clone(), vec![], aggregates.clone(), runtime as _, exec.clone(),
+        ).unwrap().with_morsel_config(par_cfg);
+
+        let r_1t = collect_rows(&drain_cursor(c_1t).await.unwrap());
+        let r_4t = collect_rows(&drain_cursor(c_4t).await.unwrap());
+        assert_rows_bit_eq(&r_4t, &r_1t, "Global Aggregate 1T vs 4T");
+    }
+
+    // 2. Grouped aggregation across SingleI64, SingleUtf8, and Multi(I64, Utf8):
+    // verifies BOTH bit-exact aggregate values AND exact first-seen group ordering!
+    let group_sets: Vec<(&str, Vec<NamedExpr>)> = vec![
+        ("SingleI64", vec![NamedExpr { field: f_ki.clone(), expr: f_ki.expression() }]),
+        ("SingleUtf8", vec![NamedExpr { field: f_ks.clone(), expr: f_ks.expression() }]),
+        ("Multi(I64,Utf8)", vec![
+            NamedExpr { field: f_ki.clone(), expr: f_ki.expression() },
+            NamedExpr { field: f_ks.clone(), expr: f_ks.expression() },
+        ]),
+    ];
+    for (label, groups) in group_sets {
+        let mut out_fields: Vec<Field> = groups.iter().map(|g| g.field.clone()).collect();
+        out_fields.extend(aggregates.iter().map(|a| a.field.clone()));
+        let out_schema = Schema::new(out_fields).unwrap();
+        let rel = Arc::new(Relation::new(out_schema, RelationNode::Aggregate {
+            input: Arc::new(Relation::empty(schema.clone())),
+            groups: groups.clone(),
+            aggregates: aggregates.clone(),
+        }).unwrap());
+        let runtime = crate::aggregate::fixtures::EmittedRelation::derive(rel, &[], mem).unwrap();
+        let c_1t = AggregateCursor::from_batches(
+            BatchInput::native(Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()])))),
+            schema.clone(), groups.clone(), aggregates.clone(), Arc::clone(&runtime) as _, exec.clone(),
+        ).unwrap().with_morsel_config(serial_cfg);
+        let c_4t = AggregateCursor::from_batches(
+            BatchInput::native(Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()])))),
+            schema.clone(), groups, aggregates.clone(), runtime as _, exec.clone(),
+        ).unwrap().with_morsel_config(par_cfg);
+
+        let r_1t = collect_rows(&drain_cursor(c_1t).await.unwrap());
+        let r_4t = collect_rows(&drain_cursor(c_4t).await.unwrap());
+        assert_rows_bit_eq(&r_4t, &r_1t, &format!("GROUP BY {label} 1T vs 4T"));
+    }
+
+    drop(batch);
+    let budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn morsel_top_k_1t_vs_4t_bit_exact_with_ties_nulls_and_offsets() {
+    let exec = TestExecution::new(TestOptions::default(), 256 << 20);
+    let mem = &exec.context.memory;
+    let n = 80_000usize;
+    let mut rng = Rng::new(0x709_BEEF);
+
+    let f_i = plan_field(0, "ki", LogicalType::Scalar(ScalarType::I64).maybe());
+    let f_f = plan_field(1, "kf", LogicalType::Scalar(ScalarType::F64).maybe());
+    let f_s = plan_field(2, "ks", LogicalType::Scalar(ScalarType::Utf8).maybe());
+    let f_id = plan_field(3, "id", LogicalType::Scalar(ScalarType::I64));
+    let schema = Schema::new(vec![f_i.clone(), f_f.clone(), f_s.clone(), f_id.clone()]).unwrap();
+
+    // Intentionally low cardinality keys so there are massive tie groups across morsel boundaries!
+    let mut ki = Vec::with_capacity(n);
+    let mut kf = Vec::with_capacity(n);
+    let mut ks = Vec::with_capacity(n);
+    let mut id = Vec::with_capacity(n);
+    let words = ["aa", "ab", "ba", "bb", "zzzzzzzz_long_a", "zzzzzzzz_long_b"];
+    for r in 0..n {
+        let x = rng.next_u64();
+        ki.push(if x % 17 == 0 { None } else { Some((x % 32) as i64 - 16) });
+        kf.push(match x % 13 {
+            0 => None,
+            1 => Some(-0.0),
+            2 => Some(0.0),
+            3 => Some(f64::NAN),
+            4 => Some(f64::NEG_INFINITY),
+            5 => Some(f64::INFINITY),
+            _ => Some(((x % 20) as f64) - 10.0),
+        });
+        ks.push(if x % 11 == 0 { None } else { Some(words[(x as usize) % words.len()]) });
+        id.push(r as i64);
+    }
+
+    let batch = make_batch(
+        vec![
+            arrow_col("ki", Arc::new(Int64Array::from(ki)), f_i.data_type.clone()),
+            arrow_col("kf", Arc::new(Float64Array::from(kf)), f_f.data_type.clone()),
+            arrow_col("ks", Arc::new(StringArray::from(ks)), f_s.data_type.clone()),
+            arrow_col("id", Arc::new(Int64Array::from(id)), f_id.data_type.clone()),
+        ],
+        n,
+        mem,
+    );
+
+    let serial_cfg = MorselConfig::serial();
+    let par_cfg = MorselConfig::with_threads(4);
+
+    let cases: Vec<(&str, Vec<SortExpr>, u64, u64)> = vec![
+        ("i64_asc_ties", vec![SortExpr { expr: f_i.expression(), descending: false, nulls_first: true }], 15, 200),
+        ("f64_desc_nulls_last", vec![SortExpr { expr: f_f.expression(), descending: true, nulls_first: false }], 0, 150),
+        ("utf8_asc_long_prefix_ties", vec![SortExpr { expr: f_s.expression(), descending: false, nulls_first: false }], 10, 120),
+        ("multi_key_ties", vec![
+            SortExpr { expr: f_i.expression(), descending: false, nulls_first: false },
+            SortExpr { expr: f_s.expression(), descending: true, nulls_first: true },
+        ], 25, 300),
+    ];
+
+    for (label, order, offset, limit) in cases {
+        let s_1t = BatchSort::new(
+            BatchInput::native(Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()])))),
+            schema.clone(), order.clone(), Arc::new(exec.clone()), offset, limit,
+        ).unwrap().with_morsel_config(serial_cfg);
+        let s_4t = BatchSort::new(
+            BatchInput::native(Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()])))),
+            schema.clone(), order, Arc::new(exec.clone()), offset, limit,
+        ).unwrap().with_morsel_config(par_cfg);
+
+        let r_1t = collect_rows(&drain_cursor(s_1t).await.unwrap());
+        let r_4t = collect_rows(&drain_cursor(s_4t).await.unwrap());
+        assert_rows_bit_eq(&r_4t, &r_1t, &format!("Top-K {label} 1T vs 4T"));
+    }
+
+    drop(batch);
+    let budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn morsel_primitive_hash_join_1t_vs_4t_bit_exact_all_kinds() {
+    let exec = TestExecution::new(TestOptions::default(), 256 << 20);
+    let mem = &exec.context.memory;
+    let build_n = 2_000usize;
+    let probe_n = 65_536usize;
+    let mut rng = Rng::new(0x701A_4A54);
+
+    let i64_ty = LogicalType::Scalar(ScalarType::I64).maybe();
+    let utf8_ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+
+    let mut bk_i = Vec::with_capacity(build_n);
+    let mut bv_i = Vec::with_capacity(build_n);
+    for r in 0..build_n {
+        let x = rng.next_u64();
+        bk_i.push(if x % 31 == 0 { None } else { Some((x % 1_500) as i64) });
+        bv_i.push(r as i64);
+    }
+    let mut pk_i = Vec::with_capacity(probe_n);
+    let mut pv_i = Vec::with_capacity(probe_n);
+    for r in 0..probe_n {
+        let x = rng.next_u64();
+        pk_i.push(if x % 29 == 0 { None } else { Some((x % 2_000) as i64) });
+        pv_i.push(r as i64);
+    }
+
+    let mk_i64_build = || {
+        let mid = build_n / 2;
+        vec![
+            make_batch(vec![
+                arrow_col("bk", Arc::new(Int64Array::from(bk_i[..mid].to_vec())), i64_ty.clone()),
+                arrow_col("bv", Arc::new(Int64Array::from(bv_i[..mid].to_vec())), LogicalType::Scalar(ScalarType::I64)),
+            ], mid, mem),
+            make_batch(vec![
+                arrow_col("bk", Arc::new(Int64Array::from(bk_i[mid..].to_vec())), i64_ty.clone()),
+                arrow_col("bv", Arc::new(Int64Array::from(bv_i[mid..].to_vec())), LogicalType::Scalar(ScalarType::I64)),
+            ], build_n - mid, mem),
+        ]
+    };
+    let mk_i64_probe = || {
+        vec![make_batch(vec![
+            arrow_col("pk", Arc::new(Int64Array::from(pk_i.clone())), i64_ty.clone()),
+            arrow_col("pv", Arc::new(Int64Array::from(pv_i.clone())), LogicalType::Scalar(ScalarType::I64)),
+        ], probe_n, mem)]
+    };
+
+    let serial_cfg = MorselConfig::serial();
+    let par_cfg = MorselConfig::with_threads(4);
+
+    for (kind, swapped) in [
+        (JoinKind::Inner, false),
+        (JoinKind::Left, false),
+        (JoinKind::Left, true),
+        (JoinKind::Right, false),
+        (JoinKind::Full, false),
+        (JoinKind::Semi, false),
+        (JoinKind::Anti, false),
+    ] {
+        let b_1t = run_primitive_join_with_config(i64_ty.clone(), mk_i64_build(), mk_i64_probe(), kind, swapped, false, &exec, serial_cfg).await.unwrap();
+        let b_4t = run_primitive_join_with_config(i64_ty.clone(), mk_i64_build(), mk_i64_probe(), kind, swapped, false, &exec, par_cfg).await.unwrap();
+        assert_rows_bit_eq(&collect_rows(&b_4t), &collect_rows(&b_1t), &format!("I64 Join {kind:?} swapped={swapped}"));
+    }
+
+    // Inner count_only 1T vs 4T.
+    let cnt_1t: usize = run_primitive_join_with_config(i64_ty.clone(), mk_i64_build(), mk_i64_probe(), JoinKind::Inner, false, true, &exec, serial_cfg)
+        .await.unwrap().iter().map(|b| b.len).sum();
+    let cnt_4t: usize = run_primitive_join_with_config(i64_ty.clone(), mk_i64_build(), mk_i64_probe(), JoinKind::Inner, false, true, &exec, par_cfg)
+        .await.unwrap().iter().map(|b| b.len).sum();
+    assert_eq!(cnt_4t, cnt_1t);
+
+    // Single join: valid unique build keys AND cardinality violation error!
+    let uniq_build = || vec![make_batch(vec![
+        arrow_col("bk", Arc::new(Int64Array::from((0..500i64).map(Some).collect::<Vec<_>>())), i64_ty.clone()),
+        arrow_col("bv", Arc::new(Int64Array::from((0..500i64).collect::<Vec<_>>())), LogicalType::Scalar(ScalarType::I64)),
+    ], 500, mem)];
+    let s_1t = run_primitive_join_with_config(i64_ty.clone(), uniq_build(), mk_i64_probe(), JoinKind::Single, false, false, &exec, serial_cfg).await.unwrap();
+    let s_4t = run_primitive_join_with_config(i64_ty.clone(), uniq_build(), mk_i64_probe(), JoinKind::Single, false, false, &exec, par_cfg).await.unwrap();
+    assert_rows_bit_eq(&collect_rows(&s_4t), &collect_rows(&s_1t), "I64 Single Join 1T vs 4T");
+
+    let err = run_primitive_join_with_config(i64_ty.clone(), mk_i64_build(), mk_i64_probe(), JoinKind::Single, false, false, &exec, par_cfg).await.err().unwrap();
+    assert_eq!(err.code, crate::errors::CARDINALITY_VIOLATION);
+
+    // Utf8 join 1T vs 4T across Inner, Left, Full, Semi, Anti.
+    let bk_s: Vec<Option<String>> = bk_i.iter().map(|o| o.map(|v| format!("key_{v}"))).collect();
+    let pk_s: Vec<Option<String>> = pk_i.iter().map(|o| o.map(|v| format!("key_{v}"))).collect();
+    let mk_s_build = || vec![make_batch(vec![
+        arrow_col("bk", Arc::new(StringArray::from(bk_s.clone())), utf8_ty.clone()),
+        arrow_col("bv", Arc::new(Int64Array::from(bv_i.clone())), LogicalType::Scalar(ScalarType::I64)),
+    ], build_n, mem)];
+    let mk_s_probe = || vec![make_batch(vec![
+        arrow_col("pk", Arc::new(StringArray::from(pk_s.clone())), utf8_ty.clone()),
+        arrow_col("pv", Arc::new(Int64Array::from(pv_i.clone())), LogicalType::Scalar(ScalarType::I64)),
+    ], probe_n, mem)];
+    for kind in [JoinKind::Inner, JoinKind::Left, JoinKind::Full, JoinKind::Semi, JoinKind::Anti] {
+        let u_1t = run_primitive_join_with_config(utf8_ty.clone(), mk_s_build(), mk_s_probe(), kind, false, false, &exec, serial_cfg).await.unwrap();
+        let u_4t = run_primitive_join_with_config(utf8_ty.clone(), mk_s_build(), mk_s_probe(), kind, false, false, &exec, par_cfg).await.unwrap();
+        assert_rows_bit_eq(&collect_rows(&u_4t), &collect_rows(&u_1t), &format!("Utf8 Join {kind:?}"));
+    }
+
+    drop((s_1t, s_4t));
+    let budget = Arc::clone(&exec.context.memory);
+    drop(exec);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn morsel_cancellation_budget_exhaustion_and_oltp_small_batch_zero_leaks() {
+    let n = 65_536usize;
+    let par_cfg = MorselConfig::with_threads(4);
+
+    // 1. Cancellation across all 4 parallel operators leaks 0 bytes.
+    {
+        let exec = TestExecution::new(TestOptions::default(), 128 << 20);
+        let mem = &exec.context.memory;
+        let f_i = plan_field(0, "i", LogicalType::Scalar(ScalarType::I64));
+        let schema = Schema::new(vec![f_i.clone()]).unwrap();
+        let batch = make_batch(
+            vec![arrow_col("i", Arc::new(Int64Array::from((0..n as i64).collect::<Vec<_>>())), f_i.data_type.clone())],
+            n,
+            mem,
+        );
+        let pred = Expr::binary(BinaryOp::Gt, f_i.expression(), Expr::Literal(Value::I64(100)));
+        let prog = Program::bind_builtin(&pred, &schema).unwrap();
+
+        exec.expressions.context.cancellation().cancel();
+        let err = try_eval_predicate_selection_with_config(&prog, &batch, &exec.expressions, par_cfg).err().unwrap();
+        assert_eq!(err.code, crate::errors::QUERY_CANCELLED);
+
+        let agg = vec![AggregateExpr {
+            field: plan_field(1, "c", LogicalType::Scalar(ScalarType::I64)),
+            function: AggregateFunction::CountStar,
+            argument: None,
+            distinct: false,
+            filter: None,
+            order_by: vec![],
+        }];
+        let out_schema = Schema::new(vec![f_i.clone(), agg[0].field.clone()]).unwrap();
+        let rel = Arc::new(Relation::new(out_schema, RelationNode::Aggregate {
+            input: Arc::new(Relation::empty(schema.clone())),
+            groups: vec![NamedExpr { field: f_i.clone(), expr: f_i.expression() }],
+            aggregates: agg.clone(),
+        }).unwrap());
+        let runtime = crate::aggregate::fixtures::EmittedRelation::derive(rel, &[], mem).unwrap();
+        let cursor = AggregateCursor::from_batches(
+            BatchInput::native(Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()])))),
+            schema.clone(),
+            vec![NamedExpr { field: f_i.clone(), expr: f_i.expression() }],
+            agg,
+            runtime as _,
+            exec.clone(),
+        ).unwrap().with_morsel_config(par_cfg);
+        let err = drain_cursor(cursor).await.err().unwrap();
+        assert_eq!(err.code, crate::errors::QUERY_CANCELLED);
+
+        let sort = BatchSort::new(
+            BatchInput::native(Box::new(VecBatches(VecDeque::from([batch.try_clone(mem).unwrap()])))),
+            schema.clone(),
+            vec![SortExpr { expr: f_i.expression(), descending: false, nulls_first: false }],
+            Arc::new(exec.clone()),
+            0,
+            10,
+        ).unwrap().with_morsel_config(par_cfg);
+        let err = drain_cursor(sort).await.err().unwrap();
+        assert_eq!(err.code, crate::errors::QUERY_CANCELLED);
+
+        drop(batch);
+        let budget = Arc::clone(&exec.context.memory);
+        drop(exec);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    // 2. Tight MemoryBudget exhaustion during parallel join probe leaks 0 bytes.
+    {
+        let exec = TestExecution::new(TestOptions::default(), 16 << 20);
+        let mem = &exec.context.memory;
+        let i64_ty = LogicalType::Scalar(ScalarType::I64);
+        let build = vec![make_batch(vec![
+            arrow_col("bk", Arc::new(Int64Array::from(vec![1i64; 256])), i64_ty.clone()),
+            arrow_col("bv", Arc::new(Int64Array::from((0..256i64).collect::<Vec<_>>())), i64_ty.clone()),
+        ], 256, mem)];
+        let probe = vec![make_batch(vec![
+            arrow_col("pk", Arc::new(Int64Array::from(vec![1i64; 65_536])), i64_ty.clone()),
+            arrow_col("pv", Arc::new(Int64Array::from((0..65_536i64).collect::<Vec<_>>())), i64_ty.clone()),
+        ], 65_536, mem)];
+        // 65_536 * 256 = 16.7M output rows exceeds 16 MiB budget -> clean ResourceExhausted, 0 leaked bytes!
+        let err = run_primitive_join_with_config(i64_ty, build, probe, JoinKind::Inner, false, false, &exec, par_cfg)
+            .await
+            .err()
+            .unwrap();
+        assert!(err.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
+        let budget = Arc::clone(&exec.context.memory);
+        drop(exec);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    // 3. Small OLTP batch (< min_parallel_rows) stays strictly single-threaded with 0 leaks.
+    {
+        let exec = TestExecution::new(TestOptions::default(), 16 << 20);
+        let mem = &exec.context.memory;
+        let small_n = 64usize;
+        assert!(!par_cfg.should_parallelize(small_n));
+        let f_i = plan_field(0, "i", LogicalType::Scalar(ScalarType::I64));
+        let schema = Schema::new(vec![f_i.clone()]).unwrap();
+        let batch = make_batch(
+            vec![arrow_col("i", Arc::new(Int64Array::from((0..small_n as i64).collect::<Vec<_>>())), f_i.data_type.clone())],
+            small_n,
+            mem,
+        );
+        let pred = Expr::binary(BinaryOp::Lt, f_i.expression(), Expr::Literal(Value::I64(20)));
+        let prog = Program::bind_builtin(&pred, &schema).unwrap();
+        let sel = try_eval_predicate_selection_with_config(&prog, &batch, &exec.expressions, par_cfg).unwrap().unwrap();
+        assert_eq!(sel.count(), 20);
+        drop((sel, batch));
+        let budget = Arc::clone(&exec.context.memory);
+        drop(exec);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+}
+

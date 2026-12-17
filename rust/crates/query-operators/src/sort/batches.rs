@@ -18,6 +18,7 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
+use crate::morsel::MorselConfig;
 use crate::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
 
 use super::{
@@ -39,6 +40,7 @@ pub struct BatchSort {
     /// Sorts one block in memory however large, never spilling: the in-memory sort of an operator
     /// XTDB never spills.
     in_memory: bool,
+    morsel_config: MorselConfig,
     observation: Arc<dyn crate::trace::OperatorObservation>,
 }
 
@@ -80,8 +82,15 @@ impl BatchSort {
             semantic_page_rows: None,
             spill_pending: None,
             in_memory: false,
+            morsel_config: MorselConfig::default(),
             observation: crate::trace::discarding_operator_observation(),
         })
+    }
+
+    /// Overrides the morsel-driven intra-query parallelism configuration for this sort.
+    pub fn with_morsel_config(mut self, config: MorselConfig) -> Self {
+        self.morsel_config = config;
+        self
     }
 
     pub fn observing(mut self, observation: Arc<dyn crate::trace::OperatorObservation>) -> Self {
@@ -130,7 +139,7 @@ impl BatchSort {
                 continue;
             }
             let batch = if let Some(heap) = &mut top_k {
-                match heap.push_batch(batch, &self.plan)? {
+                match heap.push_batch(batch, &self.plan, self.morsel_config)? {
                     None => {
                         if heap.len() >= limit
                             && let Some(bound) = input.remaining()

@@ -91,6 +91,12 @@ impl<'a> Rows<'a> {
                 CellReadCheck::admit(field, array, logical, offset, work.memory())?
             };
             if first.is_none() {
+                if let Column::Arrow { array, .. } = column
+                    && array.len() >= len
+                    && !check.requires_cell_validation()
+                {
+                    return Ok(());
+                }
                 first = Some((layout, check));
             } else {
                 let bytes = additional.len().checked_add(1)
