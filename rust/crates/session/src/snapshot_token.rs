@@ -1,12 +1,14 @@
-//! Stateless, sealed, per-database SQL snapshot tokens and page continuations (Pass J §3.2).
+//! Stateless, sealed, per-database SQL snapshot tokens (Pass J §3.2).
 //!
 //! - [`SnapshotToken`] encodes `(database_id, cut_position, cap)` sealed to principal and history via
 //!   [`SessionStateKeyring`], with no server state, no clock, no time zone, and no temporal selectors.
 //! - [`issue`] takes `&CommittedCapture`, so issuing a token over an overlaid capture is unrepresentable.
 //! - [`redeem`] yields `ReadSelector { floor: session_floor, point: ReadPoint::Exact(cut), cap }` for normal
 //!   cell admission, recomputing shard placement at that cut.
-//! - [`PageContinuation`] is a separate session-owned type carrying `(cut, clock, offset, request_hash)` — the
-//!   only session value carrying a clock — and redeems as `ReadSelector::exact(cut)`.
+//!
+//! SQL has no offset page continuation. A continuation that resumes a read must seal the family mask it captured or
+//! re-admit the mask at redemption; an offset over `(cut, offset)` alone would resume under a mask the first page
+//! never saw.
 
 use base64::Engine as _;
 use rtdb_effects::Entropy;
@@ -23,15 +25,9 @@ use sha2::{Digest as _, Sha256};
 use crate::portable::{PortableBinding, Sealed, SessionStateKeyring};
 
 const SNAPSHOT_TOKEN_PREFIX: &str = "rtdb-snap-v1:";
-const PAGE_CONTINUATION_PREFIX: &str = "rtdb-page-v1:";
 
 const INVALID_SNAPSHOT_TOKEN: Code = Code::new(
     "rtdb.session/invalid-snapshot-token",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-
-const INVALID_PAGE_CONTINUATION: Code = Code::new(
-    "rtdb.session/invalid-page-continuation",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 
@@ -156,76 +152,6 @@ fn invalid_token(message: &str) -> Anomaly {
     Anomaly::from_code(INVALID_SNAPSHOT_TOKEN, message)
 }
 
-/// Session-owned page continuation: the only session value carrying a clock (Pass J §3.2 M13).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PageContinuation {
-    pub cut: Basis,
-    pub clock: Timestamp,
-    pub offset: u64,
-    pub request_hash: [u8; 32],
-}
-
-impl PageContinuation {
-    /// Redeems this continuation as an exact-cut [`ReadSelector`] with optional session `floor`.
-    pub fn to_selector(&self, session_floor: Option<Basis>) -> ReadSelector {
-        ReadSelector {
-            floor: session_floor,
-            point: ReadPoint::Exact(self.cut),
-            cap: None,
-        }
-    }
-
-    pub fn seal(
-        &self,
-        principal: &str,
-        keyring: &SessionStateKeyring,
-        entropy: Option<&dyn Entropy>,
-    ) -> Result<String> {
-        let binding = continuation_binding(self.cut.database_id(), principal);
-        let sealed = Sealed::seal(self, keyring, &binding, entropy)?;
-        Ok(format!(
-            "{PAGE_CONTINUATION_PREFIX}{}",
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sealed.as_bytes())
-        ))
-    }
-
-    pub fn open(
-        encoded: &str,
-        expected_database_id: [u8; 16],
-        principal: &str,
-        expected_request_hash: [u8; 32],
-        keyring: &SessionStateKeyring,
-    ) -> Result<Self> {
-        let raw = encoded
-            .strip_prefix(PAGE_CONTINUATION_PREFIX)
-            .ok_or_else(|| invalid_continuation("Unrecognized page continuation format"))?;
-        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .decode(raw)
-            .map_err(|_| invalid_continuation("Malformed page continuation encoding"))?;
-        let binding = continuation_binding(expected_database_id, principal);
-        let continuation: Self = Sealed::from_bytes(bytes)
-            .open(keyring, &binding)
-            .map_err(|_| invalid_continuation("Page continuation failed authentication"))?;
-        if continuation.cut.database_id() != expected_database_id {
-            return Err(invalid_continuation("Page continuation belongs to another database"));
-        }
-        if continuation.request_hash != expected_request_hash {
-            return Err(invalid_continuation("Page continuation belongs to a different query"));
-        }
-        Ok(continuation)
-    }
-}
-
-fn continuation_binding(database_id: [u8; 16], principal: &str) -> PortableBinding {
-    PortableBinding::new("page-continuation")
-        .for_database(database_id)
-        .for_principal(principal)
-}
-
-fn invalid_continuation(message: &str) -> Anomaly {
-    Anomaly::from_code(INVALID_PAGE_CONTINUATION, message)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,26 +218,6 @@ mod tests {
         assert_eq!(
             redeem(&token, db_id, "alice", [0xBB; 32], None, &ring).unwrap_err().code.name,
             "rtdb.session/invalid-snapshot-token"
-        );
-    }
-
-    #[test]
-    fn page_continuation_carries_clock_offset_and_request_hash() {
-        let db_id = [5u8; 16];
-        let ring = keyring();
-        let continuation = PageContinuation {
-            cut: Basis::new(db_id, 17),
-            clock: Timestamp(1_000),
-            offset: 250,
-            request_hash: [0x11; 32],
-        };
-        let encoded = continuation.seal("alice", &ring, None).unwrap();
-        let decoded = PageContinuation::open(&encoded, db_id, "alice", [0x11; 32], &ring).unwrap();
-        assert_eq!(decoded, continuation);
-        assert_eq!(decoded.to_selector(None), ReadSelector::exact(Basis::new(db_id, 17)));
-        assert_eq!(
-            PageContinuation::open(&encoded, db_id, "alice", [0x22; 32], &ring).unwrap_err().code.name,
-            "rtdb.session/invalid-page-continuation"
         );
     }
 }
