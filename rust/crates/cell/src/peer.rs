@@ -146,7 +146,7 @@ pub struct NodeRef { pub node: String, pub addr: Option<String> }
 /// What an activation here answered (SPEC §4.3): a takeover's and a handoff seal's answer too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verdict {
-    /// This node writes the database at the scope's head version.
+    /// This node writes the database at the scope's writer epoch, and holds that tenure's seat.
     Accept { scope: rtdb_cell_records::records::ServingScope },
     /// Try `to`, or, without one, the next candidate.
     Redirect { to: Option<NodeRef> },

@@ -14,7 +14,7 @@ use tokio::{sync::watch::Receiver, time::Instant};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 
-use crate::{databases::{WriterDatabases, catalog_name}, decide::{self, Place}, peer::Verdict, seat::{Seat, SeatKind}};
+use crate::{databases::{WriterDatabases, catalog_name}, decide::Place, peer::Verdict, seat::{Seat, SeatKind}};
 use crate::lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
 use rtdb_cell_membership::{outcome::Outcome, dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
 use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
@@ -234,12 +234,15 @@ impl NodeServing {
     /// Starts the serving region of a wake or handoff that answered `Writing`, unless it already serves.
     async fn serving(&self, db: Db, kind: WakeKind, outcome: Result<Outcome>, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         if matches!(&outcome, Ok(Outcome::Writing { .. })) {
-            let (hold, seat_version) = self.serve_seated(db, kind).await?;
-            return self.confirm_use(db, hold, Some(seat_version)).await;
+            let (hold, writer_epoch) = self.serve_seated(db, kind).await?;
+            return Ok((self.accept(db, writer_epoch), Some(hold)));
         }
         Ok((self.verdict(db, outcome, budget).await?, None))
     }
 
+    /// The verdict over the writer held here, accepted only while the head names that writer's own tenure: a head this
+    /// node won again since the hold began, or that left it, is not the one the held writer may answer for. Such a
+    /// writer is released, and `None` lets the caller wake from the head as it is.
     /// Once the adapter handoff withdraws a writer, redirects follow the successor's checked head.
     async fn held_verdict(&self, db_id: DatabaseId, kind: WakeKind, budget: DispatchBudget) -> Option<Result<(Verdict, Option<InUse>)>> {
         let db = Db(db_id.uuid());
@@ -247,17 +250,27 @@ impl NodeServing {
             let finished = self.residency.parking_finished.notified();
             tokio::pin!(finished);
             finished.as_mut().enable();
-            let (entered, usage, withdrawn) = {
+            let (entered, usage, withdrawn, writer_epoch) = {
                 let mut holdings = self.residency.holdings.lock();
                 let entered = holdings.enter(db_id, matches!(kind, WakeKind::Erasure));
                 let (seated, current) = holdings.get(&db_id)?;
-                (entered, current.usage, handed_off(&seated.seat))
+                (entered, current.usage, handed_off(&seated.seat), seated.writer_epoch)
             };
             if let Some(entered) = entered {
-                return Some(match entered {
-                    Ok(attachment) => self.confirm_use(db, InUse { residency: self.me.clone(), db_id, attachment }, None).await,
-                    Err(error) => Err(error),
-                });
+                let hold = match entered {
+                    Ok(attachment) => InUse { residency: self.me.clone(), db_id, attachment },
+                    Err(error) => return Some(Err(error)),
+                };
+                match self.seats.observe(db).await {
+                    Ok(Some(observed)) if self.seats.in_tenure(&observed, writer_epoch) => {
+                        return Some(Ok((self.accept(db, writer_epoch), Some(hold))));
+                    }
+                    Ok(_) => {}
+                    Err(error) => return Some(Err(error)),
+                }
+                drop(hold);
+                if let Err(error) = self.acts.release_stale(db, budget).await { return Some(Err(error)); }
+                continue;
             }
             if usage == Usage::Parking {
                 // A concurrent wake can seat the Cold successor after the idle park.
@@ -278,25 +291,20 @@ impl NodeServing {
         })
     }
 
-    async fn confirm_use(&self, db: Db, hold: InUse, verified_epoch: Option<u64>) -> Result<(Verdict, Option<InUse>)> {
-        let verdict = match verified_epoch {
-            Some(writer_epoch) => Verdict::Accept {
-                scope: rtdb_cell_records::records::ServingScope {
-                    r#ref: rtdb_cell_records::records::ScopeRef { database_id: db, writer_epoch },
-                    pool: self.seats.pool().clone(),
-                    cell: self.seats.cell().clone(),
-                },
+    /// `Accept` at the serving scope of the held writer's tenure.
+    fn accept(&self, db: Db, writer_epoch: u64) -> Verdict {
+        Verdict::Accept {
+            scope: rtdb_cell_records::records::ServingScope {
+                r#ref: rtdb_cell_records::records::ScopeRef { database_id: db, writer_epoch },
+                pool: self.seats.pool().clone(),
+                cell: self.seats.cell().clone(),
             },
-            None => self.writing_verdict(db).await?,
-        };
-        let hold = matches!(verdict, Verdict::Accept { .. }).then_some(hold);
-        Ok((verdict, hold))
+        }
     }
 
-    /// The verdict a wake, takeover or handoff seal of `db` answers.
+    /// The verdict of a wake, takeover or handoff seal of `db` that seated no writer here ([`Self::serving`]).
     async fn verdict(&self, db: Db, outcome: Result<Outcome>, budget: DispatchBudget) -> Result<Verdict> {
         match outcome {
-            Ok(Outcome::Writing { .. }) => self.writing_verdict(db).await,
             Ok(Outcome::Redirect { writer }) => Ok(Verdict::Redirect { to: self.presence.node_of(self.seats.cell(), writer, budget).await }),
             // The source's head names only the next pool of a chain of moves; the route names where it lives now.
             Ok(Outcome::Elsewhere { .. }) => {
@@ -313,19 +321,6 @@ impl NodeServing {
             Err(error) if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) => Ok(Verdict::Redirect { to: None }),
             Err(error) => Err(error),
         }
-    }
-
-    /// `Accept` at the serving scope of the head this node writes: the database and the writer epoch the head names.
-    async fn writing_verdict(&self, db: Db) -> Result<Verdict> {
-        let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Redirect { to: None }) };
-        Ok(match decide::place(&observed.head, self.seats.me(), self.seats.pool()) {
-            Place::Here => Verdict::Accept { scope: rtdb_cell_records::records::ServingScope {
-                r#ref: rtdb_cell_records::records::ScopeRef { database_id: db, writer_epoch: observed.writer_epoch },
-                pool: self.seats.pool().clone(),
-                cell: self.seats.cell().clone(),
-            } },
-            _ => Verdict::Redirect { to: None },
-        })
     }
 
     /// The writer key of `db`'s head when another node writes it.
@@ -482,15 +477,15 @@ impl NodeServing {
         let tenancy = self.acts.residency().get(db).ok_or_else(not_held)?;
         let turn = tenancy.lock_turn().await;
         let seated = tenancy.held().ok_or_else(not_held)?;
-        let seat_version = seated.seat_version;
+        let writer_epoch = seated.writer_epoch;
         if self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| Arc::ptr_eq(&current.seat, &seated.seat)) {
-            return Ok((self.use_holding_for(db_id, kind)?.ok_or_else(not_held)?, seat_version));
+            return Ok((self.use_holding_for(db_id, kind)?.ok_or_else(not_held)?, writer_epoch));
         }
         let started = async {
             let permit = self.attachments.reserve_open()?.ok_or_else(|| {
                 ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
             })?;
-            let placement = AttachmentAt { database: db.0, version: seated.seat_version, segment: seated.opened.segment };
+            let placement = AttachmentAt { database: db.0, version: seated.head_version, segment: seated.opened.segment };
             let erase_only = if seated.transient_erase() {
                 erase_only_refusal(seated.grant, &self.log().database(db.0).db)
             } else {
@@ -504,7 +499,7 @@ impl NodeServing {
             self.seats.release(db).await;
         }
         drop(turn);
-        started.map(|hold| (hold, seat_version))
+        started.map(|hold| (hold, writer_epoch))
     }
 
     /// Starts the serving region over `serving`, a writer of `db` just seated here: its progress reaches the writer
@@ -846,7 +841,8 @@ fn attach_for_test(
     use crate::residency::{Opened, Seated, TenancyState};
 
     residency.tenancy(Db(db.uuid())).swap_state(TenancyState::Held(Seated {
-        seat_version: 1,
+        writer_epoch: 1,
+        head_version: 1,
         grant: Default::default(),
         seat: seat.clone(),
         kind: if erase_only.is_some() { SeatKind::Erasure } else { SeatKind::Serving },

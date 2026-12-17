@@ -401,6 +401,10 @@ pub enum ReportStage {
 /// Version-first ordering of due reports (T11a-P):
 /// 1. `head_version` decides first (so a restore's successor outranks an earlier park at a higher LSN).
 /// 2. Within one version, `Cover < Sealed(lsn)` so a cover never outranks the confirmed seal it covers.
+///
+/// A serving writer's tenure reports at one `head_version`, its writer epoch: the version of the seal that began the
+/// tenure. Rolls and annex writes advance the head past it, and a report ranked at such a version would make every
+/// later report of the same tenure stale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportPosition {

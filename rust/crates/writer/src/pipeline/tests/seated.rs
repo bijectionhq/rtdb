@@ -198,18 +198,15 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
-    let (won, writer) = seal_hot(&handle, cold.version).await;
+    let (first, writer) = seal_hot(&handle, cold.version).await;
     let segment = writer.segment().clone();
-    let stale = Won {
-        log: handle.clone(), writer, version: cold.version,
-        root: ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap(), tail: Vec::new(),
-    };
+    let stale = woken(&handle, writer, first.version, &cold.value);
+    // The same node seals onward before that writer opens.
+    let (won, writer) = seal_hot(&handle, first.version).await;
     let mut database = writer_database(&cell).await;
     assert_eq!(database.seat_lifecycle().open_writer(stale).await.unwrap_err().code.name, "rtdb/no-writer",
-        "a version the head has moved past is not this writer's CAS");
+        "the head names another segment of this node, so the first capability's tenure is over");
 
-    // The refused open consumed that capability; the node's next seal over its own segment installs another.
-    let (won, writer) = seal_hot(&handle, won.version).await;
     let won = Won::failover(handle.clone(), writer, cell.store.as_ref(), won).await.unwrap();
     assert_eq!(won.tail, vec![segment], "the refused writer's segment is the tail above the birth root");
     let own = won.segment().clone();
@@ -232,7 +229,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micr
     use rtdb_tx::log_entry::RecordLog;
     let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap().into_untyped();
     let mut entry = rtdb_log::segment_log::Entry {
-        epoch: WriterEpoch(writer.seat_status().head_version().unwrap().0),
+        epoch: writer.db_log.seat().expect("a seated writer").epoch,
         record: Record::Beacon,
         witnessed: Vec::new(),
         fork: None,
@@ -3168,6 +3165,44 @@ async fn a_degraded_writer_rolls_in_place_during_recovery_and_commits_the_retry(
     assert_eq!(before.writer_epoch, after.writer_epoch);
     assert_ne!(before_segment, after.head.value.segment().unwrap().id);
     assert!(!seat.writer.reseal_forced());
+}
+
+/// A self-seal is a roll of the same writer, so the production register keeps its epoch while the head version moves on.
+/// The fresh seat takes the tenure's epoch from the head that names its segment: a second self-seal of the same tenure
+/// opens the same way, and a wake after it begins a later tenure.
+#[tokio::test]
+async fn a_fenced_self_seal_reopens_under_the_epoch_the_register_keeps() {
+    let cell = Cell::new();
+    let log = cell.logs.scoped_log(1, DATABASE);
+    let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = log.create(empty.root).await.unwrap();
+    let mut writer = wake(&cell, &log, cold).await;
+    let tenure = log.observe_head().await.unwrap();
+    assert_eq!(writer.role(), Role::Writer(WriterEpoch(tenure.writer_epoch)));
+
+    for turn in 1..=2u8 {
+        writer.apply_transaction(&put(turn, i64::from(turn), "before the fence")).await.unwrap();
+        log.maintenance.fence(&segment(&log).await).await.expect("a fence of the writer's segment");
+        assert_eq!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::Fenced);
+        let won = reseal(&cell, &mut writer).await;
+        assert!(won.version.0 > tenure.writer_epoch, "the self-seal moved the head past the tenure's epoch");
+        let mut next = writer_database(&cell).await;
+        next.seat_lifecycle().open_writer(won).await.unwrap();
+        assert_eq!(next.role(), Role::Writer(WriterEpoch(tenure.writer_epoch)), "a self-seal continues the tenure");
+        assert_eq!(log.observe_head().await.unwrap().writer_epoch, tenure.writer_epoch);
+        writer = next;
+    }
+    writer.apply_transaction(&put(3, 3, "after the self-seals")).await.unwrap();
+    assert_eq!(super::visible_docs(&writer).await, 3);
+
+    let current = log.head().await.unwrap();
+    let (won, capability) = seal_hot(&log, current.version).await;
+    let begun = won.version.0;
+    let won = Won::failover(log.clone(), capability, cell.store.as_ref(), won).await.unwrap();
+    let mut successor = writer_database(&cell).await;
+    successor.seat_lifecycle().open_writer(won).await.unwrap();
+    assert_eq!(successor.role(), Role::Writer(WriterEpoch(begun)), "a wake's seal begins a tenure at its own version");
 }
 
 #[tokio::test]

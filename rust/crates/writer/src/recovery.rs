@@ -15,7 +15,9 @@ use rtdb_fold_persisted::durable_roots::{ColdImage, newest_object_through, publi
 pub struct Won {
     pub log: DatabaseLog,
     pub writer: Box<dyn Writer>,
-    /// The head's version after the CAS, which the writer's next seal expects.
+    /// The head's version after the CAS. It orders this writer's placement after every earlier one. It is the writer's
+    /// epoch only when the CAS began a tenure: a self-seal advances the version and keeps the epoch, which
+    /// [`crate::pipeline::SeatLifecycle::open_writer`] reads from the head that names the segment.
     pub version: HeadVersion,
     /// The root the writer opens from: on a wake, the `Cold` head the CAS replaced; on a failover or a move, what
     /// [`Won::failover`] finds.

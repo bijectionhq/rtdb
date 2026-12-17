@@ -420,7 +420,7 @@ impl ErasureView<'_> {
     ) -> Result<(crate::due::ReportPosition, crate::due::DueSet)> {
         let state = self.database.state();
         let through = Lsn(state.head.0);
-        let head_version = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
+        let writer_epoch = self.database.seat.phase.epoch().map_or(0, |a| a.epoch.0);
         let meta = &state.transactions.head().meta;
         let database = self.database.options.database;
         let owed_erases = meta
@@ -454,7 +454,7 @@ impl ErasureView<'_> {
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);
-        Ok((crate::due::ReportPosition::sealed(head_version, through), set))
+        Ok((crate::due::ReportPosition::sealed(writer_epoch, through), set))
     }
 
     /// Reports this database's current [`crate::due::DueSet`] to Pass C's [`crate::due::DueReporter`].

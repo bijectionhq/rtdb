@@ -2899,3 +2899,32 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/reclamation.allium` `SegmentRetirement.DropRestsOnAPublishedRoot`; Logkeeper CONTRACT §4 "Certified is not published".
 - shell re-pointing (proof owner; the source no longer matches): `verification/rtdb/shells/seat-roll.json`, "database roll passes the current segment and its checkpoint to the seat": replace `newest_checkpoint_in\\(` with `PublishedCheckpoint::newest_in\\(` and `roll\\(segment\\.id,\\s+checkpoint\\)` with `roll\\(segment\\.id,\\s+published\\.map\\(\\|published\\|\\s+published\\.into_checkpoint\\(\\)\\)\\)`.
 - Verify: none yet (Lean home `RTDB.Reclaim`, beside `P4-10-drop-rests-on-a-published-root`).
+
+## P5-03-tenure-binding A held seat answers only for its own tenure, and a self-seal reopens inside it
+
+- status: todo
+- note: Phase 5 lane 03 (authority and tenure), 13 C03-1 to C03-5. Source only; nothing was compiled, tested, proved or checked. No Logkeeper change and no pin move.
+- files: `rust/crates/writer/src/pipeline/seat.rs` (`SeatLifecycle::{open_writer, open_writer_with_grant}`, `SeatOpened`), `rust/crates/writer/src/recovery.rs` (`Won`, `Withdrawn::reseal`), `rust/crates/cell/src/residency.rs` (`Seated::{writer_epoch, head_version}`), `rust/crates/cell/src/lifecycle/seats.rs` (`Seats::{in_tenure, hygiene}`), `rust/crates/cell/src/lifecycle/seats/wake.rs` (`seat_from`, `roll`), `rust/crates/cell/src/lifecycle/acts/wake.rs` (`wake_locked`, `release_stale`), `rust/crates/cell/src/agent/residency.rs` (`held_verdict`, `serving`, `accept`), `rust/crates/log/src/scoped_head.rs` (`roll_epoch`, unchanged).
+- obligation:
+  1. **Tenure identity.** Over the scoped register, let `e(h)` be the writer epoch recorded with head `h`. For consecutive Hot heads `h`, `h'` of one database: if the envelope rolls from `h`'s segment under `h`'s writer then `e(h') = e(h)`, else if `h'` was sealed then `e(h') = version(h') > e(h)`; an annex-only write keeps `e`. So two Hot heads with one epoch are joined by rolls, each sent by the capability of its exact predecessor segment.
+  2. **Reopen.** For every `Withdrawn::reseal` that answers `Won w`, if no later seal moved the head then `open_writer w` passes its head check and the writer's epoch is `e` of the withdrawn writer's head. The former check, `e(h) = version(h)`, is false of every self-seal, so it refused each of them `rtdb/no-writer`.
+  3. **No accept across tenures.** If `held_verdict` answers `Accept {writer_epoch = e}` with a hold of seat `s`, then `s.writer_epoch = e` and some head read after the hold began was Hot, named this node and recorded `e`.
+  4. **Progress.** A held seat whose epoch differs from the head's is released within one turn of the first request or wake that observes it, and that request goes on from the head. The release never drops a seat whose tenure the head names, since `hygiene` reads the head again under the turn that every seat and roll takes.
+- refinement map: `Seated.writer_epoch` is the tenure, `Seated.head_version` the placement order (`AttachmentAt.version`); `Won.version` refines the second alone.
+- maps-to: `spec/log.allium` `HeldSeatAnswersOnlyForItsTenure`, `UnknownAppendResealsInPlace`, `SegmentFenceRejectsStaleEpoch`.
+- negative controls (to register, not run): (a) in `open_writer` restore `&& observed.writer_epoch == won.version.0`: fails `a_fenced_self_seal_reopens_under_the_epoch_the_register_keeps`; (b) in `open_writer` drop the segment comparison: fails `a_writer_appends_nothing_until_the_head_names_its_segment`; (c) in `Seats::in_tenure` drop the epoch comparison: fails `a_wake_never_accepts_over_a_held_seat_of_an_earlier_tenure_of_its_node`; (d) set the epoch from `won.version` in `open_writer`: fails the first test at its role assertion.
+- regression sources (authored, not run): `writer::pipeline::tests::seated::{a_fenced_self_seal_reopens_under_the_epoch_the_register_keeps, a_writer_appends_nothing_until_the_head_names_its_segment}`, `host` `cell::a_wake_never_accepts_over_a_held_seat_of_an_earlier_tenure_of_its_node`.
+- shell re-pointing (proof owner; the source no longer matches): `verification/rtdb/shells/multi-replay.json`, "a writer observes its exact won head before opening": drop `\\s+\\&\\&\\s+observed\\.writer_epoch\\s+==\\s+won\\.version\\.0`; `verification/rtdb/shell_tests/writer.py:2095` mutates that comparison and must mutate the segment comparison instead.
+- Verify (shared build core): `cargo test --locked -p rtdb-writer pipeline::tests::seated`, `cargo test --locked -p rtdb-cell`, `cargo test --locked -p rtdb-host --test cell a_wake_never_accepts_over_a_held_seat`, then the shell gate after re-pointing.
+
+## P5-03-due-rank No exact report of a tenure outranks the reports its writer makes later
+
+- status: todo
+- note: Phase 5 lane 03 (authority and tenure). Source only; nothing was compiled, tested, proved or checked.
+- files: `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`), `rust/crates/writer/src/pipeline/{erasure.rs (due_report), seat.rs (open_writer_with_grant)}`, `rust/crates/cell/src/lifecycle/acts/{wake.rs (report_seat), suspension.rs (report_resume)}`.
+- obligation: for a tenure of epoch `e`, the open's report, the seat report, the resume report and every later report of its writer are `Sealed` at `head_version = e`, so they order by log position alone. The former resume report stood at `e + 1`, so `apply_report` answered `Ignored` for every report the resumed writer made until a later seal of the head: an erase committed in that tenure armed no due through its report. Every report of a later tenure, and of the park that ends this one, has a greater `head_version`.
+- not covered: a `Cover` reported at `version + 1` for a park that then does not seal still outranks the tenure's later exact reports. The cover joins toward firing, but a new obligation of the same tenure is not in it.
+- maps-to: `spec/control-plane.allium` `ReportArmsInvitationsBeforeRecord`.
+- negative control (to register, not run): report `completed.completion_version` in `report_resume`: fails `resume_reopens_the_keeper_seat_after_losing_its_installation_reply`.
+- regression source (authored, not run): `cell::lifecycle::acts::tests::resume_reopens_the_keeper_seat_after_losing_its_installation_reply` (`exact:v23`).
+- Verify (shared build core): `cargo test --locked -p rtdb-cell lifecycle::acts::tests`.

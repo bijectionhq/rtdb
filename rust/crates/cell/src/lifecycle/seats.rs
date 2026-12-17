@@ -41,7 +41,7 @@ use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_writer::{Roll, SeatGrant, runtime::ReadPipeline};
+use rtdb_writer::{Role, Roll, SeatGrant, runtime::ReadPipeline};
 use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;
@@ -375,12 +375,20 @@ impl Seats {
         self.writer_for(db)?.writer().edit_census_register(declaration).await
     }
 
-    /// Releases any writer this node still holds for `db` once its head no longer names this node. Read errors
-    /// propagate (I05-07, I05-08).
+    /// Whether `observed` is the head of this node's tenure at `writer_epoch`. The writer key alone does not say so: the
+    /// same node can release a database and win it again, and a duplicate process of the node presents the same key.
+    /// Every seal that begins a tenure records a higher epoch, and only the capability that writes the head's segment
+    /// seals onward under the epoch it holds.
+    pub(crate) fn in_tenure(&self, observed: &HeadObservation, writer_epoch: u64) -> bool {
+        observed.writer_epoch == writer_epoch && matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
+    }
+
+    /// Releases any writer this node still holds for `db` once the head left its tenure, under the caller's turn. Read
+    /// errors propagate (I05-07, I05-08).
     pub async fn hygiene(&self, db: Db) -> Result<()> {
+        let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(()) };
         let current = self.observe(db).await?;
-        let here = current.as_ref().is_some_and(|observed| matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here));
-        if !here && self.held(db).is_some() {
+        if !current.is_some_and(|observed| self.in_tenure(&observed, held.writer_epoch)) {
             self.release(db).await;
         }
         Ok(())

@@ -1219,6 +1219,47 @@ async fn an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame
     node.kill().await;
 }
 
+// A node's writer key outlives a tenure (13 C03-1).
+// Setup: one cell, one node, the writer tick stalled at an hour.
+// Actions and assertions:
+// 1. Create D and write on it: the node holds tenure E1's seat.
+// 2. Seal D's head onward under the node's own identity, outside the seat, as a later tenure E2 of the same node. Its
+//    writer is dropped.
+// 3. Wake D on the node. The held seat is not E2's, so it is released and the wake seals onward: the answer accepts at
+//    the epoch the head now records, above E2, over a fresh seat that accepts a write.
+// Must NOT happen: an accept that names E2 while it holds E1's seat; the stale seat held on until the next writer tick.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_never_accepts_over_a_held_seat_of_an_earlier_tenure_of_its_node() {
+    use rtdb_cell::agent::residency::WakeKind;
+    use rtdb_value::coord::DatabaseId;
+
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    node.put(db, &[(1, "first tenure")]).await.unwrap();
+    let held = node.seats().held(db).expect("the write seated D");
+    let log = node.log().database(db.0);
+    let first = log.observe_head().await.unwrap();
+
+    // An idle writer appends nothing, so a fence that carries no holder proof lands once `q` has passed.
+    tokio::time::sleep(Q + Duration::from_millis(200)).await;
+    drop(log.seal_hot_at(first.head.version).await.unwrap());
+    let later = log.observe_head().await.unwrap();
+    assert!(later.writer_epoch > first.writer_epoch);
+    assert!(matches!(later.head.value, Head::Hot { writer, .. } if writer == node.writer_key()), "the head still names this node");
+
+    let (verdict, hold) = node.agent().residency().wake(DatabaseId::from(db.0), WakeKind::Demand).await.unwrap();
+    let Verdict::Accept { scope } = verdict else { panic!("the node wins its own head again: {verdict:?}") };
+    let seated = log.observe_head().await.unwrap();
+    assert!(seated.writer_epoch > later.writer_epoch, "the wake sealed onward");
+    assert_eq!(scope.r#ref.writer_epoch, seated.writer_epoch, "the scope names the tenure of the seat it holds");
+    assert!(!Arc::ptr_eq(&held, &node.seats().held(db).expect("the wake seated D")));
+    drop((held, hold));
+    node.put(db, &[(2, "last tenure")]).await.unwrap();
+    assert_eq!(written(&node, db).await, docs(&[(1, "first tenure"), (2, "last tenure")]));
+    node.kill().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let cell = Cell::new();

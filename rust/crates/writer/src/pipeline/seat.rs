@@ -125,10 +125,10 @@ impl Health {
     }
 }
 
-/// The head version and opened root position of the seat this database's open won.
+/// The writer epoch and opened root position of the seat this database's open won.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SeatOpened {
-    pub(super) version: HeadVersion,
+    pub(super) epoch: WriterEpoch,
     pub(super) at: Lsn,
 }
 
@@ -746,16 +746,12 @@ impl SeatLifecycle<'_> {
     /// Installs `grant` and opens the writer seat, reporting the initial `DueSet` before returning
     /// to the serving region (Pass C §1.4, §3.4, T11a-S). A failed seat report withdraws the writer.
     pub async fn open_writer_with_grant(&mut self, won: Won, grant: super::SeatGrant) -> Result<Version> {
-        let head_version = won.version.0;
         self.database.seat.grant = grant;
-        self.database.seat.admission.suspension =
-            grant.to_admission(rtdb_store::register::Db(self.database.options.database), head_version);
         let opened = self.open_writer(won).await?;
         // A woken fork family member resolves every family erase its chain holds before it serves or decides.
         self.database.erasure_work().hold_family_closure().await?;
         if let Some(reporter) = self.database.options.due_reporter.clone() {
-            let (mut position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
-            position.head_version = head_version;
+            let (position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
             if let Err(error) = reporter.report(self.database.options.database, position, &set).await {
                 if let Some(seat) = self.database.db_log.seat().cloned() {
                     let _ = seat.writer.withdraw().await;
@@ -787,8 +783,11 @@ impl SeatLifecycle<'_> {
 
     /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.
     ///
-    /// It reads the head first and refuses `rtdb/no-writer` unless the head names `won.segment` at `won.version`: a
-    /// writer appends nothing until it has observed its own CAS (SPEC r4 §2.3). It opens from `won.root`, replays the
+    /// It reads the head first and refuses `rtdb/no-writer` unless the head names the segment `won.writer` writes: a
+    /// writer appends nothing until it has observed its own CAS (SPEC r4 §2.3). The segment identifies the tenure, since
+    /// only this capability appends to it; the epoch is the one the head records for it. A seal that began the tenure
+    /// recorded its own version. A self-seal kept the epoch of the writer it continues at a higher version, and an
+    /// annex write moves the version alone. The seat's grant is admitted at that epoch. It opens from `won.root`, replays the
     /// records above it from `won.tail` and its own segment, settles what a previous writer left
     /// pending, and only then appends. A fork child's first writer appends `Forked` as the first record of its own,
     /// right after the parent root's `through`.
@@ -804,9 +803,14 @@ impl SeatLifecycle<'_> {
         }
         let observed = won.log.observe_head().await.map_err(log_anomaly)?;
         match observed.head.value {
-            Head::Hot { segment, .. } if segment == won.segment().id && observed.writer_epoch == won.version.0 => {}
+            Head::Hot { segment, .. } if segment == won.segment().id => {}
             _ => return Err(rtdb_log::no_writer()),
         }
+        // Head versions only grow and a tenure keeps its first, so epochs order this writer's entries after every
+        // earlier tenure's.
+        let writer_epoch = AppendAuthority { epoch: WriterEpoch(observed.writer_epoch) };
+        self.database.seat.admission.suspension = self.database.seat.grant
+            .to_admission(rtdb_store::register::Db(self.database.options.database), writer_epoch.epoch.0);
         let cold = won.root.decode()?;
         let opened = won.root.through;
         let clean_cold = won.tail.is_empty()
@@ -826,9 +830,7 @@ impl SeatLifecycle<'_> {
             }
             _ => None,
         };
-        let Won { log, writer, version, root, tail } = won;
-        // Head versions only grow, so they order this writer's entries after every earlier writer's.
-        let writer_epoch = AppendAuthority { epoch: WriterEpoch(version.0) };
+        let Won { log, writer, version: _, root, tail } = won;
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.database.seat.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
         }
@@ -844,7 +846,7 @@ impl SeatLifecycle<'_> {
                 .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
-        self.database.seat.phase.open_seat(super::seat::SeatOpened { version, at: opened })?;
+        self.database.seat.phase.open_seat(super::seat::SeatOpened { epoch: writer_epoch.epoch, at: opened })?;
         let prewarmed_root = self.database.seat.opening_root.take();
         self.database.seat.prewarmed_through = None;
         self.database.clear_exact_mirror();
@@ -1155,11 +1157,6 @@ impl SeatStatus<'_> {
     /// When this writer's segment comes due to roll by its age alone (`Seat::roll_due`); `None` with no seat.
     pub fn roll_due(&self) -> Option<tokio::time::Instant> {
         self.database.db_log.seat().map(|seat| seat.writer.roll_due())
-    }
-
-    /// The head version this writer's next seal expects, once [`SeatLifecycle::open_writer`] installed it.
-    pub fn head_version(&self) -> Option<HeadVersion> {
-        self.database.seat.phase.opened().map(|opened| opened.version)
     }
 
     /// An adapter handoff ([`SeatLifecycle::adapter_handoff`]) fenced this database's segment and withdrew its writer,

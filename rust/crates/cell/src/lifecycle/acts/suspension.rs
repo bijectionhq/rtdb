@@ -174,8 +174,11 @@ impl LifecycleActs {
         Err(resume_unsettled())
     }
 
+    /// The resume's exact report, ranked at the writer epoch the resume seated, as that writer's own reports are
+    /// ([`ReportPosition`]). Ranked at the completion version, one past the epoch, it would make every report of the
+    /// resumed writer stale until its next park.
     async fn report_resume(&self, db: Db, completed: &CompletedResume) -> Result<()> {
-        self.due_reporter.report(db.0, ReportPosition::sealed(completed.completion_version, Lsn(completed.selected.cut.head_position)), &completed.selected.due).await?;
+        self.due_reporter.report(db.0, ReportPosition::sealed(completed.selected.successor_epoch, Lsn(completed.selected.cut.head_position)), &completed.selected.due).await?;
         self.heads.run_hygiene(db).await
     }
 

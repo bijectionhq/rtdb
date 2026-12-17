@@ -90,7 +90,7 @@ impl LifecycleActs {
         seat_grant(&standing, kind)?;
         let op = SealOp::Seat { expected_version, writer_epoch: standing_floor(&standing), next_standing: standing };
         match self.heads.apply_seal(db, op).await? {
-            SealOutcome::Sealed { version, lsn, .. } => self.report_seat(db, kind, version, lsn).await?,
+            SealOutcome::Sealed { lsn, writer_epoch, .. } => self.report_seat(db, kind, writer_epoch, lsn).await?,
             SealOutcome::Equivocated(report) => {
                 self.record_equivocation_quarantine(db, &tenancy, &report).await?;
                 return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while seating")));
@@ -133,6 +133,14 @@ impl LifecycleActs {
 
     }
 
+    /// Releases the writer this node holds of `db` if the head left its tenure, under the turn: a request found the
+    /// held writer and the head disagreeing. A writer the turn finds in its tenure stays.
+    pub async fn release_stale(&self, db: Db, budget: DispatchBudget) -> Result<()> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
+        self.heads.run_hygiene(db).await
+    }
+
     /// Where `db`'s head leaves this node, read without the turn: `None` when it does not exist.
     pub async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
         self.heads.locate(db).await
@@ -141,7 +149,12 @@ impl LifecycleActs {
     pub(super) async fn wake_locked(
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
     ) -> Result<Outcome> {
-        if keeps_writer(tenancy, basis.drops_withdrawn() || handed.is_some()) {
+        let drops_withdrawn = basis.drops_withdrawn() || handed.is_some();
+        if keeps_writer(tenancy, drops_withdrawn) {
+            // A writer whose tenure the head left is released, and the wake goes on from the head.
+            self.heads.run_hygiene(db).await?;
+        }
+        if keeps_writer(tenancy, drops_withdrawn) {
             let (_, _, standing) = self.heads.read_standing(db).await?;
             standing.require_not_resuming()?;
             return Ok(Outcome::Writing { db });
@@ -194,14 +207,14 @@ impl LifecycleActs {
                     WakeRefused::Fail => return Err(error),
                 },
             };
-            let (version, lsn) = match outcome {
-                SealOutcome::Sealed { version, lsn, .. } => (version, lsn),
+            let (writer_epoch, lsn) = match outcome {
+                SealOutcome::Sealed { lsn, writer_epoch, .. } => (writer_epoch, lsn),
                 SealOutcome::Equivocated(report) => {
                     self.record_equivocation_quarantine(db, tenancy, &report).await?;
                     return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while seating; database quarantined")));
                 }
             };
-            self.report_seat(db, seated, version, lsn).await?;
+            self.report_seat(db, seated, writer_epoch, lsn).await?;
             self.heads.run_hygiene(db).await?;
             return Ok(Outcome::Writing { db });
         }
@@ -209,14 +222,15 @@ impl LifecycleActs {
     }
 
     /// The seat report: the exact report of the seal that seated the writer. A writer whose report did not land
-    /// is released, so none serves before its report.
-    async fn report_seat(&self, db: Db, kind: SeatKind, version: u64, lsn: u64) -> Result<()> {
+    /// is released, so none serves before its report. It is ranked at the writer epoch, as that writer's own reports are
+    /// ([`ReportPosition`]): the standing the seat committed may already have moved the head past the epoch.
+    async fn report_seat(&self, db: Db, kind: SeatKind, writer_epoch: u64, lsn: u64) -> Result<()> {
         let disposition = match kind {
             SeatKind::Serving => Disposition::Serving,
             SeatKind::Erasure => Disposition::Parked,
         };
         let reported = match self.heads.derive(db, disposition).await {
-            Ok(set) => self.due_reporter.report(db.0, ReportPosition::sealed(version, Lsn(lsn)), &set).await,
+            Ok(set) => self.due_reporter.report(db.0, ReportPosition::sealed(writer_epoch, Lsn(lsn)), &set).await,
             Err(error) => Err(error),
         };
         if reported.is_err() {

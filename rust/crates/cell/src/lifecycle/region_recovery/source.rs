@@ -233,7 +233,7 @@ impl WriterTenures for ResidentTenures {
             "This node holds no writer tenure of the certified database at the certified epoch",
         );
         let seated = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
-        if seated.seat_version != epoch.get() || seated.transient_erase() {
+        if seated.writer_epoch != epoch.get() || seated.transient_erase() {
             return Err(not_held());
         }
         let (signer, evidence) = seated.seat.writer().tenure(WriterEpoch(epoch.get())).await?;

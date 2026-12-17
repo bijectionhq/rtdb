@@ -119,13 +119,13 @@ impl SeatGrant {
         }
     }
 
-    pub const fn to_admission(self, database_id: Db, head_version: u64) -> WriterAdmission {
+    pub const fn to_admission(self, database_id: Db, writer_epoch: u64) -> WriterAdmission {
         match self {
             Self::Serving { retired_through } => WriterAdmission::Serving { retired_through },
             Self::ErasureOnly { retired_through, scope, fence } => WriterAdmission::Suspended {
                 scope: match scope {
                     Some(scope) => scope,
-                    None => ScopeRef { database_id, writer_epoch: head_version },
+                    None => ScopeRef { database_id, writer_epoch },
                 },
                 fence,
                 retired_through,

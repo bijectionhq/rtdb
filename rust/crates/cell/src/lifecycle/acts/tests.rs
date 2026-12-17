@@ -188,7 +188,7 @@ impl HeadAuthority for Trace {
                 assert_eq!(state.0, expected_version, "seat expected_version mismatch");
                 state.0 += 1;
                 state.2 = next_standing;
-                *self.epoch.lock() = self.seat_epoch_override.lock().take().unwrap_or(writer_epoch);
+                *self.epoch.lock() = self.seat_epoch_override.lock().take().unwrap_or(state.0);
                 self.events.lock().push(format!("seat:v{}:e{writer_epoch}", state.0));
                 if *self.lose_seat_reply.lock() {
                     *self.lose_seat_reply.lock() = false;
@@ -202,7 +202,7 @@ impl HeadAuthority for Trace {
                 let writer_epoch = crate::lifecycle::seats::standing_floor(&next_standing);
                 state.0 += 1;
                 state.2 = next_standing;
-                *self.epoch.lock() = writer_epoch;
+                *self.epoch.lock() = state.0;
                 self.events.lock().push(format!("seat:v{}:e{writer_epoch}", state.0));
             }
             SealOp::Drop { expected_version, evidence, .. } => {
@@ -509,7 +509,8 @@ async fn resume_reopens_the_keeper_seat_after_losing_its_installation_reply() {
     assert!(acts.resume(db, 12, cut, order.clone(), DueSet::empty()).await.is_err());
     let replayed = acts.resume(db, 12, cut, order, DueSet::empty()).await.unwrap();
     assert!(matches!(replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, .. } if identity == id));
-    assert_eq!(*trace.events.lock(), vec!["seal:v22", "seat:v23:e23", "seal:v24", "exact:v24", "hygiene"]);
+    assert_eq!(*trace.events.lock(), vec!["seal:v22", "seat:v23:e23", "seal:v24", "exact:v23", "hygiene"],
+        "the resume reports at the epoch its writer reports at, not at the completion annex's later version");
 }
 
 #[tokio::test]

@@ -2397,8 +2397,10 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
 
 rule ReportArmsInvitationsBeforeRecord {
     -- A pre-seal cover names the proposed successor head version.
-    -- The exact report after the seal names the committed head version and physical log position returned by that seal.
-    -- A writer-derived exact report within that head version orders by the physical position it has applied on its own log.
+    -- The exact report after a seal that ends or parks the head names the committed head version and physical log position returned by that seal.
+    -- The exact report of a seat or a completed Resume names the writer epoch it seated, the version of the seal that began the tenure, and not the later version of a standing written over that head.
+    -- A writer-derived exact report names the same epoch across every roll and orders within it by the physical position the writer has applied on its own log.
+    -- A report ranked at a version a roll or an annex write reached inside a tenure would make every later report of that tenure stale.
     -- A report arms every invitation its set calls for before the report record's CAS, so the record never names an item the time index lacks.
     -- An invitation armed for a CAS that is then lost stays: it may be shared with the winning set, and its fire re-checks what is owed, so it is spurious only.
     when: DueReported(db, position, set)

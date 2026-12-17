@@ -5,7 +5,8 @@ use super::*;
 impl Seats {
     /// Seals `db`'s head at `expected_version` to `Hot{me}` and opens its writer under the grant `next_standing`
     /// admits ([`seat_kind`], [`seat_grant`]), then commits `next_standing` in the annex of the head it sealed. A
-    /// writer already held here answers the committed head: a wake keeps it. The seat refuses an epoch below
+    /// writer already held here answers the committed head while that head names its tenure: a wake keeps it. One whose
+    /// tenure ended is released, and the seat seals onward from the head. The seat refuses an epoch below
     /// `writer_epoch`, the successor of every retired epoch: such a writer would serve nothing.
     pub async fn seat(&self, db: Db, expected_version: u64, writer_epoch: u64, next_standing: &Standing) -> Result<SealOutcome> {
         self.seat_from(db, SeatPredecessor::Wake(HeadVersion(expected_version)), writer_epoch, next_standing).await
@@ -22,18 +23,21 @@ impl Seats {
         let kind = seat_kind(next_standing);
         let grant = seat_grant(next_standing, kind)?;
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
-            if !held.seat.writer().status().handed_off {
-                let committed = self.committed(db).await?;
+            let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            if !held.seat.writer().status().handed_off && self.in_tenure(&observed, held.writer_epoch) {
+                let version = observed.head.version.0;
                 if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
                     && (held.kind != kind || held.grant != grant
-                        || matches!(&committed, SealOutcome::Sealed { version, writer_epoch: actual, .. }
-                            if *version != expected.0 || *actual < writer_epoch))
+                        || version != expected.0 || observed.writer_epoch < writer_epoch)
                 {
                     return Err(log_error(Refusal::Busy));
                 }
-                return Ok(committed);
+                return Ok(SealOutcome::Sealed {
+                    version, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch,
+                });
             }
-            // Storage withdrew it on its own (an adapter handoff whose successor never sealed): seal onward.
+            // Storage withdrew it on its own (an adapter handoff whose successor never sealed), or the head left its
+            // tenure (parked, taken by another node, or won again by this one): seal onward from the head.
             self.release(db).await;
         }
         let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
@@ -86,8 +90,9 @@ impl Seats {
         let Sealed::Hot { head: won, writer } = sealed else {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, "A seat installed a head that is not Hot"));
         };
-        let seat_version = won.version.0;
-        if is_resume && seat_version != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
+        // A wake, a failover and a handoff each begin a tenure, whose epoch is the version of its seal.
+        let seated_epoch = won.version.0;
+        if is_resume && seated_epoch != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
         let seated_head = won.clone();
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
@@ -95,7 +100,9 @@ impl Seats {
             return Ok(SealOutcome::Equivocated(report));
         }
         let tenancy = self.residency.tenancy(db);
-        tenancy.swap_state(TenancyState::Held(Seated { seat_version, grant, seat: Arc::clone(&serving), opened, kind }));
+        tenancy.swap_state(TenancyState::Held(Seated {
+            writer_epoch: seated_epoch, head_version: seated_epoch, grant, seat: Arc::clone(&serving), opened, kind,
+        }));
         let committed = match self.commit_seated_standing_on(db, seated_head, next_standing).await {
             Ok(committed) => committed,
             Err(error) => {
@@ -110,16 +117,6 @@ impl Seats {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated}, below the retired floor's successor {writer_epoch}")));
         }
         Ok(committed)
-    }
-
-    /// The committed head of a database seated here, as a [`SealOutcome`].
-    pub(super) async fn committed(&self, db: Db) -> Result<SealOutcome> {
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        Ok(SealOutcome::Sealed {
-            version: observed.head.version.0,
-            lsn: observed.head.value.recorded().0,
-            writer_epoch: observed.writer_epoch,
-        })
     }
 
     /// Commits `next` in the annex of the `Hot` head `seated` this node just sealed, unless it already carries it:
@@ -251,7 +248,8 @@ impl Seats {
     /// unfenced, due by its lifetime or record count or degraded by a lost member rolls in place. A fenced roll
     /// never rolls in place: the writer is withdrawn once every append in flight returned, its capability
     /// reseals the segment onto fresh members (`Withdrawn::reseal`), and a fresh writer opens on the `Won` it
-    /// returns under the same grant. A lost roll releases the writer and never tries again in place. `reopening` is
+    /// returns under the same grant and in the same tenure: the register keeps the writer epoch across a self-seal, and
+    /// the fresh seat takes it from the head. A lost roll releases the writer and never tries again in place. `reopening` is
     /// called once the roll will tear the writer down, and what it returns is held until the fresh writer is seated.
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
@@ -292,9 +290,16 @@ impl Seats {
             }
             Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
         };
-        let seat_version = won.version.0;
+        let head_version = won.version.0;
         let (serving, opened) = self.open_won(db, won, grant).await?;
-        self.residency.tenancy(db).swap_state(TenancyState::Held(Seated { seat_version, grant, seat: serving, opened, kind }));
+        let Role::Writer(WriterEpoch(writer_epoch)) = serving.writer().status().role else {
+            // The replay withdrew the writer (an equivocated segment): the next wake seals onward and records it.
+            let _ = serving.shutdown().await;
+            return Ok(Rolled::Released);
+        };
+        self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
+            writer_epoch, head_version, grant, seat: serving, opened, kind,
+        }));
         Ok(Rolled::Reseated)
     }
 }
