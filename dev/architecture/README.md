@@ -77,7 +77,7 @@ It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and the signed-birth messages in `rtdb.history`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
-`rtdb-index` owns projections, signed version-exact entries, incremental `HeadSection` and immutable `Section` runs, exact additive summaries, index generations, vector routing, place occupancy and the passive AES-SIV read-token envelope.
+`rtdb-index` owns projections, signed version-exact entries, incremental `HeadSection` and immutable `Section` runs, exact additive summaries, router generations, vector routing, place occupancy and the passive AES-SIV read-token envelope.
 `rtdb-text-epochs` owns cut-pinned text corpus deltas, drift-bounded per-label statistics epochs, multi-owner partials and source-backed erasure folds.
 `rtdb-index-witness` owns derived-read footprints, sealed witness evidence and live commit matchers over signed index sections.
 `rtdb-typed` owns the portable typed table and query models and the shared typed commit judge, including the escrowed bound ledger (`bound::ledger`) the judge moves.
