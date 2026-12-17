@@ -355,18 +355,26 @@ pub struct PartitionScan<W: ScanEvaluator> {
     join_filter: Option<Arc<dyn JoinFilterObservation>>,
     read_any_rows: bool,
     candidate_iids: Option<CandidateIids>,
+    late_materialize: Option<crate::LateMaterializeSpec>,
 }
 
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
         let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.visibility);
-        Self { read: Arc::new(read), visibility, candidate_iids: None, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
+        Self { read: Arc::new(read), visibility, candidate_iids: None, late_materialize: None, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
     }
     pub fn projected(mut self, candidates: Option<CandidateIids>, join_filter: Option<Arc<dyn JoinFilterObservation>>) -> Self {
         self.candidate_iids = candidates;
         self.join_filter = join_filter;
+        self
+    }
+
+    /// Attaches a [`crate::LateMaterializeSpec`] so persisted page decoding loads only the minimal unindexed
+    /// base columns required for residual filters and output projection.
+    pub fn with_late_materialize(mut self, spec: crate::LateMaterializeSpec) -> Self {
+        self.late_materialize = Some(spec);
         self
     }
 
@@ -703,12 +711,18 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             PageSource::File { file, page: page_index, .. } => {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
-                let mut columns = scan_put_columns(scan, self.visibility.label_column());
-                for &column in unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table) {
-                    if !columns.iter().any(|name| name.as_str() == column) {
-                        columns.push(column.to_owned());
+                let mask_cols = unit_mask_columns(self.read.snapshot.lineage_erasures(), &scan.table.name.table);
+                let columns = if let Some(spec) = &self.late_materialize {
+                    spec.required_base_columns(scan, self.visibility.label_column(), mask_cols)
+                } else {
+                    let mut columns = scan_put_columns(scan, self.visibility.label_column());
+                    for &column in mask_cols {
+                        if !columns.iter().any(|name| name.as_str() == column) {
+                            columns.push(column.to_owned());
+                        }
                     }
-                }
+                    columns
+                };
                 let batch = self.files.entries[*file].lock().await.decode(RangePageRead {
                     page: *page_index, columns, wire, memory: context.memory(),
                 }).await?;
@@ -877,6 +891,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(), output: VecDeque::new(),
             output_reservation: None, filter: None, observation: Arc::clone(&self.observation),
             join_filter: self.join_filter.clone(), read_any_rows: false, candidate_iids: None,
+            late_materialize: self.late_materialize.clone(),
         }
     }
 
@@ -1087,8 +1102,32 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     ) -> Result<ColumnBatch> {
         let evidence = self.read.policy.range_event_positions;
         let memory = self.read.evaluator.memory();
+        let late_iids: Option<Vec<Iid>> = if self
+            .late_materialize
+            .as_ref()
+            .is_some_and(|spec| spec.covered_values.is_some())
+        {
+            Some(
+                rows.iter()
+                    .map(|row| {
+                        batches[row.source.0 as usize]
+                            .header(row.source.1 as usize)
+                            .map(|header| header.iid)
+                    })
+                    .collect::<Result<Vec<_>>>()?,
+            )
+        } else {
+            None
+        };
+        let late_materialize = self.late_materialize.as_ref();
         let output = gather_with_funded_columns(rows, batches, &self.read.scan.columns, memory, |position| {
             let field = &self.read.scan.columns[position];
+            if let (Some(spec), Some(iids)) = (late_materialize, late_iids.as_deref())
+                && !self.read.scan.nullness.contains(&field.id)
+                && let Some((column, charge)) = spec.covered_column(field, iids, memory)?
+            {
+                return Ok(Some((column, Some(charge))));
+            }
             if self.read.scan.nullness.contains(&field.id) {
                 let charge = memory.reserve(rows.len().saturating_add(512))?;
                 let mut values = arrow_array::builder::BooleanBuilder::with_capacity(rows.len());

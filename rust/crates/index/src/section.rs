@@ -561,6 +561,14 @@ fn take_bytes(rest: &mut &[u8]) -> Result<Vec<u8>> {
     Ok(head.to_vec())
 }
 
+/// Optional O(1) section-level zone-map pruning filter attached to an [`IndexRead`].
+#[derive(Clone, Copy)]
+struct ZoneMapFilter<'a> {
+    maps: &'a [crate::zone_map::SectionZoneMap],
+    clearance_mask: Option<u64>,
+    valid_window: Option<ValidSlice>,
+}
+
 /// One read of an index at a cut: every section of every level and the head section, the cut, and the erase mask.
 /// Coverage is exact: the sections hold every version visible at the cut, so there is no tail to scan and nothing to
 /// decline.
@@ -570,6 +578,7 @@ pub struct IndexRead<'a> {
     cut: u64,
     mask: &'a EraseMask,
     admitted: Option<&'a BTreeSet<VersionId>>,
+    zone_filter: Option<ZoneMapFilter<'a>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -643,7 +652,53 @@ impl<I: DoubleEndedIterator<Item: Borrow<SignedEntry>>> Iterator for MergedRuns<
 
 impl<'a> IndexRead<'a> {
     pub fn new(sections: &'a [Section], cut: u64, mask: &'a EraseMask) -> Self {
-        Self { sections, cut, mask, admitted: None }
+        Self { sections, cut, mask, admitted: None, zone_filter: None }
+    }
+
+    /// Attaches per-section [`crate::zone_map::SectionZoneMap`] summaries for sound O(1) section pruning.
+    ///
+    /// A section is skipped only when its zone map proves zero assertions or retractions in that section
+    /// can match `clearance_mask` and `valid_window`.
+    pub fn with_zone_maps(
+        self,
+        maps: &'a [crate::zone_map::SectionZoneMap],
+        clearance_mask: Option<u64>,
+        valid_window: Option<ValidSlice>,
+    ) -> Self {
+        Self {
+            zone_filter: Some(ZoneMapFilter { maps, clearance_mask, valid_window }),
+            ..self
+        }
+    }
+
+    /// Returns `(sections_considered, sections_pruned)` under the attached zone-map filter.
+    pub fn zone_map_counts(&self) -> (usize, usize) {
+        let considered = self.sections.len();
+        let kept = self.active_sections().count();
+        (considered, considered.saturating_sub(kept))
+    }
+
+    /// Returns the underlying sections backing this read.
+    pub fn sections(&self) -> &'a [Section] {
+        self.sections
+    }
+
+    fn section_matches(&self, index: usize) -> bool {
+        match self.zone_filter {
+            Some(filter) => filter
+                .maps
+                .get(index)
+                .is_none_or(|map| map.may_match(filter.clearance_mask, filter.valid_window)),
+            None => true,
+        }
+    }
+
+    fn active_sections<'read>(&'read self) -> impl Iterator<Item = &'a Section> + use<'a, 'read> {
+        self.sections
+            .iter()
+            .enumerate()
+            .filter(move |(idx, _)| self.section_matches(*idx))
+            .map(|(_, section)| section)
     }
 
     /// Restrict a held historical section view to an earlier inclusive version.
@@ -668,7 +723,7 @@ impl<'a> IndexRead<'a> {
     pub fn signed_writes<'read>(
         &'read self, range: &'read KeyRange, after: u64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.sections.iter().flat_map(move |section| section.in_range(range))
+        self.active_sections().flat_map(move |section| section.in_range(range))
             .filter(move |entry| entry.at > after && self.counted(entry))
     }
 
@@ -691,7 +746,33 @@ impl<'a> IndexRead<'a> {
     pub fn scan_valid_slices<'read>(
         &'read self, range: &KeyRange, window: ValidSlice, now: i64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.entries_by(range, ScanDirection::Forward, |key| key, move |entry| valid_weight(entry, window, now))
+        self.entries_valid_slices(range, ScanDirection::Forward, window, now)
+    }
+
+    /// The live slices in `window`, netting each exact slice independently in either scan direction.
+    pub fn entries_valid_slices<'read>(
+        &'read self, range: &KeyRange, direction: ScanDirection, window: ValidSlice, now: i64,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        self.entries_by(range, direction, |key| key, move |entry| valid_weight(entry, window, now))
+    }
+
+    /// Short-circuits at the first live, non-erased, non-expired entry in `range`.
+    pub fn exists(&self, range: &KeyRange, temporal: Option<(ValidSlice, i64)>) -> bool {
+        self.exists_matching(range, ScanDirection::Forward, temporal, |_| true)
+    }
+
+    /// Short-circuits at the first live, non-erased, non-expired entry in `range` satisfying `predicate`.
+    pub fn exists_matching(
+        &self,
+        range: &KeyRange,
+        direction: ScanDirection,
+        temporal: Option<(ValidSlice, i64)>,
+        mut predicate: impl FnMut(&SignedEntry) -> bool,
+    ) -> bool {
+        match temporal {
+            Some((window, now)) => self.entries_valid_slices(range, direction, window, now).any(|entry| predicate(entry)),
+            None => self.entries(range, direction).any(|entry| predicate(entry)),
+        }
     }
 
     /// The first clock boundary that can change the total without a new commit.
@@ -700,7 +781,7 @@ impl<'a> IndexRead<'a> {
             return self.scan_valid(range, window, live_at).filter_map(temporal_bounds)
                 .map(|(_, expiry)| expiry).filter(|expiry| *expiry < i64::MAX).min();
         }
-        self.sections.iter().flat_map(|section| section.in_range(range)).filter(|entry| self.counted(entry))
+        self.active_sections().flat_map(|section| section.in_range(range)).filter(|entry| self.counted(entry))
             .filter_map(temporal_bounds).filter_map(|(slice, expiry)| {
                 if expiry <= live_at || slice.to <= window.from { return None; }
                 let admission = clock_at_valid_boundary(live_at, window.from, slice.from);
@@ -745,7 +826,7 @@ impl<'a> IndexRead<'a> {
     fn entries_by<'read, W: Fn(&SignedEntry) -> i128 + 'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, key_of: fn(&[u8]) -> &[u8], weight: W,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read, W> {
-        let mut entries = MergedRuns::new(self.sections.iter().map(|section| section.in_range(range).iter()), direction).peekable();
+        let mut entries = MergedRuns::new(self.active_sections().map(|section| section.in_range(range).iter()), direction).peekable();
         let same_version = move |left: &SignedEntry, right: &SignedEntry| {
             left.version == right.version && key_of(&left.key) == key_of(&right.key)
         };
@@ -780,7 +861,7 @@ impl<'a> IndexRead<'a> {
     /// The next key with signed contributions at the cut, used to identify a prefix to summarize.
     /// Retracted entries may name the prefix; only the summary decides its admitted count.
     pub fn first_counted_key(&self, range: &KeyRange) -> Option<&'a [u8]> {
-        self.sections.iter().filter_map(|section| section.in_range(range).iter().find(|entry| self.counted(entry)))
+        self.active_sections().filter_map(|section| section.in_range(range).iter().find(|entry| self.counted(entry)))
             .map(|entry| entry.key.as_slice()).min()
     }
 
@@ -818,7 +899,7 @@ impl<'a> IndexRead<'a> {
 
     fn summarize(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> SectionSummary {
         let mut total = SectionSummary { values: WideSummary::zero(sums), ..SectionSummary::default() };
-        for section in self.sections {
+        for section in self.active_sections() {
             section.summarize(range, self, window, &mut total);
         }
         total

@@ -71,6 +71,10 @@ impl<W: ScanEvaluator> Fragment<W> {
 }
 
 impl<W: ScanEvaluator> ScanPart<W> {
+    pub fn resolved(batch: ColumnBatch) -> Self {
+        Self::Resolved(Some(batch))
+    }
+
     pub fn fragment(request: Arc<ScanFragment>, fallback: PartitionScan<W>) -> Self {
         Self::Fragment(Fragment { request, fallback, state: FragmentState::Pending })
     }

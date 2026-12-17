@@ -10,8 +10,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod coverage;
 pub mod derive;
-mod encoding;
+pub mod encoding;
 pub mod errors;
 pub mod generation;
 pub mod kept_total;
