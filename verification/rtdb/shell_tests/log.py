@@ -1040,11 +1040,13 @@ class LogShellTests(ShellCase):
         )
 
     def test_a_rolled_head_fork_cannot_use_the_later_head(self):
-        at_end = "(ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().stream.version(end)?.0),"
-        self.check_rejected_replacements(
-            "seat-roll", "a head fork that rolls uses the rolled end in application coordinates",
-            at_end, ("(ForkFrom::Head, Some(_)) => ForkFrom::Head,",),
-        )
+        law = "a head fork that rolls uses the rolled end in application coordinates"
+        for original, mutant in (
+            ("ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)", "ForkFrom::Head, Some(end)"),
+            ("ForkFrom::Position(self.database.state().stream.version(end)?.0)", "ForkFrom::Head"),
+            ("let valid_time = from.valid_time();\n            let from = match", "let valid_time = None;\n            let from = match"),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, (mutant,))
 
     def test_covered_drop_does_not_forget_a_segment_still_needed(self):
         self.check_rejected_replacements(

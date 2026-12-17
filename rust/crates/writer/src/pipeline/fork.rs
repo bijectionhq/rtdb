@@ -618,8 +618,11 @@ impl Forks<'_> {
             };
             self.database.refresh().await?;
             self.database.authority()?;
+            let valid_time = from.valid_time();
             let from = match (from, rolled) {
-                (ForkFrom::Head, Some(end)) => ForkFrom::Position(self.database.state().stream.version(end)?.0),
+                (ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)) => {
+                    ForkFrom::Position(self.database.state().stream.version(end)?.0)
+                }
                 (from, _) => from,
             };
             let depth = child_depth(&self.database.state().transactions.head().meta)?;
@@ -632,7 +635,6 @@ impl Forks<'_> {
                 None => self.local_retained_root_covering(frontier).await?.0,
             };
             let (at, root) = registered.identity();
-            let valid_time = from.valid_time();
             let (parent, cap, exact, window) = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let birth_time = self.database.keeper_time().await?.upper();
             Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, valid_time, birth_time })

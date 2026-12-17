@@ -148,6 +148,8 @@
 -- A fork or checkpointed loss successor copies the witnessed floor from its registered predecessor root, including when its data selection is capped below that root.
 -- A declared-loss successor that starts from an unflushed inherited birth retains the already registered birth floor.
 -- A historical or bitemporal fork records its exact `(position, system_time, valid_time)` cut in `ForkRoot` and `ForkCap` in O(1) zero-copy without synchronously scanning parent data pages or rebuilding census.
+-- When a head fork rolls the parent writer, it selects the application version at the fenced segment end, before the next segment's boundary record.
+-- A valid-time limit alone keeps that head selection and clips the inherited data at its own inclusive limit.
 -- A bitemporal fork specifying both position and system time requires the recorded time at that exact position to match.
 -- With only a system time it selects the latest position at or before that time.
 -- Positional encodings of `ForkCap` retain the valid-time option even when the cut has no valid-time bound.

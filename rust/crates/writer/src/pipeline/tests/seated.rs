@@ -3389,6 +3389,25 @@ async fn a_roll_after_an_unpublished_checkpoint_preserves_its_page_names_and_ret
 }
 
 #[tokio::test]
+async fn a_bitemporal_head_fork_pins_the_rolled_end_before_the_new_boundary_record() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "before the roll")).await.unwrap();
+    let old = segment(&handle).await;
+    log.lose_member(old.id);
+    let from = ForkFrom::Bitemporal { position: None, system_time: None, valid_time: Timestamp(75) };
+    let basis = writer.forks().fork_root(CHILD, from).await.unwrap();
+    let rolled = segment(&handle).await;
+    assert_ne!(rolled.id, old.id);
+    let end = writer.state().stream.version(rolled.genesis.predecessor_end()).unwrap();
+    assert_eq!(end, first.basis.version());
+    assert_eq!(basis.exact, Some((end, first.system_time)));
+    assert_eq!(basis.valid_time, Some(Timestamp(75)));
+}
+
+#[tokio::test]
 async fn a_self_roll_opens_its_fresh_segment_with_the_boundary_cut_and_retires_the_old_one() {
     let cell = Cell::new();
     let log = Mem::new();
