@@ -3,22 +3,36 @@
 //! `rtdb-read-tiers` holds no keys and no plaintext: a buffer pool's lease (`rtdb_unit_store::cache::CacheLease`)
 //! is charged to the [`CacheBudget`] until it drops.
 
-use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+use std::{
+    any::Any,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
-use rtdb_blob::error::{Error, Result};
+use rtdb_blob::{
+    error::{Error, Result},
+    key::ObjectKey,
+};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::Monotonic;
 
+use crate::decoded_cache::{DecodedBatchCache, DecodedCacheKey, DecodedCacheStats};
+
 /// Monitor Object: the ONE memory admission ceiling shared by every buffer pool on a node (Pass L §2, §3.3, I01-49).
-/// A pool keeps nothing it read: every charge is a read lease's, released when the lease drops.
+/// Every wire read lease and every resident decoded hot-batch entry is charged to this budget's [`MemoryBudget`].
 pub struct CacheBudget {
     monotonic: Arc<dyn Monotonic>,
     memory: Arc<MemoryBudget>,
+    decoded_batches: DecodedBatchCache<dyn Any + Send + Sync>,
     pools: AtomicU64,
     /// Reads any pool on this budget sent to its store, upstream's `memory-cache-misses`.
     misses: AtomicU64,
     /// Record batches requested from any pool on this budget, upstream's `record-batch-requests`.
     record_batch_requests: AtomicU64,
+    /// Actual persisted page decompressions / Arrow IPC decodes performed on cache misses.
+    page_decodes: AtomicU64,
 }
 
 impl CacheBudget {
@@ -27,12 +41,24 @@ impl CacheBudget {
     }
 
     pub fn with_clock(memory: Arc<MemoryBudget>, monotonic: Arc<dyn Monotonic>) -> Arc<Self> {
+        let decoded_limit = memory.limit_bytes() / 2;
+        Self::with_decoded_cache_limit(memory, decoded_limit, monotonic)
+    }
+
+    pub fn with_decoded_cache_limit(
+        memory: Arc<MemoryBudget>,
+        decoded_limit: usize,
+        monotonic: Arc<dyn Monotonic>,
+    ) -> Arc<Self> {
+        let decoded_batches = DecodedBatchCache::new(decoded_limit, Arc::clone(&memory));
         Arc::new(Self {
             monotonic,
             memory,
+            decoded_batches,
             pools: AtomicU64::new(0),
             misses: AtomicU64::new(0),
             record_batch_requests: AtomicU64::new(0),
+            page_decodes: AtomicU64::new(0),
         })
     }
 
@@ -74,6 +100,60 @@ impl CacheBudget {
         self.record_batch_requests.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Number of cold page decompressions / Arrow IPC decodes executed on decoded-cache misses.
+    pub fn page_decodes(&self) -> u64 {
+        self.page_decodes.load(Ordering::Relaxed)
+    }
+
+    pub fn record_page_decode(&self) {
+        self.page_decodes.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn decoded_cache(&self) -> &DecodedBatchCache<dyn Any + Send + Sync> {
+        &self.decoded_batches
+    }
+
+    pub fn decoded_cache_stats(&self) -> DecodedCacheStats {
+        self.decoded_batches.stats()
+    }
+
+    /// Looks up a typed immutable decoded page in the sharded hot-batch cache in O(1).
+    pub fn get_decoded<T: Send + Sync + 'static>(
+        &self,
+        unit: &ObjectKey,
+        page: usize,
+        projection_fingerprint: u64,
+    ) -> Option<Arc<T>> {
+        let key = DecodedCacheKey::new(unit.clone(), page, projection_fingerprint);
+        self.decoded_batches
+            .get(&key)
+            .and_then(|value| value.downcast::<T>().ok())
+    }
+
+    /// Inserts a typed immutable decoded page into the sharded hot-batch cache under [`MemoryBudget`].
+    pub fn insert_decoded<T: Send + Sync + 'static>(
+        &self,
+        unit: ObjectKey,
+        page: usize,
+        projection_fingerprint: u64,
+        value: Arc<T>,
+        size_bytes: usize,
+    ) -> bool {
+        let key = DecodedCacheKey::new(unit, page, projection_fingerprint);
+        let erased: Arc<dyn Any + Send + Sync> = value;
+        self.decoded_batches.insert(key, erased, size_bytes)
+    }
+
+    /// Immediately purges every cached decoded page belonging to `unit` and releases its memory credit.
+    pub fn invalidate_decoded_unit(&self, unit: &ObjectKey) -> usize {
+        self.decoded_batches.invalidate_unit(unit)
+    }
+
+    /// Drops every resident decoded page in the hot-batch cache and releases its memory credit.
+    pub fn clear_decoded_cache(&self) -> usize {
+        self.decoded_batches.clear()
+    }
+
     pub fn limit_error(&self, requested: usize) -> Error {
         Error::MemoryLimit {
             requested,
@@ -82,9 +162,18 @@ impl CacheBudget {
         }
     }
 
-    /// Reserves `bytes` in `scope`, a scope of this budget's memory, refusing past its ceiling.
+    /// Reserves `bytes` in `scope`, a scope of this budget's memory, shedding decoded-cache LRU entries
+    /// under pressure before refusing past its ceiling.
     pub fn reserve_in(&self, scope: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        scope.reserve(bytes).map_err(|_| self.limit_error(bytes))
+        if let Ok(reservation) = scope.reserve(bytes) {
+            return Ok(reservation);
+        }
+        if self.decoded_batches.evict_for_pressure(bytes) > 0
+            && let Ok(reservation) = scope.reserve(bytes)
+        {
+            return Ok(reservation);
+        }
+        Err(self.limit_error(bytes))
     }
 }
 
@@ -101,5 +190,28 @@ mod tests {
         drop(held);
         assert_eq!(budget.retained_bytes(), 0);
         assert!(budget.reserve_in(budget.memory(), 600).is_ok());
+    }
+
+    #[test]
+    fn reserve_in_sheds_decoded_cache_entries_under_pressure_and_invalidate_releases_credit() {
+        let budget = CacheBudget::new(1024, rtdb_effects::system::monotonic());
+        let key = ObjectKey::new("unit/hot").unwrap();
+        assert!(budget.insert_decoded(key.clone(), 0, 1, Arc::new(vec![1u8; 400]), 400));
+        assert_eq!(budget.retained_bytes(), 400);
+        assert_eq!(budget.decoded_cache_stats().resident_bytes, 400);
+
+        // Requesting 800 bytes sheds the 400-byte decoded entry so the wire read succeeds.
+        let lease = budget.reserve_in(budget.memory(), 800).unwrap();
+        assert_eq!(budget.decoded_cache_stats().resident_bytes, 0);
+        assert_eq!(budget.decoded_cache_stats().evictions, 1);
+        drop(lease);
+        assert_eq!(budget.retained_bytes(), 0);
+
+        // Re-populate and verify cryptographic unit invalidation drops credit immediately.
+        assert!(budget.insert_decoded(key.clone(), 0, 1, Arc::new(vec![2u8; 300]), 300));
+        assert_eq!(budget.retained_bytes(), 300);
+        assert_eq!(budget.invalidate_decoded_unit(&key), 1);
+        assert_eq!(budget.retained_bytes(), 0);
+        assert_eq!(budget.decoded_cache_stats().erasure_invalidations, 1);
     }
 }

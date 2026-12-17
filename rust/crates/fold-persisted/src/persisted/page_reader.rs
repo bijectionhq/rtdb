@@ -4,6 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
 use arrow_buffer::Buffer;
 use bytes::Bytes;
+use futures::stream::{FuturesOrdered, StreamExt};
 use rtdb_columnar::{FundedBatch, FundedColumn, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{
@@ -21,11 +22,94 @@ use rtdb_format::table_keys::TableSlug;
 pub use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 
-use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
 use crate::live::IndexBatch;
+
+/// Default number of persisted pages prefetched concurrently ahead of the active page.
+pub const DEFAULT_PREFETCH_LOOKAHEAD_PAGES: usize = 6;
+
+/// Default maximum in-flight byte budget per scan for async cold-tier lookahead prefetching (16 MiB).
+pub const DEFAULT_PREFETCH_MAX_IN_FLIGHT_BYTES: usize = 16 << 20;
+
+/// Configuration for bounded async parallel cold-tier lookahead prefetching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrefetchConfig {
+    /// Maximum number of pages fetched concurrently (`1` = serial, default = `6`).
+    pub lookahead_pages: usize,
+    /// Upper bound on estimated in-flight bytes across prefetched pages (also capped by available `MemoryBudget`).
+    pub max_in_flight_bytes: usize,
+}
+
+impl Default for PrefetchConfig {
+    fn default() -> Self {
+        Self {
+            lookahead_pages: DEFAULT_PREFETCH_LOOKAHEAD_PAGES,
+            max_in_flight_bytes: DEFAULT_PREFETCH_MAX_IN_FLIGHT_BYTES,
+        }
+    }
+}
+
+impl PrefetchConfig {
+    /// Serial (no lookahead) configuration for single-page fetches or comparisons.
+    pub const fn serial() -> Self {
+        Self {
+            lookahead_pages: 1,
+            max_in_flight_bytes: usize::MAX,
+        }
+    }
+
+    pub const fn with_lookahead_pages(mut self, lookahead_pages: usize) -> Self {
+        self.lookahead_pages = lookahead_pages;
+        self
+    }
+
+    pub const fn with_max_in_flight_bytes(mut self, max_in_flight_bytes: usize) -> Self {
+        self.max_in_flight_bytes = max_in_flight_bytes;
+        self
+    }
+
+    pub(crate) fn normalized_lookahead(self) -> usize {
+        self.lookahead_pages.max(1)
+    }
+}
+
+/// Immutable decoded event page cached inside the buffer pool's sharded `DecodedBatchCache`.
+struct CachedEventPage {
+    batch: Arc<arrow_array::RecordBatch>,
+    events: Option<Arc<EventBatch>>,
+}
+
+/// Immutable decoded full scan page cached inside the buffer pool's sharded `DecodedBatchCache`.
+struct CachedScanPage {
+    batch: Arc<arrow_array::RecordBatch>,
+    bound: usize,
+}
+
+fn projection_fingerprint(kind_tag: u8, columns: Option<&[String]>) -> u64 {
+    use sha2::{Digest, Sha256};
+
+    let mut hasher = Sha256::new();
+    hasher.update([kind_tag]);
+    if let Some(cols) = columns {
+        hasher.update((cols.len() as u64).to_le_bytes());
+        for col in cols {
+            hasher.update((col.len() as u64).to_le_bytes());
+            hasher.update(col.as_bytes());
+        }
+    }
+    let digest = hasher.finalize();
+    u64::from_le_bytes(digest[..8].try_into().expect("sha256 digest is 32 bytes"))
+}
+
+fn data_projection_fingerprint(projection: DataProjection<'_>) -> u64 {
+    match projection {
+        DataProjection::Full => projection_fingerprint(0x01, None),
+        DataProjection::PutColumns(columns) => projection_fingerprint(0x02, Some(columns)),
+    }
+}
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
@@ -163,6 +247,31 @@ impl PageReader {
     }
     pub fn clear_layout(&mut self) { self.opened = None; }
 
+    /// Immediately purges every cached decoded page for `key` across all projections in `storage`.
+    pub fn invalidate_decoded_unit(storage: &BufferPool, key: &ObjectKey) -> usize {
+        storage.budget().invalidate_decoded_unit(key)
+    }
+
+    /// Immediately purges every cached decoded page for this reader's unit across all projections.
+    pub fn invalidate_decoded(&self) -> usize {
+        self.storage.budget().invalidate_decoded_unit(&self.key)
+    }
+
+    /// Total cold Arrow IPC / Zstd page decodes executed across `storage`'s cache budget.
+    pub fn page_decodes(storage: &BufferPool) -> u64 {
+        storage.budget().page_decodes()
+    }
+
+    /// Estimated wire/in-flight byte size of `page` used for lookahead prefetch backpressure.
+    pub(crate) fn estimated_page_bytes(&self, page: usize) -> usize {
+        self.opened
+            .as_ref()
+            .and_then(|opened| opened.layout.decoder.page_range(page).ok())
+            .and_then(|range| usize::try_from(range.end.saturating_sub(range.start)).ok())
+            .unwrap_or(64 << 10)
+            .max(1)
+    }
+
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
         Self { storage: Arc::clone(storage), key, published_size: None, opened: None }
     }
@@ -230,7 +339,16 @@ impl PageReader {
     pub async fn read_page(&self, page: usize, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
         let opened = self.opened.as_ref().expect("the data file is open");
         let range = opened.layout.decoder.page_range(page)?;
-        let bytes = self.storage.scan_known_range(&self.key, opened.layout.file_size, range, memory).await?;
+        let bytes = match self.storage.scan_known_range(&self.key, opened.layout.file_size, range, memory).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let anomaly: Anomaly = error.into();
+                if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
+                    self.invalidate_decoded();
+                }
+                return Err(anomaly);
+            }
+        };
         opened.layout.verify_page(page, &bytes)?;
         Ok(bytes)
     }
@@ -259,9 +377,74 @@ impl PageReader {
         self.decode_opened_event_page(page, memory, projection, include_builder_bound).await
     }
 
+    /// Decodes an event page directly as an immutable `Arc<EventBatch>`, returning an O(1) `Arc::clone`
+    /// on decoded hot-batch cache hits with zero Zstd decompression and zero Arrow IPC decoding.
+    pub async fn decode_event_batch(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
+        self.storage.record_batch_requested();
+        self.open(memory).await?;
+        self.decode_opened_event_batch(page, memory, projection, include_builder_bound).await
+    }
+
+    async fn decode_opened_event_entry(
+        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+        let fp = data_projection_fingerprint(projection);
+        if let Some(cached) = self.storage.budget().get_decoded::<CachedEventPage>(&self.key, page, fp) {
+            return Ok((cached, memory.reserve(0)?));
+        }
+        let opened = self.opened.as_ref().expect("the data file is open");
+        let reader = &opened.layout.decoder;
+        let bytes = self.read_page(page, memory).await?;
+        let bound = opened.layout.page_decode_bound(page, &bytes, include_builder_bound)?;
+        let charged = memory.reserve(bound)?;
+        // Copy wire bytes into a standalone buffer before decoding so the cached RecordBatch owns
+        // no CacheLease or caller-fallback reservation and its memory is strictly accounted by DecodedBatchCache.
+        let owned = Buffer::from(bytes.as_slice().to_vec());
+        drop(bytes);
+        let batch = match projection {
+            DataProjection::Full => reader.decode_page(page, owned)?,
+            DataProjection::PutColumns(columns) => reader.decode_event_page(page, owned, columns)?,
+        };
+        self.storage.budget().record_page_decode();
+        let size_bytes = batch.get_array_memory_size().max(1);
+        let events = EventBatch::new(batch.clone()).ok().map(Arc::new);
+        let entry = Arc::new(CachedEventPage {
+            batch: Arc::new(batch),
+            events,
+        });
+        self.storage
+            .budget()
+            .insert_decoded(self.key.clone(), page, fp, Arc::clone(&entry), size_bytes);
+        Ok((entry, charged))
+    }
+
     pub async fn decode_opened_event_page(
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+        let (entry, charged) = self.decode_opened_event_entry(page, memory, projection, include_builder_bound).await?;
+        Ok((entry.batch.as_ref().clone(), charged))
+    }
+
+    /// Decodes an already-opened event page as `Arc<EventBatch>`, serving hot pages via O(1) `Arc::clone`.
+    pub async fn decode_opened_event_batch(
+        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
+        let (entry, charged) = self.decode_opened_event_entry(page, memory, projection, include_builder_bound).await?;
+        let events = match &entry.events {
+            Some(events) => Arc::clone(events),
+            None => Arc::new(EventBatch::new(entry.batch.as_ref().clone())?),
+        };
+        Ok((events, charged))
+    }
+
+    /// Decodes an event page bypassing the decoded hot-batch cache so erasure audits verify live keys.
+    async fn decode_event_page_uncached(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
+    ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+        self.storage.record_batch_requested();
+        self.open(memory).await?;
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
         let bytes = self.read_page(page, memory).await?;
@@ -272,6 +455,7 @@ impl PageReader {
             DataProjection::Full => reader.decode_page(page, bytes)?,
             DataProjection::PutColumns(columns) => reader.decode_event_page(page, bytes, columns)?,
         };
+        self.storage.budget().record_page_decode();
         Ok((batch, charged))
     }
 
@@ -283,6 +467,41 @@ impl PageReader {
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
         let selected = put_columns();
+        let narrow = reader.narrow_put_projection(&selected);
+        if narrow.is_none() {
+            let fp = projection_fingerprint(0x03, None);
+            if let Some(wire) = &wire {
+                opened.layout.verify_page(page, wire)?;
+            }
+            if let Some(cached) = self.storage.budget().get_decoded::<CachedScanPage>(&self.key, page, fp) {
+                let _ = opened.layout.ensure_builder_bound();
+                let charged = memory.reserve(cached.bound)?;
+                return IndexBatch::from_funded(
+                    FundedBatch::admit_transport(cached.batch.as_ref().clone(), charged, None)?,
+                    memory,
+                );
+            }
+            let wire = match wire {
+                Some(wire) => wire,
+                None => self.read_page(page, memory).await?,
+            };
+            let bound = opened.layout.page_decode_bound(page, &wire, true)?;
+            let charged = memory.reserve(bound)?;
+            let owned = Buffer::from(wire.as_slice().to_vec());
+            drop(wire);
+            let batch = reader.decode_page(page, owned)?;
+            self.storage.budget().record_page_decode();
+            let size_bytes = batch.get_array_memory_size().max(1);
+            let cached = Arc::new(CachedScanPage {
+                batch: Arc::new(batch.clone()),
+                bound,
+            });
+            self.storage
+                .budget()
+                .insert_decoded(self.key.clone(), page, fp, cached, size_bytes);
+            return IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory);
+        }
+
         let wire = match wire {
             Some(wire) => {
                 opened.layout.verify_page(page, &wire)?;
@@ -291,15 +510,18 @@ impl PageReader {
             None => self.read_page(page, memory).await?,
         };
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;
-        let projected = match reader.narrow_put_projection(&selected) {
+        let projected = match narrow {
             Some(projection) => decode_projected_page(reader, page, &wire, projection, memory)?,
             None => None,
         };
         let (batch, charged) = if let Some(projected) = projected {
+            self.storage.budget().record_page_decode();
             projected
         } else {
             let charged = memory.reserve(bound)?;
-            (reader.decode_page(page, page_buffer(wire))?, charged)
+            let batch = reader.decode_page(page, page_buffer(wire))?;
+            self.storage.budget().record_page_decode();
+            (batch, charged)
         };
         IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
     }
@@ -384,6 +606,66 @@ fn decode_projected_page(
     Ok(Some((batch, charge)))
 }
 
+/// Bounded async parallel lookahead prefetcher over an already-opened [`PageReader`].
+///
+/// Uses [`FuturesOrdered`] to fetch up to `prefetch.lookahead_pages` pages concurrently while
+/// strictly preserving deterministic page order, bounding in-flight bytes against both
+/// `prefetch.max_in_flight_bytes` and available [`MemoryBudget`], and cancelling/dropping all
+/// unconsumed prefetch futures immediately on early exit or cancellation.
+async fn visit_opened_pages_prefetched<M>(
+    file: &PageReader,
+    pages: impl IntoIterator<Item = (usize, M)>,
+    memory: &Arc<MemoryBudget>,
+    cancellation: &tokio_util::sync::CancellationToken,
+    projection: DataProjection<'_>,
+    prefetch: PrefetchConfig,
+    mut on_page: impl FnMut(usize, M, Arc<EventBatch>) -> Result<()>,
+) -> Result<()> {
+    let lookahead = prefetch.normalized_lookahead();
+    let mut pending = pages.into_iter().peekable();
+    let mut in_flight = FuturesOrdered::new();
+    let mut in_flight_bytes = 0usize;
+
+    loop {
+        if cancellation.is_cancelled() {
+            drop(in_flight);
+            return Err(point_cancelled());
+        }
+        while in_flight.len() < lookahead {
+            let Some(&(page, _)) = pending.peek() else {
+                break;
+            };
+            let est_bytes = file.estimated_page_bytes(page);
+            if !in_flight.is_empty() {
+                let budget_headroom = memory.limit_bytes().saturating_sub(memory.used_bytes());
+                let effective_cap = prefetch.max_in_flight_bytes.min(budget_headroom);
+                if in_flight_bytes.saturating_add(est_bytes) > effective_cap {
+                    break;
+                }
+            }
+            let (page, meta) = pending.next().expect("peeked page exists");
+            in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
+            file.storage().record_batch_requested();
+            in_flight.push_back(async move {
+                let decoded = file.decode_opened_event_batch(page, memory, projection, true).await;
+                (page, meta, est_bytes, decoded)
+            });
+        }
+
+        let Some((page, meta, est_bytes, decoded)) = in_flight.next().await else {
+            break;
+        };
+        in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
+        if cancellation.is_cancelled() {
+            drop(in_flight);
+            return Err(point_cancelled());
+        }
+        let (events, _charge) = decoded?;
+        on_page(page, meta, events)?;
+    }
+    Ok(())
+}
+
 #[doc(hidden)]
 pub async fn visit_full_trie_events(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
@@ -398,12 +680,15 @@ async fn visit_trie_events_as(
 ) -> Result<()> {
     let mut file = PageReader::new(storage, trie.data_key());
     let pages = file.open(memory).await?.layout.decoder.page_count();
-    for page in 0..pages {
-        if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        let (batch, _charge) = file.decode_event_page(page, memory, projection, true).await?;
-        visit(&EventBatch::new(batch)?)?;
-    }
-    Ok(())
+    visit_opened_pages_prefetched(
+        &file,
+        (0..pages).map(|page| (page, ())),
+        memory,
+        cancellation,
+        projection,
+        PrefetchConfig::default(),
+        |_page, (), events| visit(events.as_ref()),
+    ).await
 }
 
 pub struct OpenedTrieMetadata {
@@ -697,7 +982,7 @@ pub async fn erased_pages_of(
     let mut found = ErasedPages::default();
     for page in pages.unwrap_or_else(|| (0..count).collect()) {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        let (batch, _charge) = match file.decode_event_page(page, memory, DataProjection::PutColumns(&[]), true).await {
+        let (batch, _charge) = match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&[]), true).await {
             Ok(decoded) => decoded,
             Err(error) if unreadable(&error) => { found.sealed_off += 1; continue; }
             Err(error) => return Err(error),
@@ -756,7 +1041,7 @@ pub async fn held_versions_of(
             }
         }
         found.pages += 1;
-        let (batch, _charge) = match file.decode_event_page(page, memory, DataProjection::PutColumns(&columns), true).await {
+        let (batch, _charge) = match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&columns), true).await {
             Ok(decoded) => decoded,
             Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => continue,
             Err(error) => return Err(error),
@@ -796,8 +1081,23 @@ pub async fn trie_events_in_with_zone_map(
     filter: &ZoneMapFilter<'_>, stats: Option<&mut ZoneMapPruningStats>,
     visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
+    trie_events_in_with_zone_map_prefetch(
+        storage, memory, cancellation, slug, trie, selected, put_columns, filter, stats,
+        PrefetchConfig::default(), visit,
+    ).await
+}
+
+/// Zone-map-pruned variant of [`trie_events_in`] with explicit [`PrefetchConfig`].
+#[allow(clippy::too_many_arguments)]
+pub async fn trie_events_in_with_zone_map_prefetch(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    filter: &ZoneMapFilter<'_>, stats: Option<&mut ZoneMapPruningStats>,
+    prefetch: PrefetchConfig,
+    visit: impl FnMut(super::StoredEvent) -> Result<()>,
+) -> Result<()> {
     let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
-    visit_routed_with_zone_map(routed, memory, cancellation, selected, put_columns, None, Some(filter), stats, visit).await
+    visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, None, Some(filter), stats, prefetch, visit).await
 }
 
 /// Zone-map-pruned variant of [`trie_events_in`] using a salt-independent [`ZoneMapQuery`].
@@ -816,31 +1116,48 @@ pub(super) async fn visit_routed(
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     learning: Option<&mut super::point_routes::Learning>, visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
-    visit_routed_with_zone_map(routed, memory, cancellation, selected, put_columns, learning, None, None, visit).await
+    visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, learning, None, None, PrefetchConfig::default(), visit).await
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn visit_routed_with_zone_map_query(
+    routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    learning: Option<&mut super::point_routes::Learning>,
+    zone_map_query: Option<&ZoneMapQuery>,
+    stats: Option<&mut ZoneMapPruningStats>,
+    visit: impl FnMut(super::StoredEvent) -> Result<()>,
+) -> Result<()> {
+    visit_routed_with_zone_map_query_prefetch(
+        routed, memory, cancellation, selected, put_columns, learning, zone_map_query, stats,
+        PrefetchConfig::default(), visit,
+    ).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn visit_routed_with_zone_map_query_prefetch(
     mut routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     learning: Option<&mut super::point_routes::Learning>,
     zone_map_query: Option<&ZoneMapQuery>,
     mut stats: Option<&mut ZoneMapPruningStats>,
+    prefetch: PrefetchConfig,
     visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     if let Some(query) = zone_map_query {
         routed.prune_by_zone_map_query(query, stats.as_deref_mut());
     }
-    visit_routed_with_zone_map(routed, memory, cancellation, selected, put_columns, learning, None, stats, visit).await
+    visit_routed_with_zone_map_prefetch(routed, memory, cancellation, selected, put_columns, learning, None, stats, prefetch, visit).await
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn visit_routed_with_zone_map(
+pub(super) async fn visit_routed_with_zone_map_prefetch(
     routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     mut learning: Option<&mut super::point_routes::Learning>,
     zone_map_filter: Option<&ZoneMapFilter<'_>>,
     mut stats: Option<&mut ZoneMapPruningStats>,
+    prefetch: PrefetchConfig,
     mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     use super::read_set::EventSelection;
@@ -867,24 +1184,29 @@ pub(super) async fn visit_routed_with_zone_map(
     if pages.is_empty() { return Ok(()); }
     file.open(memory).await?;
     let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-    for (page, (_, rows)) in pages {
-        if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        if let Some(s) = stats.as_deref_mut() {
-            s.record_decoded();
-        }
-        let (batch, _charge) = file.decode_event_page(page, memory, projection, true).await?;
-        let events = EventBatch::new(batch)?;
-        if rows.is_some_and(|count| count != events.len()) {
-            return Err(invalid(crate::errors::PAGE_DIRECTORY, "Data page differs from its published row count"));
-        }
-        let iids = events.iids()?;
-        for row in 0..events.len() {
-            let iid = iids.get(row)?;
-            if let Some(route) = &mut learning { route.observe(iid); }
-            if selected.meets(iid, iid) { visit(events.read_event(row)?)?; }
-        }
-    }
-    Ok(())
+    visit_opened_pages_prefetched(
+        &file,
+        pages.into_iter().map(|(page, (_, rows))| (page, rows)),
+        memory,
+        cancellation,
+        projection,
+        prefetch,
+        |_page, rows, events| {
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decoded();
+            }
+            if rows.is_some_and(|count| count != events.len()) {
+                return Err(invalid(crate::errors::PAGE_DIRECTORY, "Data page differs from its published row count"));
+            }
+            let iids = events.iids()?;
+            for row in 0..events.len() {
+                let iid = iids.get(row)?;
+                if let Some(route) = &mut learning { route.observe(iid); }
+                if selected.meets(iid, iid) { visit(events.read_event(row)?)?; }
+            }
+            Ok(())
+        },
+    ).await
 }
 
 /// The events of each page of one persisted trie whose leaf statistics `admits`, read from its sealed metadata: a read
@@ -904,13 +1226,18 @@ pub(crate) async fn trie_events_admitted(
     if pages.is_empty() { return Ok(()); }
     let mut file = PageReader::for_trie(storage, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
     file.open(memory).await?;
-    for page in pages {
-        if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::Full, true).await?;
-        let events = EventBatch::new(batch)?;
-        for row in 0..events.len() { visit(events.read_event(row)?)?; }
-    }
-    Ok(())
+    visit_opened_pages_prefetched(
+        &file,
+        pages.into_iter().map(|page| (page, ())),
+        memory,
+        cancellation,
+        DataProjection::Full,
+        PrefetchConfig::default(),
+        |_page, (), events| {
+            for row in 0..events.len() { visit(events.read_event(row)?)?; }
+            Ok(())
+        },
+    ).await
 }
 
 /// One persisted trie opened for a key-ordered read: each data page with the `_id` byte bounds and the IID bounds its
@@ -971,6 +1298,15 @@ impl KeyedTrie {
         reader.admits(self.file.storage(), memory, page, |block| block.intersects(keys)).await
     }
 
+    pub(crate) async fn ensure_open(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
+        self.file.open(memory).await?;
+        Ok(())
+    }
+
+    pub(crate) fn estimated_page_bytes(&self, page: usize) -> usize {
+        self.file.estimated_page_bytes(page)
+    }
+
     pub(crate) async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
         self.file.page_rows(page, memory).await
     }
@@ -983,12 +1319,28 @@ impl KeyedTrie {
         (0..events.len()).map(|row| events.read_event(row)).collect()
     }
 
+    /// Shared-reference variant of [`Self::events`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
+    pub(crate) async fn opened_events(
+        &self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+    ) -> Result<Vec<super::StoredEvent>> {
+        let (events, _charge) = self.opened_event_batch(page, memory, put_columns).await?;
+        (0..events.len()).map(|row| events.read_event(row)).collect()
+    }
+
     pub(crate) async fn event_page(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-    ) -> Result<(EventBatch, Arc<MemoryReservation>)> {
+    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-        let (batch, charge) = self.file.decode_event_page(page, memory, projection, true).await?;
-        Ok((EventBatch::new(batch)?, charge))
+        self.file.decode_event_batch(page, memory, projection, true).await
+    }
+
+    /// Shared-reference variant of [`Self::event_page`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
+    pub(crate) async fn opened_event_batch(
+        &self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
+        self.file.storage().record_batch_requested();
+        let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
+        self.file.decode_opened_event_batch(page, memory, projection, true).await
     }
 
     pub(crate) fn directory(&self) -> Option<&Arc<PageDirectory>> {
@@ -1223,6 +1575,10 @@ pub struct CachedLayout {
 impl CachedLayout {
     pub fn cached_builder_bound(&self) -> Option<Option<usize>> { self.builder_bound.get().copied() }
 
+    fn ensure_builder_bound(&self) -> Option<usize> {
+        *self.builder_bound.get_or_init(|| self.add_builder_bound(0).ok())
+    }
+
     fn verify_page(&self, page: usize, bytes: &CacheLease) -> Result<()> {
         if let Some(directory) = &self.directory { directory.verify(page, bytes.as_slice())?; }
         Ok(())
@@ -1257,7 +1613,7 @@ impl CachedLayout {
 }
 
 #[cfg(test)]
-mod audit_sink_tests {
+pub(in crate::persisted) mod audit_sink_tests {
     use super::*;
 
     #[test]
@@ -1532,6 +1888,519 @@ mod audit_sink_tests {
             }
         }
         assert!(total_skipped > 0);
+    }
+
+    pub(in crate::persisted) struct DelayedCountingBlobStore {
+        pub(in crate::persisted) inner: Arc<dyn rtdb_blob::BlobStore>,
+        pub(in crate::persisted) data_key: ObjectKey,
+        pub(in crate::persisted) delay: std::time::Duration,
+        pub(in crate::persisted) data_reads: Arc<std::sync::atomic::AtomicU64>,
+        pub(in crate::persisted) in_flight: Arc<std::sync::atomic::AtomicUsize>,
+        pub(in crate::persisted) max_in_flight: Arc<std::sync::atomic::AtomicUsize>,
+        pub(in crate::persisted) read_ranges: Arc<parking_lot::Mutex<Vec<std::ops::Range<u64>>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl rtdb_blob::BlobStore for DelayedCountingBlobStore {
+        fn namespace(&self) -> &rtdb_blob::NamespaceId {
+            self.inner.namespace()
+        }
+
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_blob::object::CreateOutcome> {
+            self.inner.create(key, bytes).await
+        }
+
+        async fn replace(
+            &self,
+            key: &ObjectKey,
+            tag: &rtdb_blob::Tag,
+            bytes: Bytes,
+        ) -> rtdb_blob::error::Result<rtdb_blob::object::ReplaceOutcome> {
+            self.inner.replace(key, tag, bytes).await
+        }
+
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<bool> {
+            self.inner.delete_tagged(key, tag).await
+        }
+
+        async fn read(
+            &self,
+            key: &ObjectKey,
+            range: Option<std::ops::Range<u64>>,
+            ctx: &rtdb_blob::io_region::ReadContext,
+        ) -> rtdb_blob::error::Result<Bytes> {
+            if key.as_str().ends_with(self.data_key.as_str()) {
+                if let Some(ref r) = range {
+                    self.read_ranges.lock().push(r.clone());
+                }
+                self.data_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let active = self.in_flight.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                self.max_in_flight.fetch_max(active, std::sync::atomic::Ordering::SeqCst);
+                struct InFlightGuard(Arc<std::sync::atomic::AtomicUsize>);
+                impl Drop for InFlightGuard {
+                    fn drop(&mut self) {
+                        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                let _guard = InFlightGuard(Arc::clone(&self.in_flight));
+                if !self.delay.is_zero() {
+                    tokio::time::sleep(self.delay).await;
+                }
+                return self.inner.read(key, range, ctx).await;
+            }
+            self.inner.read(key, range, ctx).await
+        }
+
+        async fn head(
+            &self,
+            key: &ObjectKey,
+            ctx: &rtdb_blob::io_region::ReadContext,
+        ) -> rtdb_blob::error::Result<rtdb_blob::object::BlobMeta> {
+            self.inner.head(key, ctx).await
+        }
+
+        async fn get_tagged(
+            &self,
+            key: &ObjectKey,
+            ctx: &rtdb_blob::io_region::ReadContext,
+        ) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_blob::Tag)>> {
+            self.inner.get_tagged(key, ctx).await
+        }
+
+        async fn list_page(
+            &self,
+            prefix: Option<&ObjectKey>,
+            continuation: Option<&rtdb_blob::object::ListContinuation>,
+            limit: usize,
+            ctx: &rtdb_blob::io_region::ReadContext,
+        ) -> rtdb_blob::error::Result<rtdb_blob::object::ListPage> {
+            self.inner.list_page(prefix, continuation, limit, ctx).await
+        }
+
+        async fn stage(
+            &self,
+            key: &ObjectKey,
+            payload: rtdb_blob::object::StagePayload,
+        ) -> rtdb_blob::error::Result<rtdb_blob::object::UploadToken> {
+            self.inner.stage(key, payload).await
+        }
+
+        async fn complete(
+            &self,
+            token: &rtdb_blob::object::UploadToken,
+        ) -> rtdb_blob::error::Result<rtdb_blob::object::CreateOutcome> {
+            self.inner.complete(token).await
+        }
+
+        async fn abort(&self, token: &rtdb_blob::object::UploadToken) -> rtdb_blob::error::Result<()> {
+            self.inner.abort(token).await
+        }
+
+        async fn completed(
+            &self,
+            token: &rtdb_blob::object::UploadToken,
+        ) -> rtdb_blob::error::Result<Option<rtdb_blob::object::BlobMeta>> {
+            self.inner.completed(token).await
+        }
+    }
+
+    #[tokio::test]
+    async fn repeated_scans_hit_decoded_cache_with_one_decode_and_purge_on_erasure() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+        use rtdb_catalog::{proto::publication, sealed_under};
+        use rtdb_format::{
+            batch::build_event_batch,
+            event::{StoredEvent, StoredOperation},
+            ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder,
+            page_directory::PageDirectory,
+            table_keys::TrieKey,
+        };
+        use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
+        use rtdb_value::{
+            id::StatsSeed,
+            object::PhysicalObjectName,
+            ordered::StructFields,
+            time::Interval,
+            value::Value,
+        };
+
+        let units = MemoryUnits::new();
+        let memory = MemoryBudget::new(16 << 20);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let slug = TableSlug::for_oid(7);
+
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("payload".into(), Value::Binary(Vec::new()).logical_type()),
+        ]);
+        let ev = StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([0x22; 16]),
+            system_from: Timestamp(10),
+            valid_time: Interval::new(Timestamp(100), Timestamp(200)).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(b"hot-key".to_vec())),
+                ("payload".into(), Value::Binary(vec![0xAB; 512])),
+            ])),
+            recency: None,
+        };
+        let batch = build_event_batch(&[ev], Some(fields), None).unwrap();
+        let data_bytes = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+
+        let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        let leaf = meta_builder.write_leaf(&batch).unwrap();
+        meta_builder.write_iid_branch([Some(leaf), None, None, None]).unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x33; 32], None, &memory).unwrap();
+        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
+        drop(dir);
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000003/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let data_key = ObjectKey::new(data_name.to_string()).unwrap();
+        let meta_key = ObjectKey::new(meta_name.to_string()).unwrap();
+        let stored_data = units.writer().put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data_bytes.into()).await.unwrap();
+        let stored_meta = units.writer().put_unit(&UnitName::new(meta_key).unwrap(), &ARROW_FILE, meta_bytes.into()).await.unwrap();
+
+        let trie = CatalogTrie::published(&publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                version: None,
+                sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                version: None,
+                sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(rtdb_value::coord::Version(1)).unwrap().to_string()),
+            ..Default::default()
+        }).unwrap();
+
+        let data_reads = Arc::new(AtomicU64::new(0));
+        let reader_store = Arc::new(units.reader(|inner| {
+            Arc::new(DelayedCountingBlobStore {
+                inner,
+                data_key: data_key.clone(),
+                delay: std::time::Duration::ZERO,
+                data_reads: Arc::clone(&data_reads),
+                in_flight: Arc::new(AtomicUsize::new(0)),
+                max_in_flight: Arc::new(AtomicUsize::new(0)),
+                read_ranges: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            })
+        }));
+        let storage = Arc::new(BufferPool::new(reader_store, 16 << 20, rtdb_effects::system::monotonic()));
+
+        // 5 identical full scans over the hot persisted page must perform exactly 1 decode and 0 extra blob reads on scans 2..=5!
+        let mut reads_after_first = 0u64;
+        for scan_idx in 0..5 {
+            let mut seen = Vec::new();
+            trie_events_in(
+                &storage, &memory, &cancel, &slug, &trie,
+                super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+                None,
+                |event| { seen.push(event); Ok(()) },
+            ).await.unwrap();
+            assert_eq!(seen.len(), 1);
+            let StoredOperation::Put(cells) = &seen[0].operation else { panic!("expected put") };
+            assert!(cells.contains_key("payload"));
+            if scan_idx == 0 {
+                reads_after_first = data_reads.load(Ordering::SeqCst);
+                assert!(reads_after_first > 0, "cold scan 1 must read from object storage");
+            }
+        }
+        assert_eq!(PageReader::page_decodes(&storage), 1, "5 identical scans must decode only once");
+        assert_eq!(data_reads.load(Ordering::SeqCst), reads_after_first, "scans 2..=5 must not hit object storage");
+        let stats = storage.budget().decoded_cache_stats();
+        assert_eq!(stats.misses, 1);
+        assert_eq!(stats.hits, 4);
+        assert!(stats.resident_bytes > 0);
+        assert_eq!(memory.used_bytes(), 0, "query memory must be completely released after scans");
+
+        // A projected scan on the same page must not collide with the full decoded entry.
+        let id_only = ["_id".to_owned()];
+        for _ in 0..3 {
+            let mut seen = Vec::new();
+            trie_events_in(
+                &storage, &memory, &cancel, &slug, &trie,
+                super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+                Some(&id_only),
+                |event| { seen.push(event); Ok(()) },
+            ).await.unwrap();
+            assert_eq!(seen.len(), 1);
+            let StoredOperation::Put(cells) = &seen[0].operation else { panic!("expected put") };
+            assert!(cells.contains_key("_id"));
+            assert!(!cells.contains_key("payload"), "projected scan must not collide with full cache entry");
+        }
+        assert_eq!(PageReader::page_decodes(&storage), 2);
+        assert_eq!(storage.budget().decoded_cache_stats().entry_count, 2);
+
+        // Cryptographic erasure invalidation immediately purges BOTH full and projected cached entries and releases MemoryBudget.
+        let purged = PageReader::invalidate_decoded_unit(&storage, &trie.data_key());
+        assert_eq!(purged, 2);
+        let after_erase = storage.budget().decoded_cache_stats();
+        assert_eq!(after_erase.resident_bytes, 0);
+        assert_eq!(after_erase.entry_count, 0);
+        assert_eq!(after_erase.erasure_invalidations, 2);
+        assert_eq!(storage.retained_bytes(), 0);
+
+        // A subsequent scan must miss and re-decode because no erased rows survive in the hot cache.
+        trie_events_in(
+            &storage, &memory, &cancel, &slug, &trie,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            |_| Ok(()),
+        ).await.unwrap();
+        assert_eq!(PageReader::page_decodes(&storage), 3);
+    }
+
+    #[tokio::test]
+    async fn bounded_async_prefetch_accelerates_cold_multi_page_scans_and_respects_zone_maps_limit_and_backpressure() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+
+        use rtdb_catalog::{proto::publication, sealed_under};
+        use rtdb_format::{
+            batch::build_event_batch,
+            event::{StoredEvent, StoredOperation},
+            ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder,
+            page_directory::PageDirectory,
+            table_keys::TrieKey,
+            zone_map::{ValidTimeRange, ZoneMapFilter},
+        };
+        use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
+        use rtdb_value::{
+            id::StatsSeed,
+            object::PhysicalObjectName,
+            ordered::StructFields,
+            time::Interval,
+            value::Value,
+        };
+
+        const NUM_PAGES: usize = 16;
+        const PAGE_DELAY: Duration = Duration::from_millis(10);
+
+        let units = MemoryUnits::new();
+        let memory = MemoryBudget::new(32 << 20);
+        let slug = TableSlug::for_oid(9);
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("seq".into(), Value::I64(0).logical_type()),
+        ]);
+
+        let mut batches = Vec::with_capacity(NUM_PAGES);
+        for p in 0..NUM_PAGES {
+            let mut iid_bytes = [0u8; 16];
+            iid_bytes[0] = (p as u8) << 4;
+            iid_bytes[15] = p as u8;
+            let lo = (p as i64) * 100 + 10;
+            let hi = lo + 50;
+            let ev = StoredEvent {
+                admission: None,
+                position: None,
+                origin: None,
+                commit_position: 0,
+                entity_key: None,
+                iid: Iid(iid_bytes),
+                system_from: Timestamp(10),
+                valid_time: Interval::new(Timestamp(lo), Timestamp(hi)).unwrap(),
+                operation: StoredOperation::Put(StructFields::from([
+                    ("_id".into(), Value::Binary(format!("k-{p:02}").into_bytes())),
+                    ("seq".into(), Value::I64(p as i64)),
+                ])),
+                recency: None,
+            };
+            batches.push(build_event_batch(&[ev], Some(fields.clone()), None).unwrap());
+        }
+        let data_bytes = write_file(&batches[0].schema(), &batches).unwrap();
+
+        let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        let leaves: Vec<usize> = batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
+        // Two-level 4-way IID branch tree for all 16 leaves (4 groups of 4 leaves).
+        let mut sub_branches = [None; 4];
+        for g in 0..4usize {
+            let children = [
+                Some(leaves[g * 4]),
+                Some(leaves[g * 4 + 1]),
+                Some(leaves[g * 4 + 2]),
+                Some(leaves[g * 4 + 3]),
+            ];
+            sub_branches[g] = Some(meta_builder.write_iid_branch(children).unwrap());
+        }
+        meta_builder.write_iid_branch(sub_branches).unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x77; 32], None, &memory).unwrap();
+        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000004/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let data_key = ObjectKey::new(data_name.to_string()).unwrap();
+        let meta_key = ObjectKey::new(meta_name.to_string()).unwrap();
+        let stored_data = units.writer().put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data_bytes.into()).await.unwrap();
+        let stored_meta = units.writer().put_unit(&UnitName::new(meta_key).unwrap(), &ARROW_FILE, meta_bytes.into()).await.unwrap();
+
+        let trie = CatalogTrie::published(&publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                version: None,
+                sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                version: None,
+                sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(rtdb_value::coord::Version(1)).unwrap().to_string()),
+            ..Default::default()
+        }).unwrap();
+
+        let make_delayed_pool = || {
+            let data_reads = Arc::new(AtomicU64::new(0));
+            let in_flight = Arc::new(AtomicUsize::new(0));
+            let max_in_flight = Arc::new(AtomicUsize::new(0));
+            let read_ranges = Arc::new(parking_lot::Mutex::new(Vec::new()));
+            let store = Arc::new(units.reader(|inner| {
+                Arc::new(DelayedCountingBlobStore {
+                    inner,
+                    data_key: data_key.clone(),
+                    delay: PAGE_DELAY,
+                    data_reads: Arc::clone(&data_reads),
+                    in_flight: Arc::clone(&in_flight),
+                    max_in_flight: Arc::clone(&max_in_flight),
+                    read_ranges: Arc::clone(&read_ranges),
+                })
+            }));
+            let pool = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
+            (pool, data_reads, max_in_flight, read_ranges)
+        };
+
+        // 1. Serial baseline over 16 pages x 10ms.
+        let (serial_pool, serial_reads, serial_max_conc, _) = make_delayed_pool();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let mut serial_iids = Vec::new();
+        let t0 = Instant::now();
+        trie_events_in_with_zone_map_prefetch(
+            &serial_pool, &memory, &cancel, &slug, &trie,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted(),
+            None,
+            PrefetchConfig::serial(),
+            |ev| { serial_iids.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        let serial_elapsed = t0.elapsed();
+        assert_eq!(serial_iids.len(), NUM_PAGES);
+        let serial_total_reads = serial_reads.load(Ordering::SeqCst);
+        assert!(serial_total_reads >= NUM_PAGES as u64 && serial_total_reads.is_multiple_of(NUM_PAGES as u64));
+        let reads_per_page = serial_total_reads / NUM_PAGES as u64;
+        assert_eq!(serial_max_conc.load(Ordering::SeqCst), 1);
+
+        // 2. Bounded parallel lookahead prefetch (default lookahead = 6): >= 3x faster & identical deterministic row order!
+        let (prefetch_pool, prefetch_reads, prefetch_max_conc, _) = make_delayed_pool();
+        let mut prefetch_iids = Vec::new();
+        let t1 = Instant::now();
+        trie_events_in_with_zone_map_prefetch(
+            &prefetch_pool, &memory, &cancel, &slug, &trie,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted(),
+            None,
+            PrefetchConfig::default(),
+            |ev| { prefetch_iids.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        let prefetch_elapsed = t1.elapsed();
+        assert_eq!(prefetch_iids, serial_iids, "prefetched scan must preserve exact deterministic row order");
+        assert_eq!(prefetch_reads.load(Ordering::SeqCst), serial_total_reads);
+        let peak = prefetch_max_conc.load(Ordering::SeqCst);
+        assert!(peak >= 4 && peak <= DEFAULT_PREFETCH_LOOKAHEAD_PAGES, "expected bounded concurrency in 4..=6, got {peak}");
+        assert!(
+            serial_elapsed >= prefetch_elapsed.saturating_mul(3),
+            "expected >= 3x speedup: serial={serial_elapsed:?}, prefetch={prefetch_elapsed:?}",
+        );
+
+        // 3. Zone-map pruning integration: 12 pruned pages get ZERO prefetches!
+        let (pruned_pool, pruned_reads, _, _) = make_delayed_pool();
+        let mut pruned_stats = ZoneMapPruningStats::default();
+        let mut pruned_iids = Vec::new();
+        // Valid-time window [410, 760) overlaps ONLY pages 4, 5, 6, 7.
+        let window = ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(410, 760).unwrap());
+        trie_events_in_with_zone_map_prefetch(
+            &pruned_pool, &memory, &cancel, &slug, &trie,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &window,
+            Some(&mut pruned_stats),
+            PrefetchConfig::default(),
+            |ev| { pruned_iids.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        assert_eq!(pruned_iids, serial_iids[4..8]);
+        assert_eq!(pruned_stats.pages_skipped_valid_time, 12);
+        assert_eq!(pruned_stats.pages_decoded, 4);
+        assert_eq!(pruned_reads.load(Ordering::SeqCst), 4 * reads_per_page, "pruned pages must NEVER be prefetched");
+
+        // 4. Early LIMIT 1 cancellation stops promptly and never prefetches pages past the lookahead window!
+        let (limit_pool, limit_reads, _, _) = make_delayed_pool();
+        let limit_cancel = tokio_util::sync::CancellationToken::new();
+        let mut got = Vec::new();
+        let t_limit = Instant::now();
+        let res = trie_events_in_with_zone_map_prefetch(
+            &limit_pool, &memory, &limit_cancel, &slug, &trie,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted(),
+            None,
+            PrefetchConfig::default(),
+            |ev| {
+                got.push(ev.iid);
+                limit_cancel.cancel();
+                Ok(())
+            },
+        ).await;
+        let limit_elapsed = t_limit.elapsed();
+        assert!(res.is_err());
+        assert_eq!(got, vec![serial_iids[0]]);
+        assert!(
+            limit_reads.load(Ordering::SeqCst) <= DEFAULT_PREFETCH_LOOKAHEAD_PAGES as u64 * reads_per_page,
+            "early exit must not prefetch past lookahead window (got {} reads)",
+            limit_reads.load(Ordering::SeqCst),
+        );
+        assert!(
+            limit_elapsed < serial_elapsed / 2,
+            "early LIMIT exit must stop promptly: limit={limit_elapsed:?}, serial={serial_elapsed:?}",
+        );
+
+        // 5. Strict max_in_flight_bytes backpressure caps concurrency to 1 when budget is tight.
+        let (bp_pool, bp_reads, bp_max_conc, _) = make_delayed_pool();
+        let mut bp_iids = Vec::new();
+        trie_events_in_with_zone_map_prefetch(
+            &bp_pool, &memory, &cancel, &slug, &trie,
+            super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
+            None,
+            &ZoneMapFilter::unrestricted(),
+            None,
+            PrefetchConfig::default().with_max_in_flight_bytes(1),
+            |ev| { bp_iids.push(ev.iid); Ok(()) },
+        ).await.unwrap();
+        assert_eq!(bp_iids, serial_iids);
+        assert_eq!(bp_reads.load(Ordering::SeqCst), serial_total_reads);
+        assert_eq!(bp_max_conc.load(Ordering::SeqCst), 1, "tight max_in_flight_bytes must cap concurrency to 1");
     }
 }
 

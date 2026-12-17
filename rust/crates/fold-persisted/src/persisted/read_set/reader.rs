@@ -1,4 +1,6 @@
 use super::*;
+use crate::persisted::page_reader::PrefetchConfig;
+use futures::stream::{FuturesOrdered, StreamExt};
 use rtdb_value::coord::Version;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
@@ -18,12 +20,18 @@ pub(super) struct Reader<'a> {
     pub(super) cut: Cut,
     pub(super) position: i64,
     pub(super) at_head: bool,
+    pub(super) prefetch: PrefetchConfig,
 }
 
 impl<'a> Reader<'a> {
     pub(super) fn new(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, cut: Cut, memory: Arc<MemoryBudget>) -> Result<Self> {
         let (snapshot, position, at_head) = view_at(head, cut)?;
-        Ok(Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position, at_head })
+        Ok(Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position, at_head, prefetch: PrefetchConfig::default() })
+    }
+
+    pub(super) fn with_prefetch(mut self, prefetch: PrefetchConfig) -> Self {
+        self.prefetch = prefetch;
+        self
     }
 
     /// A reader of every version at or below `head`'s cut, historical files included.
@@ -36,7 +44,7 @@ impl<'a> Reader<'a> {
     /// A reader of every version `snapshot` holds, historical files included.
     pub(super) fn whole(snapshot: Snapshot, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Self {
         let cut = Cut { basis: rtdb_value::coord::Cut::new([0; 16], u64::MAX), system_time: Timestamp::MAX };
-        Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position: i64::MAX, at_head: false }
+        Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position: i64::MAX, at_head: false, prefetch: PrefetchConfig::default() }
     }
 
     pub(super) fn admits(&self, event: &StoredEvent) -> bool {
@@ -139,20 +147,21 @@ impl<'a> Reader<'a> {
                 None
             };
             let mut uncapped = |event: StoredEvent| match trie.clip_event(event) { Some(event) => admitted(event), None => Ok(()) };
-            if let Some(filter) = zone_map_filter {
-                page_reader::visit_routed_with_zone_map(
+            if zone_map_filter.is_none() && self.prefetch == page_reader::PrefetchConfig::default() {
+                page_reader::visit_routed(routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(), &mut uncapped).await?;
+            } else {
+                page_reader::visit_routed_with_zone_map_prefetch(
                     routed,
                     &self.memory,
                     &self.cancellation,
                     selected,
                     source_columns,
                     learning.as_mut(),
-                    Some(filter),
+                    zone_map_filter,
                     stats.as_deref_mut(),
+                    self.prefetch,
                     &mut uncapped,
                 ).await?;
-            } else {
-                page_reader::visit_routed(routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(), &mut uncapped).await?;
             }
             if let Some(route) = learning { evidence.publish(route); }
         }
@@ -243,7 +252,7 @@ impl<'a> Reader<'a> {
                 None
             };
             let mut uncapped = |event: StoredEvent| match trie.clip_event(event) { Some(event) => admitted(event), None => Ok(()) };
-            page_reader::visit_routed_with_zone_map_query(
+            page_reader::visit_routed_with_zone_map_query_prefetch(
                 routed,
                 &self.memory,
                 &self.cancellation,
@@ -252,6 +261,7 @@ impl<'a> Reader<'a> {
                 learning.as_mut(),
                 effective_query.as_deref(),
                 stats.as_deref_mut(),
+                self.prefetch,
                 &mut uncapped,
             ).await?;
             if let Some(route) = learning { evidence.publish(route); }
@@ -521,84 +531,203 @@ impl<'a> Reader<'a> {
                 }
             }
             pages.sort_by(|left, right| seek.page_order(left.2.as_ref(), right.2.as_ref()));
+            let lookahead = self.prefetch.normalized_lookahead();
+            let use_prefetch = allowance.is_none() && lookahead > 1 && pages.len() > 1;
+            if use_prefetch {
+                // Open all tries up front (free no-op when PageDirectory is already loaded) so both
+                // nomination prefetch and history resolution borrow `&keyed` concurrently.
+                for opened in &mut keyed {
+                    if !opened.pages.is_empty() {
+                        opened.ensure_open(&self.memory).await?;
+                    }
+                }
+            }
             let mut next = 0;
             let mut counted = 0usize;
             let mut found = Vec::new();
-            while seek.wanted.is_none_or(|wanted| counted < wanted) {
-                let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
-                let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
-                let next_live = next_live_key(&mut live_runs, seek.reverse);
-                let is_settled = |(key, _): &&(Vec<u8>, Iid)| {
-                    seek.settled(key, following) && next_live.is_none_or(|(_, live, _)| {
-                        if seek.reverse { &key[1..] > live } else { &key[1..] < live }
-                    })
-                };
-                let settled = if seek.reverse {
-                    candidates.iter().rev().take(room).take_while(is_settled).count()
-                } else {
-                    candidates.iter().take(room).take_while(is_settled).count()
-                };
-                // Fill a prefix from whichever source may nominate the next unsettled key.
-                let mut live_advanced = false;
-                let mut added = 0;
-                while settled + added < room {
-                    let Some((run, key, iid)) = next_live_key(&mut live_runs, seek.reverse) else { break; };
-                    let mut handle = Vec::with_capacity(key.len() + 1);
-                    handle.push(binary_tag);
-                    handle.extend_from_slice(key);
-                    if !seek.settled(&handle, following) { break; }
-                    if let Some(allowance) = allowance.as_deref_mut() { allowance.read(1)?; }
-                    live_runs[run].next();
-                    live_advanced = true;
-                    work.versions = work.versions.saturating_add(1);
-                    if !resolved.contains(&iid) {
-                        held = held.saturating_add(handle.len()).saturating_add(96);
-                        grow(&mut scratch, held)?;
-                        added += usize::from(candidates.insert((handle, iid)));
-                    }
-                }
-                if live_advanced { continue; }
-                if settled < room && let Some((trie, page, _)) = pages.get(next) {
-                    next += 1;
-                    if let Some(allowance) = allowance.as_deref_mut() && !decoded.contains_key(&(*trie, *page)) {
-                        allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;
-                    }
-                    if let Some(s) = stats.as_deref_mut() {
-                        s.record_decoded();
-                    }
-                    let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
-                    decoded.insert((*trie, *page), events.len() as u64);
-                    for event in events {
-                        let Some(event) = tries[*trie].clip_event(event) else { continue; };
-                        if !admitted(&event) { continue; }
-                        let StoredOperation::Put(cells) = &event.operation else { continue };
-                        let Some(id) = cells.get("_id") else { continue };
-                        if resolved.contains(&event.iid) { continue; }
-                        if let Some(nominee) = seek.nominee(table, id, event.iid)? {
-                            held = held.saturating_add(nominee.0.len()).saturating_add(96);
+            if use_prefetch {
+                let mut prefetch_next = 0usize;
+                let mut in_flight = FuturesOrdered::new();
+                let mut in_flight_bytes = 0usize;
+                while seek.wanted.is_none_or(|wanted| counted < wanted) {
+                    let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
+                    let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
+                    let next_live = next_live_key(&mut live_runs, seek.reverse);
+                    let is_settled = |(key, _): &&(Vec<u8>, Iid)| {
+                        seek.settled(key, following) && next_live.is_none_or(|(_, live, _)| {
+                            if seek.reverse { &key[1..] > live } else { &key[1..] < live }
+                        })
+                    };
+                    let settled = if seek.reverse {
+                        candidates.iter().rev().take(room).take_while(is_settled).count()
+                    } else {
+                        candidates.iter().take(room).take_while(is_settled).count()
+                    };
+                    let mut live_advanced = false;
+                    let mut added = 0;
+                    while settled + added < room {
+                        let Some((run, key, iid)) = next_live_key(&mut live_runs, seek.reverse) else { break; };
+                        let mut handle = Vec::with_capacity(key.len() + 1);
+                        handle.push(binary_tag);
+                        handle.extend_from_slice(key);
+                        if !seek.settled(&handle, following) { break; }
+                        live_runs[run].next();
+                        live_advanced = true;
+                        work.versions = work.versions.saturating_add(1);
+                        if !resolved.contains(&iid) {
+                            held = held.saturating_add(handle.len()).saturating_add(96);
                             grow(&mut scratch, held)?;
-                            candidates.insert(nominee);
+                            added += usize::from(candidates.insert((handle, iid)));
                         }
                     }
-                    continue;
+                    if live_advanced { continue; }
+                    if settled < room && next < pages.len() {
+                        let window = if next == 0 && seek.wanted.is_some_and(|w| w <= 2) {
+                            lookahead.min(2)
+                        } else {
+                            lookahead
+                        };
+                        while in_flight.len() < window && prefetch_next < pages.len() {
+                            let (ptrie, ppage, _) = pages[prefetch_next];
+                            let est_bytes = keyed[ptrie].estimated_page_bytes(ppage);
+                            if !in_flight.is_empty() {
+                                let headroom = self.memory.limit_bytes().saturating_sub(self.memory.used_bytes());
+                                let effective_cap = self.prefetch.max_in_flight_bytes.min(headroom);
+                                if in_flight_bytes.saturating_add(est_bytes) > effective_cap {
+                                    break;
+                                }
+                            }
+                            prefetch_next += 1;
+                            in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
+                            let trie_ref = &keyed[ptrie];
+                            let memory_ref = &self.memory;
+                            let id_cols = identity.as_slice();
+                            in_flight.push_back(async move {
+                                let events = trie_ref.opened_events(ppage, memory_ref, Some(id_cols)).await;
+                                (ptrie, ppage, est_bytes, events)
+                            });
+                        }
+                        let (trie, page, est_bytes, events_res) =
+                            in_flight.next().await.expect("in_flight contains the next nominated page");
+                        in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
+                        next += 1;
+                        if let Some(s) = stats.as_deref_mut() {
+                            s.record_decoded();
+                        }
+                        let events = events_res?;
+                        decoded.insert((trie, page), events.len() as u64);
+                        for event in events {
+                            let Some(event) = tries[trie].clip_event(event) else { continue; };
+                            if !admitted(&event) { continue; }
+                            let StoredOperation::Put(cells) = &event.operation else { continue };
+                            let Some(id) = cells.get("_id") else { continue };
+                            if resolved.contains(&event.iid) { continue; }
+                            if let Some(nominee) = seek.nominee(table, id, event.iid)? {
+                                held = held.saturating_add(nominee.0.len()).saturating_add(96);
+                                grow(&mut scratch, held)?;
+                                candidates.insert(nominee);
+                            }
+                        }
+                        continue;
+                    }
+                    if settled == 0 { break; }
+                    let batch = (0..settled)
+                        .filter_map(|_| if seek.reverse { candidates.pop_last() } else { candidates.pop_first() })
+                        .collect::<Vec<_>>();
+                    let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
+                    iids.sort();
+                    iids.dedup();
+                    let mut no_audit = super::super::page_reader::NoAudit;
+                    let mut histories = self.seek_histories_opened(
+                        table, &tries, &keyed, &iids, &mut decoded, versions, open, charge,
+                        &mut no_audit, history_query.as_ref(), stats.as_deref_mut(),
+                    ).await?;
+                    for (key, iid) in batch {
+                        if !resolved.insert(iid) { continue; }
+                        let events = std::mem::take(&mut histories[iids.binary_search(&iid).expect("each nominee's history was read")]);
+                        if counts(events.as_slice()) { counted += 1; }
+                        found.push((EntityId::from_handle_bytes(&key)?, events));
+                    }
                 }
-                if settled == 0 { break; }
-                let batch = (0..settled)
-                    .filter_map(|_| if seek.reverse { candidates.pop_last() } else { candidates.pop_first() })
-                    .collect::<Vec<_>>();
-                let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
-                iids.sort();
-                iids.dedup();
-                let mut no_audit = super::super::page_reader::NoAudit;
-                let mut histories = self.seek_histories_with_audit_and_zone_map(
-                    table, &tries, &mut keyed, &iids, &mut decoded, versions, allowance.as_deref_mut(), open, charge,
-                    &mut no_audit, history_query.as_ref(), stats.as_deref_mut(),
-                ).await?;
-                for (key, iid) in batch {
-                    if !resolved.insert(iid) { continue; }
-                    let events = std::mem::take(&mut histories[iids.binary_search(&iid).expect("each nominee's history was read")]);
-                    if counts(events.as_slice()) { counted += 1; }
-                    found.push((EntityId::from_handle_bytes(&key)?, events));
+                // Explicitly drop any unconsumed in-flight prefetch futures on early LIMIT exit.
+                drop(in_flight);
+            } else {
+                while seek.wanted.is_none_or(|wanted| counted < wanted) {
+                    let room = seek.wanted.map_or(SEEK_HISTORY_BATCH, |wanted| (wanted - counted).min(SEEK_HISTORY_BATCH));
+                    let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
+                    let next_live = next_live_key(&mut live_runs, seek.reverse);
+                    let is_settled = |(key, _): &&(Vec<u8>, Iid)| {
+                        seek.settled(key, following) && next_live.is_none_or(|(_, live, _)| {
+                            if seek.reverse { &key[1..] > live } else { &key[1..] < live }
+                        })
+                    };
+                    let settled = if seek.reverse {
+                        candidates.iter().rev().take(room).take_while(is_settled).count()
+                    } else {
+                        candidates.iter().take(room).take_while(is_settled).count()
+                    };
+                    // Fill a prefix from whichever source may nominate the next unsettled key.
+                    let mut live_advanced = false;
+                    let mut added = 0;
+                    while settled + added < room {
+                        let Some((run, key, iid)) = next_live_key(&mut live_runs, seek.reverse) else { break; };
+                        let mut handle = Vec::with_capacity(key.len() + 1);
+                        handle.push(binary_tag);
+                        handle.extend_from_slice(key);
+                        if !seek.settled(&handle, following) { break; }
+                        if let Some(allowance) = allowance.as_deref_mut() { allowance.read(1)?; }
+                        live_runs[run].next();
+                        live_advanced = true;
+                        work.versions = work.versions.saturating_add(1);
+                        if !resolved.contains(&iid) {
+                            held = held.saturating_add(handle.len()).saturating_add(96);
+                            grow(&mut scratch, held)?;
+                            added += usize::from(candidates.insert((handle, iid)));
+                        }
+                    }
+                    if live_advanced { continue; }
+                    if settled < room && let Some((trie, page, _)) = pages.get(next) {
+                        next += 1;
+                        if let Some(allowance) = allowance.as_deref_mut() && !decoded.contains_key(&(*trie, *page)) {
+                            allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;
+                        }
+                        if let Some(s) = stats.as_deref_mut() {
+                            s.record_decoded();
+                        }
+                        let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
+                        decoded.insert((*trie, *page), events.len() as u64);
+                        for event in events {
+                            let Some(event) = tries[*trie].clip_event(event) else { continue; };
+                            if !admitted(&event) { continue; }
+                            let StoredOperation::Put(cells) = &event.operation else { continue };
+                            let Some(id) = cells.get("_id") else { continue };
+                            if resolved.contains(&event.iid) { continue; }
+                            if let Some(nominee) = seek.nominee(table, id, event.iid)? {
+                                held = held.saturating_add(nominee.0.len()).saturating_add(96);
+                                grow(&mut scratch, held)?;
+                                candidates.insert(nominee);
+                            }
+                        }
+                        continue;
+                    }
+                    if settled == 0 { break; }
+                    let batch = (0..settled)
+                        .filter_map(|_| if seek.reverse { candidates.pop_last() } else { candidates.pop_first() })
+                        .collect::<Vec<_>>();
+                    let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
+                    iids.sort();
+                    iids.dedup();
+                    let mut no_audit = super::super::page_reader::NoAudit;
+                    let mut histories = self.seek_histories_with_audit_and_zone_map(
+                        table, &tries, &mut keyed, &iids, &mut decoded, versions, allowance.as_deref_mut(), open, charge,
+                        &mut no_audit, history_query.as_ref(), stats.as_deref_mut(),
+                    ).await?;
+                    for (key, iid) in batch {
+                        if !resolved.insert(iid) { continue; }
+                        let events = std::mem::take(&mut histories[iids.binary_search(&iid).expect("each nominee's history was read")]);
+                        if counts(events.as_slice()) { counted += 1; }
+                        found.push((EntityId::from_handle_bytes(&key)?, events));
+                    }
                 }
             }
             entries.push(found);
@@ -809,6 +938,137 @@ impl<'a> Reader<'a> {
                             }
                         }
                         histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
+                    }
+                }
+            }
+        }
+        Ok(histories.into_iter().map(SoughtHistory::into_events).collect())
+    }
+
+    /// Prefetched shared-reference variant of [`Self::seek_histories_with_audit_and_zone_map`]
+    /// over already-opened [`KeyedTrie`]s when no [`RowWindowAllowance`] is active.
+    #[allow(clippy::too_many_arguments)]
+    async fn seek_histories_opened<E: HistoryEvent + Send, A: super::super::page_reader::AuditSink>(
+        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &[super::super::page_reader::KeyedTrie], iids: &[Iid],
+        decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
+        open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
+        audit: &mut A,
+        history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+        mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    ) -> Result<Vec<Vec<E>>> {
+        let selected = EventSelection::Selected(iids);
+        let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
+        let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
+            && header.position.is_none_or(|position| position.transaction.0 <= self.position);
+        for segment in self.snapshot.iter_segments(table) {
+            for (index, &iid) in iids.iter().enumerate() {
+                let mut located = Vec::new();
+                for source in segment.iid_sources(iid, &self.memory)? {
+                    located.push(source?);
+                }
+                located.sort_by(|(left, _), (right, _)| {
+                    visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
+                });
+                for (header, row) in located {
+                    if !admitted(header) || !histories[index].wants(&header) { continue; }
+                    let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
+                    if A::ENABLED {
+                        let canonical = rtdb_format::page_directory::canonical_event_batch_row_bytes(row.batch.view(), row.row)?;
+                        let row_index = u32::try_from(row.row).unwrap_or(u32::MAX);
+                        audit.record_live_row(header, row_index, canonical)?;
+                    }
+                    histories[index].offer(event, charge)?;
+                }
+            }
+        }
+        let lookahead = self.prefetch.normalized_lookahead();
+        for (trie, keyed_trie) in keyed.iter().enumerate() {
+            let compiled = history_zone_map.and_then(|q| keyed_trie.compile_zone_map_query(q));
+            let mut pages = keyed_trie.pages.iter()
+                .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
+                .map(|page| (page.page, page.iids, page.max_system_from))
+                .collect::<Vec<_>>();
+            if versions == SeekVersions::Visible {
+                pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
+            }
+            let mut pending = pages.into_iter().peekable();
+            let mut in_flight = FuturesOrdered::new();
+            let mut in_flight_bytes = 0usize;
+            loop {
+                while in_flight.len() < lookahead {
+                    let Some(&(page, bounds, newest)) = pending.peek() else { break };
+                    if !needs_history_page(iids, &histories, bounds, newest) {
+                        pending.next();
+                        continue;
+                    }
+                    let est_bytes = keyed_trie.estimated_page_bytes(page);
+                    if !in_flight.is_empty() {
+                        let headroom = self.memory.limit_bytes().saturating_sub(self.memory.used_bytes());
+                        let effective_cap = self.prefetch.max_in_flight_bytes.min(headroom);
+                        if in_flight_bytes.saturating_add(est_bytes) > effective_cap {
+                            break;
+                        }
+                    }
+                    let (page, bounds, newest) = pending.next().expect("peeked history page exists");
+                    if let Some(compiled) = compiled.as_ref() {
+                        let decision = keyed_trie.evaluate_compiled_zone_map_query(page, compiled);
+                        if let Some(s) = stats.as_deref_mut() {
+                            s.record_decision(decision);
+                        }
+                        if !decision.may_match() {
+                            continue;
+                        }
+                    }
+                    in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
+                    let memory_ref = &self.memory;
+                    in_flight.push_back(async move {
+                        if !keyed_trie.admits_points(page, iids, memory_ref).await? {
+                            return Ok::<_, Anomaly>((page, bounds, newest, est_bytes, None));
+                        }
+                        let (events, charge_res) = keyed_trie.opened_event_batch(page, memory_ref, None).await?;
+                        Ok((page, bounds, newest, est_bytes, Some((events, charge_res))))
+                    });
+                }
+                let Some(outcome) = in_flight.next().await else { break };
+                let (page, bounds, newest, est_bytes, maybe_events) = outcome?;
+                in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
+                let Some((events, _charge)) = maybe_events else { continue };
+                if !needs_history_page(iids, &histories, bounds, newest) { continue; }
+                if let Some(s) = stats.as_deref_mut() {
+                    s.record_decoded();
+                }
+                decoded.insert((trie, page), events.len() as u64);
+                let mut held = Vec::new();
+                for row in 0..events.len() {
+                    let Some(header) = tries[trie].clip_header(events.header(row)?) else { continue; };
+                    if !admitted(header) { continue; }
+                    let Ok(index) = iids.binary_search(&header.iid) else { continue };
+                    held.push((index, row, header));
+                }
+                held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
+                let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
+                for (index, row, header) in held {
+                    if !histories[index].wants(&header) { continue; }
+                    if let Some(event) = open(events.as_ref(), row, header)? {
+                        if A::ENABLED {
+                            let directory = keyed_trie.directory().map(Arc::as_ref);
+                            if let Some(page_salt) = directory
+                                .and_then(|dir| dir.audit())
+                                .and_then(|audit| audit.pages.get(page))
+                                .map(|entry| entry.page_salt)
+                            {
+                                let leaves = match &page_leaves {
+                                    Some(leaves) => leaves,
+                                    None => {
+                                        let built = rtdb_format::page_directory::event_batch_audit_leaves(events.as_ref(), &page_salt)?;
+                                        page_leaves.insert(built)
+                                    }
+                                };
+                                let row_index = u32::try_from(row).unwrap_or(u32::MAX);
+                                audit.record_persisted_row(tries[trie], directory, page, row_index, header, leaves)?;
+                            }
+                        }
+                        histories[index].offer(event, charge)?;
                     }
                 }
             }
@@ -1381,5 +1641,226 @@ mod batch_tests {
         assert!(total_skipped_valid > 0, "expected valid-time zone-map pruning");
         assert!(total_skipped_erased > 0, "expected closed-unit zone-map pruning");
         assert!(saw_strictly_fewer_pages, "expected fewer decoded pages with zone-map pruning");
+    }
+
+    #[tokio::test]
+    async fn seek_with_zone_map_async_prefetch_accelerates_cold_scans_and_stops_on_limit_and_zone_maps() {
+        use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+
+        use crate::live::LiveIndex;
+        use crate::persisted::page_reader::{
+            DEFAULT_PREFETCH_LOOKAHEAD_PAGES, PageReader, PrefetchConfig,
+            audit_sink_tests::DelayedCountingBlobStore,
+        };
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
+        use rtdb_format::{
+            batch::build_event_batch,
+            ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder,
+            page_directory::PageDirectory,
+            table_keys::TrieKey,
+            trie::TrieConfig,
+            zone_map::{ValidTimeRange, ZoneMapQuery},
+        };
+        use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
+        use rtdb_value::{
+            id::{EntityId, StatsSeed, TypedRange},
+            object::PhysicalObjectName,
+            position::TxId,
+            time::{EventPosition, Interval},
+        };
+
+        const NUM_PAGES: usize = 16;
+        const PAGE_DELAY: Duration = Duration::from_millis(10);
+
+        let units = MemoryUnits::new();
+        let memory = MemoryBudget::new(32 << 20);
+        let table = TableRef::new("app", "ordered_events");
+        let lineage = rtdb_keys::memory::lineage_keys();
+
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("val".into(), Value::I64(0).logical_type()),
+        ]);
+
+        let mut page_batches = Vec::with_capacity(NUM_PAGES);
+        for p in 0..NUM_PAGES {
+            let key = format!("row-{p:02}").into_bytes();
+            let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
+            let lo = (p as i64) * 100 + 10;
+            let hi = lo + 50;
+            let ev = StoredEvent {
+                admission: None,
+                position: Some(EventPosition { transaction: TxId(1), ordinal: p as u64 }),
+                origin: None,
+                commit_position: 0,
+                entity_key: None,
+                iid,
+                system_from: Timestamp(10),
+                valid_time: Interval::new(Timestamp(lo), Timestamp(hi)).unwrap(),
+                operation: StoredOperation::Put(StructFields::from([
+                    ("_id".into(), Value::Binary(key)),
+                    ("val".into(), Value::I64(p as i64)),
+                ])),
+                recency: None,
+            };
+            page_batches.push(build_event_batch(&[ev], Some(fields.clone()), None).unwrap());
+        }
+
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
+        let mut sub_branches = [None; 4];
+        for g in 0..4usize {
+            sub_branches[g] = Some(meta_builder.write_iid_branch([
+                Some(leaves[g * 4]),
+                Some(leaves[g * 4 + 1]),
+                Some(leaves[g * 4 + 2]),
+                Some(leaves[g * 4 + 3]),
+            ]).unwrap());
+        }
+        meta_builder.write_iid_branch(sub_branches).unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x88; 32], None, &memory).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000010/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let data_key = ObjectKey::new(data_name.to_string()).unwrap();
+        let meta_key = ObjectKey::new(meta_name.to_string()).unwrap();
+        let stored_data = units.writer().put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data_bytes.into()).await.unwrap();
+        let stored_meta = units.writer().put_unit(&UnitName::new(meta_key).unwrap(), &rtdb_layout::FIXED, meta_bytes.into()).await.unwrap();
+
+        let trie = CatalogTrie::published(&publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                version: None,
+                sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                version: None,
+                sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()),
+            run_index: Some(run_index.into()),
+            ..Default::default()
+        }).unwrap();
+
+        let tables = TableCatalog::default().with_entries_for([table.clone()]).unwrap();
+        let tries = TrieCatalog::default().with_live_tries(table.clone(), [trie]).unwrap();
+        let live = LiveIndex::new(None, TrieConfig::default());
+        let snapshot = Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(live), lineage);
+
+        let make_delayed_pool = || {
+            let data_reads = Arc::new(AtomicU64::new(0));
+            let in_flight = Arc::new(AtomicUsize::new(0));
+            let max_in_flight = Arc::new(AtomicUsize::new(0));
+            let store = Arc::new(units.reader(|inner| {
+                Arc::new(DelayedCountingBlobStore {
+                    inner,
+                    data_key: data_key.clone(),
+                    delay: PAGE_DELAY,
+                    data_reads: Arc::clone(&data_reads),
+                    in_flight: Arc::clone(&in_flight),
+                    max_in_flight: Arc::clone(&max_in_flight),
+                    read_ranges: Arc::new(parking_lot::Mutex::new(Vec::new())),
+                })
+            }));
+            (Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic())), data_reads, max_in_flight)
+        };
+
+        let whole = TypedRange::between(&EntityId::Binary(Vec::new()), None).unwrap();
+        let full_seek = KeySeek { range: &whole, reverse: false, wanted: None };
+
+        // 1. Serial baseline.
+        let (serial_pool, serial_reads, serial_max_conc) = make_delayed_pool();
+        let serial_reader = Reader::whole(snapshot.clone(), &serial_pool, Arc::clone(&memory))
+            .with_prefetch(PrefetchConfig::serial());
+        let t0 = Instant::now();
+        let serial_res = serial_reader
+            .seek_with_zone_map(&table, &[full_seek], &|_| true, SeekVersions::Visible, None, None, None, &mut |_| Ok(()))
+            .await
+            .unwrap();
+        let serial_elapsed = t0.elapsed();
+        assert_eq!(serial_res.entries[0].len(), NUM_PAGES);
+        assert_eq!(serial_max_conc.load(Ordering::SeqCst), 1);
+        let reads_per_page = serial_reads.load(Ordering::SeqCst) / (2 * NUM_PAGES as u64);
+        assert!(reads_per_page >= 1);
+
+        // 2. Bounded parallel lookahead prefetch: >= 3x faster & bit-for-bit identical ordered results!
+        let (prefetch_pool, prefetch_reads, prefetch_max_conc) = make_delayed_pool();
+        let prefetch_reader = Reader::whole(snapshot.clone(), &prefetch_pool, Arc::clone(&memory))
+            .with_prefetch(PrefetchConfig::default());
+        let t1 = Instant::now();
+        let prefetch_res = prefetch_reader
+            .seek_with_zone_map(&table, &[full_seek], &|_| true, SeekVersions::Visible, None, None, None, &mut |_| Ok(()))
+            .await
+            .unwrap();
+        let prefetch_elapsed = t1.elapsed();
+        assert_eq!(prefetch_res.entries, serial_res.entries, "prefetched seek must match serial bit-for-bit");
+        let peak = prefetch_max_conc.load(Ordering::SeqCst);
+        assert!(peak >= 4 && peak <= DEFAULT_PREFETCH_LOOKAHEAD_PAGES, "expected bounded concurrency in 4..=6, got {peak}");
+        assert!(
+            serial_elapsed >= prefetch_elapsed.saturating_mul(3),
+            "expected >= 3x speedup on seek: serial={serial_elapsed:?}, prefetch={prefetch_elapsed:?}",
+        );
+
+        // 2b. Warm repeat seek hits DecodedBatchCache with 0 extra object-store reads and 0 extra decodes!
+        let reads_before_warm = prefetch_reads.load(Ordering::SeqCst);
+        let decodes_before_warm = PageReader::page_decodes(&prefetch_pool);
+        let warm_res = prefetch_reader
+            .seek_with_zone_map(&table, &[full_seek], &|_| true, SeekVersions::Visible, None, None, None, &mut |_| Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(warm_res.entries, serial_res.entries);
+        assert_eq!(prefetch_reads.load(Ordering::SeqCst), reads_before_warm, "warm seek must hit decoded cache with 0 blob reads");
+        assert_eq!(PageReader::page_decodes(&prefetch_pool), decodes_before_warm, "warm seek must perform 0 repeat decodes");
+
+        // 3. Zone-map-pruned seek skips 12 pages with ZERO prefetches on pruned pages!
+        let (pruned_pool, pruned_reads, _) = make_delayed_pool();
+        let pruned_reader = Reader::whole(snapshot.clone(), &pruned_pool, Arc::clone(&memory))
+            .with_prefetch(PrefetchConfig::default());
+        let zm_query = ZoneMapQuery::unrestricted()
+            .with_valid_range(ValidTimeRange::half_open(410, 760).unwrap());
+        let mut stats = crate::persisted::page_reader::ZoneMapPruningStats::default();
+        let pruned_res = pruned_reader
+            .seek_with_zone_map(&table, &[full_seek], &|_| true, SeekVersions::Visible, None, Some(&zm_query), Some(&mut stats), &mut |_| Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(pruned_res.entries[0].len(), 4);
+        assert_eq!(stats.pages_skipped_valid_time, 12);
+        // 4 surviving pages read in Pass 1 (projected `_id`) + 4 in Pass 2 (full history) = 8 page fetches, 0 for the 12 pruned pages!
+        assert_eq!(pruned_reads.load(Ordering::SeqCst), 8 * reads_per_page, "pruned pages must never be prefetched in seek");
+
+        // 4. LIMIT 1 early exit (`wanted: Some(1)`) stops promptly and never touches pages past initial ramp-up window!
+        let (limit_pool, limit_reads, _) = make_delayed_pool();
+        let limit_reader = Reader::whole(snapshot, &limit_pool, Arc::clone(&memory))
+            .with_prefetch(PrefetchConfig::default());
+        let limit_seek = KeySeek { range: &whole, reverse: false, wanted: Some(1) };
+        let t_limit = Instant::now();
+        let limit_res = limit_reader
+            .seek_with_zone_map(&table, &[limit_seek], &|_| true, SeekVersions::Visible, None, None, None, &mut |_| Ok(()))
+            .await
+            .unwrap();
+        let limit_elapsed = t_limit.elapsed();
+        assert_eq!(limit_res.entries[0].len(), 1);
+        assert_eq!(limit_res.entries[0][0].0, EntityId::Binary(b"row-00".to_vec()));
+        assert!(
+            limit_reads.load(Ordering::SeqCst) <= 4 * reads_per_page,
+            "LIMIT 1 early exit must not prefetch past initial ramp-up window (got {} reads)",
+            limit_reads.load(Ordering::SeqCst),
+        );
+        assert!(
+            limit_elapsed < serial_elapsed / 3,
+            "LIMIT 1 seek must exit promptly: limit={limit_elapsed:?}, serial={serial_elapsed:?}",
+        );
     }
 }

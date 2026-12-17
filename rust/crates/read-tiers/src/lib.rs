@@ -5,11 +5,13 @@
 //! Holds no keys, no plaintext, no `UnitOpener`, and no peer TLS server.
 
 pub mod cache;
+pub mod decoded_cache;
 pub mod disk_cache;
 pub mod peer_cache;
 pub mod read_tiers;
 
 pub use cache::CacheBudget;
+pub use decoded_cache::{DECODED_CACHE_SHARDS, DecodedBatchCache, DecodedCacheKey, DecodedCacheStats};
 pub use disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic, Geometry, Staged};
 pub use peer_cache::{
     MAX_PEER_RANGE_BYTES, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch, PeerTransport,

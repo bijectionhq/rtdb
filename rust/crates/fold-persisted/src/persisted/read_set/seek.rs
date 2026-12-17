@@ -182,6 +182,23 @@ pub async fn seek_projected_with_zone_map<T: Send>(
     stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
 ) -> Result<RangeSeek<ProjectedEvent<T>>> {
+    seek_projected_with_zone_map_prefetch(
+        head, storage, table, at, seeks, counts, allowance, admission, zone_map, stats,
+        crate::persisted::page_reader::PrefetchConfig::default(), project, retained_bytes,
+    ).await
+}
+
+/// Variant of [`seek_projected_with_zone_map`] accepting an explicit [`crate::persisted::page_reader::PrefetchConfig`].
+#[allow(clippy::too_many_arguments)]
+pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
+    allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    prefetch: crate::persisted::page_reader::PrefetchConfig,
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<RangeSeek<ProjectedEvent<T>>> {
     let missing = head.unresident([table]);
     let resident;
     let head = if missing.is_empty() {
@@ -190,7 +207,7 @@ pub async fn seek_projected_with_zone_map<T: Send>(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let reader = seek_reader(head, storage, table, at, admission)?;
+    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch);
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
     reader.seek_projecting_with_zone_map(
@@ -208,6 +225,21 @@ pub async fn seek_ranges_with_zone_map(
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
     stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
 ) -> Result<RangeSeek> {
+    seek_ranges_with_zone_map_prefetch(
+        head, storage, table, at, seeks, counts, admission, zone_map, stats,
+        crate::persisted::page_reader::PrefetchConfig::default(),
+    ).await
+}
+
+/// Variant of [`seek_ranges_with_zone_map`] accepting an explicit [`crate::persisted::page_reader::PrefetchConfig`].
+#[allow(clippy::too_many_arguments)]
+pub async fn seek_ranges_with_zone_map_prefetch(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    prefetch: crate::persisted::page_reader::PrefetchConfig,
+) -> Result<RangeSeek> {
     let missing = head.unresident([table]);
     let resident;
     let head = if missing.is_empty() {
@@ -216,7 +248,7 @@ pub async fn seek_ranges_with_zone_map(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let reader = seek_reader(head, storage, table, at, admission)?;
+    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch);
     let mut charge = Charge { admission, bytes: 0 };
     reader.seek_with_zone_map(
         table, seeks, counts, SeekVersions::Visible, None, zone_map, stats,
@@ -239,6 +271,27 @@ pub async fn visit_table_with_zone_map(
     stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     visit: &mut (dyn FnMut(StoredEvent) -> Result<()> + Send),
 ) -> Result<()> {
+    visit_table_with_zone_map_prefetch(
+        head, storage, memory, table, at, selected, put_columns, zone_map, stats,
+        crate::persisted::page_reader::PrefetchConfig::default(), visit,
+    ).await
+}
+
+/// Variant of [`visit_table_with_zone_map`] accepting an explicit [`crate::persisted::page_reader::PrefetchConfig`].
+#[allow(clippy::too_many_arguments)]
+pub async fn visit_table_with_zone_map_prefetch(
+    head: &impl ReadBasis,
+    storage: &Arc<BufferPool>,
+    memory: &Arc<MemoryBudget>,
+    table: &TableRef,
+    at: Cut,
+    selected: EventSelection<'_>,
+    put_columns: Option<&[String]>,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    prefetch: crate::persisted::page_reader::PrefetchConfig,
+    visit: &mut (dyn FnMut(StoredEvent) -> Result<()> + Send),
+) -> Result<()> {
     let missing = head.unresident([table]);
     let resident;
     let head = if missing.is_empty() {
@@ -247,7 +300,7 @@ pub async fn visit_table_with_zone_map(
         resident = head.make_resident(&missing).await?;
         &resident
     };
-    let reader = Reader::new(head, storage, at, Arc::clone(memory))?;
+    let reader = Reader::new(head, storage, at, Arc::clone(memory))?.with_prefetch(prefetch);
     reader.visit_selected_with_zone_map_query(table, selected, put_columns, zone_map, stats, visit).await
 }
 
