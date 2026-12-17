@@ -17,6 +17,8 @@
 -- A window's state is charged before it is held, and state past the budget is ResourceExhausted.
 -- Only non-empty windows are answered, ascending; null, absent and NaN fields count as samples and measure nothing.
 -- Sums and sums of squares are exact and rounded once; extremum ties keep the earliest sample; nothing partial is answered.
+-- A window can also answer its exact sum and sum of squares unrounded, as canonical text, so windows folded apart compose to the window folded whole; quantiles and distinct counts do not compose and are not measured.
+-- A series stored as frames is read as its samples: a visible frame ends where the next visible one starts, and a field a frame does not carry is a sample without that field, never zero.
 -- A resampled series never extrapolates: an instant without a deciding sample within the declared gap is missing, which is neither zero nor null.
 -- The nearest sample decides a resampled instant even when it holds no number, and the reading names the samples it used.
 -- A grouped equality join folds every pair of both complete admitted windows, so a group never reflects a sample of either side.

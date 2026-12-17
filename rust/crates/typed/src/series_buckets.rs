@@ -17,12 +17,18 @@
 //! window is a gap, never a window of zeros. A measured field that is absent, null or a floating NaN is a sample
 //! without that field: it counts toward [`SeriesMeasure::Count`] and toward nothing else. An infinity is a number.
 //!
+//! A window's sums do not compose once rounded. [`SeriesMeasure::ExactSum`] and [`SeriesMeasure::ExactSumSquares`] answer
+//! the exact sum itself, as canonical text, so windows folded apart (a rollup tier, a read split at any instant) add up
+//! to the window folded whole. With the counts, extrema, first and last numbers of their parts, they compose every measure
+//! here. Quantiles and distinct counts do not compose and are not measured.
+//!
 //! Every state is charged to the caller's [`Admission`] before it is allocated.
 
 use crate::model::{F64, Value};
 use crate::read::Admission;
+use crate::series_frames::Sample;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
-use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
+use rtdb_value::exact_sum::{EXACT_TEXT_BYTES, ExactSum, LinearSum, Total};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::{size_of, size_of_val};
@@ -42,6 +48,11 @@ pub enum SeriesMeasure {
     Sum(String),
     /// The exact sum of each number's square, each square rounded once to a double. Null without any.
     SumSquares(String),
+    /// The exact sum of the field's numbers, unrounded, as [`rtdb_value::exact_sum::ExactSum::text`]. Null without any.
+    /// It composes, and no sum leaves its range.
+    ExactSum(String),
+    /// The exact sum of the same rounded squares as [`Self::SumSquares`], unrounded, as the same text.
+    ExactSumSquares(String),
     /// The least number. Among equal numbers (`-0.0` and `0.0` included) the earliest sample's.
     Min(String),
     /// The greatest number. Among equal numbers the earliest sample's.
@@ -56,10 +67,15 @@ impl SeriesMeasure {
     fn field(&self) -> Option<&str> {
         match self {
             Self::Count => None,
-            Self::Present(field) | Self::Sum(field) | Self::SumSquares(field) | Self::Min(field) | Self::Max(field)
-            | Self::First(field) | Self::Last(field) => Some(field),
+            Self::Present(field) | Self::Sum(field) | Self::SumSquares(field) | Self::ExactSum(field)
+            | Self::ExactSumSquares(field) | Self::Min(field) | Self::Max(field) | Self::First(field) | Self::Last(field) => Some(field),
         }
     }
+}
+
+impl SeriesMeasure {
+    /// Whether the measure answers an exact sum's text, which is held on the heap.
+    fn is_exact(&self) -> bool { matches!(self, Self::ExactSum(_) | Self::ExactSumSquares(_)) }
 }
 
 fn incorrect(detail: &str) -> Anomaly {
@@ -211,8 +227,8 @@ impl Term {
         match measure {
             SeriesMeasure::Count => Self::Count(0),
             SeriesMeasure::Present(_) => Self::Present(0),
-            SeriesMeasure::Sum(_) => Self::Sum(LinearSum::default()),
-            SeriesMeasure::SumSquares(_) => Self::Squares(LinearSum::default()),
+            SeriesMeasure::Sum(_) | SeriesMeasure::ExactSum(_) => Self::Sum(LinearSum::default()),
+            SeriesMeasure::SumSquares(_) | SeriesMeasure::ExactSumSquares(_) => Self::Squares(LinearSum::default()),
             SeriesMeasure::Min(_) => Self::Min(None),
             SeriesMeasure::Max(_) => Self::Max(None),
             SeriesMeasure::First(_) => Self::First(None),
@@ -242,8 +258,9 @@ impl Term {
         }
     }
 
-    fn finish(self) -> Value {
+    fn finish(self, measure: &SeriesMeasure) -> Value {
         match self {
+            Self::Sum(sum) | Self::Squares(sum) if measure.is_exact() => sum.exact_text().map_or(Value::Null, Value::Utf8),
             Self::Count(count) | Self::Present(count) => i64::try_from(count).map_or(Value::Null, Value::Int64),
             // An integer sum outside Int64 finishes null beside a non-zero `Present`; the caller refuses it as an
             // overflow, as it does for every typed sum. A floating sum may be nonfinite; the caller refuses that too.
@@ -346,12 +363,24 @@ impl<'a> BucketFold<'a> {
     /// non-numeric measured field, or past the memory the caller admits refuses and changes nothing: no partial window
     /// is ever answered.
     pub fn push(&mut self, at: i64, fields: &BTreeMap<String, Value>, memory: &mut impl Admission) -> Result<()> {
+        self.fold(at, |field| Number::of(fields.get(field)), memory)
+    }
+
+    /// Fold one sample of a frame, under the rules of [`Self::push`]. A measured field the frame does not carry is a
+    /// sample without that field, never a zero.
+    pub fn push_sample(&mut self, sample: &Sample<'_>, memory: &mut impl Admission) -> Result<()> {
+        self.fold(sample.at(), |field| Ok(sample.number(field).map(Number::Float)), memory)
+    }
+
+    fn fold(
+        &mut self, at: i64, number: impl Fn(&str) -> Result<Option<Number>>, memory: &mut impl Admission,
+    ) -> Result<()> {
         let index = self.panes.pane(at).ok_or_else(|| incorrect("A series sample lies outside its window"))?;
         if self.latest.is_some_and(|latest| at <= latest) {
             return Err(incorrect("A series bucket fold takes each instant once, ascending"));
         }
         let numbers = self.measures.iter()
-            .map(|measure| measure.field().map_or(Ok(None), |field| Number::of(fields.get(field))))
+            .map(|measure| measure.field().map_or(Ok(None), &number))
             .collect::<Result<Vec<_>>>()?;
         if self.folded.last().is_none_or(|pane| pane.index != index) {
             let empty = self.measures.iter().map(Term::empty);
@@ -376,11 +405,11 @@ impl<'a> BucketFold<'a> {
 
     /// The non-empty windows, ascending by start. The fold's own state is released; the answer stays charged.
     pub fn finish(self, memory: &mut impl Admission) -> Result<Vec<Bucket>> {
-        let Self { panes, folded, .. } = self;
+        let Self { panes, measures, folded, .. } = self;
         let mut answer = Vec::new();
         if panes.span == 1 {
             for Pane { index, state } in folded {
-                push_answer(&mut answer, panes.edge(index), state, memory)?;
+                push_answer(&mut answer, panes.edge(index), state, measures, memory)?;
                 memory.release(PANE_BYTES);
             }
             return Ok(answer);
@@ -423,7 +452,7 @@ impl<'a> BucketFold<'a> {
                     state
                 },
             };
-            push_answer(&mut answer, panes.edge(start), state, memory)?;
+            push_answer(&mut answer, panes.edge(start), state, measures, memory)?;
         }
         let kept = older.iter().chain(&entered).map(|pane| PANE_BYTES + state_bytes(&pane.state)).sum::<u64>();
         memory.release(scratch + kept + newer.as_deref().map_or(0, state_bytes));
@@ -434,11 +463,17 @@ impl<'a> BucketFold<'a> {
 const PANE_BYTES: u64 = size_of::<Pane>() as u64;
 
 /// Answer one window from its merged state, and release that state.
-fn push_answer(answer: &mut Vec<Bucket>, start: i64, state: State, memory: &mut impl Admission) -> Result<()> {
-    memory.charge((size_of::<Bucket>() + state.len() * size_of::<Value>()) as u64)?;
+fn push_answer(
+    answer: &mut Vec<Bucket>, start: i64, state: State, measures: &[SeriesMeasure], memory: &mut impl Admission,
+) -> Result<()> {
+    // An exact sum's text is charged at its bound before it is built, and the excess is returned.
+    let texts = measures.iter().filter(|measure| measure.is_exact()).count() * EXACT_TEXT_BYTES;
+    memory.charge((size_of::<Bucket>() + state.len() * size_of::<Value>() + texts) as u64)?;
     let held = state_bytes(&state);
-    answer.push(Bucket { start, measures: state.into_iter().map(Term::finish).collect() });
-    memory.release(held);
+    let measures: Vec<Value> = state.into_iter().zip(measures).map(|(term, measure)| term.finish(measure)).collect();
+    let written = measures.iter().map(|value| if let Value::Utf8(text) = value { text.len() } else { 0 }).sum::<usize>();
+    answer.push(Bucket { start, measures });
+    memory.release(held + (texts - written) as u64);
     Ok(())
 }
 
@@ -685,6 +720,61 @@ mod tests {
         // Retracting it is the fold without it.
         let retracted: Vec<_> = samples.iter().filter(|(instant, _)| *instant != at).cloned().collect();
         assert_eq!(bits(&fold(&panes, &retracted)), bits(&alone(&(0..64).map(|i| i * MINUTE).collect::<Vec<_>>(), 4 * MINUTE, &retracted)));
+    }
+
+    fn exact(measures: &[SeriesMeasure], panes: &Panes, samples: &[(i64, Value)]) -> Vec<Bucket> {
+        let mut memory = Ledger::default();
+        let mut fold = BucketFold::new(panes.clone(), measures);
+        for (at, value) in samples {
+            if panes.pane(*at).is_some() { fold.push(*at, &sample(value.clone()), &mut memory).unwrap(); }
+        }
+        let answer = fold.finish(&mut memory).unwrap();
+        let texts = answer.iter().flat_map(|bucket| &bucket.measures)
+            .map(|value| if let Value::Utf8(text) = value { text.len() } else { 0 }).sum::<usize>();
+        assert_eq!(memory.charged, (answer.len() * (size_of::<Bucket>() + measures.len() * size_of::<Value>()) + texts) as u64);
+        answer
+    }
+
+    #[test]
+    fn exact_sums_compose_where_rounded_sums_do_not() {
+        let measures = [SeriesMeasure::ExactSum("c".into()), SeriesMeasure::ExactSumSquares("c".into()), SeriesMeasure::Sum("c".into())];
+        let panes = || Panes::every(0, 4, 1, 0).unwrap();
+        let samples = [(0, float(1e16)), (1, float(1.0)), (2, float(-1e16)), (3, Value::Null)];
+        let apart = exact(&measures, &panes(), &samples);
+        let whole = exact(&measures, &panes().rolling(4).unwrap(), &samples);
+        assert_eq!(whole[0].measures[0], Value::Utf8("1@0".into()));
+        assert_eq!(whole[0].measures[2], float(1.0));
+        // 1e16 is 5^16 * 2^16: the parts name the same exact integers the whole adds.
+        assert_eq!(apart[0].measures[0], Value::Utf8("2386f26fc1@16".into()));
+        assert_eq!(apart[2].measures[0], Value::Utf8("-2386f26fc1@16".into()));
+        // A sample without the field measures nothing, which is not the sum zero.
+        assert_eq!(apart[3].measures, vec![Value::Null, Value::Null, Value::Null]);
+    }
+
+    #[test]
+    fn an_exact_sum_past_every_number_range_still_answers() {
+        let measures = [SeriesMeasure::ExactSum("c".into()), SeriesMeasure::ExactSumSquares("c".into())];
+        let panes = Panes::every(0, 2, 2, 0).unwrap();
+        assert_eq!(exact(&measures, &panes, &[(0, Value::Int64(i64::MAX)), (1, Value::Int64(i64::MAX))])[0].measures[0],
+            Value::Utf8("7fffffffffffffff@1".into()));
+        let past = exact(&measures, &panes, &[(0, float(2f64.powi(1023))), (1, float(2f64.powi(1023)))]);
+        assert_eq!(past[0].measures, vec![Value::Utf8("1@1024".into()), Value::Utf8("inf".into())]);
+    }
+
+    #[test]
+    fn every_measured_field_keeps_its_own_count() {
+        let field = |name: &str| name.to_string();
+        let measures = [SeriesMeasure::Count, SeriesMeasure::Present(field("a")), SeriesMeasure::Sum(field("a")),
+            SeriesMeasure::Present(field("b")), SeriesMeasure::Sum(field("b"))];
+        let both = |a: Value, b: Value| BTreeMap::from([(field("a"), a), (field("b"), b)]);
+        let mut memory = Ledger::default();
+        let mut fold = BucketFold::new(Panes::every(0, 3, 1, 0).unwrap().rolling(2).unwrap(), &measures);
+        fold.push(0, &both(float(1.0), Value::Null), &mut memory).unwrap();
+        fold.push(1, &both(float(f64::NAN), float(5.0)), &mut memory).unwrap();
+        fold.push(2, &both(Value::Null, float(7.0)), &mut memory).unwrap();
+        let answer = fold.finish(&mut memory).unwrap();
+        assert_eq!(answer[0].measures, vec![Value::Int64(2), Value::Int64(1), float(1.0), Value::Int64(1), float(5.0)]);
+        assert_eq!(answer[1].measures, vec![Value::Int64(2), Value::Int64(0), Value::Null, Value::Int64(2), float(12.0)]);
     }
 
     #[test]

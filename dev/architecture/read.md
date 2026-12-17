@@ -203,6 +203,8 @@ A floating sum is the exact sum rounded once, so row order cannot change it, but
 A caller that has already resolved one series can read it at chosen instants with `rtdb_typed::series_resample`, which performs no read of its own.
 Each reading names its basis and the samples it used, the nearest sample always decides, and an instant with no sample within the declared gap is missing rather than zero or null.
 The operator declares the exact sample range that can decide its instants, holds two samples, and gives the same readings for any split of the instants read with their own ranges.
+`rtdb_typed::series_buckets` folds such a series in windows, and its exact sums are canonical text (`ExactSum::text`) that a caller stores and adds, so a rollup of rollups equals one fold of the samples.
+`rtdb_typed::series_frames` turns stored frames into the samples both operators take, holding one frame charged to the caller's account until the next one tells where it ends.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.

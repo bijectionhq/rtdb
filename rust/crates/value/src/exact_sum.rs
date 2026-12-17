@@ -24,6 +24,10 @@ const LIMBS: usize = 35;
 const UNIT: u32 = 1074;
 const FRACTION: u64 = (1 << 52) - 1;
 
+/// The most bytes [`ExactSum::text`] holds: a sign, 16 digits a limb, and an exponent of at most four digits with its
+/// separator and sign.
+pub const EXACT_TEXT_BYTES: usize = 1 + LIMBS * 16 + 6;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExactSum {
     limbs: [u64; LIMBS],
@@ -112,6 +116,28 @@ impl ExactSum {
             if exponent >= 0x7ff { f64::INFINITY } else { f64::from_bits(exponent << 52 | (mantissa & FRACTION)) }
         };
         if negative { -rounded } else { rounded }
+    }
+
+    /// The canonical text of the exact sum: `nan`, `inf`, `-inf`, or `[-]<hex>@<exponent>` for the integer `<hex>` times
+    /// `2^<exponent>`, the integer odd, or `0@0`. Two states that answer the same real sum have the same text, and a
+    /// reader composes sums by adding these integers, so nothing rounds before the end. At most [`EXACT_TEXT_BYTES`].
+    pub fn text(&self) -> String {
+        if self.nan > 0 || (self.positive_infinity > 0 && self.negative_infinity > 0) { return "nan".to_owned(); }
+        if self.positive_infinity > 0 { return "inf".to_owned(); }
+        if self.negative_infinity > 0 { return "-inf".to_owned(); }
+        let negative = self.limbs[LIMBS - 1] >> 63 == 1;
+        let magnitude = if negative { negate(self.limbs) } else { self.limbs };
+        let Some(bottom) = (0..LIMBS).find(|&i| magnitude[i] != 0) else { return "0@0".to_owned(); };
+        let low = bottom * 64 + magnitude[bottom].trailing_zeros() as usize;
+        let top = (0..LIMBS).rev().find(|&i| magnitude[i] != 0).expect("the lowest nonzero limb was just found");
+        let high = top * 64 + 63 - magnitude[top].leading_zeros() as usize;
+        let mut text = if negative { "-".to_owned() } else { String::new() };
+        // Every window starts at or below the highest set bit, so it is in range.
+        let mut digits = (0..=(high - low) / 64).rev().map(|limb| window(&magnitude, low + limb * 64));
+        if let Some(first) = digits.next() { text.push_str(&format!("{first:x}")); }
+        for limb in digits { text.push_str(&format!("{limb:016x}")); }
+        text.push_str(&format!("@{}", low as i64 - i64::from(UNIT)));
+        text
     }
 
     fn add_shifted(&mut self, value: i128, position: u32) {
@@ -253,6 +279,15 @@ impl LinearSum {
         }
     }
 
+    /// The canonical text of the exact sum of every contributor, integers included ([`ExactSum::text`]): `None` when empty.
+    /// Unlike [`Self::total`] it never leaves the representable range.
+    pub fn exact_text(&self) -> Option<String> {
+        if self.contributors == 0 { return None; }
+        let mut exact = self.fraction.as_deref().filter(|_| self.floats != 0).cloned().unwrap_or_default();
+        exact.add_integer(self.integer);
+        Some(exact.text())
+    }
+
     /// The sum rounded once, divided by the contributor count: null when empty.
     pub fn average(&self) -> Option<f64> {
         let sum = match self.total() {
@@ -375,6 +410,40 @@ mod tests {
         whole.add_float(-1e16, -1);
         assert_eq!(whole.total(), Total::Integer(7));
         assert_eq!(whole.average(), Some(7.0 / 3.0));
+    }
+
+    #[test]
+    fn exact_text_is_canonical_and_never_rounds_or_overflows() {
+        use super::{EXACT_TEXT_BYTES, LinearSum};
+        let text = |values: &[f64]| {
+            let mut exact = ExactSum::default();
+            for &value in values { exact.add_float(value, 1); }
+            let text = exact.text();
+            assert!(text.len() <= EXACT_TEXT_BYTES);
+            text
+        };
+        assert_eq!(text(&[]), "0@0");
+        assert_eq!(text(&[1.5, -1.5]), "0@0");
+        assert_eq!(text(&[20.0]), "5@2");
+        assert_eq!(text(&[-0.75]), "-3@-2");
+        assert_eq!(text(&[f64::from_bits(1)]), "1@-1074");
+        // 2^1024 is past the largest double and still exact.
+        assert_eq!(text(&[2f64.powi(1023), 2f64.powi(1023)]), "1@1024");
+        // 2^64 + 1 spans two limbs, whose lower digits keep their zeros.
+        assert_eq!(text(&[2f64.powi(64), 1.0]), "10000000000000001@0");
+        assert_eq!(text(&[1e16, 1.0, -1e16]), text(&[1.0]));
+        assert_eq!(text(&[f64::INFINITY, 1.0]), "inf");
+        assert_eq!(text(&[f64::NEG_INFINITY]), "-inf");
+        assert_eq!(text(&[f64::INFINITY, f64::NEG_INFINITY]), "nan");
+        assert!(text(&[f64::MAX, f64::from_bits(1)]).len() > 500);
+
+        let mut sum = LinearSum::default();
+        assert_eq!(sum.exact_text(), None);
+        sum.add_integer(i64::MAX, 2);
+        assert_eq!(sum.exact_text().as_deref(), Some("7fffffffffffffff@1"));
+        sum.add_float(0.5, 1);
+        sum.add_float(0.5, -1);
+        assert_eq!(sum.exact_text().as_deref(), Some("7fffffffffffffff@1"));
     }
 
     #[test]
