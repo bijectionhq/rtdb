@@ -37,7 +37,7 @@ pub(super) enum WriterControl {
     PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
     BaseTurns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
-        ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
+    ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
@@ -223,7 +223,7 @@ impl WriterControl {
             }
             Self::BaseTurns(reply) => finish(db, status, reply, Ok(db.local_turns())),
             Self::ConfirmRead { cut, reply } => {
-                let result = db.seat_lifecycle().confirm_cut(cut).await.map(drop);
+                let result = db.seat_lifecycle().confirm_cut(cut).await;
                 finish(db, status, reply, result);
             }
             Self::CertifyReadIndex { cut, scope, reply } => {

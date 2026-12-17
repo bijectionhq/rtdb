@@ -942,12 +942,11 @@ impl WriterHandle {
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
     /// outside the submission queue; the cut it returns is then confirmed between commit groups, and the read returns
-    /// only once the database covers every commit (`SeatLifecycle::confirm_cut`). Answers the cut the round answered
-    /// at, which the read is at or above ([`rtdb_log::FreshCut::position`]).
-    pub async fn confirm_read(&self) -> Result<rtdb_log::FreshCut> {
+    /// only once the database covers every commit (`SeatLifecycle::confirm_cut`). Answers the position the round
+    /// answered at, which the read is at or above ([`rtdb_log::FreshCut::position`]).
+    pub async fn confirm_read(&self) -> Result<Lsn> {
         let cut = self.fresh_cut().await?;
-        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ConfirmRead { cut, reply }))).await?;
-        Ok(cut)
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ConfirmRead { cut, reply }))).await
     }
 
     /// Certifies the exact cut of the shared fresh round under the current writer.

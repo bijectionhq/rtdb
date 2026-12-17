@@ -32,7 +32,7 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
     let read = read_capture::admit(&confirmed, &files, ReadSelector::latest()).await.unwrap();
     let latest = read.cut();
     assert_eq!(latest.basis.database_id(), *id.as_bytes());
-    assert_eq!(latest.basis.position(), expected_cut.position().0);
+    assert_eq!(latest.basis.position(), expected_cut.0);
     assert!(latest.basis > confirmed.cut().basis);
     assert_eq!(latest.recorded_time, None);
     assert_eq!(read.open_read(&[]).await.unwrap().tx_basis(), None);

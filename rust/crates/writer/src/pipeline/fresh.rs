@@ -5,6 +5,7 @@ use rtdb_value::coord::Cut;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::seat::{SeatLifecycle, SeatStatus};
+use super::AppendAuthority;
 
 /// A database cut certified by the writer from a fresh Logkeeper round.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,6 +32,12 @@ impl SeatLifecycle<'_> {
 
     /// Certifies the round's exact position under the seat that the round confirmed.
     pub(super) async fn certify_read_index(&mut self, cut: FreshCut, scope: Option<ReadIndexScope>) -> Result<ReadIndex> {
+        let held = self.admit_read_index(scope)?;
+        let target = self.confirm_cut(cut).await?;
+        self.read_index_at(held, target)
+    }
+
+    fn admit_read_index(&self, scope: Option<ReadIndexScope>) -> Result<AppendAuthority> {
         let held = self.database.authority()?;
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let db = &seat.log.db;
@@ -43,7 +50,10 @@ impl SeatLifecycle<'_> {
         } else {
             admission.require_unsuspended(db)?;
         }
-        let target = self.confirm_cut(cut).await?;
+        Ok(held)
+    }
+
+    fn read_index_at(&mut self, held: AppendAuthority, target: Lsn) -> Result<ReadIndex> {
         self.database.require_authority(held)?;
         let version = self.database.state().stream.version(target)?;
         Ok(ReadIndex(Cut::new(self.database.database_id(), version.0)))
@@ -92,13 +102,17 @@ impl SeatLifecycle<'_> {
                     "The database is parked at a root this database has not opened")),
             }
         }
+        self.settle_confirmed_read().await?;
+        Ok(cut.position())
+    }
+
+    async fn settle_confirmed_read(&mut self) -> Result<()> {
         if self.database.seat.phase.writer().is_some() {
             self.database.erasure_work().finish_owed_erasure().await?;
         }
-        // A fresh read applies the committed family mask it reads here directly, at every owner (SHARD-v2 R52): it never
-        // waits on a resolution.
-        self.database.erasure_work().refresh_ledgers_now().await?;
-        Ok(cut.position())
+        // A confirmed read applies the committed family mask it reads here directly, at every owner (SHARD-v2 R52): it
+        // never waits on a resolution.
+        self.database.erasure_work().refresh_ledgers_now().await
     }
 }
 
