@@ -574,7 +574,20 @@ pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
         AccessPath::Fuse => Wire::Fuse,
         AccessPath::Total => Wire::Total,
     };
+    use proto::query_work::Executor as WireExecutor;
+    use rtdb_typed::read::Executor;
+    let executor = match work.executor {
+        Executor::TypedPages => WireExecutor::TypedPages,
+        Executor::IndexOnlyCount => WireExecutor::IndexOnlyCount,
+        Executor::IndexOnlyRows => WireExecutor::IndexOnlyRows,
+        Executor::LateMaterialize => WireExecutor::LateMaterialize,
+        Executor::PrimaryColumnar => WireExecutor::PrimaryColumnar,
+        Executor::PrimaryArrowFilter => WireExecutor::PrimaryArrowFilter,
+        Executor::StrictScan => WireExecutor::StrictScan,
+    };
     proto::QueryWork {
+        executor: executor as i32,
+        served_by_replica: None,
         access: access as i32,
         index: work.index.clone(),
         secondary_index: work.secondary_index.clone(),

@@ -846,7 +846,11 @@ A summary reports live inputs, and `rows_returned` counts row payloads rather th
 `sections_read` counts contributing logical index views and is independent of files and compaction.
 The query's server time covers serving at the admitted cut and includes the shared seek for queries served from the same seek.
 The flag is outside query identity, cut admission, delivery evidence and memory charging.
-Physical seek and cache telemetry remains internal to RTDB.
+The executor identifies the evaluator that produced the answer. A rejected coverage plan leaves the
+actual fallback evaluator in the report. Late materialization can finish without a base seek.
+Primary Arrow filtering records mask execution even for an empty batch. Columnar transport alone
+says nothing about filter execution. Physical seek, pruning and cache telemetry remain internal to RTDB.
+The optional replica flag describes the successful service route only when observed.
 Live Changes reads each interest under the scope of its own admitted chain, including after renewal.
 SealedRead and SealedChanges use the sealed database request's scope and re-confirm it with the hold before delivering.
 Indexed SealedChanges runs a registry window through `rtdb_typed::interest::indexed_change_window`, shared by the durable reader and `MemoryDatabase::sealed_indexed_changes`.

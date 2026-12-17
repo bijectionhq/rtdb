@@ -22,9 +22,22 @@ pub enum AccessPath {
     Total,
 }
 
+/// Evaluator that produced this query's answer, independent of proposed plans and wire encoding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Executor {
+    TypedPages,
+    IndexOnlyCount,
+    IndexOnlyRows,
+    LateMaterialize,
+    PrimaryColumnar,
+    PrimaryArrowFilter,
+    StrictScan,
+}
+
 /// Logical work for one query. Counters describe only inputs admitted by the same cut and masks as its answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryWork {
+    pub executor: Executor,
     pub access: AccessPath,
     pub index: Option<String>,
     pub secondary_index: Option<String>,
@@ -147,7 +160,7 @@ impl ReadReport {
 impl QueryWork {
     pub(super) fn empty() -> Self {
         Self {
-            access: AccessPath::NoAccess, index: None, secondary_index: None, index_entries: 0,
+            executor: Executor::TypedPages, access: AccessPath::NoAccess, index: None, secondary_index: None, index_entries: 0,
             rows_examined: 0, rows_returned: 0, ranked_candidates: 0, sections_read: 0, serve_ns: 0, exact: true,
             member_roots: 0,
         }

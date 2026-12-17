@@ -613,6 +613,11 @@ async fn read_typed_at_mode_inner(
                     let returned = columnar.num_rows() as u64;
                     let resume = columnar.resume.clone();
                     let query_work = started.map(|started| QueryWork {
+                        executor: if query.predicate.row_filter().is_some() {
+                            read::Executor::PrimaryArrowFilter
+                        } else {
+                            read::Executor::PrimaryColumnar
+                        },
                         access: read::AccessPath::PrimaryKeySeek,
                         index: None,
                         secondary_index: None,
@@ -3572,6 +3577,7 @@ async fn eval_index_only_count(
     };
 
     let query_work = started.map(|started| QueryWork {
+        executor: read::Executor::IndexOnlyCount,
         access: read::AccessPath::OrderedIndexSeek,
         index: Some(planned.index_name.clone()),
         secondary_index: None,
@@ -3765,6 +3771,7 @@ async fn eval_index_only_rows(
             resume: None,
         });
         let qwork = started.map(|started| QueryWork {
+            executor: read::Executor::IndexOnlyRows,
             access: read::AccessPath::OrderedIndexSeek,
             index: Some(planned.index_name.clone()),
             secondary_index: None,
@@ -3867,6 +3874,7 @@ async fn eval_index_only_rows(
     let mut rows: Vec<AdapterRow> = Vec::new();
     let mut last_keyset: Option<Keyset> = None;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
+    let mut rows_examined = 0u64;
     let mut entries_scanned = 0usize;
     let mut candidates_examined = 0usize;
     let mut last_suffix_place: Option<(Vec<u8>, Vec<u8>)> = None;
@@ -3916,6 +3924,7 @@ async fn eval_index_only_rows(
             if !query.predicate.valid.admits(&row.valid) {
                 continue;
             }
+            rows_examined += 1;
             if can_record {
                 read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, decoded.version, &[], budget)?;
             }
@@ -3995,14 +4004,16 @@ async fn eval_index_only_rows(
 
     let returned = rows.len() as u64;
     let qwork = started.map(|started| QueryWork {
+        executor: read::Executor::IndexOnlyRows,
         access: read::AccessPath::OrderedIndexSeek,
         index: Some(planned.index_name.clone()),
         secondary_index: None,
-        index_entries: entries_scanned as u64,
-        rows_examined: entries_scanned as u64,
+        // Physical probes can include hidden entries. Report only admitted slices.
+        index_entries: rows_examined,
+        rows_examined,
         rows_returned: returned,
         ranked_candidates: 0,
-        sections_read: u64::from(entries_scanned > 0),
+        sections_read: u64::from(rows_examined > 0),
         serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
         exact: true,
         member_roots: 0,
@@ -4085,6 +4096,7 @@ async fn eval_late_materialize_rows(
             resume: None,
         });
         let qwork = started.map(|started| QueryWork {
+            executor: read::Executor::LateMaterialize,
             access: read::AccessPath::OrderedIndexSeek,
             index: Some(planned.index_name.clone()),
             secondary_index: None,
@@ -4434,14 +4446,16 @@ async fn eval_late_materialize_rows(
 
     let returned = rows.len() as u64;
     let qwork = started.map(|started| QueryWork {
+        executor: read::Executor::LateMaterialize,
         access: read::AccessPath::OrderedIndexSeek,
         index: Some(planned.index_name.clone()),
         secondary_index: None,
-        index_entries: entries_scanned as u64,
+        // Physical probes can include hidden entries. Report only admitted slices.
+        index_entries: rows_examined,
         rows_examined,
         rows_returned: returned,
         ranked_candidates: 0,
-        sections_read: u64::from(entries_scanned > 0),
+        sections_read: u64::from(rows_examined > 0),
         serve_ns: now_clock().saturating_duration_since(started).as_nanos().min(u128::from(u64::MAX)) as u64,
         exact: true,
         member_roots: 0,
@@ -5422,10 +5436,11 @@ mod covering_scan_tests {
             None,
             &ReaderScope::Unrestricted,
             TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: false },
-            ReadReport::default(),
+            ReadReport::from(true),
         )
         .await
         .unwrap();
+        assert_eq!(count_res.work[0].executor, read::Executor::IndexOnlyCount);
         assert_eq!(count_res.answers[0].answer, Answer::Count(3));
         assert_eq!(count_stats.plans, vec![Some(IndexCoveragePlan::IndexOnlyCount)]);
         assert_eq!(count_stats.base_table_page_reads, 0, "IndexOnlyCount must do 0 base-table page reads");
@@ -5439,10 +5454,11 @@ mod covering_scan_tests {
             None,
             &ReaderScope::Unrestricted,
             TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: false },
-            ReadReport::default(),
+            ReadReport::from(true),
         )
         .await
         .unwrap();
+        assert_eq!(audit_count_res.work[0].executor, read::Executor::TypedPages);
         assert_eq!(audit_count_res.answers[0].answer, count_res.answers[0].answer);
         assert!(matches!(audit_count_stats.plans[0], Some(IndexCoveragePlan::LateMaterialize { .. })));
 
@@ -5604,10 +5620,11 @@ mod covering_scan_tests {
             None,
             &ReaderScope::Unrestricted,
             TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: true },
-            ReadReport::default(),
+            ReadReport::from(true),
         )
         .await
         .unwrap();
+        assert_eq!(late_res.work[0].executor, read::Executor::LateMaterialize);
         assert!(matches!(
             late_stats.plans[0],
             Some(IndexCoveragePlan::LateMaterialize { ref output_columns, .. })

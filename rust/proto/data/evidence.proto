@@ -295,6 +295,20 @@ message QueryWork {
   uint64 member_roots = 11;
   // The submit variant of Refusal.work. The query counters are unset.
   SubmitWork submit = 12;
+  // Completed evaluator. Late materialization may find no surviving handles.
+  enum Executor {
+    EXECUTOR_UNSPECIFIED = 0;
+    TYPED_PAGES = 1;
+    INDEX_ONLY_COUNT = 2;
+    INDEX_ONLY_ROWS = 3;
+    LATE_MATERIALIZE = 4;
+    PRIMARY_COLUMNAR = 5;
+    PRIMARY_ARROW_FILTER = 6;
+    STRICT_SCAN = 7;
+  }
+  Executor executor = 13;
+  // Set only by a service that observed the winning route.
+  optional bool served_by_replica = 14;
 }
 
 message SubmitWork {
