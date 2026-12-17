@@ -10,10 +10,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    error::{Anomaly, Result},
-    value::Value,
-};
+use crate::error::{Anomaly, Result};
+#[cfg(feature = "arrow")]
+use crate::value::Value;
 
 /// The number of buckets of a partitioned domain.
 pub const DOMAIN_BUCKETS: usize = 64;
@@ -128,6 +127,7 @@ impl DomainBucket {
     /// `0x01 ‖ len(column) as u32 BE ‖ column ‖ tag ‖ bytes`, modulo [`DOMAIN_BUCKETS`], where `tag ‖ bytes` is
     /// [`PartitionValue::encoding`]. `None` for a value no partition column takes (null, or a type other than UTF-8,
     /// binary or a 64-bit integer).
+    #[cfg(feature = "arrow")]
     pub fn of_value(column: &str, value: &Value) -> Option<Self> { Self::of_partition(column, PartitionValue::of(value)?) }
 
     /// [`DomainBucket::of_value`] over an already admitted partition value.
@@ -154,6 +154,7 @@ pub enum PartitionValue<'a> {
 
 impl<'a> PartitionValue<'a> {
     /// The partition value of a stored cell; `None` for null or another type.
+    #[cfg(feature = "arrow")]
     pub fn of(value: &'a Value) -> Option<Self> {
         match value {
             Value::Utf8(text) => Some(Self::Utf8(text)),
@@ -186,6 +187,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "arrow")]
     #[test]
     fn rows_and_column_values_hash_into_separate_inputs() {
         assert_eq!(DomainBucket::of_row(b"alice"), DomainBucket::of_row(b"alice"));
