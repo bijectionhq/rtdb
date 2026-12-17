@@ -194,6 +194,9 @@ entity TypedRead {
     -- A read with no queries observes no cover.
     custody_edep: Integer?
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
+    -- Typed admission and recording agree on section positions before evaluation.
+    -- Only committed Rows take row sections, Count, Aggregate and contributor redemption take aggregate sections, and StrictScan takes scan sections.
+    -- Ranked and joined reads use their own positions and refuse section positions.
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
     -- Identities with no surviving version count toward the window's work.
     -- It takes key nominations from the live key directory and from file blocks whose key bounds meet the range.

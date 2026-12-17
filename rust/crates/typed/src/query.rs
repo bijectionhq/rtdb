@@ -218,8 +218,23 @@ impl Query {
 
     pub fn is_strict_scan(&self) -> bool { matches!(self.shape, Shape::StrictScan { .. }) }
 
+    /// A physical fragment continues its own operator. A row keyset can
+    /// remain as the original lower bound while a section is drained.
+    pub(crate) fn admits_section(&self) -> bool {
+        let Some(cursor) = &self.section_after else { return true };
+        self.staged.is_empty() && match cursor.position {
+            SectionPosition::Rows { .. } => matches!(self.shape, Shape::Rows { .. }),
+            SectionPosition::Aggregate { .. } =>
+                matches!(self.shape, Shape::Count | Shape::Aggregate { .. } | Shape::CountContributors(_)),
+            SectionPosition::StrictScan { .. } => self.is_strict_scan(),
+        }
+    }
+
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
+        if !self.admits_section() {
+            return Err("A section position must continue the same committed read operator".into());
+        }
         self.predicate.check_read(def)?;
         if self.predicate.has_membership() && !self.staged.is_empty() {
             return Err("An indexed place set requires a committed read".into());
@@ -781,6 +796,24 @@ mod tests {
         });
         read.predicate.places.insert(b"q".to_vec());
         read
+    }
+
+    #[test]
+    fn section_positions_cannot_cross_operators() {
+        let cursor = SectionCursor {
+            cut: cut(7).basis, context: [1; 32],
+            position: SectionPosition::Aggregate { next: b"n".to_vec() },
+        };
+        let mut grouped = query(Shape::Aggregate { group_by: vec!["n".into()], measures: vec![Measure::Count] });
+        grouped.section_after = Some(cursor.clone());
+        assert!(grouped.check(&def()).is_ok());
+        let mut vector = vector_query(Some(Nearness::Exact));
+        vector.section_after = Some(cursor);
+        assert!(vector.check(&vector_def()).is_err());
+        grouped.section_after.as_mut().unwrap().position = SectionPosition::Rows {
+            suffix: vec![1], place: b"p".to_vec(),
+        };
+        assert!(grouped.check(&def()).is_err());
     }
 
     fn vector_page(

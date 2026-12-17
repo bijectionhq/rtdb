@@ -173,20 +173,14 @@ impl RecordedAnswer {
     }
 
     fn can_record_selection(query: &Query, indexed: bool) -> bool {
-        !query.predicate.every_place()
+        !query.predicate.every_place() && query.admits_section()
             && match &query.shape {
-                Shape::Rows { .. } => query.section_after.as_ref().is_none_or(|cursor| {
-                    query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
-                }),
-                Shape::PrimaryRows { .. } => query.section_after.is_none(),
-                Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } =>
-                    query.staged.is_empty() && query.section_after.is_none(),
-                Shape::Count | Shape::Aggregate { .. } => query.section_after.as_ref().is_none_or(|cursor| {
-                    Self::admits_aggregate_page(query, indexed) && matches!(cursor.position, SectionPosition::Aggregate { .. })
-                }),
-                Shape::Total { .. } | Shape::Spatial { .. } | Shape::Vector { .. }
-                | Shape::Text { .. } => query.section_after.is_none(),
-                Shape::Fuse { .. } => query.section_after.is_none() && query.shares_fuse_selection(),
+                Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
+                | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => true,
+                Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => query.staged.is_empty(),
+                Shape::Count | Shape::Aggregate { .. } =>
+                    query.section_after.is_none() || Self::admits_aggregate_page(query, indexed),
+                Shape::Fuse { .. } => query.shares_fuse_selection(),
                 _ => false,
             }
     }
