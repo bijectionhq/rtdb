@@ -296,6 +296,10 @@ impl Table {
         }).collect();
         keys.into_iter().filter_map(move |key| self.rows.get(&key)).flatten()
     }
+
+    pub(super) fn erased_unit_events<'a>(&'a self, units: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
+        self.unit_events(units).filter(move |event| event.erased(units))
+    }
 }
 
 impl State {
@@ -437,8 +441,14 @@ impl MemoryDatabase {
         let mut rows = BTreeMap::new();
         for entry in self.history.values() {
             for (name, table) in &entry.state.tables {
-                for (key, history) in &table.rows {
-                    if history.iter().any(|event| event.erased(units)) {
+                let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
+                    table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
+                        .filter_map(|key| rtdb_typed::seek::unit_row(key))
+                }).collect();
+                for key in keys {
+                    if let Some(history) = table.rows.get(&key)
+                        && history.iter().any(|event| event.erased(units))
+                    {
                         addresses.extend(history.iter().filter(|event| event.erased(units)).map(|event| (name.clone(), key.clone(), event.valid)));
                         rows.insert((name.clone(), key), &table.visibility);
                     }
@@ -450,7 +460,7 @@ impl MemoryDatabase {
             erased.by_table.entry(table).or_default().push((key, valid));
         }
         let feed = rows.into_iter().filter_map(|((table, key), visibility)| {
-            let (place, id) = rtdb_value::place::split_key(key)?;
+            let (place, id) = rtdb_value::place::split_key(&key)?;
             Some(StoredChange {
                 visibility: visibility.clone(),
                 column_coordinates: Default::default(),
@@ -467,7 +477,11 @@ impl MemoryDatabase {
         let mut work = PurgeWork::default();
         let masked = &self.masked_armings;
         for (position, entry) in &mut self.history {
-            let removed_rows = entry.state.events().any(|event| versions.contains(&event.version));
+            let affected_tables: Vec<rtdb_typed::model::TableName> = entry.state.tables.iter()
+                .filter(|(_, table)| versions.iter().any(|version| table.version_keys.contains_key(version)))
+                .map(|(name, _)| name.clone())
+                .collect();
+            let removed_rows = !affected_tables.is_empty();
             let ended_armings = entry.state.deadlines.values().any(|slots| slots.arming_events().any(|event| masked.contains(&event)));
             if removed_rows || ended_armings {
                 let state = Arc::make_mut(&mut entry.state);
@@ -477,11 +491,27 @@ impl MemoryDatabase {
                         !slots.is_empty()
                     });
                 }
-                for event in state.tables.values_mut().flat_map(|table| table.rows.values_mut().flatten()) {
-                    if versions.contains(&event.version) { event.operation.purge(); }
+                for name in affected_tables {
+                    if let Some(table) = state.tables.get_mut(&name) {
+                        let table = Arc::make_mut(table);
+                        let touched_keys: BTreeSet<Vec<u8>> = versions.iter()
+                            .filter_map(|version| table.version_keys.get(version).cloned())
+                            .collect();
+                        for key in touched_keys {
+                            if let Some(events) = table.rows.get_mut(&key) {
+                                for event in events.make_mut() {
+                                    if versions.contains(&event.version) { event.operation.purge(); }
+                                }
+                            }
+                        }
+                    }
                 }
-                for section in state.sections.values_mut() {
-                    if section.entries().any(|signed| versions.contains(&signed.version)) {
+                let affected_sections: Vec<rtdb_index::section::SectionKey> = state.sections.iter()
+                    .filter(|(_, section)| section.entries().any(|signed| versions.contains(&signed.version)))
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                for key in affected_sections {
+                    if let Some(section) = state.sections.get_mut(&key) {
                         *section = section.retaining(|signed| !versions.contains(&signed.version));
                         work.sections += 1;
                     }

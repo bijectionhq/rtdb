@@ -6412,3 +6412,139 @@ fn expiry_is_metadata_at_the_selected_cut_until_swept() {
     assert!(rows(&db, db.cut().basis.position(), Projection::Expiry).is_empty());
     assert_eq!(rows(&db, basis, Projection::Expiry), metadata);
 }
+
+#[test]
+fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let def = TableDef {
+        table: table(),
+        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+        indexes: vec![IndexDef {
+            name: "by_body".into(),
+            kind: IndexKind::Ordered { columns: vec!["body".into()] },
+        }],
+        valid_time: false,
+        expires: false,
+        place_by: None,
+    };
+    let submit = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
+        let mut retry_key = [0u8; 16];
+        retry_key[..8].copy_from_slice(&seq.to_be_bytes());
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            retry_key: retry_key.to_vec(),
+            guards: Vec::new(),
+            alternative: None,
+            within: None,
+            ops,
+        };
+        assert!(matches!(
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(seq as i64)),
+            Ok(Evidence::Applied { .. }),
+        ));
+    };
+    let put_row = |place: &[u8], id: u32, body: &str, unit: &[u8]| Mutation::Put {
+        table: table(),
+        row: PutRow {
+            bound_debits: Default::default(),
+            id: id.to_be_bytes().to_vec(),
+            place: place.to_vec(),
+            units: BTreeSet::from([unit.to_vec()]),
+            valid_from: None,
+            valid_to: None,
+            expires: None,
+            columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(body.into())))]),
+        },
+    };
+
+    let mut seq = 1u64;
+    submit(&mut db, seq, vec![Mutation::Define(def)]);
+    const SEED_ROWS: u32 = 10_000;
+    const CHUNK: u32 = 500;
+    for start in (0..SEED_ROWS).step_by(CHUNK as usize) {
+        seq += 1;
+        let ops = (start..(start + CHUNK).min(SEED_ROWS)).map(|id| {
+            let place = if id % 2 == 0 { b"tenant\0a".as_slice() } else { b"tenant\0b".as_slice() };
+            let unit = if id == 42 { b"unit/target42".as_slice() } else { b"unit/shared00".as_slice() };
+            put_row(place, id, &format!("seed-{id:05}"), unit)
+        }).collect();
+        submit(&mut db, seq, ops);
+    }
+    let seeded_cut = db.cut().basis.position();
+
+    const SINGLE_COMMITS: u32 = 200;
+    for step in 0..SINGLE_COMMITS {
+        seq += 1;
+        let id = SEED_ROWS + step;
+        let op = if step == 100 {
+            put_row(b"tenant\0a", 10, "updated-00010", b"unit/shared00")
+        } else {
+            put_row(b"tenant\0a", id, &format!("late-{step:03}"), b"unit/shared00")
+        };
+        submit(&mut db, seq, vec![op]);
+    }
+    let after_writes_cut = db.cut().basis.position();
+
+    let seeded_state = &db.history[&seeded_cut].state;
+    let head_state = &db.history[&after_writes_cut].state;
+    let seeded_table = &seeded_state.tables[&table()];
+    let head_table = &head_state.tables[&table()];
+
+    let untouched_key = rtdb_value::place::row_key(b"tenant\0a", &0u32.to_be_bytes());
+    let modified_key = rtdb_value::place::row_key(b"tenant\0a", &10u32.to_be_bytes());
+    assert!(seeded_table.rows[&untouched_key].ptr_eq(&head_table.rows[&untouched_key]));
+    assert!(!seeded_table.rows[&modified_key].ptr_eq(&head_table.rows[&modified_key]));
+    assert!(Arc::ptr_eq(
+        &seeded_state.tables[&legal_hold_definition().table],
+        &head_state.tables[&legal_hold_definition().table],
+    ));
+    assert_eq!(head_table.place_counts.len(), 2);
+
+    let read_body = |db: &MemoryDatabase, at: u64, place: &[u8], id: u32| -> Option<String> {
+        let query = Query {
+            predicate: Predicate {
+                table: table(),
+                places: [place.to_vec()].into(),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: Some(Filter::Compare {
+                    column: Column::Id,
+                    op: Compare::Eq,
+                    value: Value::Id(id.to_be_bytes().to_vec()),
+                }),
+            },
+            shape: Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None },
+            section_after: None,
+            staged: Default::default(),
+        };
+        let mut read = complete(db.read(
+            &[query], Some(at), &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None,
+        )).unwrap();
+        let Answer::Rows { mut rows, .. } = read.result.answers.remove(0).answer else { panic!("expected rows") };
+        rows.pop().and_then(|(row, _)| match row.columns.get("body") {
+            Some(Value::Utf8(body)) => Some(body.clone()),
+            _ => None,
+        })
+    };
+
+    assert_eq!(read_body(&db, seeded_cut, b"tenant\0a", 10).as_deref(), Some("seed-00010"));
+    assert_eq!(read_body(&db, after_writes_cut, b"tenant\0a", 10).as_deref(), Some("updated-00010"));
+    assert_eq!(read_body(&db, seeded_cut, b"tenant\0a", SEED_ROWS), None);
+    assert_eq!(read_body(&db, after_writes_cut, b"tenant\0a", SEED_ROWS).as_deref(), Some("late-000"));
+    assert_eq!(read_body(&db, after_writes_cut, b"tenant\0a", 42).as_deref(), Some("seed-00042"));
+
+    seq += 1;
+    submit(&mut db, seq, vec![erase_unit(b"unit/target42")]);
+    let after_erase_cut = db.cut().basis.position();
+
+    assert_eq!(read_body(&db, seeded_cut, b"tenant\0a", 42), None);
+    assert_eq!(read_body(&db, after_erase_cut, b"tenant\0a", 42), None);
+    assert_eq!(read_body(&db, after_erase_cut, b"tenant\0a", 0).as_deref(), Some("seed-00000"));
+    assert!(
+        db.history[&seeded_cut].state.tables[&table()].rows[&untouched_key]
+            .ptr_eq(&db.history[&after_erase_cut].state.tables[&table()].rows[&untouched_key])
+    );
+}

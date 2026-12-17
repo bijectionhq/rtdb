@@ -4,19 +4,44 @@ use super::*;
 
 impl State {
     pub(super) fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {
-        for (name, table) in &mut self.tables {
+        let mut tables = imbl::OrdMap::new();
+        for (name, table) in self.tables.iter() {
             let table_ref = name.table_ref();
-            table.rows.retain(|key, _| filter.contains(&table_ref, key));
-            table.unit_keys.retain(|entry| rtdb_typed::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)));
+            let mut next = table.as_ref().clone();
+            let mut rows = RowMap::default();
+            let mut place_counts = imbl::OrdMap::new();
+            let mut version_keys = imbl::OrdMap::new();
+            for (key, events) in table.rows.iter() {
+                if filter.contains(&table_ref, key) {
+                    if let Some((place, _)) = rtdb_value::place::split_key(key) {
+                        let entry = place_counts.entry(rtdb_typed::seek::places_key(place))
+                            .or_insert_with(|| (place.to_vec(), 0));
+                        entry.1 += 1;
+                    }
+                    for event in events.iter() {
+                        version_keys.insert(event.version, key.clone());
+                    }
+                    rows.insert(key.clone(), events.clone());
+                }
+            }
+            next.rows = rows;
+            next.place_counts = place_counts;
+            next.version_keys = version_keys;
+            next.unit_keys = table.unit_keys.iter()
+                .filter(|entry| rtdb_typed::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)))
+                .cloned()
+                .collect();
+            tables.insert(name.clone(), Arc::new(next));
         }
+        self.tables = tables;
         let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
-        self.sections.retain(|_, section| {
-            *section = section.retaining(|entry| versions.contains(&entry.version));
-            !section.is_empty()
-        });
+        self.sections = self.sections.iter().filter_map(|(key, section)| {
+            let kept = section.retaining(|entry| versions.contains(&entry.version));
+            (!kept.is_empty()).then(|| (key.clone(), kept))
+        }).collect();
         self.deadlines.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some()
             || filter.contains(&row.table, &row.row_key));
-        self.expiries.retain(|(_, table, key)| filter.contains(&table.table_ref(), key));
+        self.expiries = self.expiries.iter().filter(|(_, table, key)| filter.contains(&table.table_ref(), key)).cloned().collect();
         Arc::make_mut(&mut self.carries).inherit(filter);
         Ok(())
     }
@@ -26,9 +51,7 @@ impl State {
     }
 
     pub(super) fn erased_events<'a>(&'a self, units: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
-        self.tables.values().flat_map(move |table| {
-            table.rows.values().flatten().filter(move |event| event.erased(units))
-        })
+        self.tables.values().flat_map(move |table| table.erased_unit_events(units))
     }
 
     pub(super) fn apply(
@@ -66,9 +89,9 @@ impl State {
         for (ordinal, write) in writes.iter().enumerate() {
             match write {
                 Write::Define { def, lineage, visibility, uncovered_fields } => {
-                    let table = self.tables.entry(def.table.clone()).or_insert_with(|| Table {
-                        def: Defined::fresh(def.clone()), defined_at: Version(at), visibility: None, generation: at, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
-                    });
+                    let table = Arc::make_mut(self.tables.entry(def.table.clone()).or_insert_with(|| {
+                        Arc::new(Table::new(Defined::fresh(def.clone()), Version(at), None, at))
+                    }));
                     let previous = maintained_keys(&table.def, table.generation, time).map(|(_, _, _, key)| key).collect::<BTreeSet<_>>();
                     table.defined_at = Version(at);
                     table.def = lineage.defined(def.clone(), at, uncovered_fields.clone());
@@ -97,8 +120,11 @@ impl State {
                             }
                         }
                     }
-                    self.expiries.retain(|(_, name, _)| name != table);
-                    self.sections.retain(|key, _| key.table != table.table_ref());
+                    self.expiries = self.expiries.iter().filter(|(_, name, _)| name != table).cloned().collect();
+                    self.sections = self.sections.iter()
+                        .filter(|(key, _)| key.table != table.table_ref())
+                        .map(|(key, section)| (key.clone(), section.clone()))
+                        .collect();
                     changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
                 }
                 Write::Put { table, row } => {
@@ -190,7 +216,7 @@ impl State {
         at: u64, time: i64, ordinal: usize, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,
         changes: &mut BTreeMap<TableName, TableChanges>, feed: &mut Vec<StoredChange>,
     ) {
-        let storage = self.tables.get_mut(table).expect("judged table");
+        let storage = Arc::make_mut(self.tables.get_mut(table).expect("judged table"));
         let mut iid = Sha256::new_with_prefix(b"rtdb.memory/typed-iid/v1\0");
         iid.update(database);
         iid.update(table.to_string());
@@ -203,7 +229,7 @@ impl State {
         }
         changed.images.extend(row.iter().cloned().map(|row| (Version(at), row)));
         let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
-        let history = storage.rows.get(&key).map_or(&[][..], Vec::as_slice);
+        let history = storage.rows.get(&key).map_or(&[][..], EventList::as_slice);
         let (before, action) = match storage.feed_before(history, valid, row.is_none(), erased) {
             Some(before) => (before, row.as_ref().map_or(ChangeAction::Delete, |row| ChangeAction::Put(row.clone()))),
             None => (Vec::new(), ChangeAction::ErasedAddress),

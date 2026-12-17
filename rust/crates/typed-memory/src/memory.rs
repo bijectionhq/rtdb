@@ -153,16 +153,16 @@ struct HeldAnswer {
 struct State {
     custody_edep: Option<u64>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
-    named_globals: BTreeMap<Vec<u8>, Version>,
+    named_globals: imbl::OrdMap<Vec<u8>, Version>,
     time: Option<Timestamp>,
     incarnation: u64,
-    tables: BTreeMap<TableName, Table>,
-    sections: BTreeMap<rtdb_index::section::SectionKey, HeadSection>,
+    tables: imbl::OrdMap<TableName, Arc<Table>>,
+    sections: imbl::OrdMap<rtdb_index::section::SectionKey, HeadSection>,
     deadlines: deadlines::DeadlineSlots,
     reactions: Arc<ReactionRegistry>,
     reaction_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
-    reaction_progress: BTreeMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,
-    expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
+    reaction_progress: imbl::OrdMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,
+    expiries: imbl::OrdSet<(i64, TableName, Vec<u8>)>,
     carries: Arc<CarryBook>,
 }
 
@@ -185,15 +185,103 @@ struct CarryBook {
     reflected_erases: usize,
 }
 
+/// Copy-on-write row version history shared across retained snapshots.
+#[derive(Clone, Default)]
+#[repr(transparent)]
+struct EventList(Arc<Vec<Event>>);
+
+impl EventList {
+    fn as_slice(&self) -> &[Event] { &self.0 }
+
+    fn push(&mut self, event: Event) { Arc::make_mut(&mut self.0).push(event); }
+
+    fn make_mut(&mut self) -> &mut Vec<Event> { Arc::make_mut(&mut self.0) }
+
+    #[cfg(test)]
+    fn ptr_eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+}
+
+impl std::ops::Deref for EventList {
+    type Target = [Event];
+
+    fn deref(&self) -> &Self::Target { &self.0 }
+}
+
+impl<'a> IntoIterator for &'a EventList {
+    type Item = &'a Event;
+    type IntoIter = std::slice::Iter<'a, Event>;
+
+    fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+}
+
+/// Persistent ordered row map with `BTreeMap`-compatible `range<T, R>` type parameter order.
+#[derive(Clone, Default)]
+#[repr(transparent)]
+struct RowMap(imbl::OrdMap<Vec<u8>, EventList>);
+
+impl RowMap {
+    fn range<T: ?Sized, R>(&self, range: R) -> imbl::ordmap::RangedIter<'_, Vec<u8>, EventList, imbl::shared_ptr::DefaultSharedPtr>
+    where
+        R: std::ops::RangeBounds<Vec<u8>>,
+    {
+        self.0.range::<R, Vec<u8>>(range)
+    }
+}
+
+impl std::ops::Deref for RowMap {
+    type Target = imbl::OrdMap<Vec<u8>, EventList>;
+
+    fn deref(&self) -> &Self::Target { &self.0 }
+}
+
+impl std::ops::DerefMut for RowMap {
+    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.0 }
+}
+
+impl<'a> IntoIterator for &'a RowMap {
+    type Item = (&'a Vec<u8>, &'a EventList);
+    type IntoIter = imbl::ordmap::Iter<'a, Vec<u8>, EventList, imbl::shared_ptr::DefaultSharedPtr>;
+
+    fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+}
+
 #[derive(Clone)]
 struct Table {
     def: Defined,
     defined_at: Version,
     visibility: Option<Visibility>,
     generation: u64,
-    rows: BTreeMap<Vec<u8>, Vec<Event>>,
+    rows: RowMap,
     // Candidate rows by unit digest, in the same key order as the durable member index.
-    unit_keys: BTreeSet<Vec<u8>>,
+    unit_keys: imbl::OrdSet<Vec<u8>>,
+    // Ordered place keys (`places_key(place)`) mapped to `(raw_place, row_count)` so place scans stay O(places).
+    place_counts: imbl::OrdMap<Vec<u8>, (Vec<u8>, usize)>,
+    // Row key of every recorded event version so witness admission and purge stay O(log rows).
+    version_keys: imbl::OrdMap<VersionId, Vec<u8>>,
+}
+
+impl Table {
+    fn new(def: Defined, defined_at: Version, visibility: Option<Visibility>, generation: u64) -> Self {
+        Self {
+            def,
+            defined_at,
+            visibility,
+            generation,
+            rows: RowMap::default(),
+            unit_keys: imbl::OrdSet::new(),
+            place_counts: imbl::OrdMap::new(),
+            version_keys: imbl::OrdMap::new(),
+        }
+    }
+
+    fn places(&self) -> impl Iterator<Item = &[u8]> {
+        self.place_counts.values().map(|(place, _)| place.as_slice())
+    }
+
+    fn event_by_version(&self, version: &VersionId) -> Option<&Event> {
+        let key = self.version_keys.get(version)?;
+        self.rows.get(key)?.iter().find(|event| event.version == *version)
+    }
 }
 
 struct Entry {
@@ -378,15 +466,14 @@ impl MemoryDatabase {
         let name = held.table.clone();
         let held_ref = name.table_ref();
         let mut state = State::default();
-        state.tables.insert(name, Table {
-            def: Defined::fresh(held), defined_at: Version(0), visibility: Visibility::builtin(&held_ref).cloned(),
-            generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
-        });
+        state.tables.insert(name, Arc::new(Table::new(
+            Defined::fresh(held), Version(0), Visibility::builtin(&held_ref).cloned(), 0,
+        )));
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
         for def in [rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()] {
-            state.tables.insert(def.table.clone(), Table {
-                def: Defined::fresh(def), defined_at: Version(0), visibility: None, generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
-            });
+            state.tables.insert(def.table.clone(), Arc::new(Table::new(
+                Defined::fresh(def), Version(0), None, 0,
+            )));
         }
         let mut family = purge::Family::default();
         let member = family.join(DatabaseId(id), None).expect("an empty family has no member");
@@ -944,8 +1031,8 @@ impl MemoryDatabase {
                 };
                 let label = table.and_then(|table| table.visibility.as_ref());
                 let access = scope.for_table(label.is_some());
-                table.into_iter().flat_map(|table| table.rows.values().flatten())
-                    .find(|version| version.version == signed.version)
+                table
+                    .and_then(|table| table.event_by_version(&signed.version))
                     .and_then(Event::row)
                     .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
                         && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
@@ -1008,7 +1095,7 @@ impl MemoryDatabase {
         let keys: BTreeSet<_> = if moving {
             footprint.summary_places().flat_map(|place| {
                 let (from, to) = rtdb_typed::seek::place_rows(&place);
-                table.rows.range(from..to).map(|(key, _)| key)
+                table.rows.range::<Vec<u8>, _>(from..to).map(|(key, _)| key)
             }).collect()
         } else {
             basis.expiries.iter().filter_map(|(expiry, table, key)| {
@@ -1153,20 +1240,19 @@ impl Table {
 
     fn selected_events(&self, predicate: &Predicate) -> Vec<&[Event]> {
         if predicate.every_place() {
-            return self.rows.values().map(Vec::as_slice).collect();
+            return self.rows.values().map(EventList::as_slice).collect();
         }
         let places = if predicate.has_membership() || !predicate.families.is_empty() {
-            self.rows.keys().filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place))
-                .filter(|place| predicate.admits_place(place)).collect::<BTreeSet<_>>()
+            self.places().filter(|place| predicate.admits_place(place)).collect::<BTreeSet<_>>()
         } else {
             predicate.places.iter().map(Vec::as_slice).collect()
         };
         let mut selected = BTreeMap::new();
         for place in places {
             let (lo, hi) = rtdb_typed::seek::place_rows(place);
-            selected.extend(self.rows.range(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()));
+            selected.extend(self.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()));
         }
-        selected.into_values().map(Vec::as_slice).collect()
+        selected.into_values().map(EventList::as_slice).collect()
     }
 
     fn images<'e>(&self, events: &'e [Event], replaced: ValidTime, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
@@ -1203,13 +1289,17 @@ impl Table {
     fn append(
         &mut self, key: Vec<u8>, event: Event, erased: &BTreeSet<UnitDigest>, stamp: (u64, i64), delta: &mut IndexDelta,
     ) {
-        let previous = self.rows.get(&key).map_or(&[][..], Vec::as_slice);
-        let mut held = self.visible(previous, |event| event.erased(erased)).into_iter().map(|(row, event)| Asserted {
-            remaining: vec![span(row.valid)], image: event.image(&self.def).expect("an asserted image is a put"),
-        }).collect();
-        let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
-        let image = event.image(&self.def);
-        derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
+        let is_new_key = {
+            let existing = self.rows.get(&key);
+            let previous = existing.map_or(&[][..], EventList::as_slice);
+            let mut held = self.visible(previous, |event| event.erased(erased)).into_iter().map(|(row, event)| Asserted {
+                remaining: vec![span(row.valid)], image: event.image(&self.def).expect("an asserted image is a put"),
+            }).collect();
+            let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
+            let image = event.image(&self.def);
+            derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
+            existing.is_none()
+        };
         if let Some(row) = event.row() {
             let table = &self.def.def.table;
             let units = &row.units;
@@ -1218,6 +1308,14 @@ impl Table {
                 units.iter().map(|unit| UnitDigest::of(unit)));
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
+        if is_new_key
+            && let Some((place, _)) = rtdb_value::place::split_key(&key)
+        {
+            let entry = self.place_counts.entry(rtdb_typed::seek::places_key(place))
+                .or_insert_with(|| (place.to_vec(), 0));
+            entry.1 += 1;
+        }
+        self.version_keys.insert(event.version, key.clone());
         self.rows.entry(key).or_default().push(event);
     }
 }

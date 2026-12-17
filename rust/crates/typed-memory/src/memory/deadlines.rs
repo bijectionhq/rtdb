@@ -26,13 +26,13 @@ use super::{KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed
 /// The passive deadline state of one embedded snapshot.
 #[derive(Clone, Default)]
 pub(super) struct DeadlineSlots {
-    rows: BTreeMap<RowAddress, Slots>,
-    counts: BTreeMap<ReactionDebtSelection, ReactionDebtCounts>,
-    armed: BTreeSet<(ReactionDebtSelection, i64, ReactionDebtAddress)>,
+    rows: imbl::OrdMap<RowAddress, Slots>,
+    counts: imbl::OrdMap<ReactionDebtSelection, ReactionDebtCounts>,
+    armed: imbl::OrdSet<(ReactionDebtSelection, i64, ReactionDebtAddress)>,
 }
 
 impl Deref for DeadlineSlots {
-    type Target = BTreeMap<RowAddress, Slots>;
+    type Target = imbl::OrdMap<RowAddress, Slots>;
 
     fn deref(&self) -> &Self::Target { &self.rows }
 }
@@ -63,20 +63,25 @@ impl DeadlineSlots {
     }
 
     pub(super) fn retain(&mut self, mut keep: impl FnMut(&RowAddress, &mut Slots) -> bool) {
-        self.rows.retain(|row, slots| {
+        let mut kept_rows = imbl::OrdMap::new();
+        for (row, slots) in self.rows.iter() {
             let before = slots.clone();
-            let kept = keep(row, slots);
+            let mut updated = slots.clone();
+            let kept = keep(row, &mut updated);
             let empty = Slots::default();
-            let next = if kept { &*slots } else { &empty };
+            let next = if kept { &updated } else { &empty };
             if let Some(change) = ReactionDebtChange::between(row, &before, next) {
                 Self::maintain_debt(&mut self.counts, &mut self.armed, change);
             }
-            kept
-        });
+            if kept {
+                kept_rows.insert(row.clone(), updated);
+            }
+        }
+        self.rows = kept_rows;
     }
 
     fn from_rows(rows: BTreeMap<RowAddress, Slots>) -> Self {
-        let mut state = Self { rows, ..Self::default() };
+        let mut state = Self { rows: rows.into_iter().collect(), ..Self::default() };
         for (row, slots) in &state.rows {
             if let Some(change) = ReactionDebtChange::between(row, &Slots::default(), slots) {
                 Self::maintain_debt(&mut state.counts, &mut state.armed, change);
@@ -86,8 +91,8 @@ impl DeadlineSlots {
     }
 
     fn maintain_debt(
-        counts: &mut BTreeMap<ReactionDebtSelection, ReactionDebtCounts>,
-        armed: &mut BTreeSet<(ReactionDebtSelection, i64, ReactionDebtAddress)>,
+        counts: &mut imbl::OrdMap<ReactionDebtSelection, ReactionDebtCounts>,
+        armed: &mut imbl::OrdSet<(ReactionDebtSelection, i64, ReactionDebtAddress)>,
         change: ReactionDebtChange,
     ) {
         let next = counts.get(&change.place).copied().unwrap_or_default()
@@ -380,8 +385,11 @@ impl MemoryDatabase {
             ReactionAddress::parts(&row.row_key).is_none() && !state.deadline_row_erased(row, erased)
         });
         let folded = snapshot_armings(rows, |armed| !self.masked_armings.contains(&armed.event_id));
+        let pre_restore: BTreeMap<_, _> = self.state.deadlines.iter()
+            .map(|(row, slots)| (row.clone(), slots.clone()))
+            .collect();
         let mut restored = reconcile_restored_slots(
-            folded, &self.state.deadlines, cap_time, marker, cap, self.retention.witnessed_time(),
+            folded, &pre_restore, cap_time, marker, cap, self.retention.witnessed_time(),
         );
         restored.extend(reactions);
         state.deadlines = DeadlineSlots::from_rows(restored);
@@ -436,7 +444,10 @@ impl State {
         }).collect();
         if !withdrawn.is_empty() {
             self.deadlines.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
-            self.reaction_progress.retain(|address, _| ReactionAddress::parts(&address.row().row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
+            self.reaction_progress = self.reaction_progress.iter()
+                .filter(|(address, _)| ReactionAddress::parts(&address.row().row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)))
+                .map(|(address, progress)| (address.clone(), progress.clone()))
+                .collect();
         }
         for observed in [&decision, &keyed] {
             for (address, edit) in observed.slots() {

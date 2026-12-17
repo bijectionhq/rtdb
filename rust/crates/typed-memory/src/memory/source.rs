@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
-use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, RowRange, RowWindow, SectionSource, VectorRouting}, seek::places_key};
+use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, RowRange, RowWindow, SectionSource, VectorRouting}};
 
 use super::{CarryBook, MemoryDatabase, State};
 
@@ -164,10 +164,11 @@ impl SectionSource for MemorySections<'_> {
         let mut entries = BTreeSet::new();
         match index {
             KeyIndex::Places => {
-                for (place, _) in table.rows.keys().filter_map(|key| rtdb_value::place::split_key(key)) {
-                    let entry = places_key(place);
-                    if ranges.iter().any(|range| inside(range, &entry)) {
-                        entries.insert(entry);
+                for range in &ranges {
+                    for (entry, _) in table.place_counts.range(range.0.clone()..)
+                        .take_while(|(key, _)| inside(range, key))
+                    {
+                        entries.insert(entry.clone());
                         if wanted.is_some_and(|wanted| entries.len() >= wanted) {
                             return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The place family exceeds one primary row window"));
                         }
@@ -192,7 +193,7 @@ impl SectionSource for MemorySections<'_> {
         let mut entries = Vec::new();
         for range in ranges {
             let mut rows = Vec::new();
-            for (_, history) in table.rows.range(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
+            for (_, history) in table.rows.range::<Vec<u8>, _>(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;

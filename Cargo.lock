@@ -5494,6 +5494,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "bytes",
+ "imbl",
  "rtdb-budget",
  "rtdb-crypto",
  "rtdb-domain",

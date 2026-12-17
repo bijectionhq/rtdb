@@ -56,7 +56,7 @@ impl<'a> PredecessorView<'a> {
             if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
             let rows = registry_rows.entry((registry.table.clone(), registry.place.clone())).or_insert_with(|| {
                 let (lo, hi) = rtdb_typed::seek::place_rows(&registry.place);
-                table.rows.range(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
+                table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
                     .map(|(row, _)| row).collect::<Vec<_>>()
             });
             let members = read::replay_members(&table.def.def, table.generation, &dependency, rows.iter(), access, label)?;
@@ -269,9 +269,12 @@ impl Predecessor for PredecessorView<'_> {
         let data = self.db.state.tables.get(&request.table).ok_or(Refusal::EvidenceUnavailable)?;
         let key = SectionKey { table: request.table.table_ref(), identity: request.projection, generation: data.generation };
         let Some(section) = self.db.state.sections.get(&key) else { return Ok(0); };
-        let masked_rows = (!self.erased.is_empty()).then_some(&data.rows);
-        let mask = EraseMask::new(masked_rows.into_iter().flat_map(|rows| rows.values()).flatten()
-            .filter(|event| event.erased(self.erased)).map(|event| event.version));
+        let mask = EraseMask::new(
+            (!self.erased.is_empty())
+                .then(|| data.erased_unit_events(self.erased).map(|event| event.version))
+                .into_iter()
+                .flatten(),
+        );
         let range = rtdb_value::index_key::prefix_range(request.prefix.clone());
         let section = section.within(&range);
         let read = IndexRead::new(std::slice::from_ref(&section), self.db.head, &mask);
@@ -397,7 +400,12 @@ impl Predecessor for PredecessorView<'_> {
                 &table.def.def, query, table.generation, &query.predicate.places, access, label, |_| Ok(()),
             ).map_err(invalid)? else { return Ok(conflict()); };
             let sections: Vec<_> = self.db.state.sections.get(replay.section()).map(HeadSection::section).into_iter().collect();
-            let mask = EraseMask::new(table.rows.values().flatten().filter(|event| event.erased(self.erased)).map(|event| event.version));
+            let mask = EraseMask::new(
+                (!self.erased.is_empty())
+                    .then(|| table.erased_unit_events(self.erased).map(|event| event.version))
+                    .into_iter()
+                    .flatten(),
+            );
             let mut cut = self.db.cut();
             cut.system_time = time;
             let signed = replay.answer(cut, Some(IndexRead::new(&sections, self.db.head, &mask))).map_err(invalid)?;
@@ -412,7 +420,7 @@ impl Predecessor for PredecessorView<'_> {
                 let Some(registry) = self.db.state.tables.get(&name) else { return Ok(conflict()); };
                 let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
                 let (lo, hi) = rtdb_typed::seek::place_rows(&membership.place);
-                let rows: Vec<_> = registry.rows.range(lo..hi)
+                let rows: Vec<_> = registry.rows.range::<Vec<u8>, _>(lo..hi)
                     .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
                     .map(|(row, _)| row).collect();
                 let Ok(places) = read::replay_members(&registry.def.def, registry.generation, membership, rows.iter(), self.scope.for_table(label.is_some()), label)
@@ -425,7 +433,7 @@ impl Predecessor for PredecessorView<'_> {
         };
         if answer.requires_local_signed_replay() {
             let places = members.unwrap_or_else(|| rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(
-                table.rows.keys().filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place.to_vec())),
+                table.places().map(<[u8]>::to_vec),
             ));
             return self.compare_ranked_answer(&answer, &table.def, places, time, access)
                 .map(|agrees| if agrees { None } else { conflict() });
@@ -459,8 +467,7 @@ impl Predecessor for PredecessorView<'_> {
                 let places = if let Some(members) = &members {
                     members.clone()
                 } else {
-                    rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(table.rows.keys()
-                        .filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place.to_vec())))
+                    rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(table.places().map(<[u8]>::to_vec))
                 };
                 places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)).try_fold(
                     rtdb_index::section::WideSummary::zero(width), |total, place| {
