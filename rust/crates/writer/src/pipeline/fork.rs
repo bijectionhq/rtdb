@@ -675,7 +675,7 @@ impl Forks<'_> {
             let (point, _) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, valid_time: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
-            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?.with_birth_custody_edep(custody_edep)?;
+            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
             let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
             rtdb_fold_persisted::durable_roots::put_birth_root(
                 self.database.store.as_ref(), child, &cold, Some(witnessed),

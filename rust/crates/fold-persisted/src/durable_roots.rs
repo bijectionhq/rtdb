@@ -81,7 +81,26 @@ pub enum ForkCut {
     /// A loss successor of `lost`: it stays parked until `lost`'s checked `End` names it as its lost successor.
     /// `lost` is the parent when the successor forks the lost database's checkpoint, and the lost fork child when it
     /// inherits that child's fork root.
-    DeclaredLoss { lost: Uuid },
+    DeclaredLoss { lost: Uuid, inherited: Option<InheritedCut> },
+}
+
+/// The exact selection over an unprojected parent checkpoint, independent of the immediate loss predecessor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InheritedCut {
+    pub position: u64,
+    pub time: Timestamp,
+    pub cap: Option<Timestamp>,
+    pub valid_time: Option<Timestamp>,
+}
+
+impl ForkCut {
+    pub fn exact(self) -> Option<InheritedCut> {
+        match self {
+            Self::Exact { position, time, cap, valid_time } => Some(InheritedCut { position, time, cap, valid_time }),
+            Self::DeclaredLoss { inherited, .. } => inherited,
+            Self::Head => None,
+        }
+    }
 }
 
 /// A fork child's root: `parent`'s publication at `at` with top-page digest `root`, which the child inherits, read as of
@@ -124,6 +143,11 @@ pub struct FilteredFork {
 }
 
 impl ForkRoot {
+    fn loss_cut(&self, lost: Uuid) -> ForkCut {
+        let inherited = if self.filtered.is_none() && self.shared.is_none() { self.cut.exact() } else { None };
+        ForkCut::DeclaredLoss { lost, inherited }
+    }
+
     pub fn filtered_child(&self, parent: Uuid, child: Uuid) -> Option<&FilteredFork> {
         self.filtered.as_ref().filter(|birth| self.parent == parent && birth.owner == child)
     }
@@ -134,7 +158,7 @@ impl ForkRoot {
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.
     pub fn as_of(&self) -> Option<Timestamp> {
         match self.cut {
-            ForkCut::Exact { cap, .. } => cap,
+            ForkCut::Exact { cap, .. } | ForkCut::DeclaredLoss { inherited: Some(InheritedCut { cap, .. }), .. } => cap,
             ForkCut::Head => None,
             ForkCut::DeclaredLoss { .. } => self.shared.as_ref().map(|image| image.time),
         }
@@ -142,10 +166,7 @@ impl ForkRoot {
 
     /// The valid-time upper bound for a bitemporal fork, if set.
     pub fn valid_time(&self) -> Option<Timestamp> {
-        match self.cut {
-            ForkCut::Exact { valid_time, .. } => valid_time,
-            ForkCut::Head | ForkCut::DeclaredLoss { .. } => None,
-        }
+        self.cut.exact().and_then(|cut| cut.valid_time)
     }
 
     pub fn catalog_owner(&self) -> Uuid {
@@ -154,6 +175,11 @@ impl ForkRoot {
     }
 
     fn check_catalog(&self) -> Result<()> {
+        if let ForkCut::DeclaredLoss { lost, inherited: Some(_) } = self.cut
+            && (lost == self.parent || self.shared.is_some() || self.filtered.is_some())
+        {
+            return Err(malformed("An inherited loss cut requires an unprojected fork of another database"));
+        }
         let time = match self.cut {
             ForkCut::Exact { time, .. } => Some(time),
             _ => self.as_of(),
@@ -547,7 +573,7 @@ impl ColdRoot {
     pub fn lost(&self) -> Option<Uuid> {
         match self {
             Self::Empty { lost, .. } => *lost,
-            Self::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, .. }) => Some(*lost),
+            Self::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost, .. }, .. }) => Some(*lost),
             Self::Imported(imported) => imported.lost,
             Self::Fork(_) | Self::Root(_) => None,
         }
@@ -633,29 +659,22 @@ impl ColdRoot {
                 bytes.put_u32(fork.depth);
                 bytes.put_u64(window_micros(fork.window)?);
                 bytes.put_i64(fork.birth_time.0);
+                // Discriminator 1 (bare AsOf) is retired. A loss with an exact cut prefixes its selection with 5 and the lost id.
                 match fork.cut {
                     ForkCut::Head => bytes.put_u8(0),
-
-                    // Discriminator 1 (bare AsOf) is retired.
-                    ForkCut::Exact { position, time, cap, valid_time: None } => {
-                        bytes.put_u8(3);
-                        bytes.put_u64(position);
-                        bytes.put_i64(time.0);
-                        bytes.put_u8(u8::from(cap.is_some()));
-                        if let Some(cap) = cap { bytes.put_i64(cap.0); }
-                    }
-                    ForkCut::Exact { position, time, cap, valid_time: Some(valid_time) } => {
-                        bytes.put_u8(4);
-                        bytes.put_u64(position);
-                        bytes.put_i64(time.0);
-                        bytes.put_u8(u8::from(cap.is_some()));
-                        if let Some(cap) = cap { bytes.put_i64(cap.0); }
-                        bytes.put_i64(valid_time.0);
-                    }
-                    ForkCut::DeclaredLoss { lost } => {
-                        bytes.put_u8(2);
+                    ForkCut::DeclaredLoss { lost, inherited } => {
+                        bytes.put_u8(if inherited.is_some() { 5 } else { 2 });
                         bytes.put_slice(lost.as_bytes());
                     }
+                    ForkCut::Exact { .. } => {}
+                }
+                if let Some(cut) = fork.cut.exact() {
+                    bytes.put_u8(if cut.valid_time.is_some() { 4 } else { 3 });
+                    bytes.put_u64(cut.position);
+                    bytes.put_i64(cut.time.0);
+                    bytes.put_u8(u8::from(cut.cap.is_some()));
+                    if let Some(cap) = cut.cap { bytes.put_i64(cap.0); }
+                    if let Some(time) = cut.valid_time { bytes.put_i64(time.0); }
                 }
                 match (&fork.filtered, &fork.shared) {
                     (None, None) => bytes.put_u8(0),
@@ -727,10 +746,17 @@ impl ColdRoot {
                 let depth = bytes.get_u32();
                 let window = decoded_window(bytes.get_u64())?;
                 let birth_time = Timestamp(bytes.get_i64());
-                let cut = match take_u8(&mut bytes)? {
+                let tag = take_u8(&mut bytes)?;
+                let (lost, tag) = if tag == 5 {
+                    if bytes.remaining() < 17 { return Err(malformed("an inherited loss cut is truncated")); }
+                    (Some(take_uuid(&mut bytes)), take_u8(&mut bytes)?)
+                } else {
+                    (None, tag)
+                };
+                let cut = match tag {
                     0 => ForkCut::Head,
 
-                    2 if bytes.remaining() >= 17 => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes) },
+                    2 if bytes.remaining() >= 17 => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes), inherited: None },
                     3 if bytes.remaining() >= 18 => {
                         let position = bytes.get_u64();
                         let time = Timestamp(bytes.get_i64());
@@ -756,6 +782,12 @@ impl ColdRoot {
                         ForkCut::Exact { position, time, cap, valid_time }
                     }
                     _ => return Err(malformed("a fork root's cut is malformed")),
+                };
+                let cut = if let Some(lost) = lost {
+                    let exact = cut.exact().ok_or_else(|| malformed("an inherited loss requires an exact cut"))?;
+                    ForkCut::DeclaredLoss { lost, inherited: Some(exact) }
+                } else {
+                    cut
                 };
                 let (filtered, shared) = match (take_u8(&mut bytes)?, bytes.remaining()) {
                     (0, 0) => (None, None),
@@ -1184,11 +1216,11 @@ async fn registered_fork_version(store: &UnitStore, child: Uuid, cold: &ColdImag
             .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered);
     }
 
-    if let ForkCut::DeclaredLoss { lost } = fork.cut {
+    if let ForkCut::DeclaredLoss { lost, .. } = fork.cut {
         if fork.parent != lost {
             let birth = retained::RegisteredForkBirth::current(store, lost).await?.ok_or_else(retained::unregistered)?;
             let mut inherited = birth.fork().clone();
-            inherited.cut = fork.cut;
+            inherited.cut = inherited.loss_cut(lost);
             inherited.birth_time = fork.birth_time;
             inherited.custody_edep = fork.custody_edep;
             if &inherited != fork {
@@ -1244,7 +1276,7 @@ pub async fn put_unflushed_loss_successor(
             }
             fork.birth_time = witnessed.upper();
             fork.custody_edep = fork.custody_edep.max(custody_edep);
-            ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
+            ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: fork.loss_cut(lost), ..fork }), birth.basis.clone())?
         }
         (ColdRoot::Imported(imported), RootBasis::Empty) => {
             let custody_edep = imported.custody_edep.max(custody_edep);
@@ -1324,7 +1356,7 @@ mod tests {
             shared: None,
             ..fork.clone()
         });
-        let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork.clone() });
+        let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9), inherited: None }, ..fork.clone() });
         let empty_loss = ColdRoot::Empty { window: DAY, lost: Some(Uuid::from_u128(9)), census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
         let filtered = ColdRoot::Fork(ForkRoot {
             filtered: Some(FilteredFork {
@@ -1337,6 +1369,27 @@ mod tests {
         for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
+    }
+
+    #[test]
+    fn exact_loss_roots_require_a_complete_selection_and_the_original_parent_catalog() {
+        let lost = Uuid::from_u128(9);
+        let mut fork = ForkRoot {
+            parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
+            depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, custody_edep: None,
+        };
+        for (cap, valid_time) in [(None, None), (Some(Timestamp(6)), None), (None, Some(Timestamp(0))), (Some(Timestamp(6)), Some(Timestamp(-1)))] {
+            fork.cut = ForkCut::Exact { position: 4, time: Timestamp(5), cap, valid_time };
+            let loss = ColdRoot::Fork(ForkRoot { cut: fork.loss_cut(lost), ..fork.clone() });
+            let encoded = loss.encode().unwrap();
+            assert_eq!(ColdRoot::decode(&encoded).unwrap(), loss);
+            assert_eq!(loss.lost(), Some(lost));
+            for len in 0..encoded.len() {
+                assert!(ColdRoot::decode(&encoded[..len]).is_err());
+            }
+        }
+        let direct = ColdRoot::Fork(ForkRoot { cut: fork.loss_cut(fork.parent), ..fork });
+        assert!(direct.encode().is_err());
     }
 
     #[test]
@@ -1553,7 +1606,7 @@ mod tests {
             put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
             assert_eq!(lineage::child_birth(store.as_ref(), parent, child).await.unwrap(),
                 lineage::ChildBirth::Forked { at: version.0, as_of: None });
-            let loss = ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: parent }, ..fork }), basis).unwrap();
+            let loss = ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: parent, inherited: None }, ..fork }), basis).unwrap();
             put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
             assert_eq!(lineage::lineage(store.as_ref(), successor).await.unwrap().born_of.unwrap().source_through, version.0);
 

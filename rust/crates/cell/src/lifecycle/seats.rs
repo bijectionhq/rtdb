@@ -397,7 +397,7 @@ fn loss_predecessor(image: &logkeeper_contract::ColdImage) -> Result<Option<Data
     let lost = match ColdRoot::decode(&image.root)? {
         ColdRoot::Empty { lost, .. } => lost,
         ColdRoot::Fork(fork) => match fork.cut {
-            ForkCut::DeclaredLoss { lost } => Some(lost),
+            ForkCut::DeclaredLoss { lost, .. } => Some(lost),
             _ => None,
         },
         // A regional replacement's source was lost in another Cell; only an in-Cell successor names a predecessor here.

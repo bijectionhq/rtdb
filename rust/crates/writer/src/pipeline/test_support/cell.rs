@@ -337,7 +337,7 @@ impl Cell {
 
     /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
     pub async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent, inherited: None }, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     pub async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {

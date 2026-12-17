@@ -609,7 +609,7 @@ impl Committed {
                     catalogs.store.as_ref(), database, fork,
                 ).await?;
                 let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
-                if let rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
+                if let rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
                     head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let succession = head.meta.birth_succession();

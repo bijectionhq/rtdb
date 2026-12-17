@@ -2544,6 +2544,49 @@ async fn a_flushed_databases_durable_point_is_its_newest_checkpoint_and_the_root
 }
 
 #[tokio::test]
+async fn an_unflushed_bitemporal_fork_keeps_its_cut_across_successive_losses() {
+    use rtdb_fold_persisted::durable_roots::{put_birth_root, put_unflushed_loss_successor};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "past the cut")).await.unwrap();
+    let from = ForkFrom::Bitemporal {
+        position: Some(first.basis.position()), system_time: Some(first.system_time), valid_time: Timestamp(75),
+    };
+    let origin = writer.forks().fork_root(CHILD, from).await.unwrap();
+    let birth = writer.forks().shared_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    handle.sibling(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+
+    let ColdRoot::Fork(mut altered) = rtdb_fold_persisted::durable_roots::birth_object(cell.store.as_ref(), CHILD)
+        .await.unwrap().unwrap().decode().unwrap() else { panic!("expected fork") };
+    altered.cut = rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost: CHILD, inherited: None };
+    let missing = ColdImage::of(&ColdRoot::Fork(altered), origin.basis()).unwrap();
+    let error = put_birth_root(cell.store.as_ref(), COPY, &missing, None).await.unwrap_err();
+    assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+
+    let mut lost = CHILD;
+    for successor in [Uuid::from_u128(0x3002), Uuid::from_u128(0x3003)] {
+        let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(lost)).witness().await.unwrap();
+        let (cold, basis) = put_unflushed_loss_successor(cell.store.as_ref(), lost, successor, witnessed, None).await.unwrap();
+        handle.sibling(successor).adopt_fork(cold.root.clone(), basis).await.unwrap();
+        let root = cold.decode().unwrap();
+        let reopened = rtdb_tx::replay::Committed::from_cold(
+            successor, writer.catalogs(), writer.options.adapter_receipt_retention, &root,
+        ).await.unwrap();
+        let meta = &reopened.transactions.head().meta;
+        assert_eq!(meta.succeeds_loss(), Some(*lost.as_bytes()));
+        assert_eq!(meta.inherited_birth_version(), Some(first.basis.version()));
+        let cap = meta.inherited_cap(first.basis.version()).unwrap();
+        assert_eq!((cap.system_time, cap.valid_time), (first.system_time, Some(Timestamp(75))));
+        lost = successor;
+    }
+}
+
+#[tokio::test]
 async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_and_is_born_of_the_loss() {
     let cell = Cell::new();
     let log = Mem::new();
@@ -2565,7 +2608,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     let (cold, basis) = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, witnessed, None).await.unwrap();
     assert_eq!(basis, child_root_basis, "the successor adopts the lost child's own `RootBasis::Fork`");
     let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("a fork child's successor is born on a fork root") };
-    assert_eq!((fork.parent, fork.cut), (DATABASE, rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost: CHILD }),
+    assert_eq!((fork.parent, fork.cut), (DATABASE, rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost: CHILD, inherited: None }),
         "it reads the fork parent's root, and serves once the lost child's End names it");
     handle.sibling(successor).adopt_fork(cold.root.clone(), basis).await.unwrap();
     assert_eq!(cell.storage.loss_links([CHILD]).await.unwrap(), [(CHILD, successor)].into(), "the successor is born of the loss");

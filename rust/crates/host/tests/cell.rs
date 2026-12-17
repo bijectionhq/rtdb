@@ -569,6 +569,44 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_uncheckpointed_fork_loss_keeps_the_selected_parent_prefix_on_wake() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    let (position, time) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
+    node.put(parent, &[(2, "outside the fork")]).await.unwrap();
+    let (child, _) = node.fork(parent, "child", Some(position), None).await.unwrap();
+    node.put(child, &[(3, "lost")]).await.unwrap();
+    let keepers: Vec<_> = segment_members(node.log(), child).await.unwrap().into_iter().take(2).collect();
+    for keeper in &keepers {
+        cell.keepers().stop(*keeper);
+    }
+    let evidence = LossEvidence {
+        keepers: keepers.iter().map(|keeper| keeper.0).collect(),
+        terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
+        statement: "both instances terminated by the operator".into(),
+        confirmed: true,
+    };
+    let outcome = node.declare_lost(child, "child", Db(uuid::Uuid::new_v4()), evidence).await.unwrap();
+    let LifecycleOutcome::Lost { successor, .. } = outcome else { panic!("expected a successor") };
+    assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept")]));
+    node.put(successor, &[(4, "new")]).await.unwrap();
+    assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept"), (4, "new")]));
+    let scope = node.serving_scope(successor).await.unwrap().r#ref;
+    let observed = node.scoped_head_evidence(successor, scope.writer_epoch).await.unwrap();
+    let rtdb_cell::head_evidence::ConfirmedKind::Awake {
+        restorable_floor: rtdb_cell_records::floor_evidence::FloorEvidence::Fork(birth), ..
+    } = observed.kind else { panic!("expected the signed loss birth") };
+    let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let rtdb_history::lineage::ForkOrigin::SucceedsLoss {
+        lost, start: rtdb_history::lineage::LossStart::At(point),
+    } = fork.origin() else { panic!("expected loss origin") };
+    assert_eq!(lost.0, child.0.into_bytes());
+    assert_eq!((point.cut.basis.position(), point.time_micros()), (position, Some(time)));
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_loss_successor_rewinds_to_its_reported_basis_after_writes() {
     rewind_loss_floor(false).await;
 }
@@ -855,7 +893,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     assert_eq!(born_of.db.db.0, parent.0.as_u128(), "the head names the parent by id");
     let born = ColdRoot::decode(root.as_ref().expect("an ended Cold head keeps its root")).unwrap();
     let ColdRoot::Fork(ForkRoot { parent: from, cut, .. }) = &born else { panic!("D′'s root forks the parent: {born:?}") };
-    assert_eq!((*from, cut), (parent.0, &ForkCut::DeclaredLoss { lost: parent.0 }), "the root names the parent by id");
+    assert_eq!((*from, cut), (parent.0, &ForkCut::DeclaredLoss { lost: parent.0, inherited: None }), "the root names the parent by id");
     let head_keys: Vec<String> = logkeeper_proto::Bucket::list(cell.head_objects(), logkeeper::locator::HEAD_ROOT).await.unwrap().into_iter().filter(|key| names(key)).collect();
     assert_eq!(head_keys.len(), 1, "{head_keys:?}");
     let (head_bytes, _) = logkeeper::Objects::get(cell.head_objects(), &head_keys[0]).await.unwrap().expect("the End head stays");

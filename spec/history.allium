@@ -83,6 +83,8 @@
 -- An inherited birth catalog has an exact reverse reference under its owner.
 -- An uncapped fork or flushed loss records the selected Version alongside the physical checkpoint used to authenticate its source.
 -- A declared-loss successor of an unflushed fork inherits the registered birth of the lost child.
+-- For an unprojected exact fork each successive loss root keeps the original version, recorded time, system-time cap and valid-time limit alongside the immediate loss predecessor.
+-- The registered predecessor determines the inherited selection before publication, and reopening needs no predecessor birth object.
 -- The format 6 parent manifest records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
 -- Birth publication retains the first bound across retries and after the parent's fork edge closes.
 -- A parent record without a bound cannot serve as timed birth evidence.

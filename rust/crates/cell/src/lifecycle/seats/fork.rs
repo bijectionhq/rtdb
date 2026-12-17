@@ -258,7 +258,7 @@ impl Seats {
         let fork = registered.fork();
         let root = registered.image().root.as_ref();
         let parent = Db(match fork.cut {
-            ForkCut::DeclaredLoss { lost } => lost,
+            ForkCut::DeclaredLoss { lost, .. } => lost,
             _ => fork.parent,
         });
         let position = folded.inherited_birth_version().ok_or_else(|| {

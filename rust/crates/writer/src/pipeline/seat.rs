@@ -532,7 +532,8 @@ impl WriterCore {
                 let version = cold_birth_version.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_PARENT, "The fork birth has no inherited version"))?;
                 let time_micros = match fork.cut {
                     rtdb_fold_persisted::durable_roots::ForkCut::Exact { time, .. } => Some(time.0),
-                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { .. } =>
+                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { inherited: Some(cut), .. } => Some(cut.time.0),
+                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { inherited: None, .. } =>
                         fork.as_of().or(cold_cut_time).map(|time| time.0),
                     _ => fork.as_of().map(|time| time.0),
                 };
@@ -549,7 +550,7 @@ impl WriterCore {
                     filter: selected.map(|image| image.filter_digest.into()),
                 };
                 let origin = match fork.cut {
-                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost } =>
+                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost, .. } =>
                         ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
                     _ => ForkOrigin::Branch { from: point },
                 };

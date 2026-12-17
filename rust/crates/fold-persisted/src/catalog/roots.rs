@@ -271,14 +271,9 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
     let database = registered.database();
     let fork = registered.fork();
     if let Some(parent) = registered.inherited_parent_root()? {
-        let (cap, exact, valid_time) = match fork.cut {
-            crate::durable_roots::ForkCut::Exact { position, time, cap, valid_time } => {
-                (cap, Some((Version(position), time)), valid_time)
-            }
-            crate::durable_roots::ForkCut::Head | crate::durable_roots::ForkCut::DeclaredLoss { .. } => {
-                (fork.as_of(), None, None)
-            }
-        };
+        let cap = fork.as_of();
+        let exact = fork.cut.exact().map(|cut| (Version(cut.position), cut.time));
+        let valid_time = fork.valid_time();
         return open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await;
     }
     open_projected_birth(database, fork, catalogs).await
