@@ -446,7 +446,8 @@ impl PageReader {
             DataProjection::PutColumns(columns) => reader.decode_event_page(page, owned, columns)?,
         };
         self.storage.record_page_decode();
-        let size_bytes = batch.get_array_memory_size().max(base)
+        let size_bytes = unique_batch_memory_size(&batch)
+            .max(1)
             .saturating_add(std::mem::size_of::<ResidentPage>())
             .saturating_add(std::mem::size_of::<EventBatch>());
         let events = EventBatch::new(batch.clone()).ok().map(Arc::new);
@@ -1579,7 +1580,43 @@ pub(crate) async fn trie_predecessor(
 
 
 
-pub fn page_buffer(bytes: CacheLease) -> Buffer {
+pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
+    use std::collections::HashMap;
+
+    let mut allocations = HashMap::<usize, usize>::new();
+    let mut metadata_bytes = std::mem::size_of::<arrow_array::RecordBatch>();
+    let mut stack = Vec::with_capacity(batch.num_columns());
+    for column in batch.columns() {
+        stack.push(column.to_data());
+    }
+    while let Some(data) = stack.pop() {
+        metadata_bytes = metadata_bytes.saturating_add(std::mem::size_of_val(&data));
+        let mut record_buf = |buf: &Buffer| {
+            let size = buf.capacity().max(buf.len());
+            if size > 0 {
+                let base_ptr = buf.data_ptr().as_ptr() as usize;
+                allocations
+                    .entry(base_ptr)
+                    .and_modify(|existing| *existing = (*existing).max(size))
+                    .or_insert(size);
+            }
+        };
+        if let Some(nulls) = data.nulls() {
+            record_buf(nulls.buffer());
+        }
+        for buf in data.buffers() {
+            record_buf(buf);
+        }
+        for child in data.child_data() {
+            stack.push(child.clone());
+        }
+    }
+    allocations
+        .into_values()
+        .fold(metadata_bytes, usize::saturating_add)
+}
+
+fn page_buffer(bytes: CacheLease) -> Buffer {
     // A cached page must release the rest of a whole object when the query is done reading it.
     if bytes.is_partial_allocation() { Buffer::from(bytes.as_slice().to_vec()) }
     else { Buffer::from(Bytes::from_owner(bytes)) }
@@ -2478,6 +2515,148 @@ pub(in crate::persisted) mod audit_sink_tests {
         assert_eq!(bp_iids, serial_iids);
         assert_eq!(bp_reads.load(Ordering::SeqCst), serial_total_reads);
         assert_eq!(bp_max_conc.load(Ordering::SeqCst), 1, "tight max_in_flight_bytes must cap concurrency to 1");
+    }
+
+    #[tokio::test]
+    async fn decoded_batch_cache_accounts_unique_buffers_without_multi_column_bloat() {
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_catalog::{CatalogTrie, proto::publication, sealed_under};
+        use rtdb_format::{
+            batch::build_event_batch,
+            event::{StoredEvent, StoredOperation},
+            ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder,
+            page_directory::PageDirectory,
+            table_keys::TrieKey,
+        };
+        use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
+        use rtdb_value::{
+            coord::Version,
+            id::{Iid, StatsSeed},
+            object::PhysicalObjectName,
+            ordered::StructFields,
+            time::Interval,
+            timestamp::Timestamp,
+            value::Value,
+        };
+
+        const NUM_PAGES: usize = 16;
+        const ROWS_PER_PAGE: usize = 32;
+        const EXTRA_COLS: usize = 20;
+
+        let mut fields = StructFields::from([("_id".into(), Value::Binary(Vec::new()).logical_type())]);
+        for c in 0..EXTRA_COLS {
+            fields.insert(format!("c{c:02}"), Value::Utf8(String::new()).logical_type());
+        }
+
+        let mut batches = Vec::with_capacity(NUM_PAGES);
+        for p in 0..NUM_PAGES {
+            let mut events = Vec::with_capacity(ROWS_PER_PAGE);
+            for r in 0..ROWS_PER_PAGE {
+                let mut doc = StructFields::from([("_id".into(), Value::Binary(format!("k-{p:02}-{r:03}").into_bytes()))]);
+                for c in 0..EXTRA_COLS {
+                    doc.insert(format!("c{c:02}"), Value::Utf8(format!("payload-{p:02}-{r:03}-{c:02}-abcdefgh")));
+                }
+                let mut iid_bytes = [0u8; 16];
+                iid_bytes[0] = p as u8;
+                iid_bytes[1] = r as u8;
+                events.push(StoredEvent {
+                    admission: None,
+                    position: None,
+                    origin: None,
+                    commit_position: 0,
+                    entity_key: None,
+                    iid: Iid(iid_bytes),
+                    system_from: Timestamp(10),
+                    valid_time: Interval::new(Timestamp(100), Timestamp(200)).unwrap(),
+                    operation: StoredOperation::Put(doc),
+                    recency: None,
+                });
+            }
+            batches.push(build_event_batch(&events, Some(fields.clone()), None).unwrap());
+        }
+
+        let data_bytes = write_file(&batches[0].schema(), &batches).unwrap();
+        let raw_data_len = data_bytes.len();
+        let memory = MemoryBudget::new(32 << 20);
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x33; 32], None, &memory).unwrap();
+
+        let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        let leaves: Vec<usize> = batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
+        let mut sub_branches = [None; 4];
+        for g in 0..4usize {
+            sub_branches[g] = Some(meta_builder.write_iid_branch([
+                Some(leaves[g * 4]),
+                Some(leaves[g * 4 + 1]),
+                Some(leaves[g * 4 + 2]),
+                Some(leaves[g * 4 + 3]),
+            ]).unwrap());
+        }
+        meta_builder.write_iid_branch(sub_branches).unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+
+        let store = rtdb_unit_store::memory::writer();
+        // Size the buffer pool generously enough for 2x raw file size, but far below 15-25x bloat!
+        let pool_budget = (raw_data_len * 8).max(4 << 20);
+        let pool = Arc::new(BufferPool::new(store, pool_budget, rtdb_effects::system::monotonic()));
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000019/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
+        let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
+        let stored_data = pool.object_store().put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
+        let stored_meta = pool.object_store().put_unit(&meta_unit, &rtdb_layout::FIXED, meta_bytes.into()).await.unwrap();
+
+        let trie = CatalogTrie::published(&publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                version: None,
+                sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                version: None,
+                sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()),
+            run_index: Some(run_index.into()),
+            ..Default::default()
+        }).unwrap();
+
+        let slug = rtdb_format::table_keys::TableSlug::recorded("wide_cache_test").unwrap();
+        let keyed = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
+        let mut keyed = keyed;
+        keyed.ensure_open(&memory).await.unwrap();
+
+        for p in 0..NUM_PAGES {
+            let (_batch, _res) = keyed.opened_event_batch(p, &memory, None).await.unwrap();
+        }
+        let stats = pool.budget().decoded_cache_stats();
+        assert_eq!(stats.entry_count, NUM_PAGES, "all {NUM_PAGES} wide pages must remain resident without eviction");
+        assert_eq!(stats.evictions, 0, "modest budget must not LRU-thrash 16 wide pages");
+        assert!(
+            stats.resident_bytes <= raw_data_len * 2,
+            "charged decoded bytes ({}) must be <= 2x raw IPC file size ({}), not 15-25x",
+            stats.resident_bytes,
+            raw_data_len,
+        );
+
+        let decodes_after_warm = PageReader::page_decodes(&pool);
+        for p in 0..NUM_PAGES {
+            let (_batch, _res) = keyed.opened_event_batch(p, &memory, None).await.unwrap();
+        }
+        assert_eq!(
+            PageReader::page_decodes(&pool),
+            decodes_after_warm,
+            "repeat pass over all 16 pages must hit DecodedBatchCache with 0 re-decodes",
+        );
+        assert_eq!(pool.budget().decoded_cache_stats().hits, NUM_PAGES as u64);
     }
 }
 

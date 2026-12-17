@@ -252,17 +252,32 @@ impl<V: ?Sized> Shard<V> {
     }
 }
 
+#[repr(align(128))]
+struct PaddedShard<V: ?Sized> {
+    inner: Mutex<Shard<V>>,
+    hits: AtomicU64,
+    misses: AtomicU64,
+}
+
+impl<V: ?Sized> Default for PaddedShard<V> {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(Shard::default()),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+        }
+    }
+}
+
 /// Passive 16-shard lock-striped O(1) bounded-LRU decoded page cache.
 ///
 /// Stores immutable `Arc<V>` entries strictly funded by `MemoryBudget` reservations and
 /// supports immediate per-unit cryptographic erasure invalidation via [`Self::invalidate_unit`].
 pub struct DecodedBatchCache<V: ?Sized + Send + Sync + 'static> {
-    shards: [Mutex<Shard<V>>; DECODED_CACHE_SHARDS],
+    shards: [PaddedShard<V>; DECODED_CACHE_SHARDS],
     memory: Arc<MemoryBudget>,
     max_bytes: usize,
     evict_cursor: AtomicUsize,
-    hits: AtomicU64,
-    misses: AtomicU64,
     evictions: AtomicU64,
     erasure_invalidations: AtomicU64,
     resident_bytes: AtomicUsize,
@@ -276,12 +291,10 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         let effective_max = max_bytes.min(parent_memory.limit_bytes());
         let memory = parent_memory.scope_with_limit(effective_max);
         Self {
-            shards: std::array::from_fn(|_| Mutex::new(Shard::default())),
+            shards: std::array::from_fn(|_| PaddedShard::default()),
             memory,
             max_bytes: effective_max,
             evict_cursor: AtomicUsize::new(0),
-            hits: AtomicU64::new(0),
-            misses: AtomicU64::new(0),
             evictions: AtomicU64::new(0),
             erasure_invalidations: AtomicU64::new(0),
             resident_bytes: AtomicUsize::new(0),
@@ -306,9 +319,15 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     }
 
     pub fn stats(&self) -> DecodedCacheStats {
+        let mut hits = 0u64;
+        let mut misses = 0u64;
+        for shard in &self.shards {
+            hits = hits.saturating_add(shard.hits.load(Ordering::Relaxed));
+            misses = misses.saturating_add(shard.misses.load(Ordering::Relaxed));
+        }
         DecodedCacheStats {
-            hits: self.hits.load(Ordering::Relaxed),
-            misses: self.misses.load(Ordering::Relaxed),
+            hits,
+            misses,
             evictions: self.evictions.load(Ordering::Relaxed),
             erasure_invalidations: self.erasure_invalidations.load(Ordering::Relaxed),
             resident_bytes: self.resident_bytes.load(Ordering::Acquire),
@@ -322,17 +341,18 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     }
 
     pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<Arc<V>> {
+        let shard_idx = key.shard_index();
         if self.max_bytes == 0 {
-            self.misses.fetch_add(1, Ordering::Relaxed);
+            self.shards[shard_idx].misses.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        let shard_idx = key.shard_index();
-        let candidate = self.shards[shard_idx].lock().get(key);
+        let shard = &self.shards[shard_idx];
+        let candidate = shard.inner.lock().get(key);
         let hit = candidate.filter(|value| accepts(value.as_ref()));
         if hit.is_some() {
-            self.hits.fetch_add(1, Ordering::Relaxed);
+            shard.hits.fetch_add(1, Ordering::Relaxed);
         } else {
-            self.misses.fetch_add(1, Ordering::Relaxed);
+            shard.misses.fetch_add(1, Ordering::Relaxed);
         }
         hit
     }
@@ -350,7 +370,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         // Fast path: handle replacement, local shard LRU eviction, and insertion under one shard lock.
         let mut dropped_nodes = Vec::new();
         {
-            let mut shard = self.shards[shard_idx].lock();
+            let mut shard = self.shards[shard_idx].inner.lock();
             if let Some(old) = shard.remove_key(&key) {
                 self.account_removed(old.size_bytes, 1);
                 dropped_nodes.push(old);
@@ -386,7 +406,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
             let start = self.evict_cursor.fetch_add(1, Ordering::Relaxed) & (DECODED_CACHE_SHARDS - 1);
             for offset in 0..DECODED_CACHE_SHARDS {
                 let idx = (start + offset) & (DECODED_CACHE_SHARDS - 1);
-                let evicted = self.shards[idx].lock().pop_lru();
+                let evicted = self.shards[idx].inner.lock().pop_lru();
                 if let Some(node) = evicted {
                     evicted_any = true;
                     self.account_removed(node.size_bytes, 1);
@@ -417,7 +437,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         size_bytes: usize,
         reservation: Arc<MemoryReservation>,
     ) -> bool {
-        let mut shard = self.shards[shard_idx].lock();
+        let mut shard = self.shards[shard_idx].inner.lock();
         if let Some(old) = shard.remove_key(&key) {
             self.account_removed(old.size_bytes, 1);
             drop(old);
@@ -434,7 +454,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     pub fn invalidate_unit(&self, unit: &ObjectKey) -> usize {
         let mut purged_entries = 0usize;
         for shard in &self.shards {
-            let removed = shard.lock().remove_unit(unit);
+            let removed = shard.inner.lock().remove_unit(unit);
             if !removed.is_empty() {
                 let count = removed.len();
                 let bytes: usize = removed.iter().map(|node| node.size_bytes).sum();
@@ -462,7 +482,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
             let start = self.evict_cursor.fetch_add(1, Ordering::Relaxed) & (DECODED_CACHE_SHARDS - 1);
             for offset in 0..DECODED_CACHE_SHARDS {
                 let idx = (start + offset) & (DECODED_CACHE_SHARDS - 1);
-                let evicted = self.shards[idx].lock().pop_lru();
+                let evicted = self.shards[idx].inner.lock().pop_lru();
                 if let Some(node) = evicted {
                     evicted_any = true;
                     let bytes = node.size_bytes;
@@ -486,7 +506,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     pub fn clear(&self) -> usize {
         let mut cleared = 0usize;
         for shard in &self.shards {
-            let removed = shard.lock().clear();
+            let removed = shard.inner.lock().clear();
             if !removed.is_empty() {
                 let count = removed.len();
                 let bytes: usize = removed.iter().map(|node| node.size_bytes).sum();
@@ -724,5 +744,40 @@ mod tests {
         assert_eq!(cache.resident_bytes(), 0);
         assert_eq!(cache.entry_count(), 0);
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn sharded_hit_and_miss_counters_aggregate_exact_totals_across_threads() {
+        let budget = MemoryBudget::new(1 << 20);
+        let cache = Arc::new(DecodedBatchCache::<usize>::new(1 << 20, Arc::clone(&budget)));
+        let u = unit("unit/sharded-counters");
+        let num_pages = 32usize;
+        for p in 0..num_pages {
+            assert!(cache.insert(DecodedCacheKey::new(u.clone(), p, 1), Arc::new(p), 64));
+        }
+
+        let threads = 8usize;
+        let iters = 1000usize;
+        let barrier = Arc::new(Barrier::new(threads));
+        std::thread::scope(|scope| {
+            for tid in 0..threads {
+                let cache = Arc::clone(&cache);
+                let barrier = Arc::clone(&barrier);
+                let u = u.clone();
+                scope.spawn(move || {
+                    barrier.wait();
+                    for i in 0..iters {
+                        let hit_key = DecodedCacheKey::new(u.clone(), (tid * 7 + i) % num_pages, 1);
+                        assert!(cache.get(&hit_key).is_some());
+                        let miss_key = DecodedCacheKey::new(u.clone(), num_pages + ((tid + i) % 16), 1);
+                        assert!(cache.get(&miss_key).is_none());
+                    }
+                });
+            }
+        });
+
+        let stats = cache.stats();
+        assert_eq!(stats.hits, (threads * iters) as u64);
+        assert_eq!(stats.misses, (threads * iters) as u64);
     }
 }

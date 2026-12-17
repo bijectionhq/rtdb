@@ -640,7 +640,7 @@ impl<'a> Reader<'a> {
                     iids.dedup();
                     let mut no_audit = super::super::page_reader::NoAudit;
                     let mut histories = self.seek_histories_opened(
-                        table, &tries, &keyed, &iids, &mut decoded, versions, open, charge,
+                        table, &tries, &keyed, &iids, None, &mut decoded, versions, open, charge,
                         &mut no_audit, history_query.as_ref(), stats.as_deref_mut(),
                     ).await?;
                     for (key, iid) in batch {
@@ -734,6 +734,92 @@ impl<'a> Reader<'a> {
         work.pages = decoded.len() as u64;
         work.versions = decoded.values().fold(work.versions, |total, rows| total.saturating_add(*rows));
         Ok(RangeSeek { entries, work })
+    }
+
+    /// Resolves visible or retained histories directly for sorted, deduplicated physical [`Iid`]s
+    /// without running a Pass-1 `_id` nomination scan, loading each overlapping persisted leaf page
+    /// at most once with optional `RTDBDIR3` zone-map pruning and put-column projection.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn seek_iids_projecting_with_zone_map<E: HistoryEvent + Send>(
+        &self,
+        table: &TableRef,
+        iids: &[Iid],
+        put_columns: Option<&[String]>,
+        versions: SeekVersions,
+        open: &OpenEvent<'_, E>,
+        zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+        mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+        charge: &mut ChargeEvent<'_, E>,
+    ) -> Result<(Vec<Vec<E>>, OrderedWork)> {
+        if iids.is_empty() {
+            return Ok((Vec::new(), OrderedWork::default()));
+        }
+        debug_assert!(iids.windows(2).all(|w| w[0] < w[1]), "seek_iids requires sorted, deduplicated IIDs");
+        let erased = self.snapshot.lineage_erasures();
+        let effective_query: Option<std::borrow::Cow<'_, rtdb_format::zone_map::ZoneMapQuery>> =
+            match zone_map {
+                Some(q) if q.prune_closed_units && q.closed_unit_digests.is_empty() && erased.has_closed_units() => {
+                    let mut augmented = q.clone();
+                    augmented.closed_unit_digests = erased.closed_units().collect();
+                    Some(std::borrow::Cow::Owned(augmented))
+                }
+                Some(q) => Some(std::borrow::Cow::Borrowed(q)),
+                None if erased.has_closed_units() => Some(std::borrow::Cow::Owned(
+                    rtdb_format::zone_map::ZoneMapQuery::unrestricted()
+                        .with_closed_units(erased.closed_units().collect()),
+                )),
+                None => None,
+            };
+        let history_query = effective_query
+            .as_deref()
+            .map(rtdb_format::zone_map::ZoneMapQuery::for_history_resolution)
+            .filter(|q| !q.is_unrestricted());
+        let extra: Vec<_> = unit_mask_columns(erased, table)
+            .iter()
+            .copied()
+            .filter(|column| put_columns.is_some_and(|columns| !columns.iter().any(|name| name.as_str() == *column)))
+            .collect();
+        let with_units = put_columns.filter(|_| !extra.is_empty()).map(|columns| {
+            let mut columns = columns.to_vec();
+            columns.extend(extra.iter().map(|column| (*column).to_owned()));
+            columns
+        });
+        let source_columns = with_units.as_deref().or(put_columns);
+
+        let tries = self.history_files(table);
+        let mut keyed = Vec::with_capacity(tries.len());
+        if let Some(entry) = self.snapshot.table_entry(table) {
+            for trie in &tries {
+                let mut opened = super::super::page_reader::KeyedTrie::open(
+                    self.storage, &self.memory, &entry.slug, trie,
+                ).await?;
+                if !opened.pages.is_empty() {
+                    opened.ensure_open(&self.memory).await?;
+                }
+                keyed.push(opened);
+            }
+        }
+        let mut decoded = BTreeMap::<(usize, usize), u64>::new();
+        let mut no_audit = super::super::page_reader::NoAudit;
+        let histories = self.seek_histories_opened(
+            table,
+            &tries,
+            &keyed,
+            iids,
+            source_columns,
+            &mut decoded,
+            versions,
+            open,
+            charge,
+            &mut no_audit,
+            history_query.as_ref(),
+            stats.as_deref_mut(),
+        ).await?;
+        let work = OrderedWork {
+            pages: decoded.len() as u64,
+            versions: decoded.values().copied().sum(),
+        };
+        Ok((histories, work))
     }
 
     /// Finds the first distinct admitted puts, skipping file pages past the settled IID frontier.
@@ -949,6 +1035,7 @@ impl<'a> Reader<'a> {
     #[allow(clippy::too_many_arguments)]
     async fn seek_histories_opened<E: HistoryEvent + Send, A: super::super::page_reader::AuditSink>(
         &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &[super::super::page_reader::KeyedTrie], iids: &[Iid],
+        put_columns: Option<&[String]>,
         decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
         open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
         audit: &mut A,
@@ -1020,12 +1107,13 @@ impl<'a> Reader<'a> {
                     }
                     in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
                     let memory_ref = &self.memory;
+                    let page_cols = if A::ENABLED { None } else { put_columns };
                     if !in_flight.is_empty() { self.storage.record_lookahead(); }
                     in_flight.push_back(async move {
                         if !keyed_trie.admits_points(page, iids, memory_ref).await? {
                             return Ok::<_, Anomaly>((page, bounds, newest, est_bytes, None));
                         }
-                        let (events, charge_res) = keyed_trie.opened_event_batch(page, memory_ref, None).await?;
+                        let (events, charge_res) = keyed_trie.opened_event_batch(page, memory_ref, page_cols).await?;
                         Ok((page, bounds, newest, est_bytes, Some((events, charge_res))))
                     });
                 }
@@ -1757,7 +1845,9 @@ mod batch_tests {
         let tables = TableCatalog::default().with_entries_for([table.clone()]).unwrap();
         let tries = TrieCatalog::default().with_live_tries(table.clone(), [trie]).unwrap();
         let live = LiveIndex::new(None, TrieConfig::default());
+        let lineage_for_iid = lineage.clone();
         let snapshot = Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(live), lineage);
+        let snapshot_for_iid = snapshot.clone();
 
         let make_delayed_pool = || {
             let data_reads = Arc::new(AtomicU64::new(0));
@@ -1861,6 +1951,40 @@ mod batch_tests {
         assert!(
             limit_elapsed < serial_elapsed / 3,
             "LIMIT 1 seek must exit promptly: limit={limit_elapsed:?}, serial={serial_elapsed:?}",
+        );
+
+        // 5. Direct batched IID lookup skips Pass-1 `_id` nomination and reads each page at most once!
+        let (iid_pool, iid_reads, _) = make_delayed_pool();
+        let iid_reader = Reader::whole(snapshot_for_iid, &iid_pool, Arc::clone(&memory))
+            .with_prefetch(PrefetchConfig::default());
+        let mut all_iids: Vec<Iid> = (0..NUM_PAGES)
+            .map(|p| lineage_for_iid.table(&table).of(&EntityId::Binary(format!("row-{p:02}").into_bytes())))
+            .collect();
+        all_iids.sort();
+        all_iids.dedup();
+        let mut iid_stats = crate::persisted::page_reader::ZoneMapPruningStats::default();
+        let open = iid_reader.projection(&table, &|ev| Ok(Some(ev.header().iid)));
+        let (iid_histories, iid_work) = iid_reader
+            .seek_iids_projecting_with_zone_map(
+                &table,
+                &all_iids,
+                Some(&["_id".to_owned(), "val".to_owned()]),
+                SeekVersions::Visible,
+                &open,
+                None,
+                Some(&mut iid_stats),
+                &mut |_| Ok(()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(iid_histories.len(), NUM_PAGES);
+        assert!(iid_histories.iter().all(|h| h.len() == 1));
+        assert_eq!(iid_work.pages, NUM_PAGES as u64);
+        assert_eq!(iid_stats.pages_decoded, NUM_PAGES as u64);
+        assert_eq!(
+            iid_reads.load(Ordering::SeqCst),
+            NUM_PAGES as u64 * reads_per_page,
+            "direct IID seek must read each persisted page once with 0 Pass-1 scans",
         );
     }
 }

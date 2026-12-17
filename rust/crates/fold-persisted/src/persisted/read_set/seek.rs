@@ -216,6 +216,84 @@ pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     ).await
 }
 
+/// Fetches visible projected histories directly for sorted, deduplicated physical [`Iid`]s
+/// without a Pass-1 `_id` nomination scan, loading each overlapping persisted leaf page
+/// at most once with optional `RTDBDIR3` zone-map pruning and put-column projection.
+///
+/// Cold tables absent from `head`'s resident view are made resident for this read automatically.
+#[allow(clippy::too_many_arguments)]
+pub async fn seek_iids_projected_with_zone_map<T: Send>(
+    head: &impl ReadBasis,
+    storage: &Arc<BufferPool>,
+    table: &TableRef,
+    at: Cut,
+    iids: &[Iid],
+    put_columns: Option<&[String]>,
+    admission: &mut Admission,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+    retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<(Vec<Vec<ProjectedEvent<T>>>, OrderedWork)> {
+    seek_iids_projected_with_zone_map_prefetch(
+        head,
+        storage,
+        table,
+        at,
+        iids,
+        put_columns,
+        admission,
+        zone_map,
+        stats,
+        crate::persisted::page_reader::PrefetchConfig::default(),
+        project,
+        retained_bytes,
+    ).await
+}
+
+/// Variant of [`seek_iids_projected_with_zone_map`] accepting an explicit
+/// [`crate::persisted::page_reader::PrefetchConfig`].
+#[allow(clippy::too_many_arguments)]
+pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send>(
+    head: &impl ReadBasis,
+    storage: &Arc<BufferPool>,
+    table: &TableRef,
+    at: Cut,
+    iids: &[Iid],
+    put_columns: Option<&[String]>,
+    admission: &mut Admission,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    prefetch: crate::persisted::page_reader::PrefetchConfig,
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync,
+    retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<(Vec<Vec<ProjectedEvent<T>>>, OrderedWork)> {
+    if iids.is_empty() {
+        return Ok((Vec::new(), OrderedWork::default()));
+    }
+    let missing = head.unresident([table]);
+    let resident;
+    let head = if missing.is_empty() {
+        head
+    } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch);
+    let open = reader.projection(table, &project);
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.seek_iids_projecting_with_zone_map(
+        table,
+        iids,
+        put_columns,
+        SeekVersions::Visible,
+        &open,
+        zone_map,
+        stats,
+        &mut |event| charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes))),
+    ).await
+}
+
 /// Zone-map-pruned variant of [`seek_ranges`], skipping non-matching `RTDBDIR3` pages in O(1)
 /// before fetching or decompressing them.
 #[allow(clippy::too_many_arguments)]
