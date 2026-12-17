@@ -528,6 +528,9 @@ entity TypedRead {
 
     invariant ExpiredAndErasedReadAbsent {
         -- A row whose _expires has passed at the cut, and a version an erase masked, reads as absent.
+        -- The one exception is a row page read in primary order under the expiry projection: it answers an expired-but-unswept
+        -- row's system columns, never a declared column, so the row's owner can judge its lifetime before the sweep.
+        -- expired_rows_answered counts expired rows answered with a declared column.
         expired_rows_answered == 0 and erased_versions_answered == 0
     }
 

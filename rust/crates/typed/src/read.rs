@@ -303,8 +303,10 @@ pub trait SectionSource: OwnerSectionSource {
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
     fn reads_point_cells(&self, _table: &TableRef) -> bool { false }
 
-    fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: std::num::NonZeroUsize, budget: &mut Self::Budget)
-        -> impl Future<Output = Result<RowWindow>> + Send;
+    /// Rows live at `live_at`, the cut's system time when `None`.
+    fn primary_rows(
+        &self, def: &Defined, ranges: &[RowRange], limit: std::num::NonZeroUsize, live_at: Option<Timestamp>, budget: &mut Self::Budget,
+    ) -> impl Future<Output = Result<RowWindow>> + Send;
     fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
@@ -1399,7 +1401,9 @@ impl<'a> PageOperator<'a> {
     fn select(
         query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a [u8]>,
     ) -> Self {
-        if unit.is_none() && query.staged.is_empty()
+        // An expiry projection reads expired rows, which only the primary row plan holds.
+        let expiry = matches!(&query.shape, Shape::Rows { project, .. } if project.admits_expired());
+        if unit.is_none() && query.staged.is_empty() && !expiry
             && let Some(ordered) = Self::ordered(query, def, visibility, access)
         {
             return Self::Ordered(ordered);

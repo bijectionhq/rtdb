@@ -744,7 +744,9 @@ pub(super) async fn answer<S: SectionSource>(
         return Err(unbounded("The primary row window cannot open every selected destination"));
     }
     let takes = ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse);
-    let window = source.primary_rows(defined, &takes, rows, budget).await?;
+    // An expiry projection returns no declared column, so it may show the system columns of an expired row.
+    let live_at = project.admits_expired().then_some(Timestamp::MIN);
+    let window = source.primary_rows(defined, &takes, rows, live_at, budget).await?;
     let path = if id_order.is_none() { AccessPath::PrimaryKeySeek }
         else if query.predicate.every_place() { AccessPath::WholeTable }
         else { AccessPath::PlaceSeek };

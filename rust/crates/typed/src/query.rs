@@ -44,12 +44,16 @@ use super::{
 pub enum Projection {
     All,
     Columns(BTreeSet<String>),
+    /// Only the system columns, of expired-but-unswept rows too: the lifetime a row's owner judges.
+    /// No declared column comes back, and only a row page read in primary order may ask for it.
+    Expiry,
 }
 
 impl Projection {
     pub(crate) fn check(&self, def: &TableDef) -> Result<(), String> {
         match self {
             Self::All => Ok(()),
+            Self::Expiry => Err("Only a row page read in primary order reads expired rows".into()),
             Self::Columns(columns) => match columns.iter().find(|column| def.column(column).is_none()) {
                 Some(column) => Err(format!("Table {} has no column {column}", def.table)),
                 None => Ok(()),
@@ -61,8 +65,12 @@ impl Projection {
         match self {
             Self::All => true,
             Self::Columns(columns) => columns.contains(column),
+            Self::Expiry => false,
         }
     }
+
+    /// Whether the answer admits rows whose expiry has passed.
+    pub fn admits_expired(&self) -> bool { matches!(self, Self::Expiry) }
 
     pub fn apply(&self, mut row: Row) -> Row {
         row.columns.retain(|name, _| self.keeps(name));
@@ -223,7 +231,7 @@ impl Query {
                 && self.predicate.valid == ValidSelect::All && self.staged.is_empty() && self.section_after.is_none() => Ok(()),
             Shape::Describe => Err("Describe selects only a table".into()),
             Shape::Rows { project: projection, order, after, .. } => {
-                project(projection)?;
+                if !projection.admits_expired() { project(projection)?; }
                 check_order(order, def)?;
                 if crate::read::primary_order(self, order) {
                     return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time);
@@ -259,7 +267,7 @@ impl Query {
                 Ok(())
             }
             Shape::PrimaryRows { project: projection, after, .. } => {
-                project(projection)?;
+                if !projection.admits_expired() { project(projection)?; }
                 if !self.staged.is_empty() || self.section_after.is_some() {
                     return Err("A primary row page requires a committed view and a storage-key continuation".into());
                 }

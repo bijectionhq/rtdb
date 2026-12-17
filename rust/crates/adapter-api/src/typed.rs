@@ -639,6 +639,7 @@ fn projection(projection: Option<&proto::Projection>) -> Projection {
     use proto::projection::Projection as Wire;
     match projection.and_then(|projection| projection.projection.as_ref()) {
         Some(Wire::Columns(columns)) => Projection::Columns(columns.names.iter().cloned().collect()),
+        Some(Wire::Expiry(_)) => Projection::Expiry,
         Some(Wire::All(_)) | None => Projection::All,
     }
 }

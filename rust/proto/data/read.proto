@@ -79,6 +79,9 @@ message Projection {
   oneof projection {
     Empty all = 1;
     Columns columns = 2;
+    // Only the system columns, of expired-but-unswept rows too: the lifetime a row's owner judges.
+    // Only a row page read in primary order may ask for it.
+    Empty expiry = 3;
   }
 }
 

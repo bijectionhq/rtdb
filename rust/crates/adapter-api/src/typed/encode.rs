@@ -217,6 +217,7 @@ fn projection_to_wire(project: &Projection) -> proto::Projection {
         Projection::Columns(columns) => Wire::Columns(Columns {
             names: columns.iter().cloned().collect(),
         }),
+        Projection::Expiry => Wire::Expiry(proto::Empty {}),
     };
     proto::Projection {
         projection: Some(projection),

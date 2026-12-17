@@ -185,7 +185,8 @@ impl SectionSource for MemorySections<'_> {
         Ok(entries)
     }
 
-    async fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, budget: &mut Budget) -> Result<RowWindow> {
+    async fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<RowWindow> {
+        let live_at = live_at.unwrap_or(self.cut.system_time);
         let table = &self.state.tables[&def.def.table];
         let visibility = table.visibility.as_ref();
         let access = self.scope.for_table(visibility.is_some());
@@ -203,7 +204,7 @@ impl SectionSource for MemorySections<'_> {
                 window.admit_history(history.len(), def.def.valid_time)?;
                 let mut live = false;
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
-                    if row.live_at(self.cut.system_time.0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
+                    if row.live_at(live_at.0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
                         window.push(event.version, (row, event.origin(self.database.id)))?;
                         live = true;

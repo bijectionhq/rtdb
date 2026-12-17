@@ -1226,7 +1226,10 @@ impl SectionSource for DurableSections<'_> {
     }
 
 
-    async fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, budget: &mut ReadBudget) -> Result<RowWindow> {
+    async fn primary_rows(
+        &self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, live_at: Option<Timestamp>, budget: &mut ReadBudget,
+    ) -> Result<RowWindow> {
+        let live_at = live_at.unwrap_or(self.cut.system_time);
         let table = def.def.table.table_ref();
         let mut window = RowWindow::new(limit);
         let wanted = limit.get() + 1;
@@ -1234,7 +1237,7 @@ impl SectionSource for DurableSections<'_> {
         let access = self.scope.for_table(visibility.is_some());
         let mut allowance = RowWindowAllowance::new(limit);
         let counts = |events: &[ProjectedEvent<TypedPut>]| events.iter().any(|event| {
-            event.put.as_ref().is_some_and(|(row, _)| row.live_at(self.cut.system_time.0))
+            event.put.as_ref().is_some_and(|(row, _)| row.live_at(live_at.0))
         });
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
@@ -1272,7 +1275,7 @@ impl SectionSource for DurableSections<'_> {
                 window.candidates += usize::from(counts(&events));
                 let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
                 window.set_frontier(key.clone());
-                visit_row_versions(&self.range, self.cut, self.cut.system_time, def.def.valid_time, events, |version, row| {
+                visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time, events, |version, row| {
                     budget.charge(row.0.charged_bytes() as u64)?;
                     window.push(version, row)
                 }).await?;
@@ -3207,6 +3210,7 @@ fn plan_typed_covering_query(
                             requested.push(col.clone());
                         }
                     }
+                    Projection::Expiry => return None,
                 }
                 let eff_limit = rtdb_typed::query::effective_limit(*limit);
                 let shape = if !has_fork_ancestry
