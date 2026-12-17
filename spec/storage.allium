@@ -79,6 +79,7 @@
 -- A denied response never establishes a missing lock configuration, an aborted upload or a settled deletion.
 -- A bare S3 404 can establish absence, but a specific service code must identify the requested resource.
 -- A missing bucket never proves an object, upload or lock configuration absent.
+-- Logkeeper reads of directory heads, annexes and hints also refuse a missing bucket or version as evidence of key absence.
 -- S3 multipart completion sends each part's number, ETag and the base64 SHA-256 sent with that part.
 -- S3 staged uploads with tokens that lack part checksums can be aborted or checked for prior completion, and must be restaged to complete.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.

@@ -80,8 +80,8 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     let [
         register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census,
         hint_write, advance_provision, advance_read, advance_create_check, delta_create, advance_create, advance_swap_check,
-        delta_append, advance_swap, unavailable_directory,
-    ] = <[SignedRequest; 18]>::try_from(requests).ok().unwrap();
+        delta_append, advance_swap, missing_bucket, unavailable_directory,
+    ] = <[SignedRequest; 19]>::try_from(requests).ok().unwrap();
     let register_key = format!("registers/{}", enrollment.as_str());
     register_read.assert_object("GET", &register_key);
     let facts = crate::iam::Facts {
@@ -135,6 +135,7 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     assert_eq!(advance_swap.headers["if-match"], "\"view-1\"");
     assert!(!advance_swap.headers.contains_key("if-none-match"));
     let other = Scope { pool: PoolId::new(db.pool.domain.clone(), PoolName::new("p2").unwrap()), ..scope };
+    missing_bucket.assert_object("GET", &directory_head_key(&other));
     unavailable_directory.assert_object("GET", &directory_head_key(&other));
     assert!(head.starts_with("head/d1/"));
     assert!(annex.starts_with("head-annex/d1/"));
@@ -229,6 +230,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
             ("304 Not Modified", "etag: \"view-1\"\r\n", ""),
             ("200 OK", "etag: \"delta-2\"\r\n", ""),
             ("200 OK", "etag: \"view-2\"\r\n", ""),
+            ("404 Not Found", "", "<Error><Code>NoSuchBucket</Code></Error>"),
             ("403 Forbidden", "", "<Error><Code>AccessDenied</Code></Error>"),
         ];
         let mut requests = Vec::new();
@@ -309,6 +311,8 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
             pool: PoolId::new(db.pool.domain.clone(), PoolName::new("p2").unwrap()),
         };
         let denied_key = directory_head_key(&denied_scope);
+        let read = media.get(&denied_key).await;
+        assert!(matches!(read, Err(RegisterError::Failed(_))), "{read:?}");
         let mut unopened = ViewFollower::new(denied_scope);
         assert_eq!(unopened.refresh(media.as_ref(), &verifier).await,
             Err(RegisterError::denied(logkeeper_contract::ObjectOperation::Get, denied_key)));
