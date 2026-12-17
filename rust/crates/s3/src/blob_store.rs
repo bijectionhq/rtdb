@@ -640,7 +640,7 @@ fn version_request_matches(
 ) -> bool {
     let bound = page.max_keys().unwrap_or(max_keys).min(max_keys);
     let returned = page.versions().len() + page.delete_markers().len();
-    usize::try_from(bound).is_ok_and(|limit| returned <= limit)
+    usize::try_from(bound).is_ok_and(|limit| limit > 0 && returned <= limit)
         && page.name().is_none_or(|name| name == bucket)
         && page.prefix().is_none_or(|value| value == prefix.unwrap_or_default())
         && page.key_marker().is_none_or(|key| key == markers.map_or("", |m| m.key.as_str()))
@@ -1589,6 +1589,14 @@ mod tests {
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
         };
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    #[test]
+    fn a_zero_capacity_version_page_cannot_settle_erasure() {
+        let page = ListObjectVersionsOutput::builder().prefix("fork").is_truncated(false);
+        let accepts = |page| version_request_matches(&page, "bucket", Some("fork"), None, 1);
+        assert!(!accepts(page.clone().max_keys(0).build()));
+        assert!(accepts(page.max_keys(1).build()));
     }
 
     #[test]

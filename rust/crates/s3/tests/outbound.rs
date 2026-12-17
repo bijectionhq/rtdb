@@ -97,6 +97,10 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
                     "<NextContinuationToken>more</NextContinuationToken></ListBucketResult>",
                 ), None),
                 ("GET /test-bucket?list-type=2", "200 OK", "", concat!(
+                    "<ListBucketResult><MaxKeys>0</MaxKeys>",
+                    "<IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>",
+                ), None),
+                ("GET /test-bucket?list-type=2", "200 OK", "", concat!(
                     "<ListBucketResult><Name>test-bucket</Name><Prefix>registers/</Prefix>",
                     "<IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>",
                 ), None),
@@ -170,6 +174,7 @@ async fn probe_and_exercise_registers(has_lifecycle: bool) {
         assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
         assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
         let ctx = ReadContext::foreground();
+        assert!(matches!(provider.registers.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));
         assert!(matches!(provider.registers.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));
         let empty = provider.registers.list_page(None, None, 1, &ctx).await.unwrap();
         assert!(empty.entries.is_empty() && empty.next.is_none());
