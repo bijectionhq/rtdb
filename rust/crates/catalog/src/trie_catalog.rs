@@ -184,6 +184,17 @@ impl TrieSections {
     }
 }
 
+impl crate::PublishedUnitSet {
+    /// The exact unit set `descriptor` names, `None` where it names none.
+    pub(crate) fn of(descriptor: &catalog_pb::publication::File) -> Result<Option<Self>> {
+        match (&descriptor.unit_set, descriptor.unit_count) {
+            (Some(object), Some(count)) if count > 0 => Ok(Some(Self { object: PublishedObject::from_wire(object, "unit set")?, count })),
+            (None, None) => Ok(None),
+            _ => Err(invalid("A unit set requires an object and a positive unit count")),
+        }
+    }
+}
+
 /// One object a published trie's descriptor names: its name, the key a reader reads it under, and what the descriptor
 /// records of its stored bytes.
 #[derive(Clone, Debug, PartialEq)]
@@ -243,13 +254,7 @@ impl CatalogTrie {
             let size = metadata_file_size.ok_or_else(|| invalid("A published file with a run index has no metadata length"))?;
             index.validate_length(size)?;
         }
-        let unit_set = match (&descriptor.unit_set, descriptor.unit_count) {
-            (Some(object), Some(count)) if count > 0 => Some(crate::PublishedUnitSet {
-                object: PublishedObject::from_wire(object, "unit set")?, count,
-            }),
-            (None, None) => None,
-            _ => return Err(invalid("A unit set requires an object and a positive unit count")),
-        };
+        let unit_set = crate::PublishedUnitSet::of(descriptor)?;
         let derived = descriptor.artefacts.iter().map(|file| {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
             Ok((record, PublishedObject::of(&file.object, "derived")?))
