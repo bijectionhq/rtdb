@@ -2,6 +2,7 @@ use crate::Tag;
 use std::{path::Path, time::Duration};
 
 use bytes::Bytes;
+use logkeeper_proto::{Attempt, MutationSends, Sent};
 use rtdb_value::position::PhysicalObjectVersion;
 
 use crate::{
@@ -27,21 +28,38 @@ const FIRST_RESEND_PAUSE: Duration = Duration::from_millis(100);
 
 /// Creates `key` holding `bytes`, whose digest is `digest`. An adapter sends a create once and answers an unknown outcome
 /// with `Error::Remote`. Sending it again is sound here and only here: `Occupied` is settled by content, so it does not
-/// matter which send landed. A register create has no such identity and is never sent again.
+/// matter which send landed. Once any send answers unknown, a later definite refusal speaks for that resend only and
+/// never downgrades the call from unknown (`MutationSends`). A register create has no such identity and is never sent again.
 async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, digest: [u8; 32]) -> Result<Published> {
     let size = bytes.len() as u64;
     let mut pause = FIRST_RESEND_PAUSE;
-    let mut sends = 1;
+    let mut attempts = 1;
+    let mut sends = MutationSends::default();
+    let mut unknown_error: Option<Error> = None;
     loop {
         match store.create(key, bytes.clone()).await {
-            Ok(CreateOutcome::Created(tag)) => return Ok(Published { digest, size, tag, version: None }),
-            Ok(CreateOutcome::Occupied) => return verify_occupied(store, key, digest, size).await,
-            Err(Error::Remote { .. }) if sends < PUBLISH_SENDS => {
-                tokio::time::sleep(pause).await;
-                pause *= 4;
-                sends += 1;
+            Ok(CreateOutcome::Created(tag)) => {
+                sends.record(Sent::Committed);
+                return Ok(Published { digest, size, tag, version: None });
             }
-            Err(error) => return Err(error),
+            Ok(CreateOutcome::Occupied) => return verify_occupied(store, key, digest, size).await,
+            Err(error @ Error::Remote { .. }) => {
+                sends.record(Sent::Unknown);
+                if attempts < PUBLISH_SENDS {
+                    unknown_error = Some(error);
+                    tokio::time::sleep(pause).await;
+                    pause *= 4;
+                    attempts += 1;
+                } else {
+                    return Err(error);
+                }
+            }
+            Err(error) => {
+                if matches!(sends.record(Sent::Refused), Attempt::Settle) {
+                    return Err(unknown_error.unwrap_or(error));
+                }
+                return Err(error);
+            }
         }
     }
 }

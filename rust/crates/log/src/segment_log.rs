@@ -343,15 +343,17 @@ pub struct Entry<R> {
 impl<R> Entry<R> {
 }
 
-/// A fresh checked keeper round for one database's idle Beacon.
+/// A fresh checked keeper round for one database's idle Beacon, carrying its
+/// verified X-7 true-time bounds.
 pub struct IdleTimeSample {
     database: uuid::Uuid,
     stamps: Stamps,
+    real_time: logkeeper_contract::RealTimeBounds,
 }
 
 impl IdleTimeSample {
     pub fn lower(&self) -> rtdb_value::timestamp::Timestamp {
-        rtdb_value::timestamp::Timestamp(self.stamps.stamps.iter().map(|stamp| stamp.at_us).min().expect("a checked stamp quorum"))
+        rtdb_value::timestamp::Timestamp(self.real_time.earliest_end_us)
     }
 }
 
@@ -737,11 +739,23 @@ impl SegmentLog {
         failure.map_or(Ok(()), Err)
     }
 
-    /// Samples the seated log's keepers for an on-demand Beacon.
+    /// Samples the seated log's keepers for an on-demand Beacon, validating
+    /// X-7 clock bounds and cluster consistency before returning.
     pub async fn sample_idle_time(&self) -> Result<IdleTimeSample> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let segment = seat.segment();
+        let started = std::time::Instant::now();
         let stamps = seat.log.fresh_stamps(&segment).await?;
+        let round_duration_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let nonce = stamps.nonce.as_ref()
+            .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
+        let real_time = stamps.fresh_real_time_bounds(
+            &segment.genesis.header(),
+            nonce,
+            seat.log.verifier.as_ref(),
+            round_duration_us,
+            seat.log.clock_bounds(),
+        ).map_err(crate::time::unwitnessed)?;
         let mut chains = std::collections::BTreeMap::new();
         chains.insert(segment.genesis.predecessor_end(), logkeeper_contract::chain_base(segment.id));
         for stamp in &stamps.stamps {
@@ -760,7 +774,7 @@ impl SegmentLog {
                 return Err(invalid_entry());
             }
         }
-        Ok(IdleTimeSample { database: self.database, stamps })
+        Ok(IdleTimeSample { database: self.database, stamps, real_time })
     }
 
     /// Seals a Beacon's checked time together with every unabsorbed append witness.
@@ -773,9 +787,15 @@ impl SegmentLog {
             return Err(crate::no_writer());
         }
         let stand = seat.stand();
+        let max_ahead = i64::try_from(seat.log.clock_bounds().max_ahead_us).unwrap_or(i64::MAX);
         let mut rounds = seat.witnessed.unfolded_rounds(at);
+        let mut lo = sample.lower().0;
+        for round in &rounds {
+            if let Some(earliest) = round.stamps.earliest() {
+                lo = lo.max(earliest.saturating_sub(max_ahead));
+            }
+        }
         rounds.push(rtdb_history::frame_header::IdleRound { through: at, stamps: sample.stamps });
-        let lo = rounds.iter().filter_map(|round| round.stamps.earliest()).max().ok_or_else(invalid_entry)?;
         let tail = rounds.iter().map(|round| round.stamps.segment).filter(|id| *id != stand.segment.id)
             .collect::<std::collections::BTreeSet<_>>().into_iter()
             .map(|id| stand.tail.iter().find(|segment| segment.id == id)

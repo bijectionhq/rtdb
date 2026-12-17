@@ -370,9 +370,13 @@ impl Work {
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
         let append_witness = seat.is_some_and(|seat| {
-            let lower = seat.witnessed.latest().map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
+            let bounds = seat.log.clock_bounds();
+            let max_ahead = i64::try_from(bounds.max_ahead_us).unwrap_or(i64::MAX);
+            let max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
+            let lower = seat.witnessed.latest()
+                .map_or(Timestamp::MIN, |witness| Timestamp(witness.lo.saturating_sub(max_ahead)))
                 .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
-            let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()));
+            let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()).saturating_add(max_behind));
             self.can_use_append_witness(&durable, lower, ceiling, &snapshot.head().meta)
         });
         let stamp = async {

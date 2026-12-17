@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, Ending, FeedKey,
+    BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, ColdImage, Cut, DbRef, Digest32, EndCause, Ending, FeedKey,
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, QuorumFenceOutcome, ReadResult, Refusal,
     RootBasis, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
@@ -86,6 +86,7 @@ pub struct PoolLog {
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
+    clock_bounds: ClockBounds,
 }
 
 impl PoolLog {
@@ -117,7 +118,20 @@ impl PoolLog {
             append_capacity: None,
             recovery: None,
             cell_write_fence: None,
+            clock_bounds: ClockBounds::DEFAULT,
         }
+    }
+
+    /// Configures the explicit X-7 clock uncertainty bounds applied to every
+    /// witness round and append ceiling on this pool.
+    pub fn with_clock_bounds(mut self, clock_bounds: ClockBounds) -> Self {
+        debug_assert!(clock_bounds.is_valid(), "invalid X-7 ClockBounds");
+        self.clock_bounds = clock_bounds;
+        self
+    }
+
+    pub const fn clock_bounds(&self) -> ClockBounds {
+        self.clock_bounds
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
@@ -180,6 +194,7 @@ impl PoolLog {
             recovery: self.recovery.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
+            clock_bounds: self.clock_bounds,
         }
     }
 }
@@ -204,6 +219,7 @@ pub struct DatabaseLog {
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     restore: Option<RestoreTurn>,
+    clock_bounds: ClockBounds,
 }
 
 impl DatabaseLog {
@@ -278,7 +294,20 @@ impl DatabaseLog {
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
+            clock_bounds: self.clock_bounds,
         }
+    }
+
+    /// The explicit X-7 clock uncertainty envelope enforced on this database's log.
+    pub const fn clock_bounds(&self) -> ClockBounds {
+        self.clock_bounds
+    }
+
+    /// Overrides the X-7 clock uncertainty envelope for this database log handle.
+    pub fn with_clock_bounds(mut self, clock_bounds: ClockBounds) -> Self {
+        debug_assert!(clock_bounds.is_valid(), "invalid X-7 ClockBounds");
+        self.clock_bounds = clock_bounds;
+        self
     }
 
     /// Another database of the same pool, through the same handle: a fork child, or a declared loss's successor.

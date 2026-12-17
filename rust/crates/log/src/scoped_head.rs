@@ -10,10 +10,10 @@ use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{
     BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord,
     Heads, HeadSlot, HeadVersion, Lsn, Next, Predecessor, ReadResult, Refusal, Replication, RetireUnborn,
-    RetireUnbornOutcome, RootBasis, Scope, SealAnnex, SealSettlement, Sealed, SealEnvelope, SegmentReads, SegmentRef,
-    UnbornFenceReceipt, UnknownCause, Versioned, WriteError, WriteResult, settle_unknown_annex,
+    RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed, SealEnvelope, SegmentReads, SegmentRef,
+    UnbornFenceReceipt, UnknownCause, Versioned, WriteError, WriteResult, annex_conflict, settle_annex_outcome,
 };
-use logkeeper_proto::{CasOutcome, settle};
+use logkeeper_proto::put_if_exact;
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::{Cut, Version};
@@ -142,10 +142,7 @@ pub(crate) fn check_seal_predecessor(current: &Versioned<Head>, expected: HeadVe
     if matches!(&current.value, Head::End { cause: EndCause::Split { .. }, .. }) {
         return Err(Refusal::Ended { current: Box::new(current.clone()) });
     }
-    if expected != current.version {
-        return Err(Refusal::HeadMoved { current: Box::new(current.clone()) });
-    }
-    Ok(())
+    current.seal_over(expected).map(|_| ())
 }
 
 fn resume_register_refusal() -> RegisterError {
@@ -660,18 +657,15 @@ impl ScopedHeadRegisters {
             Ok(_) => Ok(record.into()),
             Err(RegisterError::Lost) => {
                 let current = self.read(db, None).await?.head;
-                Err(Refusal::HeadMoved { current: Box::new(current) }.into())
+                Err(annex_conflict(current).into())
             }
             Err(RegisterError::Ambiguous) => {
                 let unknown = || WriteError::unknown(UnknownCause::Register);
-                let current = self.read(db, None).await.map_err(|_| unknown())?.head;
-                match settle_unknown_annex(observed.head.version, &current, &record.annex) {
-                    SealSettlement::Landed => Ok(current),
-                    SealSettlement::Moved | SealSettlement::Reprepare => {
-                        Err(Refusal::HeadMoved { current: Box::new(current) }.into())
-                    }
-                    SealSettlement::Resend | SealSettlement::Superseded | SealSettlement::Stale => Err(unknown()),
+                let current = self.read(db, None).await.map_err(|_| unknown())?;
+                if current.last_seal != observed.last_seal && current.head.version == record.version {
+                    return Err(annex_conflict(current.head).into());
                 }
+                settle_annex_outcome(observed.head.version, current.head, &record.annex)
             }
             Err(error) => Err(read_error(error).into()),
         }
@@ -698,21 +692,7 @@ impl ScopedHeadRegisters {
     }
 
     async fn commit_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {
-        let outcome = CasOutcome::of_put(self.store.put_if(key, bytes.clone(), condition).await)?;
-        match outcome {
-            CasOutcome::Won(tag) => Ok(tag),
-            CasOutcome::Lost(()) => Err(RegisterError::Lost),
-            CasOutcome::Unknown => {
-                let observed = async { Ok::<_, RegisterError>(self.store.get(key).await.ok().flatten()) };
-                let outcome = settle(observed, |(current, tag)| {
-                    if current == bytes { CasOutcome::Won(tag) } else { CasOutcome::<_, ()>::Unknown }
-                }).await?;
-                match outcome {
-                    CasOutcome::Won(tag) => Ok(tag),
-                    CasOutcome::Lost(()) | CasOutcome::Unknown => Err(RegisterError::Ambiguous),
-                }
-            }
-        }
+        put_if_exact(self.store.as_ref(), key, bytes, condition).await
     }
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -1795,6 +1775,88 @@ mod tests {
                 assert_eq!(answer, Err(WriteError::unknown(UnknownCause::Register)));
             }
         }
+    }
+
+    /// An ambiguous control write never claims `Ok` when a seal (including `Head::End`) wins `expected + 1` with the
+    /// same annex bytes, nor when an `A -> B -> A` cycle returns those annex bytes at `expected + 2` (F7-01-1).
+    #[tokio::test]
+    async fn an_ambiguous_control_write_rejects_winning_seal_end_and_aba_return() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let key = head_key(&db);
+        let cold = HeadRecord {
+            db: db.clone(),
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+            version: HeadVersion(1),
+            nonce: 1,
+            annex: HeadAnnex::default().encode().unwrap(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+
+        let store_ours = Arc::new(MemoryRegisters::new());
+        let prep = ScopedHeadRegisters::new(store_ours);
+        let ours = prep.prepare_control(&db, ControlKind::Resume, Bytes::from_static(b"ours")).await.unwrap();
+        let mut expected_annex = HeadAnnex::default();
+        expected_annex.control_digest = Some(ours);
+        let expected_annex = expected_annex.encode().unwrap();
+
+        // Case 1: an End seal wins version 2 carrying the exact same annex bytes -> Refusal::Ended.
+        let ended = HeadRecord {
+            version: HeadVersion(2),
+            nonce: 2,
+            annex: expected_annex.clone(),
+            head: Head::End {
+                end: Lsn(0),
+                chain: EMPTY_CHAIN,
+                last_masking: Lsn(0),
+                root: None,
+                basis: RootBasis::Empty,
+                cause: EndCause::Terminal { last: None, memo: Bytes::new() },
+            },
+            ..cold.clone()
+        };
+        let end_bytes = encode_with_birth(
+            1, RecordedCut::default(), &ended.bytes(), BirthEvidence::default(), HeadVersion(2),
+        ).unwrap();
+        let store = Arc::new(RivalHead { inner: MemoryRegisters::new(), rival: Mutex::new(Some(end_bytes)) });
+        let registers = ScopedHeadRegisters::new(store);
+        logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
+        let before = registers.read(&db, None).await.unwrap();
+        let answer = registers.compare_resume_control(&db, &before, false, ours).await;
+        assert_eq!(answer, Err(Refusal::Ended { current: Box::new(ended.into()) }.into()));
+
+        // Case 2: an open seal wins version 2 (last_seal = 2 != 1) with the exact same annex bytes -> Refusal::HeadMoved.
+        let open_seal = HeadRecord {
+            version: HeadVersion(2),
+            nonce: 2,
+            annex: expected_annex.clone(),
+            ..cold.clone()
+        };
+        let open_seal_bytes = encode_with_birth(
+            2, RecordedCut::default(), &open_seal.bytes(), BirthEvidence::default(), HeadVersion(2),
+        ).unwrap();
+        let store = Arc::new(RivalHead { inner: MemoryRegisters::new(), rival: Mutex::new(Some(open_seal_bytes)) });
+        let registers = ScopedHeadRegisters::new(store);
+        logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
+        let before = registers.read(&db, None).await.unwrap();
+        let answer = registers.compare_resume_control(&db, &before, false, ours).await;
+        assert_eq!(answer, Err(Refusal::HeadMoved { current: Box::new(open_seal.into()) }.into()));
+
+        // Case 3: an A -> B -> A return at version 3 carries the exact same annex bytes -> Unknown(Register).
+        let aba_return = HeadRecord {
+            version: HeadVersion(3),
+            nonce: 1,
+            annex: expected_annex,
+            ..cold.clone()
+        };
+        let aba_bytes = encode_with_birth(
+            1, RecordedCut::default(), &aba_return.bytes(), BirthEvidence::default(), HeadVersion(1),
+        ).unwrap();
+        let store = Arc::new(RivalHead { inner: MemoryRegisters::new(), rival: Mutex::new(Some(aba_bytes)) });
+        let registers = ScopedHeadRegisters::new(store);
+        logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
+        let before = registers.read(&db, None).await.unwrap();
+        let answer = registers.compare_resume_control(&db, &before, false, ours).await;
+        assert_eq!(answer, Err(WriteError::unknown(UnknownCause::Register)));
     }
 
     #[tokio::test]

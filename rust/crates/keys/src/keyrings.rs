@@ -1376,4 +1376,83 @@ mod tests {
         let stored = keyrings.fresh(&object, assigned.seal).await.unwrap();
         assert_eq!(assigned.leased().as_deref(), Some(&stored), "the publication seals under the keyring stored, not a new one");
     }
+
+    /// A serving-region bucket that goes `Busy` immediately after accepting its first armed keyring replace, forcing
+    /// the post-`Unsettled` read-back onto the lagging recovery bucket and the next retry attempt into `Busy`.
+    struct PrimaryBusyAfterWrite {
+        inner: MemoryKeyBucket,
+        arm: std::sync::atomic::AtomicBool,
+        busy: std::sync::atomic::AtomicBool,
+    }
+
+    impl Objects for PrimaryBusyAfterWrite {
+        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+            if path.contains("/keyrings/") && self.busy.load(Ordering::SeqCst) {
+                return Box::pin(async { Err(RegisterError::Busy) });
+            }
+            self.inner.get(path)
+        }
+
+        fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+            if path.contains("/keyrings/") && self.busy.load(Ordering::SeqCst) {
+                return Box::pin(async { Err(RegisterError::Busy) });
+            }
+            let arm = path.contains("/keyrings/") && self.arm.swap(false, Ordering::SeqCst);
+            let put = self.inner.put_if(path, bytes, condition);
+            Box::pin(async move {
+                let tag = put.await?;
+                if arm {
+                    self.busy.store(true, Ordering::SeqCst);
+                }
+                Ok(tag)
+            })
+        }
+    }
+
+    impl Bucket for PrimaryBusyAfterWrite {
+        fn name(&self) -> &str { self.inner.name() }
+        fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> { self.inner.list(prefix) }
+        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
+    }
+
+    #[tokio::test]
+    async fn a_keyring_update_preserves_unsettled_across_later_errors_and_exhaustion() {
+        let clock = Arc::new(ManualLeaseClock::default());
+        let serving = Arc::new(PrimaryBusyAfterWrite {
+            inner: MemoryKeyBucket::new("primary"),
+            arm: Default::default(),
+            busy: Default::default(),
+        });
+        let recovery = Arc::new(RecoveryRefusing {
+            inner: MemoryKeyBucket::new("secondary"),
+            refusing: Default::default(),
+        });
+        let home = Arc::new(PublicationKeyHome::open("test", serving.clone(), recovery.clone()).await.unwrap());
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
+        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock));
+
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([11; 16]));
+        let object = ObjectKey::new("~objects/doubt/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        let before = held(&serving.inner, seal.ring()).await;
+
+        serving.arm.store(true, Ordering::SeqCst);
+        recovery.refusing.store(true, Ordering::SeqCst);
+        let result = keyrings
+            .keyrings
+            .update(seal.lineage, &keyring_name(seal.keyring), |keyring| keyring.puncture_object(0))
+            .await;
+        assert!(
+            matches!(result, Err(keyhome::Error::Unsettled(_))),
+            "a later Busy after an earlier Unsettled must never downgrade doubt: {result:?}"
+        );
+        assert_ne!(
+            held(&serving.inner, seal.ring()).await,
+            before,
+            "the primary actually stored the update on attempt 0"
+        );
+    }
 }

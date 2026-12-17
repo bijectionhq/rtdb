@@ -265,6 +265,21 @@ mod tests {
         assert_eq!(store.sends(), 3);
     }
 
+    /// Once an immutable create answered unknown (`Error::Remote`), a definite refusal on a resend speaks for that
+    /// resend only and never downgrades the call to a definite non-application error.
+    #[tokio::test(start_paused = true)]
+    async fn an_immutable_create_preserves_unknown_when_a_resend_is_refused() {
+        use Fate::{Lands, Refused, Vanishes};
+        let key = ObjectKey::new("a/doubt.bin").unwrap();
+        let bytes = Bytes::from_static(b"hello");
+        for script in [&[Lands, Refused][..], &[Vanishes, Refused][..]] {
+            let store = LostReplies::new(script);
+            let result = publish(&store, &key, bytes.clone()).await;
+            assert!(matches!(result, Err(Error::Remote { .. })), "{script:?}: {result:?}");
+            assert_eq!(store.sends(), 2, "{script:?}");
+        }
+    }
+
     /// A completion whose reply is lost is settled by the content it left. Controls: a completion that did not land keeps
     /// its unknown error, another object at the key surfaces `ConflictingObject`, and definite refusals (denial or aborted
     /// token) never succeed even when matching bytes already occupy the key.

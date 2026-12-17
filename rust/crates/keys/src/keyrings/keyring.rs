@@ -12,6 +12,7 @@ use std::{
 };
 
 use keyhome::{Change, Error, Held, Key32, Result};
+use logkeeper_proto::{MutationSends, Sent};
 use rtdb_crypto::symmetric::fill_random;
 
 use super::{
@@ -189,7 +190,8 @@ impl Keyrings {
     /// Applies `change` to the serving keyring and attempts to follow it in the recovery bucket.
     /// A lost compare-and-swap supplies the next base and a retry reapplies the change to it.
     /// Once a commit answered [`Error::Unsettled`], the change may stand at the primary while a read answers from a
-    /// lagging secondary. A refusal by `change` then proves nothing, so the call answers [`Error::Unsettled`] instead.
+    /// lagging secondary. Any subsequent refusal, error, absence or retry exhaustion preserves [`Error::Unsettled`]
+    /// via [`MutationSends`] rather than downgrading doubt to a definite failure.
     pub async fn update(
         &self,
         lineage: LineageId,
@@ -200,14 +202,33 @@ impl Keyrings {
         let path = path(lineage, name);
         let missing = || Error::NotFound(name.as_str().to_owned());
         let mut stored = home.read(&path).await?.ok_or_else(missing)?;
-        let mut unsettled = None;
+        let mut sends = MutationSends::default();
+        let mut unsettled_msg: Option<String> = None;
+        let preserve_doubt = |sends: &MutationSends, unsettled_msg: &Option<String>, error: Error| {
+            if sends.preserves_doubt() {
+                Error::Unsettled(unsettled_msg.clone().unwrap_or_default())
+            } else {
+                error
+            }
+        };
         for attempt in 0..RETRIES {
-            let current = self.open(lineage, name, stored.payload()).await?;
+            let current = self
+                .open(lineage, name, stored.payload())
+                .await
+                .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?;
             let mut next = current.clone();
             if let Err(refused) = change(&mut next) {
-                return Err(unsettled.map_or(refused, Error::Unsettled));
+                return Err(preserve_doubt(&sends, &unsettled_msg, refused));
             }
-            let sealed = if next == current { None } else { Some(self.seal(lineage, name, &next).await?) };
+            let sealed = if next == current {
+                None
+            } else {
+                Some(
+                    self.seal(lineage, name, &next)
+                        .await
+                        .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?,
+                )
+            };
             let expected = sealed.as_deref().unwrap_or(stored.payload());
             let commit = if let Some(sealed) = &sealed {
                 home.commit(&path, Change::Replace { base: &stored, payload: sealed }).await
@@ -216,25 +237,46 @@ impl Keyrings {
             };
             let (latest, regions) = match commit {
                 Ok(settled) => match settled.held {
-                    Held::Live(latest) => (latest, KeyringCommit::InStep),
+                    Held::Live(latest) => {
+                        if latest.payload() == expected {
+                            sends.record(Sent::Committed);
+                            return Ok(KeyringCommit::InStep);
+                        }
+                        sends.record(Sent::Refused);
+                        (latest, KeyringCommit::InStep)
+                    }
                     Held::Retired => return Err(Error::Punctured),
-                    Held::Absent => return Err(missing()),
+                    Held::Absent => return Err(preserve_doubt(&sends, &unsettled_msg, missing())),
                 },
                 // KeyHome follows the primary even after a lost CAS.
                 // Read back the exact payload before accepting a write whose follow failed.
                 Err(Error::Unsettled(message)) => {
-                    unsettled = Some(message);
-                    (home.read(&path).await?.ok_or_else(missing)?, KeyringCommit::Behind)
+                    sends.record(Sent::Unknown);
+                    unsettled_msg = Some(message);
+                    let latest = home
+                        .read(&path)
+                        .await
+                        .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?
+                        .ok_or_else(|| preserve_doubt(&sends, &unsettled_msg, missing()))?;
+                    (latest, KeyringCommit::Behind)
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    sends.record(Sent::Refused);
+                    return Err(preserve_doubt(&sends, &unsettled_msg, error));
+                }
             };
             if latest.payload() == expected {
+                sends.record(Sent::Committed);
                 return Ok(regions);
             }
             stored = latest;
             tokio::time::sleep(jitter(attempt)).await;
         }
-        Err(Error::Busy(format!("keyring {} kept changing", name.as_str())))
+        Err(preserve_doubt(
+            &sends,
+            &unsettled_msg,
+            Error::Busy(format!("keyring {} kept changing", name.as_str())),
+        ))
     }
 
     pub async fn update_in_step(

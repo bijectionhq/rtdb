@@ -31,6 +31,7 @@ pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{moving, checked_head, log_anomaly, no_writer, write_anomaly, fence_refused, log_error, register_denial, storage_denied, write_error};
 pub use signed_time::{FoldedWitness, WitnessedTime};
 pub use time::{Due, KeeperTime, Verdict, Witnessed, WitnessedDeadline};
+pub use logkeeper_contract::{ClockBounds, RealTimeBounds};
 
 pub mod contract;
 pub mod keeper;

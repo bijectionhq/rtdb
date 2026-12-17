@@ -424,10 +424,14 @@ impl Writes<'_> {
                 let stream = self.database.state().stream;
                 let mut decided_wall_us = None;
                 let mut use_append_witness = append_witness;
+                let append_max_behind = self.database.db_log.seat()
+                    .map_or(0, |seat| i64::try_from(seat.log.clock_bounds().max_behind_us).unwrap_or(i64::MAX));
                 let (now, census_moment) = if use_append_witness {
                     let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
                     let local = self.database.options.wall.now().as_micros();
-                    let proposed = Timestamp(seat.writer.propose_witness_ceiling(local));
+                    let proposed = Timestamp(
+                        seat.writer.propose_witness_ceiling(local).saturating_add(append_max_behind),
+                    );
                     let lower = self.database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
                     let fence = match group_census_fence {
                         Some((epoch, fence)) if epoch == writer_epoch.epoch => fence,
@@ -494,9 +498,21 @@ impl Writes<'_> {
                 let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
                 let census_moment = census_moment.max(writer.pipeline.meta().census_fold().moment_time());
                 let grant = writer.grant_at_floor(stream, census_moment.max(now), rtdb_tx::time_window::TimeWindow::of(request))?;
+                // Keepers evaluate `max_wall_us` in raw keeper time. Subtract
+                // `max_behind_us` so every honest accepting keeper satisfies
+                // `t_decision <= raw_at + max_behind_us <= assigned`.
                 let ceiling = if use_append_witness {
-                    Some(grant.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?.0)
-                } else { None };
+                    Some(
+                        grant
+                            .time
+                            .assigned()
+                            .map_err(rtdb_tx::system_time::time_refusal)?
+                            .0
+                            .saturating_sub(append_max_behind),
+                    )
+                } else {
+                    None
+                };
                 let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
                 let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                     .with_counter_epoch(writer_epoch.epoch);

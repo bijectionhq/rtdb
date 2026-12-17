@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{SegmentRef, Stamps, TimeWitness};
+use logkeeper_contract::{ClockBounds, RealTimeBounds, SegmentRef, Stamps};
 use rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -19,21 +19,37 @@ use tokio::sync::{Mutex, MutexGuard, OnceCell};
 
 use crate::seat::Stand;
 
-/// A keeper-witnessed `[lower, upper]` interval in microseconds since the Unix epoch.
-/// Its constructor is private to `rtdb-log` and reachable only by verifying a keeper answer.
-/// No host wall clock, monotonic tick, or raw `Timestamp` converts into it.
+/// A keeper-witnessed `[lower, upper]` true-time interval in microseconds since
+/// the Unix epoch, already widened by explicit X-7 [`ClockBounds`]:
+/// - `lower` (`earliest_end_us = a[n - 1 - f] - max_ahead_us`) is a sound true-time
+///   lower bound on the round's end (`lower <= t_end`);
+/// - `upper` (`latest_begin_us = a[f] + max_behind_us`) is a sound true-time
+///   upper bound on the round's start (`t_begin <= upper`).
+///
+/// Its constructor is private to `rtdb-log` and reachable only by verifying a
+/// keeper answer under X-7 cluster consistency. No host wall clock, monotonic
+/// tick, or raw `Timestamp` converts into it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Witnessed {
     lower: Timestamp,
     upper: Timestamp,
+    bounds: ClockBounds,
 }
 
 impl Witnessed {
     pub(crate) fn from_verified(lower: Timestamp, upper: Timestamp) -> Result<Self> {
+        Self::from_verified_with_bounds(lower, upper, ClockBounds::DEFAULT)
+    }
+
+    pub(crate) fn from_verified_with_bounds(
+        lower: Timestamp,
+        upper: Timestamp,
+        bounds: ClockBounds,
+    ) -> Result<Self> {
         if lower > upper {
             return Err(unwitnessed("the witnessed lower bound exceeds its upper bound"));
         }
-        Ok(Self { lower, upper })
+        Ok(Self { lower, upper, bounds })
     }
 
     pub const fn lower(self) -> Timestamp {
@@ -42,6 +58,11 @@ impl Witnessed {
 
     pub const fn upper(self) -> Timestamp {
         self.upper
+    }
+
+    /// The explicit X-7 clock bounds already applied to [`Self::lower`] and [`Self::upper`].
+    pub const fn clock_bounds(self) -> ClockBounds {
+        self.bounds
     }
 }
 
@@ -117,8 +138,7 @@ pub enum Due {
 /// An old segment cannot keep a writer alive or authorize its successor.
 pub struct PreparedWitness {
     stand: Weak<Stand>,
-    lo: i64,
-    hi: i64,
+    bounds: RealTimeBounds,
 }
 
 /// A finite set of single-use intervals. Membership closes before sending the challenge.
@@ -132,11 +152,11 @@ impl Iterator for PreparedCohort {
 
     fn next(&mut self) -> Option<Self::Item> {
         self.remaining = self.remaining.checked_sub(1)?;
-        Some(PreparedWitness { stand: self.sample.stand.clone(), lo: self.sample.lo, hi: self.sample.hi })
+        Some(PreparedWitness { stand: self.sample.stand.clone(), bounds: self.sample.bounds })
     }
 }
 
-type WaitingRoom = OnceCell<Result<TimeWitness>>;
+type WaitingRoom = OnceCell<Result<RealTimeBounds>>;
 
 /// One monitor per stand. Only waiting callers own the room, one strong reference each.
 /// The async mutex guard hands off the physical round on both completion and cancellation.
@@ -170,9 +190,9 @@ impl WitnessRounds {
         Admission::Wait(room)
     }
 
-    async fn collect<F: Future<Output = Result<TimeWitness>>>(
+    async fn collect<F: Future<Output = Result<RealTimeBounds>>>(
         &self, challenge: impl FnOnce(usize) -> F,
-    ) -> Result<TimeWitness> {
+    ) -> Result<RealTimeBounds> {
         match self.enter() {
             Admission::Lead(_guard) => challenge(1).await,
             Admission::Wait(room) => room.get_or_init(|| async {
@@ -212,18 +232,28 @@ impl crate::segment_log::SeatedLog {
         self.writer.stamp_rounds.load(Ordering::Relaxed)
     }
 
-    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<TimeWitness> {
+    async fn stamp_round(&self, stand: &Stand, members: usize) -> Result<RealTimeBounds> {
         debug_assert!(members > 0);
         #[cfg(feature = "test-fixtures")]
         self.writer.stamp_rounds.fetch_add(1, Ordering::Relaxed);
+        let started = std::time::Instant::now();
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
-        Ok(TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us)))
+        let round_duration_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let nonce = stamps.nonce.as_ref()
+            .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
+        stamps.fresh_real_time_bounds(
+            &stand.segment.genesis.header(),
+            nonce,
+            self.log.verifier.as_ref(),
+            round_duration_us,
+            self.log.clock_bounds(),
+        ).map_err(unwitnessed)
     }
 }
 
 impl PreparedWitness {
-    fn new(stand: &Arc<Stand>, time: TimeWitness) -> Self {
-        Self { stand: Arc::downgrade(stand), lo: time.lo, hi: time.hi }
+    fn new(stand: &Arc<Stand>, bounds: RealTimeBounds) -> Self {
+        Self { stand: Arc::downgrade(stand), bounds }
     }
 }
 
@@ -250,12 +280,27 @@ impl KeeperTime {
         Timestamp(self.lower.load(Ordering::Relaxed))
     }
 
+    /// Explicit X-7 clock bounds applied to every witness interval produced here.
+    pub const fn clock_bounds(&self) -> ClockBounds {
+        self.log.clock_bounds()
+    }
+
     /// Called by the FIFO owner after observing a verified ceiling append.
-    /// A lagging quorum cannot lower the retained clock or invalidate a committed append.
+    /// Applies X-7 error bounds (`-max_ahead_us`, `+max_behind_us`) before
+    /// advancing the retained lower bound so fast/restarted clocks on pre-sync
+    /// append stamps never pull `lower()` ahead of true time. Pre-sync append
+    /// stamps never witness durability.
     pub fn observe_append(&self, local_wall_us: i64) {
         if let Some(seat) = &self.seat && let Some(time) = seat.witnessed.latest() {
-            // An older append can finish behind a newer Stamp. Keep its lower bound only.
-            let _ = self.advance(time.lo, time.hi);
+            let bounds = self.log.clock_bounds();
+            let max_ahead = i64::try_from(bounds.max_ahead_us).unwrap_or(i64::MAX);
+            let max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
+            // An older append can finish behind a newer Stamp. Keep its X-7-safe lower bound only.
+            let _ = self.advance_bounds(
+                time.lo.saturating_sub(max_ahead),
+                time.hi.saturating_add(max_behind),
+                bounds,
+            );
             seat.writer.observe_append_witness(local_wall_us, time);
         }
     }
@@ -269,29 +314,41 @@ impl KeeperTime {
         if !Arc::ptr_eq(&stand, &sample.stand.upgrade()?) || stand.fence_seen() || stand.unknown_seen() {
             return None;
         }
-        self.advance(sample.lo, sample.hi).ok()
+        self.advance_real(sample.bounds).ok()
     }
 
     /// Joins a fresh, unsent round through the shared Logkeeper client.
     pub async fn witness(&self) -> Result<Witnessed> {
         let Some(seat) = &self.seat else { return self.witness_scope().await };
-        let time = seat.stamp_round(&seat.stand(), 1).await?;
-        self.advance(time.lo, time.hi)
+        let bounds = seat.stamp_round(&seat.stand(), 1).await?;
+        self.advance_real(bounds)
     }
 
     /// Asks the cell clock for a fresh deadline sample, independent of any writer's segment.
     pub async fn witness_scope(&self) -> Result<Witnessed> {
-        let time = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?
-            .check(&self.log.db.cell, self.log.verifier.as_ref()).map_err(unwitnessed)?;
-        self.advance(time.lo, time.hi)
+        let started = std::time::Instant::now();
+        let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
+        let round_duration_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let bounds = witnessed.real_time_bounds(
+            &self.log.db.cell,
+            self.log.verifier.as_ref(),
+            round_duration_us,
+            self.log.clock_bounds(),
+        ).map_err(unwitnessed)?;
+        self.advance_real(bounds)
     }
 
-    fn advance(&self, lo: i64, hi: i64) -> Result<Witnessed> {
+    fn advance_real(&self, rtb: RealTimeBounds) -> Result<Witnessed> {
+        let (lo, hi) = rtb.enclosing_interval();
+        self.advance_bounds(lo, hi, rtb.bounds)
+    }
+
+    fn advance_bounds(&self, lo: i64, hi: i64, bounds: ClockBounds) -> Result<Witnessed> {
         let lower = self.lower.fetch_max(lo, Ordering::Relaxed).max(lo);
         if lower > hi {
             return Err(unwitnessed("the interval precedes an already witnessed lower bound"));
         }
-        Witnessed::from_verified(Timestamp(lower), Timestamp(hi))
+        Witnessed::from_verified_with_bounds(Timestamp(lower), Timestamp(hi), bounds)
     }
 }
 
@@ -331,7 +388,11 @@ mod tests {
         assert!(poll!(&mut first).is_pending());
         let subscribe = || rounds.collect(|members| async move {
             assert_eq!(members, 2);
-            Ok(TimeWitness { lo: 10, hi: 20 })
+            Ok(RealTimeBounds {
+                earliest_end_us: 10,
+                latest_begin_us: 20,
+                bounds: ClockBounds::DEFAULT,
+            })
         });
         let mut cancelled = Box::pin(subscribe());
         let mut leader = Box::pin(subscribe());
@@ -410,9 +471,64 @@ mod tests {
             let clone = kt.clone();
             let first = kt.witness().await.unwrap();
             assert!(first.lower() <= first.upper());
+            assert_eq!(first.clock_bounds(), ClockBounds::DEFAULT);
+            let min_span = i64::try_from(ClockBounds::DEFAULT.max_ahead_us + ClockBounds::DEFAULT.max_behind_us).unwrap();
+            assert!(first.upper().0 - first.lower().0 >= min_span);
             let second = clone.witness().await.unwrap();
             assert!(second.lower() >= first.lower());
             assert!(second.lower() <= second.upper());
+        });
+    }
+
+    #[test]
+    fn keeper_time_rejects_three_way_disagreement_beyond_x7_bounds() {
+        use logkeeper_contract::{CellId, KeeperId, NodeId, NoRoots, Scope};
+        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(19),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        )
+        .unwrap();
+        det.block_on(async {
+            let cell = CellId::new("cell").unwrap();
+            let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+            let pool = logkeeper_testkit::test_pool("pool");
+            let tier = crate::keeper::LogTier::new(
+                crate::keeper::KeeperBoundary::standard(
+                    keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
+                    crate::keeper::Placement::Static(keepers.members()),
+                ),
+                Arc::new(logkeeper::MemoryRegisters::new()),
+                cell.clone(),
+                pool.clone(),
+                1_000,
+                logkeeper::LogConfig::new(Duration::from_millis(1_000)),
+                keepers.identities(),
+                Arc::new(MemorySegmentKeys::new()),
+                Arc::new(NoRoots),
+            )
+            .unwrap();
+            let scope = Scope { cell, pool };
+            let db_log = crate::PoolLog::new(
+                tier.log().unwrap(),
+                keepers.identities(),
+                crate::CellLimits::TEST_DEFAULT,
+                scope,
+            )
+            .database(uuid::Uuid::from_u128(2));
+            let kt = KeeperTime::new(&db_log);
+
+            // Skew two keepers in opposite directions past X-7 (no 2-of-3 cluster fits).
+            keepers.skew(KeeperId(1), -120_000_000);
+            keepers.skew(KeeperId(3), 120_000_000);
+            let err = kt.witness().await.unwrap_err();
+            assert_eq!(err.code.name, crate::errors::UNWITNESSED.name);
+
+            // Recovery: bringing keeper 3 back into sync restores a 2-keeper honest cluster.
+            keepers.skew(KeeperId(3), 0);
+            let ok = kt.witness().await.unwrap();
+            assert!(ok.lower() <= ok.upper());
         });
     }
 }
