@@ -1247,11 +1247,8 @@ pub async fn put_birth_root(
     witnessed: Option<Witnessed>,
 ) -> Result<()> {
     let root = cold.decode()?;
-    let born = match &root {
-        ColdRoot::Fork(_) => birth_object(store, child).await?,
-        _ => None,
-    };
-    let settled = born.as_ref().is_some_and(|birth| birth.object() == cold.object());
+    let settled = matches!(&root, ColdRoot::Fork(_))
+        && birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object());
     let source = match &root {
         // The birth object is published only after the selected version is written to the child's manifest.
         ColdRoot::Fork(_) if settled => Some(rtdb_lineage::lineage::lineage(store, child).await?.born_of
@@ -1300,8 +1297,10 @@ pub async fn put_birth_root(
     {
         // The lost birth's reference held the catalog until this child's own was durable. Released before then, the
         // catalog may already be collected, so the child is not born and its reference must not pin what remains.
-        // A child an earlier attempt bore keeps the reference that attempt settled.
-        if born.is_none() {
+        // A child that another attempt bore keeps the reference both attempts share. If the lost birth was released, its
+        // successor was rooted or ended first, so that child is visible here. If the lost database published its own root
+        // instead, the declaration refuses, and no child born here is used. Any other failure proves nothing.
+        if refused.code == crate::errors::BASIS_RETIRED && birth_object(store, child).await?.is_none() {
             rtdb_lineage::lineage::release_birth_root(store, fork.catalog_owner(), child).await?;
         }
         return Err(refused);

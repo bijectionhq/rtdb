@@ -3026,9 +3026,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation:
   1. Safety: if the birth object of `S`, the successor of an unflushed `F`, exists, then at every instant since `F`'s birth the catalog `S` reads was named by `F`'s or `S`'s registered birth reference.
   2. No leak: no step of an unflushed loss adds an edge to `F`'s fork parent. In every reachable state each open edge `(p, c)` has a closer: `c`'s adoption or disposal, the abort of its fork, or `p`'s release of a pinned fork.
-- interleavings to cover: release of `F`'s reference before `S`'s is written, between that write and the recheck, and after the recheck; a crash after each write followed by a retry with another witnessed time.
+- interleavings to cover: release of `F`'s reference before `S`'s is written, between that write and the recheck, and after the recheck; a crash after each write followed by a retry with another witnessed time; two attempts for one `S`, where the second stalls before its recheck until `S` is rooted and `F` is released.
 - maps-to: `spec/history.allium` registered birth lines; `spec/reclamation.allium` edge claims.
-- negative controls: write the birth object before the recheck (safety must fail); open the edge on `F`'s fork parent (no leak must fail: family hold capture is fenced and the parent's disposal never ends).
+- negative controls: write the birth object before the recheck (safety must fail); decide the release of `S`'s reference from a birth object read before the recheck, or after a refusal that does not say `F` is unregistered (safety must fail); open the edge on `F`'s fork parent (no leak must fail: family hold capture is fenced and the parent's disposal never ends).
 - known counterexamples to (2), not repaired: a crash in `fork_lost` between the pin and the birth of a successor never retried; `restore_to` with a kept fork when the restore fails after `root_edge` and is never retried.
 - regression source (unrun): `writer` `seated::{a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_and_is_born_of_the_loss, fork_birth_open_and_unflushed_loss_require_the_registered_birth}`.
 - Verify: none yet.
