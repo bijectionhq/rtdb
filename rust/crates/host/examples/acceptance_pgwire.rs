@@ -28,9 +28,7 @@ async fn serve() {
         Some(flag) => panic!("unexpected acceptance fixture argument: {flag:?}"),
     };
     assert!(args.next().is_none(), "unexpected trailing fixture arguments");
-    let running = support::Running::start_with_databases(
-        rtdb_pgwire::ServerConfig::default(), front, authentication, None, |_| {}, isolated,
-    ).await;
+    let running = start_fixture(front, authentication, isolated).await;
     let port = running.server.address().as_tcp().expect("a TCP listener").port();
     if let Some(tls) = tls {
         use std::{io::Write, path::Path};
@@ -42,8 +40,29 @@ async fn serve() {
     } else {
         std::fs::write(ready, port.to_string()).expect("write fixture readiness");
     }
-    tokio::signal::ctrl_c().await.expect("wait for fixture shutdown");
+    let shutdown = tokio::signal::ctrl_c();
+    tokio::pin!(shutdown);
+    let mut ticks = tokio::time::interval(std::time::Duration::from_millis(100));
+    let wall = rtdb_effects::system::wall().now().as_micros();
+    let start = tokio::time::Instant::now();
+    loop {
+        tokio::select! {
+            result = &mut shutdown => {
+                result.expect("wait for fixture shutdown");
+                break;
+            }
+            _ = ticks.tick() => running.advance_keeper_clock(wall + i64::try_from(start.elapsed().as_micros()).unwrap()),
+        }
+    }
     running.stop().await;
+}
+
+async fn start_fixture(front: support::Front, authentication: rtdb_auth::AuthConfig, isolated: u32) -> support::Running {
+    let clock = rtdb_effects::system::wall();
+    let cell = fixtures::hosted_cell::HostedCell::placed(std::sync::Arc::clone(&clock));
+    support::Running::start_on(
+        clock, cell, rtdb_pgwire::ServerConfig::default(), front, authentication, None, |_| {}, isolated,
+    ).await
 }
 
 fn authenticated_fixture() -> (support::Front, rtdb_auth::AuthConfig, serde_json::Value) {
@@ -71,4 +90,25 @@ fn authenticated_fixture() -> (support::Front, rtdb_auth::AuthConfig, serde_json
     };
     let tls = serde_json::json!({"certificate": cert.der().as_ref(), "password": password});
     (support::Front::Tls(Arc::new(config)), authentication, tls)
+}
+
+#[tokio::test]
+async fn acceptance_can_declare_another_table_after_a_wide_load() {
+    let running = start_fixture(support::Front::Plain, rtdb_auth::AuthConfig::InsecureLocalRoot, 0).await;
+    let mut client = support::Client::connect(&running.server, None).await;
+    let columns = "(_id BIGINT, pk INTEGER, a INTEGER, b FLOAT, c TEXT, d INTEGER, e FLOAT, f TEXT)";
+    assert_eq!(support::tags(&client.query(&format!("CREATE TABLE first_load{columns}")).await), b"CZ");
+    for start in (0..8000).step_by(400) {
+        let values = (start..start + 400).map(|id| format!(
+            "({id}, CAST({id} AS INTEGER), CAST(61822 AS INTEGER), CAST(29055.37 AS FLOAT), 'kiqma', CAST(12539 AS INTEGER), CAST(11563.34 AS FLOAT), 'rjxdv')"
+        )).collect::<Vec<_>>().join(", ");
+        let insert = format!("INSERT INTO first_load (_id, pk, a, b, c, d, e, f) VALUES {values}");
+        assert_eq!(support::tags(&client.query(&insert).await), b"CZ");
+    }
+    assert_eq!(support::rows(&client.query("SELECT COUNT(*) FROM first_load").await), vec![vec![Some(b"8000".to_vec())]]);
+    let create = format!("CREATE TABLE next_load{columns}");
+    let frames = tokio::time::timeout(std::time::Duration::from_secs(30), client.query(&create)).await.unwrap();
+    assert_eq!(support::tags(&frames), b"CZ");
+    drop(client);
+    running.stop().await;
 }
