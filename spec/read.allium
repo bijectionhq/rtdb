@@ -378,12 +378,15 @@ entity TypedRead {
     -- A committed text answer over explicit places and without valid-time slices can record its logical ranked page at a single ordering authority.
     -- After a possible change it recomputes BM25 with the predecessor's signed postings and admitted published or exact corpus statistics at the assigned clock.
     -- For restricted row access, replay uses the same exact admitted corpus as serving.
-    -- It resumes after the observed score, id and place and compares projected rows, scores and the logical continuation.
+    -- It resumes after the observed score, spatial cell, id and place and compares projected rows, scores and the logical continuation.
     -- A resumed page starts strictly after the last returned hit under the same comparator that selected the page.
     -- Text orders by descending BM25 score, then ascending ID, place, valid start, originating version and ordinal.
     -- Vector orders by ascending cosine distance, then ascending ID, place, valid start, originating version and ordinal.
-    -- Spatial orders by ascending distance in metres or zero for containment and intersection, then ascending ID, place, originating version, ordinal and valid start.
-    -- Typed spatial reads stream signed point sections for the selected places and fixed partition prefixes.
+    -- Spatial distance reads order by ascending geodesic distance in metres on the WGS84 ellipsoid, then ascending ID, place, originating version, ordinal and valid start.
+    -- A spatial region, a box or a geometry with an optional distance, scores every hit zero and orders by ascending leaf cell, then ID, place, originating version, ordinal and valid start.
+    -- Typed spatial reads stream signed point sections under their area's leaf cover for the selected places and fixed partition prefixes.
+    -- A typed distance read widens its leaf cover in rings until its page is settled, and its footprint is every range it sought.
+    -- A spatial region reads its leaves in order from its continuation's cell and leaves each range at the first entry past its lookahead.
     -- The exact spatial predicate runs on the payload before row visibility and residual predicate checks at the same cut.
     -- Spatial continuations bind the active section generation and read admission, with at most 128 hits per page.
     -- Typed vector candidates come from signed sections at the pinned cut.

@@ -109,6 +109,8 @@ message RankedCursor {
   optional uint64 version = 10;
   // Present for a fused position.
   Table table = 11;
+  // The WGS84 leaf cell of a Within or Intersects position. Zero otherwise.
+  uint64 cell = 12;
 }
 
 // Continues a bounded section page at the same retained cut.
@@ -254,21 +256,28 @@ message Query {
     uint32 limit = 3;
     RankedCursor after = 4;
   }
+  // A closed WGS84 box. It crosses the antimeridian when west exceeds east.
+  // Longitudes 180 and -180 name one meridian, and a box that reaches a pole holds it.
   message Within {
     double west = 1;
     double south = 2;
     double east = 3;
     double north = 4;
   }
+  // Hits rank by geodesic distance on the WGS84 ellipsoid, within radius_m metres.
   message Near {
     double lon = 1;
     double lat = 2;
     double radius_m = 3;
   }
   message Intersects {
-    // ISO XY WKB with straight edges in longitude/latitude coordinates.
+    // ISO XY WKB in WGS84 longitude and latitude. Edges are great elliptic arcs,
+    // and a polygon's interior lies to the left of its rings.
     bytes wkb = 1;
+    // Also admits points within this geodesic distance of the geometry, in metres.
+    optional double distance_m = 2;
   }
+  // Every point, ranked by geodesic distance on the WGS84 ellipsoid.
   message Knn {
     double lon = 1;
     double lat = 2;

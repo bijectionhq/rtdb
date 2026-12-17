@@ -112,6 +112,7 @@ fn ranked() -> RankedCursor {
         position: RankedPosition {
             table: None,
             score: F64(0.5),
+            cell: 6,
             id: b"id".to_vec(),
             place: b"place".to_vec(),
             version: rtdb_value::coord::Version(7),
@@ -349,6 +350,13 @@ fn codec_round_trips_every_typed_query_shape() {
                 lon: F64(2.0),
                 lat: F64(1.0),
             },
+            project: project.clone(),
+            limit: 10,
+            after: Some(ranked()),
+        },
+        Shape::Spatial {
+            index: "points".into(),
+            area: SpatialArea::Intersects { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], distance_m: Some(F64(25.0)) },
             project: project.clone(),
             limit: 10,
             after: Some(ranked()),

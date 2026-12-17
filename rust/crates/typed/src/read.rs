@@ -43,7 +43,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
 use crate::recorded_answer::AnswerErasure;
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialPosting, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
 mod empty_range;
 mod minimum;
@@ -1593,52 +1593,70 @@ async fn spatial_answer<S: SectionSource>(
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
     let mut window = query.spatial_window(at.cut, generation, (at.scope, at.erasures))?;
     let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
-    let mut ranges = Vec::new();
-    for range in places.iter().flat_map(|place| probe.ranges(place)) {
+    probe.cover();
+    let mut spans = Vec::new();
+    for range in places.iter().flat_map(|place| probe.span(place)) {
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
-        ranges.push(range);
+        spans.push(range);
     }
-    ranges.sort_unstable();
+    spans.sort_unstable();
     for row in additions {
-        if let Some(score) = probe.row_score(row) {
+        if let Some(rank) = probe.row_score(row)? {
             if let Some(work) = &mut work {
                 work.examined(1, false);
                 work.ranked_candidates = work.ranked_candidates.saturating_add(1);
             }
-            window.add(row, &AdapterOrigin::Staged, score);
+            window.add(row, &AdapterOrigin::Staged, rank);
         }
     }
-    if let Some((first, last)) = ranges.first().zip(ranges.last()) {
+    let mut sought = Vec::new();
+    if let Some((first, last)) = spans.first().zip(spans.last()) {
         let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
         let read = sections.read();
         let unrestricted = access == RowAccess::All;
-        for range in &ranges {
-            let mut entries = probe.entries(&read, range, at.cut.system_time.0).peekable();
-            while entries.peek().is_some() {
-                let mut candidates = BTreeMap::<_, BTreeMap<_, _>>::new();
-                for entry in entries.by_ref().take(128) {
-                    if let Some(candidate) = probe.candidate(entry, &window, unrestricted)? {
-                        candidates.entry(candidate.key).or_default().insert(candidate.version, candidate.score);
+        loop {
+            let mut ranges = Vec::new();
+            for range in places.iter().flat_map(|place| probe.ranges(place)) {
+                budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+                ranges.push(range);
+            }
+            ranges.sort_unstable();
+            for range in &ranges {
+                let mut entries = probe.entries(&read, range, at.cut.system_time.0).peekable();
+                let mut past = false;
+                while !past && entries.peek().is_some() {
+                    let mut candidates = BTreeMap::<_, BTreeMap<_, _>>::new();
+                    for entry in entries.by_ref().take(128) {
+                        match probe.posting(entry, &window, unrestricted)? {
+                            SpatialPosting::Candidate { key, version, rank } => {
+                                candidates.entry(key).or_default().insert(version, rank);
+                            }
+                            SpatialPosting::Excluded => {}
+                            SpatialPosting::Past => { past = true; break; }
+                        }
                     }
-                }
-                if candidates.is_empty() { continue; }
-                let found = captured.rows(defined, candidates.keys().map(|key| index::row_point(key)).collect(), None, budget).await?;
-                for (version, (row, origin)) in found.into_iter().flatten() {
-                    let Some(&score) = candidates.get(&row.key()).and_then(|scores| scores.get(&version)) else { continue };
-                    if let Some(work) = &mut work && query.predicate.valid.admits(&row.valid) {
-                        work.examined(1, true);
-                        work.ranked_candidates = work.ranked_candidates.saturating_add(1);
-                    }
-                    if query.predicate.matches(&row) {
-                        if !unrestricted { probe.charge_candidate()?; }
-                        window.add_version(&row, &origin, score, origin.rank_position(version.ordinal));
+                    if candidates.is_empty() { continue; }
+                    let found = captured.rows(defined, candidates.keys().map(|key| index::row_point(key)).collect(), None, budget).await?;
+                    for (version, (row, origin)) in found.into_iter().flatten() {
+                        let Some(&rank) = candidates.get(&row.key()).and_then(|ranks| ranks.get(&version)) else { continue };
+                        if let Some(work) = &mut work && query.predicate.valid.admits(&row.valid) {
+                            work.examined(1, true);
+                            work.ranked_candidates = work.ranked_candidates.saturating_add(1);
+                        }
+                        if query.predicate.matches(&row) {
+                            if !unrestricted { probe.charge_candidate()?; }
+                            window.add_version(&row, &origin, rank, origin.rank_position(version.ordinal));
+                        }
                     }
                 }
             }
+            sought.extend(ranges);
+            if !probe.widen(&window) { break; }
         }
     }
+    sought.sort_unstable();
     let mut page = window.finish();
-    page.footprint = range_footprint(&query.predicate, key, ranges);
+    page.footprint = range_footprint(&query.predicate, key, sought);
     if let Some(work) = work { work.section(work.index_entries > 0); }
     Ok(Answer::Ranked(page))
 }

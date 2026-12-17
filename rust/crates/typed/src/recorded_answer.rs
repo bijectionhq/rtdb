@@ -142,18 +142,21 @@ pub fn recipe_digest(recipe: &[u8]) -> Digest {
     Sha256::new_with_prefix(b"rtdb.read/answer-recipe/v1\0").chain_update(recipe).finalize().into()
 }
 
+/// A ranked resume without its physical origin: score, spatial cell, id and place.
+type LogicalPosition<'a> = (F64, u64, &'a [u8], &'a [u8]);
+
 #[derive(Serialize)]
 enum AnswerValue<'a> {
     Rows { rows: Vec<Row>, resume: &'a Option<Keyset> },
     Count(u64),
     Groups(Cow<'a, [Group]>),
     Total { count: u64, sums: &'a [i128] },
-    Spatial { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])> },
+    Spatial { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>> },
     SectionRows { rows: Vec<Row>, position: &'a SectionPosition },
-    ExactVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, examined: u64 },
-    ScopedFlatVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, recall: F64, bound: F64, examined: u64 },
+    ExactVector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, examined: u64 },
+    ScopedFlatVector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, recall: F64, bound: F64, examined: u64 },
     AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
-    ApproximateVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, mode: Nearness, bound: F64, examined: u64 },
+    ApproximateVector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, mode: Nearness, bound: F64, examined: u64 },
     Fused { rows: Vec<(&'a TableName, Row, F64, &'a [Option<u32>])>,
         resume: Option<&'a crate::query::RankedPosition>, served: Vec<Option<(Nearness, bool, F64, u64)>> },
 }
@@ -494,7 +497,7 @@ impl RecordedAnswer {
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
         let mut window = self.query.spatial_replay_window(self.witness.cut().basis);
         for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
-            if let Some(score) = probe.row_score(row) { window.add(row, &(), score); }
+            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank); }
         }
         Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest))
     }
@@ -750,10 +753,10 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
     value_digest(&value).map(Some)
 }
 
-fn logical_rank_resume<R>(page: &RankedPage<R>) -> Option<(F64, &[u8], &[u8])> {
+fn logical_rank_resume<R>(page: &RankedPage<R>) -> Option<LogicalPosition<'_>> {
     page.resume.as_ref().map(|cursor| {
         let position = &cursor.position;
-        (position.score, position.id.as_slice(), position.place.as_slice())
+        (position.score, position.cell, position.id.as_slice(), position.place.as_slice())
     })
 }
 

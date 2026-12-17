@@ -263,7 +263,8 @@ The scan enforces a logical candidate bound and uses the ordinary configured rea
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
 The heap and exact resume use the same comparator for each operator.
 Text orders by descending BM25 score and vector by ascending cosine distance, with ties broken by ascending ID, place, valid start, originating version and ordinal.
-Spatial orders by ascending distance in metres or zero for containment and intersection, with ties broken by ascending ID, place, originating version, ordinal and valid start.
+Spatial distance reads order by ascending geodesic distance in metres on the WGS84 ellipsoid, with ties broken by ascending ID, place, originating version, ordinal and valid start.
+A spatial region scores every hit zero and orders by ascending leaf cell before the same ties, so each page reads the index from its continuation and stops past its lookahead.
 A committed hit's row coordinate consists of its originating version and within-commit ordinal, so writes at the same system time have distinct continuation positions.
 The cursor requires an explicit version field, including zero for staged hits and logical replay positions.
 Under a single ordering authority, an aggregate section page over explicit places can record its signed fragment and logical continuation.

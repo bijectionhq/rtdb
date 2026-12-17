@@ -404,8 +404,9 @@ pub fn query_to_wire(
                     lat: lat.0,
                     radius_m: radius_m.0,
                 }),
-                SpatialArea::Intersects { wkb } => q::spatial::Area::Intersects(q::Intersects {
+                SpatialArea::Intersects { wkb, distance_m } => q::spatial::Area::Intersects(q::Intersects {
                     wkb: Bytes::copy_from_slice(wkb),
+                    distance_m: distance_m.map(|distance| distance.0),
                 }),
                 SpatialArea::Knn { lon, lat } => q::spatial::Area::Knn(q::Knn {
                     lon: lon.0,

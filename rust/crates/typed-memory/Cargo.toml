@@ -22,6 +22,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 bytes.workspace = true
+rtdb-geometry.workspace = true
 
 [lints]
 workspace = true

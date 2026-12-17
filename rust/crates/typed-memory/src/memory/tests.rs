@@ -2126,6 +2126,85 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
 }
 
 #[test]
+fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_deletes_and_continuations() {
+    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind, predicates::point_distance};
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_point".into(),
+        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+    }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let point = |id: u8, [lon, lat]: [f64; 2]| {
+        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
+        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(lat) }));
+        Mutation::Put { table, row }
+    };
+    let mut live = BTreeMap::from([
+        (1, [179.9, 0.0]), (2, [-179.9, 0.5]), (3, [180.0, -1.0]), (4, [-180.0, 1.0]), (5, [0.0, 90.0]),
+        (6, [120.0, 89.99]), (7, [2.35, 48.85]), (8, [-73.98, 40.75]), (9, [151.2, -33.87]), (10, [0.0, -90.0]),
+    ]);
+    apply(&mut db, 2, live.iter().map(|(&id, &at)| point(id, at)).collect());
+    live.insert(7, [2.29, 48.86]);
+    live.remove(&9);
+    apply(&mut db, 3, vec![point(7, [2.29, 48.86]), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![9] }]);
+
+    let scope = ReaderScope::Unrestricted;
+    let at = db.cut().basis.position();
+    let served = |area: SpatialArea| {
+        let mut query = Query {
+            shape: Shape::Spatial {
+                index: "by_point".into(), area,
+                project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 3, after: None,
+            },
+            ..text()
+        };
+        let mut ids = Vec::new();
+        loop {
+            let read = complete(db.read(&[query.clone()], Some(at), &scope, 1 << 20, Timestamp(3), None)).unwrap();
+            let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
+            ids.extend(page.rows.iter().map(|row| (row.0).0.id[0]));
+            let Some(resume) = &page.resume else { return ids };
+            let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
+            *after = Some(resume.clone());
+        }
+    };
+    let ranked = |score: &dyn Fn([f64; 2]) -> Option<f64>| {
+        let mut hits: Vec<(f64, u8)> = live.iter().filter_map(|(&id, &at)| score(at).map(|score| (score, id))).collect();
+        hits.sort_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+        hits.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    let near = |centre: [f64; 2], radius: f64| move |[lon, lat]: [f64; 2]| {
+        let distance = point_distance(centre, [lon, lat]);
+        (distance <= radius).then_some(distance)
+    };
+
+    // A region's hits keep the order of their leaf cells, so its pages hold each one once in an order of their own.
+    let region = |area: SpatialArea| {
+        let mut ids = served(area);
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(region(SpatialArea::Within { west: F64(179.0), south: F64(-2.0), east: F64(-179.0), north: F64(2.0) }), vec![1, 2, 3, 4]);
+    assert_eq!(region(SpatialArea::Within { west: F64(-10.0), south: F64(80.0), east: F64(10.0), north: F64(90.0) }), vec![5]);
+    assert_eq!(region(SpatialArea::Within { west: F64(-180.0), south: F64(-90.0), east: F64(180.0), north: F64(90.0) }),
+        live.keys().copied().collect::<Vec<_>>());
+    let ring = vec![[-80.0, 35.0], [10.0, 35.0], [10.0, 55.0], [-80.0, 55.0], [-80.0, 35.0]];
+    let atlantic = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring]]), GeometrySpace::wgs84_xy()).wkb();
+    assert_eq!(region(SpatialArea::Intersects { wkb: atlantic.clone(), distance_m: None }), vec![7, 8]);
+    assert_eq!(region(SpatialArea::Intersects { wkb: atlantic, distance_m: Some(F64(1.0)) }), vec![7, 8]);
+    for (centre, radius) in [([180.0, 0.0], 200_000.0), ([2.35, 48.85], 10_000.0), ([151.2, -33.87], 1_000.0), ([0.0, 89.0], 1.0e7)] {
+        assert_eq!(served(SpatialArea::Near { lon: F64(centre[0]), lat: F64(centre[1]), radius_m: F64(radius) }), ranked(&near(centre, radius)));
+    }
+    for centre in [[0.0, 89.0], [-179.95, 0.0], [151.2, -33.87]] {
+        assert_eq!(served(SpatialArea::Knn { lon: F64(centre[0]), lat: F64(centre[1]) }), ranked(&near(centre, f64::INFINITY)));
+    }
+}
+
+#[test]
 fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

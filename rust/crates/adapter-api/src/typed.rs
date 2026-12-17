@@ -820,7 +820,9 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                     west: F64(within.west), south: F64(within.south), east: F64(within.east), north: F64(within.north),
                 },
                 Area::Near(near) => SpatialArea::Near { lon: F64(near.lon), lat: F64(near.lat), radius_m: F64(near.radius_m) },
-                Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects { wkb: intersects.wkb.to_vec() },
+                Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects {
+                    wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
+                },
                 Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
                 Area::Knn(knn) => SpatialArea::Knn { lon: F64(knn.lon), lat: F64(knn.lat) },
             },
@@ -942,6 +944,7 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
         position: RankedPosition {
             table: cursor.table.as_ref().map(|name| table(Some(name))).transpose()?,
             score: F64(cursor.score),
+            cell: cursor.cell,
             id: cursor.id.to_vec(),
             place: cursor.place.to_vec(),
             version: rtdb_value::coord::Version(cursor.version
@@ -963,6 +966,7 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
         ranking: Bytes::copy_from_slice(&cursor.ranking),
         table: cursor.position.table.as_ref().map(table_to_wire),
         score: cursor.position.score.0,
+        cell: cursor.position.cell,
         id: Bytes::copy_from_slice(&cursor.position.id),
         place: Bytes::copy_from_slice(&cursor.position.place),
         version: Some(cursor.position.version.0),
@@ -1127,7 +1131,7 @@ mod tests {
             ranking: [3; 32],
             position: RankedPosition {
                 table: None,
-                score: F64(0.75), id: b"a".to_vec(), place: b"tenant".to_vec(),
+                score: F64(0.75), cell: 5, id: b"a".to_vec(), place: b"tenant".to_vec(),
                 version: rtdb_value::coord::Version(20), ordinal: 7, valid_from: -10,
             },
         };

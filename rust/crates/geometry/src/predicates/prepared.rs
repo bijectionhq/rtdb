@@ -147,6 +147,11 @@ impl PreparedGeometry {
             .relation(point, work)
     }
 
+    /// Whether a ground position lies in the geometry or on its boundary.
+    pub fn holds(&self, point: Pos, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        Ok(self.point(point, work)? != Rel::Outside)
+    }
+
     pub(crate) fn trajectory_intervals(
         &self,
         a: Pos,

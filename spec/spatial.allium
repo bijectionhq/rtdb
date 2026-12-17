@@ -55,3 +55,27 @@ rule SpatialCandidatesNarrowExactResolution {
         for iid in visible_matches:
             candidates.contains(iid) and not snapshot.erased_iids.contains(iid)
 }
+
+rule TypedPointCoverSeeksEveryRankedMatch {
+    -- A typed point posting keys its leaf cell after the place and the declared partition tuple.
+    -- A typed spatial read seeks, after each fixed partition tuple, the leaf ranges of a bounded cover of its area by the shared cube-face cells.
+    -- A box keeps every cell whose padded longitude and latitude box, split at the seam, meets it; a cell holding a pole spans every longitude.
+    -- A geometry keeps the cells it meets or holds, and a distance the cells within its reach of the geometry, by the same cell relation the SQL cover uses.
+    -- A box is closed, holds both names of the antimeridian and holds a pole it reaches at every longitude.
+    -- A geometry's edges are great elliptic arcs, and distances are geodesic on the WGS84 ellipsoid.
+    -- A cover that exceeds the spatial work bound seeks every leaf.
+    -- A distance read seeks growing rings from the larger of its first reach and its continuation distance, each ring seeking only leaves no earlier ring sought.
+    -- It stops when its page holds its lookahead hit within the current ring, or when the ring reaches the radius.
+    -- A region's hits score zero and rank by leaf cell, so it reads its leaves from its continuation's cell and leaves each range at the first entry past its lookahead.
+    -- An unrestricted read whose exact predicates exceed the geometry work bound, or whose candidates exceed the candidate bound, is refused.
+    -- A label-restricted read counts only the rows it may see and bounds each entry's geometry work alone.
+    -- The exact predicate, staged edits, row visibility, residual predicates, valid time and erasure decide every candidate at the same cut.
+    -- The answer's derived footprint is the union of the ranges sought.
+    -- Ranked leaves are the leaves of every visible matching point that ranks within the page or as its lookahead.
+    when: TypedSpatialScanExecuted(sought_leaves, ranked_leaves)
+    requires: for leaf in ranked_leaves: sought_leaves.contains(leaf)
+
+    ensures:
+        for leaf in ranked_leaves:
+            sought_leaves.contains(leaf)
+}

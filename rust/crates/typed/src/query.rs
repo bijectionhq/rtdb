@@ -1,7 +1,7 @@
 //! Typed reads: each [`Query`] names one table, its places and an optional filter, and a [`Shape`].
 //! Each query sees the table's rows visible at one cut, with its staged edits applied.
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
-//! Vector and spatial reads use cosine distance and great-circle distance.
+//! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
 use crate::summary_witness::SummaryWitness;
 
@@ -22,11 +22,11 @@ mod staged;
 mod vector;
 
 pub use aggregate::{AggregateMerger, MergedAggregate};
-pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
+pub use ranked::{Nearness, Rank, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
 pub(crate) use ranked::check_ranked_cut;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW};
-pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, SpatialProbe, haversine_m};
+pub use spatial::{MAX_WKB_BYTES, SpatialArea, SpatialPosting, SpatialProbe};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
@@ -628,12 +628,6 @@ mod tests {
         assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), rows.iter().rev().map(|(row, extra)| (row, extra))), expected);
         assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), std::iter::once((&rows[3].0, &rows[3].1))),
             Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Null] }]));
-    }
-
-    #[test]
-    fn the_distance_between_two_poles_is_half_a_circumference() {
-        let distance = haversine_m(0.0, 90.0, 0.0, -90.0);
-        assert!((distance - std::f64::consts::PI * EARTH_RADIUS_M).abs() < 1e-6);
     }
 
     fn cut(position: u64) -> TimedCut {

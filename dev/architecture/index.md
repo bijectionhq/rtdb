@@ -271,7 +271,8 @@ The analyzer name and version are part of the projection identity, so changing t
 Vector projection identity includes the declared column width, the optional named embedding model and the cell and one-bit code recipe.
 Spatial identity includes the cell recipe.
 Typed spatial sections store the indexed point in the payload, with the same signed valid-time and expiry encoding as other ranked sections.
-The spatial planner seeks the ordered place and the complete fixed partition tuple, and tests the exact spatial predicate against the payload before fetching a row.
+The spatial planner seeks the ordered place, the complete fixed partition tuple and the leaf ranges of the area's cell cover, and tests the exact spatial predicate against the payload before fetching a row.
+Distance reads widen those leaf ranges in rings until the page is settled; see [spatial](spatial.md#typed-point-seeks).
 Referenced non-null backfills enter the typed projection identity.
 An index staged for a column introduced by the same definition retains that column's declared type and backfill without adding the column to the committed definition.
 Apply and repair use the staged backfill for that new field, and activation adopts the section identity computed from the same field declaration.

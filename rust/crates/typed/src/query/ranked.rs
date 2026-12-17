@@ -16,11 +16,29 @@ const MAX_RANKED_HITS: usize = 128;
 pub struct RankedPosition {
     pub table: Option<TableName>,
     pub score: F64,
+    /// The leaf cell that orders a spatial region's hits, or zero.
+    pub cell: u64,
     pub id: Vec<u8>,
     pub place: Vec<u8>,
     pub version: Version,
     pub ordinal: u64,
     pub valid_from: i64,
+}
+
+impl RankedPosition {
+    fn rank(&self) -> Rank { Rank { score: self.score, cell: self.cell } }
+}
+
+/// What a hit ranks by before its identity: its score, then the leaf cell of a spatial region's hit.
+/// Every hit of a region scores zero, so its cells keep the order of the index the region is read from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Rank {
+    pub score: F64,
+    pub cell: u64,
+}
+
+impl From<F64> for Rank {
+    fn from(score: F64) -> Self { Self { score, cell: 0 } }
 }
 
 /// A position bound to the ranked query and the admitted cut.
@@ -103,14 +121,14 @@ pub(super) enum RankOrder {
 }
 
 impl RankOrder {
-    fn compare_prefix(self, score: F64, table: Option<&TableName>, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
+    fn compare_prefix(self, score: Rank, table: Option<&TableName>, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
         let other_id = other.id.as_slice();
         let other_place = other.place.as_slice();
         match self {
-            Self::Ascending | Self::Spatial => (score, id, place).cmp(&(other.score, other_id, other_place)),
-            Self::Descending => other.score.cmp(&score)
+            Self::Ascending | Self::Spatial => (score, id, place).cmp(&(other.rank(), other_id, other_place)),
+            Self::Descending => other.score.cmp(&score.score)
                 .then_with(|| (id, place).cmp(&(other_id, other_place))),
-            Self::Fused => other.score.cmp(&score)
+            Self::Fused => other.score.cmp(&score.score)
                 .then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))),
         }
     }
@@ -125,7 +143,7 @@ impl RankOrder {
     }
 
     fn compare_position(
-        self, score: F64, table: Option<&TableName>, (id, place): (&[u8], &[u8]),
+        self, score: Rank, table: Option<&TableName>, (id, place): (&[u8], &[u8]),
         (version, ordinal, valid_from): (Version, u64, i64), other: &RankedPosition,
     ) -> Ordering {
         self.compare_prefix(score, table, id, place, other)
@@ -144,7 +162,7 @@ impl<R> Ord for Scored<R> {
         let left = &self.position;
         let right = &other.position;
         self.order.compare_position(
-            left.score, left.table.as_ref(), (&left.id, &left.place), (left.version, left.ordinal, left.valid_from), right,
+            left.rank(), left.table.as_ref(), (&left.id, &left.place), (left.version, left.ordinal, left.valid_from), right,
         )
     }
 }
@@ -229,31 +247,33 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     /// A coarse check used before hydrating a posting. Versions and valid-time slices resolve the remaining ties.
-    pub fn may_include(&self, score: F64, id: &[u8], place: &[u8]) -> bool {
+    pub fn may_include(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
+        let score = score.into();
         self.after.as_ref().is_none_or(|after| !self.order.compare_prefix(score, None, id, place, after.position()).is_lt())
             && !self.beyond_page(score, id, place)
     }
 
     /// Whether this and every later posting in rank order are past the lookahead.
-    pub fn beyond_page(&self, score: F64, id: &[u8], place: &[u8]) -> bool {
+    pub fn beyond_page(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
+        let score = score.into();
         self.best.len() > self.limit && self.best.peek().is_some_and(|worst| {
             self.order.compare_prefix(score, None, id, place, &worst.position).is_gt()
         })
     }
 
-    pub fn add(&mut self, row: &Row, extra: &R, score: F64) {
+    pub fn add(&mut self, row: &Row, extra: &R, score: impl Into<Rank>) {
         self.add_version(row, extra, score, (Version(0), 0));
     }
 
-    pub(crate) fn add_version(&mut self, row: &Row, extra: &R, score: F64, (version, ordinal): (Version, u64)) {
-        self.add_at(None, row, extra, score, (version, ordinal));
+    pub(crate) fn add_version(&mut self, row: &Row, extra: &R, score: impl Into<Rank>, (version, ordinal): (Version, u64)) {
+        self.add_at(None, row, extra, score.into(), (version, ordinal));
     }
 
     pub(super) fn add_fused(&mut self, table: &TableName, row: &Row, extra: &R, score: F64) {
-        self.add_at(Some(table), row, extra, score, (Version(0), 0));
+        self.add_at(Some(table), row, extra, score.into(), (Version(0), 0));
     }
 
-    fn add_at(&mut self, table: Option<&TableName>, row: &Row, extra: &R, score: F64, (version, ordinal): (Version, u64)) {
+    fn add_at(&mut self, table: Option<&TableName>, row: &Row, extra: &R, score: Rank, (version, ordinal): (Version, u64)) {
         let compare = |position: &RankedPosition| self.order.compare_position(
             score, table, (&row.id, &row.place), (version, ordinal, row.valid.from), position,
         );
@@ -272,7 +292,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         }
         let scored = Scored {
             order: self.order,
-            position: RankedPosition { table: table.cloned(), score, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from },
+            position: RankedPosition { table: table.cloned(), score: score.score, cell: score.cell, id: row.id.clone(), place: row.place.clone(), version, ordinal, valid_from: row.valid.from },
             row: (self.project.apply(row.clone()), extra.clone()),
         };
         if self.best.len() > self.limit {
@@ -379,6 +399,31 @@ mod tests {
         let next = page(Some(cursor));
         assert_eq!(next.rows[0].0.1, 9);
         assert!(next.resume.is_none());
+    }
+
+    #[test]
+    fn a_region_page_orders_and_resumes_by_cell_before_id() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let hits = [("a", 9), ("b", 3), ("c", 3)].map(|(id, cell)| (row("p", id, 0), Rank { score: F64(0.0), cell }));
+        let page = |after: Option<&RankedCursor>| {
+            let mut window = RankedWindow::new(
+                RankOrder::Spatial, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, 1, footprint.clone(),
+            ).unwrap();
+            for (row, rank) in &hits { window.add(row, &(), *rank); }
+            assert!(window.beyond_page(Rank { score: F64(0.0), cell: 10 }, b"a", b"p") || after.is_some());
+            window.finish()
+        };
+        let mut after = None;
+        for (id, cell) in [("b", Some(3)), ("c", Some(3)), ("a", None)] {
+            let next = page(after.as_ref());
+            assert_eq!(next.rows[0].0.0.id, id.as_bytes());
+            assert_eq!(next.resume.as_ref().map(|cursor| cursor.position.cell), cell);
+            after = next.resume;
+        }
     }
 
     #[test]

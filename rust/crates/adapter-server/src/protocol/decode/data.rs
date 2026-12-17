@@ -1109,7 +1109,7 @@ mod tests {
             ranking: [3; 32],
             position: RankedPosition {
                 table: None,
-                score: F64(0.75), id: b"a".to_vec(), place: b"tenant".to_vec(),
+                score: F64(0.75), cell: 0, id: b"a".to_vec(), place: b"tenant".to_vec(),
                 version: Version(11), ordinal: 7, valid_from: -10,
             },
         });
