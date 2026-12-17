@@ -183,14 +183,15 @@ invariant GenerationStatesDisjoint {
 -- Every safety use of either is listed here; anything else that lets a time reading end uncertainty, end a claim, release plaintext or admit a read is a new safety use and must be added here with its premise.
 --
 -- | Guarantee | Site | Premise |
--- | PhysicalErasure | keyhome L_KEY over LeaseClock: keys/src/keyrings/leases.rs Leases and unit-store plaintext_cache never hold a key or plaintext past the lease | host Clock rate, or the keepers' signed clock bound if keyhome's production LeaseClock is keeper-witnessed (keyhome lives in the Logkeeper repository; unresolved) |
+-- | PhysicalErasure | keyhome L_KEY over keyhome::BootClock (Linux CLOCK_BOOTTIME, Apple CLOCK_MONOTONIC): keys/src/keyrings/leases.rs Leases, erase-ledger MaskingMarks and unit-store plaintext_cache never hold a key, mark or plaintext past the lease | host Clock rate on a clock that counts suspension (ClockInterval.RateBounded, ClockInterval.CountsSuspension) |
 -- | DeclaredLoss | cell/src/decide.rs QuietWindow: the successor takes its turn one quiet window after the loss evidence | host Clock rate |
--- | SerialHistory, ExactCut | log/src/seat.rs has_head_lease with CLOCK_RATE_DRIFT_PPM; read confirmation in writer/src/pipeline/fresh.rs confirm_leased | host Clock rate and each keeper's local clock rate over one quiet window (Logkeeper law::fence_wait measures silence on the keeper's clock), with LogSegment.FenceRequiresQuiet; Provider contract LK-12 to LK-15 |
--- | LogicalErasure | delivery/src/delivery.rs GRANT_WINDOW (host monotonic) shorter than fold-core EraseInflight::MIN (keeper time): plaintext delivered under a grant cannot outlive an erase's in-flight bound | host Clock rate against Keeper |
+-- | SerialHistory, ExactCut | log/src/seat.rs has_head_lease through logkeeper_contract::head_lease_holds, sent and elapsed both on Monotonic::through_suspend (Seat::with_lease_clock; no lease clock, no lease); read confirmation in writer/src/pipeline/fresh.rs confirm_leased | host Clock rate on a clock that counts suspension, and each keeper's local clock rate over one quiet window (a keeper clock that stops during suspend only lengthens its wait), with LogSegment.FenceRequiresQuiet; Provider contract LK-12 to LK-15 |
+-- | LogicalErasure | delivery/src/delivery.rs DeliveryDeadline: GRANT_WINDOW on the tick, the wall clock when present, and Monotonic::through_suspend when the port has it, shorter than fold-core EraseInflight::MIN (keeper time): plaintext delivered under a grant cannot outlive an erase's in-flight bound | host Clock rate on a clock that counts suspension, against Keeper |
 -- | RetentionSafety | value lapse (lapsed, deadline): every leased claim lapses only when a keeper-witnessed lower bound passes its deadline | Keeper only |
 -- | SerializableDecision | log/src/time.rs WitnessedDeadline judge: row expiry and time-window questions, Verdict::Undetermined refusing | Keeper only |
 -- | KeyedRetryOnce | retry key horizon past not_after on the writer's keeper-witnessed lower bound refuses KeyExpired | Keeper only |
 --
+-- A reading that ends a holder's interval (a lease, a cached key, plaintext under a grant) is taken on a clock that counts host suspension; a tick (tokio Instant) stops during suspension and only schedules or ends a waiter's interval.
 -- No outcome report becomes NOT_APPLIED by waiting out a retry key's horizon: InDoubt ends only on a deciding answer, so DefiniteOutcome takes neither premise.
 -- Deadlines and progress (ServiceProgress, ReclamationProgress) take host Clock as liveness.
 
@@ -201,6 +202,8 @@ entity ClockInterval {
     rate_bound_ppm: Integer
     reading_skew: Integer
     skew_bound: Integer
+    -- Host suspension inside the interval, in microseconds.
+    suspended: Integer
 
     invariant RateBounded {
         measured * 1000000 <= real * (1000000 + rate_bound_ppm)
@@ -213,6 +216,12 @@ entity ClockInterval {
 
     invariant MonotonicAdvance {
         measured >= 0
+    }
+
+    invariant CountsSuspension {
+        -- A holder's clock counts every interval in which its host was suspended (Linux CLOCK_BOOTTIME, Apple CLOCK_MONOTONIC).
+        -- A VM pause the guest's boot clock does not count is outside this premise: a deployment assumption.
+        measured >= suspended
     }
 }
 
@@ -289,6 +298,7 @@ entity ProvenanceCheck {
 
 entity Credential {
     -- A stable principal survives credential rotation: two credentials of one subject name one principal.
+    -- An issuer-qualified OIDC subject or a local account name names one person while any receipt decided under it is retained; RTDB does not enforce local-name non-reuse (trust.allium).
     subject: String
     principal: String
 }
@@ -384,19 +394,20 @@ invariant EncoderIdentity {
 -- Head-lease premises, outside Ideal.Sys.
 -- Ideal.Sys has no time: Step.fence carries no quiet guard, so no reachable Ideal.Sys state yields a round-free head-lease read.
 -- The head-lease reading of SerialHistory and the freshness reading of ExactCut are a separate refinement over Logkeeper's Rust fence law and RTDB's seat (log.allium HeadLeaseExcludesASuccessorFence, log/src/seat.rs has_head_lease).
--- LK-12 L-quiet (LogSegment.FenceRequiresQuiet): a fence by any caller other than the segment's writer lands only after quiet_ms of silence from the writer on the keeper's clock (Rust law::fence_wait, keeper core/fence.rs Refusal::NotSilent).
+-- LK-12 L-quiet (LogSegment.FenceRequiresQuiet): a fence by any caller other than the segment key's holder (HolderFence) lands only after quiet_ms of writer silence on the keeper's clock (Rust law::fence_wait, keeper core/mod.rs Fence dispatch, Refusal::NotSilent).
 --   Dropped: a successor fences right after the old writer's acknowledgement, and the old writer's lease read serves a cut the successor has already extended.
--- LK-13 Rate bound between the RTDB host's lease clock and each keeper's clock over one quiet period (ClockInterval.RateBounded, log/src/seat.rs CLOCK_RATE_DRIFT_PPM).
---   A rate bound says nothing about a clock that stops: the lease clock must count host suspension, and the same clock must read both the send instant and the elapsed time (10 owns the clock source).
+-- LK-13 Rate bound between the RTDB host's lease clock and each keeper's clock over one quiet period, on a lease clock that counts suspension (ClockInterval.RateBounded, ClockInterval.CountsSuspension; Logkeeper law LEASE_RATE_PPM via logkeeper_contract::head_lease_holds; RTDB Monotonic::through_suspend).
+--   A rate bound says nothing about a clock that stops: the lease clock counts host suspension, and the same clock reads both the send instant and the elapsed time (log/src/seat.rs lease_now; no lease clock, no lease).
 --   Dropped: a host clock slow by more than the margin, or stopped across a suspension while the keepers' clocks run, keeps the lease after the keepers' quiet window has expired and a successor fenced.
--- LK-14 Send-instant causality: the writer's acknowledged_send instant is taken before the append leaves the host, so every keeper's last-heard instant for it is no earlier.
---   This is an RTDB obligation on the seat, not a provider premise: log/src/seat.rs takes sent before append_with_ceiling and records it only for a nonempty acknowledged append.
+-- LK-14 Send-instant causality: the writer's acknowledged send instant is taken on the lease clock before the append leaves the host, so every keeper's last-heard instant for it is no earlier.
+--   This is an RTDB obligation on the seat, not a provider premise: log/src/seat.rs takes sent from lease_now before append_with_ceiling and records it only for a nonempty acknowledged append.
 --   Dropped, the lease outlives the keeper's quiet window by the send latency.
 -- The lease bound reaches every possible successor fence through LK-2: a fence quorum intersects the acknowledging quorum, and the shared keeper heard the writer no earlier than sent.
--- The writer's own fence is exempt from L-quiet (law::fence_wait with writer = true); it ends its own lease (needs_reseal, fence_seen) only in the process that sent it.
--- LK-15 One lease holder per writer identity: the segment's writer key is the node identity (cell/src/agent.rs), so a second live process of the same node fences with no quiet wait.
---   Dropped: process P1 holds the lease and stalls; P2 starts with the node's identity, wakes the database, self-fences P1's segment at once and commits x; P1 resumes inside its lease and answers a cut without x.
---   LK-15 is discharged by one of: an operator premise that a node's process is confirmed dead before another starts, a quiet window on a suspend-counting clock before a new process's first self-seal, or a per-process writer key bound by the genesis writer_binding; 02 owns the choice and the Open line below stays until one lands.
+-- The holder's own fence is exempt from L-quiet; it breaks the writer, ending its lease, before it signs.
+-- LK-15 One lease holder per writer identity: closed by Logkeeper 5ce56943.
+--   Keepers exempt from L-quiet only a fence signed by the segment key (HolderFence, SignKind::Fence), never one presented under the node identity alone.
+--   The segment key is generated fresh for each genesis (Logkeeper src/log/genesis.rs Signer::generate) and held only by the process with the Writer, so a second process under the node identity waits out quiet_ms.
+--   Residual premise: the segment signing key never leaves the process that generated it (no persistence or export path; source reading by 02, not re-traced here).
 -- Key uniqueness per segment gives epochs_unique for FencedLog; it never implies one live process per writer.
 
 ---- Shared semantic state
@@ -962,11 +973,11 @@ invariant ObserverEquivalence {
 
 guarantee SerialHistory {
     -- At most one writer epoch appends at any order point and every committed record stands in one total order on its line; round-free linearizable reads under the head lease observe that order.
-    -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet and ClockInterval.RateBounded on the host clock and on each keeper's local clock (no keeper-witnessed instant enters the lease).
+    -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded on the host lease clock and on each keeper's local clock, and ClockInterval.CountsSuspension on the host lease clock (no keeper-witnessed instant enters the lease).
     -- class: safety; host Clock (head lease) for the linearizable reading only.
     -- law: C1 (OneEpochPerPosition, InstantsStrictlyIncrease, VersionsNeverReused); log, writer, history; refined by the head register, one fenceable quorum segment per tenure and one seal rule (log.allium HeadSealIsTheOnlyAuthorityChange, UnknownSealSettledByTheHead, HeadLeaseExcludesASuccessorFence).
     -- Open: Writer/Port.FencedLog and TerminalLog are assumed ports; the refinement map and its premises LK-0 to LK-11 are stated in the Provider contract section, and no export theorem from Logkeeper Ideal.Sys exists yet (PROOF-TASKS "FencedLog and TerminalLog from Logkeeper Ideal.Sys", with its negative control retryingLog).
-    -- Open: the head-lease reading is not an image of any Ideal.Sys step; it rests on LK-12 to LK-15 over Rust law::fence_wait and log/src/seat.rs has_head_lease, with no model (PROOF-TASKS "Head lease outside Ideal.Sys"; 02 owns the lease and LK-15, 10 the suspend-counting clock of LK-13).
+    -- Open: the head-lease reading is not an image of any Ideal.Sys step; it rests on LK-12 to LK-15 over Logkeeper law::fence_wait with HolderFence, logkeeper_contract::head_lease_holds and log/src/seat.rs has_head_lease on a suspend-counting lease clock, and no theorem states it (PROOF-TASKS "Head lease outside Ideal.Sys").
     (for l in Line:
         (for a in l.records: for b in l.records:
             a.position == b.position implies (a.epoch == b.epoch and a.content == b.content))
@@ -1015,7 +1026,7 @@ guarantee ReferenceAnswer {
 
 guarantee ExactCut {
     -- A captured read observes one immutable cut at (v, s, m, σ), stays at it across continuation pages or refuses ERASED_SINCE_BASIS, returns a QueryClaim covering its dependencies even on an empty window, and refuses cuts strictly inside an in-place restore interval.
-    -- premises: StoredObject.ReadableUntilRetired; for head-lease freshness also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded.
+    -- premises: StoredObject.ReadableUntilRetired; for head-lease freshness also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded, ClockInterval.CountsSuspension.
     -- class: safety; host Clock (head lease) for the freshness reading only.
     -- law: C3 refusal form + C6; read, history; 05 owns the call-site inventory of the family re-admission.
     for o in Observation:
@@ -1083,7 +1094,7 @@ guarantee KeyedRetryOnce {
     -- premises: LogSegment.PrefixDurable, StablePrincipal, WitnessedInstant.WitnessIsALowerBound (key horizon).
     -- class: safety.
     -- law: C4 + C5 + C6; transaction, writer, control-plane.
-    -- Open: a SQL client key is not bound to its original birth, so a key that outlives a name rebinding re-executes at the new birth; Native Transact binds births (host key_births) (02; transaction.allium).
+    -- Open (N3.2): a SQL client key is not bound to its original birth, so a key that outlives a name rebinding re-executes at the new birth; Native Transact binds births (host key_births). Binding SQL needs a Control birth binding in SQL's ledger identity, since the SQL wire key carries no ledger namespace and re-resolves its anchor per attempt (06; transaction.allium).
     -- Every surface decides a key in the principal's receipt namespace, a function of its stable actor alone (auth Principal::receipt_namespace; trust.allium): Native Transact passes it to the ledger, the SQL session hashes it into its wire key, and the Data adapter scopes its receipt key by it. A grant, label or credential change of one actor keeps the key space; disclosure of what is found there follows the current scope.
     for l in Line:
         for a in l.records: for b in l.records:
@@ -1093,7 +1104,7 @@ guarantee KeyedRetryOnce {
 guarantee LogicalErasure {
     -- Once an erase commits at the family root, erased versions are excluded from every later read, capture, continuation, side index, census total and receipt answer of the issuer and its descendants, as if never written.
     -- Keys and valid-time slices of erased addresses are permitted residue, in the embedded and persisted hosts alike (StoredOperation::Redacted): a key is an address, not erased content.
-    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
+    -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ClockInterval.RateBounded, ClockInterval.CountsSuspension, WitnessedInstant.WitnessIsALowerBound.
     -- class: safety; host Clock against Keeper for the plaintext delivery window only.
     -- law: C7 logical_erasure from C2 + C3; erasure, read, index.
     -- Work charges are outside this instance: erased bytes may still cost until physical settlement.
@@ -1106,7 +1117,7 @@ guarantee LogicalErasure {
 
 guarantee PhysicalErasure {
     -- Erased pages are patched or rewritten, and superseded page keys and retired generation series are destroyed in every regional copy of the unversioned key home, the recovery region's included, once every holder's key lease has lapsed, before erasure settles.
-    -- premises: KeyGeneration.DestroyedKeyUnreadableInEveryRegion, KeyGeneration.UnversionedKeyHome, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
+    -- premises: KeyGeneration.DestroyedKeyUnreadableInEveryRegion, KeyGeneration.UnversionedKeyHome, ClockInterval.RateBounded, ClockInterval.CountsSuspension, WitnessedInstant.WitnessIsALowerBound.
     -- class: safety; host Clock for key-destruction leases.
     -- law: C7 physical_erasure + C2; erasure, storage, reclamation.
     -- Open: the recovery region's copy is unmodelled in Erase/Physical (formal owners).
