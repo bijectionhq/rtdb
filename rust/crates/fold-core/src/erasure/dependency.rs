@@ -1,69 +1,136 @@
-//! What a retained receipt depends on, beside the raw units of the rows it read and wrote (`spec/erasure.allium`
-//! ReceiptsRedactWhatErasureCovers).
+//! What a retained receipt depends on (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
 //!
-//! A dependency is an entry of the receipt row's `_units` attachment. A raw unit stands for itself. Two reserved entries
-//! name what no unit can: one row, by its table and iid, and the aggregates, whose contributing rows no bounded read
-//! lists. Every carrier of an attachment names an entry by its [`UnitDigest`], so the unit filters, zone maps and purge
-//! search cover the reserved entries unchanged.
+//! A dependency is an entry of the receipt row's `_units` attachment. A raw unit stands for itself. Reserved entries name
+//! what no unit can. Every carrier of an attachment names an entry by its [`UnitDigest`], so the unit filters, zone maps and
+//! purge search cover the reserved entries unchanged.
 //!
-//! A closed unit stays closed, so it redacts a receipt whatever their order. A reserved entry is closed only for receipts
+//! A closed unit stays closed, so it redacts a receipt whatever their order. Any other entry is closed only for receipts
 //! ordered before the erase ([`super::LineageErasures::closes_dependency`]): a receipt decided after it read masked rows.
 
-use std::{collections::BTreeSet, sync::LazyLock};
+use std::{collections::{BTreeMap, BTreeSet}, sync::LazyLock};
 
 use rtdb_value::{id::{Iid, TableRef}, unit_digest::UnitDigest};
 use sha2::{Digest, Sha256};
 
 const DOMAIN: &[u8] = b"rtdb.receipt-dependency.v1\0";
-const AGGREGATE: u8 = 0;
+const ANY: u8 = 0;
 const SUBJECT: u8 = 1;
+const AGGREGATE: u8 = 2;
+const UNRESOLVED: u8 = 3;
+const WITHHELD: u8 = 4;
 
-/// The rows one receipt names before they widen to the aggregate entry, which bounds the receipt row and its record.
-pub const MAX_SUBJECTS: usize = 256;
+/// The rows one receipt names before they widen to their tables, and the tables before they widen to the lineage. It
+/// bounds the receipt row and its record.
+pub const MAX_NAMED: usize = 256;
 
-static AGGREGATE_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&aggregate()).0);
+static ANY_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&reserved(ANY)).0);
+static UNRESOLVED_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&reserved(UNRESOLVED)).0);
+static WITHHELD_DIGEST: LazyLock<[u8; 32]> = LazyLock::new(|| UnitDigest::of(&withheld()).0);
 
-/// The entry of a decision that judged an aggregate: every later erase of the lineage redacts its receipt.
-pub fn aggregate() -> Vec<u8> { [DOMAIN, &[AGGREGATE]].concat() }
+fn reserved(kind: u8) -> Vec<u8> { [DOMAIN, &[kind]].concat() }
 
-/// The entry of a decision that read, wrote or counted the row `iid` of `table`.
-pub fn subject(table: &TableRef, iid: Iid) -> Vec<u8> {
+fn named(kind: u8, table: &TableRef, iid: Option<Iid>) -> Vec<u8> {
     let mut digest = Sha256::new();
     for name in [&table.schema, &table.table] {
         digest.update((name.len() as u64).to_be_bytes());
         digest.update(name.as_bytes());
     }
-    digest.update(iid.0);
-    [DOMAIN, &[SUBJECT], digest.finalize().as_slice()].concat()
+    if let Some(iid) = iid { digest.update(iid.0); }
+    [DOMAIN, &[kind], digest.finalize().as_slice()].concat()
 }
 
-pub fn aggregate_digest() -> [u8; 32] { *AGGREGATE_DIGEST }
+/// The entry of a decision whose own erase covers what its answer discloses: no retry ever reads the answer.
+pub fn withheld() -> Vec<u8> { reserved(WITHHELD) }
 
-pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { UnitDigest::of(&subject(table, iid)).0 }
+pub fn any_digest() -> [u8; 32] { *ANY_DIGEST }
 
-/// Widens more than [`MAX_SUBJECTS`] rows to the aggregate entry, which every erase that closes one of them closes too.
-pub fn bounded(mut entries: BTreeSet<Vec<u8>>) -> BTreeSet<Vec<u8>> {
-    let is_subject = |entry: &Vec<u8>| entry.strip_prefix(DOMAIN).is_some_and(|body| body.first() == Some(&SUBJECT));
-    if entries.iter().filter(|entry| is_subject(entry)).count() > MAX_SUBJECTS {
-        entries.retain(|entry| !is_subject(entry));
-        entries.insert(aggregate());
+pub fn unresolved_digest() -> [u8; 32] { *UNRESOLVED_DIGEST }
+
+pub fn withheld_digest() -> [u8; 32] { *WITHHELD_DIGEST }
+
+pub fn subject_digest(table: &TableRef, iid: Iid) -> [u8; 32] { UnitDigest::of(&named(SUBJECT, table, Some(iid))).0 }
+
+pub fn aggregate_digest(table: &TableRef) -> [u8; 32] { UnitDigest::of(&named(AGGREGATE, table, None)).0 }
+
+/// What one decision depends on, as it is collected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Dependencies {
+    units: BTreeSet<Vec<u8>>,
+    rows: BTreeMap<TableRef, BTreeSet<Iid>>,
+    tables: BTreeSet<TableRef>,
+    any: bool,
+}
+
+impl Dependencies {
+    /// A unit attached to a row version the decision read, counted or wrote.
+    pub fn units(&mut self, units: impl IntoIterator<Item = Vec<u8>>) { self.units.extend(units); }
+
+    /// A row the decision read, counted or looked for.
+    pub fn row(&mut self, table: &TableRef, iid: Iid) {
+        if !self.rows.get(table).is_some_and(|rows| rows.contains(&iid)) {
+            self.rows.entry(table.clone()).or_default().insert(iid);
+        }
     }
-    entries
+
+    /// A fold over rows of `table` that no bounded read lists, so an erase that names any row of it may have changed it.
+    pub fn aggregate(&mut self, table: &TableRef) {
+        if !self.tables.contains(table) { self.tables.insert(table.clone()); }
+    }
+
+    /// A fold whose rows' table its carrier does not name.
+    pub fn any(&mut self) { self.any = true; }
+
+    pub fn extend(&mut self, other: Self) {
+        self.units.extend(other.units);
+        for (table, rows) in other.rows { self.rows.entry(table).or_default().extend(rows); }
+        self.tables.extend(other.tables);
+        self.any |= other.any;
+    }
+
+    /// The attachment's entries. An erase that closes an entry closes whatever it widened to as well.
+    pub fn entries(&self) -> BTreeSet<Vec<u8>> {
+        let mut entries = self.units.clone();
+        let mut tables: BTreeSet<&TableRef> = self.tables.iter().collect();
+        if self.rows.values().map(BTreeSet::len).sum::<usize>() > MAX_NAMED {
+            tables.extend(self.rows.keys());
+        } else {
+            entries.extend(self.rows.iter().flat_map(|(table, rows)| rows.iter().map(move |iid| named(SUBJECT, table, Some(*iid)))));
+        }
+        if self.any || tables.len() > MAX_NAMED {
+            entries.insert(reserved(ANY));
+        } else if !tables.is_empty() {
+            entries.insert(reserved(UNRESOLVED));
+            entries.extend(tables.into_iter().map(|table| named(AGGREGATE, table, None)));
+        }
+        entries
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn iid(row: usize) -> Iid { Iid((row as u128).to_be_bytes()) }
+
     #[test]
     fn a_dependency_names_its_table_and_row_and_widens_past_its_bound() {
         let (one, other) = (TableRef::new("ab", "c"), TableRef::new("a", "bc"));
-        assert_ne!(subject(&one, Iid([1; 16])), subject(&other, Iid([1; 16])));
-        assert_ne!(subject(&one, Iid([1; 16])), subject(&one, Iid([2; 16])));
+        assert_ne!(subject_digest(&one, iid(1)), subject_digest(&other, iid(1)));
+        assert_ne!(subject_digest(&one, iid(1)), subject_digest(&one, iid(2)));
+        assert_ne!(aggregate_digest(&one), aggregate_digest(&other));
 
-        let rows = |count: usize| (0..count).map(|row| subject(&one, Iid((row as u128).to_be_bytes())))
-            .chain([b"raw-unit".to_vec()]).collect::<BTreeSet<_>>();
-        assert_eq!(bounded(rows(MAX_SUBJECTS)), rows(MAX_SUBJECTS));
-        assert_eq!(bounded(rows(MAX_SUBJECTS + 1)), BTreeSet::from([b"raw-unit".to_vec(), aggregate()]));
+        let rows = |count: usize| {
+            let mut read = Dependencies::default();
+            read.units([b"raw-unit".to_vec()]);
+            for row in 0..count { read.row(&one, iid(row)); }
+            read.entries()
+        };
+        assert_eq!(rows(MAX_NAMED).len(), MAX_NAMED + 1);
+        assert_eq!(rows(MAX_NAMED + 1),
+            BTreeSet::from([b"raw-unit".to_vec(), reserved(UNRESOLVED), named(AGGREGATE, &one, None)]));
+
+        let mut tables = Dependencies::default();
+        for table in 0..=MAX_NAMED { tables.aggregate(&TableRef::new("public", format!("t{table}"))); }
+        assert_eq!(tables.entries(), BTreeSet::from([reserved(ANY)]));
     }
 }

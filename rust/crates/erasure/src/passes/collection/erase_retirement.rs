@@ -22,7 +22,7 @@ impl Reclamation<'_> {
         let (positions, _) = self.storage.purge_positions(issuer).await?;
         if positions.is_empty() { return Ok(result); }
         let now = self.time.witness_scope().await?;
-        for (index, &position) in positions.iter().enumerate() {
+        for &position in &positions {
             let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
             for &(ancestor, erase) in &entry.resolves {
                 if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
@@ -30,15 +30,8 @@ impl Reclamation<'_> {
                     return Ok(result);
                 }
             }
-            let eligible = if entry.bulk_closure.is_some() {
-                retirement::retire_bulk_through(
-                    store, domain, issuer, position, &entry, &positions[index + 1..], &archive, enabled, now, previous,
-                ).await?
-            } else {
-                let archived = archive.read(issuer, position).await?;
-                retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now, previous)
-            };
-            let Some(eligible) = eligible else {
+            let archived = archive.read(issuer, position).await?;
+            let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now, previous) else {
                 result.pending += 1;
                 break;
             };

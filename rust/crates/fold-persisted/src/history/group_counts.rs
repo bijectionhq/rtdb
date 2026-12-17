@@ -58,6 +58,18 @@ impl CountedGroup {
         id.extend_from_slice(&self.epoch.to_be_bytes());
         EntityId::Binary(id)
     }
+
+    /// The table whose rows the count row keyed `id` counts.
+    pub(crate) fn counted_table(id: &[u8]) -> Option<TableRef> {
+        fn part(id: &[u8]) -> Option<(&str, &[u8])> {
+            let (length, rest) = id.split_first_chunk::<8>()?;
+            let (name, rest) = rest.split_at_checked(usize::try_from(u64::from_be_bytes(*length)).ok()?)?;
+            Some((std::str::from_utf8(name).ok()?, rest))
+        }
+        let (schema, rest) = part(id)?;
+        let (table, _) = part(rest)?;
+        Some(TableRef::new(schema, table))
+    }
 }
 
 /// Ascending by time, with no zero steps.

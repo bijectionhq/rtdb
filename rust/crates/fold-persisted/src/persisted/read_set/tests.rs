@@ -468,8 +468,14 @@ fn a_count_is_a_read_of_the_rows_it_counted_on_every_shard() {
         counted.extend_events(&table, &[row(iid, unit)]);
         counted
     };
-    let entries = |rows: &[(u8, &[u8])]| rows.iter()
-        .flat_map(|(iid, unit)| [unit.to_vec(), dependency::subject(&table, row(*iid, unit).iid)]).collect::<BTreeSet<_>>();
+    let entries = |rows: &[(u8, &[u8])]| {
+        let mut read = Dependencies::default();
+        for (iid, unit) in rows {
+            read.units([unit.to_vec()]);
+            read.row(&table, row(*iid, unit).iid);
+        }
+        read.entries()
+    };
 
     let mut set = read_at(4);
     set.counts.insert((table.clone(), range.clone()), 1);
@@ -489,28 +495,46 @@ fn a_count_is_a_read_of_the_rows_it_counted_on_every_shard() {
     assert_eq!(receipts, Counted::default(), "a receipt row is no row of the read");
 }
 
-/// A read that folds rows it cannot list depends on the aggregate entry, a row without a unit on its own subject entry, and
-/// a row the decision looked for and did not find on that row.
+/// A read that folds rows it cannot list depends on the table whose rows it folds, a row without a unit on its own entry, and
+/// a row the decision looked for and did not find on that row. Negative controls: rows alone are no aggregate, and a fold over
+/// `seats` names no other table.
 #[test]
-fn an_unlisted_fold_depends_on_every_later_erase_and_a_bare_row_on_its_own() {
+fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
     let table = TableRef::new("public", "seats");
     let bare = put(1, 1, (0, i64::MAX), StructFields::default());
     let mut set = read_at(4);
     set.points.insert((table.clone(), bare.iid), vec![bare.clone()]);
     let absent = Iid([9; 16]);
     set.points.insert((table.clone(), absent), Vec::new());
-    let rows = BTreeSet::from([dependency::subject(&table, bare.iid), dependency::subject(&table, absent)]);
-    assert_eq!(set.dependencies(), rows, "negative control: rows alone are no aggregate");
+    let mut rows = Dependencies::default();
+    rows.row(&table, bare.iid);
+    rows.row(&table, absent);
+    assert_eq!(set.dependencies(), rows.entries());
+    let mut aggregate = rows.clone();
+    aggregate.aggregate(&table);
 
-    let aggregate = rows.iter().cloned().chain([dependency::aggregate()]).collect::<BTreeSet<_>>();
     let mut places = set.clone();
     places.counts.insert((table.clone(), CountRange::NewlyOccupiedPlaces { generation: 1, since: 0 }), 0);
-    assert_eq!(places.dependencies(), aggregate, "a count of zero places still answers about every place");
+    assert_eq!(places.dependencies(), aggregate.entries(), "a count of zero places still answers about every place");
 
+    let fold = |fold: &TableRef, cells: Option<StructFields<Value>>| {
+        let mut read = set.clone();
+        read.points.insert((fold.clone(), Iid([3; 16])), cells.into_iter().map(|cells| put(3, 1, (0, i64::MAX), cells)).collect());
+        read.dependencies()
+    };
     let bounds = rtdb_typed::bound::bounds_table().table.table_ref();
-    let mut bounded = set.clone();
-    bounded.points.insert((bounds.clone(), Iid([3; 16])), Vec::new());
-    assert_eq!(bounded.dependencies(), rows, "a bound never lent folds no row");
-    bounded.points.insert((bounds, Iid([3; 16])), vec![put(3, 1, (0, i64::MAX), StructFields::default())]);
-    assert_eq!(bounded.dependencies(), aggregate);
+    assert_eq!(fold(&bounds, None), rows.entries(), "a bound never lent folds no row");
+    let parent = StructFields::from([("table".into(), Value::Utf8("public.seats".into()))]);
+    assert_eq!(fold(&bounds, Some(parent)), aggregate.entries());
+
+    let group = crate::history::CountedGroup { table: table.clone(), constraint: "one-per-room".into(), epoch: 2, group: [5; 32] };
+    let EntityId::Binary(id) = group.id() else { panic!("a count row is keyed by bytes") };
+    let count = StructFields::from([("_id".into(), Value::Binary(id))]);
+    assert_eq!(fold(&crate::history::group_counts_table(), Some(count)), aggregate.entries(),
+        "a constraint group's shared count folds every member");
+
+    let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
+    let mut any = rows.clone();
+    any.any();
+    assert_eq!(fold(&blocks, Some(StructFields::default())), any.entries(), "a block names no table, so every erase closes it");
 }

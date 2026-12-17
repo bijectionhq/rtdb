@@ -6924,22 +6924,27 @@ fn an_undone_receipt_answers_as_a_redacted_one() {
 
 /// C09-1, C09-2 (lane 09, unrun): a receipt over a bounded total folds rows it cannot list, so an erase of another row it
 /// counted redacts it, and every other such receipt with it. The key stays occupied. Negative controls: without the bound
-/// the same history replays, and so do the erase itself and a bounded write decided after it.
+/// the same history replays, so does a bounded write decided after the erase, and an erase that reached only another table
+/// leaves the bounded table's receipts whole.
 #[test]
-fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total() {
+fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
     use rtdb_typed::model::TotalBound;
 
-    for bounded in [true, false] {
+    for (bounded, reached) in [(true, true), (false, true), (true, false)] {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
+        let mut other = def.clone();
+        other.table = TableName::new("app", "elsewhere").unwrap();
         if bounded {
             def.indexes.push(IndexDef { name: "seats".into(), kind: IndexKind::Total {
                 group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
                 bound: Some(TotalBound::new(String::new(), 9, Vec::new())),
             } });
         }
+        let Mutation::Put { row, .. } = put(1, "gone", b"unit/one") else { unreachable!() };
+        let elsewhere = Mutation::Put { table: other.table.clone(), row };
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![Mutation::Define(def)]);
-        apply(&mut db, 2, vec![put(1, "gone", b"unit/one")]);
+        apply(&mut db, 1, vec![Mutation::Define(def), Mutation::Define(other)]);
+        apply(&mut db, 2, vec![if reached { put(1, "gone", b"unit/one") } else { elsewhere }]);
         apply(&mut db, 3, vec![put(2, "kept", b"unit/two")]);
         let third = db.cut().basis.version();
         apply(&mut db, 4, vec![put(3, "kept", b"unit/three")]);
@@ -6957,9 +6962,44 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total() {
                 refusal => panic!("unexpected refusal {refusal:?}"),
             },
         };
-        assert_eq!(retry(3, vec![put(2, "kept", b"unit/two")]), bounded.then_some(third));
-        assert_eq!(retry(4, vec![put(3, "kept", b"unit/three")]), bounded.then_some(fourth));
+        let redacted = bounded && reached;
+        assert_eq!(retry(3, vec![put(2, "kept", b"unit/two")]), redacted.then_some(third));
+        assert_eq!(retry(4, vec![put(3, "kept", b"unit/three")]), redacted.then_some(fourth));
+        assert_eq!(retry(5, vec![erase_unit(b"unit/one")]), None, "the erase's own acknowledgement replays");
         assert_eq!(retry(6, vec![put(4, "later", b"unit/four")]), None, "a receipt decided over masked rows stays");
         assert_eq!(db.cut().basis.version(), head, "no retry executes");
+    }
+}
+
+/// C09-1, C09-5 (lane 09, unrun): where both arms erase, the branch tells whether the erased row existed, so the first retry
+/// learns the position alone and nothing runs again. Negative controls: an erase without an alternative only acknowledges,
+/// and where one arm erases the erase itself names the arm, so both replay their first answer.
+#[test]
+fn an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased() {
+    use rtdb_typed::submit::{Alternative, AssertionGroup, Condition};
+
+    for (conditional, both_erase) in [(true, true), (true, false), (false, false)] {
+        let withheld = conditional && both_erase;
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "gone", b"unit/one")]);
+        let absent = Guard::Absent { predicate: filtered_at(b"one", "gone") };
+        let request = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![3; 16],
+            guards: Vec::new(), within: None,
+            ops: vec![if conditional && !both_erase { put(2, "other", b"unit/two") } else { erase_unit(b"unit/one") }],
+            alternative: conditional.then(|| Alternative {
+                condition: Condition::Guards(AssertionGroup::new(vec![absent]).unwrap()), on_false: vec![erase_unit(b"unit/one")],
+            }),
+        };
+        let mut submit = |time: i64| db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time));
+        let Evidence::Applied { head, branch, .. } = submit(3).unwrap() else { panic!("expected an applied erase") };
+        assert_eq!(branch, if conditional { Branch::Alternative } else { Branch::Primary }, "the first answer is whole");
+        match submit(4) {
+            Ok(Evidence::Applied { head: replayed, .. }) => assert!(!withheld && replayed == head),
+            Err(refusal) => assert!(withheld && matches!(refusal.site_and_cause().1,
+                Refusal::RetryUnverifiable { position } if *position == head.cut.through)),
+            other => panic!("unexpected retry answer {other:?}"),
+        }
     }
 }

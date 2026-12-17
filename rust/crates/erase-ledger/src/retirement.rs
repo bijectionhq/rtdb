@@ -9,15 +9,14 @@ use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_log::Witnessed;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, timestamp::Timestamp, unit_digest::PurgedGenerations};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, unit_digest::PurgedGenerations};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    bulk::DigestPages,
     erase_ledger::{self, Entry},
-    purge_archive::{ArchivedPurge, PurgeArchive},
+    purge_archive::ArchivedPurge,
 };
 
 /// A durable commitment through one ledger position. Deletion can follow only a published record.
@@ -253,7 +252,7 @@ fn ordinary_retirement(
     issuer: Uuid, position: u64, entry: &Entry, mask: [u8; 32], windows: Windows, lower: Timestamp,
     previous: Option<Retirement>,
 ) -> Option<EligibleRetirement> {
-    let units: BTreeSet<_> = entry.ordinary_purge_units()?.iter().copied().collect();
+    let units: BTreeSet<_> = entry.units.iter().copied().collect();
     // Keep the commitment identical if an earlier collector staged the journal record before updating its head.
     let mut digest = Sha256::new();
     digest.update(b"rtdb.erase-retirement.v1\0");
@@ -266,47 +265,6 @@ fn ordinary_retirement(
         digest.update(unit);
     }
     eligible(issuer, position, entry, digest.finalize().into(), windows, lower, previous)
-}
-
-/// A bulk entry carries no purge receipt of its own.
-/// Each digest, including held exclusions, needs a later settled family erase in the issuer's committed suffix.
-pub async fn retire_bulk_through(
-    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, entry: &Entry, suffix: &[u64],
-    archive: &PurgeArchive<'_>, enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,
-) -> Result<Option<EligibleRetirement>> {
-    let Some(bulk) = &entry.bulk_closure else { return Ok(None) };
-    let windows = enabled.windows();
-    let lower = now.lower();
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.bulk-closure-retirement.v1\0");
-    digest.update(issuer.as_bytes());
-    digest.update(previous.map_or([0; 32], |record| record.digest));
-    digest.update(position.to_be_bytes());
-    bulk.commit_to(&mut digest);
-    let Some(eligible) = eligible(issuer, position, entry, digest.finalize().into(), windows, lower, previous) else {
-        return Ok(None);
-    };
-
-    let scope: BTreeSet<_> = entry.scope.iter().copied().map(DatabaseId).collect();
-    let mut purged = BTreeSet::new();
-    for &later in suffix {
-        if later <= position { continue; }
-        let Some(receipt) = archive.read(issuer, later).await? else { continue };
-        let (candidate, subjects) = erase_ledger::subjects(store, domain, issuer, later).await?;
-        let Some(units) = candidate.ordinary_purge_units() else { continue };
-        if !candidate.resolves.is_empty() || receipt.evidence.held != 0 || !windows.elapsed(&candidate, lower)
-            || settled_mask(issuer, later, &candidate, &subjects, &receipt).is_none()
-            || !receipt.evidence.durable_settlement.as_ref().is_some_and(|settlement| {
-                scope.iter().all(|member| settlement.members.contains_key(member))
-            })
-        {
-            continue;
-        }
-        purged.extend(units);
-    }
-
-    let pages = DigestPages::new(domain, issuer, position);
-    Ok(pages.covered_by(store, bulk.set, &purged).await?.then_some(eligible))
 }
 
 fn eligible(
@@ -378,7 +336,7 @@ mod tests {
             tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0],
             inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
             purged_generations: Default::default(), kept_totals: BTreeSet::new(),
-            custody_edep: None, bulk_closure: None,
+            custody_edep: None,
         };
         let receipt = ArchivedPurge {
             erased: TimedCut { basis: Cut::new(database.0, position), system_time: entry.t_e },

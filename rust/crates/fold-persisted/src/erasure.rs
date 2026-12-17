@@ -21,10 +21,10 @@ pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
     }
 }
 
-/// The additional put columns required to apply the captured family mask.
+/// The additional put columns required to apply the captured family mask. A receipt's are always read: a withheld answer is
+/// closed from its own decision on, whatever the mask holds.
 pub fn unit_mask_columns(masks: &LineageErasures, table: &TableRef) -> &'static [&'static str] {
-    let closes = if *table == receipts_table() { masks.has_closed_dependencies() } else { masks.has_closed_units() };
-    if closes {
+    if *table == receipts_table() || masks.has_closed_units() {
         unit_columns(table)
     } else {
         &[]

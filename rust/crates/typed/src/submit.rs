@@ -1708,6 +1708,19 @@ pub enum Evidence {
 }
 
 impl Evidence {
+    /// Whether the answer of an erasing `submit` tells its holder nothing but where it was applied. The branch tells more
+    /// only where both arms erase: otherwise the erase recorded at that position names the arm already. A fence's state
+    /// counts as told, since no erase covers it. Any other field is a fold over rows or names one.
+    pub fn acknowledges_only(&self, submit: &Submit) -> bool {
+        let erases = |ops: &[Mutation]| ops.iter().any(|op| matches!(op, Mutation::Erase(_)));
+        match self {
+            Self::Applied { adds, condition_adds, row_deadlines, cancelled, fit_denials, .. } =>
+                !(erases(&submit.ops) && submit.alternative.as_ref().is_some_and(|arm| erases(&arm.on_false)))
+                && adds.is_empty() && condition_adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && fit_denials.is_empty(),
+            Self::Refused(_) | Self::Validated { .. } | Self::Unrecorded(_) => false,
+        }
+    }
+
     /// An unrecorded stale-order refusal leaves prior use of the key indeterminate.
     pub fn prior_use_unknown(&self) -> bool {
         matches!(self, Self::Unrecorded(refusal) if matches!(refusal.site_and_cause().1,

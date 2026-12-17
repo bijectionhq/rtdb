@@ -5,6 +5,7 @@ use rtdb_format::log_record::RecordFacts;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::unit_digest::UnitDigest;
 
 use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
 
@@ -183,14 +184,43 @@ impl ResolvedTransact {
     /// erase closing any of them redacts the receipt row's body; the row keeps occupying its key, so the request is never
     /// executed again ([`Retained::Redacted`]). Receipt rows are no rows of the transaction: their attachments are not
     /// counted.
-    pub(super) fn bind_receipt_units(&mut self, set: &ReadSet) {
+    ///
+    /// An erase reads what it erases, so its own receipt would name what it closes. Where the answer is only an
+    /// acknowledgement those entries are left out and a retry replays it. Any other answer may tell of the erased rows, so
+    /// it is withheld from every retry, which learns the position and reads the erase's status there.
+    pub(super) fn bind_receipt_units(&mut self, set: &ReadSet) -> Result<()> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-        let written = self.effects.iter().flat_map(|effect| match effect {
-            Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)),
-            Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => units.iter().cloned().collect(),
-            _ => Vec::new(),
-        });
-        self.receipt_units = rtdb_fold_core::erasure::dependency::bounded(written.chain(set.dependencies()).collect());
+        let mut entries = set.dependencies();
+        for effect in &self.effects {
+            match effect {
+                Effect::Put { table, cells, .. } if *table != receipts =>
+                    entries.extend(crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS))),
+                Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => entries.extend(units.iter().cloned()),
+                _ => {}
+            }
+        }
+        if self.effects.iter().any(Effect::records_erasure) {
+            if self.acknowledges_only()? {
+                let closed: BTreeSet<UnitDigest> = crate::record_effect::closed_by(&self.effects).into_iter().collect();
+                entries.retain(|entry| !closed.contains(&UnitDigest::of(entry)));
+            } else {
+                entries.insert(rtdb_fold_core::erasure::dependency::withheld());
+            }
+        }
+        self.receipt_units = entries;
+        Ok(())
+    }
+
+    /// Whether its answer tells the holder of its request nothing but that it committed and where. A member's resolution of
+    /// an inherited erase is the cell's own request and answers no application.
+    fn acknowledges_only(&self) -> Result<bool> {
+        if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. })) { return Ok(true); }
+        let request = self.canonical_request().ok_or_else(invalid_record)?.decode()?;
+        Ok(match (&request.adapter, &self.receipt.adapter) {
+            (Some(adapter), Some(evidence)) => evidence.acknowledges_only(&adapter.submit),
+            (None, None) => request.guards.is_empty() && self.receipt.cancelled_deadlines.is_empty(),
+            _ => false,
+        })
     }
 }
 

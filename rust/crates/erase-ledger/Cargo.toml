@@ -1,6 +1,6 @@
 [package]
 name = "rtdb-erase-ledger"
-description = "RTDB erase ledger: durable erase entries, masking marks, the purge archive and bulk closures"
+description = "RTDB erase ledger: durable erase entries, masking marks and the purge archive"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

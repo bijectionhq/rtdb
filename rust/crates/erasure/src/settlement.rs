@@ -143,7 +143,7 @@ impl<'a> ErasureRecords<'a> {
 
     /// What the erase at `position` owes, or its settled receipt.
     async fn settlement(&self, position: u64, entry: &Entry) -> Result<Settlement> {
-        let Some(units) = entry.ordinary_purge_units() else { return Ok(Settlement::Pending) };
+        let units = entry.units.as_slice();
         let evidence = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?;
         let receipt = if !units.is_empty() && entry.resolves.is_empty() {
             match self.family_receipt(position, entry, &evidence).await? {

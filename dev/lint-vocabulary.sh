@@ -48,7 +48,7 @@ fi
 # below by file and field.
 positional_crates=(tx budget value index columnar format history plan sql query sql-indexes lang eval keys unit-store catalog cow-tree fold-core fold-persisted maintenance)
 self_describing_skips=(
-  'rust/crates/erase-ledger/src/erase_ledger.rs:(anchors|shards|bulk_closure|scoped_partitions|custody_edep)'
+  'rust/crates/erase-ledger/src/erase_ledger.rs:(anchors|shards|scoped_partitions|custody_edep)'
   'rust/crates/erase-ledger/src/masking_mark.rs:publisher_marks'
   'rust/crates/value/src/diagnostics.rs:(code|data|message)'
   'rust/crates/fold-persisted/src/meta/fold_meta.rs:(admitted_schemas|ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|history_window_micros|index_since|kept_names|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|succeeds_loss|witnessed_lo)'

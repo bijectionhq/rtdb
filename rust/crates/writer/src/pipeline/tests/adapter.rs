@@ -1995,6 +1995,37 @@ async fn erasing_a_unit_hides_only_the_versions_that_carry_it() {
     assert_eq!((retried.basis, retried.adapter), (erased.basis, erased.adapter), "a retried erase returns the original receipt");
 }
 
+/// C09-1, C09-5 (lane 09, unrun): where both arms erase, the branch tells whether the erased row existed. The first reply
+/// says so once. Every retry learns only where it committed, and commits nothing.
+/// Negative controls: an erase without an alternative, and one whose other arm only writes, replay their first answer.
+#[tokio::test]
+async fn a_conditional_erase_withholds_its_branch_from_every_retry() {
+    for (conditional, both_erase) in [(true, true), (true, false), (false, false)] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut writer, epoch) = writer_with_history(&cell).await;
+        let write = submission(&cell, &writer, 1, vec![], vec![put_unit(b"row", b"first", UNIT)]);
+        submit(&mut writer, epoch, write).await;
+        let primary = if conditional && !both_erase { put_value(b"other", b"v") } else { erase_unit(UNIT) };
+        let mut erase = submission(&cell, &writer, 2, vec![], vec![primary]);
+        erase.alternative = conditional.then(|| adapter::Alternative {
+            condition: adapter::Condition::Guards(adapter::AssertionGroup::new(vec![absent(b"row")]).unwrap()),
+            on_false: vec![erase_unit(UNIT)],
+        });
+        let first = submit(&mut writer, epoch, erase.clone()).await;
+        let expected = if conditional { Branch::Alternative } else { Branch::Primary };
+        assert!(matches!(&first.adapter, Some(Evidence::Applied { branch, .. }) if *branch == expected), "{first:?}");
+        let head = writer.head().cut();
+        let retried = submit(&mut writer, epoch, erase).await;
+        if both_erase {
+            assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: first.basis.version() })));
+        } else {
+            assert_eq!((retried.basis, retried.adapter), (first.basis, first.adapter));
+        }
+        assert_eq!(writer.head().cut(), head, "no retry commits");
+    }
+}
+
 type SubmitReply = (Receipt, Option<rtdb_log::sealed_frame::SealedFrame>);
 
 fn queued_submit(

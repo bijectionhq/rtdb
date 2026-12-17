@@ -25,7 +25,7 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, ErasedAddresses, Event, EventOperation, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{CarryBook, Effects, ErasedAddresses, Event, EventOperation, Folded, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -88,6 +88,8 @@ struct CommittedErase {
     target: Timestamp,
     erase_by: Timestamp,
     units: BTreeSet<UnitDigest>,
+    /// The issuer's tables that held a version it closed.
+    tables: BTreeSet<TableName>,
     held: u64,
     kept_totals: BTreeSet<KeptTotalIdentity>,
     members: BTreeMap<DatabaseId, MemberPurge>,
@@ -193,10 +195,13 @@ impl Family {
 
     pub(super) fn erase_epoch(&self) -> usize { self.erases.len() }
 
-    /// Whether a database of `id`'s lineage issued an erase after the family's `epoch`.
-    pub(super) fn erased_since(&self, id: DatabaseId, epoch: usize) -> bool {
+    /// Whether an erase after the family's `epoch` reached a fold of `folded` on database `id`. An inherited erase names
+    /// the issuer's tables only, so it reaches every fold of a descendant.
+    pub(super) fn reached_since(&self, id: DatabaseId, folded: &Folded, epoch: usize) -> bool {
+        if folded.tables.is_empty() && !folded.any { return false; }
         self.lineage(id).any(|(issuer, _)| {
-            self.erases.range((issuer, Version(0))..=(issuer, Version(u64::MAX))).any(|(_, erase)| erase.sequence > epoch)
+            self.erases.range((issuer, Version(0))..=(issuer, Version(u64::MAX)))
+                .any(|(_, erase)| erase.sequence > epoch && (issuer != id || folded.reached_by(&erase.tables)))
         })
     }
 
@@ -280,7 +285,7 @@ impl Family {
     pub(super) fn open(&self, id: DatabaseId) -> bool { self.members[&id].open() }
 
     pub(super) fn record(
-        &mut self, erased: TimedCut, ids: &[[u8; 16]], units: BTreeSet<UnitDigest>, held: u64,
+        &mut self, erased: TimedCut, ids: &[[u8; 16]], units: BTreeSet<UnitDigest>, tables: BTreeSet<TableName>, held: u64,
         kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::unit_digest::PurgedGenerations, cover: Option<u64>,
     ) -> Result<()> {
         let issuer = DatabaseId(erased.basis.database_id());
@@ -293,7 +298,7 @@ impl Family {
             .map(|(id, member)| (*id, MemberPurge::Awaiting(member.lease.clone()))).collect();
         let receipt = CommittedErase {
             sequence: self.erases.len() + 1,
-            erased, ids: ids.iter().copied().collect(), units, held, kept_totals, members,
+            erased, ids: ids.iter().copied().collect(), units, tables, held, kept_totals, members,
             target: purge_target(erased.system_time), erase_by: legal_erase_by(erased.system_time),
         };
         self.erases.insert((issuer, Version(erased.basis.position())), receipt);
@@ -309,6 +314,8 @@ impl Table {
         }).collect();
         keys.into_iter().filter_map(move |key| self.rows.get(&key)).flatten()
     }
+
+    pub(super) fn holds_erased(&self, units: &BTreeSet<UnitDigest>) -> bool { self.erased_unit_events(units).next().is_some() }
 
     pub(super) fn erased_unit_events<'a>(&'a self, units: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
         self.unit_events(units).filter(move |event| event.erased(units))

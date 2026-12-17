@@ -2080,7 +2080,7 @@ pub(crate) fn prepare(
             }
             // The receipt depends on every row it writes and every row its decision read: an erase covering any of them
             // redacts its body (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
-            tx.bind_receipt_units(set);
+            tx.bind_receipt_units(set)?;
             let stored = StoredReceipt::new(tx.receipt.clone(), &tx, typed.and_then(|typed| typed.publication_intent));
             let row = stored.row(tx.receipt_namespace, tx.receipt_units())?;
             let floor = head.catalog().fold().read_floor();

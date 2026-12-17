@@ -24,21 +24,28 @@ pub(super) struct PredecessorView<'a> {
     /// The units of every row version this view handed the judge, its guard selections included: what the decision's
     /// receipt depends on ([`MemoryReceipt`]).
     read_units: std::cell::RefCell<BTreeSet<UnitDigest>>,
-    /// Whether the judge read a fold whose contributing rows it cannot list: a bound's ledger rows or an occupancy count.
-    read_aggregate: std::cell::Cell<bool>,
+    /// The folds the judge read whose contributing rows it cannot list.
+    folded: std::cell::RefCell<Folded>,
 }
 
 impl<'a> PredecessorView<'a> {
     /// The erasure units of every row the judge read through this view.
     pub(super) fn read_units(&self) -> BTreeSet<UnitDigest> { self.read_units.borrow().clone() }
 
-    /// Whether the decision's receipt depends on every later erase of the lineage, as the persisted host's aggregate entry.
-    pub(super) fn read_aggregate(&self) -> bool { self.read_aggregate.get() }
+    /// The tables the decision's receipt depends on whole, as the persisted host's aggregate entries name them.
+    pub(super) fn folded(&self) -> Folded { self.folded.borrow().clone() }
+
+    pub(super) fn note_fold(&self, table: &TableName) { self.folded.borrow_mut().tables.insert(table.clone()); }
 
     fn note<'r>(&self, table: &TableName, rows: impl IntoIterator<Item = &'r Row>) {
         let mut units = self.read_units.borrow_mut();
         for row in rows {
-            if rtdb_typed::bound::is_bound_table(table) { self.read_aggregate.set(true); }
+            if rtdb_typed::bound::is_bound_table(table) {
+                match rtdb_typed::bound::read_parent_key(row) {
+                    Some(bound) => self.note_fold(&bound.table),
+                    None => self.folded.borrow_mut().any = true,
+                }
+            }
             units.extend(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)));
         }
     }
@@ -130,7 +137,7 @@ impl<'a> PredecessorView<'a> {
         let scope = visibility.read_scope();
         let mut view = Self {
             db, reflected, family, erased, scope, principal, changes: Vec::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None, adoption, reaction_keys, binding_time, read_units: Default::default(), read_aggregate: Default::default(),
+            units, observed_arm: None, adoption, reaction_keys, binding_time, read_units: Default::default(), folded: Default::default(),
         };
         view.read_guards(submit.selection_guards());
         Ok(view)
@@ -247,7 +254,7 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> {
         Ok(self.db.receipts.get(&(*principal, key.to_vec())).map(|receipt| {
-            receipt.read(self.erased, |since| self.family.erased_since(DatabaseId(self.db.id), since))
+            receipt.read(self.erased, |folded, since| self.family.reached_since(DatabaseId(self.db.id), folded, since))
         }))
     }
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
@@ -354,11 +361,11 @@ impl Predecessor for PredecessorView<'_> {
         let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
         if let Some(premise) = witness.footprint().place_census_premise() {
-            self.read_aggregate.set(true);
+            self.note_fold(&witness.selection().table);
             return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
         }
         if let Some(premise) = witness.footprint().place_census_range_premise() {
-            self.read_aggregate.set(true);
+            self.note_fold(&witness.selection().table);
             return self.judge_place_census_range(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
         }
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false).map_err(|_| Refusal::InvalidReadWitness)

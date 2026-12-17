@@ -219,7 +219,7 @@ impl<'a> ContentAudit<'a> {
     /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`.
     #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
-        Ok(self.data_file(table, slug, file, SourceCut::SAME_LINE_FIXTURE).await? == Read::Clean)
+        Ok(self.data_file(table, slug, file, SourceCut::same_line_fixture(self.subjects.version)).await? == Read::Clean)
     }
 }
 
@@ -257,7 +257,7 @@ impl<'a> ErasureAudit<'a> {
     pub async fn content_holds(&self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects) -> Result<bool> {
         let mut content = self.content_audit(subjects, &[], BTreeSet::new(), None);
         content.remaining = usize::MAX;
-        Ok(content.data_file(table, slug, file, SourceCut::SAME_LINE_FIXTURE).await? == Read::Holds)
+        Ok(content.data_file(table, slug, file, SourceCut::same_line_fixture(subjects.version)).await? == Read::Holds)
     }
 
     /// Whether `file` of `table` was read whole within `budget` pages and holds no version at or below `t_e` of a
@@ -284,7 +284,7 @@ impl<'a> ErasureAudit<'a> {
         let (positions, _) = self.storage.purge_positions(issuer).await?;
         for position in positions {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
-            let Some(closed_units) = entry.ordinary_purge_units() else { continue };
+            let closed_units = entry.units.as_slice();
             let clean = EraseProgressRecords::new(self.storage.store().as_ref(), domain).audited(issuer, position).await?;
             let mut content = self.content_audit(&subjects, closed_units, clean, None);
             let erased = Erased { issuer, position, subjects: &subjects, closed_units };
@@ -301,7 +301,8 @@ impl<'a> ErasureAudit<'a> {
         let (mut replaced, mut leftover, mut sectioned) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let plan = ErasePlan::over(&self.storage);
         let members = plan.members(erased.issuer).await?;
-        let sources = SourceCuts::read(self.storage.store().as_ref(), erased.issuer, &members).await?;
+        let sources = SourceCuts::read(self.storage.store().as_ref(), erased.issuer, &members).await?
+            .ordering(&self.storage, erased.issuer, erased.position, &members, family)?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let tables = erased.tables(&plan, &reading).await?;

@@ -121,7 +121,7 @@ Every storage bucket denies S3 replication because a permanent version delete wo
 RTDB ships fenced Logkeeper segments and registered catalog checkpoints to this bucket.
 An erase that uses physical deletion must include all history copies before issuing a purge receipt.
 A puncture must settle in both key homes before the replica can count as erased.
-On the publishing side, the erase ledger enumerates the entry, table pages, bulk pages and scoped publisher pages of a closure.
+On the publishing side, the erase ledger enumerates the entry, table pages and scoped publisher pages of a closure.
 The unit store ships their sealed bytes before publishing their keyring names, and the ledger advances the masking mark only after that publication succeeds.
 Deletion of a shipped immutable object waits for its recovery name to be replaced with a byte-empty tombstone.
 The tombstone holds the name for good, so an in-flight create cannot reintroduce the sealed bytes.

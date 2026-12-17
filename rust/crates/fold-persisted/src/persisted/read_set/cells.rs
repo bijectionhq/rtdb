@@ -15,13 +15,13 @@ pub(super) fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<
 /// The rows one count counted and their erasure units: what a decision judging the count depends on, as it depends on
 /// a row it read ([`ReadSet::dependencies`]). Receipt rows carry no application units and add none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Counted(BTreeSet<Vec<u8>>);
+pub(super) struct Counted(Dependencies);
 
 impl Counted {
     pub(super) fn extend_row(&mut self, table: &TableRef, iid: Iid, cells: &StructFields<Value>) {
         if *table == receipts_table() { return; }
-        self.0.insert(dependency::subject(table, iid));
-        self.0.extend(rtdb_typed::erase::unit_columns(table).iter().filter_map(|column| cells.get(*column)).flat_map(attached_units));
+        self.0.row(table, iid);
+        self.0.units(rtdb_typed::erase::unit_columns(table).iter().filter_map(|column| cells.get(*column)).flat_map(attached_units));
     }
 
     /// Every put among `events`: an over-approximation of the counted version that never misses it.
@@ -33,7 +33,23 @@ impl Counted {
 
     pub(super) fn union(&mut self, other: Counted) { self.0.extend(other.0); }
 
-    pub(super) fn entries(&self) -> impl Iterator<Item = &Vec<u8>> { self.0.iter() }
+    pub(super) fn dependencies(&self) -> &Dependencies { &self.0 }
+}
+
+/// The table whose rows a fold row of `table` counts, as its own cells name it: a bound's parent by its table column, a
+/// constraint group's count by its key. `None` for a lent block, which names its bound by digest alone.
+pub(super) fn folded_table(folds: &[TableRef; 3], table: &TableRef, cells: &StructFields<Value>) -> Option<TableRef> {
+    let [parents, _, groups] = folds;
+    if table == parents {
+        let Some(Value::Utf8(name)) = cells.get("table") else { return None };
+        let (schema, name) = name.split_once('.')?;
+        Some(TableRef::new(schema, name))
+    } else if table == groups {
+        let Some(Value::Binary(id)) = cells.get("_id") else { return None };
+        crate::history::CountedGroup::counted_table(id)
+    } else {
+        None
+    }
 }
 
 /// The raw unit ids an attachment cell lists: each binary entry of its list.

@@ -681,7 +681,7 @@ impl Collector {
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
-            let Some(closed_units) = entry.ordinary_purge_units() else { continue };
+            let closed_units = entry.units.as_slice();
             let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
             let mut prior = progress.evidence(issuer, position).await?;
             let family_mask_digest = erase_ledger::family_mask_digest(issuer, closed_units, &subjects);

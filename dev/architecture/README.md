@@ -188,7 +188,7 @@ The host assembles certificate identity with the keeper transport.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 `rtdb-row-deadlines` owns folded row-deadline slots, automatic expiry timers and reaction lanes.
-`rtdb-erase-ledger` owns durable erase entries, masking marks, the purge archive and bulk closures.
+`rtdb-erase-ledger` owns durable erase entries, masking marks and the purge archive.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 

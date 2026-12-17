@@ -659,7 +659,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let (cell, _parent, _child) = erased_in_a_family().await;
     let position = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (entry, subjects) = erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
-    let mask = erase_ledger::family_mask_digest(DATABASE, entry.ordinary_purge_units().unwrap(), &subjects);
+    let mask = erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects);
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
     let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_keys::names::LineageId(*DATABASE.as_bytes())));
     let raw: Arc<UnitStore> = cell.store.clone();

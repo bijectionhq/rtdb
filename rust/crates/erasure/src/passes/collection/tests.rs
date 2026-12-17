@@ -987,7 +987,7 @@ fn collection_refuses_an_inventory_that_exceeds_its_workspace() {
 mod erase_retirement {
     use super::*;
     use rtdb_erase_ledger::{
-        erase_ledger::{self, BulkImport, EraseLedger, MaskingMarks, OwedEntry},
+        erase_ledger::{self, EraseLedger, MaskingMarks, OwedEntry},
         purge_archive::ArchivedPurge,
         retirement::{self, EnabledRetirement, Windows},
     };
@@ -1081,38 +1081,5 @@ mod erase_retirement {
         assert_eq!(archive.read(DATABASE, position).await.unwrap(), Some(settled));
         assert_eq!(erase_ledger::written_entry(&cell.store, DOMAIN, DATABASE, position).await.unwrap_err().code,
             rtdb_erase_ledger::errors::ERASE_RETIRED);
-    }
-
-    #[tokio::test]
-    async fn bulk_retirement_waits_for_exact_certified_coverage_and_then_retires_the_suffix() {
-        let (cell, ledger, writer) = retirement_fixture();
-        let [first, excluded, other] = [[1; 32], [2; 32], [3; 32]];
-        let bulk = 5;
-        let last = 12;
-        ledger.write_bulk(&writer, BulkImport {
-            position: bulk, id: [4; 32], t_e: ERASED, erase_by: ERASE_BY, scope: SCOPE.to_vec(),
-            inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(), digests: &[first, excluded],
-            excluded: &[excluded], custody_edep: None,
-        }).await.unwrap();
-        ledger.publish_and_mark(bulk).await.unwrap();
-        let archive = cell.erasure.purge_archive().unwrap();
-        for (position, unit, held, child_settled) in [(8, first, 0, true), (9, excluded, 1, true), (10, other, 0, true), (11, excluded, 0, false)] {
-            publish_erase(&ledger, &writer, position, &[unit], Default::default()).await;
-            archive.archive(DATABASE, position, receipt(&cell, position, held, child_settled).await).await.unwrap();
-        }
-        publish_erase(&ledger, &writer, last, &[excluded], Default::default()).await;
-        cell.world.lock().unwrap().set_time(EXPIRED);
-        let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
-        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1);
-        assert_eq!(ledger.listed().await.unwrap(), vec![bulk, 8, 9, 10, 11, last]);
-
-        archive.archive(DATABASE, last, receipt(&cell, last, 0, true).await).await.unwrap();
-        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().deleted, 6);
-        assert!(ledger.listed().await.unwrap().is_empty());
-        assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, last);
-        assert!(retirement::at(&cell.store, DOMAIN, DATABASE, bulk).await.unwrap().is_some());
-        assert_eq!(ledger.bulk_resolution_page(bulk, 0).await.unwrap_err().code, rtdb_erase_ledger::errors::ERASE_RETIRED);
-        let prefix = ObjectKey::new(format!("data/{DOMAIN}/erase-ledger/pages/{}/{bulk:016x}", DATABASE.simple())).unwrap();
-        assert!(cell.store.list(Some(&prefix)).await.unwrap().is_empty());
     }
 }

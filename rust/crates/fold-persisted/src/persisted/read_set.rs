@@ -20,7 +20,7 @@ use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
-use rtdb_fold_core::erasure::dependency;
+use rtdb_fold_core::erasure::dependency::Dependencies;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_index::section::SectionKey;
 use rtdb_index::total::clearance::{ClearanceSection, GroupSupport};
@@ -99,41 +99,48 @@ impl ReadSet {
     pub fn bytes(&self) -> usize { self.bytes }
 
     /// What a decision over this set depends on, its guards, bounds, branch and refusal causes included, as the entries of
-    /// its receipt's attachment (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers, [`dependency`]):
+    /// its receipt's attachment (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers, [`rtdb_fold_core::erasure::dependency`]):
     ///
     /// - every unit attached to a row version it read or counted, and the row itself, so that an erase naming the row
     ///   without a unit is covered too. A row it looked for and did not find counts: the decision may write it;
-    /// - the aggregate entry, where it read a fold whose contributing rows it cannot list: a bound's ledger rows, a total
-    ///   clearance or a count of occupied places.
+    /// - the aggregate of a table, where it read a fold whose contributing rows it cannot list: a bound's ledger rows, a
+    ///   constraint group's shared count, a total clearance or a count of occupied places.
     ///
     /// It over-approximates: every read version counts, not only the one a predicate selected. Receipts are not rows of the
     /// read, and no erase names a table definition.
     pub fn dependencies(&self) -> BTreeSet<Vec<u8>> {
+        let mut read = Dependencies::default();
         let (receipts, definitions) = (receipts_table(), crate::typed_definition::definitions());
-        let bounds = [rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::bound_blocks_table().table.table_ref()];
-        let named = |table: &TableRef| *table != receipts && *table != definitions && !bounds.contains(table);
-        let histories = || self.points.iter().map(|((table, _), events)| (table, events.as_slice()))
+        let folds = [
+            rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::bound_blocks_table().table.table_ref(),
+            crate::history::group_counts_table(),
+        ];
+        let named = |table: &TableRef| *table != receipts && *table != definitions && !folds.contains(table);
+        for (table, iid) in self.points.keys().filter(|(table, _)| named(table)) { read.row(table, *iid); }
+        let histories = self.points.iter().map(|((table, _), events)| (table, events.as_slice()))
             .chain(self.ranges.iter().chain(&self.seeks)
                 .flat_map(|((table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
-        let mut entries: BTreeSet<Vec<u8>> = histories().filter(|(table, _)| **table != receipts)
-            .flat_map(|(table, events)| events.iter().filter_map(move |event| match &event.operation {
-                StoredOperation::Put(cells) => Some(rtdb_typed::erase::unit_columns(table).iter()
-                    .filter_map(|column| cells.get(*column)).flat_map(attached_units).collect::<Vec<_>>()),
-                _ => None,
-            }))
-            .flatten()
-            .chain(self.counted.values().flat_map(Counted::entries).cloned())
-            .collect();
-        entries.extend(self.points.keys().filter(|(table, _)| named(table)).map(|(table, iid)| dependency::subject(table, *iid)));
-        entries.extend(histories().filter(|(table, _)| named(table))
-            .filter_map(|(table, events)| Some(dependency::subject(table, events.first()?.iid))));
-        let folded = histories().any(|(table, events)| bounds.contains(table) && !events.is_empty());
-        let places = self.counts.keys()
-            .any(|(_, range)| matches!(range, CountRange::CensusPage { .. } | CountRange::NewlyOccupiedPlaces { .. }));
-        if folded || places || !self.clearance.is_empty() || !self.clearance_seeds.is_empty() {
-            entries.insert(dependency::aggregate());
+        for (table, events) in histories.filter(|(table, _)| **table != receipts) {
+            if let Some(event) = events.first().filter(|_| named(table)) { read.row(table, event.iid); }
+            for event in events {
+                let cells = if let StoredOperation::Put(cells) = &event.operation { Some(cells) } else { None };
+                if let Some(cells) = cells {
+                    read.units(rtdb_typed::erase::unit_columns(table).iter().filter_map(|column| cells.get(*column)).flat_map(attached_units));
+                }
+                if folds.contains(table) {
+                    match cells.and_then(|cells| folded_table(&folds, table, cells)) {
+                        Some(source) => read.aggregate(&source),
+                        None => read.any(),
+                    }
+                }
+            }
         }
-        dependency::bounded(entries)
+        for counted in self.counted.values() { read.extend(counted.dependencies().clone()); }
+        for (table, range) in self.counts.keys() {
+            if matches!(range, CountRange::CensusPage { .. } | CountRange::NewlyOccupiedPlaces { .. }) { read.aggregate(table); }
+        }
+        for (table, _) in self.clearance.keys().chain(self.clearance_seeds.keys()) { read.aggregate(table); }
+        read.entries()
     }
 
     pub fn contains(&self, key: &ReadKey) -> bool {

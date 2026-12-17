@@ -9,7 +9,6 @@ An issuer's sealed entry is create-only at its exact erase position.
 The first entry fixes the selectors, closed-unit digests, admission time, in-flight bound and legal deadline.
 The writer makes the entry and its pages durable before advancing the issuer's monotone masking mark.
 Readers with masking marks admit only the prefix covered by the observed mark and refuse admission if required evidence is missing.
-Bulk closures store sorted digest pages behind a content-addressed index and confirm filter hits against the stored digests.
 
 == Purge archive and retirement
 

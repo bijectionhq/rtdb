@@ -173,7 +173,7 @@ impl MemoryDatabase {
             }
         };
         let read_units = view.read_units();
-        let read_aggregate = view.read_aggregate();
+        let folded = view.folded();
         let reaction_edits = request.has_reaction_edits();
         if reaction_edits && !matches!(&resolution, Resolution::Replay(_)) {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
@@ -220,6 +220,7 @@ impl MemoryDatabase {
             state.apply_reactions(prepared.position(), selected, writes, self, &mut effects.feed, &erased)
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
+        let mut own_closed = BTreeSet::new();
         let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
             self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
             let selected = request.selected_ops(*branch).expect("a judged branch was submitted");
@@ -229,7 +230,9 @@ impl MemoryDatabase {
                 }
             }
             self.masked_armings.extend(self.state.erased_armings(&effects.closed));
-            family.record(self.timed_cut(position, &state), erasures, std::mem::take(&mut effects.closed), effects.held,
+            own_closed = std::mem::take(&mut effects.closed);
+            let reached = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed)).map(|(name, _)| name.clone()).collect();
+            family.record(self.timed_cut(position, &state), erasures, own_closed.clone(), reached, effects.held,
                 std::mem::take(&mut effects.kept_totals), rtdb_typed::generation_floor::purged_generations(selected),
                 cover).map_err(|_| Refusal::EvidenceUnavailable)?;
             true
@@ -239,6 +242,7 @@ impl MemoryDatabase {
         if let Some(recorded) = evidence.recorded(head) {
             // The receipt depends on every row it writes and every row its decision read (`spec/erasure.allium`
             // ReceiptsRedactWhatErasureCovers): an erase closing any of their units redacts it ([`MemoryReceipt::read`]).
+            // An erase's own receipt keeps an answer that only acknowledges it, and any other is withheld from its first retry.
             let mut units = read_units;
             if let BatchOutcome::Writes { writes, .. } = prepared.outcome() {
                 units.extend(writes.iter().filter_map(|write| match write {
@@ -247,9 +251,14 @@ impl MemoryDatabase {
                     _ => None,
                 }).flatten());
             }
-            let retained = RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded };
+            units.retain(|unit| !own_closed.contains(unit));
+            let retained = if erasing && !evidence.acknowledges_only(request) {
+                RetainedReceipt::Redacted { position: Version(position) }
+            } else {
+                RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded }
+            };
             self.receipts.insert((principal, request.retry_key.clone()), MemoryReceipt {
-                retained, position: Version(position), units, aggregate_since: read_aggregate.then(|| family.erase_epoch()),
+                retained, position: Version(position), units, folded, since: family.erase_epoch(),
             });
         }
         self.publish(position, state, effects);

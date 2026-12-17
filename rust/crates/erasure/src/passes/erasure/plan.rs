@@ -54,21 +54,32 @@ pub(super) struct Erased<'a> {
 /// One issuer's common-prefix evidence, read from the durable birth manifests of the family.
 pub(super) struct SourceCuts {
     through: BTreeMap<SpaceId, u64>,
+    /// Every line each database reads, with the last version it reads of it.
+    paths: BTreeMap<Uuid, BTreeMap<Uuid, u64>>,
+    /// Where one erase orders on each line ([`Self::ordering`]).
+    below: BTreeMap<SpaceId, u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct SourceCut {
     line: SpaceId,
     through: u64,
+    /// The line's receipts below this version were decided before the erase.
+    below: u64,
 }
 
 impl SourceCut {
     #[cfg(any(test, feature = "test-support"))]
-    pub(super) const SAME_LINE_FIXTURE: Self = Self { line: SpaceId([0; 32]), through: u64::MAX };
+    pub(super) const fn same_line_fixture(version: u64) -> Self {
+        Self { line: SpaceId([0; 32]), through: u64::MAX, below: version }
+    }
 
     pub(super) fn subjects<'a>(self, subjects: &'a ErasedSubjects) -> std::borrow::Cow<'a, ErasedSubjects> {
         subjects.within_source_prefix(self.through)
     }
+
+    /// Whether the receipt at `recorded` was decided before the erase.
+    fn precedes_erase(self, recorded: &EraseMark) -> bool { recorded.version < self.below }
 
     pub(super) fn audit_name(self, object: &ObjectKey) -> String {
         format!("source-cut:{}:{:016x}:{}", rtdb_value::ordered_hex::hex_bytes(&self.line.0), self.through, crate::progress::audited_name(object))
@@ -99,22 +110,60 @@ impl SourceCuts {
             }
             Ok(path)
         };
-        let issuer_path = path(issuer)?;
+        let paths = parents.keys().map(|&source| Ok((source, path(source)?))).collect::<Result<BTreeMap<_, _>>>()?;
+        let issuer_path = &paths[&issuer];
         let mut through = BTreeMap::new();
-        for &source in parents.keys() {
-            let shared = path(source)?.into_iter().filter_map(|(ancestor, cut)| {
-                issuer_path.get(&ancestor).map(|bound| cut.min(*bound))
+        for (&source, lines) in &paths {
+            let shared = lines.iter().filter_map(|(ancestor, cut)| {
+                issuer_path.get(ancestor).map(|bound| *cut.min(bound))
             }).max();
             if let Some(shared) = shared { through.insert(database_id(source), shared); }
         }
-        Ok(Self { through })
+        Ok(Self { through, paths, below: BTreeMap::new() })
+    }
+
+    /// Orders the erase at `position` on every line, from the reflection each member's own head records.
+    pub(super) fn ordering(
+        self, storage: &ErasureStorage, issuer: Uuid, position: u64, members: &[Member], family: &BTreeSet<Uuid>,
+    ) -> Result<Self> {
+        let mut recorded = Vec::new();
+        for member in members.iter().filter(|member| in_subtree(family, member)) {
+            let Some(head) = storage.open_head(&member.catalog)? else { continue };
+            if let Some(at) = head.erase_on_history(issuer.into_bytes(), position) { recorded.push((member.database, at.0)); }
+        }
+        Ok(self.ordered_by(position, family, &recorded))
+    }
+
+    /// A line holding the erase's own version orders it there. A line of the erase's subtree orders it where that line
+    /// reflected it, which the line's own head records and, for a reflection below a fork of it, so does the fork's. A
+    /// subtree line with no recorded reflection will reflect it above every receipt it holds. A line the subtree only
+    /// inherits from gives it the receipts below the fork.
+    fn ordered_by(mut self, position: u64, family: &BTreeSet<Uuid>, recorded: &[(Uuid, u64)]) -> Self {
+        let mut reflected: BTreeMap<Uuid, u64> = BTreeMap::new();
+        for (member, at) in recorded {
+            for (&line, &cut) in self.paths.get(member).into_iter().flatten() {
+                if *at <= cut { reflected.entry(line).and_modify(|held| *held = (*held).min(*at)).or_insert(*at); }
+            }
+        }
+        for (line, path) in &self.paths {
+            let Some(&through) = self.through.get(&database_id(*line)) else { continue };
+            let below = if through >= position {
+                position
+            } else if !path.keys().any(|database| family.contains(database)) {
+                through.saturating_add(1)
+            } else {
+                reflected.get(line).copied().unwrap_or(u64::MAX)
+            };
+            self.below.insert(database_id(*line), below);
+        }
+        self
     }
 
     pub(super) fn bind(&self, line: SpaceId) -> Result<SourceCut> {
         let through = *self.through.get(&line).ok_or_else(|| {
             super::corrupt("A retained source version line has no authenticated common cut with the erase issuer")
         })?;
-        Ok(SourceCut { line, through })
+        Ok(SourceCut { line, through, below: self.below.get(&line).copied().unwrap_or(u64::MAX) })
     }
 
 }
@@ -129,7 +178,7 @@ impl Erased<'_> {
             tables.insert(rtdb_typed::seek::Index::Units.of(&held));
         }
         // A receipt that depends on anything the erase closes keeps its slot and loses its body bytes (`spec/erasure.allium`
-        // ReceiptsRedactWhatErasureCovers). Every erase closes the aggregate entry, so every pass covers the receipt ledger.
+        // ReceiptsRedactWhatErasureCovers). Every erase closes the lineage-wide entry, so every pass covers the receipt ledger.
         tables.insert(receipts_table());
         let routers = retired_router_sections(self.subjects);
         if !routers.is_empty() {
@@ -299,25 +348,33 @@ impl PageIndex for RootPages<'_, '_> {
     }
 }
 
-/// The receipt entries one erase closes beside its units (`rtdb_fold_core::erasure::dependency`): the rows it names and the
-/// aggregate, for the receipts ordered before it.
+/// The receipt entries one erase closes beside its units (`rtdb_fold_core::erasure::dependency`): the rows it names, their
+/// tables' aggregates and the lineage-wide entry, for the receipts ordered before it, and the withheld entry of its own.
 pub(super) struct ReceiptDependencies {
+    /// Each entry by its digest, with the least source version that names it. A line that shares none of an entry's
+    /// sources holds no row the erase named through it.
+    closed: BTreeMap<[u8; 32], u64>,
     digests: Vec<[u8; 32]>,
-    t_e: rtdb_value::timestamp::Timestamp,
-    version: u64,
 }
 
 impl ReceiptDependencies {
     pub(super) fn of(subjects: &ErasedSubjects) -> Self {
-        let rows = subjects.table_refs().into_iter().flat_map(|table| {
-            subjects.reach(&table).into_iter().flat_map(BTreeMap::into_keys)
-                .map(|iid| dependency::subject_digest(&table, iid)).collect::<Vec<_>>()
-        });
-        Self {
-            digests: rows.chain([dependency::aggregate_digest()]).collect(),
-            t_e: subjects.t_e,
-            version: subjects.version,
+        let mut closed = BTreeMap::from([(dependency::any_digest(), 0)]);
+        let mut name = |table: &TableRef, iid, source: u64| {
+            for digest in [dependency::subject_digest(table, iid), dependency::aggregate_digest(table)] {
+                closed.entry(digest).and_modify(|held: &mut u64| *held = (*held).min(source)).or_insert(source);
+            }
+        };
+        for (table, iids) in &subjects.tables {
+            for iid in iids.keys() { name(table, *iid, 0); }
         }
+        for (table, rows) in &subjects.versions {
+            for (iid, versions) in rows {
+                if let Some(first) = versions.iter().map(|mark| mark.version).min() { name(table, *iid, first); }
+            }
+        }
+        let digests = closed.keys().copied().chain([dependency::withheld_digest()]).collect();
+        Self { closed, digests }
     }
 
     /// Whether `file` of `table` may hold a version the erase reaches through its attachment.
@@ -326,22 +383,20 @@ impl ReceiptDependencies {
             || *table == receipts_table() && may_hold_attachment_versions(table, file, &self.digests)?)
     }
 
-    /// Whether the erase orders after the receipt at `recorded` in a file of the line `source` binds. A line that left the
-    /// issuer's before the erase orders it at its own reflection, which this job does not read: there it reaches the
-    /// receipts recorded by the erase's time, and the member's own resolution entry reaches the rest.
-    fn follows(&self, source: SourceCut, recorded: &EraseMark) -> bool {
-        if source.through >= self.version { return recorded.version < self.version; }
-        recorded.version <= source.through || recorded.time <= self.t_e
+    /// The entries the erase closes on the line `source` binds.
+    fn on(&self, source: SourceCut) -> Vec<[u8; 32]> {
+        self.closed.iter().filter(|(_, first)| **first <= source.through).map(|(digest, _)| *digest).collect()
     }
 
-    /// The versions of `table` in `content` that carry a closed unit, and the receipts before the erase that name one of
-    /// these entries.
+    /// The versions of `table` in `content` that carry a closed unit, the receipts before the erase that name one of these
+    /// entries, and the withheld ones up to the erase's own.
     pub(super) async fn held_versions(
         &self, content: &FileContent<'_>, table: &TableRef, closed_units: &[[u8; 32]], source: SourceCut,
     ) -> Result<rtdb_fold_persisted::persisted::HeldVersions> {
         let mut found = content.held_versions(closed_units).await?;
         if *table == receipts_table() {
-            found.absorb(content.held_versions(&self.digests).await?, |recorded| self.follows(source, recorded));
+            found.absorb(content.held_versions(&self.on(source)).await?, |recorded| source.precedes_erase(recorded));
+            found.absorb(content.held_versions(&[dependency::withheld_digest()]).await?, |recorded| recorded.version <= source.below);
         }
         Ok(found)
     }
@@ -594,7 +649,7 @@ impl<'a> ErasePlan<'a> {
     pub async fn erased_data_pages(
         &self, catalog: &BoundedCatalog, table: &TableRef, file: &publication::File, subjects: &ErasedSubjects,
     ) -> Result<Option<BTreeSet<u32>>> {
-        SegmentPages::new(self.storage, subjects, &[]).at(catalog, SourceCut::SAME_LINE_FIXTURE).data_pages(table, file, subjects).await
+        SegmentPages::new(self.storage, subjects, &[]).at(catalog, SourceCut::same_line_fixture(subjects.version)).data_pages(table, file, subjects).await
     }
 }
 
@@ -651,6 +706,40 @@ mod tests {
         assert!(sources.bind(database_id(Uuid::from_u128(99))).is_err());
     }
 
+    /// C09-2 (lane 09, unrun): each line orders an inherited erase where that line reflected it. The fork leaves the issuer
+    /// at 5 and the issuer erases at 9. Negative control: ordered by the erase's time, a receipt the fork decided after that
+    /// time and before its reflection would keep its body.
+    #[tokio::test]
+    async fn a_line_orders_an_inherited_erase_at_its_own_reflection() {
+        let store = rtdb_unit_store::memory::units();
+        let [ancestor, issuer, fork, grandchild] = [21, 22, 23, 24].map(Uuid::from_u128);
+        lineage::record_child(&store, ancestor, issuer, lineage::Birth::Fork { at: 4, as_of: Some(100) }, None).await.unwrap();
+        lineage::record_child(&store, issuer, fork, lineage::Birth::Fork { at: 5, as_of: Some(110) }, None).await.unwrap();
+        lineage::record_child(&store, fork, grandchild, lineage::Birth::Fork { at: 12, as_of: Some(140) }, None).await.unwrap();
+        let family = BTreeSet::from([issuer]);
+        let member = database_id;
+        for (recorded, fork_below, grandchild_below) in [
+            (vec![], u64::MAX, u64::MAX),
+            (vec![(fork, 11)], 11, u64::MAX),
+            // Reflected below the grandchild's fork, the erase stands at the same version on both, whoever recorded it.
+            (vec![(grandchild, 11)], 11, 11),
+            (vec![(fork, 14), (grandchild, 13)], 14, 13),
+        ] {
+            let mut sources = SourceCuts::read(&store, grandchild, &[]).await.unwrap();
+            let issued = SourceCuts::read(&store, issuer, &[]).await.unwrap();
+            sources.through = sources.paths.iter().filter_map(|(line, path)| {
+                let shared = path.iter().filter_map(|(at, cut)| issued.paths[&issuer].get(at).map(|bound| *cut.min(bound))).max()?;
+                Some((member(*line), shared))
+            }).collect();
+            let sources = sources.ordered_by(9, &family, &recorded);
+            let below = |line| sources.bind(member(line)).unwrap().below;
+            assert_eq!(below(issuer), 9);
+            assert_eq!(below(fork), fork_below);
+            assert_eq!(below(grandchild), grandchild_below);
+            assert_eq!(below(ancestor), 5, "an ancestor's later receipts are no history of the subtree");
+        }
+    }
+
     const ISSUER: Uuid = Uuid::from_u128(5);
 
 
@@ -700,17 +789,27 @@ mod tests {
         };
         assert!(!dependencies.may_hold(&receipts, &file, &[]).unwrap());
         assert!(dependencies.may_hold(&receipts, &naming(dependency::subject_digest(&rows, row)), &[]).unwrap());
-        assert!(dependencies.may_hold(&receipts, &naming(dependency::aggregate_digest()), &[]).unwrap());
+        for closed in [dependency::aggregate_digest(&rows), dependency::any_digest(), dependency::withheld_digest()] {
+            assert!(dependencies.may_hold(&receipts, &naming(closed), &[]).unwrap());
+        }
+        let other = TableRef::new("public", "other");
+        assert!(!dependencies.may_hold(&receipts, &naming(dependency::aggregate_digest(&other)), &[]).unwrap(), "no row of it was erased");
         assert!(!dependencies.may_hold(&receipts, &naming(dependency::subject_digest(&rows, unnamed)), &[]).unwrap());
-        assert!(!dependencies.may_hold(&rows, &naming(dependency::aggregate_digest()), &[]).unwrap(), "only receipts name dependencies");
-        let recorded = |time, version| EraseMark { time: Timestamp(time), version, ordinal: 0 };
-        let issuer = SourceCut::SAME_LINE_FIXTURE;
-        assert!(dependencies.follows(issuer, &recorded(9, 2)));
-        assert!(!dependencies.follows(issuer, &recorded(10, 3)), "the erase's own receipt stays");
-        assert!(!dependencies.follows(issuer, &recorded(10, 4)));
-        let member = SourceCut { line: SpaceId([1; 32]), through: 1 };
-        assert!(dependencies.follows(member, &recorded(9, 8)), "a member numbers its own line");
-        assert!(!dependencies.follows(member, &recorded(11, 2)), "its own resolution reaches the rest");
+        assert!(!dependencies.may_hold(&rows, &naming(dependency::any_digest()), &[]).unwrap(), "only receipts name dependencies");
+        let recorded = |version| EraseMark { time: Timestamp(10), version, ordinal: 0 };
+        let issuer = SourceCut::same_line_fixture(3);
+        assert!(issuer.precedes_erase(&recorded(2)));
+        assert!(!issuer.precedes_erase(&recorded(3)), "the erase's own receipt stays");
+        assert!(!issuer.precedes_erase(&recorded(4)));
+
+        let exact = ErasedSubjects {
+            t_e: Timestamp(10), version: 3, tables: BTreeMap::new(),
+            versions: BTreeMap::from([(rows.clone(), BTreeMap::from([(row, BTreeSet::from([recorded(2)]))]))]),
+        };
+        let exact = ReceiptDependencies::of(&exact);
+        let line = |through| exact.on(SourceCut { line: SpaceId([1; 32]), through, below: u64::MAX });
+        assert!(line(2).contains(&dependency::aggregate_digest(&rows)));
+        assert_eq!(line(1), [dependency::any_digest()], "a line that shares no erased version lost no row of the table");
 
         let iid = Iid([5; 16]);
         let version = EraseMark { time: Timestamp(12), version: 6, ordinal: 0 };

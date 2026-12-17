@@ -308,7 +308,7 @@ rule LedgerEntryCreateOnly {
 -- Authenticated ledger entries and masking registers with unknown fields are refused.
 -- Concurrent refreshes cannot shorten the cached committed prefix.
 -- Before deciding a write a member refreshes other issuers' marks and reads the ledgers whose marks moved.
--- Fresh closure checks use the committed prefix and the exact ordinary digest set or authenticated bulk pages.
+-- Fresh closure checks use the committed prefix and the exact digest set of each entry.
 -- Each issuer's recorded in-flight deadline constrains an earlier capture that missed its boundary, even without a local resolution or when issuer positions share a number.
 -- The receipt and ledger preserve the legal deadline even for a closure that reaches no versions.
 -- An erase by unit needs no placement registration.
@@ -398,24 +398,30 @@ rule FamilyReadAdmitsCommittedErase {
 
 -- A retained receipt row of rtdb$receipts carries its erasure dependencies as its _units attachment, which the leader binds from the decision's read set and written effects (tx ResolvedTransact::bind_receipt_units).
 -- The transaction record carries the set as TransactionRecord.receipt_units, so every replica writes the same receipt row and fold.
--- A dependency is one of three entries (fold-core erasure::dependency):
+-- A dependency is one of these entries (fold-core erasure::dependency):
 -- a unit, for every row its transaction writes and every row version its decision read or counted;
 -- a subject, the digest of a table and row IID, for every row its decision read, counted or looked for, so an erase that names the row without a unit of it reaches the receipt;
--- the aggregate entry, where the decision read a fold whose contributing rows no bounded read lists: a bound's ledger rows, a total clearance, or a count of occupied places.
+-- an aggregate, the digest of a table, where the decision read a fold over that table whose contributing rows no bounded read lists: a bound's ledger rows, a constraint group's shared count, a total clearance, or a count of occupied places;
+-- the unresolved entry, beside every aggregate, since an inherited erase does not name a table of the member until the member resolves it;
+-- the lineage-wide entry, for a fold whose carrier does not name its table, which is a bound's lent block;
+-- the withheld entry, for an answer no retry may read.
 -- The read half covers the guards, bounds, selected branch and refusal causes the decision judged.
 -- A count is a read of the rows it counts: a count guard, a grouped constraint, a unique-holder count and an ordered-prefix holder count add every row they counted (fold-persisted ReadSet counted).
 -- An erased router model is named by its row, so the subject entry covers the exact-version erase that a training unit digest selects.
--- More than 256 subjects widen to the aggregate entry, which bounds the receipt row and its record.
+-- More than 256 subjects widen to the aggregates of their tables, and more than 256 tables to the lineage-wide entry, which bounds the receipt row and its record.
 -- A closed unit redacts a receipt whatever their order.
--- An erase closes a subject it names, whole or by exact version, and the aggregate entry, for the receipts below its version on the receiving history (fold-core LineageErasures closes_dependency).
--- An inherited erase is ordered at the member's reflection of it, and closes every aggregate entry of the member until its resolution.
--- The receipt of the erase itself stays, as does every later one, since its decision read masked rows.
--- The aggregate entry is closed by every erase, whatever it reached, so the redaction discloses that an erase followed and never which row it named.
+-- An erase closes each subject it names, whole or by exact version, the aggregate of each table it names a row of, and the lineage-wide entry, for the receipts below its version on the receiving history (fold-core LineageErasures closes_dependency).
+-- An exact version beyond the prefix a member shares with the issuer names no row of the member.
+-- An inherited erase is ordered at the member's reflection of it, and closes every unresolved entry of the member until its resolution.
+-- The receipt of the erase itself is ReceiptOfAnErase, and every later receipt stays, since its decision read masked rows.
+-- A redaction through an aggregate discloses that an erase reached the table and never which row it named.
 -- The set over-approximates: an erase can redact a receipt whose outcome did not depend on the erased row, never the reverse.
--- In particular a write into a table with a capacity bound loses its recorded answer at the next erase of the lineage, also where the total keeps erased contributions.
+-- In particular a write into a table with a capacity bound loses its recorded answer at the next erase that names a row of that table, also where the total keeps erased contributions.
+-- An erase that names no version of a table, because the contributing row's history had already left it, closes no aggregate of that table.
 -- A receipt attachment is no application row's: it registers no unit at an anchor, owes no erase ledger entry, is never checked against closed units and counts in no written-unit set (tx record_effect::written_units).
--- The embedded host keeps the units beside each retained receipt, and the family's erase epoch where its decision judged an aggregate.
+-- The embedded host keeps the units and folded tables beside each retained receipt, with the family's erase epoch at its decision.
 -- It keeps no subject entry, because its every erase closes a unit of the rows it names, so it covers the same disclosures.
+-- It records the tables an erase reached in its issuer alone, so an inherited erase closes every fold of a descendant.
 -- The persisted host may redact more: a receipt that read another version of an erased row, or looked for that row, is redacted there and still replays in the embedded host.
 
 entity RedactedReceipt {
@@ -446,14 +452,39 @@ rule ReceiptsRedactWhatErasureCovers {
     -- A receipt a restore undid keeps its row, which this mask and purge reach like any other, and reads as a redacted one (history.allium UndoneReceiptReadsAsRedacted).
     -- Physical purge searches rtdb$receipts files by attachment as it searches held copies, and patches each reached receipt version to a payload-free tombstone in its original slot.
     -- Redaction keeps prior-use occupancy: a key whose receipt is redacted for a counted row is still occupied and answers RetryUnverifiable, never absent.
-    -- Every erase searches the receipt ledger for the units it closed and, among the receipts before it, for the subjects it names and the aggregate entry (erasure ReceiptDependencies).
-    -- Open: the receipt of a submit that both erases and judges an aggregate keeps the aggregate it read before its own erase (P5-09-receipt-dependencies).
-    -- A fork's own receipts are reached by the issuer's pass up to the erase's time and by the pass of the fork's own resolution beyond it.
-    -- Open: an erase without units has no resolution entry, so a receipt a fork recorded after the erase's time and before its reflection is redacted by mask and keeps its stored bytes until a later erase reaches it.
-    -- Open: a bulk closure runs no ordinary purge pass, so it redacts receipts by mask alone.
+    -- Every erase searches the receipt ledger for the units it closed, for the subjects, aggregates and lineage-wide entry it closes among the receipts before it, and for its own withheld receipt (erasure ReceiptDependencies).
+    -- The pass orders the erase on each line of the issuer's subtree at that line's own recorded reflection, or above every receipt of a line that has recorded none, so one pass reaches the same receipts the mask does (erasure SourceCuts ordering).
+    -- An ancestor's receipts are reached through the prefix the issuer inherited and no further.
     when: ErasePassReached(masked)
     ensures:
         masked.slotted = true
+}
+
+entity ReceiptOfAnErase {
+    -- The receipt of a transaction that erases, as any retry after its first reply reads it.
+    acknowledgement_only: Boolean
+    replays_answer: Boolean
+    retry_executes: Boolean
+
+    invariant AcknowledgementReplays {
+        -- An answer that tells only that the request's one arm committed, and where, depends on nothing it erased: its entries omit the units its own erase closed.
+        -- For a typed submit that is an applied batch with no adds, armed or cancelled deadlines or fit denials, where at most one arm erases: the erase recorded at the position then already names the arm that ran. For a native write it is one without guards or cancelled deadlines.
+        -- A member's resolution of an inherited erase is one too.
+        acknowledgement_only implies replays_answer
+    }
+
+    invariant AnswerOverErasedRowsIsWithheld {
+        -- Any other answer folds rows the erase covered or tells which of two erasing arms they selected, so its receipt carries the withheld entry and is redacted from its own decision on.
+        -- A retry answers RetryUnverifiable at the commit position, where EraseStatus confirms each erase of the batch.
+        -- The first reply, and a caller joined to it before its release, carry the whole answer: the decision was judged before the erase.
+        -- For a request without an alternative or guards, that its answer was withheld shows one bit: the erase or its batch moved a deadline, a bound or an add.
+        not acknowledgement_only implies not replays_answer
+    }
+
+    invariant NeverDecidedTwice {
+        -- Both kinds occupy their key (T-Once).
+        not retry_executes
+    }
 }
 
 ---- Logical and physical completion
@@ -477,17 +508,6 @@ rule ReceiptsRedactWhatErasureCovers {
 -- The Log surface line reports Punctured once every log database of the family has logged a masking Punctured section for the erase and every log's frames at or before the erase are destroyed.
 -- A logged section is logical evidence, which readers and recovery honour; destruction is the settled and lapsed drop of each segment holding such a frame (reclamation.allium EraseFrameDestruction).
 -- Until then the line stays Pending, the receipt is not archived, and near the legal deadline an incident names the hold (P5-10-log-frame-destruction).
-
----- R106 bulk closures
-
--- The masking mark covers an optional bulk closure's content-addressed index of sorted digest pages and held digest set, after every referenced page is available.
--- Admitted family masks hide each digest in the live bulk set at every cut and refuse its attachment on later writes.
--- A fenced append checking known unit digests opens only candidate bulk pages and confirms filter hits against the stored digests.
--- The ledger entry survives a rewind of the member's log.
--- The bulk mask itself gives no evidence that a local anchor has been resolved.
--- A resolution batch skips held digests, which remain masked.
--- The ordinary purge and audit skip bulk entries and continue with the per-unit erases that resolve them.
--- A bulk entry by itself yields no ordinary purge receipt or retirement evidence.
 
 ---- Legal holds and HOLD(lineage)
 
@@ -955,11 +975,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A terminal fork member settles its own disposal before retrying its disposed parent's collection.
 -- A declared-loss successor retries its released predecessor before unlinking its own recorded parent.
 -- Active retirement advances the committed prefix in issuer order on witnessed keeper time without consulting member history floors.
--- It stops at a missing or mismatched archive, an unresolved bulk closure, or a resolution whose source erase has yet to retire.
--- An ordinary entry requires a settled archive matching the issuer, position, admission time, legal deadline and exact family mask.
--- A bulk closure retires once every digest in its set, including held exclusions, is covered by settled, elapsed ordinary family erases in the issuer's committed suffix spanning its recorded scope.
+-- It stops at a missing or mismatched archive, or a resolution whose source erase has yet to retire.
+-- An entry requires a settled archive matching the issuer, position, admission time, legal deadline and exact family mask.
 -- The keeper-witnessed lower bound must strictly exceed the witness window and recorded in-flight deadline and reach the decision lease plus skew.
--- Retirement records chain the preceding digest with the issuer, exact erase cut, family mask or bulk commitment and sorted distinct closed-unit digests.
+-- Retirement records chain the preceding digest with the issuer, exact erase cut, family mask and sorted distinct closed-unit digests.
 -- The collector seals the record create-only and advances the monotone retirement head by compare-and-swap before removing ledger data.
 -- The head preserves joined protection-generation floors, the monotone witnessed retired-through timestamp and RetirementWindows before removal.
 -- Binding admission applies the maximum of the commit time and retired-through timestamp against the proposal horizon.

@@ -135,16 +135,32 @@ struct MemoryReceipt {
     retained: RetainedReceipt,
     position: Version,
     units: BTreeSet<UnitDigest>,
-    /// The family's erase epoch at its decision, where the decision judged an aggregate: every later erase of the lineage
-    /// redacts it, since the rows the aggregate folded cannot be listed.
-    aggregate_since: Option<usize>,
+    /// The folds its decision read, and the family's erase epoch then: a later erase that reached a table they fold
+    /// redacts it, since the rows they folded cannot be listed.
+    folded: Folded,
+    since: usize,
+}
+
+/// The tables whose rows a decision read as a fold: a bound's ledger rows or a count of occupied places.
+#[derive(Clone, Default)]
+struct Folded {
+    tables: BTreeSet<TableName>,
+    /// Whether it read a fold whose rows' table its carrier does not name.
+    any: bool,
+}
+
+impl Folded {
+    fn reached_by(&self, erased: &BTreeSet<TableName>) -> bool { self.any || !self.tables.is_disjoint(erased) }
 }
 
 impl MemoryReceipt {
     /// The receipt as a retry reads it under the family's `closed` units and the erases it issued since an epoch: once an
-    /// erase closes a unit it depends on, or follows an aggregate it judged, it answers its position only and still occupies its key, never its recorded outcome.
-    fn read(&self, closed: &BTreeSet<UnitDigest>, erased_since: impl FnOnce(usize) -> bool) -> RetainedReceipt {
-        if self.units.is_disjoint(closed) && !self.aggregate_since.is_some_and(erased_since) { self.retained.clone() } else { RetainedReceipt::Redacted { position: self.position } }
+    /// erase closes a unit it depends on, or reaches a table it folded, it answers its position only and still occupies its
+    /// key, never its recorded outcome.
+    fn read(&self, closed: &BTreeSet<UnitDigest>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt {
+        if self.units.is_disjoint(closed) && !reached_since(&self.folded, self.since) { self.retained.clone() } else {
+            RetainedReceipt::Redacted { position: self.position }
+        }
     }
 }
 

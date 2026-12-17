@@ -125,7 +125,8 @@ impl<'a> EraseSwap<'a> {
         let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
         if due.is_empty() { return Ok(outcome); }
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
-        let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?;
+        let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?
+            .ordering(&self.storage, issuer, erased.position, members, family)?;
         let tables = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(subjects);
         let scope = PunctureScope { outside_reached: plan.outside_reach(issuer, members, &subtree, &tables).await? };
