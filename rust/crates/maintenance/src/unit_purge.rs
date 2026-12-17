@@ -2,25 +2,30 @@
 //!
 //! An erase by unit closes the unit: every read masks it at once. Its rows are removed from storage by the erase's own reported
 //! versions first, and then, independently of whether those reports were complete, by this pass: it finds the live files that
-//! truly hold a closed unit by the fingerprint sets they carry, and plans a rewrite of each through the erasure mask.
+//! truly hold a closed unit, and plans a rewrite of each through the erasure mask.
 //!
-//! Once per deadline window `W` the pass collects the closed units whose rewrite deadline (`erase_by` less the rewrite bound,
-//! less `W`) falls in the next window, then
+//! The pass keeps, per catalog and table, an exact inverted index from each unit to the live files whose exact sets hold it
+//! ([`UnitSegmentIndex`]). Once per deadline window `W` it collects the closed units whose rewrite deadline (`erase_by` less the
+//! rewrite bound, less `W`) falls in the next window, then
 //!
-//! 1. reads each live file's Bloom filter, which the catalog descriptor carries, against them;
-//! 2. reads the file's exact set only on a Bloom hit, and drops a hit the exact set does not confirm;
-//! 3. treats a file whose Bloom filter hits and whose set is missing, damaged or never written as a hit (fail-safe).
+//! 1. registers each live file the index does not yet hold under its current descriptor, reading the file's exact set once in
+//!    the file's life, and retires every file the catalog no longer holds, which prunes it from the units it held;
+//! 2. looks each due unit up in the index, so the files it rewrites are exactly the files that hold a due unit, found at a cost
+//!    of those files rather than of every file of the database;
+//! 3. judges a file whose exact set is missing, damaged or never written by its Bloom filter, fail-safe: a filter hit, or no
+//!    filter at all, makes it a candidate.
 //!
-//! A file's verdict is kept for the window it was reached in, so each window reads a file's exact set at most once.
+//! Closing a unit writes nothing to the index, so an erase commits in constant time. The index lives while its database has a
+//! closed unit and is rebuilt from the files' sets after a restart.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::{ErasurePolicy, LineageErasures};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
-use rtdb_catalog::{CatalogTrie, UnitSet, read_unit_set, unit_fingerprint};
+use rtdb_catalog::{CatalogTrie, FailSafe, SegmentEvidence, UnitSegmentIndex, UnitSet, proto::publication, read_unit_set, unit_fingerprint};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::SpaceId, error::Result, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{coord::{SpaceId, Version}, error::Result, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
 
 /// One live file that holds a closed unit, as the removal pass found it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,111 +75,184 @@ impl UnitHits {
     }
 }
 
-/// What one file's verdict was reached against: the window, and the due units it was judged for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Verdict {
-    window: i64,
-    due: [u8; 32],
-    hit: Option<(Timestamp, bool)>,
+/// One live file as the index last registered it.
+struct Registered {
+    /// The descriptor it was registered under: a successor that changes its unit evidence registers it again.
+    descriptor: Arc<publication::File>,
+    /// The bytes a rewrite of the file reads.
+    bytes: u64,
 }
 
-/// The removal pass of one storage domain, which keeps each file's verdict for the window it was reached in, per catalog: home's
-/// and each shard's own catalog (SHARD-v2 §2) are scanned apart, and a scan of one keeps the verdicts of every other.
+/// What one file's registration reads: its exact set, or the fail-safe evidence it is judged by instead.
+enum Standing {
+    Indexed(UnitSet),
+    Unindexed(FailSafe),
+}
+
+/// One table's live files as the pass last reached them: the exact index over those whose sets it holds, and the fail-safe
+/// evidence of the rest.
+#[derive(Default)]
+struct TableSegments {
+    /// The newest catalog version the table was reconciled at: an older snapshot registers what it reaches and retires nothing.
+    at: Option<Version>,
+    files: BTreeMap<ObjectName, Registered>,
+    units: UnitSegmentIndex,
+    unindexed: BTreeMap<ObjectName, FailSafe>,
+}
+
+impl TableSegments {
+    /// Whether `file` is registered under evidence its current `descriptor` still carries.
+    fn holds(&self, file: &ObjectName, descriptor: &Arc<publication::File>) -> bool {
+        self.files.get(file).is_some_and(|held| Arc::ptr_eq(&held.descriptor, descriptor) || held.descriptor.same_unit_evidence(descriptor))
+    }
+
+    fn register(&mut self, file: ObjectName, descriptor: Arc<publication::File>, bytes: u64, standing: Standing) {
+        match standing {
+            Standing::Indexed(set) => {
+                self.unindexed.remove(&file);
+                self.units.register(file, set);
+            }
+            Standing::Unindexed(evidence) => {
+                self.units.retire(&file);
+                self.unindexed.insert(file, evidence);
+            }
+        }
+        self.files.insert(file, Registered { descriptor, bytes });
+    }
+
+    /// Retires every file not in `live`: compaction or a rewrite replaced it, and no unit resolves to it any longer.
+    fn retire_absent(&mut self, live: &BTreeSet<ObjectName>) {
+        let gone: Vec<ObjectName> = self.files.keys().filter(|file| !live.contains(file)).copied().collect();
+        for file in gone {
+            self.files.remove(&file);
+            self.units.retire(&file);
+            self.unindexed.remove(&file);
+        }
+    }
+
+    /// Adds to `hits` each file of `live` that holds one of the `due` units, at the earliest legal deadline among them: the
+    /// files the index resolves each due unit to, and the unindexed files whose fail-safe evidence admits one.
+    fn judge(&self, live: &BTreeSet<ObjectName>, due: &[Due], policy: &ErasurePolicy, hits: &mut BTreeMap<ObjectName, Hit>) -> Result<()> {
+        let mut earliest = BTreeMap::<ObjectName, Timestamp>::new();
+        for &(unit, erase_by) in due {
+            for file in self.units.segments_for(unit_fingerprint(&unit)).into_iter().flat_map(|files| files.iter()) {
+                if live.contains(&file) { earliest.entry(file).and_modify(|at| *at = (*at).min(erase_by)).or_insert(erase_by); }
+            }
+        }
+        for (file, evidence) in self.unindexed.iter().filter(|(file, _)| live.contains(file)) {
+            for &(unit, erase_by) in due {
+                if evidence.may_hold([UnitDigest(unit)])? {
+                    earliest.entry(*file).and_modify(|at| *at = (*at).min(erase_by)).or_insert(erase_by);
+                }
+            }
+        }
+        for (file, erase_by) in earliest {
+            let bytes = self.files.get(&file).map_or(0, |held| held.bytes);
+            hits.insert(file, Hit { rewrite_deadline: policy.rewrite_deadline(erase_by), erase_by, bytes });
+        }
+        Ok(())
+    }
+}
+
+/// The removal pass of one storage domain, which keeps the segment index of each catalog it scans: home's and each shard's own
+/// catalog (SHARD-v2 §2) are indexed apart, and a scan of one leaves every other's index as it was.
 pub struct UnitPurge {
     policy: ErasurePolicy,
-    verdicts: Mutex<BTreeMap<SpaceId, BTreeMap<ObjectName, Verdict>>>,
+    indexes: Mutex<BTreeMap<SpaceId, BTreeMap<TableRef, TableSegments>>>,
 }
 
 impl UnitPurge {
-    pub fn new(policy: ErasurePolicy) -> Self { Self { policy, verdicts: Mutex::new(BTreeMap::new()) } }
+    pub fn new(policy: ErasurePolicy) -> Self { Self { policy, indexes: Mutex::new(BTreeMap::new()) } }
 
     pub fn policy(&self) -> &ErasurePolicy { &self.policy }
 
-    fn verdicts(&self) -> MutexGuard<'_, BTreeMap<SpaceId, BTreeMap<ObjectName, Verdict>>> {
-        self.verdicts.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// The index of the window `now` falls in.
-    fn window_of(&self, now: Timestamp) -> i64 {
-        let window = i64::try_from(self.policy.window.as_micros()).unwrap_or(i64::MAX).max(1);
-        now.0.div_euclid(window)
+    fn indexes(&self) -> MutexGuard<'_, BTreeMap<SpaceId, BTreeMap<TableRef, TableSegments>>> {
+        self.indexes.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The live files of `catalog` that hold a unit `closed` closed whose rewrite falls in the window `now` starts, with the
-    /// order and deadline to rewrite them in. Reads no exact set for a file whose Bloom filter misses every such unit, or whose
-    /// verdict this window already holds. With no `now`, every closed unit is due and no verdict is kept: a worker that builds a
-    /// job plans it again over the files the writer's window may not have reached yet.
+    /// order and deadline to rewrite them in. With no `now`, every closed unit is due: a worker that builds a job plans it
+    /// again over the files the writer's window may not have reached yet.
     pub async fn scan(
         &self, catalog: &BoundedCatalog, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>, now: Option<Timestamp>,
     ) -> Result<UnitHits> {
         let due: Vec<Due> = closed.closed_due()
             .filter(|(_, erase_by)| now.is_none_or(|now| self.policy.collected_in_window(*erase_by, now))).collect();
         if due.is_empty() {
-            if now.is_some() { self.verdicts().remove(&catalog.database_id()); }
+            if closed.closed_due().next().is_none() { self.indexes().remove(&catalog.database_id()); }
             return Ok(UnitHits::none());
         }
-        self.scan_tables(catalog, catalog.tables(), &due, store, memory, now).await
+        let mut hits = BTreeMap::new();
+        for table in catalog.tables() {
+            self.scan_table_into(catalog, table, &due, store, memory, &mut hits).await?;
+        }
+        if let Some(tables) = self.indexes().get_mut(&catalog.database_id()) {
+            let named: BTreeSet<&TableRef> = catalog.tables().collect();
+            tables.retain(|table, segments| named.contains(table) || segments.at.is_some_and(|at| at > catalog.at()));
+        }
+        Ok(UnitHits(hits))
     }
 
-    /// Replans one table over every closed unit, without a clock or a window verdict.
+    /// Replans one table over every closed unit, without a clock.
     pub(crate) async fn scan_table(
         &self, catalog: &BoundedCatalog, table: &TableRef, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>,
     ) -> Result<UnitHits> {
         let due = closed.closed_due().collect::<Vec<_>>();
         if due.is_empty() { return Ok(UnitHits::none()); }
-        self.scan_tables(catalog, std::iter::once(table), &due, store, memory, None).await
-    }
-
-    async fn scan_tables<'a>(
-        &self, catalog: &BoundedCatalog, tables: impl Iterator<Item = &'a TableRef>, due: &[Due],
-        store: &UnitStore, memory: &Arc<MemoryBudget>, now: Option<Timestamp>,
-    ) -> Result<UnitHits> {
-        let window = now.map(|now| (self.window_of(now), due_key(due)));
         let mut hits = BTreeMap::new();
-        let mut live = BTreeSet::new();
-        for table in tables {
-            let tries = catalog.tries(table).await?;
-            for file in tries.files() {
-                let name = file.meta.object.name;
-                let descriptor = &file.descriptor;
-                let held = window.and_then(|(window, key)| {
-                    live.insert(name);
-                    self.verdicts().get(&catalog.database_id()).and_then(|verdicts| verdicts.get(&name))
-                        .filter(|held| held.window == window && held.due == key).cloned()
-                });
-                let hit = match held {
-                    Some(held) => held.hit,
-                    None => {
-                        descriptor.require_held_unit_evidence(table)?;
-                        let hit = file_hit(descriptor, due, store, memory).await?;
-                        if let Some((window, key)) = window {
-                            self.verdicts().entry(catalog.database_id()).or_default().insert(name, Verdict { window, due: key, hit });
-                        }
-                        hit
-                    }
-                };
-                if let Some((erase_by, _)) = hit {
-                    let bytes = descriptor.data.as_ref().and_then(|data| data.length).unwrap_or(0);
-                    hits.insert(name, Hit { rewrite_deadline: self.policy.rewrite_deadline(erase_by), erase_by, bytes });
-                }
-            }
-        }
-        if now.is_some() && let Some(verdicts) = self.verdicts().get_mut(&catalog.database_id()) {
-            verdicts.retain(|name, _| live.contains(name));
-        }
+        self.scan_table_into(catalog, table, &due, store, memory, &mut hits).await?;
         Ok(UnitHits(hits))
     }
-}
 
-/// A commitment to the due units a verdict was reached for.
-fn due_key(due: &[([u8; 32], Timestamp)]) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    let mut digest = Sha256::new_with_prefix(b"rtdb.unit-purge.due/v1\0");
-    for (unit, erase_by) in due {
-        digest.update(unit);
-        digest.update(erase_by.0.to_be_bytes());
+    /// Reconciles `table`'s index with `catalog` and adds the table's files that hold a `due` unit to `hits`. The sets of the
+    /// files the index does not hold yet are read outside the lock; reconciling and judging happen under it, against the
+    /// files this catalog holds.
+    async fn scan_table_into(
+        &self, catalog: &BoundedCatalog, table: &TableRef, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
+        hits: &mut BTreeMap<ObjectName, Hit>,
+    ) -> Result<()> {
+        let database = catalog.database_id();
+        let tries = catalog.tries(table).await?;
+        let live: BTreeSet<ObjectName> = tries.files().iter().map(|file| file.meta.object.name).collect();
+        let unheld: Vec<_> = {
+            let indexes = self.indexes();
+            let held = indexes.get(&database).and_then(|tables| tables.get(table));
+            tries.files().iter()
+                .filter(|file| !held.is_some_and(|held| held.holds(&file.meta.object.name, &file.descriptor)))
+                .map(|file| (file.meta.object.name, Arc::clone(&file.descriptor)))
+                .collect()
+        };
+        let mut registered = Vec::with_capacity(unheld.len());
+        for (file, descriptor) in unheld {
+            descriptor.require_held_unit_evidence(table)?;
+            let standing = match descriptor.segment_evidence()? {
+                SegmentEvidence::Exact(set) => match read_unit_set(store, &set, memory).await? {
+                    Some(set) => Standing::Indexed(set),
+                    None => Standing::Unindexed(descriptor.fail_safe()),
+                },
+                SegmentEvidence::Empty => Standing::Indexed(UnitSet::default()),
+                SegmentEvidence::Unindexed(evidence) => Standing::Unindexed(evidence),
+            };
+            let bytes = descriptor.data.as_ref().and_then(|data| data.length).unwrap_or(0);
+            registered.push((file, descriptor, bytes, standing));
+        }
+        let mut indexes = self.indexes();
+        let segments = indexes.entry(database).or_default().entry(table.clone()).or_default();
+        for (file, descriptor, bytes, standing) in registered { segments.register(file, descriptor, bytes, standing); }
+        if segments.at.is_none_or(|at| at <= catalog.at()) {
+            segments.retire_absent(&live);
+            segments.at = Some(catalog.at());
+        }
+        segments.judge(&live, due, &self.policy, hits)
     }
-    digest.finalize().into()
+
+    /// The number of files `catalog`'s index holds for `table`, indexed and unindexed: what a test of the pass's
+    /// registration observes.
+    #[cfg(test)]
+    pub(crate) fn registered(&self, catalog: &BoundedCatalog, table: &TableRef) -> (usize, usize) {
+        self.indexes().get(&catalog.database_id()).and_then(|tables| tables.get(table))
+            .map_or((0, 0), |segments| (segments.units.len(), segments.unindexed.len()))
+    }
 }
 
 type Due = ([u8; 32], Timestamp);

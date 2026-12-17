@@ -23,6 +23,7 @@ pub mod vector_index_spec;
 pub mod page_directory;
 pub mod run_index;
 pub mod float_xor;
+pub mod segment_bitmap;
 pub mod timeseries;
 pub mod zone_map;
 mod statistics;

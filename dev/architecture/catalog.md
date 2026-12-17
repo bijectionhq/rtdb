@@ -33,6 +33,14 @@ Exact version masks compare only the shared prefix, and closed hold and image at
 Page location, index rewriting and the content audit use the same source cut.
 Shared page and audit caches bind the source cut before reusing a result.
 
+## Unit segment index
+
+`rtdb-catalog::UnitSegmentIndex` inverts the files' exact unit sets: each unit fingerprint maps to a `SegmentSet`, one `rtdb-format::segment_bitmap::UnitSegmentBitmap` of data-object sequence numbers per object space.
+The bitmap is a canonical sequence of 64-bit literal words and fills of full words with a deterministic wire form, so sparse and dense segment ranges both stay compact.
+`rtdb-maintenance`'s removal pass is the index's one owner: it registers each live file once under its descriptor's `SegmentEvidence`, retires the files compaction replaced, and resolves each due unit to exactly the segments holding it.
+A file whose exact set it cannot read keeps its Bloom filter as `FailSafe` evidence.
+Closing a unit never touches the index.
+
 
 ## Catalog reference section
 

@@ -603,8 +603,15 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- An empty set needs no sidecar.
     -- The erase job first purges its reported versions.
     -- Each window also collects erases whose legal deadline minus the rewrite bound and one window is at or before the window's end, including overdue erases.
-    -- For each live file it tests the collected digests against the Bloom filter and checks a positive against the exact set.
-    -- When the exact set cannot be read, every digest that hit the filter remains a candidate.
+    -- The pass keeps, per catalog and table, an exact inverted index from each unit fingerprint to the compressed set of live segments whose exact sets hold it.
+    -- A segment set is one canonical `UnitSegmentBitmap` of sequence numbers per object space, stored as 64-bit literal words and fills of full words.
+    -- The pass registers a live file once, reading its exact set the first time it reaches the file under its current unit evidence, and registers a file with an empty filter and no set as holding no unit.
+    -- It retires every file its catalog no longer holds, so a segment that compaction or a rewrite replaced stops resolving for every unit it held.
+    -- A catalog older than the one a table was last reconciled at registers what it reaches and retires nothing.
+    -- Each collected unit is resolved through the index to exactly the live segments whose exact sets hold its fingerprint, with no false negative, at a cost of those segments rather than of every segment.
+    -- When the exact set cannot be read, the file is judged by its Bloom filter and every collected digest that hits the filter keeps it a candidate; a file with no filter is a candidate for every collected unit.
+    -- Closing a unit writes nothing to the index, so an erase still commits in constant time.
+    -- The index is dropped once its database has no closed unit and is rebuilt from the files' exact sets after a restart.
     -- The rewrite removes all carrying versions under the mask and builds the output set from the remaining rows.
     -- The candidate verdict applies to the reached window and compaction under that mask also removes carrying versions.
     -- When an erase reaches a live fork still reading an inherited condemned file, the pass arms a RewriteCondemned follow-up before it records coverage.

@@ -220,6 +220,11 @@ pub const INVALID_SPATIAL_PARTITION: Code = Code::new(
     "rtdb.spatial/invalid-partition",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A compressed segment bitmap (`rtdb.segment-bitmap.v1`) whose bytes are not its canonical wire form.
+pub const SEGMENT_BITMAP: Code = Code::new(
+    "rtdb.format/segment-bitmap",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 /// A Gorilla XOR float stream (`RTDBTS01` value chunk) whose bits are not its canonical encoding.
 pub const XOR_FLOAT_STREAM: Code = Code::new(
     "rtdb.format/xor-float-stream",

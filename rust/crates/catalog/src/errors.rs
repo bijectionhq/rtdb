@@ -25,4 +25,6 @@ pub const READ_ADMISSION: Code = Code::new("rtdb.index/read-admission", Kind::In
 pub const TRIE_OBJECT_KEY: Code = Code::new("rtdb.index/trie-object-key", Kind::Fault(FaultKind::Internal));
 /// A file's unit-fingerprint set is not in its wire form (SHARD-v2 §5.1 K11).
 pub const UNIT_SET: Code = Code::new("rtdb.catalog/unit-set", Kind::Fault(FaultKind::Internal));
+/// A unit segment index is not in its wire form (SHARD-v2 §5.1 K11).
+pub const UNIT_SEGMENT_INDEX: Code = Code::new("rtdb.catalog/unit-segment-index", Kind::Fault(FaultKind::Internal));
 pub const UNPUBLISHED_LIMIT: Code = Code::new("rtdb.index/unpublished-limit", Kind::Incorrect(IncorrectKind::Invalid));

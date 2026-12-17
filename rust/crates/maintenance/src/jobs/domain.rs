@@ -218,7 +218,7 @@ impl DomainJobs {
 
     /// These jobs under the erasure `policy` of the deployment (its legal bound, rewrite bound, window and throughput are stated
     /// settings, never constants), planning the physical removal of closed units for the writers of its databases: once per
-    /// window of `policy` it reads each file's Bloom filter, rewrites the files that truly hold a closed unit ahead of every
+    /// window of `policy` it resolves the due units through its segment index, rewrites the files that truly hold one ahead of every
     /// other job, earliest deadline first, and keeps each database's standing against its deadlines in `behind`, judged on
     /// `time`, the keeper-witnessed time its windows and projection are judged on and never a wall clock, which that
     /// database's writer throttles its writes by.
@@ -780,6 +780,123 @@ mod tests {
             expected.sort_by_key(|event| event.iid);
         }
         assert_eq!(events, expected);
+        Ok(())
+    }
+
+    /// SHARD-v2 §5.1 K11, X20: the removal pass resolves a due unit through its segment index to exactly the files whose sets
+    /// hold it, judges a file whose set it cannot read by its Bloom filter, and prunes the files a purge rewrite replaced.
+    #[tokio::test]
+    async fn the_removal_pass_resolves_a_due_unit_to_exactly_the_files_whose_sets_hold_it() -> Result<()> {
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_fold_persisted::PartitionState;
+        use rtdb_catalog::{CatalogEvent, SegmentUnits, TableCatalog, publish::Publication, put_unit_set};
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder, table_keys::TrieKey};
+        use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
+        use rtdb_value::{coord::{Lsn, SpaceId, Version}, id::Iid, object::{ObjectName, PhysicalObjectName, published_object_key},
+            ordered::StructFields, time::Interval, unit_digest::{UNITS, UnitDigest}, value::Value};
+
+        let store = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(64 << 20);
+        let seed = rtdb_keys::memory::stats_seed();
+        let database = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0002);
+        let table = TableRef::new("public", "docs");
+        let tables = TableCatalog::default().with_entries_for([table.clone()])?;
+        let entry = tables.entry(&table).unwrap().clone();
+        let state = Arc::new(PartitionState::new(PartitionValue::loaded(Default::default(), tables.clone(), None,
+            TrieConfig::default(), rtdb_keys::memory::lineage_keys())));
+        let mut catalog = BoundedCatalog::empty(SpaceId([2; 32]), tables, Arc::clone(&store),
+            rtdb_keys::memory::object_name_key(), PageCache::new(Arc::clone(&memory)));
+        let probe = Value::list(vec![Value::Binary(b"x".to_vec())]);
+        let fields = StructFields::from([(UNITS.into(), probe.logical_type())]);
+        let valid_time = Interval::new(Timestamp(20), Timestamp::MAX)?;
+        let row = |iid: u8, units: &[&[u8]]| StoredEvent {
+            admission: None, position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(10),
+            commit_position: 0, valid_time, recency: None,
+            operation: StoredOperation::Put(StructFields::from([(UNITS.into(),
+                Value::list(units.iter().map(|unit| Value::Binary(unit.to_vec())).collect()))])),
+        };
+        let name = |sequence| PhysicalObjectName { database_id: database, sequence };
+        let unit = |name: PhysicalObjectName| -> Result<_> { Ok(UnitName::new(ObjectKey::new(published_object_key(name.history_name())?)?)?) };
+        let object = |name: PhysicalObjectName, stored: StoredUnit| publication::PhysicalObject {
+            name: Some(name.history_name().into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), ..Default::default()
+        };
+        // Each file: one page of rows, its filter and, unless `lost`, its exact set; a lost set names an object never written.
+        let files: [(u64, &[(u8, &[&[u8]])], bool); 6] = [
+            (1, &[(1, &[b"closed"]), (2, &[b"open"])], false),
+            (2, &[(3, &[b"open"])], false),
+            (3, &[(4, &[b"other"]), (5, &[])], false),
+            (4, &[(6, &[b"open", b"closed"])], false),
+            (5, &[(7, &[b"closed"])], true),
+            (6, &[(8, &[b"other"])], true),
+        ];
+        for &(n, rows, lost) in &files {
+            let events: Vec<StoredEvent> = rows.iter().map(|(iid, units)| row(*iid, units)).collect();
+            let page = build_event_batch(&events, Some(fields.clone()), None)?;
+            let mut evidence = SegmentUnits::for_table(&table);
+            evidence.observe_page(&page, &memory)?;
+            let evidence = evidence.finish()?;
+            let mut metadata = MetadataBuilder::new(false, true, seed);
+            metadata.write_leaf(&page)?;
+            let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+            let sequence = n * 10;
+            let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, write_file(page.schema_ref(), &[page.clone()])?.into()).await?;
+            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.write()?.into()).await?;
+            let unit_set = if lost {
+                Some(publication::PhysicalObject { name: Some(name(sequence + 2).history_name().into()), sha256: Some(vec![7; 32]),
+                    length: Some(9), ..Default::default() })
+            } else {
+                put_unit_set(&store, name(sequence + 2), &evidence.set).await?
+            };
+            let file = publication::File {
+                data: Some(object(name(sequence), data)), metadata: Some(object(name(sequence + 1), meta)),
+                trie_key: Some(TrieKey::l0(Version(n))?.to_string()), unit_filter: Some(evidence.filter),
+                unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64), unit_set, ..Default::default()
+            };
+            let record = PublishRecord::new(&Publication {
+                table_oid: entry.oid, base: Lsn(n), inputs: Vec::new(), tail: Some((Version(n - 1), Version(n))),
+                outputs: vec![ObjectRef::try_from(&file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
+            }, vec![file])?;
+            catalog = catalog.step(Version(n + 1), &CatalogEvent::Publish(record)).unwrap();
+        }
+
+        let purge = UnitPurge::new(policy());
+        let witnessed = Some(Timestamp(4 * DAY));
+        let mut erased = LineageErasures::default();
+        erased.close_units([UnitDigest::of(b"closed").0], Timestamp(10 * DAY));
+        erased.due_units([UnitDigest::of(b"closed").0], Timestamp(10 * DAY));
+        let erased = Arc::new(erased);
+        let file_of = |n: u64| name(n * 10).history_name();
+        let hit_files = |hits: &UnitHits| hits.iter().map(|(file, _)| *file).collect::<Vec<ObjectName>>();
+
+        assert_eq!(purge.registered(&catalog, &table), (0, 0), "no erase is due before the first window, and nothing is indexed");
+        let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await?;
+        assert_eq!(hit_files(&hits), [1, 4, 5].map(file_of), "the files whose sets hold the unit, and the unreadable set's filter hit");
+        assert_eq!(purge.registered(&catalog, &table), (4, 2), "four exact sets indexed, two judged by their filters");
+        assert!(hits.iter().all(|(_, hit)| hit.erase_by == Timestamp(10 * DAY) && hit.bytes > 0));
+        assert_eq!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await?, hits, "a held index answers the next window alike");
+        assert_eq!(purge.scan_table(&catalog, &table, &erased, &store, &memory).await?, hits);
+
+        let behind = ErasureBehindRegistry::default().of(database);
+        let jobs = available_jobs_purging(&catalog, &rtdb_fold_persisted::BaseHead, Some(Arc::clone(&erased)),
+            None, &hits, behind.reprioritized()).await?;
+        let compactor = SegmentCompactor::new(Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default())?;
+        let mut rewritten = Vec::new();
+        for job in jobs.into_iter().filter(|job| job.purge_deadline().is_some()) {
+            let rewrite = compactor.execute(&job, &CancellationToken::new()).await?;
+            rewritten.extend(rewrite.publication().inputs.iter().copied());
+            catalog = catalog.step(Version(catalog.at().0 + 1), &CatalogEvent::Publish(rewrite)).unwrap();
+        }
+        assert!([1, 4, 5].map(file_of).iter().all(|file| rewritten.contains(file)), "every file holding the unit is rewritten");
+        assert!(purge.scan(&catalog, &erased, &store, &memory, witnessed).await?.is_empty(), "the outputs hold no closed unit");
+        let live = catalog.tries(&table).await?.files().len();
+        let (indexed, unindexed) = purge.registered(&catalog, &table);
+        assert_eq!((indexed + unindexed, unindexed), (live, 0), "the rewritten inputs are pruned and the outputs indexed by their sets");
+
+        let mut cleared = LineageErasures::default();
+        cleared.close_units([], Timestamp(10 * DAY));
+        assert!(purge.scan(&catalog, &cleared, &store, &memory, witnessed).await?.is_empty());
+        assert_eq!(purge.registered(&catalog, &table), (0, 0), "with no closed unit left the index is dropped");
         Ok(())
     }
 

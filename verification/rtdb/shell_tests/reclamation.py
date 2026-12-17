@@ -1299,8 +1299,11 @@ class ReclamationShellTests(ShellCase):
             ("a root's catalog is installed where its owner's flush wrote it (SHARD-v2 §2)",
              "let name = root.top_page(db_id);",
              ("let name = root.top_page(Uuid::nil());",)),
-            ("a removal scan keeps the verdicts of every other catalog (SHARD-v2 §5.1 K11)",
-             "if now.is_some() { self.verdicts().remove(&catalog.database_id()); }", ("if now.is_some() { self.verdicts().clear(); }",)),
+            ("a removal scan keeps the segment index of every other catalog (SHARD-v2 §5.1 K11)",
+             "{ self.indexes().remove(&catalog.database_id()); }", ("{ self.indexes().clear(); }",)),
+            ("a removal scan keeps the segment index of every other catalog (SHARD-v2 §5.1 K11)",
+             "let segments = indexes.entry(database).or_default()",
+             ("let segments = indexes.values_mut().next().unwrap()",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

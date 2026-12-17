@@ -18,6 +18,7 @@ mod successors;
 mod taint;
 mod trie_catalog;
 mod unit_filter;
+mod unit_segments;
 mod unit_set;
 
 pub use page_view::{page_overlay, page_view};
@@ -42,6 +43,7 @@ pub use unit_filter::{
 };
 pub use unit_filter::attachment_digests;
 pub(crate) use unit_filter::encoded_unit_digests;
+pub use unit_segments::{FailSafe, SegmentEvidence, SegmentSet, UnitSegmentIndex};
 pub use unit_set::{PublishedUnitSet, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set};
 pub use taint::{OwedNotice, Taint};
 pub use trie_catalog::{

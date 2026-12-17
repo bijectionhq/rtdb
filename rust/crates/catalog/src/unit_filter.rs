@@ -217,6 +217,11 @@ pub(super) fn require_held_unit_evidence(table: &TableRef, filter: Option<&[u8]>
     Ok(())
 }
 
+/// Whether the descriptor filter `filter` records no unit at all: the negative evidence of a file that holds none.
+pub(super) fn holds_no_unit(filter: &[u8]) -> Result<bool> {
+    Ok(BloomFilter::from_bytes(filter.strip_prefix(HELD_EVIDENCE).unwrap_or(filter))?.cardinality() == 0)
+}
+
 pub(super) fn may_contain_units(filter: Option<&[u8]>, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
     let mut units = units.into_iter();
     let Some(first) = units.next() else { return Ok(false) };

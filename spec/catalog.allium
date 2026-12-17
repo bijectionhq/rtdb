@@ -36,6 +36,8 @@
 -- An absent filter supplies no negative evidence, and a positive result only selects a candidate for exact inspection.
 -- A published file names its exact unit set as a physical object and records its fingerprint count.
 -- The flush or compaction writes that set with the file.
+-- A unit segment index inverts those sets: each fingerprint maps to the registered segments holding it, and registering, re-registering or retiring a segment keeps every fingerprint resolving to exactly the segments whose registered sets hold it.
+-- Its wire form `rtdb.unit-segment-index.v1` is canonical: registered segments and each fingerprint's non-empty segment set as `rtdb.segment-bitmap.v1` bitmaps per ascending object space, refusing a fingerprint held by an unregistered segment.
 -- An index backfill extends one live file for one projection identity and table generation.
 -- A backfill records all of its section runs together or a failure marker with a code.
 -- Installing the runs removes a prior failure for the same projection identity and generation.

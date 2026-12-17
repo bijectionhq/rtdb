@@ -31,7 +31,7 @@
         "rust/crates/maintenance/src/unit_purge.rs"
       ],
       "require": {
-        "a removal scan keeps the verdicts of every other catalog (SHARD-v2 §5.1 K11)": "if now\\.is_some\\(\\) \\{ self\\.verdicts\\(\\)\\.remove\\(&catalog\\.database_id\\(\\)\\); \\}"
+        "a removal scan keeps the segment index of every other catalog (SHARD-v2 §5.1 K11)": "if closed\\.closed_due\\(\\)\\.next\\(\\)\\.is_none\\(\\) \\{ self\\.indexes\\(\\)\\.remove\\(&catalog\\.database_id\\(\\)\\); \\}[\\s\\S]*?let segments = indexes\\.entry\\(database\\)\\.or_default\\(\\)\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\);"
       }
     }
   ]
