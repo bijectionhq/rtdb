@@ -387,8 +387,8 @@ entity TypedRead {
     -- Typed spatial reads stream signed point sections under their area's leaf cover for the selected places and fixed partition prefixes.
     -- A typed distance read widens its leaf cover in rings until its page is settled, and its footprint is every range it sought.
     -- A spatial region reads its leaves in order from its continuation's cell, in one leaf order across places and partition tuples, and stops at the first entry past its lookahead.
-    -- A spatial region page that spends its candidate bound ends with a continuation after its last inspected entry, or after its last kept row under labels, and may hold fewer hits than its limit.
-    -- The exact spatial predicate runs on the payload before row visibility and residual predicate checks at the same cut.
+    -- A spatial region page that spends its candidate bound ends with a continuation after its last admitted candidate, and may hold fewer hits than its limit.
+    -- The exact spatial predicate runs after matching the visible row version and residual filter at the same cut.
     -- Spatial continuations bind the active section generation and read admission, with at most 4,096 hits per page.
     -- Typed vector candidates come from signed sections at the pinned cut.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.

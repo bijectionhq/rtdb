@@ -67,12 +67,11 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A distance read seeks growing rings from the larger of its first reach and its continuation distance, each ring seeking only leaves no earlier ring sought.
     -- It stops when its page holds its lookahead hit within the current ring, or when the ring reaches the radius.
     -- A region's hits score zero and rank by leaf cell, so it reads its leaves from its continuation's cell, merges the postings of every place and partition tuple in leaf, ID and place order, and stops at the first entry past its lookahead.
-    -- A region read spends its candidate bound in that order: every entry it inspects when unrestricted, every visible matching row it keeps when label-restricted.
-    -- Once spent it ends its page, without refusal, after the last entry inspected or the last row kept, and its continuation names that position; a later page resumes after it.
-    -- All versions of one row are read together, so a bound never ends a page between them.
-    -- Replay of a recorded region page walks the same entries in the same order and spends the same bound, so it ends at the same position.
-    -- An unrestricted distance read whose candidates exceed the candidate bound is refused; so is an unrestricted read whose exact predicates exceed the geometry work bound.
-    -- A label-restricted read counts only the rows it may see and bounds each entry's geometry work alone, so neither its continuation nor its reported work names or counts a hidden row.
+    -- A region spends its bound on visible live identities in that order before residual filtering.
+    -- A cut after the last admitted identity skips that entire key, including every slice, even in a single crowded leaf.
+    -- Replay uses the same order and admission, and a page may be empty with a continuation.
+    -- A distance page scores each admitted version once across rings and refuses beyond its candidate bound.
+    -- Geometry work is bounded separately per admitted row. Hidden versions neither count nor name a cut.
     -- The exact predicate, staged edits, row visibility, residual predicates, valid time and erasure decide every candidate at the same cut.
     -- The answer's derived footprint is the union of the ranges sought.
     -- Ranked leaves are the leaves of every visible matching point that ranks within the page or as its lookahead.

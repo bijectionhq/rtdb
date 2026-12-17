@@ -2246,6 +2246,30 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
     assert!(page.resume.is_none());
     let served: Vec<_> = page.rows.iter().map(|((row, _), _)| (row.id.clone(), row.place.clone())).collect();
     assert_eq!(served, expected.into_iter().map(|(_, id, place)| (id, place)).collect::<Vec<_>>());
+
+    // Equal distances in a single leaf, including a zero byte in the ID.
+    apply(&mut db, 3, points.iter().map(|&(id, place, _)| point(id, place, [0.0, 0.0])).collect());
+    let at = db.cut().basis.position();
+    for area in [
+        SpatialArea::Within { west: F64(0.0), south: F64(0.0), east: F64(0.0), north: F64(0.0) },
+        SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(0.0) },
+        SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+    ] {
+        let Shape::Spatial { area: selected, limit, after, .. } = &mut query.shape else { unreachable!() };
+        *selected = area;
+        *limit = 17;
+        *after = None;
+        let mut ids = Vec::new();
+        for _ in 0..12 {
+            let read = complete(db.read(&[query.clone()], Some(at), &scope, 1 << 20, Timestamp(3), None)).unwrap();
+            let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
+            ids.extend(page.rows.iter().map(|row| (row.0).0.id[0]));
+            let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
+            *after = page.resume.clone();
+            assert_eq!(after.is_none(), ids.len() == 200);
+        }
+        assert_eq!(ids, (0..200u8).collect::<Vec<_>>());
+    }
 }
 
 #[test]

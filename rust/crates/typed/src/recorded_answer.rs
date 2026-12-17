@@ -503,32 +503,21 @@ impl RecordedAnswer {
             }
             return Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest));
         }
-        // A region read walks its index entries in leaf order and spends its work bound as the read did
-        // (`read::region_entries`): every sought entry when unrestricted, every kept visible row under labels.
         probe.cover();
         for row in additions {
             if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank); }
         }
         let mut entries: Vec<_> = rows.filter_map(|row| probe.sought_cell(row).map(|cell| (cell, row))).collect();
         entries.sort_unstable_by(|(left, a), (right, b)| (left, &a.id, &a.place).cmp(&(right, &b.id, &b.place)));
-        // A place-label scope reads its admitted places whole, as an unrestricted read does.
-        let unrestricted = crate::read::RankedAccess::scope(BTreeSet::new(), visibility, access).1.rows() == RowAccess::All;
         let (mut last, mut cut) = (None, None);
         for (cell, row) in entries {
+            if !probe.resumes_here(cell, row) || !self.query.predicate.valid.admits(&row.valid)
+                || self.query.staged.edits(&row.key()) { continue; }
             let order = (cell, row.id.as_slice(), row.place.as_slice());
             if window.beyond_page(Rank { score: F64(0.0), cell }, order.1, order.2) { break; }
-            if unrestricted {
-                if last != Some(order) && !probe.spend() { cut = last; break; }
-                last = Some(order);
-            }
-            if self.query.staged.edits(&row.key()) { continue; }
-            let Some(rank) = probe.row_score(row)? else { continue };
-            if !window.may_include(rank, order.1, order.2) { continue; }
-            if !unrestricted {
-                if last != Some(order) && !probe.spend() { cut = last; break; }
-                last = Some(order);
-            }
-            window.add(row, &(), rank);
+            if last != Some(order) && !probe.spend() { cut = last; break; }
+            last = Some(order);
+            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank); }
         }
         let page = window.finish_cut(cut.map(|order| probe.region_cut(order)));
         Ok(digest(&Answer::Ranked(page))? == Some(self.digest))

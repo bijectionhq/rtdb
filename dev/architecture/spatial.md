@@ -49,14 +49,13 @@ A spatial page holds up to 4,096 hits; text, vector and fused pages hold 128.
 A distance read seeks rings: the first from the larger of 1 km and its continuation distance, each next four times wider and bounded by the radius, each seeking only leaves no earlier ring sought.
 It stops when the page holds its lookahead hit within the current ring, since every point outside ranks after it, or when the ring reaches the radius.
 
-The exact predicate runs on each payload before point reads; staged edits, row visibility, residual predicates, valid time and erasure apply at the same cut, and the derived footprint is the union of the ranges sought.
-A read spends at most 65,536 candidates (`MAX_SPATIAL_CANDIDATES`).
-An unrestricted read spends one per index entry it inspects; a label-restricted read spends one per visible matching row it keeps and bounds each entry's geometry work alone.
-A region read that spends its bound ends its page early, with fewer hits than its limit, and resumes after the last entry inspected or row kept (`RankedWindow::finish_cut`).
-Staged hits past that position wait for the next page, and all versions of one row stay together.
-Under labels the continuation names only a kept row and the reported work counts only visible rows, so neither discloses a hidden one.
-Replay (`RecordedAnswer::agrees_spatial`) walks the same entries in leaf order, from rows in the read's places before its residual filter, and spends the same bound.
-A distance read past the candidate bound, and an unrestricted read past its geometry work allowance, is refused as a limit.
+A posting must match a visible live row version before accounting or scoring.
+A region spends its 65,536 candidate allowance before filtering and resumes after the last admitted identity even when no hit survives.
+Seek by cell and escaped ID within each place, retaining later slices for a hit cursor and skipping all slices for a work cut.
+Replay follows this same order including filtered rows.
+A distance page deduplicates versions across rings and refuses beyond 65,536 candidates rather than returning an uncertified prefix.
+Each admitted row has its own geometry allowance.
+The footprint covers the sought ranges, including empty ranges.
 
 ## Remaining adapter requirements
 
