@@ -414,7 +414,7 @@ impl WriterCore {
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
             .with_turn(turn);
         pages.finish().await?;
-        let resolved = self.apply_serial_transaction(&request, order, None).await.map_err(publish_order_failure)?;
+        let resolved = self.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await.map_err(publish_order_failure)?;
         if matches!(&resolved.receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(refusal))
             if matches!(refusal.site_and_cause().1, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }
                 | rtdb_typed::submit::Refusal::BindingProbeRetired | rtdb_typed::submit::Refusal::BindingProposalExpired { .. }))

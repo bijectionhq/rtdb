@@ -35,7 +35,7 @@ async fn end_idle_hold(writer: &WriterCore) {
 
 async fn stage_local(writer: &mut WriterCore, request: GuardedWrite) -> writer::Append {
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
-    let planned = writer.writes().decide_one(&request, writer::TransactionOrder::Local, &claims, None, None).await.unwrap();
+    let planned = writer.writes().decide_one(&request, writer::TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
     let writer::Planned::Append(write) = planned else { panic!("expected a fresh decision") };
     write
 }
@@ -767,7 +767,7 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
     assert!(before.lookup(&[1; 16], namespace, Place::Home, None).await.unwrap().is_none());
     let visibility = DecisionVisibility::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
-    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, None).await.unwrap().receipt;
+    let written = writer.apply_serial_transaction(&put(1, 1, "original"), order, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().receipt;
     let after = cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap();
     assert!(after.position() > before.position());
     let replay = after.lookup(&[1; 16], namespace, Place::Home, None).await.unwrap().unwrap();

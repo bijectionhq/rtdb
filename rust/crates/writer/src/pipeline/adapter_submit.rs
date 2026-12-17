@@ -13,7 +13,6 @@ use rtdb_tx::transact::{Receipt, GuardedWrite};
 use rtdb_typed::submit::AdapterHandoff;
 use rtdb_typed::submit::{self as adapter, AdapterWriter};
 use rtdb_value::{
-    coord::SpeculativeGeneration,
     error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
 };
 
@@ -22,9 +21,10 @@ pub fn not_seat() -> Anomaly {
 }
 
 impl super::WriterCore {
-    /// Requires a live basis before deciding fresh work, after settling the authenticated key.
-    pub(super) fn require_speculative_basis(&self, basis: Option<SpeculativeGeneration>) -> Result<()> {
-        if let Some(basis) = basis
+    /// Requires the fresh premises before deciding fresh work, after settling the authenticated key: a live basis
+    /// generation.
+    pub(super) fn require_fresh_premises(&self, premises: rtdb_tx::adapter::FreshPremises) -> Result<()> {
+        if let Some(basis) = premises.generation
             && !self.seat.phase.serving().is_some_and(|writer| writer.pipeline.generation() == basis)
         {
             return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
@@ -112,7 +112,7 @@ impl Writes<'_> {
         visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<Receipt> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_fence_actor(fence_actor);
-        self.database.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, None)
+        self.database.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE)
             .await.map(|resolved| resolved.receipt)
     }
 }

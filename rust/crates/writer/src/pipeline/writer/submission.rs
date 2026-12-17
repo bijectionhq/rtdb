@@ -1114,7 +1114,7 @@ async fn stage_distinct_batch(
                 work.origin.transaction(),
                 &work.claims,
                 prefetched,
-                work.origin.basis_generation(),
+                work.origin.premises(),
             ).await;
             stage(database, staged, joined, work, decision).await;
         }
@@ -1138,7 +1138,7 @@ async fn stage_distinct_batch(
             request: &work.request,
             prefetched: &mut work.prefetched,
             order: work.origin.transaction(),
-            basis: work.origin.basis_generation(),
+            premises: work.origin.premises(),
             preparation: work.preparation,
             claims: &work.claims,
         }).collect();
@@ -1501,7 +1501,7 @@ mod tests {
         let prefix = first_reply.await.unwrap().unwrap().0;
         while !side.is_empty() {
             let resumed = side.ready().await;
-            assert_eq!(resumed[0].origin.basis_generation(), Some(basis));
+            assert_eq!(resumed[0].origin.premises().generation, Some(basis));
             stage_batch(&mut writer, &mut staged, &mut joined, resumed, &mut side).await;
         }
         assert!(matches!(barrier, Some(Submission::Flush(_))));
@@ -1803,7 +1803,7 @@ mod tests {
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let pipeline = &writer.seat.phase.writer().unwrap().pipeline;
         let old_basis = pipeline.generation();
-        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, Some(old_basis))
+        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises { generation: Some(old_basis) })
             .await.unwrap().receipt;
         let pipeline = &mut writer.seat.phase.writer_mut().unwrap().pipeline;
         pipeline.next_generation();

@@ -56,7 +56,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "L14 the gate runs after the exact-retry dedupe and before any arm is judged": "(?s)if let Some\\(receipt\\) = self\\.retry_transaction\\(request, order, basis, None\\)\\.await\\? \\{\\s*return self\\.finish_transaction_replay\\(receipt\\)\\.await;\\s*\\}.*?let gated = self\\.gate_firing\\(request\\)\\.await\\?;.*?if let Some\\(\\(fence, request, _capture\\)\\) = self\\.prepare_family_hold\\(request\\)\\.await\\?",
+        "L14 the gate runs after the exact-retry dedupe and before any arm is judged": "(?s)if let Some\\(receipt\\) = self\\.retry_transaction\\(request, order, premises, None\\)\\.await\\? \\{\\s*return self\\.finish_transaction_replay\\(receipt\\)\\.await;\\s*\\}.*?let gated = self\\.gate_firing\\(request\\)\\.await\\?;.*?if let Some\\(\\(fence, request, _capture\\)\\) = self\\.prepare_family_hold\\(request\\)\\.await\\?",
         "a gated refusal is decided as the recorded refusal with no arm judged": "\\.with_answer_replays\\(&answer_replays\\)\\.with_firing_refusal\\(firing\\);",
         "a lost-key re-decision dedupes and gates again": "(?s)None => \\{\\s*let regated = self\\.gate_firing\\(request\\)\\.await\\?;"
       },

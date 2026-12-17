@@ -2470,13 +2470,13 @@ class HistoryShellTests(ShellCase):
         )
         serial = (
             "let resolved = Box::pin(database.apply_serial_transaction(\n"
-            "                        &request, origin.transaction(), origin.basis_generation(),\n"
+            "                        &request, origin.transaction(), origin.premises(),\n"
             "                    )).await;"
         )
         self.check_rejected_replacements(
             shell, "a nonbatchable command waits for the serial method before it replies", serial,
             ("let resolved = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local"),
-             serial.replace("origin.basis_generation()", "None")),
+             serial.replace("origin.premises()", "None")),
         )
 
     def test_typed_range_endpoint_controls(self):

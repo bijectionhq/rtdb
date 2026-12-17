@@ -457,8 +457,8 @@ class WriterShellTests(ShellCase):
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "(witnessed.lower(), census.max(witnessed.upper()))\n                };"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
-        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
-        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(receipt)));\n                }\n"
+        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
+        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(receipt)));\n                }\n"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
              "(witnessed_lo < start)", "(witnessed_lo <= start)"),
@@ -490,7 +490,7 @@ class WriterShellTests(ShellCase):
             ("a retry receipt is read from the durable ledger",
              "&& prepared.durable.contains(&key)", "&& true"),
             (one, one_retry, ""),
-            (one, "self.database.require_speculative_basis(basis)?;\n        if let Some(turn)",
+            (one, "self.database.require_fresh_premises(premises)?;\n        if let Some(turn)",
              "if let Some(turn)"),
             (group, group_now, group_now.replace("witnessed.lower()", "(self.database.clock)()")),
             (group, group_retry, ""),
@@ -1926,7 +1926,7 @@ class WriterShellTests(ShellCase):
              "    let mut works = queued.into_iter();\n    for decision in decisions {",
              "    let mut works = queued.into_iter();\n    for decision in decisions.into_iter().rev() {"),
             ("only a retained receipt miss requires the fresh transaction order (F1)",
-             "None => {\n                self.require_speculative_basis(basis)?;\n                self.require_fresh_transaction_order(request, order).await?;\n                Ok(None)",
+             "None => {\n                self.require_fresh_premises(premises)?;\n                self.require_fresh_transaction_order(request, order).await?;\n                Ok(None)",
              "None => {\n                Ok(None)"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch, grant, seal, options: attempt, reply,",
@@ -1944,7 +1944,7 @@ class WriterShellTests(ShellCase):
         queued = "the queued retry joins a deciding key before any fresh basis check"
         serial = "serial refresh precedes replay and cannot turn the basis into a pre-replay refusal"
         route = "a basis submit uses ordinary writer routing and unresolved routing preserves its key effect"
-        basis_gate = ("if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) { "
+        basis_gate = ("if let Err(error) = database.require_speculative_basis(work.origin.premises()) { "
                       "work.origin.fail(error); continue; }")
         for law, original, replacement in (
             (queued, "work.observe_queue(deciding);\n        let key = work.key();",
@@ -1954,11 +1954,11 @@ class WriterShellTests(ShellCase):
             (queued, "joined.0.entry(key).or_default().push(work);",
              "distinct.push(work);"),
             (serial, "let refreshed = if request.validates_only()",
-             "self.require_speculative_basis(basis)?;\n        let refreshed = if request.validates_only()"),
+             "self.require_fresh_premises(premises)?;\n        let refreshed = if request.validates_only()"),
             (serial, "refreshed.map_err(Anomaly::with_prior_use_unknown)?;",
              "refreshed?;"),
-            (serial, "if let Some(receipt) = self.retry_transaction(request, order, basis, None).await? {",
-             "self.require_speculative_basis(basis)?;\n        if let Some(receipt) = self.retry_transaction(request, order, basis, None).await? {"),
+            (serial, "if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {",
+             "self.require_fresh_premises(premises)?;\n        if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {"),
             ("the fresh typed order checks its serving scope",
              "self.require_scope_in_pool(scope.epoch, scope.pool.as_deref()).await.map_err(Anomaly::with_prior_use_unknown)?;",
              "let _ = scope;"),

@@ -17,6 +17,19 @@ pub struct SubmitScope {
     pub pool: Option<String>,
 }
 
+/// What a fresh decision of a typed submit requires of the head it is decided over. A retained receipt answers an
+/// exact retry before any premise is checked, so a retry recovers its receipt after a premise lapsed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FreshPremises {
+    /// The live speculative generation the decision must be made in.
+    pub generation: Option<rtdb_value::coord::SpeculativeGeneration>,
+}
+
+impl FreshPremises {
+    /// No premise: every fresh decision is admitted.
+    pub const NONE: Self = Self { generation: None };
+}
+
 /// Fresh admission, basis and progress of one typed adapter submit.
 #[derive(Default)]
 pub struct AdapterSubmitOptions {
@@ -28,6 +41,11 @@ pub struct AdapterSubmitOptions {
     /// The authenticated stable actor that owns the submission's named fence lineage; never a request field.
     pub fence_actor: Option<rtdb_typed::fence::FenceActor>,
     pub decided: Option<tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>>,
+}
+
+impl AdapterSubmitOptions {
+    /// The premises a fresh decision of this submit requires.
+    pub fn premises(&self) -> FreshPremises { FreshPremises { generation: self.basis_generation } }
 }
 
 const _: () = assert!(

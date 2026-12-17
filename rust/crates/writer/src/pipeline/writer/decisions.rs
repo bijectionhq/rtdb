@@ -42,7 +42,7 @@ pub(super) struct DecisionInput<'a> {
     pub request: &'a GuardedWrite,
     pub prefetched: &'a mut Option<Prefetched>,
     pub order: TransactionOrder<'a>,
-    pub basis: Option<SpeculativeGeneration>,
+    pub premises: rtdb_tx::adapter::FreshPremises,
     pub preparation: Preparation,
     pub claims: &'a VerifiedClaims,
 }
@@ -202,12 +202,12 @@ impl Writes<'_> {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
+        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises,
     ) -> Result<Planned> {
-        if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {
+        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
             return Ok(Planned::Answer(receipt));
         }
-        self.decide_fresh(request, order, claims, prefetched, basis).await
+        self.decide_fresh(request, order, claims, prefetched, premises).await
     }
 
     async fn decide_fresh(
@@ -215,9 +215,9 @@ impl Writes<'_> {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
+        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises,
     ) -> Result<Planned> {
-        self.decide_fresh_gated(request, order, claims, prefetched, basis, None).await
+        self.decide_fresh_gated(request, order, claims, prefetched, premises, None).await
     }
 
     /// Decides a fresh order; with the firing gate's definite verdict `firing`, the typed Submit is decided as that
@@ -227,11 +227,11 @@ impl Writes<'_> {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
+        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises,
         firing: Option<&rtdb_tx::transact::FiringRefusal>,
     ) -> Result<Planned> {
         let scope = order.authority();
-        self.database.require_speculative_basis(basis)?;
+        self.database.require_fresh_premises(premises)?;
         if let Some(turn) = request.turn() {
             self.database.require_keyed_turn(turn)?;
         }
@@ -239,7 +239,7 @@ impl Writes<'_> {
             self.database.erasure_work().finish_owed_erasure().await?;
         }
         let closure = self.database.erasure_work().hold_family_closure().await;
-        self.database.require_speculative_basis(basis)?;
+        self.database.require_fresh_premises(premises)?;
         closure?;
         let mut admission = self.database.write_view().admit(request)?;
         let reaction_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits());
@@ -389,7 +389,7 @@ impl Writes<'_> {
         let mut group_time = None;
         let mut group_census_fence: Option<(WriterEpoch, Timestamp)> = None;
         let mut deferred_drops: Vec<(ReadSet, ReadSet)> = Vec::new();
-        for DecisionInput { append_witness, request, prefetched, order, basis, preparation, claims } in requests {
+        for DecisionInput { append_witness, request, prefetched, order, premises, preparation, claims } in requests {
             if preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
@@ -413,7 +413,7 @@ impl Writes<'_> {
                 break;
             }
             let decision = async {
-                if let Some(receipt) = self.database.retry_transaction(request, order, basis, prefetched.as_ref()).await? {
+                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
                     return Ok(Some(Planned::Answer(receipt)));
                 }
                 closure.as_ref().map_err(Clone::clone)?;
@@ -768,15 +768,15 @@ impl WriterCore {
     /// Applies a transaction inside an operation that already owns this database.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
+        self.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE).await.map(|resolved| resolved.receipt)
     }
 
     pub(in crate::pipeline) async fn apply_serial_transaction(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises,
     ) -> Result<SerialReceipt> {
         let mut attempts = 0usize;
         let mut resolved = loop {
-            match Box::pin(self.resolve_serial_transaction(request, order, basis)).await {
+            match Box::pin(self.resolve_serial_transaction(request, order, premises)).await {
                 Ok(resolved) => break resolved,
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),
                 Err(error) => {
@@ -808,7 +808,7 @@ impl WriterCore {
 
     /// Compares the receipt at the durable owner before admitting a fresh order.
     async fn retry_transaction(
-        &self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>, prepared: Option<&Prefetched>,
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises, prepared: Option<&Prefetched>,
     ) -> Result<Option<Receipt>> {
         use rtdb_tx::transact::RetryVerdict;
         match order {
@@ -824,7 +824,7 @@ impl WriterCore {
             Some(RetryVerdict::Replay(receipt)) => Ok(Some(receipt)),
             Some(RetryVerdict::KeyConflict(receipt)) => Err(view.retry_conflict(receipt, order.authority(), request).await),
             None => {
-                self.require_speculative_basis(basis)?;
+                self.require_fresh_premises(premises)?;
                 self.require_fresh_transaction_order(request, order).await?;
                 Ok(None)
             }
@@ -870,14 +870,14 @@ impl WriterCore {
     async fn resolve_serial_transaction(
         &mut self,
         request: &GuardedWrite,
-        order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
+        order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises,
     ) -> Result<SerialReceipt> {
         let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
         refreshed.map_err(Anomaly::with_prior_use_unknown)?;
-        if let Some(receipt) = self.retry_transaction(request, order, basis, None).await? {
+        if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {
             return self.finish_transaction_replay(receipt).await;
         }
-        if basis.is_some() && request.validates_only() {
+        if premises.generation.is_some() && request.validates_only() {
             return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                 "A speculative basis requires a write decision"));
         }
@@ -885,10 +885,10 @@ impl WriterCore {
         let gated = self.gate_firing(request).await?;
         if let super::firing_sources::Gated::Refuse(firing) = &gated {
             // The recorded refusal commits no effect, so it holds nothing.
-            return self.resolve_admitted_serial_transaction(request, order, basis, None, Some(firing)).await;
+            return self.resolve_admitted_serial_transaction(request, order, premises, None, Some(firing)).await;
         }
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
-            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis, Some(&fence), None)).await;
+            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, premises, Some(&fence), None)).await;
             if result.is_err() {
                 self.writes().recover_writer().await.map_err(interrupted)?;
                 // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
@@ -903,14 +903,14 @@ impl WriterCore {
             self.close_family_hold(&fence).await.map_err(interrupted)?;
             return result;
         }
-        self.resolve_admitted_serial_transaction(request, order, basis, None, None).await
+        self.resolve_admitted_serial_transaction(request, order, premises, None, None).await
     }
 
     async fn resolve_admitted_serial_transaction(
         &mut self,
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
-        basis: Option<SpeculativeGeneration>,
+        premises: rtdb_tx::adapter::FreshPremises,
         hold: Option<&HoldFence>,
         firing: Option<&rtdb_tx::transact::FiringRefusal>,
     ) -> Result<SerialReceipt> {
@@ -922,13 +922,13 @@ impl WriterCore {
             scope.and_then(|authority| authority.labels),
         )
         .await;
-        let planned = match self.writes().decide_fresh_gated(request, order, &claims, None, basis, firing).await {
+        let planned = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
                 // The re-decision is a new attempt: it dedupes and gates again, and never reuses a verdict.
-                match self.retry_transaction(request, order, basis, None).await? {
+                match self.retry_transaction(request, order, premises, None).await? {
                     Some(receipt) => Planned::Answer(receipt),
                     None => {
                         let regated = self.gate_firing(request).await?;
@@ -936,7 +936,7 @@ impl WriterCore {
                             super::firing_sources::Gated::Refuse(firing) => Some(firing),
                             super::firing_sources::Gated::Judge => None,
                         };
-                        self.writes().decide_fresh_gated(request, order, &claims, None, basis, firing).await?
+                        self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await?
                     }
                 }
             }
@@ -1110,7 +1110,7 @@ mod tests {
         let committed = database.apply_transaction(&request).await.unwrap();
         assert_ne!(before.durable.cut(), database.durable_transactions().cut());
         database.seat.phase.begin_parking().unwrap();
-        let planned = database.writes().decide_one(&request, TransactionOrder::Local, &claims, Some(before), None).await.unwrap();
+        let planned = database.writes().decide_one(&request, TransactionOrder::Local, &claims, Some(before), rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
         let Planned::Answer(receipt) = planned else { panic!("a durable retry cannot append") };
         assert!(receipt.replayed);
         assert_eq!(receipt.basis, committed.basis);
@@ -1137,12 +1137,12 @@ mod tests {
             DecisionInput {
                 append_witness: false,
                 request: &first, prefetched: &mut Some(ended), order: TransactionOrder::Local,
-                basis: None, preparation: Preparation::Pinned, claims: &claims,
+                premises: rtdb_tx::adapter::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
             },
             DecisionInput {
                 append_witness: false,
                 request: &second, prefetched: &mut Some(incomplete), order: TransactionOrder::Local,
-                basis: None, preparation: Preparation::Pinned, claims: &claims,
+                premises: rtdb_tx::adapter::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
             },
         ]).await;
         let mut decisions = decisions.into_iter();
@@ -1207,7 +1207,7 @@ mod tests {
         assert_eq!(writer.next, next);
 
         let replacement = put(2, 2, "replacement");
-        let Planned::Append(write) = database.writes().decide_one(&replacement, TransactionOrder::Local, &claims, None, None).await.unwrap()
+        let Planned::Append(write) = database.writes().decide_one(&replacement, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
         else { panic!("the fresh decision takes the available position") };
         let pipeline = &database.seat.phase.writer().unwrap().pipeline;
         let (footprints, effects) = pipeline.staged_since(snapshot.mark).unwrap();
@@ -1315,7 +1315,7 @@ mod tests {
             request,
             prefetched,
             order: TransactionOrder::Local,
-            basis: None,
+            premises: rtdb_tx::adapter::FreshPremises::NONE,
             preparation: Preparation::Initial,
             claims: &claims,
         }).collect();
@@ -1349,7 +1349,7 @@ mod tests {
             request,
             prefetched,
             order: TransactionOrder::Local,
-            basis: None,
+            premises: rtdb_tx::adapter::FreshPremises::NONE,
             preparation: Preparation::Pinned,
             claims: &claims,
         }).collect();
@@ -1534,7 +1534,7 @@ mod tests {
             request,
             prefetched,
             order: order.clone(),
-            basis: None,
+            premises: rtdb_tx::adapter::FreshPremises::NONE,
             preparation: Preparation::Initial,
             claims: &claims,
         }).collect();
@@ -1565,7 +1565,7 @@ mod tests {
             request,
             prefetched,
             order: order.clone(),
-            basis: None,
+            premises: rtdb_tx::adapter::FreshPremises::NONE,
             preparation: Preparation::Pinned,
             claims: &claims,
         }).collect();
@@ -1708,7 +1708,7 @@ mod tests {
             request,
             prefetched,
             order: order.clone(),
-            basis: None,
+            premises: rtdb_tx::adapter::FreshPremises::NONE,
             preparation: Preparation::Initial,
             claims: &claims,
         }).collect();
@@ -1764,7 +1764,7 @@ mod tests {
             request,
             prefetched,
             order: TransactionOrder::Typed { epoch: replay_epoch, grant: None, scope: None, require_dedicated_turn: false },
-            basis: None,
+            premises: rtdb_tx::adapter::FreshPremises::NONE,
             preparation: Preparation::Pinned,
             claims: &claims,
         }).collect();

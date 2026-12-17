@@ -520,7 +520,7 @@ mod tests {
         let epoch = db.authority().unwrap();
         let request = put(1, 1, "landed");
         let planned = db.writes().decide_one(
-            &request, TransactionOrder::Local, &VerifiedClaims::default(), None, None,
+            &request, TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE,
         ).await.unwrap();
         let Planned::Append(write) = planned else { panic!("expected a fresh decision") };
         let position = write.version;

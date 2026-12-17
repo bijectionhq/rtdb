@@ -149,10 +149,10 @@ pub enum Origin {
 }
 
 impl Origin {
-    fn basis_generation(&self) -> Option<SpeculativeGeneration> {
+    fn premises(&self) -> rtdb_tx::adapter::FreshPremises {
         match self {
-            Self::Typed { options, .. } => options.basis_generation,
-            Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => None,
+            Self::Typed { options, .. } => options.premises(),
+            Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => rtdb_tx::adapter::FreshPremises::NONE,
         }
     }
 
@@ -1734,7 +1734,7 @@ impl Writer {
                     work.observe_queue(monotonic.now());
                     let Work { request, mut origin, .. } = work;
                     let resolved = Box::pin(database.apply_serial_transaction(
-                        &request, origin.transaction(), origin.basis_generation(),
+                        &request, origin.transaction(), origin.premises(),
                     )).await;
                     status.publish(&database);
                     let result = resolved.map(|resolved| {
@@ -2458,7 +2458,7 @@ impl Writes<'_> {
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
     pub(super) async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.database.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
+        self.database.apply_serial_transaction(request, TransactionOrder::Local, rtdb_tx::adapter::FreshPremises::NONE).await.map(|resolved| resolved.receipt)
     }
 
     /// Withdraws the writer: the seat stays opened and vacant.

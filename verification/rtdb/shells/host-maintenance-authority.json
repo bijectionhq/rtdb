@@ -5,7 +5,7 @@
       "require": {
         "maintenance is exact to the nominated database and request": "self\\.database != writer\\.database_id\\(\\) \\|\\| !std::ptr::eq\\(&self\\.request, request\\)",
         "the permit checks the current writer epoch and append authority": "require_adapter_epoch\\(self\\.epoch\\)\\?;\\s*if writer\\.authority\\(\\)\\?\\.epoch\\.0 != self\\.epoch",
-        "the host consumes the permit on its nominated write": "async fn execute\\(self, writer: &mut WriterCore\\)[\\s\\S]+?apply_serial_transaction\\(&self\\.request, TransactionOrder::Maintenance\\(&self\\), None\\)",
+        "the host consumes the permit on its nominated write": "async fn execute\\(self, writer: &mut WriterCore\\)[\\s\\S]+?apply_serial_transaction\\(&self\\.request, TransactionOrder::Maintenance\\(&self\\), rtdb_tx::adapter::FreshPremises::NONE\\)",
         "the public command rejects expiry in either branch": "submit\\.names_sweep\\(\\)\\.is_some\\(\\) \\|\\| submit\\.names_index_expiry\\(\\)\\.is_some\\(\\)"
       },
       "forbid": {

@@ -23,7 +23,7 @@ impl WriterHandle {
 fn pinned_input<'a>(request: &'a GuardedWrite, claims: &'a VerifiedClaims, prefetched: &'a mut Option<Prefetched>) -> decisions::DecisionInput<'a> {
     decisions::DecisionInput {
         append_witness: false,
-        request, prefetched, order: TransactionOrder::Local, basis: None, preparation: Preparation::Pinned, claims,
+        request, prefetched, order: TransactionOrder::Local, premises: rtdb_tx::adapter::FreshPremises::NONE, preparation: Preparation::Pinned, claims,
     }
 }
 
@@ -1180,7 +1180,7 @@ async fn row_retries_need_an_available_durable_prefix() {
     let claims = VerifiedClaims::default();
     let request = put(1, 1, "unavailable");
 
-    let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, None).await;
+    let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await;
     assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
     let group = writer.writes().decide_group(vec![
         pinned_input(&request, &claims, &mut None),
@@ -1432,7 +1432,7 @@ async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_po
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let Planned::Append(mut sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, None).await.unwrap()
+    let Planned::Append(mut sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
     else { panic!("decide_one plans an append") };
     assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
     assert!(places_version(writer.state().stream, &sample));
