@@ -1,5 +1,7 @@
 //! Durable cell records, register protocols and head evidence.
 
+#[cfg(test)]
+mod cyclic_inventory;
 pub mod errors;
 pub mod extension;
 pub mod fences;
