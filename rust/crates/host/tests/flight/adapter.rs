@@ -3042,7 +3042,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cap = cut.time_micros.unwrap();
         time.store(cap + 2_000, Ordering::SeqCst);
         logs.set_time(cap + 2_000);
-        seat.maintenance().restore_to(Timestamp(cap), None).await.unwrap();
+        seat.maintenance().restore_to(Timestamp(cap)).await.unwrap();
         let head = seat.maintenance().applied_head().await.unwrap();
         let book = head.meta.reservation_register().clone();
         assert_eq!(head.meta.staging_root().charged_bytes(), 0);

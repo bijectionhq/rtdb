@@ -2,7 +2,7 @@
 //!
 //! A restore is an operation on the same database id: its log, its vault and its descendants go on, and the
 //! history after the restore's time reads as never written from the `Restored` record on.
-//! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
+//! A restore cannot be undone. The control plane keeps the undone head by forking it before the restore.
 
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
@@ -11,7 +11,7 @@ use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::history::Restore;
 use rtdb_reclaim_ledger::receipt_seals;
 use rtdb_history::frame_header::RestoredRecordOpening;
-use rtdb_history::lineage::{KeptFork, restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
+use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_fold_persisted::persisted::{BasisHead, BasisRequest, open_basis, surviving_data_time};
 use rtdb_log::sealed_frame::{SealedBirth, SealedRestore};
 use rtdb_log::writer_seal::WriterSeal;
@@ -34,15 +34,13 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::replay::Committed;
 
 /// What [`Forks::restore_to`] did: the time the database now reads as of, the root published through `at`
-/// that the restore started from, whose top-page digest is `root`, and the fork that keeps the head from before the
-/// restore, with the name the control plane binds it to. A restore at the head's own time changes nothing, keeps
-/// nothing and reports that time.
+/// that the restore started from, whose top-page digest is `root`. A restore at the head's own time changes nothing and
+/// reports that time.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Restored {
     pub cap: Timestamp,
     pub at: u64,
     pub root: [u8; 32],
-    pub kept: Option<KeptFork>,
 }
 
 impl Forks<'_> {
@@ -53,27 +51,21 @@ impl Forks<'_> {
     /// The writer flushes and publishes its head and then appends `Restored`: from that record on, every batch after
     /// `time` reads as never written, at the head and in any as-of read between `time` and the restore, and writes go
     /// on above it. Erases are never undone, and its erase job keeps reaching its descendants.
-    /// With `keep_undone`, the name for a fork that keeps the undone head, the same record pins that head's root for
-    /// the fork, whose database is derived from this one, the name and the head it keeps, so there is never a kept fork
-    /// without its name and two restores keeping one name keep two forks. A retry of a restore that landed reads its
-    /// fork from [`ForkHistory::last_restored`]. The control plane binds the name to it, refusing a name another
-    /// database holds, and creates its log from the root, as for any fork.
     /// It is an append under the writer's own turn, with no seal: a writer whose segment is fenced is refused before any
     /// effect, and it holds the database for the whole restore, so no write interleaves with it. To park the database
     /// afterwards, the caller runs `restore_to`, then [`crate::SeatLifecycle::park_cold`], then [`crate::SeatLifecycle::seal_parked`].
     /// A parked database restores with [`Forks::restore_cold`] instead.
-    /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`], `rtdb/restore-unflushed` (Busy)
-    /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
-    /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
-    pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
+    /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`] and `rtdb/restore-unflushed`
+    /// (Busy) when rows remain above the flushed head.
+    pub async fn restore_to(&mut self, time: Timestamp) -> Result<Restored> {
         // §2.10-H.19 G10, U13: the restore holds `HOLD(lineage)` from before its first read to after its last write.
         let party = self.database.take_restore_hold_party().await?;
-        let restored = self.restore_under_party(time, keep_undone).await;
+        let restored = self.restore_under_party(time).await;
         party.release().await;
         restored
     }
 
-    async fn restore_under_party(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
+    async fn restore_under_party(&mut self, time: Timestamp) -> Result<Restored> {
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime. One woken at
         // N = 1 after merging every owner back keeps only the trail of its `Place`s and the masks of its merges, and restores its own
@@ -96,17 +88,6 @@ impl Forks<'_> {
                 Undo::Above(point) => point,
             };
             let (through, root) = point.registered.identity();
-            let kept = keep_undone.map(|name| self.kept_fork(name, through.0)).transpose()?;
-            if let Some(kept) = &kept {
-                let pinned = rtdb_history::lineage::ForkPinned::new(kept.child, through, root);
-                let pinned = rtdb_value::schema::Framed::encode(&pinned)?.into_untyped();
-                point.head.meta.fold_control(&pinned, point.head.meta.head().basis.position())?;
-                let store = self.database.store.as_ref();
-                let parent = point.registered.database();
-                let child = kept.child.uuid();
-                rtdb_lineage::lineage::open_edge(store, parent, child, self.database.options.wall.now().as_micros(), Some((through.0, root))).await?;
-                rtdb_lineage::lineage::root_edge(store, parent, child, through.0, root).await?;
-            }
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.state().stream.version(at_lsn)?;
@@ -115,14 +96,13 @@ impl Forks<'_> {
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
             let restore = Restore {
                 position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through: through.0, root,
-                kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
-                scope_change: None,
+                kept: None, scope_change: None,
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
-                cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: kept.clone(), scope_change: None,
+                cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: None, scope_change: None,
                 marker_commit_micros: time.0,
                 previous_marker,
             };
@@ -171,7 +151,7 @@ impl Forks<'_> {
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
             }
-            Ok(Restored { cap: point.cap, at: through.0, root, kept })
+            Ok(Restored { cap: point.cap, at: through.0, root })
         }).await
     }
 
@@ -183,7 +163,7 @@ impl Forks<'_> {
         if unchanged {
             let (registered, _) = self.local_retained_root(None).await?;
             let (at, root) = registered.identity();
-            return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root, kept: None }));
+            return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root }));
         }
         let (registered, _) = self.local_retained_root_covering(observed).await?;
         let cap = recorded.unwrap_or(Timestamp::MIN);
@@ -193,13 +173,6 @@ impl Forks<'_> {
                 "Rows remain above the restore's flush; restore again"));
         }
         Ok(Undo::Above(FlushedPoint { head, registered, cap }))
-    }
-
-    /// The fork that keeps the head at `at` under `name`. Refuses `rtdb/name-taken` when an earlier restore's kept fork
-    /// holds the name and is still pinned here; whether any other database holds it only the control plane can see,
-    /// and it checks that when it binds the name.
-    fn kept_fork(&self, name: String, at: u64) -> Result<KeptFork> {
-        kept_fork_at(&self.database.state().transactions.head().meta, self.database.options.database, name, at)
     }
 
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
@@ -220,7 +193,7 @@ impl Forks<'_> {
         let (head, recorded) = self.restore_cold_cut(log, to, expected, scope, None).await?;
         Ok((head, Restored {
             cap: recorded.map_or(time, |recorded| recorded.restore.cap),
-            at: parked.root_publish.through.0, root: parked.root_publish.root, kept: None,
+            at: parked.root_publish.through.0, root: parked.root_publish.root,
         }))
     }
 
@@ -1326,7 +1299,6 @@ impl ForkHistory<'_> {
         let meta = &self.database.state().transactions.head().meta;
         meta.restores().last().map(|restore| Restored {
             cap: restore.cap, at: restore.through, root: restore.root,
-            kept: restore.kept.and_then(|child| Some(KeptFork { child: rtdb_value::coord::DatabaseId(child), name: meta.kept_name(&child)?.to_owned() })),
         })
     }
 }
@@ -1342,32 +1314,6 @@ fn missing_restore_evidence() -> Anomaly {
 
 fn unrooted_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_UNROOTED, "A rewind needs a published root")
-}
-
-/// The database a restore of `database` keeps its undone head at `at` in under `name`: every restore undoes a head
-/// above the last one's record, so two restores keeping one name never derive one database.
-/// The fork of `database`, whose fold is `meta`, that keeps the head a restore undoes, pinned at root position `at`, under `name`
-/// (SHARD-v2 R60 §4 at N > 1, as at N = 1): its database is derived from `database`, `name` and `at`. Refuses `rtdb/name-taken`
-/// when an earlier restore's kept fork holds the name and is still pinned here.
-pub fn kept_fork_at(meta: &rtdb_fold_persisted::history::DbHead, database: Uuid, name: String, at: u64) -> Result<KeptFork> {
-    let taken = meta.restores().iter().filter_map(|restore| restore.kept)
-        .any(|child| meta.kept_name(&child) == Some(name.as_str()) && meta.fork_pin(&child).is_some());
-    if taken {
-        return Err(Anomaly::from_code(crate::errors::NAME_TAKEN,
-            "An earlier restore's kept fork still holds this name"));
-    }
-    Ok(KeptFork { child: rtdb_value::coord::DatabaseId(kept_id(database, &name, at).into_bytes()), name })
-}
-
-fn kept_id(database: Uuid, name: &str, at: u64) -> Uuid {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.db.restore-kept.v3");
-    hash.update(database.as_bytes());
-    hash.update(at.to_be_bytes());
-    hash.update((name.len() as u64).to_be_bytes());
-    hash.update(name.as_bytes());
-    let digest: [u8; 32] = hash.finalize().into();
-    Uuid::from_bytes(digest[..16].try_into().expect("sixteen bytes"))
 }
 
 /// What a restore to a time undoes: nothing, at the head's own time, or the head of a [`FlushedPoint`].

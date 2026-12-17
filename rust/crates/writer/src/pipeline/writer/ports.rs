@@ -195,7 +195,7 @@ pub(super) enum AfterCutControl {
     PinForkRoot { time: Timestamp, reply: Reply<PinnedRoot> },
     RetainedRoot { at: Option<u64>, reply: Reply<(u64, [u8; 32])> },
     ForkAt { child: DatabaseId, at: u64, reply: Reply<(u64, [u8; 32])> },
-    RestoreTo { time: Timestamp, keep_undone: Option<String>, reply: Reply<Restored> },
+    RestoreTo { time: Timestamp, reply: Reply<Restored> },
     ForkScan(Reply<Option<ForkScan>>),
     MaterializeFork(Box<MaterializedFork>, Reply<()>),
     JobCheckpoint(Reply<Option<JobCheckpoint>>),
@@ -674,8 +674,8 @@ impl AfterCutControl {
                 let result = db.forks().fork(child, at).await;
                 finish(db, status, reply, result);
             }
-            Self::RestoreTo { time, keep_undone, reply } => {
-                let result = db.forks().restore_to(time, keep_undone).await;
+            Self::RestoreTo { time, reply } => {
+                let result = db.forks().restore_to(time).await;
                 finish(db, status, reply, result);
             }
             Self::ForkScan(reply) => {
@@ -1121,8 +1121,8 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::ReleasePin { name, reply }).await
     }
 
-    pub async fn restore_to(&self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
-        self.call_after_cut(|reply| AfterCutControl::RestoreTo { time, keep_undone, reply }).await
+    pub async fn restore_to(&self, time: Timestamp) -> Result<Restored> {
+        self.call_after_cut(|reply| AfterCutControl::RestoreTo { time, reply }).await
     }
 
     pub async fn accept_job(&self, request: JobRequest, reply_job: JobReply) -> Result<Option<Decision>> {

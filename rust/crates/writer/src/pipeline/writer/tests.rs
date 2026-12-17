@@ -945,7 +945,7 @@ async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release
     let pending_bytes = writer.head().meta.staging_root().charged_bytes();
 
     cell.at(30_000);
-    writer.forks().restore_to(cap.system_time, None).await.unwrap();
+    writer.forks().restore_to(cap.system_time).await.unwrap();
     let marker = writer.head().meta.last_restore_marker().unwrap().0;
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
     assert!(writer.head().meta.staging_root().release_ledger().is_some());

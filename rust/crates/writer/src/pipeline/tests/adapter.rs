@@ -1299,7 +1299,7 @@ async fn census_moment_equals_brute_force_integral_over_scripted_history_with_re
     push_state(40_000, &writer);
 
     cell.logs.set_time(60_000);
-    writer.forks().restore_to(r1.system_time, None).await.unwrap();
+    writer.forks().restore_to(r1.system_time).await.unwrap();
     let head = writer.head();
     let marker_time = head.meta.restores().last().unwrap().marker_commit.unwrap().0;
     assert!(marker_time >= 60_000 && marker_time < 85_000);
@@ -2204,7 +2204,7 @@ async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_un
     let undone = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"undone")]);
     submit(&mut writer, epoch, undone).await;
     cell.reach(original.system_time.0 + 1_000);
-    writer.forks().restore_to(original.system_time, None).await.unwrap();
+    writer.forks().restore_to(original.system_time).await.unwrap();
     let before = writer.head().cut();
     assert_ne!(writer.head().meta.fence_incarnation(), incarnation);
 
@@ -2237,13 +2237,13 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
     }
     // To the second write: the third is undone.
     cell.reach(receipts[2].system_time.0 + 1_000);
-    writer.forks().restore_to(receipts[1].system_time, None).await.unwrap();
+    writer.forks().restore_to(receipts[1].system_time).await.unwrap();
     let between = submission(&cell, &writer, 5, vec![], vec![put_value(&[5], b"second line")]);
     receipts.push(submit(&mut writer, epoch, between.clone()).await);
     requests.push(between);
     // To the first write: the second, and the one between the two restores, are undone as well.
     cell.reach(receipts[3].system_time.0 + 1_000);
-    writer.forks().restore_to(receipts[0].system_time, None).await.unwrap();
+    writer.forks().restore_to(receipts[0].system_time).await.unwrap();
 
     for rewritten in [false, true] {
         if rewritten {
@@ -2293,7 +2293,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     let undone = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"undone")]);
     submit(&mut writer, epoch, undone).await;
     cell.reach(kept.system_time.0 + 2_000);
-    writer.forks().restore_to(kept.system_time, None).await.unwrap();
+    writer.forks().restore_to(kept.system_time).await.unwrap();
     let restored = writer.head();
     let before = restored.cut();
     let book = restored.meta.reservation_register().clone();
@@ -2403,7 +2403,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let undone = submission(&cell, &writer, 82, vec![], vec![put_value(b"k", b"undone")]);
     submit(&mut writer, epoch, undone).await;
     cell.reach(original.system_time.0 + 2_000);
-    writer.forks().restore_to(original.system_time, None).await.unwrap();
+    writer.forks().restore_to(original.system_time).await.unwrap();
 
     let head = writer.head();
     let restored = head.cut();
@@ -3960,7 +3960,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     // Restore back to Batch 1 at keeper time 60_000.
     cell.time.store(60_000, Ordering::SeqCst);
     cell.logs.set_time(60_000);
-    writer.forks().restore_to(r1.system_time, None).await.unwrap();
+    writer.forks().restore_to(r1.system_time).await.unwrap();
 
     let restore = writer.head().meta.restores().last().unwrap().clone();
     assert_eq!(restore.position, r1.basis.position());
@@ -4511,7 +4511,7 @@ async fn a_restore_chain_incarnation_rewound_past_the_erase_refuses_the_unit() {
     let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
-    root.forks().restore_to(earlier.system_time, None).await.unwrap();
+    root.forks().restore_to(earlier.system_time).await.unwrap();
     assert!(put_refused(&cell, &mut root, epoch, 3, b"late", UNIT).await);
     assert!(!put_refused(&cell, &mut root, epoch, 4, b"free", b"unit/other").await);
 }
@@ -4688,7 +4688,7 @@ async fn a_restore_chain_incarnation_keeps_the_erased_versions_masked() {
     let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
-    root.forks().restore_to(earlier.system_time, None).await.unwrap();
+    root.forks().restore_to(earlier.system_time).await.unwrap();
     root.erasure_work().hold_family_closure().await.unwrap();
     let rows = adapter_rows(&root).await;
     assert!(!rows.iter().any(|(id, _)| id == b"gone"), "the restored incarnation reads the erased version as erased");
@@ -4897,7 +4897,7 @@ async fn a_legal_hold_captures_an_undone_descendant_version() {
     let kept = submission(&cell, &child, 1, vec![], vec![put_value(b"kept", b"value")]);
     let kept = submit(&mut child, child_epoch, kept).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 2, b"undone", UNIT).await);
-    child.forks().restore_to(kept.system_time, None).await.unwrap();
+    child.forks().restore_to(kept.system_time).await.unwrap();
     assert!(!adapter_rows(&child).await.iter().any(|(id, _)| id == b"undone"));
 
     end_idle_hold(&child).await;
@@ -4920,12 +4920,12 @@ async fn a_legal_hold_keeps_a_descendants_undone_version_through_a_later_restore
     let kept = submission(&cell, &child, 1, vec![], vec![put_value(b"kept", b"value")]);
     let kept = submit(&mut child, child_epoch, kept).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 2, b"undone", UNIT).await);
-    child.forks().restore_to(kept.system_time, None).await.unwrap();
+    child.forks().restore_to(kept.system_time).await.unwrap();
 
     end_idle_hold(&child).await;
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    child.forks().restore_to(kept.system_time, None).await.unwrap();
+    child.forks().restore_to(kept.system_time).await.unwrap();
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
 }
 

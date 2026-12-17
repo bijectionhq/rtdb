@@ -213,7 +213,7 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     assert_eq!(prior.ungrouped(), first_remainder);
 
     let mut writer = fixture.cell.writer(database, 1).await;
-    writer.restore_to(restored_to, None).await.unwrap();
+    writer.restore_to(restored_to).await.unwrap();
     let restored = fixture.park(&mut writer).await;
     let (_, restored_remainder) = recount_parked_docs(&fixture, &restored, &CensusRegister::ungrouped(), &[1, 2, 3]).await;
     let Census::At(CensusAt { contents: CensusContents::Exact(prior), .. }) = fixture.census(restored.version).await

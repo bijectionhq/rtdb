@@ -44,8 +44,8 @@ impl DatabaseMaintenance<'_> {
         self.0.writes.seal_parked(parked).await
     }
 
-    pub async fn restore_to(&self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
-        self.0.writes.restore_to(time, keep_undone).await
+    pub async fn restore_to(&self, time: Timestamp) -> Result<Restored> {
+        self.0.writes.restore_to(time).await
     }
 
     pub async fn due_report(&self, disposition: Disposition) -> Result<(ReportPosition, DueSet)> {

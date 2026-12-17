@@ -195,7 +195,7 @@ async fn a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_ke
         let kept = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
         let undone = writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
         source_cell.reach(undone.system_time.0 + 1_000);
-        writer.forks().restore_to(kept.system_time, None).await.unwrap();
+        writer.forks().restore_to(kept.system_time).await.unwrap();
         writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
         if flushed { writer.flush_writer().flush().await.unwrap().expect("live rows are due"); }
         let image = certified(&source_cell, committed_cut(&source_cell).await).await;

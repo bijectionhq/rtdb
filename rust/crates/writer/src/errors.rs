@@ -58,7 +58,6 @@ pub const INGESTION_INTERRUPTED: Code =
     Code::new("rtdb.writer/ingestion-interrupted", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const LOG_FLUSH_PRESSURE: Code = Code::new("rtdb/log-flush-pressure", Kind::Busy(BusyKind::FlushPressure));
 pub const MISSING_RECEIPT: Code = Code::new("rtdb/missing-receipt", Kind::Fault(FaultKind::Internal));
-pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::NameTaken));
 pub const NO_ROOT: Code = Code::new("rtdb/no-root", Kind::NotFound(NotFoundKind::NotFound));
 pub const OPEN_WRITER: Code = Code::new("rtdb/open-writer", Kind::Conflict(ConflictKind::Conflict));
 pub const PARKED: Code = Code::new("rtdb/parked", Kind::Unavailable(UnavailableKind::Unavailable));

@@ -1069,7 +1069,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let undone_pos = undone_receipt.basis.position();
     writer.flush().await.unwrap();
 
-    writer.restore_to(cap_time, None).await.unwrap();
+    writer.restore_to(cap_time).await.unwrap();
     let marker = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
     assert!(cap_pos < undone_pos && undone_pos < marker);
 

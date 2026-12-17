@@ -233,7 +233,7 @@ pub trait LifecyclePipeline: Send + Sync {
     async fn flush(&self) -> Result<Option<Lsn>>;
     async fn park(&self) -> Result<Parked>;
     async fn raise_floor(&self, requested: Version) -> Result<FloorRaise>;
-    async fn restore(&self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored>;
+    async fn restore(&self, time: Timestamp) -> Result<Restored>;
     async fn fork(&self, request: ForkRequest<'_>) -> Result<Lsn>;
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage>;
 }
@@ -318,8 +318,8 @@ impl LifecyclePipeline for BasePipeline {
 
     async fn raise_floor(&self, requested: Version) -> Result<FloorRaise> { self.0.raise_floor(requested.0).await }
 
-    async fn restore(&self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
-        self.0.restore_to(time, keep_undone).await
+    async fn restore(&self, time: Timestamp) -> Result<Restored> {
+        self.0.restore_to(time).await
     }
 
     async fn fork(&self, request: ForkRequest<'_>) -> Result<Lsn> {

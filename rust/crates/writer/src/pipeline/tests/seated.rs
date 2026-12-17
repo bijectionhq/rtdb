@@ -397,7 +397,7 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
     let won = Won::failover(log.clone(), capability, cell.store.as_ref(), hot).await.unwrap();
     let mut recovered = writer_database(&cell).await;
     recovered.seat_lifecycle().open_writer(won).await.unwrap();
-    let restored = recovered.forks().restore_to(kept.system_time, None).await.unwrap();
+    let restored = recovered.forks().restore_to(kept.system_time).await.unwrap();
     assert_eq!(restored.cap, kept.system_time);
     assert_eq!(super::visible_docs(&recovered).await, 2);
 }
@@ -1667,7 +1667,7 @@ async fn awake_fork_and_restore_refuse_a_publication_missing_from_the_root_inven
     assert_eq!(writer.forks().fork(CHILD.into(), at).await.unwrap_err().code.name, retired);
     assert_eq!(writer.forks().fork_root(CHILD, ForkFrom::AsOf(first.system_time)).await.unwrap_err().code.name, retired);
     assert_eq!(writer.forks().fork_point(first.system_time).await.unwrap_err().code.name, retired);
-    assert_eq!(writer.forks().restore_to(first.system_time, None).await.unwrap_err().code.name, retired);
+    assert_eq!(writer.forks().restore_to(first.system_time).await.unwrap_err().code.name, retired);
     assert_eq!(super::visible_docs(&writer).await, 2);
     assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
@@ -2003,7 +2003,7 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     writer.flush_writer().flush().await.unwrap();
     writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
     let before = writer.head().meta.census_aggregate().clone();
-    let restored = writer.forks().restore_to(first.system_time, None).await.unwrap();
+    let restored = writer.forks().restore_to(first.system_time).await.unwrap();
     let roots_prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(DATABASE).unwrap();
     for object in cell.store.list(Some(&roots_prefix)).await.unwrap() {
         if let Some(through) = object.key.as_str().rsplit('/').next().and_then(|s| s.parse::<u64>().ok())
@@ -3393,7 +3393,7 @@ async fn n1_idle_floor_bounds_a_commit_after_restore_inside_the_window() {
     let (_, witness) = n1_idle_floor_read(&writer, &handle, undone.basis.position()).await;
 
     world.set_time(2_000_000);
-    let restored = writer.restore_to(kept.system_time, None).await.unwrap();
+    let restored = writer.restore_to(kept.system_time).await.unwrap();
     assert_eq!(restored.cap, kept.system_time);
     let receipt = writer.transact(put(3, 3, "after restore")).await.unwrap();
     assert!(receipt.system_time > witness);

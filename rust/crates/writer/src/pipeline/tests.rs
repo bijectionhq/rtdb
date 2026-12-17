@@ -1349,8 +1349,8 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
     cell.create(DATABASE).await;
     let (mut writer, c, undone) = written_past(&cell).await;
     assert_eq!(visible_docs_at(&writer, undone).await, 2, "before the restore a read at p returns S_p");
-    let restored = writer.forks().restore_to(c, None).await.unwrap();
-    assert_eq!((restored.cap, restored.kept.clone()), (c, None));
+    let restored = writer.forks().restore_to(c).await.unwrap();
+    assert_eq!(restored.cap, c);
     assert_eq!(writer.fork_history().last_restored(), Some(restored.clone()), "the fold keeps the restore, so a repeat at the same time is done");
     assert_eq!(visible_docs(&writer).await, 1, "the write after the restore's time reads as never written");
     assert!(writer.writes().tx_status(&[2; 16]).await.is_err());
@@ -1367,7 +1367,7 @@ async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
     cell.create(DATABASE).await;
     let (mut writer, c, _) = written_past(&cell).await;
     writer.apply_transaction(&erase(4, 1)).await.unwrap();
-    writer.forks().restore_to(c, None).await.unwrap();
+    writer.forks().restore_to(c).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 0, "the erase is never undone, and the row after the restore's time is hidden");
 }
 
@@ -1395,7 +1395,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, c, _) = written_past(&cell).await;
-    writer.forks().restore_to(c, None).await.unwrap();
+    writer.forks().restore_to(c).await.unwrap();
     let root = writer.flush_read().job_root().unwrap();
     let record = writer.head().meta.restores().last().unwrap().at;
     assert_eq!(root.through, record, "the root published after the restore runs through its record");
@@ -1429,7 +1429,7 @@ async fn a_fork_of_the_root_a_restore_publishes_opens_at_the_restored_state() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, c, _) = written_past(&cell).await;
-    writer.forks().restore_to(c, None).await.unwrap();
+    writer.forks().restore_to(c).await.unwrap();
     let (at, root) = writer.forks().retained_root(None).await.unwrap();
     assert!(at > writer.head().cut().basis.position(), "the root runs through the restore record, above the last batch");
     writer.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
@@ -1437,26 +1437,6 @@ async fn a_fork_of_the_root_a_restore_publishes_opens_at_the_restored_state() {
     let child = cell.writer(CHILD, 1).await;
     assert_eq!(visible_docs(&child).await, 1, "the child reads the restored state, the undone write hidden");
 }
-
-#[tokio::test]
-async fn keep_undone_forks_the_head_before_the_restore() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, c, _) = written_past(&cell).await;
-    let restored = writer.forks().restore_to(c, Some("before-restore".into())).await.unwrap();
-    let kept = restored.kept.clone().expect("keep_undone names the fork that keeps the undone head");
-    assert_eq!(kept.name, "before-restore", "the kept fork comes with the name it is bound to");
-    assert_eq!(writer.fork_history().last_restored(), Some(restored.clone()), "the record carries the kept fork and its name");
-    let kept = Uuid::from_bytes(kept.child.0);
-    let pin = writer.head().meta.fork_pin(kept.as_bytes()).expect("the restore record pins the undone head for the kept fork");
-    assert_eq!((pin.at.0, pin.root), (restored.at, restored.root));
-    cell.child_for(kept, DATABASE, pin.at.0, pin.root).await;
-    let child = cell.writer(kept, 1).await;
-    assert_eq!(visible_docs(&child).await, 2, "the kept fork reads the head the restore undid");
-    assert_eq!(visible_docs(&writer).await, 1);
-    assert_eq!(writer.head().meta.census_aggregate().ungrouped().live_keys, visible_docs(&writer).await);
-}
-
 
 #[tokio::test]
 async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
@@ -3164,7 +3144,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     assert_recount(&cell.reader(DATABASE).await).await;
 
     let mut writer = cell.writer(DATABASE, 2).await;
-    writer.forks().restore_to(before_drop, None).await.unwrap();
+    writer.forks().restore_to(before_drop).await.unwrap();
     assert_recount(&writer).await;
 }
 

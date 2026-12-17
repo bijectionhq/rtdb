@@ -989,7 +989,7 @@ mod tests {
         let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
 
-        let refusal = writer.restore_to(Timestamp(10), None).await.unwrap_err();
+        let refusal = writer.restore_to(Timestamp(10)).await.unwrap_err();
         assert_eq!(refusal.kind, Kind::Busy(BusyKind::ErasureFenced));
         let before = SlotRecord::current(store, issuer).await.unwrap();
         assert_eq!(before.instances, [standing]);

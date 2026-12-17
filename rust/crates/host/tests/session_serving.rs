@@ -3998,7 +3998,7 @@ async fn named_global_feed_changes_incarnation_when_home_applies_a_restore() {
     let scope = ReaderScope::Unrestricted;
     let (opened, _) = driver.named_global_changes(&keys, None, &scope).await.unwrap();
     clock.advance_to(30);
-    seat.maintenance().restore_to(first.system_time, None).await.unwrap();
+    seat.maintenance().restore_to(first.system_time).await.unwrap();
 
     let refusal = driver.named_global_changes(&keys, Some(opened.cursor), &scope).await.err().unwrap();
     assert_eq!(refusal.kind, Kind::Conflict(ConflictKind::IncarnationChanged));
@@ -4064,7 +4064,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     assert_eq!(origins, vec![(b"k".to_vec(), rtdb_typed::read::AdapterOrigin::Committed { database: None, position: second.basis.position() })],
         "the visible version's own write position");
 
-    seat.maintenance().restore_to(first.system_time, None).await.unwrap();
+    seat.maintenance().restore_to(first.system_time).await.unwrap();
     let restored = driver.adapter_changes(request(second.basis.position(), None), &cancel).await.unwrap();
     let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
     assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
@@ -4411,7 +4411,7 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
     let reader = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
 
-    writer.restore_to(cut2.system_time, None).await.unwrap();
+    writer.restore_to(cut2.system_time).await.unwrap();
     let (head_after_first, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!((head_after_first.register.version(), head_after_first.register.digest()), (r3.version(), r3.digest()));
     let (at_cut1, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
@@ -4447,7 +4447,7 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
     clock.fetch_add(100, Ordering::SeqCst);
     let undone = writer.transact(note(2, 2, "undone")).await.unwrap();
     clock.fetch_add(100, Ordering::SeqCst);
-    writer.restore_to(cap.system_time, None).await.unwrap();
+    writer.restore_to(cap.system_time).await.unwrap();
     let fold = writer.applied_head().await.unwrap();
     let marker = fold.meta.restores().last().unwrap();
     let commit = marker.marker_commit.unwrap();
@@ -4455,7 +4455,7 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
 
     let child = Uuid::from_u128(9092);
     let fork = writer.fork_root(child, ForkFrom::AsOf(undone.system_time)).await.unwrap_err();
-    let restore = writer.restore_to(undone.system_time, None).await.unwrap_err();
+    let restore = writer.restore_to(undone.system_time).await.unwrap_err();
     for refusal in [fork, restore] {
         assert_eq!(refusal.code.name, rtdb_value::error::CUT_UNDONE);
         assert_eq!(refusal.context["restored-marker"], marker.at);
@@ -4498,7 +4498,7 @@ async fn a_time_pin_inside_an_undone_interval_keeps_the_floor_at_the_restore_cap
     clock.fetch_add(100, Ordering::SeqCst);
     let undone = writer.transact(note(2, 2, "undone")).await.unwrap();
     clock.fetch_add(100, Ordering::SeqCst);
-    writer.restore_to(first.system_time, None).await.unwrap();
+    writer.restore_to(first.system_time).await.unwrap();
     let restored = writer.applied_head().await.unwrap();
     let marker = restored.meta.restores().last().unwrap();
     let cap = Basis::new(db.into_bytes(), marker.position);
@@ -4569,7 +4569,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     assert_eq!(value_at(&reader, Some(third.basis.position()), &cancel).await.unwrap(), "three");
 
     // First in-place restore back to `second`: positions in (second, m1) become undone.
-    writer.restore_to(second.system_time, None).await.unwrap();
+    writer.restore_to(second.system_time).await.unwrap();
     let m1 = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
     assert_eq!(writer.applied_head().await.unwrap().meta.restores().last().unwrap().previous_marker, None);
     assert!(second.basis.position() < third.basis.position() && third.basis.position() < m1);
@@ -4597,7 +4597,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     // Write above m1, then apply a second nested restore back to `first`.
     let fourth = put!(4, "four");
     writer.flush().await.unwrap();
-    writer.restore_to(first.system_time, None).await.unwrap();
+    writer.restore_to(first.system_time).await.unwrap();
     let m2 = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
     assert_eq!(writer.applied_head().await.unwrap().meta.restores().last().unwrap().previous_marker, Some(m1), "nested restore links its predecessor marker");
 
