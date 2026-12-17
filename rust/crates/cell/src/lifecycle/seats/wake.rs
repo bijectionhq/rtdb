@@ -101,7 +101,7 @@ impl Seats {
         }
         let tenancy = self.residency.tenancy(db);
         tenancy.swap_state(TenancyState::Held(Seated {
-            writer_epoch: seated_epoch, head_version: seated_epoch, grant, seat: Arc::clone(&serving), opened, kind,
+            writer_epoch: seated_epoch, grant, seat: Arc::clone(&serving), opened, kind,
         }));
         let committed = match self.commit_seated_standing_on(db, seated_head, next_standing).await {
             Ok(committed) => committed,
@@ -233,7 +233,6 @@ impl Seats {
     /// its committed seal, so the new writer covers and drops them as it would its own.
     pub(super) async fn open_won(&self, db: Db, won: Won, grant: SeatGrant) -> Result<(Arc<Seat>, Opened)> {
         let opened = Opened {
-            segment: won.segment().id.0,
             feed_key: won.segment().genesis.feed_key.as_bytes().to_vec(),
             rolled: !won.tail.is_empty(),
         };
@@ -250,7 +249,8 @@ impl Seats {
     /// reseals the segment onto fresh members (`Withdrawn::reseal`), and a fresh writer opens on the `Won` it
     /// returns under the same grant and in the same tenure: the register keeps the writer epoch across a self-seal, and
     /// the fresh seat takes it from the head. A lost roll releases the writer and never tries again in place. `reopening` is
-    /// called once the roll will tear the writer down, and what it returns is held until the fresh writer is seated.
+    /// called once the roll will tear the writer down, and what it returns goes to the caller with the fresh writer, which
+    /// holds it until that writer serves.
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
         let Some(Seated { grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
@@ -272,7 +272,7 @@ impl Seats {
             }
             Roll::Fenced => {}
         }
-        let _reopen = reopening();
+        let reopen = reopening();
         let withdrawn = serving.writer().withdraw().await;
         self.release(db).await;
         // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays
@@ -290,7 +290,6 @@ impl Seats {
             }
             Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
         };
-        let head_version = won.version.0;
         let (serving, opened) = self.open_won(db, won, grant).await?;
         let Role::Writer(WriterEpoch(writer_epoch)) = serving.writer().status().role else {
             // The replay withdrew the writer (an equivocated segment): the next wake seals onward and records it.
@@ -298,8 +297,8 @@ impl Seats {
             return Ok(Rolled::Released);
         };
         self.residency.tenancy(db).swap_state(TenancyState::Held(Seated {
-            writer_epoch, head_version, grant, seat: serving, opened, kind,
+            writer_epoch, grant, seat: serving, opened, kind,
         }));
-        Ok(Rolled::Reseated)
+        Ok(Rolled::Reseated(reopen))
     }
 }

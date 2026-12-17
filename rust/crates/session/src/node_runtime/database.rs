@@ -9,7 +9,7 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_database::attached::{LocalAttachment, AttachmentAt, AttachmentGeneration};
+use rtdb_database::attached::{LocalAttachment, AttachmentGeneration};
 
 use super::NodeOptions;
 use crate::serving::Attachment;
@@ -54,7 +54,6 @@ impl Database {
         })?;
         codec.validate(table, name, columns, partition_columns, options)
     }
-    pub fn attachment_at(&self) -> AttachmentAt { self.attachment_generation.at() }
     pub(crate) fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.attachment_generation }
     pub fn serving(&self) -> &Attachment { self.serving.as_ref() }
 

@@ -15,11 +15,11 @@ impl rtdb_observe::CatalogMetrics for Placed {
     fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
 }
 
-/// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.
-async fn attach(node: &Node, cell: &HostedCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
+/// Attaches a reader of `db_id` to `node` as `name`, as a writer of the tenure `writer_epoch` places it.
+async fn attach(node: &Node, cell: &HostedCell, name: &str, db_id: Uuid, writer_epoch: u64) -> Arc<Database> {
     let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.reader(db_id).await)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
     let permit = node.try_reserve_attachment_open().unwrap().unwrap();
-    let placement = rtdb_database::attached::AttachmentAt { database: db_id, version, segment };
+    let placement = rtdb_database::attached::AttachmentGeneration { database: db_id, writer_epoch };
     node.attach_hosted(name.into(), serving, placement, permit).await.unwrap()
 }
 
@@ -32,7 +32,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let db_id = Uuid::from_u128(7);
     cell.create(db_id).await;
-    let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
+    let produced = attach(&node, &cell, "tenant", db_id, 2).await;
     let captured = rtdb_database::read_progress::InflightBasis::of(&produced.serving().placed().current_head().await.unwrap());
     let delivery = |attachment: &Arc<Database>| HeldQueryDelivery::new(
         node.monotonic(), Arc::clone(node.catalog()), "tenant".into(), Arc::downgrade(attachment),
@@ -44,12 +44,16 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     let reopened = {
         let _reopen = node.reopen("tenant");
         node.detach_local("tenant".into()).await.unwrap();
-        attach(&node, &cell, "tenant", db_id, 3, 2).await
+        attach(&node, &cell, "tenant", db_id, 2).await
     };
-    assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &reopened), "a reopen continues the placement it was produced in");
+    assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &reopened), "a reopen in the same tenure continues the placement it was produced in");
 
-    node.detach_local("tenant".into()).await.unwrap();
-    let placed_afresh = attach(&node, &cell, "tenant", db_id, 4, 3).await;
+    // The claim is still held while this node wins the database back in another tenure: it carries no placement.
+    let placed_afresh = {
+        let _reopen = node.reopen("tenant");
+        node.detach_local("tenant".into()).await.unwrap();
+        attach(&node, &cell, "tenant", db_id, 4).await
+    };
     assert!(!LocalAttachment::attachment_generation(placed_afresh.as_ref()).continues(LocalAttachment::attachment_generation(reopened.as_ref())));
     assert_eq!(under_a.delivering().await.err().map(|error| error.code.name), Some("rtdb/request-cancelled"),
         "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
@@ -67,7 +71,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(7);
     cell.create(id).await;
-    let database = attach(&node, &cell, "tenant", id, 2, 1).await;
+    let database = attach(&node, &cell, "tenant", id, 2).await;
     let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, Arc::clone(node.memory()), rtdb_effects::system::monotonic(),
         None).await.unwrap();
     let caller = Caller {
@@ -83,7 +87,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
 
     let _reopen = node.reopen("tenant");
     node.detach_local("tenant".into()).await.unwrap();
-    let next = attach(&node, &cell, "tenant", id, 3, 2).await;
+    let next = attach(&node, &cell, "tenant", id, 2).await;
     assert!(admitted.check_still_attached().is_err());
     assert!(admission.admit_database(&caller, &next, Right::Read, &cancellation).is_ok());
 }

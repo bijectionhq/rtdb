@@ -3,7 +3,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit, AttachmentAt, Reopen};
+use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, AttachmentPort, AttachmentOpenPermit, AttachmentGeneration, Reopen};
 use rtdb_database::attached::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetrics;
@@ -321,14 +321,12 @@ impl Node {
 
     /// Attaches the exact serving database selected by a placed node's host.
     pub async fn attach_hosted(
-        &self, name: String, driver: Arc<crate::serving::Attachment>, placement: AttachmentAt,
+        &self, name: String, driver: Arc<crate::serving::Attachment>, placement: AttachmentGeneration,
         permit: AttachmentOpenPermit,
     ) -> Result<Arc<Database>> {
         self.ensure_open()?;
-        self.placement.attach(name, permit, |name| {
-            let token = self.catalog().attachment_generation_for(name, placement);
-            HostedServingAttachment { driver, token }
-        }, same_serving_attachment).await
+        let request = HostedServingAttachment { driver, token: Arc::new(placement) };
+        self.placement.attach(name, permit, request, same_serving_attachment).await
     }
 
     /// Reserves one placed open before starting replay. Returns `None` while every slot is in use.
@@ -337,8 +335,8 @@ impl Node {
         self.placement.try_reserve_open()
     }
 
-    /// Starts a same-writer reopen of the placed database `name`.
-    /// A bound and currently admitted session can follow this placement for up to [`crate::connection::REOPEN_WAIT`].
+    /// Starts a reopen of the placed database `name`.
+    /// A bound and currently admitted session waits for the replacement for up to [`crate::connection::REOPEN_WAIT`].
     pub fn reopen(&self, name: &str) -> Reopen<Database> { self.catalog().reopen(name) }
 
     /// Stops serving a database this node holds: its attachment leaves the catalog and is cancelled.
@@ -351,7 +349,7 @@ impl Node {
 fn same_serving_attachment(
     database: Arc<Database>, requested: &database::HostedServingAttachment,
 ) -> Result<Arc<Database>> {
-    if database.attachment_at() != requested.token.at()
+    if *database.attachment_generation() != requested.token
         || !std::ptr::eq(database.serving(), requested.driver.as_ref())
     {
         return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "Another database is attached at this name"));
@@ -419,7 +417,7 @@ impl rtdb_database::attached::LocalAttachments for Node {
     fn reopen(&self, name: &str) -> Box<dyn Send> { Box::new(Node::reopen(self, name)) }
 
     async fn attach(
-        &self, name: String, handle: Arc<rtdb_database::DatabaseHandle>, placement: AttachmentAt, permit: AttachmentOpenPermit,
+        &self, name: String, handle: Arc<rtdb_database::DatabaseHandle>, placement: AttachmentGeneration, permit: AttachmentOpenPermit,
         access: rtdb_database::serving::AttachmentAccess, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
         let serving = crate::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(self.memory()))

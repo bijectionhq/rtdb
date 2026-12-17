@@ -7,9 +7,10 @@ use rtdb_store::register::Db;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::{JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::handed_off;
-use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentAt};
+use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
 use rtdb_maintenance::jobs::JobDispatcher;
 use tokio::{sync::watch::Receiver, time::Instant};
+use tracing::Instrument as _;
 
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -29,8 +30,8 @@ pub(super) const JOB_RETRY_INTERVALS: u32 = 20;
 
 /// What the serving region of a writer just seated here starts from.
 struct ServingRegion {
-    /// Where the seat's seal placed the writer.
-    placement: AttachmentAt,
+    /// The tenure the writer serves in.
+    placement: AttachmentGeneration,
     /// The node's open slot the attachment holds.
     permit: AttachmentOpenPermit,
     feed_key: Vec<u8>,
@@ -194,7 +195,12 @@ impl NodeServing {
         if budget.expired() { return Err(dispatch_unavailable()); }
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
         if let Some(verdict) = self.held_verdict(db_id, kind, budget).await { return verdict; }
+        let node = self.me.upgrade().ok_or_else(not_held)?;
+        to_its_end(async move { node.seat_and_serve(db, kind, budget).await }).await
+    }
 
+    /// The seat of an admitted wake and the serving region over it.
+    async fn seat_and_serve(&self, db: Db, kind: WakeKind, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let basis = self.wake_basis(db, budget).await;
         let activation = if matches!(basis, WakeBasis::Absent(_)) { Activation::Failover } else { Activation::Wake };
         let admitted = match budget.run(self.admit(activation, db)).await.ok_or_else(dispatch_unavailable)? {
@@ -221,11 +227,17 @@ impl NodeServing {
         if let Some(verdict) = self.held_verdict(db_id, WakeKind::Demand, budget).await {
             return verdict;
         }
+        let node = self.me.upgrade().ok_or_else(not_held)?;
+        let handed = Handed { version: handed.0, last_writer };
+        to_its_end(async move { node.take_handoff(db, handed, budget).await }).await
+    }
+
+    async fn take_handoff(&self, db: Db, handed: Handed, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let admitted = match budget.run(self.admit(Activation::Failover, db)).await.ok_or_else(dispatch_unavailable)? {
             Ok(admitted) => admitted,
             Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
         };
-        let outcome = self.acts.handoff(db, Handed { version: handed.0, last_writer }).await;
+        let outcome = self.acts.handoff(db, handed).await;
         let answer = self.serving(db, WakeKind::Demand, outcome, budget).await;
         drop(admitted);
         answer
@@ -437,7 +449,9 @@ impl NodeServing {
                     self.cover_rolled(db, serving).await;
                 }
             }
-            Ok(Rolled::Reseated) => {
+            // Holding the reopen until the fresh writer serves keeps a session of this tenure waiting for it. A takeover
+            // in between serves another epoch, which the session refuses.
+            Ok(Rolled::Reseated(_reopen)) => {
                 tracing::info!(%db, "The writer resealed onto a fresh segment");
                 // The fresh writer's serving region covers the fenced segment below it.
                 if let Err(error) = self.serve_seated(db, WakeKind::Erasure).await {
@@ -485,7 +499,7 @@ impl NodeServing {
             let permit = self.attachments.reserve_open()?.ok_or_else(|| {
                 ResidencyOverload::AwakeState.into_anomaly_with("The node has no free database open slot")
             })?;
-            let placement = AttachmentAt { database: db.0, version: seated.head_version, segment: seated.opened.segment };
+            let placement = AttachmentGeneration { database: db.0, writer_epoch };
             let erase_only = if seated.transient_erase() {
                 erase_only_refusal(seated.grant, &self.log().database(db.0).db)
             } else {
@@ -615,22 +629,32 @@ impl NodeServing {
         if route.is_none_or(|route| &route.value.pool != self.seats.pool()) {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The parked database moved to another pool"));
         }
+        let node = self.me.upgrade().ok_or_else(not_held)?;
+        to_its_end(async move { node.refresh_parked(db, expected_version).await }).await
+    }
+
+    async fn refresh_parked(&self, db: Db, expected_version: u64) -> Result<()> {
         let _admitted = self.admit(Activation::Wake, db).await.map_err(|cause| {
             Anomaly::from_code(Kind::Busy(BusyKind::UncertifiedCoverage).code(),
                 format!("No admission for recovery wake of {db}: {}", cause.dimension()))
         })?;
         let result = self.acts.refresh_park_recovery(db, expected_version).await;
-        if result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)))
-            && let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held())
-        {
-            // A failed refresh that left a writer can retry through the usual idle-park tick.
-            let kind = if seated.transient_erase() { WakeKind::Erasure } else { WakeKind::Demand };
-            match self.serve_seated(db, kind).await {
-                Ok((hold, _)) => drop(hold),
-                Err(error) => tracing::warn!(%db, %error, "Recovery refresh could not start the writer's idle retry"),
-            }
+        if result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::UncertifiedCoverage))) {
+            self.serve_unparked(db).await;
         }
         result
+    }
+
+    /// Serves the writer a refused park or refresh left seated without a serving region, so its idle tick parks it
+    /// again: the act seats one itself, or a fenced roll inside the park replaced the one that served.
+    async fn serve_unparked(&self, db: Db) {
+        if self.residency.holdings.lock().get(&DatabaseId::from(db.0)).is_some() { return }
+        let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return };
+        let kind = if seated.transient_erase() { WakeKind::Erasure } else { WakeKind::Demand };
+        match self.serve_seated(db, kind).await {
+            Ok((hold, _)) => drop(hold),
+            Err(error) => tracing::warn!(%db, %error, "A writer its park left seated could not start serving again"),
+        }
     }
 
     /// Park of a held database (a drain, a displaced node): `LifecycleActs::park`, whose plan reports what the parked
@@ -655,6 +679,9 @@ impl NodeServing {
         };
         let parked = self.acts.park(Db(db_id.uuid())).await;
         drop(parking);
+        if parked.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::UncertifiedCoverage))) {
+            self.serve_unparked(Db(db_id.uuid())).await;
+        }
         parked.map(|_| true)
     }
 
@@ -821,6 +848,17 @@ async fn handed_off_writer(log: &PoolLog, db: Db, me: KeyDigest) -> Result<Optio
     })
 }
 
+/// Runs an act that seats a writer to its end, whether or not its caller still waits. A caller dropped between the seat
+/// and the serving region would otherwise leave a `Hot` writer that nothing serves and no idle tick parks. An abandoned
+/// act's answer, with any use it holds, is dropped here, which schedules the seat's idle park.
+async fn to_its_end<T: Send + 'static>(act: impl Future<Output = Result<T>> + Send + 'static) -> Result<T> {
+    match tokio::spawn(act.in_current_span()).await {
+        Ok(answer) => answer,
+        Err(stopped) if stopped.is_panic() => std::panic::resume_unwind(stopped.into_panic()),
+        Err(_) => Err(dispatch_unavailable()),
+    }
+}
+
 pub(super) fn not_held() -> Anomaly {
     Anomaly::route(rtdb_value::error::RouteRefusal::NotHere { redirect: None }, "This node does not write the database")
 }
@@ -842,11 +880,10 @@ fn attach_for_test(
 
     residency.tenancy(Db(db.uuid())).swap_state(TenancyState::Held(Seated {
         writer_epoch: 1,
-        head_version: 1,
         grant: Default::default(),
         seat: seat.clone(),
         kind: if erase_only.is_some() { SeatKind::Erasure } else { SeatKind::Serving },
-        opened: Opened { segment: 1, feed_key: Vec::new(), rolled: false },
+        opened: Opened { feed_key: Vec::new(), rolled: false },
     }));
     assert!(residency.holdings.lock().attach(db, &seat, ServingAttachment {
         erase_only, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(at),

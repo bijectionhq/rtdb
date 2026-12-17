@@ -1475,7 +1475,7 @@ async fn reads_answer_from_the_committed_head_and_a_suspended_database_resolves_
 #[tokio::test]
 async fn a_roll_runs_under_the_turn() {
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
-    assert_eq!(acts.roll(Db(Uuid::from_u128(105)), crate::lifecycle::seats::no_reopening()).await.unwrap(), Rolled::Kept);
+    assert!(matches!(acts.roll(Db(Uuid::from_u128(105)), crate::lifecycle::seats::no_reopening()).await, Ok(Rolled::Kept)));
     assert_eq!(*trace.events.lock(), vec!["roll"]);
 }
 

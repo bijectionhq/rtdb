@@ -344,8 +344,8 @@ pub trait HeadAuthority: Send + Sync {
     /// Retires the source copies of a move whose destination has been published.
     async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;
-    /// The held writer's roll ([`Seats::roll`](crate::lifecycle::seats::Seats::roll)), holding what `reopening`
-    /// returns across a teardown.
+    /// The held writer's roll ([`Seats::roll`](crate::lifecycle::seats::Seats::roll)), which hands back what
+    /// `reopening` returns when it reseats.
     async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled>;
     /// Releases the writer this node holds of `db`, if any, and shuts it down.
     async fn release(&self, db: Db);

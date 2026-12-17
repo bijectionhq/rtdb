@@ -37,7 +37,7 @@ impl ScanFixture {
 
     pub(super) async fn with_rights(shards: u32, rights: RightSet) -> Self {
         use crate::fixtures::hosted_cell::HostedCell;
-        use rtdb_database::attached::AttachmentAt;
+        use rtdb_database::attached::AttachmentGeneration;
         use rtdb_session::serving::Attachment;
 
         const HOST: &str = "strict-scan.test";
@@ -131,7 +131,7 @@ impl ScanFixture {
                 .with_capability_scope("pool".into(), database.as_bytes().to_vec()),
         ));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database, version: epoch, segment: 1 }, permit).await.unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database, writer_epoch: epoch }, permit).await.unwrap();
 
         let network = rtdb_net::TcpNetwork::new(monotonic);
         let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()

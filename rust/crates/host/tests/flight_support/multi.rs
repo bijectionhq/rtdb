@@ -19,7 +19,7 @@ use rtdb_adapter_server::data::service::{DataRoutes, DataService};
 use rtdb_native_api::grpc::{ExactReplicaResolver, NativeService};
 use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_database::attached::AttachmentAt;
+use rtdb_database::attached::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 use crate::fixtures::hosted_cell::HostedCell;
@@ -258,7 +258,7 @@ impl Running {
                 .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default())),
         ));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot");
-        let placement = AttachmentAt { database: id, version, segment: u128::from(version) };
+        let placement = AttachmentGeneration { database: id, writer_epoch: version };
         self.node.attach_hosted(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.names.lock().unwrap().0.get_mut(name).expect("a created name").1 = Some(Placed { id, serving, seat });
     }

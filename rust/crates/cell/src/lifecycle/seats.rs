@@ -151,14 +151,14 @@ pub fn erase_only_refusal(grant: SeatGrant, db: &logkeeper_contract::DbRef) -> O
 }
 
 /// What a writer's roll did (SPEC r4 §3.3; storage's `SeatStatus::needs_reseal`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rolled {
     /// Nothing was due, or nothing is held here.
     Kept,
     /// The writer rolled in place, keeping its seat and every append in flight.
     InPlace,
-    /// The writer was torn down and a fresh writer seated above its fenced segment.
-    Reseated,
+    /// The writer was torn down and a fresh writer of the same tenure seated above its fenced segment. Carries what
+    /// [`Reopening`] returned: it is held until the fresh writer serves, so a session waits through the whole gap.
+    Reseated(Box<dyn Send>),
     /// The writer is gone and no writer is held: the head stays `Hot{me}` for the next wake to seal onward.
     Released,
 }

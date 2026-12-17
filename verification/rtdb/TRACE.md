@@ -11,7 +11,7 @@ The per-subsystem map from each `spec/<subsystem>.allium` to its Lean modules, V
 | P1 `DecideRevokedInput` | `catalog/src/publish.rs` `TableCat::decide_files` and `decide_derived` | `catalog_publish` contract on `revocation_witness_covers_input` and the stale-plan and listing-output laws |
 | P2 `RecordCustodyIndex` | `format/src/custody_index.rs` `with_page` and `with`, and `format/src/metadata.rs` `LeafMetadata::measure` and `MetadataBuilder::write_leaf` | `file_never_omits_group`, `file_is_any_iff_over_bound` |
 | P2 `CustodyIndexNeverASubset` | `format/src/custody_index.rs` `of_file` and `Summary::custody`, and `fold/src/catalog` `TableCat::custody` and `fold/src/catalog/pages/tables.rs` `TopTables::put_table` | `missing_index_is_any`, `table_covers_each_live_file`, `any_live_file_makes_table_any`, `table_records_known_live_files` |
-| P3 `NativeSqlCheckpointReads` | `database/src/attached.rs` `AttachmentGeneration::{placed, rolled, continues}` and `LocalCatalog::attachment_generation_for` | `RTDB.Serve.Placement` `continues_minted_iff`, `rolled_chain`, `fresh_head_refuses_an_earlier_placement` |
+| P3 `NativeSqlCheckpointReads` | `database/src/attached.rs` `AttachmentGeneration::continues` (database and writer epoch), and `cell/src/agent/residency.rs` `NodeServing::{reseal, serve_seated}` | `RTDB.Serve.Placement` `continues_minted_iff`, `rolled_chain`, `fresh_head_refuses_an_earlier_placement` |
 | P4 custody destroy disposal and masking guard | `erasure/src/passes/collection.rs` `discharge_before_disposal`, `refuse_while_owed`, `forget_ended`; `erase_ledger.rs` `MaskedThrough`; `cell/src/erasure_bridge.rs` `DomainCollection::dispose`; `fold/src/meta/fold_meta/missing_key.rs` | `RTDB.Erase.CustodyDestroy` and `shells/custody-destroy.json` |
 | P5 `TypedRange` ordering | `types/src/id.rs` `EntityId::{handle_parts, handle_bytes}` and `TypedRange::{contains, between}` | `RTDB.Query.TypedRange` `handle_bytes_order`, `contains_iff_half_open`, `typed_endpoints_membership`, `between_refuses_mixed_endpoints` |
 | P6 adapter erase receipts | `tx/src/adapter.rs` `SubmitJudge::judge_at` over `judge_step::decide_receipt` (the byte erase path was removed in 9aa3679e45; erases ride typed submits) | `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`, `fresh_key_reissue_masks_its_subjects` |
@@ -149,9 +149,9 @@ The correspondence to Arrow projection, descriptor decoding, and catalog persist
 
 The Lean controls are `truncate_at_limit_loses_a_group`, `dropping_a_live_file_loses_its_group`, and `reading_missing_as_empty_loses_a_possible_group`.
 
-P3 models head identity by database, version, and segment.
+P3 models head identity by database, version, and segment, and a placement by its roll chain.
+Production names a placement by database and writer epoch instead, so the model no longer matches the source: PROOF-TASKS `P6-04-placement-is-the-tenure` states its replacement.
 Its roll chain begins at the placing head and inductively preserves that origin only for a later head of the same database.
-The correspondence to the reopen guard in `DatabaseCatalog::attachment_generation_for` and its callers is by source review.
 The controls compare a fresh placement at the same segment with a different version and show what happens when either roll guard is removed.
 
 P4 proves that a nonfinal disposal waits on its own origin, a final disposal waits on every origin, and a destroy requires durable revocation evidence and the matching origin's mark.

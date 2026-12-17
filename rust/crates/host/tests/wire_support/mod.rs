@@ -6,7 +6,7 @@ use std::time::Duration;
 use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_database::attached::AttachmentAt;
+use rtdb_database::attached::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 use crate::fixtures::hosted_cell::HostedCell;
@@ -106,7 +106,7 @@ impl Running {
         let (node, driver) = crate::fixtures::node::open(options, services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_attachment_open().unwrap().expect("a fresh placed node has an open slot");
-        let placement = AttachmentAt { database: DATABASE, version: 1, segment: 0 };
+        let placement = AttachmentGeneration { database: DATABASE, writer_epoch: 1 };
         node.attach_hosted("rtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
         let mut extra_seats = Vec::new();
         for index in 1..=isolated_databases {
@@ -116,7 +116,7 @@ impl Running {
             let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)
                 .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
             let permit = node.try_reserve_attachment_open().unwrap().expect("an open slot for the fixture database");
-            let placement = AttachmentAt { database, version: 1, segment: 0 };
+            let placement = AttachmentGeneration { database, writer_epoch: 1 };
             node.attach_hosted(format!("rtdb_case_{index}"), serving, placement, permit).await.unwrap();
             extra_seats.push(seat);
         }

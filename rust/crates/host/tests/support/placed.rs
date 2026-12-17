@@ -19,7 +19,7 @@ use rtdb_catalog::TrieCatalog;
 use rtdb_catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
-use rtdb_database::attached::AttachmentAt;
+use rtdb_database::attached::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]
@@ -187,7 +187,7 @@ impl Placed {
         let seat = Arc::new(Seat::new(self.cell.writer(db_id, writer_node).await));
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
-        let placement = AttachmentAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
+        let placement = AttachmentGeneration { database: db_id, writer_epoch: u64::try_from(epoch).unwrap() };
         let database = self.node.attach_hosted(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
         database

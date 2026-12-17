@@ -51,25 +51,22 @@ impl ResidencyOverload {
     }
 }
 
-/// What a seat opened its writer on: the segment its seal installed, that segment's feed key, and whether fenced
-/// segments lie below it (a roll, a failover or a move), which its first flush covers.
+/// What a seat opened its writer on: the feed key of the segment its seal installed, and whether fenced segments lie
+/// below it (a roll, a failover or a move), which its first flush covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
-    pub segment: u128,
     pub feed_key: Vec<u8>,
     pub rolled: bool,
 }
 
-/// A writer seated on this node: the tenure it appends under, the head version its seal installed, the grant it opened
-/// under, what it opened on, and what the seat is for.
+/// A writer seated on this node: the tenure it appends under, the grant it opened under, what it
+/// opened on, and what the seat is for.
 #[derive(Clone)]
 pub struct Seated {
     /// The writer epoch of this seat's tenure. The node's writer key outlives a tenure: the same node can release a
-    /// database and win it again, so a head that names this node is this seat's only at this epoch.
+    /// database and win it again, so a head that names this node is this seat's only at this epoch. A self-seal keeps
+    /// it, and with it the placement of every session on the database.
     pub writer_epoch: u64,
-    /// The head version of the seal that installed the segment this seat opened on, which orders its placements on the
-    /// node. A self-seal advances it and keeps the epoch.
-    pub head_version: u64,
     pub grant: SeatGrant,
     pub seat: Arc<Seat>,
     pub opened: Opened,
@@ -98,10 +95,9 @@ impl std::fmt::Debug for TenancyState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Waking { expected_version } => f.debug_struct("Waking").field("expected_version", expected_version).finish(),
-            Self::Held(Seated { writer_epoch, head_version, grant, opened, kind, .. }) => f
+            Self::Held(Seated { writer_epoch, grant, opened, kind, .. }) => f
                 .debug_struct("Held")
                 .field("writer_epoch", writer_epoch)
-                .field("head_version", head_version)
                 .field("grant", grant)
                 .field("opened", opened)
                 .field("kind", kind)

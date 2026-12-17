@@ -16,57 +16,20 @@ use crate::DatabaseHandle;
 /// The open databases of a set, by name.
 pub type OpenDatabases<A> = OrdMap<String, Arc<A>>;
 
-/// The head CAS that installed a database's writer on this node: the database, the head version after it and the
-/// segment it installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct AttachmentAt {
-    pub database: uuid::Uuid,
-    pub version: u64,
-    pub segment: u128,
-}
-
-/// A database's placement on this node, bound at its attach to the head CAS that installed the writer. Any head CAS
-/// changes it by construction: a wake, a failover, a handoff, a move, a restore, an End or a declared loss each place
-/// afresh, and a session or a delivery under the earlier placement refuses. One rule alone continues a placement across
-/// a head CAS: a roll of the same writer on this node.
-#[derive(Debug, PartialEq, Eq)]
-pub struct AttachmentGeneration {
-    at: AttachmentAt,
-    origin: AttachmentOrigin,
-}
-
-/// How a placement came to be: placed by its own head CAS, or continued by a same-writer roll from the head CAS that
-/// placed it. Only [`AttachmentGeneration::rolled`] builds the second.
+/// A database's placement on this node: the tenure its writer holds, named by the database and its writer epoch.
+/// The epoch is the version of the seal that began the tenure, so every other head CAS places afresh: a wake, a
+/// failover, a handoff, a move, a restore, an End or a declared loss, and equally this node winning back a database it
+/// released. Only the same writer's roll keeps the epoch, so an attachment reopened over a roll keeps its placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AttachmentOrigin {
-    Placed,
-    SameWriterRoll { placed: AttachmentAt },
+pub struct AttachmentGeneration {
+    pub database: uuid::Uuid,
+    pub writer_epoch: u64,
 }
 
 impl AttachmentGeneration {
-    pub(crate) fn placed(at: AttachmentAt) -> Self { Self { at, origin: AttachmentOrigin::Placed } }
-
-    /// The placement a same-writer roll of `self` to `at` continues: refused, as a fresh placement, unless `at` is a
-    /// later head of the same database.
-    pub(crate) fn rolled(&self, at: AttachmentAt) -> Self {
-        if at.database != self.at.database || at.version <= self.at.version { return Self::placed(at); }
-        Self { at, origin: AttachmentOrigin::SameWriterRoll { placed: self.placed_at() } }
-    }
-
-    pub fn at(&self) -> AttachmentAt { self.at }
-
-    fn placed_at(&self) -> AttachmentAt {
-        match self.origin {
-            AttachmentOrigin::Placed => self.at,
-            AttachmentOrigin::SameWriterRoll { placed } => placed,
-        }
-    }
-
-    /// Whether `self`, a current attachment's placement, continues `earlier`: the same head CAS, or one that same-writer
-    /// rolls alone reached from the head CAS that placed it.
-    pub fn continues(&self, earlier: &AttachmentGeneration) -> bool {
-        self.at == earlier.at || self.placed_at() == earlier.placed_at()
-    }
+    /// Whether `self`, a current attachment's placement, continues `earlier`: both lie in one tenure of one database.
+    /// A session or a delivery under a placement the current one does not continue refuses.
+    pub fn continues(&self, earlier: &AttachmentGeneration) -> bool { self == earlier }
 }
 
 /// A named local database with its placement identity and cancellation lifetime.
@@ -79,7 +42,7 @@ pub trait LocalAttachment: Send + Sync + 'static {
 /// The databases a placement authority outside this node attached here, by name.
 pub struct LocalCatalog<A: LocalAttachment> {
     value: RwLock<Arc<OpenDatabases<A>>>,
-    /// The names a reopen is replacing the attachment of, with the placement the replacement continues.
+    /// The names a reopen is replacing the attachment of, with the placement of the one it replaces.
     reopening: parking_lot::Mutex<BTreeMap<String, Arc<Reopening>>>,
     /// Woken when a reopen changes or ends.
     reopened: Notify,
@@ -89,7 +52,8 @@ struct Reopening {
     placement: Arc<AttachmentGeneration>,
 }
 
-/// Holds a placed database's reopen until the replacement finishes.
+/// Holds a placed database's reopen until the replacement finishes. The claim only tells sessions of that placement to
+/// wait: whether the replacement continues it is the replacement's own epoch to say.
 pub struct Reopen<A: LocalAttachment> {
     catalog: Arc<LocalCatalog<A>>,
     claim: Option<(String, Arc<Reopening>)>,
@@ -127,7 +91,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
         let reservation = memory.reserve(bound)?;
         Ok(rtdb_observe::CatalogRows::new(value.values().cloned().collect(), reservation))
     }
-    /// Starts a reopen of an attached name so its replacement continues the current placement.
+    /// Starts a reopen of an attached name, which sessions of its current placement wait for.
     pub fn reopen(self: &Arc<Self>, name: &str) -> Reopen<A> {
         let value = self.value.read();
         let claim = value.get(name).map(|database| {
@@ -146,19 +110,11 @@ impl<A: LocalAttachment> LocalCatalog<A> {
             self.reopened.notify_waiters();
         }
     }
-    /// The placement of an attachment of `name` opened now at `at`: a same-writer roll of the reopened one's, or a new
-    /// placement.
-    pub fn attachment_generation_for(&self, name: &str, at: AttachmentAt) -> Arc<AttachmentGeneration> {
-        Arc::new(match self.reopening.lock().get(name) {
-            Some(reopened) => reopened.placement.rolled(at),
-            None => AttachmentGeneration::placed(at),
-        })
-    }
-    /// Whether a reopen of `name` is under way that continues `token`'s placement.
+    /// Whether a reopen of `name` is under way of an attachment that continues `token`'s placement.
     pub fn reopens(&self, name: &str, token: &AttachmentGeneration) -> bool {
         self.reopening.lock().get(name).is_some_and(|reopening| reopening.placement.continues(token))
     }
-    /// Waits, until `deadline`, for a reopen continuing `placement` to end.
+    /// Waits, until `deadline`, for a reopen of an attachment that continues `placement` to end.
     /// Answers whether such a reopen was under way and ended in time.
     pub async fn reopen_settled(&self, name: &str, placement: &AttachmentGeneration, deadline: tokio::time::Instant) -> bool {
         let mut waited = false;
@@ -207,7 +163,7 @@ fn no_database(name: &str) -> Anomaly { Anomaly::from_code(crate::errors::NO_SUC
 
 #[cfg(test)]
 mod placement_tests {
-    use super::{Arc, AttachmentAt, AttachmentGeneration, LocalAttachment, LocalCatalog};
+    use super::{Arc, AttachmentGeneration, LocalAttachment, LocalCatalog};
 
     struct Attachment(Arc<AttachmentGeneration>);
 
@@ -223,9 +179,9 @@ mod placement_tests {
         use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
-        let placed = AttachmentAt { database: uuid::Uuid::from_u128(1), version: 1, segment: 1 };
-        let original = Arc::new(AttachmentGeneration::placed(placed));
-        let replacement = Arc::new(AttachmentGeneration::placed(AttachmentAt { version: 2, segment: 2, ..placed }));
+        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 1 };
+        let original = Arc::new(placed);
+        let replacement = Arc::new(AttachmentGeneration { writer_epoch: 2, ..placed });
         let deadline = Instant::now() + Duration::from_secs(10);
         assert!(!catalog.reopen_settled("orders", &original, deadline).await);
 
@@ -247,9 +203,9 @@ mod placement_tests {
         use tokio::time::Instant;
 
         let catalog = Arc::new(LocalCatalog::new());
-        let placed = AttachmentAt { database: uuid::Uuid::from_u128(1), version: 1, segment: 1 };
-        let original = Arc::new(AttachmentGeneration::placed(placed));
-        let replacement = Arc::new(AttachmentGeneration::placed(AttachmentAt { database: uuid::Uuid::from_u128(2), ..placed }));
+        let placed = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 1 };
+        let original = Arc::new(placed);
+        let replacement = Arc::new(AttachmentGeneration { database: uuid::Uuid::from_u128(2), ..placed });
         catalog.insert_open(Arc::new(Attachment(Arc::clone(&original)))).unwrap();
         let departed = catalog.reopen("orders");
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -266,38 +222,30 @@ mod placement_tests {
         assert!(!catalog.reopens("orders", &replacement));
     }
 
-    /// Every head over two databases, three versions and three segments.
-    fn heads() -> Vec<AttachmentAt> {
-        let mut heads = Vec::new();
-        for database in [uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2)] {
-            for version in 1..=3 {
-                for segment in 1..=3 {
-                    heads.push(AttachmentAt { database, version, segment });
-                }
-            }
-        }
-        heads
+    /// A claim held while the database changed tenure makes a session wait for the replacement, and no more: the
+    /// replacement answers with its own epoch.
+    #[tokio::test]
+    async fn a_claim_held_across_a_takeover_does_not_join_the_tenures() {
+        let catalog = Arc::new(LocalCatalog::new());
+        let before = AttachmentGeneration { database: uuid::Uuid::from_u128(1), writer_epoch: 3 };
+        catalog.insert_open(Arc::new(Attachment(Arc::new(before)))).unwrap();
+        let claim = catalog.reopen("orders");
+        catalog.detach("orders").unwrap();
+        catalog.insert_open(Arc::new(Attachment(Arc::new(AttachmentGeneration { writer_epoch: 8, ..before })))).unwrap();
+        assert!(catalog.reopens("orders", &before), "a session of the replaced attachment waits");
+        drop(claim);
+        assert!(!catalog.database("orders").unwrap().attachment_generation().continues(&before));
     }
 
     #[test]
-    fn a_placement_is_continued_only_at_its_own_head_or_by_a_same_writer_roll() {
-        for minted in heads() {
-            let session = AttachmentGeneration::placed(minted);
-            for current in heads() {
-                assert_eq!(AttachmentGeneration::placed(current).continues(&session), current == minted,
-                    "a head CAS to {current:?} places afresh from {minted:?}");
-                let rolled = session.rolled(current);
-                let same_writer_roll = current.database == minted.database && current.version > minted.version;
-                assert_eq!(rolled.continues(&session), same_writer_roll || current == minted,
-                    "a reopen from {minted:?} to {current:?} continues it only as a same-writer roll");
-                let rolled_from = if same_writer_roll { minted } else { current };
-                for later in heads() {
-                    let twice = rolled.rolled(later);
-                    let rolls_on = later.database == current.database && later.version > current.version;
-                    let placed = if rolls_on { rolled_from } else { later };
-                    assert_eq!(twice.continues(&session), later == minted || placed == minted,
-                        "a second reopen {minted:?} -> {current:?} -> {later:?} continues it only through same-writer rolls");
-                }
+    fn a_placement_is_continued_exactly_within_its_own_tenure() {
+        let placements = [1, 2].map(uuid::Uuid::from_u128).into_iter()
+            .flat_map(|database| (1..=3).map(move |writer_epoch| AttachmentGeneration { database, writer_epoch }))
+            .collect::<Vec<_>>();
+        for session in &placements {
+            for current in &placements {
+                let one_tenure = (current.database, current.writer_epoch) == (session.database, session.writer_epoch);
+                assert_eq!(current.continues(session), one_tenure, "{current:?} over {session:?}");
             }
         }
     }
@@ -350,7 +298,7 @@ pub trait LocalAttachments: Send + Sync {
     fn attached(&self, name: &str) -> bool;
 
     async fn attach(
-        &self, name: String, handle: Arc<DatabaseHandle>, placement: AttachmentAt, permit: AttachmentOpenPermit,
+        &self, name: String, handle: Arc<DatabaseHandle>, placement: AttachmentGeneration, permit: AttachmentOpenPermit,
         access: crate::serving::AttachmentAccess, pool: String, feed_key: Vec<u8>,
     ) -> Result<()>;
 

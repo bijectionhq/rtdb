@@ -82,7 +82,7 @@ impl Seats {
             Err(error) => match decide::park_refused(&error.kind) {
                 decide::ParkRefused::Again if matches!(&purpose, ParkPurpose::Idle) => {
                     // The segment expired under the park: roll onto a fresh segment of this node and park once more.
-                    if !matches!(self.roll(db, no_reopening()).await?, Rolled::Reseated | Rolled::InPlace) {
+                    if !matches!(self.roll(db, no_reopening()).await?, Rolled::Reseated(_) | Rolled::InPlace) {
                         return Err(error);
                     }
                     let serving = self.held(db).ok_or_else(|| not_held(db))?;

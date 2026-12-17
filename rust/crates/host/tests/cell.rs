@@ -1237,6 +1237,8 @@ async fn a_wake_never_accepts_over_a_held_seat_of_an_earlier_tenure_of_its_node(
     let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
     let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "first tenure")]).await.unwrap();
+    let session = node.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "first tenure")]));
     let held = node.seats().held(db).expect("the write seated D");
     let log = node.log().database(db.0);
     let first = log.observe_head().await.unwrap();
@@ -1254,6 +1256,7 @@ async fn a_wake_never_accepts_over_a_held_seat_of_an_earlier_tenure_of_its_node(
     assert!(seated.writer_epoch > later.writer_epoch, "the wake sealed onward");
     assert_eq!(scope.r#ref.writer_epoch, seated.writer_epoch, "the scope names the tenure of the seat it holds");
     assert!(!Arc::ptr_eq(&held, &node.seats().held(db).expect("the wake seated D")));
+    placement_ended(&session, "the same node won the database again in another tenure").await;
     drop((held, hold));
     node.put(db, &[(2, "last tenure")]).await.unwrap();
     assert_eq!(written(&node, db).await, docs(&[(1, "first tenure"), (2, "last tenure")]));
@@ -1468,6 +1471,78 @@ async fn a_session_reads_on_across_a_roll_on_its_node() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("the writer did not roll off {s1:?} within the reads");
+}
+
+// A self-seal by teardown keeps the session's placement.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create D, write (1,"before"), open a session on D, and note the tenure's writer epoch.
+// 2. Once the writer has been silent past `q`, fence its segment, as a maintenance fence does. The writer may not roll in
+//    place any more: it is torn down, reseals as the same writer and a fresh seat opens.
+// 3. The head names a fresh segment under the same writer epoch, and the session opened in step 1 reads on.
+// Must NOT happen: a session of the tenure refused because its own writer reopened the attachment.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_reads_on_across_a_fenced_self_seal() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    node.put(db, &[(1, "before")]).await.unwrap();
+    let session = node.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
+    let log = node.log().database(db.0);
+    let before = log.observe_head().await.unwrap();
+    let fenced = before.head.value.segment().unwrap();
+    let held = node.seats().held(db).expect("the write seated D");
+
+    tokio::time::sleep(Q + Duration::from_millis(200)).await;
+    node.log().maintenance.fence(&fenced).await.expect("a silent writer's segment is fenced");
+    rolled_past(&node, db, fenced.id).await;
+
+    let after = log.observe_head().await.unwrap();
+    assert_eq!(after.writer_epoch, before.writer_epoch, "a self-seal stays in its tenure");
+    assert!(after.head.version > before.head.version);
+    let rows = written(&node, db).await;
+    assert!(!Arc::ptr_eq(&held, &node.seats().held(db).expect("the writer reopened")), "the fenced seat was torn down");
+    let mut read = session.docs(None).await.expect("the session's tenure never ended");
+    read.remove(&100);
+    assert_eq!(read, rows);
+    drop(held);
+    node.kill().await;
+}
+
+// A wake outlives the request that asked for it.
+// Setup: one cell, one node, D parked.
+// Actions and assertions:
+// 1. Wake D and drop the request the moment its writer is seated, before the wake answers.
+// 2. The node still comes to serve D, so the seat has an idle tick that parks it, and a write lands.
+// Must NOT happen: a `Hot` writer seated with no serving region, which nothing would serve or park.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_dropped_after_its_seat_still_serves() {
+    use rtdb_cell::agent::residency::WakeKind;
+    use rtdb_value::coord::DatabaseId;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    node.put(db, &[(1, "before")]).await.unwrap();
+    node.park(db).await.unwrap();
+    assert!(node.seats().held(db).is_none());
+
+    let db_id = DatabaseId::from(db.0);
+    let residency = node.agent().residency();
+    tokio::select! {
+        biased;
+        () = async {
+            while node.seats().held(db).is_none() { tokio::time::sleep(Duration::from_millis(1)).await; }
+        } => {}
+        answer = residency.wake(db_id, WakeKind::Demand) => { answer.unwrap(); }
+    }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !residency.held_databases().contains(&db_id) { tokio::time::sleep(Duration::from_millis(5)).await; }
+    }).await.expect("the seated writer serves without its caller");
+    node.put(db, &[(2, "after")]).await.unwrap();
+    assert_eq!(written(&node, db).await, docs(&[(1, "before"), (2, "after")]));
+    node.kill().await;
 }
 
 // A park ends the session's placement.

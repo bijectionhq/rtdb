@@ -27,7 +27,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_cell::seat::Seat;
 use rtdb_database::{
-    attached::{AttachmentAt, TenantAccess},
+    attached::{AttachmentGeneration, TenantAccess},
     serving::{AttachmentAccess, HostedDatabase, WriterWorkGate},
 };
 use rtdb_native_api::grpc::NativeClient;
@@ -179,7 +179,7 @@ impl World {
         let permit = self.running.node.try_reserve_attachment_open().unwrap().unwrap();
         self.running
             .node
-            .attach_hosted(TENANT.into(), attachment, AttachmentAt { database: id, version: 2, segment: 2 }, permit)
+            .attach_hosted(TENANT.into(), attachment, AttachmentGeneration { database: id, writer_epoch: 2 }, permit)
             .await
             .unwrap();
         self.tenant = Some(seat);

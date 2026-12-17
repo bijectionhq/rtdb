@@ -1893,7 +1893,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
 mod writer_scope {
     use super::*;
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
-    use rtdb_database::attached::AttachmentAt;
+    use rtdb_database::attached::AttachmentGeneration;
     use rtdb_session::serving::Attachment;
     use rtdb_cell_due::due_store::DueStore;
     use crate::fixtures::hosted_cell::HostedCell;
@@ -1925,7 +1925,7 @@ mod writer_scope {
         running.node.attach_hosted(
             "tenant".into(),
             Arc::clone(&writer),
-            AttachmentAt { database: DATABASE, version: epoch, segment: 1 },
+            AttachmentGeneration { database: DATABASE, writer_epoch: epoch },
             permit,
         ).await.unwrap();
         (running, epoch, writer, seat)
@@ -2052,7 +2052,7 @@ mod writer_scope {
         running.node.attach_hosted(
             "tenant-resumed".into(),
             Arc::clone(&successor),
-            AttachmentAt { database: DATABASE, version: successor_epoch, segment: 2 },
+            AttachmentGeneration { database: DATABASE, writer_epoch: successor_epoch },
             permit,
         ).await.unwrap();
         suspension::restrict_to_erasure(seat.maintenance()).await;
@@ -2106,7 +2106,7 @@ use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::Principal;
 use rtdb_adapter_server::data::service::DataRoutes;
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
-    use rtdb_database::attached::AttachmentAt;
+    use rtdb_database::attached::AttachmentGeneration;
     use rtdb_session::serving::Attachment;
     use crate::fixtures::hosted_cell::HostedCell;
     use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
@@ -2282,7 +2282,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit).await.unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: 1 }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let read = || proto::ReadRequest {
             database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
@@ -2343,7 +2343,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: epoch }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let read = proto::ReadRequest {
             database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
@@ -2379,7 +2379,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: epoch }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let read = proto::ReadRequest {
             database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
@@ -2434,7 +2434,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: epoch }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         // A census answer fences its transport through that answer's grant.
         let place_census = async |body| {
@@ -2602,7 +2602,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
-            "tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit,
+            "tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: 1 }, permit,
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -2678,7 +2678,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
-            "tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit,
+            "tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: 1 }, permit,
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -2849,7 +2849,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
-            "tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit,
+            "tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: 1 }, permit,
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -3106,7 +3106,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
-            "tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit,
+            "tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: 1 }, permit,
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -3242,7 +3242,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.node.attach_hosted(
             "tenant".into(),
             Arc::clone(&serving),
-            AttachmentAt { database: DATABASE, version: 1, segment: 1 },
+            AttachmentGeneration { database: DATABASE, writer_epoch: 1 },
             permit,
         ).await.unwrap();
 
@@ -3377,7 +3377,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
-            "tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit,
+            "tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: 1 }, permit,
         ).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         assert!(matches!(send(&mut client, define_and_put(1, &[row(b"old", PRIVATE_UNIT), row(b"keep", OTHER_UNIT)])).await,
@@ -3449,7 +3449,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.node.attach_hosted(
             "tenant".into(),
             Arc::clone(&serving),
-            AttachmentAt { database: DATABASE, version: epoch, segment: 2 },
+            AttachmentGeneration { database: DATABASE, writer_epoch: epoch },
             permit,
         ).await.unwrap();
 

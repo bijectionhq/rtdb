@@ -107,8 +107,8 @@ impl LifecycleActs {
         self.wake_locked(db, &tenancy, &WakeBasis::Ordinary, SeatKind::Serving, Some(handed)).await
     }
 
-    /// The writer's roll, under the turn: checked on every writer tick and after an append error. A teardown holds
-    /// what `reopening` returns until the fresh writer is seated.
+    /// The writer's roll, under the turn: checked on every writer tick and after an append error. What `reopening`
+    /// returns outlives the turn, in [`Rolled::Reseated`], until the caller serves the fresh writer.
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
