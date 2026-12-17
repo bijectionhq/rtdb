@@ -152,7 +152,7 @@ impl Withdrawn {
 }
 
 /// Whether the root `predecessor` wakes from is `image`: `None` when it names no root at `image`'s position.
-fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
+pub(crate) fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
     match predecessor {
         Predecessor::Root { digest, through, .. } if *through == image.through => Some(root_digest(&image.root) == *digest),
         Predecessor::Checkpoint(checkpoint) if checkpoint.through == image.through => Some(checkpoint.names(&image.root)),

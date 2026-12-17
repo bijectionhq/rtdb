@@ -1882,12 +1882,16 @@ impl FlushRead<'_> {
     }
 
     /// Registers the newest published root and every exact replay basis needed by the retained segment boundaries.
-    /// A cut registers its pending root before appending its `RootPublish`. A fork protects the root it reads through its edge.
+    /// A cut registers its pending root before appending its `RootPublish`. A root this writer opened with and no record
+    /// shows published stays pending, beside the newest root the register publishes
+    /// ([`super::WriterCore::withhold_unpublished_root`]). A fork protects the root it reads through its edge.
     pub(super) async fn register_roots(&self, writer_epoch: AppendAuthority, extra: Option<&RootPublish>) -> Result<()> {
         let state = self.database.state();
         let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
-        let mut roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
-        let pending = extra.map(registered);
+        let withheld = self.database.withheld_root();
+        let mut roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish))
+            .filter(|root| Some(*root) != withheld).collect();
+        let pending = withheld.into_iter().chain(extra.map(registered));
         let mut required = BTreeSet::from([state.log_floor.0.saturating_sub(1)]);
         if let Some(seat) = self.database.db_log.seat() {
             let stand = seat.stand();
@@ -1897,7 +1901,8 @@ impl FlushRead<'_> {
         }
         let records = CollectionRecords::new(self.database.store.as_ref());
         if let Some(held) = records.read_root_register(self.database.options.database).await? {
-            roots.extend(held.root_published().filter(|(through, _)| required.contains(through)));
+            let newest = withheld.and_then(|_| held.root_published().max());
+            roots.extend(held.root_published().filter(|root| required.contains(&root.0) || Some(*root) == newest));
         }
         records.write_root_register(self.database.options.database, writer_epoch.epoch.0, roots, pending).await
     }

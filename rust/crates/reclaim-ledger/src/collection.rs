@@ -856,22 +856,23 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
-    /// Replaces `database`'s root register under `epoch`. Refuses `rtdb/writer-fenced` if a strictly newer writer
+    /// Replaces `database`'s root register under `epoch`: `live` published, and each of `pending` not also in `live`
+    /// registered pending. Refuses `rtdb/writer-fenced` if a strictly newer writer
     /// epoch has already written the register.
     pub async fn write_root_register(
         &self,
         database: Uuid,
         epoch: u64,
         live: impl IntoIterator<Item = RegisteredRoot>,
-        pending: Option<RegisteredRoot>,
+        pending: impl IntoIterator<Item = RegisteredRoot>,
     ) -> Result<()> {
         let mut live: Vec<RegisteredRoot> = live.into_iter().collect();
         let mut unpublished = Vec::new();
-        if let Some(pending) = pending
-            && !live.contains(&pending)
-        {
-            unpublished.push(pending);
-            live.push(pending);
+        for root in pending {
+            if !live.contains(&root) {
+                unpublished.push(root);
+                live.push(root);
+            }
         }
         let key = CollectionKey::RootRegister { database }.encode()?;
         let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();

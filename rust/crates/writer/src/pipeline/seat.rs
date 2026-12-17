@@ -56,6 +56,9 @@ pub(super) struct WriterState {
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`
     /// or promoting a pre-warmed reader directly into a writer during two-phase `TakeOver`.
     pub(super) opening_root: Option<ColdRoot>,
+    /// The newest root this writer opened with, and where its state places the publication, when no record shows it
+    /// published ([`super::WriterCore::withhold_unpublished_root`]).
+    pub(super) withheld_root: Option<(Lsn, rtdb_reclaim_ledger::collection::RegisteredRoot)>,
     /// The log position through which the most recent writer open reused a pre-warmed read-only prefix, skipping cold
     /// root hydration and replaying only `(prewarmed_through..=head]`.
     pub(super) prewarmed_through: Option<Lsn>,
@@ -80,6 +83,7 @@ impl WriterState {
             fresh: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
+            withheld_root: None,
             prewarmed_through: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
@@ -482,6 +486,41 @@ impl WriterCore {
         let continues = matches!(segment.genesis.predecessor, Predecessor::Segment { .. });
         let end = segment.genesis.predecessor_end();
         (continues && self.seat.phase.prefix()?.head == end).then_some(end)
+    }
+
+    /// Withholds the newest root of the state a writer opens with, `image` among its sources, when neither the root
+    /// register publishes it nor a genesis of the retained segments names it as the root its database woke from. A
+    /// failover opens from the newest certified root object listed, and an erase may have overtaken that root before its
+    /// `RootPublish`: it is a sound replay base, since the log above it replays the erase, but not a published root.
+    ///
+    /// Until a later `RootPublish` applies, the root is registered pending beside the last root the register does
+    /// publish, and no fork starts from it. A writer registers a root only after it ran or armed the chain's erase jobs
+    /// for it, so a root the register does not publish may have missed them even where its `RootPublish` landed: they run
+    /// from the start of every ledger over the root that replaces it.
+    async fn withhold_unpublished_root(&mut self, image: &ColdImage) -> Result<()> {
+        self.seat.withheld_root = None;
+        let Some(newest) = self.state().newest_root() else { return Ok(()) };
+        let (at, root) = (newest.at, (newest.root_publish.through.0, newest.root_publish.root));
+        let stand = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
+        let woken = at == image.through && stand.tail.iter().chain(std::iter::once(&stand.segment))
+            .any(|segment| crate::recovery::names(&segment.genesis.predecessor, image) == Some(true));
+        if woken { return Ok(()); }
+        let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
+            .read_root_register(self.options.database).await?;
+        if register.is_some_and(|register| register.root_published().any(|published| published == root)) {
+            return Ok(());
+        }
+        self.seat.withheld_root = Some((at, root));
+        self.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
+        Ok(())
+    }
+
+    /// The root [`Self::withhold_unpublished_root`] withheld, while it is still this state's newest. Publishing the same
+    /// root again at a later position ends the withholding as any other publication does.
+    pub(super) fn withheld_root(&self) -> Option<rtdb_reclaim_ledger::collection::RegisteredRoot> {
+        let (at, root) = self.seat.withheld_root?;
+        let newest = self.seat.phase.prefix()?.newest_root()?;
+        (newest.at == at && (newest.root_publish.through.0, newest.root_publish.root) == root).then_some(root)
     }
 }
 
@@ -990,6 +1029,7 @@ impl SeatLifecycle<'_> {
         if self.database.state().epoch > writer_epoch.epoch {
             return Err(rtdb_log::no_writer());
         }
+        self.database.withhold_unpublished_root(&root).await?;
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {

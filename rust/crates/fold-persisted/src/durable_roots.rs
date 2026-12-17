@@ -985,13 +985,14 @@ struct OwnedRoot {
 }
 
 /// The roots `db` owns by record: each one its root register publishes and each one a live fork edge of its lineage
-/// manifest pins. A pending root is not owned. Every root a fork of `db` can be born from is among them when it pins
+/// manifest admitted. A pending root is not owned, nor is an edge's provisional pin: no child is born from a pin before
+/// it is admitted, and [`retained::RegisteredRetainedRoot::require_published`] refuses it at a birth. Every root a fork of `db` can be born from is among them when it pins
 /// ([`retained::RegisteredRetainedRoot::pin_fork`]); only a publisher under `db`'s writer epoch, which the register fences, adds to the register.
 async fn owned_roots(store: &UnitStore, db: Uuid) -> Result<BTreeSet<OwnedRoot>> {
     let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db).await?;
     let published: BTreeSet<_> = register.iter().flat_map(|register| register.root_published()).collect();
     let edges = rtdb_lineage::lineage::lineage(store, db).await?.edges;
-    Ok(rank_owned(&published, edges.values().flat_map(|edge| edge.pinned().copied())))
+    Ok(rank_owned(&published, edges.values().flat_map(|edge| edge.roots.iter().copied())))
 }
 
 fn rank_owned(
@@ -1854,6 +1855,13 @@ mod tests {
             assert_eq!(point_of(store, db).await, Some((7, [9; 32])), "the root published later at that position supersedes the pinned copy");
             lineage::close_edge(store, db, Uuid::from_u128(2)).await.unwrap();
             assert_eq!(point_of(store, db).await, Some((7, [9; 32])));
+
+            // 13 N13-7: a fork that died between its provisional pin and the admission.
+            records.write_root_register(db, 1, [(4, [3; 32])], Some((7, [8; 32]))).await.unwrap();
+            let pin = lineage::begin_fork_root_pin(store, db, Uuid::from_u128(3), 11, (7, [8; 32])).await.unwrap();
+            assert_eq!(point_of(store, db).await, Some((4, [3; 32])), "a birth refuses the pin, so the point is not it");
+            assert!(pin.admit(store).await.unwrap());
+            assert_eq!(point_of(store, db).await, Some((7, [8; 32])), "control: the admitted pin is owned");
         }
 
         /// A park sealed its head and a wake continued it, and neither reached its register write: the root is pending,

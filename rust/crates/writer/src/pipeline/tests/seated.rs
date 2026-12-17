@@ -3545,6 +3545,73 @@ async fn a_root_whose_publication_never_landed_is_no_durable_point_and_no_loss_i
     lost.forks().fork_lost(&handle, &durable, CHILD, Timestamp(10), None).await.expect("the published root is inherited");
 }
 
+/// F5-4: an erase overtakes a root between its object and its `RootPublish`, and the writer dies. The failover opens from
+/// that object, the newest listed. Its claim's own boundary root is held back, as a crash there would leave it: the
+/// opened root stays pending beside the last published one, and no loss or fork takes it. The boundary root that
+/// then publishes replaces it, and the erase's job has run for it.
+#[tokio::test]
+async fn a_failover_never_publishes_the_unpublished_root_it_opened_from() {
+    use rtdb_fold_persisted::durable_roots::{durable_point, newest_checkpoint};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "published")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let (published, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    let writer_epoch = first.authority().unwrap();
+    first.flush_writer().stage_root(writer_epoch, &flush::RootCut::Head).await.unwrap();
+    first.apply_transaction(&super::erase(3, 1)).await.unwrap();
+    drop(first);
+    let staged = newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().expect("the staged root's checkpoint");
+    assert!(staged.through > published.through());
+
+    log.silence(KEY);
+    let next = log.log(&cell, [2; 32], DATABASE);
+    let current = next.head().await.unwrap();
+    let (won, writer) = seal_hot(&next, current.version).await;
+    let won = Won::failover(next.clone(), writer, cell.store.as_ref(), won).await.unwrap();
+    assert_eq!(won.root.through, staged.through, "the walk opens from the overtaken root's object");
+    let mut second = writer_database(&cell).await;
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    gate.close();
+    second.flush_cut.upload_gate = Some(gate);
+    second.seat_lifecycle().open_writer(won).await.expect("the claim serves though its boundary root did not publish");
+
+    let (opened, walked) = registered_at(&cell, staged.through).await;
+    assert_eq!((opened.len(), walked), (0, 1), "the opened root is pending: collection keeps its files, and nothing inherits it");
+    let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    assert_eq!(point, published, "the last published root stays the durable point");
+    let refused = second.forks().retained_root(Some(staged.through.0)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_RETIRED, "no fork starts from the opened root: {refused:?}");
+
+    second.flush_cut.upload_gate = None;
+    second.flush_writer().flush().await.unwrap();
+    let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    assert!(point.through() > staged.through, "the claim's own root replaces the withheld one");
+    assert!(second.flush_cut.unrooted.is_none(), "the chain's erase jobs ran for the root that replaced it");
+    assert_eq!(super::visible_docs(&second).await, 0, "the erased row stays absent");
+}
+
+/// The control for F5-4: a failover that opens from a published root publishes it at once, and owes it no erase job.
+#[tokio::test]
+async fn a_failover_keeps_publishing_the_published_root_it_opened_from() {
+    use rtdb_fold_persisted::durable_roots::durable_point;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "published")).await.unwrap();
+    first.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let (published, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    drop(first);
+    let (second, won) = fail_over(&cell, &log, [2; 32]).await;
+    assert_eq!(won.root.through, published.through());
+    assert!(second.seat.withheld_root.is_none());
+}
+
 /// Erases the row [`super::put_subject`] writes.
 fn erase_subject(key: u8) -> GuardedWrite {
     super::request(key, RowEffect::Erase { table: super::table(), ids: vec![EntityId::String(super::SUBJECT.into())], permit_digest: None })

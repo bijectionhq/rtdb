@@ -467,10 +467,12 @@ impl<'a> ForkHistory<'a> {
         self.newest_retained(at).map(|(lsn, root_publish)| (lsn, root_publish.through.0, root_publish.root))
     }
 
-    /// The newest retained `RootPublish` at or before `at`, and where it is in the log.
+    /// The newest retained `RootPublish` at or before `at`, and where it is in the log. The root this writer opened with
+    /// is passed over while no record shows it published ([`super::WriterCore::withhold_unpublished_root`]).
     fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, RootPublish)> {
         let state = self.database.state();
         let fits = |through: u64| at.is_none_or(|at| through <= at);
+        let withheld = self.database.withheld_root();
         let retained = state.entry_sections.iter().enumerate().filter_map(|(offset, sections)| {
             sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>().ok().flatten()
                 .map(|root_publish| (Lsn(state.floor.0 + offset as u64), root_publish.0))
@@ -485,7 +487,8 @@ impl<'a> ForkHistory<'a> {
         retained.chain(recovery)
             .filter(|(lsn, _)| *lsn >= state.log_floor)
             .chain(opened)
-            .filter(|(_, root_publish)| fits(root_publish.through.0))
+            .filter(|(_, root_publish)| fits(root_publish.through.0)
+                && withheld != Some((root_publish.through.0, root_publish.root)))
             .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
     }
 
