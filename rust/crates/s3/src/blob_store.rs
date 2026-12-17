@@ -327,9 +327,9 @@ fn build_sdk_client(
     Client::from_conf(builder.build())
 }
 
-/// One send for a tag CAS, whatever the client's own policy. The SDK resends after a timeout or a `5xx`, when the
-/// first send may have landed. The resend then fails its own condition, and its `412` would report the landed
-/// replacement as a conflict: a read-modify-write would apply its step twice. A lost reply is `Error::Remote`, an
+/// One send for a create or a tag CAS, whatever the client's own policy. The SDK resends after a timeout or a `5xx`,
+/// when the first send may have landed. The resend then fails its own condition, and its `412` would report the landed
+/// write as another writer's: a read-modify-write would apply its step twice. A lost reply is `Error::Remote`, an
 /// unknown outcome to the register layer.
 fn single_send() -> aws_sdk_s3::config::Builder {
     aws_sdk_s3::config::Builder::new().retry_config(aws_sdk_s3::config::retry::RetryConfig::disabled())
@@ -802,7 +802,8 @@ impl BlobStore for S3BlobStore {
         let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             match client.put_object().bucket(bucket).key(physical.as_str())
-                .if_none_match("*").body(ByteStream::from(bytes)).send().await
+                .if_none_match("*").body(ByteStream::from(bytes))
+                .customize().config_override(single_send()).send().await
             {
                 Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(&key, out.e_tag())?)),
                 Err(error) if condition_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
@@ -1580,12 +1581,19 @@ mod tests {
         (listener, acceptance, http, origin)
     }
 
-    /// A tag CAS whose reply is lost is an unknown outcome, never a conflict. The origin answers `500` (the
-    /// replacement may have landed) and would answer a resend `412`.
+    /// A conditional write whose reply is lost is an unknown outcome, never a conflict. The origin answers `500` (the
+    /// write may have landed) and would answer a resend `412`.
     #[tokio::test]
-    async fn a_replacement_is_never_resent_by_the_client() {
+    async fn a_create_and_a_replacement_are_never_resent_by_the_client() {
+        assert!(matches!(lost_write(None).await, Err(Error::Remote { .. })));
+        assert!(matches!(lost_write(Some(Tag("\"held\"".into()))).await, Err(Error::Remote { .. })));
+    }
+
+    /// Creates the key, or replaces the value held under `tag`, over an origin that loses the first reply.
+    async fn lost_write(tag: Option<Tag>) -> Result<()> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+        let condition = if tag.is_some() { "\r\nif-match: \"held\"\r\n" } else { "\r\nif-none-match: *\r\n" };
         let (mut listener, acceptance, http, origin) = fixture_origin().await;
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
@@ -1603,7 +1611,7 @@ mod tests {
                     head.push(byte);
                 }
                 let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
-                assert_eq!(head.contains("\r\nif-match: \"held\"\r\n"), status != "200 OK", "{head}");
+                assert_eq!(head.contains(condition), status != "200 OK", "{head}");
                 let size = head.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()).unwrap_or(0);
                 connection.read_exact(&mut vec![0; size]).await.unwrap();
                 let response = format!(
@@ -1612,20 +1620,24 @@ mod tests {
                 connection.write_all(response.as_bytes()).await.unwrap();
             }
         };
-        let replace = async {
+        let write = async {
             let mut config = S3Config::new("test-bucket");
             config.region = Some("us-east-1".into());
             config.endpoint = Some(origin);
             let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
-            store.replace(&ObjectKey::new("register").unwrap(), &Tag("\"held\"".into()), Bytes::from_static(b"next")).await
-        };
-        let replaced = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::select! {
-                _ = serve => panic!("the client sent the replacement twice"),
-                replaced = replace => replaced,
+            let key = ObjectKey::new("register").unwrap();
+            let next = Bytes::from_static(b"next");
+            match &tag {
+                Some(tag) => store.replace(&key, tag, next).await.map(drop),
+                None => store.create(&key, next).await.map(drop),
             }
-        }).await.unwrap();
-        assert!(matches!(replaced, Err(Error::Remote { .. })));
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::select! {
+                _ = serve => panic!("the client sent the write twice"),
+                written = write => written,
+            }
+        }).await.unwrap()
     }
 
     #[tokio::test]

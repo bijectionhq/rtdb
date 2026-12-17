@@ -25,10 +25,11 @@ pub trait BlobStore: Send + Sync {
     /// Exact provider namespace identity minted by the leaf's probing open.
     fn namespace(&self) -> &NamespaceId;
 
-    /// Create-only write: creates `key` iff absent, returning `Created(tag)` or `Occupied`.
+    /// Create-only write: creates `key` iff absent, returning `Created(tag)` or `Occupied`. `Occupied` proves that this
+    /// call wrote nothing, so an adapter sends the write at most once and answers a lost reply with an error.
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome>;
 
-    /// Tag-CAS replace: replaces `key` iff its current tag equals `tag`.
+    /// Tag-CAS replace: replaces `key` iff its current tag equals `tag`. `Conflict` is proof as `Occupied` is.
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome>;
 
     /// Conditional delete: deletes `key` iff its current tag equals `tag`, or confirms absence.
