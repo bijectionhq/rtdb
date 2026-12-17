@@ -42,7 +42,8 @@ pub enum Method {
     Linear,
 }
 
-/// The instants read: 1 to [`MAX_RESAMPLE_INSTANTS`], strictly ascending, in microseconds.
+/// The instants read: 1 to [`MAX_RESAMPLE_INSTANTS`], strictly ascending, in microseconds. `i64::MAX` is no instant,
+/// for a grid or a sample: no half-open range of `i64` ends holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instants(Vec<i64>);
 
@@ -53,6 +54,9 @@ impl Instants {
         }
         if instants.is_empty() || instants.windows(2).any(|pair| pair[0] >= pair[1]) {
             return Err(incorrect("A resampling names at least one instant, strictly ascending"));
+        }
+        if instants.last() == Some(&i64::MAX) {
+            return Err(incorrect("A resampling's instants are below the end of the axis"));
         }
         Ok(Self(instants))
     }
@@ -146,13 +150,13 @@ impl<'a> Resampler<'a> {
     /// [`Basis::Missing`] where the sample it left out would have decided.
     pub fn support(&self) -> (i64, i64) { self.support }
 
-    /// Fold the sample at `at`, whose field holds `value`. A sample at or before the previous one, or a value that is
-    /// not a number, refuses.
+    /// Fold the sample at `at`, whose field holds `value`. A sample at or before the previous one or at `i64::MAX`, or
+    /// a value that is not a number, refuses.
     pub fn push<E: From<Anomaly>>(
         &mut self, at: i64, value: Option<&Value>, mut emit: impl FnMut(Reading) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        if self.latest.is_some_and(|latest| at <= latest.at) {
-            return Err(incorrect("A resampling takes each instant once, ascending").into());
+        if at == i64::MAX || self.latest.is_some_and(|latest| at <= latest.at) {
+            return Err(incorrect("A resampling takes each instant once, ascending, below the end of the axis").into());
         }
         let sample = Sample { at, number: Number::of(value)? };
         while let Some((&instant, rest)) = self.pending.split_first() {
@@ -254,6 +258,7 @@ mod tests {
         assert_eq!(Instants::every(i64::MAX - 1, i64::MAX, 1, i64::MIN).unwrap().as_slice(), [i64::MAX - 1]);
         assert!(Instants::listed(vec![]).is_err());
         assert!(Instants::listed(vec![2, 2]).is_err());
+        assert!(Instants::listed(vec![2, i64::MAX]).is_err());
     }
 
     #[test]
@@ -338,7 +343,7 @@ mod tests {
         assert_eq!(read(&[200], Method::Next, 10, &samples(0, 209))[0].after, Some(209));
         assert_eq!(read(&[200], Method::Next, 10, &samples(0, 210))[0], missing(200));
         assert_eq!(read(&[200], Method::Linear, 10, &samples(199, 209))[0].after, Some(209));
-        assert_eq!(support(&[i64::MIN, i64::MAX], Method::Linear, i64::MAX), (i64::MIN, i64::MAX));
+        assert_eq!(support(&[i64::MIN, i64::MAX - 1], Method::Linear, i64::MAX), (i64::MIN, i64::MAX));
     }
 
     #[test]
@@ -349,6 +354,7 @@ mod tests {
         let ignore = |_| Ok::<(), Anomaly>(());
         resampler.push(0, Some(&float(1.0)), ignore).unwrap();
         assert!(resampler.push(0, Some(&float(1.0)), ignore).is_err());
+        assert!(resampler.push(i64::MAX, Some(&float(1.0)), ignore).is_err());
         assert!(resampler.push(1, Some(&Value::Utf8("hot".into())), ignore).is_err());
         let mut seen = 0;
         assert!(resampler.push(5, Some(&float(1.0)), |_| { seen += 1; Err(incorrect("full")) }).is_err());
