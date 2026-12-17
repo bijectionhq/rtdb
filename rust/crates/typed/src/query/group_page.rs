@@ -2,7 +2,9 @@
 //! its key over one admitted input, so a page is a window of one total order
 //! and never a sample. The full group key, ascending, breaks every tie.
 //! Null sorts after every value in both directions, as the relation
-//! language orders it, so reversing a term never moves its nulls.
+//! language orders it, so reversing a term never moves its nulls. Floats
+//! follow the binary64 total order (`float_order`): `-0` before `+0`, which
+//! are distinct keys, and every NaN one value after `+inf`.
 //! The position is the last emitted key. The caller seals it with the input
 //! identity, so a resumed page sees the same groups in the same order.
 use super::Group;
@@ -126,6 +128,37 @@ mod tests {
         assert_eq!(keys(&whole.groups)[3], Value::Utf8("south".into()));
         let ascending = order_groups(groups, (1, 1), &[GroupOrder { term: GroupTerm::Measure(0), descending: false }], None, 64).unwrap();
         assert_eq!(keys(&ascending.groups)[3], Value::Utf8("south".into()));
+    }
+
+    #[test]
+    fn float_keys_use_the_total_order_with_signed_zeros_apart_and_nulls_last() {
+        use crate::model::F64;
+        let groups: Vec<Group> = [f64::NAN, 0.0, -0.0, f64::INFINITY, -1.0].into_iter()
+            .map(|x| Group { key: vec![Value::Float64(F64(x))], measures: vec![Value::Int64(1)] })
+            .chain([Group { key: vec![Value::Null], measures: vec![Value::Int64(1)] }]).collect();
+        let bits = |descending| order_groups(groups.clone(), (1, 1), &[GroupOrder { term: GroupTerm::Key(0), descending }], None, 64)
+            .unwrap().groups.iter().map(|group| match &group.key[0] {
+                Value::Float64(F64(x)) => Some(x.to_bits()),
+                _ => None,
+            }).collect::<Vec<_>>();
+        let expected = |xs: &[f64]| xs.iter().map(|x| Some(x.to_bits())).chain([None]).collect::<Vec<_>>();
+        assert_eq!(bits(false), expected(&[-1.0, -0.0, 0.0, f64::INFINITY, f64::NAN]));
+        assert_eq!(bits(true), expected(&[f64::NAN, f64::INFINITY, 0.0, -0.0, -1.0]));
+    }
+
+    #[test]
+    fn groups_that_all_tie_page_disjointly_in_ascending_key_order_either_way() {
+        let tied: Vec<Group> = (0..2048).map(|at| Group { key: vec![Value::Int64(2047 - at)], measures: vec![Value::Int64(7)] }).collect();
+        for descending in [false, true] {
+            let order = [GroupOrder { term: GroupTerm::Measure(0), descending }];
+            let (mut seen, mut after) = (Vec::new(), None);
+            loop {
+                let page = order_groups(tied.clone(), (1, 1), &order, after.as_deref(), 1000).unwrap();
+                seen.extend(page.groups.into_iter().map(|group| group.key[0].clone()));
+                match page.resume { Some(key) => after = Some(key), None => break }
+            }
+            assert_eq!(seen, (0..2048).map(Value::Int64).collect::<Vec<_>>());
+        }
     }
 
     #[test]
