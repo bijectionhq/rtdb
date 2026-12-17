@@ -151,8 +151,8 @@ impl Collector {
                 unproven.insert(key.clone(), ImagesHeld::Upload);
             }
         }
-        // An ancestor's job patches this member's files too, keeping the rows its own erase does not cover, and claims the
-        // metadata and index sections it uploads under the ancestor. Patch files carry no claim and are not seen here. Its other uploads hold the ancestor's state, which this erase does not reach.
+        // An ancestor's job patches this member's files too, keeping the rows its own erase does not cover, and claims every
+        // patch under the ancestor. Its other uploads hold the ancestor's state, which this erase does not reach.
         for (key, claims) in inherited.iter().flatten() {
             let job = claims.iter().any(|claim| matches!(claim.claimant, Claimant::EraseJob { .. }));
             if job && holds_rows(key)? && !clean(claims, reflected_at, issuer, position, audit_failed) {

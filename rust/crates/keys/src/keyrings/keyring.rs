@@ -188,6 +188,8 @@ impl Keyrings {
 
     /// Applies `change` to the serving keyring and attempts to follow it in the recovery bucket.
     /// A lost compare-and-swap supplies the next base and a retry reapplies the change to it.
+    /// Once a commit answered [`Error::Unsettled`], the change may stand at the primary while a read answers from a
+    /// lagging secondary. A refusal by `change` then proves nothing, so the call answers [`Error::Unsettled`] instead.
     pub async fn update(
         &self,
         lineage: LineageId,
@@ -198,10 +200,13 @@ impl Keyrings {
         let path = path(lineage, name);
         let missing = || Error::NotFound(name.as_str().to_owned());
         let mut stored = home.read(&path).await?.ok_or_else(missing)?;
+        let mut unsettled = None;
         for attempt in 0..RETRIES {
             let current = self.open(lineage, name, stored.payload()).await?;
             let mut next = current.clone();
-            change(&mut next)?;
+            if let Err(refused) = change(&mut next) {
+                return Err(unsettled.map_or(refused, Error::Unsettled));
+            }
             let sealed = if next == current { None } else { Some(self.seal(lineage, name, &next).await?) };
             let expected = sealed.as_deref().unwrap_or(stored.payload());
             let commit = if let Some(sealed) = &sealed {
@@ -217,7 +222,10 @@ impl Keyrings {
                 },
                 // KeyHome follows the primary even after a lost CAS.
                 // Read back the exact payload before accepting a write whose follow failed.
-                Err(Error::Unsettled(_)) => (home.read(&path).await?.ok_or_else(missing)?, KeyringCommit::Behind),
+                Err(Error::Unsettled(message)) => {
+                    unsettled = Some(message);
+                    (home.read(&path).await?.ok_or_else(missing)?, KeyringCommit::Behind)
+                }
                 Err(error) => return Err(error),
             };
             if latest.payload() == expected {

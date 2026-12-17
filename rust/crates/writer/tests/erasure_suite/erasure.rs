@@ -1956,6 +1956,68 @@ async fn an_ancestors_stopped_erase_job_holds_a_childs_image_evidence() {
     assert_eq!(review().await, ImageStanding::Settled, "nothing else held the child's evidence");
 }
 
+/// F13-7: a parent's erase claims its patches of a fork's files under the parent. If the swap lands and the claims stay,
+/// collecting the parent once the erase has left the ledger must keep what only the fork reads, and delete the rest.
+#[tokio::test]
+async fn collecting_a_parents_leftover_erase_claims_keeps_the_patches_a_fork_reads() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put_many(1, 1..=2)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(put_many(3, 1..=2)).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    cell.at(2_000);
+    parent.transact(erase(3, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap()
+        .into_iter().next().unwrap();
+
+    let objects = |database| {
+        let cell = &cell;
+        async move {
+            let head = cell.reader(database).await.applied_head().await.unwrap();
+            let tries = head.catalog().clone().tries(&table()).await.unwrap();
+            let mut names = BTreeSet::new();
+            for file in tries.files() {
+                for name in file.descriptor.object_names() {
+                    names.insert(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap());
+                }
+            }
+            names
+        }
+    };
+    let (parents, childs) = (objects(DATABASE).await, objects(CHILD).await);
+    let only_child: Vec<_> = childs.difference(&parents).cloned().collect();
+    assert!(!only_child.is_empty(), "the fork reads objects that the parent does not");
+    let before = visible_docs(&cell.reader(CHILD).await).await;
+
+    // The claims a failed release leaves, under an erase position the ledger no longer lists.
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let retired = Claimant::EraseJob { issuer: DATABASE, position: position + 1 };
+    let unread = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/unread", DATABASE.simple())).unwrap();
+    cell.plant(&unread, bytes::Bytes::from_static(b"patch")).await;
+    for key in only_child.iter().chain([&unread]) {
+        records.claim(DATABASE, retired, None, key.clone()).await.unwrap();
+    }
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    }
+
+    assert!(!cell.stored(&unread).await, "collection ran and deleted the upload nothing reads");
+    for key in &only_child { assert!(cell.stored(key).await, "the fork still reads {key}"); }
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, before);
+    assert!(records.claims(DATABASE).await.unwrap().keys().all(|key| !only_child.contains(key)), "the fork's roots keep them now");
+}
+
 /// N13-13: a closed head bounds a member's frames only against a time witnessed before the head was read, so a witness that
 /// may not be past the erase leaves the frames owed.
 #[tokio::test]
@@ -2443,6 +2505,13 @@ async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
     assert_eq!(cell.incidents.count(rtdb_erasure::incidents::PASS_CONTENDED_TOTAL), before, "a starved pass clear of the margin waits for its timer's retry");
+    // F13-5: no swap of any attempt landed, so nothing names what they uploaded and no later attempt would release it.
+    let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
+    let left: Vec<_> = claims.iter().filter(|(_, claims)| claims.iter().any(|claim| matches!(claim.claimant,
+        rtdb_unit_store::publication::claims::Claimant::EraseJob { position, .. } if position > 0))).map(|(key, _)| key).collect();
+    assert!(left.is_empty(), "a refused attempt leaves no claim: {left:?}");
+    let patches = rtdb_blob::key::ObjectKey::new("data/test/patches").unwrap();
+    assert!(cell.store.list(Some(&patches)).await.unwrap().is_empty(), "a refused attempt leaves no patch");
 }
 
 /// Counts the events logged on this thread under `metric`, so that a test sees only the incidents its own passes raise.

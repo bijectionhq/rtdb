@@ -81,8 +81,7 @@ pub enum EraseProgress {
     /// the reason changes. It is a report and evidence of nothing: `FramesDestroyed` alone ends it.
     FramesHeld { db: [u8; 16], held: rtdb_typed::purge::FramesHeld, since_micros: i64 },
     /// `db` stores no catalog image, census page or unrooted upload that can hold what the erase covers: every root it
-    /// keeps, the oldest at `through`, reflects the erase, and collection finished with everything older. It does not
-    /// cover an unnamed patch file of a failed erase attempt, which carries no claim.
+    /// keeps, the oldest at `through`, reflects the erase, and collection finished with everything older.
     ImagesRetired { db: [u8; 16], through: u64 },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.

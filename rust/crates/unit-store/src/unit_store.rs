@@ -453,15 +453,15 @@ impl UnitStore {
         let key = name.key();
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
-            (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, Some(sealing)) => {
+            (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence, Some(sealing)) => {
                 if let Some(tag) = &sealing.tag {
                     tag.tag(key, sealing.keys.ring()).await?;
                 }
                 Ok(sealing.keys.as_ref())
             }
-            (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
-            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, Some(sealing)) => Ok(sealing.keys.as_ref()),
-            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
+            (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
+            (KeyFamily::EraseLedger | KeyFamily::EraseProgress, Some(sealing)) => Ok(sealing.keys.as_ref()),
+            (KeyFamily::EraseLedger | KeyFamily::EraseProgress, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
             (KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions | KeyFamily::HeldAnswer
                 | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }?;

@@ -143,6 +143,11 @@ impl UploadTag {
         Ok(())
     }
 
+    /// What every claim of this pass not yet released names: each upload it began, with the keyring it was sealed under.
+    pub fn claimed(&self) -> Result<Vec<ClaimName>> {
+        self.claimed.lock().iter().map(ClaimName::parse).collect()
+    }
+
     /// Releases every `Claimant::EraseJob` claim recorded by this pass once its keyring swap names
     /// the uploaded successors.
     pub async fn release_all(&self) -> rtdb_value::error::Result<()> {

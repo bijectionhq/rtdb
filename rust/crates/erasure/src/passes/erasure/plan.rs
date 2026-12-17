@@ -457,8 +457,9 @@ impl<'a> ErasePlan<'a> {
         Self { storage }
     }
 
-    /// The issuer's scope, following each child edge from the issuer and its loss predecessors.
-    pub(super) async fn members(&self, issuer: Uuid) -> Result<Vec<Member>> {
+    /// The databases `issuer`'s erase can patch files of, following each child edge from the issuer and its loss
+    /// predecessors. A database stays listed under its parent while a child of its own lives.
+    pub(crate) async fn scope(&self, issuer: Uuid) -> Result<Vec<Uuid>> {
         let store = self.storage.store().as_ref();
         let mut pending = vec![issuer];
         let mut ancestry = lineage::Ancestry::of(store, issuer);
@@ -467,11 +468,19 @@ impl<'a> ErasePlan<'a> {
         {
             pending.push(inherited.birth.database);
         }
-        let mut seen = BTreeSet::new();
-        let mut members = Vec::new();
+        let (mut seen, mut scope) = (BTreeSet::new(), Vec::new());
         while let Some(database) = pending.pop() {
             if !seen.insert(database) { continue; }
             pending.extend(lineage::children(store, database).await?);
+            scope.push(database);
+        }
+        Ok(scope)
+    }
+
+    /// The members of `issuer`'s [`Self::scope`] that have an image to read.
+    pub(super) async fn members(&self, issuer: Uuid) -> Result<Vec<Member>> {
+        let mut members = Vec::new();
+        for database in self.scope(issuer).await? {
             let member = match self.member(database).await {
                 Err(error) if database == issuer && error.code == rtdb_blob::error::MISSING_OBJECT
                     && self.storage.disposed(database).await? => None,

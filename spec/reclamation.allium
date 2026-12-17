@@ -238,7 +238,8 @@ rule EraseImageRetirement {
     -- The image review waits for a passed audit of the erase.
     -- An erase job's upload at or past the erase's position is clean only if no audit of that erase ever failed (AuditFailed, recorded before the pass plans a later erase).
     -- The review reads the erase-job claims of every database the member descends from, because an ancestor's job claims its patches of the member's files under the ancestor.
-    -- A patch file itself carries no claim, so one a failed attempt left behind is outside this evidence.
+    -- Every upload of an erase job is claimed before it is written, its patch files included.
+    -- An attempt that fails before a keyring swap can have landed destroys its own uploads and releases their claims.
     -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
     -- A stored catalog page that no root, claim or retirement record names is a hold, since no owner would delete it.
     -- The result is recorded once as an erase progress fact (ImagesRetired), which a restart reads back; a settled disposal past its lease deadline is the same evidence.
@@ -340,6 +341,7 @@ rule DestroyDisposedGenerationSeries {
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
     -- A publication keyring collection retires is destroying while only the serving region holds its tombstone: collection settles it through the key home and fails the pass until both regions hold the tombstone, keeping the retirement record that names it.
     -- If the keyring still protects other objects, the pass settles the puncture revision through the key home, including on a retry whose puncture changes nothing in the primary.
+    -- An erase job's upload is deleted only if no database that erase reaches reads it, because the job patches files a fork wrote after its birth.
     -- For an expired archive or other orphan without a retirement record, the pass settles the puncture before deleting the object so a retry still has the stored seal.
     -- An absent keyring can settle an unsealed upload claim; a recorded seal whose keyring is absent is missing evidence.
     when: GenerationSeriesDestroyed(state, check)

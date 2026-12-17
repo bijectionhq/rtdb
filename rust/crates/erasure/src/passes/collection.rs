@@ -567,6 +567,15 @@ impl<'a> Reachability<'a> {
         }
     }
 
+    /// A member that reads `key`, which an erase job of `issuer` uploaded. The job patches files its descendants wrote
+    /// after their births, which no birth catalog names, so a walk from the issuer alone does not arrive at them.
+    async fn erase_reader(&mut self, issuer: Uuid, key: &ObjectKey) -> Result<Option<Uuid>> {
+        for member in super::erasure::erase_scope(self.reclamation.storage, issuer).await? {
+            if let Some(reader) = self.reader(member, key, ReachReaders::Any).await? { return Ok(Some(reader)); }
+        }
+        Ok(None)
+    }
+
     /// Whether the kernel finds every object in `kept` covered by the leaf's incoming `birth` catalog.
     async fn covered_by_birth(&mut self, birth: CatalogRoot, kept: &[ObjectKey]) -> Result<bool> {
         for key in kept {
@@ -1286,6 +1295,16 @@ impl Reclamation<'_> {
                 RemovalDecision::Delete => {}
             }
             if self.is_current_root_object(family, db, key).await? {
+                collection.release_claims(claims_of_key).await?;
+                continue;
+            }
+            let issuers: BTreeSet<Uuid> = claims_of_key.iter().filter_map(|claim| match claim.claimant {
+                Claimant::EraseJob { issuer, .. } => Some(issuer),
+                _ => None,
+            }).collect();
+            let mut read = false;
+            for issuer in issuers { read = read || family.erase_reader(issuer, key).await?.is_some(); }
+            if read {
                 collection.release_claims(claims_of_key).await?;
                 continue;
             }

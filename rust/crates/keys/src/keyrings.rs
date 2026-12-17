@@ -274,7 +274,12 @@ impl UnitKeyrings {
                     if let Some(successors) = edit.change.successors() {
                         for PageSuccessor { page, successor, over } in successors.iter() {
                             let leaf = Leaf { object, page: *page };
-                            if !keyring.successors(leaf).filter(|held| *held != successor).eq(over.iter()) {
+                            // A retry after an unread answer finds this edit already written, perhaps with a later
+                            // successor over it. Refusing it as moved would tell the caller that nothing was written.
+                            if keyring.successors(leaf).any(|held| held == successor) {
+                                continue;
+                            }
+                            if !keyring.successors(leaf).eq(over.iter()) {
                                 moved = Some((edit.object.clone(), *page));
                                 return Err(keyhome::Error::Conflict);
                             }
@@ -745,7 +750,7 @@ impl SealingKeyring for AssignedKeyring {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use bytes::Bytes;
     use futures::future::BoxFuture;
@@ -1058,6 +1063,79 @@ mod tests {
     /// `successor` on page `page`, built over a leaf that held no successor.
     fn built(page: u32, successor: &Successor) -> PageSuccessor {
         PageSuccessor { page, successor: successor.clone(), over: BTreeSet::new() }
+    }
+
+    /// A key-home bucket that can refuse every write, and can answer every read `Busy` once its next write lands.
+    struct FaultingBucket {
+        inner: MemoryKeyBucket,
+        refuse_writes: AtomicBool,
+        busy_after_write: AtomicBool,
+        busy: AtomicBool,
+    }
+
+    impl FaultingBucket {
+        fn new(name: &'static str) -> Arc<Self> {
+            Arc::new(Self {
+                inner: MemoryKeyBucket::new(name), refuse_writes: AtomicBool::new(false),
+                busy_after_write: AtomicBool::new(false), busy: AtomicBool::new(false),
+            })
+        }
+    }
+
+    impl Objects for FaultingBucket {
+        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+            if self.busy.load(Ordering::SeqCst) { return Box::pin(async { Err(RegisterError::Busy) }); }
+            self.inner.get(path)
+        }
+
+        fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+            Box::pin(async move {
+                if self.refuse_writes.load(Ordering::SeqCst) { return Err(RegisterError::Busy); }
+                let written = self.inner.put_if(path, bytes, condition).await?;
+                if self.busy_after_write.load(Ordering::SeqCst) { self.busy.store(true, Ordering::SeqCst); }
+                Ok(written)
+            })
+        }
+    }
+
+    impl Bucket for FaultingBucket {
+        fn name(&self) -> &str { Bucket::name(&self.inner) }
+
+        fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> { self.inner.list(prefix) }
+
+        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
+    }
+
+    /// A refusal as moved tells an erase job that it may destroy the patches it was about to name, so a swap that
+    /// landed must never answer it, whatever a lagging recovery copy shows.
+    #[tokio::test]
+    async fn a_landed_swap_read_back_from_a_lagging_recovery_copy_is_not_refused_as_moved() {
+        let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
+        let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone()).await.unwrap();
+        let kms = Arc::new(MemoryKms::new(Key32::random().unwrap()));
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
+        let object = ObjectKey::new("~objects/e/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        let first = Successor { patch: "data/test/patches/first.pages".into(), page: 0, scope: [1; 16], segment: 1 };
+        let second = Successor { patch: "data/test/patches/second.pages".into(), page: 0, scope: [2; 16], segment: 1 };
+
+        recovery.refuse_writes.store(true, Ordering::SeqCst);
+        let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &first)), None);
+        assert_eq!(keyrings.erase(publication.ring(), &[edit]).await.unwrap(), KeyringCommit::Behind);
+
+        primary.busy_after_write.store(true, Ordering::SeqCst);
+        let over = PageSuccessor { page: 2, successor: second.clone(), over: BTreeSet::from([first.clone()]) };
+        let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(over), None);
+        let refused = keyrings.erase(publication.ring(), &[edit]).await.unwrap_err();
+        assert!(!matches!(refused, Error::SuccessorMoved { .. }), "{refused:?}");
+
+        primary.busy_after_write.store(false, Ordering::SeqCst);
+        primary.busy.store(false, Ordering::SeqCst);
+        assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first, second], "the swap landed");
     }
 
     #[tokio::test]

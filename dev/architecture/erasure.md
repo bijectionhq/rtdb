@@ -128,9 +128,11 @@ A writer whose epoch has ended can finish an upload after the review, and the ne
 A live writer's own abandoned upload from before the erase, and a census snapshot it stored before the erase, hold the line until that epoch ends.
 A reader behind the next root can still replay the record that names such a snapshot, so the review does not release it.
 An ancestor's erase job claims its patches of a fork's files under the ancestor, so the review reads those claims too.
-Metadata and index sections a stopped ancestor's job left behind hold the fork's evidence until that erase leaves the ledger.
-Patch files under `data/<domain>/patches/` carry no claim, so the review cannot see one a failed or stopped attempt left behind.
-Such a file can keep a row that a later erase covers, and `ImagesRetired` does not prove that none exists.
+Every upload of an erase job is claimed before it is written, its patch files under `data/<domain>/patches/` included.
+An upload a stopped ancestor's job left behind holds the fork's evidence until that erase leaves the ledger.
+An attempt that fails before any keyring swap can have landed retires its own keyrings, deletes its uploads and releases their claims, so an ordinary retry leaves nothing behind.
+A crash, or a swap whose outcome is unknown, can still leave a patch.
+Claims can also outlive a swap that landed, so before collection deletes an upload of a finished erase it asks every database that erase reaches, not only those that share it through a birth catalog.
 If the fork's own stopped job holds the ancestor's erase as well, neither settles without an operator.
 A patch of the erase's own stopped job was never audited itself; it counts as clean because the job writes it without the erased rows.
 The upload of a stopped job counts as clean for its own erase and earlier ones only if no audit of the erase in question ever failed.

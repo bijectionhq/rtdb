@@ -5,7 +5,7 @@ use rtdb_catalog::proto::publication;
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
 use rtdb_unit_store::page_view::PageView;
 use rtdb_unit_store::keyrings::{L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
@@ -80,6 +80,13 @@ impl PunctureIntent<'_> {
     }
 }
 
+/// One attempt's uploads, and whether a keyring may name them.
+struct Attempt {
+    uploads: UploadTag,
+    /// Set by the first keyring swap that was not refused as moved: it landed, or its answer does not say.
+    swapped: bool,
+}
+
 pub(super) struct EraseSwap<'a> {
     storage: &'a ErasureStorage,
     time: &'a KeeperTime,
@@ -97,11 +104,33 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
         Ok(loop {
-            match self.erase(erased, family, writer_epoch, members, covered, erase_by, content, intent).await {
+            let uploads = UploadTag::erase_job(Arc::clone(self.storage.store()), erased.issuer, erased.position);
+            let mut attempt = Attempt { uploads, swapped: false };
+            let done = self.erase(erased, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
+            if done.is_err() && !attempt.swapped && let Err(error) = self.discard(&attempt.uploads).await {
+                // The claims that remain keep the uploads for collection, and hold the receipts they could falsify.
+                tracing::warn!(issuer = %erased.issuer, position = erased.position, code = %error.code.name,
+                    "Could not discard the uploads of a failed erase attempt");
+            }
+            match done {
                 Err(moved) if moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) && rebuilds < MOVED_REBUILDS => rebuilds += 1,
                 done => break done?,
             }
         })
+    }
+
+    /// Destroys the uploads of an attempt no keyring names. A later attempt writes its own, so these would only hold the
+    /// receipt of every erase whose rows they can contain. The attempt's keyrings cover nothing else, so they are retired
+    /// first: whatever copy of an upload remains no longer opens.
+    async fn discard(&self, uploads: &UploadTag) -> Result<()> {
+        let claimed = uploads.claimed()?;
+        for ring in claimed.iter().filter_map(|claim| claim.ring).collect::<BTreeSet<_>>() {
+            self.storage.units().keys().retire(ring).await?;
+        }
+        for claim in &claimed {
+            self.storage.object_retirement().retire(self.storage.store().as_ref(), &claim.object).await?;
+        }
+        uploads.release_all().await
     }
 
     /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`
@@ -112,7 +141,7 @@ impl<'a> EraseSwap<'a> {
     #[allow(clippy::too_many_arguments)]
     async fn erase(
         &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
-        erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>,
+        erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt,
     ) -> Result<EraseOutcome> {
         let plan = ErasePlan::over(&self.storage);
         let patcher = Patcher::over(&self.storage);
@@ -136,14 +165,13 @@ impl<'a> EraseSwap<'a> {
         let mut leaves = BTreeMap::new();
         let mut seen_metadata = BTreeMap::new();
         let pages = SegmentPages::new(&self.storage, erased.subjects, erased.closed_units);
-        let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, erased.position);
         self.erase_sketch_pages(erased, &reading, &scope, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
         for member in due {
             let lineage = self.storage.open_head(&member.catalog)?.map(|meta| meta.lineage_id())
                 .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
-            let sealing = self.storage.units().sealing(Arc::clone(&keys), uploads.clone());
+            let sealing = self.storage.units().sealing(Arc::clone(&keys), attempt.uploads.clone());
             let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
             let follows = follows(member.database, &member.chain);
             let mut written: Vec<WrittenPatch> = Vec::new();
@@ -247,11 +275,14 @@ impl<'a> EraseSwap<'a> {
         }
         intent.record(by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;
         for (ring, edits) in by_ring {
-            self.storage.units().erase(ring, &edits).await?;
+            let swap = self.storage.units().erase(ring, &edits).await;
+            attempt.swapped |= !matches!(swap, Err(rtdb_blob::error::Error::SuccessorMoved { .. }));
+            swap?;
         }
         // The swap named the uploaded patches; release the job claims so reachability governs them.
-        // If a swap failed, keep the job claims so collection deletes abandoned uploads once the erase finishes.
-        uploads.release_all().await?;
+        // If a swap failed after it may have landed, keep the job claims so collection deletes the uploads no keyring names
+        // once the erase finishes.
+        attempt.uploads.release_all().await?;
         Ok(outcome)
     }
 

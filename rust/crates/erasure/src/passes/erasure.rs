@@ -275,6 +275,11 @@ impl Successors for LineageSuccessors {
     }
 }
 
+/// The databases an erase of `issuer` can patch files of.
+pub(crate) async fn erase_scope(storage: &ErasureStorage, issuer: Uuid) -> Result<Vec<Uuid>> {
+    ErasePlan::over(storage).scope(issuer).await
+}
+
 /// Every object a successor of `file` keeps reachable, including successive replacements.
 pub(crate) async fn successor_objects(
     store: &UnitStore, units: &UnitStore, file: &publication::File, historical: bool,
