@@ -41,7 +41,6 @@ pub fn request(
         window: Window {
             not_before: window.not_before_micros.map(Timestamp),
             before: window.before_micros.map(Timestamp),
-            not_after: request.not_after_micros.map(Timestamp),
         },
         requires: request
             .requires
@@ -513,22 +512,20 @@ mod tests {
     }
 
     #[test]
-    fn a_native_retry_cutoff_reaches_the_writer_with_or_without_a_time_window() {
+    fn a_native_keys_horizon_reaches_the_writer_with_or_without_a_time_window() {
         let memory = MemoryBudget::new(1 << 20);
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
-        let before = 25;
-        let not_before = 10;
-        let cutoff = 40;
-        for (window, expected_window, horizon) in [
-            (None, (None, None), Some(cutoff)),
-            (Some(proto::Window { not_before_micros: Some(not_before), before_micros: Some(before) }),
-             (Some(Timestamp(not_before)), Some(Timestamp(before))), Some(cutoff)),
-            (None, (None, None), None),
+        let bounded = rtdb_value::retry_identity::bounded(Timestamp(40), &[7; 16]).unwrap();
+        for (window, expected_window, key) in [
+            (None, (None, None), bounded.clone()),
+            (Some(proto::Window { not_before_micros: Some(10), before_micros: Some(25) }),
+             (Some(Timestamp(10)), Some(Timestamp(25))), bounded),
+            (None, (None, None), vec![7; 16]),
         ] {
-            let wire = proto::TransactRequest { key: vec![7; 16], window, not_after_micros: horizon, ..Default::default() };
+            let wire = proto::TransactRequest { key: key.clone(), window, ..Default::default() };
             let client = request(wire, None, &memory, no_specs).unwrap();
             assert_eq!((client.window.not_before, client.window.before), expected_window);
-            assert_eq!(client.window.not_after, horizon.map(Timestamp));
+            assert_eq!(client.key, key);
         }
     }
 

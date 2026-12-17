@@ -256,7 +256,7 @@ impl NativeService {
         };
         let database = self.wire_attachment(call, right)?;
         let admitted = self.admit_attached(call, &database, right)?;
-        let (key, not_after) = (request.key.clone(), request.not_after_micros.map(rtdb_value::timestamp::Timestamp));
+        let key = request.key.clone();
         let request = transact::request(
             request,
             client_admission_tag,
@@ -269,7 +269,7 @@ impl NativeService {
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(rtdb_wire::grpc::anomaly)?;
         // Bind-then-admit: the key's original birth is fixed before the writer can admit anything under it.
         if let Some(births) = self.node().key_births() {
-            let origin = births.bind(&call.caller.principal, &key, database.database_id(), not_after, anchor.as_ref()).await
+            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
             if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key).await
                 .map_err(rtdb_wire::grpc::anomaly)?

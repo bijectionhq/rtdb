@@ -12,7 +12,8 @@ pub(in crate::transact) fn retry_adapter(
     let log = LogId::of(rtdb_value::coord::DatabaseId(cut.basis.database_id()));
     let retention = adapter_receipt_retention(configured_retention, meta.readable_window());
     let retained = match stored.as_ref() {
-        row if receipt_expired(row.system_time(), retention, meta.witnessed_lo()) => RetainedReceipt::Expired,
+        row if row.expired(&request.key, retention, meta.witnessed_lo()) => RetainedReceipt::Expired,
+        Retained::Expired { .. } => RetainedReceipt::Expired,
         // A row whose body a family erase redacted answers its position only (`spec/erasure.allium`).
         Retained::Redacted { position, .. } => RetainedReceipt::Redacted { position: Version(position) },
         Retained::Body(stored) => retained(stored, log)?,
@@ -27,7 +28,7 @@ pub(in crate::transact) fn retry_adapter(
     match compared {
         Ok(Some(_)) => match stored {
             Retained::Body(stored) => Ok(replay(&stored.receipt)),
-            Retained::Redacted { .. } => Err(invalid_record()),
+            Retained::Redacted { .. } | Retained::Expired { .. } => Err(invalid_record()),
         },
         Err(refusal) => Ok(answer(&request.key, cut, Evidence::Unrecorded(refusal))),
         Ok(None) => Err(invalid_record()),

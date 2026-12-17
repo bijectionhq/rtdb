@@ -25,7 +25,7 @@ use crate::valid_time::{ValidTime, ValidTimeBound};
 
 /// `request`'s message: everything but what its canonical bytes leave out (its anchor, which precedes the message,
 /// and the fingerprint and memory a session attaches).
-pub(crate) fn guarded_write(request: &GuardedWrite, timing: Window) -> proto::GuardedWrite {
+pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
     let require = if request.require.windows(2).all(|pair| pair[0] < pair[1]) {
         request.require.clone()
     } else {
@@ -34,7 +34,7 @@ pub(crate) fn guarded_write(request: &GuardedWrite, timing: Window) -> proto::Gu
     proto::GuardedWrite {
         key: Some(request.key.clone()),
         require,
-        window: Some(window(&timing)),
+        window: Some(window(&request.window)),
         guards: request.guards.iter().map(guard).collect(),
         then: Some(effects(&request.then)),
         otherwise: Some(effects(&request.otherwise)),
@@ -96,7 +96,6 @@ fn window(window: &Window) -> proto::Window {
     proto::Window {
         not_before: window.not_before.map(|time| time.0),
         before: window.before.map(|time| time.0),
-        not_after: window.not_after.map(|time| time.0),
     }
 }
 
@@ -104,7 +103,6 @@ fn window_of(window: proto::Window) -> Window {
     Window {
         not_before: window.not_before.map(Timestamp),
         before: window.before.map(Timestamp),
-        not_after: window.not_after.map(Timestamp),
     }
 }
 

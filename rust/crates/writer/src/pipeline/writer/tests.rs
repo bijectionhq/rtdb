@@ -90,18 +90,18 @@ async fn bounded_writes_still_stamp_before_append() {
     writer.transact(lower).await.unwrap();
     assert_eq!(seat.stamp_rounds(), rounds + 1);
     let mut upper = put(2, 2, "upper");
-    upper.window.not_after = Some(Timestamp(20_000));
+    upper.key = rtdb_value::retry_identity::bounded(Timestamp(20_000), &upper.key).unwrap();
     writer.transact(upper).await.unwrap();
     assert_eq!(seat.stamp_rounds(), rounds + 2);
-    let mut sql_not_after = put(3, 3, "horizon");
-    sql_not_after.window.not_after = Some(Timestamp(30_000_000));
-    let receipt = writer.transact(sql_not_after).await.unwrap();
-    assert_eq!(seat.stamp_rounds(), rounds + 2, "not_after well past ceiling commits in 1 RTT");
-    assert_eq!(receipt.not_after, Some(Timestamp(30_000_000)));
+    let mut bounded = put(3, 3, "horizon");
+    bounded.key = rtdb_value::retry_identity::bounded(Timestamp(30_000_000), &bounded.key).unwrap();
+    let receipt = writer.transact(bounded.clone()).await.unwrap();
+    assert_eq!(seat.stamp_rounds(), rounds + 2, "a horizon well past the ceiling commits in 1 RTT");
+    assert_eq!(receipt.key, bounded.key);
 }
 
 #[tokio::test]
-async fn concurrent_sql_not_after_writes_survive_clock_advance_and_rebind() {
+async fn concurrent_bounded_key_writes_survive_clock_advance_and_rebind() {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
     let cell = Cell::new();
@@ -111,7 +111,7 @@ async fn concurrent_sql_not_after_writes_survive_clock_advance_and_rebind() {
     cell.at(10_000);
     // Seed table and establish initial witness.
     let mut seed = put(0, 0, "seed");
-    seed.window.not_after = Some(Timestamp(30_000_000));
+    seed.key = rtdb_value::retry_identity::bounded(Timestamp(30_000_000), &seed.key).unwrap();
     writer.transact(seed).await.unwrap();
 
     for wave in 0..8u64 {
@@ -127,7 +127,7 @@ async fn concurrent_sql_not_after_writes_survive_clock_advance_and_rebind() {
             let id = (wave * 8 + i + 1) as i64;
             tasks.push(tokio::spawn(async move {
                 let mut req = put(k, id, "val");
-                req.window.not_after = Some(Timestamp(60_000_000));
+                req.key = rtdb_value::retry_identity::bounded(Timestamp(60_000_000), &req.key).unwrap();
                 if let rtdb_tx::transact::RowEffect::Put { rows, .. } = &mut req.then.rows[0] {
                     rows[0].valid = Some(rtdb_tx::valid_time::ValidTime::new(
                         rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),

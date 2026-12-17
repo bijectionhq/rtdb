@@ -64,7 +64,8 @@ pub mod peer;
 pub(crate) mod frame;
 mod publication;
 pub(crate) mod receipts;
-use receipts::{StoredReceipt, replay, unknown_receipt, validate_key};
+use receipts::{StoredReceipt, replay, unknown_receipt};
+use crate::ledger::validate_key;
 pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, read_until, require_retained_staging_release};
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) mod state;
@@ -85,7 +86,6 @@ pub enum LiveWitness {
 pub struct Window {
     pub not_before: Option<Timestamp>,
     pub before: Option<Timestamp>,
-    pub not_after: Option<Timestamp>,
 }
 
 /// A capacity reservation for an all-owner grant, issued at home outside the ordered queues.
@@ -918,17 +918,18 @@ impl GuardedWrite {
         self.request_digest.unwrap_or_else(|| Sha256::digest(canonical.as_bytes()).into())
     }
 
-    fn retained_retry_fingerprint(&self, not_after: Option<Timestamp>) -> Result<[u8; 32]> {
-        let timing = if self.adapter.is_none() { Window { not_after, ..self.window } } else { self.window };
-        Ok(self.retry_fingerprint(&self.canonical_request_with_window(timing)?))
+    /// The horizon its key carries, past which neither this request nor a retry of it is admitted.
+    pub fn retry_horizon(&self) -> Option<Timestamp> { rtdb_value::retry_identity::horizon(&self.key) }
+
+    /// Judges its key as one no receipt answers ([`crate::ledger::admit_key`]).
+    pub fn admit_key(
+        &self, witnessed_lower: Timestamp, meta: &DbHead,
+    ) -> std::result::Result<(), crate::ledger::SubmitRefusal> {
+        crate::ledger::admit_key(&self.key, witnessed_lower, meta.witnessed_lo(), meta.history_window())
     }
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
-        self.canonical_request_with_window(self.window)
-    }
-
-    fn canonical_request_with_window(&self, timing: Window) -> Result<CanonicalRequest> {
-        let payload = crate::family::request::guarded_write(self, timing).encode_to_vec();
+        let payload = crate::family::request::guarded_write(self).encode_to_vec();
         let payload = match self.adapter.as_ref().and_then(|submission| submission.submit.fence_lineage.as_ref().map(|name| (submission.fence_actor, name))) {
             Some((Some(actor), name)) => bind_fence_lineage(payload, actor, name),
             Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage needs its authenticated actor")),
@@ -1307,8 +1308,6 @@ pub struct Receipt {
     /// The deadlines ended by this ordinary or internal transaction's removal effects.
     #[serde(default)]
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
-    /// The retry-ledger retention horizon (`not_after`) under which this receipt is retained.
-    pub not_after: Option<Timestamp>,
     /// The admission evidence the writer committed with this decision's application events, released with the receipt
     /// of the write that committed them. Its record carries it in the entry's owner section, not in the receipt row.
     #[serde(skip)]
@@ -1423,7 +1422,7 @@ impl ResolvedTransact {
             || !request.otherwise.is_empty() || !request.then.catalog.is_empty()
             || !matches!(receipt.outcome, Outcome::Then) || receipt.replayed || receipt.erasure.is_some()
             || receipt.adapter.is_some() || receipt.reservation_guard.is_some() || receipt.extension.is_some()
-            || !receipt.cancelled_deadlines.is_empty() || receipt.not_after != request.window.not_after
+            || !receipt.cancelled_deadlines.is_empty()
             || !self.metadata.is_empty() || !self.dated_units.is_empty() || self.reaction_retirements.is_some()
             || self.adapter_frame.is_some() || self.receipt_elsewhere || !self.foreign_deadlines.is_empty()
             || self.kept_owner.is_some() || self.appended.is_some()

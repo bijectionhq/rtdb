@@ -1126,13 +1126,13 @@ async fn stage_distinct_batch(
     let append_context = database.seat.phase.serving().zip(database.db_log.seat()).map(|(writer, seat)| {
         let lower = writer.keeper_time.lower();
         let ceiling = Timestamp(seat.writer.propose_witness_ceiling(database.options.wall.now().as_micros()));
-        (lower, ceiling, writer.pipeline.meta().history_window())
+        (lower, ceiling, writer.pipeline.meta())
     });
     let requests = queued.iter_mut()
         .map(|work| decisions::DecisionInput {
-            append_witness: append_context.is_some_and(|(lower, ceiling, history_window)| {
+            append_witness: append_context.as_ref().is_some_and(|(lower, ceiling, meta)| {
                 work.prefetched.as_ref().is_some_and(|p| {
-                    p.witness.is_none() && work.can_use_append_witness(&p.durable, lower, ceiling, history_window)
+                    p.witness.is_none() && work.can_use_append_witness(&p.durable, *lower, *ceiling, meta)
                 })
             }),
             request: &work.request,

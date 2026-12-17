@@ -329,13 +329,13 @@ impl Work {
     }
 
     fn can_prepare_time(&self, durable: &ReadSet) -> bool {
-        self.request.window.not_after.is_none()
+        self.request.retry_horizon().is_none()
             && rtdb_tx::time_window::TimeWindow::of(&self.request) == rtdb_tx::time_window::TimeWindow::OPEN
             && self.can_prepare_open_time(durable)
     }
 
     fn can_use_append_witness(
-        &self, durable: &ReadSet, lower: Timestamp, ceiling: Timestamp, history_window: std::time::Duration,
+        &self, durable: &ReadSet, lower: Timestamp, ceiling: Timestamp, meta: &rtdb_fold_persisted::history::DbHead,
     ) -> bool {
         if self.force_stamped || !self.batchable() || !self.can_prepare_open_time(durable) {
             return false;
@@ -353,14 +353,10 @@ impl Work {
         {
             return false;
         }
-        let Some(not_after) = self.request.window.not_after else {
+        let Some(horizon) = self.request.retry_horizon() else {
             return true;
         };
-        if lower == Timestamp::MIN || ceiling >= not_after {
-            return false;
-        }
-        let max_window = rtdb_tx::ledger::effective_max_window(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW, history_window);
-        rtdb_tx::ledger::check_not_after(lower, not_after, max_window).is_ok()
+        lower > Timestamp::MIN && ceiling < horizon && self.request.admit_key(lower, meta).is_ok()
     }
 
     async fn prepare(
@@ -376,7 +372,7 @@ impl Work {
             let lower = seat.witnessed.latest().map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
                 .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
             let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()));
-            self.can_use_append_witness(&durable, lower, ceiling, snapshot.head().meta.history_window())
+            self.can_use_append_witness(&durable, lower, ceiling, &snapshot.head().meta)
         });
         let stamp = async {
             let seat = seat.filter(|_| !append_witness && self.can_prepare_time(&durable))?;
@@ -418,7 +414,7 @@ impl Work {
             let lower = seat.witnessed.latest().map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
                 .max(snapshot.head().meta.witnessed_lo().unwrap_or(Timestamp::MIN));
             let ceiling = Timestamp(seat.writer.propose_witness_ceiling(wall.now().as_micros()));
-            self.can_use_append_witness(&durable, lower, ceiling, snapshot.head().meta.history_window())
+            self.can_use_append_witness(&durable, lower, ceiling, &snapshot.head().meta)
         });
         let stamp = async {
             if append_witness || !self.can_prepare_time(&durable) { return None; }

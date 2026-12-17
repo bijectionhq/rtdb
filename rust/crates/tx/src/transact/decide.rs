@@ -64,27 +64,21 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if let Some(retained) = stored {
         // A redacted receipt still occupies the key: the request is unverifiable at its position, never executed again.
         let stored = retained.body()?;
-        if !stored.compare(request.retained_retry_fingerprint(stored.receipt.not_after)?)? {
+        if !stored.compare(request.retry_fingerprint(&request.canonical_request()?))? {
             return Err(super::receipts::conflicting_key());
         }
         return Ok(Decision::Answer(replay(&stored.receipt)));
     }
     let canonical_request = request.canonical_request()?;
     let fingerprint = request.retry_fingerprint(&canonical_request);
-    let Window { not_before, before: window_before, not_after } = request.window;
-    if let Some(not_after) = not_after {
-        if window_before.is_some_and(|before| before > not_after) {
-            return Err(Anomaly::from_code(
-                crate::errors::INVALID_WINDOW,
-                "The transaction deadline exceeds its retry not_after bound",
-            ));
-        }
-        let max_window = crate::ledger::effective_max_window(
-            crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
-            view.meta().history_window(),
-        );
-        crate::ledger::check_not_after(now, not_after, max_window).map_err(Anomaly::from)?;
+    let Window { not_before, before: window_before } = request.window;
+    if window_before.zip(request.retry_horizon()).is_some_and(|(before, horizon)| before > horizon) {
+        return Err(Anomaly::from_code(
+            crate::errors::INVALID_WINDOW,
+            "The transaction deadline exceeds its retry key's horizon",
+        ));
     }
+    request.admit_key(now, view.meta())?;
     if not_before.zip(window_before).is_none_or(|(start, end)| start < end)
         && let Some(retry_after) = crate::time_window::check_not_before(not_before, now)
     {
@@ -139,7 +133,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
             .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
-        adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(), not_after: request.window.not_after,
+        adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
     };
     if validation {
         return Ok(Decision::Answer(receipt));

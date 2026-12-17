@@ -698,18 +698,23 @@ async fn try_open_session(
     Err(last_err)
 }
 
+/// The one key of the logical write `name`. A retry sends these bytes again: another horizon would be another key.
+fn write_key(name: &str, effects: &rtdb_effects::Effects) -> ClientKey {
+    let mut nonce = [0; 56];
+    nonce[..name.len()].copy_from_slice(name.as_bytes());
+    ClientKey::until(Timestamp(effects.wall().now().as_micros().saturating_add(300_000_000)), &nonce).unwrap()
+}
+
 async fn execute_keyed_write(
     handle: &HostHandle,
     catalog: &str,
-    client_nonce: &str,
+    key: &ClientKey,
     sql: &str,
     effects: &rtdb_effects::Effects,
 ) -> std::result::Result<(u64, Timestamp), Anomaly> {
-    let not_after = Timestamp(effects.wall().now().as_micros().saturating_add(300_000_000));
-    let key = ClientKey::new(client_nonce.as_bytes().to_vec(), not_after).unwrap();
     let settings = TransactionSettings {
         access: Some(AccessSettings::ReadWrite(ReadWriteSettings {
-            key: Some(key),
+            key: Some(key.clone()),
             ..ReadWriteSettings::default()
         })),
         ..Default::default()
@@ -1101,11 +1106,11 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
         node2.lifecycle().serving().await.unwrap();
 
         let mut oracle = LinearizabilityOracle::default();
-        let mut unsettled: Vec<(usize, i64, String, String, String)> = Vec::new();
+        let mut unsettled: Vec<(usize, i64, String, ClientKey, String)> = Vec::new();
 
         // Seed an initial row so the `docs` table exists before concurrent chaos begins.
         let init_sql = format!("INSERT INTO docs (_id, val) VALUES (0, 'boot-{seed}')");
-        let (v0, t0) = execute_keyed_write(&node1, &catalog, &format!("s{seed}-boot"), &init_sql, &effects)
+        let (v0, t0) = execute_keyed_write(&node1, &catalog, &write_key(&format!("s{seed}-boot"), &effects), &init_sql, &effects)
             .await
             .unwrap();
         oracle.record_write(CommittedWrite {
@@ -1177,7 +1182,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                 for seq in 0..2i64 {
                     let key = (client_id as i64) * 100 + seq + 1;
                     let val = format!("p1-s{seed}-c{client_id}-k{key}");
-                    let nonce = format!("s{seed}-p1-c{client_id}-seq{seq}");
+                    let nonce = write_key(&format!("s{seed}-p1-c{client_id}-seq{seq}"), &eff);
                     let sql = format!("INSERT INTO docs (_id, val) VALUES ({key}, '{val}')");
                     match execute_keyed_write(&h, &cat, &nonce, &sql, &eff).await {
                         Ok((ver, ts)) => {
@@ -1295,7 +1300,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
                 // Insert a new key and update a Phase-1 key to test bitemporal overwrite after takeover.
                 let new_key = (client_id as i64) * 100 + 50;
                 let new_val = format!("p3-s{seed}-c{client_id}-new");
-                let new_nonce = format!("s{seed}-p3-c{client_id}-ins");
+                let new_nonce = write_key(&format!("s{seed}-p3-c{client_id}-ins"), &eff);
                 let ins_sql = format!("INSERT INTO docs (_id, val) VALUES ({new_key}, '{new_val}')");
                 match execute_keyed_write(&h, &cat, &new_nonce, &ins_sql, &eff).await {
                     Ok((ver, ts)) => {
@@ -1318,7 +1323,7 @@ fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
 
                 let upd_key = (client_id as i64) * 100 + 1;
                 let upd_val = format!("p3-s{seed}-c{client_id}-upd");
-                let upd_nonce = format!("s{seed}-p3-c{client_id}-upd");
+                let upd_nonce = write_key(&format!("s{seed}-p3-c{client_id}-upd"), &eff);
                 let upd_sql = format!("UPDATE docs SET val = '{upd_val}' WHERE _id = {upd_key}");
                 match execute_keyed_write(&h, &cat, &upd_nonce, &upd_sql, &eff).await {
                     Ok((ver, ts)) => {

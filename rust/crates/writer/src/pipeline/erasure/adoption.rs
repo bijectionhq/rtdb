@@ -202,7 +202,6 @@ mod tests {
             reservation_guard: None,
             extension: None, admission: None,
             cancelled_deadlines: Vec::new(),
-            not_after: None,
         }
     }
 

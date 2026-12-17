@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn a_plain_write_s_window_is_its_before_and_leaves_not_before_to_the_witnessed_bound() {
         assert_eq!(TimeWindow::of(&plain(Window::default())), TimeWindow::OPEN);
-        let bounded = plain(Window { not_before: Some(Timestamp(10)), before: Some(Timestamp(50)), not_after: None });
+        let bounded = plain(Window { not_before: Some(Timestamp(10)), before: Some(Timestamp(50)) });
         assert_eq!(TimeWindow::of(&bounded), TimeWindow { not_before: None, before: Some(Timestamp(50)) });
     }
 }

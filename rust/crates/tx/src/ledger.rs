@@ -1,29 +1,24 @@
-//! The single retry-receipt ledger (`rtdb$receipts`), keyed by `(PrincipalKey, RetryKey)`.
+//! The single retry-receipt ledger (`rtdb$receipts`), keyed by `(receipt namespace, retry key)`.
 //!
-//! Every write carries a non-optional [`RetryKey`] (`Client` or `Session`) and a `not_after`
-//! horizon capped by `min(configured_max_window, history_window)`. A request past `not_after`
-//! is refused `KeyExpired` (unreceipted); a `not_after` past the cap is refused
-//! `KeyWindowTooLong` (never clamped). Receipts are retained until the same `not_after` bound on
-//! keeper-witnessed lower time, so a retry is never applied twice. A conflicting body under an
-//! already-decided key returns [`SubmitRefusal::KeyConflict`] carrying the durable [`Receipt`],
-//! and never before that receipt is durable.
+//! A retry key carries its own horizon or none ([`rtdb_value::retry_identity`]). A fresh request whose horizon lies past
+//! `min(configured_max_window, history_window)` is refused `KeyWindowTooLong` (never clamped), and one whose horizon the
+//! keeper-witnessed lower bound has reached is refused `KeyExpired` (unreceipted). Its receipt answers retries until that
+//! same bound, judged from the key before any row is read, so a retry is never applied twice, and compaction may drop the
+//! row afterwards. A conflicting body under an already-decided key returns [`SubmitRefusal::KeyConflict`] carrying the
+//! durable [`Receipt`], and never before that receipt is durable.
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_fold_persisted::{
-    head::HeadState,
-    persisted::{ReadKey, ReadSet},
-};
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::{
     coord::{Cut, TimedCut},
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     labels::LabelScope,
+    retry_identity,
     timestamp::Timestamp,
 };
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
-use crate::transact::{Lookup, Receipt, db_writer::ReceiptRow};
+use crate::transact::Receipt;
 
 /// A transaction's identity: its receipt namespace (scoped transacts) and idempotency key.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -32,133 +27,15 @@ pub struct TxKey {
     pub key: Vec<u8>,
 }
 
-/// Default upper bound on `not_after - witnessed_lower` when a deployment names none (1 hour).
+/// Default upper bound on a retry key's horizon less the witnessed lower bound when a deployment names none (1 hour).
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);
 
-const CLIENT_KEY_TAG: u8 = 0x00;
-const SESSION_KEY_TAG: u8 = 0x01;
-const MIN_CLIENT_KEY_BYTES: usize = 16;
-const MAX_CLIENT_KEY_BYTES: usize = 64;
-
-/// Canonical principal identity digest in `rtdb$receipts`.
-///
-/// Principals absorb all receipt namespaces so two principals never share retry-key space.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct PrincipalKey(pub [u8; 32]);
-
-impl PrincipalKey {
-    /// Anonymous / unscoped principal digest used when no authenticated principal namespace applies.
-    pub const ANONYMOUS: Self = Self([0; 32]);
-
-    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
-        Self(bytes)
+/// Refuses a key outside the 16 to 64 bytes the ledger stores.
+pub fn validate_key(key: &[u8]) -> Result<()> {
+    if !(16..=64).contains(&key.len()) {
+        return Err(Anomaly::from_code(crate::errors::INVALID_IDEMPOTENCY_KEY, "An idempotency key must contain 16 to 64 bytes"));
     }
-
-    pub fn from_namespace(namespace: Option<[u8; 32]>) -> Self {
-        Self(namespace.unwrap_or([0; 32]))
-    }
-
-    /// Derives a principal key from a canonical Pass M principal identity string.
-    pub fn of_identity(identity: &str) -> Self {
-        let digest = Sha256::new()
-            .chain_update(b"rtdb.principal-key.v1\0")
-            .chain_update(identity.as_bytes())
-            .finalize();
-        Self(digest.into())
-    }
-
-    pub const fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-
-    pub fn as_namespace(&self) -> Option<[u8; 32]> {
-        (self.0 != [0; 32]).then_some(self.0)
-    }
-}
-
-/// Non-optional retry identity for every write submitted to the writer.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum RetryKey {
-    /// Client-supplied retry key: queryable through status-by-key on any replica.
-    Client(Vec<u8>),
-    /// Session-minted random 16-byte key for a keyless write: lives only for that commit call.
-    Session([u8; 16]),
-}
-
-impl RetryKey {
-    /// Constructs a validated client retry key (16..=64 bytes).
-    pub fn client(bytes: Vec<u8>) -> Result<Self> {
-        Self::validate_client(&bytes)?;
-        Ok(Self::Client(bytes))
-    }
-
-    pub fn validate_client(bytes: &[u8]) -> Result<()> {
-        if !(MIN_CLIENT_KEY_BYTES..=MAX_CLIENT_KEY_BYTES).contains(&bytes.len()) {
-            return Err(Anomaly::from_code(
-                crate::errors::INVALID_IDEMPOTENCY_KEY,
-                "An idempotency key must contain 16 to 64 bytes",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Constructs a session-minted retry key for a keyless write.
-    pub const fn session(nonce: [u8; 16]) -> Self {
-        Self::Session(nonce)
-    }
-
-    pub const fn is_client(&self) -> bool {
-        matches!(self, Self::Client(_))
-    }
-
-    pub fn as_bytes(&self) -> &[u8] {
-        match self {
-            Self::Client(bytes) => bytes.as_slice(),
-            Self::Session(nonce) => nonce.as_slice(),
-        }
-    }
-
-    /// Domain-tagged key bytes stored in `rtdb$receipts` so `Client` and `Session` keys cannot collide.
-    pub fn ledger_bytes(&self) -> Vec<u8> {
-        match self {
-            Self::Client(bytes) => {
-                let mut out = Vec::with_capacity(1 + bytes.len());
-                out.push(CLIENT_KEY_TAG);
-                out.extend_from_slice(bytes);
-                out
-            }
-            Self::Session(nonce) => {
-                let mut out = Vec::with_capacity(1 + nonce.len());
-                out.push(SESSION_KEY_TAG);
-                out.extend_from_slice(nonce);
-                out
-            }
-        }
-    }
-}
-
-/// The sole ledger identity in `rtdb$receipts`: `(Principal, RetryKey)`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct LedgerKey {
-    pub principal: PrincipalKey,
-    pub key: RetryKey,
-}
-
-impl LedgerKey {
-    pub const fn new(principal: PrincipalKey, key: RetryKey) -> Self {
-        Self { principal, key }
-    }
-
-    pub fn read_key(&self) -> ReadKey {
-        ReceiptRow::read_key(self.principal.as_namespace(), &self.key.ledger_bytes())
-    }
-
-    pub fn to_tx_key(&self) -> TxKey {
-        TxKey {
-            namespace: self.principal.as_namespace(),
-            key: self.key.ledger_bytes(),
-        }
-    }
+    Ok(())
 }
 
 /// Domain refusal produced by the retry-receipt ledger (Pass E §3.3, Pass N §3.1).
@@ -167,9 +44,10 @@ pub enum SubmitRefusal {
     /// A different request body was submitted under a `(Principal, RetryKey)` that already has a
     /// durable decided receipt. Never constructed from an unacknowledged speculative entry.
     KeyConflict { receipt: ProjectedReceipt },
-    /// The keeper-witnessed lower bound has reached `not_after`: unreceipted refusal.
+    /// The keeper-witnessed lower bound has reached the key's horizon `not_after`: unreceipted refusal.
     KeyExpired { not_after: Timestamp },
-    /// `not_after - witnessed_lower` exceeds the effective maximum retry window: refused, never clamped.
+    /// The horizon exceeds the witnessed lower bound by more than the effective maximum retry window: refused,
+    /// never clamped.
     KeyWindowTooLong { not_after: Timestamp, max_window: Duration },
 }
 
@@ -199,12 +77,12 @@ impl From<SubmitRefusal> for Anomaly {
             SubmitRefusal::KeyConflict { receipt } => conflicting_key_with(&receipt),
             SubmitRefusal::KeyExpired { not_after } => Anomaly::from_code(
                 crate::errors::KEY_EXPIRED,
-                "The retry key has reached its not_after bound",
+                "The retry key has reached its horizon",
             )
             .with_context("not-after-micros", not_after.0.into()),
             SubmitRefusal::KeyWindowTooLong { not_after, max_window } => Anomaly::from_code(
                 crate::errors::KEY_WINDOW_TOO_LONG,
-                "The retry key not_after exceeds the configured maximum retry window",
+                "The retry key's horizon exceeds the configured maximum retry window",
             )
             .with_context("not-after-micros", not_after.0.into())
             .with_context(
@@ -230,7 +108,7 @@ pub fn conflicting_key_with(ProjectedReceipt(receipt): &ProjectedReceipt) -> Ano
     .with_context("receipt-position", receipt.basis.position().into())
     .with_context("receipt-system-time-micros", receipt.system_time.0.into())
     .with_context("receipt-outcome", outcome.into());
-    if let Some(not_after) = receipt.not_after {
+    if let Some(not_after) = retry_identity::horizon(&receipt.key) {
         anomaly = anomaly.with_context("receipt-not-after-micros", not_after.0.into());
     }
     if let crate::transaction_api::settlement::Outcome::Refused { error } = &receipt.outcome {
@@ -250,7 +128,7 @@ pub fn effective_max_window(configured: Duration, history_window: Duration) -> D
     configured.min(history_window)
 }
 
-/// Judges a request's `not_after` horizon against the keeper-witnessed lower bound `witnessed_lower`
+/// Judges a fresh request's horizon `not_after` against the keeper-witnessed lower bound `witnessed_lower`
 /// and `max_window`. Refuses `KeyExpired` when `witnessed_lower >= not_after`, and refuses
 /// `KeyWindowTooLong` (never clamps!) when `not_after - witnessed_lower > max_window`.
 pub fn check_not_after(
@@ -268,86 +146,31 @@ pub fn check_not_after(
     Ok(())
 }
 
-/// Whether a receipt with horizon `not_after` must still be retained at `witnessed_lower`.
-///
-/// Retention uses the exact same `witnessed_lower < not_after` inequality as request admission,
-/// so a key can never be admitted after its receipt became eligible for collection.
-pub const fn receipt_retained(witnessed_lower: Timestamp, not_after: Timestamp) -> bool {
-    witnessed_lower.0 < not_after.0
+/// Judges the key of a request no receipt answers, at the greater of the admission's keeper sample `witnessed_lower` and
+/// the bound the head folded (`folded`), which a row may already have been dropped under. A perpetual key always passes.
+pub fn admit_key(
+    key: &[u8], witnessed_lower: Timestamp, folded: Option<Timestamp>, history_window: Duration,
+) -> std::result::Result<(), SubmitRefusal> {
+    let Some(horizon) = retry_identity::horizon(key) else { return Ok(()) };
+    let lower = folded.map_or(witnessed_lower, |folded| folded.max(witnessed_lower));
+    check_not_after(lower, horizon, effective_max_window(DEFAULT_MAX_RETRY_WINDOW, history_window))
 }
 
-/// Answer of a read-path status query over `rtdb$receipts` at a captured read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ReceiptStatus {
-    Decided(Receipt),
-    NotDecided,
-}
-
-/// Read-path status result answerable on any replica without contacting the writer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StatusRead {
-    pub status: ReceiptStatus,
-    /// The last system time assigned to a record contained in the captured head.
-    pub head_system_time: Timestamp,
-    /// The keeper-witnessed lower bound observed for the capture.
-    pub witnessed_lower: Timestamp,
-}
-
-/// Reads the status of `key` from `rtdb$receipts` at a captured `head` (Pass E §3.3).
-///
-/// Session-minted keys always read `NotDecided` because status by key is meaningful only for
-/// `RetryKey::Client`. A client key whose receipt is present and still retained at
-/// `witnessed_lower` answers `Decided(receipt)`; otherwise `NotDecided`.
-pub fn read_receipt_status(
-    head: &HeadState,
-    reads: &ReadSet,
-    key: &LedgerKey,
-    witnessed_lower: Timestamp,
-    facts: &dyn rtdb_format::log_record::RecordFacts,
-) -> Result<Lookup<StatusRead>> {
-    let head_system_time = head.cut().system_time;
-    if !key.key.is_client() {
-        return Ok(Lookup::Found(StatusRead {
-            status: ReceiptStatus::NotDecided,
-            head_system_time,
-            witnessed_lower,
-        }));
-    }
-    let namespace = key.principal.as_namespace();
-    let tagged = key.key.ledger_bytes();
-    crate::transact::receipts::lookup_view(reads, head, facts, |view| {
-        // A redacted receipt was decided, but its outcome is erased: unverifiable at its position, never `NotDecided`.
-        let status = match view.receipt(namespace, &tagged)?.map(crate::transact::receipts::Retained::body).transpose()? {
-            Some(stored)
-                if stored
-                    .receipt
-                    .not_after
-                    .is_none_or(|not_after| receipt_retained(witnessed_lower, not_after)) =>
-            {
-                ReceiptStatus::Decided(Receipt {
-                    replayed: true,
-                    ..stored.receipt
-                })
-            }
-            _ => ReceiptStatus::NotDecided,
-        };
-        Ok(StatusRead {
-            status,
-            head_system_time,
-            witnessed_lower,
-        })
-    })
+/// The refusal of a key the head's folded bound has passed. Its row may have been dropped, so whether the key was ever
+/// used is unknown, and no read of the row may tell the two cases apart.
+pub fn expired_key(horizon: Timestamp) -> Anomaly {
+    Anomaly::from(SubmitRefusal::KeyExpired { not_after: horizon }).with_prior_use_unknown()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::transaction_api::settlement::Outcome;
-    use rtdb_value::coord::Cut as Basis;
+    use rtdb_value::{coord::Cut as Basis, error::AnomalyCategory};
 
-    fn sample_receipt(not_after: Option<Timestamp>) -> Receipt {
+    fn sample_receipt(key: Vec<u8>) -> Receipt {
         Receipt {
-            key: vec![1; 16],
+            key,
             basis: Basis::new([2; 16], 7),
             system_time: Timestamp(1_000),
             outcome: Outcome::Then,
@@ -356,23 +179,7 @@ mod tests {
             adapter: None,
             reservation_guard: None, extension: None, admission: None,
             cancelled_deadlines: Vec::new(),
-            not_after,
         }
-    }
-
-    #[test]
-    fn client_and_session_keys_have_disjoint_ledger_encodings_and_principal_isolation() {
-        let raw = [9u8; 16];
-        let client = RetryKey::client(raw.to_vec()).unwrap();
-        let session = RetryKey::session(raw);
-        assert_ne!(client.ledger_bytes(), session.ledger_bytes());
-        assert!(client.is_client());
-        assert!(!session.is_client());
-
-        let alice = LedgerKey::new(PrincipalKey::of_identity("alice"), client.clone());
-        let bob = LedgerKey::new(PrincipalKey::of_identity("bob"), client);
-        assert_ne!(alice.principal, bob.principal);
-        assert_ne!(alice.to_tx_key(), bob.to_tx_key());
     }
 
     #[test]
@@ -402,20 +209,28 @@ mod tests {
     }
 
     #[test]
-    fn receipt_retention_shares_the_exact_not_after_boundary_with_admission() {
-        let not_after = Timestamp(5_000);
-        assert!(receipt_retained(Timestamp(4_999), not_after));
-        assert!(check_not_after(Timestamp(4_999), not_after, Duration::from_secs(10)).is_ok());
-        assert!(!receipt_retained(Timestamp(5_000), not_after));
-        assert!(matches!(
-            check_not_after(Timestamp(5_000), not_after, Duration::from_secs(10)),
-            Err(SubmitRefusal::KeyExpired { .. })
-        ));
+    fn admission_and_reclamation_share_the_exact_horizon() {
+        let key = retry_identity::bounded(Timestamp(5_000), &[1; 16]).unwrap();
+        let window = Duration::from_secs(10);
+        assert!(!retry_identity::expired(&key, Some(Timestamp(4_999))));
+        assert_eq!(admit_key(&key, Timestamp(4_999), None, window), Ok(()));
+        assert!(retry_identity::expired(&key, Some(Timestamp(5_000))));
+        let refused = Err(SubmitRefusal::KeyExpired { not_after: Timestamp(5_000) });
+        assert_eq!(admit_key(&key, Timestamp(5_000), None, window), refused);
+        assert_eq!(admit_key(&key, Timestamp(1), Some(Timestamp(5_000)), window), refused, "a lagging sample never readmits a key");
+        assert_eq!(admit_key(&[1; 16], Timestamp::MAX, Some(Timestamp::MAX), window), Ok(()), "a perpetual key has no horizon");
+    }
+
+    #[test]
+    fn an_expired_key_leaves_its_prior_use_unknown() {
+        let refused = expired_key(Timestamp(5_000));
+        assert_eq!(refused.code, crate::errors::KEY_EXPIRED);
+        assert!(refused.prior_use_unknown());
     }
 
     #[test]
     fn durable_key_conflict_carries_the_decided_receipt_diagnostics() {
-        let receipt = sample_receipt(Some(Timestamp(9_000)));
+        let receipt = sample_receipt(retry_identity::bounded(Timestamp(9_000), &[1; 16]).unwrap());
         let anomaly: Anomaly = SubmitRefusal::KeyConflict { receipt: ProjectedReceipt(receipt) }.into();
         assert_eq!(anomaly.category(), AnomalyCategory::Conflict);
         assert_eq!(anomaly.code, crate::errors::IDEMPOTENCY_KEY);

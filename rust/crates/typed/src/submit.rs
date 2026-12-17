@@ -1186,7 +1186,7 @@ impl Submit {
         }
         Self {
             fence_lineage: None,
-            database_id, retry_key: digest.finalize().to_vec(), guards: Vec::new(),
+            database_id, retry_key: rtdb_value::retry_identity::perpetual(digest.finalize().to_vec()), guards: Vec::new(),
             ops: vec![Mutation::SweepExpired(entries)], alternative: None, within: None,
         }
     }
@@ -1205,7 +1205,7 @@ impl Submit {
 
     pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {
         // The exact stage check makes retries idempotent even after the first receipt has retired.
-        let retry_key = [expiry.stamp, attempt].concat();
+        let retry_key = rtdb_value::retry_identity::perpetual([expiry.stamp, attempt].concat());
         Self {
             fence_lineage: None,
             database_id, retry_key, guards: Vec::new(), alternative: None, within: None,
@@ -1216,7 +1216,7 @@ impl Submit {
     pub fn index_stage_expiry(&self) -> Option<&crate::model::IndexStageExpiry> {
         let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
         (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && self.retry_key.len() == 64 && self.retry_key.starts_with(&expiry.stamp)).then_some(expiry)
+            && self.retry_key.len() == 64 && self.retry_key.starts_with(&rtdb_value::retry_identity::perpetual(expiry.stamp))).then_some(expiry)
     }
 
     pub fn names_index_expiry(&self) -> Option<usize> {
@@ -1752,14 +1752,15 @@ impl From<Recorded> for Evidence {
     }
 }
 
-/// The transaction key a submission's receipt is recorded under: `H(principal ‖ retry_key)`, as the adapter erase scopes its own.
+/// The transaction key a submission's receipt is recorded under: `H(principal ‖ retry_key)`, as the adapter erase scopes its
+/// own, in the class and under the horizon of `retry_key` ([`rtdb_value::retry_identity`]).
 pub fn receipt_key(principal: &Digest, retry_key: &[u8]) -> Vec<u8> {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.adapter.v1.submit\0");
     digest.update(principal);
     digest.update(b"\0");
     digest.update(retry_key);
-    digest.finalize().to_vec()
+    rtdb_value::retry_identity::derived(retry_key, digest.finalize().into())
 }
 
 /// The digest an applied receipt names its batch by: SHA-256 of the submit frame its record carries.

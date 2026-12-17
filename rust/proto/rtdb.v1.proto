@@ -141,6 +141,9 @@ message QueryFrame {
 }
 message Window { optional sint64 not_before_micros = 1; optional sint64 before_micros = 2; }
 message TransactRequest {
+  // The retry identity, 16 to 64 bytes. With the first bit set, the first 8 bytes are its horizon: that bit over the
+  // microseconds since the Unix epoch, big-endian. The key is refused from its horizon on. With the first bit clear it
+  // never expires. Every retry sends the same bytes.
   bytes key = 1;
   repeated string require = 2;
   Window window = 3;
@@ -149,12 +152,10 @@ message TransactRequest {
   repeated Op otherwise = 6;
   // Preconditions on the original state. CountAtMost uses WHEN_BEFORE here.
   repeated Guard requires = 7;
-  reserved 8, 9;
-  reserved "decision_clock_offer", "funded_appointment";
+  reserved 8, 9, 11;
+  reserved "decision_clock_offer", "funded_appointment", "not_after_micros";
   // Absent anchors the receipt at Home.
   Anchor anchor = 10;
-  // Client retry key validity cutoff in microseconds since Unix epoch.
-  optional sint64 not_after_micros = 11;
   // The database the transaction writes.
   string database = 12;
   rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 13;

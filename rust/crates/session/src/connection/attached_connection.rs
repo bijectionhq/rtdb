@@ -246,7 +246,7 @@ impl Node {
 
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
     /// ([`crate::connection::submit_placed_write`]), under the transaction's client `key` or, without one, a key minted
-    /// for this call, resubmitting within `min(statement_timeout, not_after)` (Pass N §3.1).
+    /// for this call, resubmitting within `min(statement_timeout, the key's horizon)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         let monotonic = self.monotonic();
@@ -283,9 +283,9 @@ impl Node {
     /// birth. A minted session key lives in one commit call on one attachment, which a rebind ends, so it is not bound.
     /// A node outside a cell has no bindings.
     async fn original_outcome(&self, key: &SubmissionKey, principal: &Principal, database: &Arc<Database>) -> Result<Option<SubmittedTx>> {
-        let (SubmissionKey::Client(client), Some(births)) = (key, self.key_births()) else { return Ok(None) };
+        let (SubmissionKey::Client(_), Some(births)) = (key, self.key_births()) else { return Ok(None) };
         let ledger_key = key.ledger_key();
-        let origin = births.bind(principal, &ledger_key, database.database_id(), Some(client.not_after), None).await?;
+        let origin = births.bind(principal, &ledger_key, database.database_id(), None).await?;
         let KeyOrigin::Rebound { original } = origin else { return Ok(None) };
         let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key).await? else { return Ok(None) };
         let settled = crate::connection::receipt_result(receipt, self.memory())?;

@@ -1052,7 +1052,7 @@ mod tests {
     async fn judge_preresolved_matches_fresh_dispatch_after_disjoint_put() -> Result<()> {
         compare_rebound(guarded_insert()).await?;
         let mut sql_style = literal_put(3, 2);
-        sql_style.window.not_after = Some(Timestamp(30_000_000));
+        sql_style.key = rtdb_value::retry_identity::bounded(Timestamp(30_000_000), &sql_style.key).unwrap();
         if let RowEffect::Put { rows, .. } = &mut sql_style.then.rows[0] {
             rows[0].valid = Some(rtdb_tx::valid_time::ValidTime::new(
                 rtdb_tx::valid_time::ValidTimeBound::TransactionMicros(0),
@@ -1163,11 +1163,11 @@ mod tests {
     async fn judge_preresolved_matches_fresh_dispatch_for_multi_row_puts() -> Result<()> {
         compare_rebound(multi_row_put(3, 100, 8, false, false)).await?;
         let mut sql_8 = multi_row_put(4, 200, 8, true, false);
-        sql_8.window.not_after = Some(Timestamp(30_000_000));
+        sql_8.key = rtdb_value::retry_identity::bounded(Timestamp(30_000_000), &sql_8.key).unwrap();
         compare_rebound(sql_8).await?;
 
         let mut sql_32 = multi_row_put(5, 300, 32, true, false);
-        sql_32.window.not_after = Some(Timestamp(30_000_000));
+        sql_32.key = rtdb_value::retry_identity::bounded(Timestamp(30_000_000), &sql_32.key).unwrap();
         compare_rebound(sql_32).await?;
 
         let mut multi_delete = delete(&[6; 16]);

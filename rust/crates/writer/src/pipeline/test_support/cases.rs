@@ -106,7 +106,7 @@ macro_rules! writer_case_helpers {
                 adapter: None,
                 request_digest: None,
                 request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
-                key: vec![key; 16],
+                key: rtdb_value::retry_identity::perpetual([key; 16]).to_vec(),
                 require: vec![],
                 window: Window::default(),
                 guards: vec![],

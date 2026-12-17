@@ -280,6 +280,13 @@ impl SegmentCompactor {
             charges.extend(reservations);
         }
         events.retain(|event| planner::matches_path(event.iid, path));
+        if let Some(floor) = job.retry_floor {
+            let mut kept = Vec::with_capacity(events.len());
+            for event in events {
+                if !expired_receipt(&event, floor)? { kept.push(event); }
+            }
+            events = kept;
+        }
         if let Some(mask) = &job.mask {
             let mut retained = 0;
             for row in 0..events.len() {
@@ -433,6 +440,17 @@ impl SegmentCompactor {
         }
         Ok(())
     }
+}
+
+/// Whether `event` writes the receipt of a bounded key whose horizon the witnessed bound `floor` reached. A redacted
+/// receipt shows no key, so nothing proves its horizon and it stays.
+fn expired_receipt(event: &PageEvent, floor: Timestamp) -> Result<bool> {
+    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
+    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+
+    if event.header().op != EventOp::Put { return Ok(false); }
+    let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;
+    Ok(matches!(key.as_ref(), Value::Binary(key) if rtdb_value::retry_identity::expired(key, Some(floor))))
 }
 
 fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {

@@ -206,7 +206,7 @@ impl Placed {
     pub async fn transact(&self, name: &str, effects: impl IntoIterator<Item = impl Into<Effects>>) -> Receipt {
         let key = self.keys.fetch_add(1, Ordering::Relaxed).to_be_bytes().repeat(2);
         let request = GuardedWrite {
-            key, require: Vec::new(), window: Window { not_before: None, before: None, not_after: None }, guards: Vec::new(),
+            key, require: Vec::new(), window: Window::default(), guards: Vec::new(),
             then: effects.into_iter().map(Into::into).collect(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
         };

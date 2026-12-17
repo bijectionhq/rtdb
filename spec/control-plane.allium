@@ -93,14 +93,11 @@
 -- Acceptance of a newer local terminal observation and ordering the first binding CAS serialize on the same cell's observation guard.
 -- The guarded CAS checks the exact actor while it owns that observation and keeps the guard through the conditional write.
 -- Control conditionally creates the immutable birth binding and reads the winning row on a concurrent create.
--- The same row records the Native key's first not_after as a required selection between a bounded horizon and an omitted horizon.
--- The winner's horizon follows the original birth through every subsequent lookup, including after Control reopens the directory.
--- Later requests cannot extend, remove or introduce that horizon.
+-- The issued key in the row carries its own horizon, so the binding records none and no later request can extend, remove or introduce one.
 -- The same immutable claim records the first quorum position of the original log, the authenticated receipt namespace and the lineage-derived anchor.
--- A certified serving node can present a later confirmed position and the original log's witnessed lower time to Control.
--- Only the exact claim can retire, at or above its first position and strictly past its bounded cutoff.
--- Control verifies the serving route and current actor, deletes under the observed tag and claims the resulting read again.
--- A replacement under a different tag survives a delayed retirement.
+-- A binding is never deleted, because Control holds no witnessed time of the original log and could not tell a deleted binding from a key never used.
+-- A key past its horizon keeps its binding, and the original database refuses it KeyExpired with prior use unknown, so it is never admitted at another birth.
+-- The directory therefore grows by one row for each client key used in the cell.
 -- A changed name cannot replace that binding, and unreadable or conflicting evidence leaves prior use unknown.
 -- Nodes, followers, workers and ingress cannot read or enumerate the directory through the backing store.
 -- The directory is independent of database disposal.

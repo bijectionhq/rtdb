@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, InterruptedKind, Kind, OutcomeEffect, Result, Retry},
+        error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, InterruptedKind, Kind, NotFoundKind, OutcomeEffect, Result, Retry},
         id::Place,
         labels::DecisionVisibility,
         position::{TransactionKey, TxId},
@@ -108,7 +108,7 @@ enum Decided {
 
 /// Has `writer` decide the write under its single logical key (`submitting.key().ledger_key()` in the principal's receipt
 /// `namespace`, the ledger slot a Native keyed write of the same actor decides in), with the key's
-/// `not_after` on every request, re-resolving unread claim conflicts under the same key and resubmitting non-deciding
+/// horizon on every request, re-resolving unread claim conflicts under the same key and resubmitting non-deciding
 /// replies through [`submit`] (Pass N §3.1, N-2, N-6: one key per logical transaction, no attempt keys). Every request
 /// carries the provenance of the Permit that `admitted` the write, which the writer commits with its events.
 /// An unrecorded claim conflict decides nothing under the key: it leaves an earlier send of unknown fate in doubt.
@@ -142,7 +142,7 @@ async fn decide(
             },
         };
         anchor = resolved.ops.anchor();
-        let request = resolved.ops.guarded(key.clone(), submitting.not_after(), resolved.claim, fingerprint, memory)?
+        let request = resolved.ops.guarded(key.clone(), resolved.claim, fingerprint, memory)?
             .with_receipt_namespace(*namespace)
             .with_visibility(resolved.visibility)
             .with_permit_provenance(admitted.cloned())?;
@@ -163,10 +163,11 @@ async fn decide(
 }
 
 /// The receipt `writer` holds for `key` in `namespace` at `anchor`; none for a key it has not decided there, or is still
-/// deciding.
+/// deciding. A key past its horizon is neither: its prior use is unknown, and the write is never resolved again under it.
 async fn recorded(writer: &dyn Writer, key: &[u8], namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
     match writer.tx_status_at(key, namespace, anchor, cancellation).await {
         Ok(receipt) => Ok(Some(receipt)),
+        Err(error) if matches!(error.kind, Kind::NotFound(NotFoundKind::KeyExpired)) => Err(error),
         Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Busy) => Ok(None),
         Err(error) => Err(error),
     }
@@ -251,7 +252,7 @@ mod tests {
     const ALICE: [u8; 32] = [0xA1; 32];
 
     fn client_key() -> SubmissionKey {
-        SubmissionKey::Client(ClientKey::new(b"order-7".to_vec(), Timestamp::MAX).unwrap())
+        SubmissionKey::Client(ClientKey::until(Timestamp::MAX, b"order-7-nonce-16").unwrap())
     }
 
     fn now() -> Timestamp {
@@ -333,7 +334,7 @@ mod tests {
             let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
                 key: request.key.clone(), basis: rtdb_value::coord::Cut::new([1; 16], writer.decided.len() as u64 + 1),
                 system_time: Timestamp(1), outcome: outcome.clone(), replayed: false, erasure: None, adapter: None,
-                cancelled_deadlines: Vec::new(), not_after: None, reservation_guard: None, extension: None, admission: None,
+                cancelled_deadlines: Vec::new(), reservation_guard: None, extension: None, admission: None,
             }.into();
             if !matches!(outcome, Outcome::Otherwise { .. }) {
                 writer.decided.insert(request.key, (fingerprint, receipt.clone()));

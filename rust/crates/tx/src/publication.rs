@@ -409,12 +409,13 @@ pub fn manifest_digest<'a>(parts: impl IntoIterator<Item = (&'a PartKey, &'a Dig
     digest.finalize().into()
 }
 
-/// One key per principal and publication within the database's receipt ledger.
+/// One key per principal and publication within the database's receipt ledger, in the class and under the horizon of `key`.
 pub fn receipt_key(principal: &Digest, key: &[u8]) -> Vec<u8> {
-    Sha256::new_with_prefix(b"rtdb.data.v1/publish\0")
+    let digest = Sha256::new_with_prefix(b"rtdb.data.v1/publish\0")
         .chain_update(principal)
         .chain_update(key)
-        .finalize().to_vec()
+        .finalize();
+    rtdb_value::retry_identity::derived(key, digest.into())
 }
 
 /// What a Publish retry can prove after the acknowledged staging release.

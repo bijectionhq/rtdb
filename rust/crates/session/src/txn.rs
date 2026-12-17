@@ -1,7 +1,7 @@
 //! Client retry keys and the call-local [`Submitting`] write-resubmission transient (Pass N §3.1, N-1..N-6).
 //!
 //! - The session's transaction value is [`crate::session::TxnState`]; its characteristics codes are here.
-//! - [`TxnCharacteristics`] carries `ClientKey { nonce, not_after }` on the read-write arm alone;
+//! - [`TxnCharacteristics`] carries a [`ClientKey`] on the read-write arm alone;
 //!   changing characteristics after the first statement or switching a keyed transaction to
 //!   `READ ONLY` is refused with `IncorrectKind::TransactionCharacteristicsFixed` (`25001`).
 //! - The session's settings are [`crate::settings::SessionSettings`]; they never carry a capability chain or retry key.
@@ -20,6 +20,7 @@ use rtdb_value::{
     error::{
         Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
     },
+    retry_identity,
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -54,23 +55,34 @@ pub const SERIALIZATION_FAILURE: Code = Code::new(
     Kind::Conflict(ConflictKind::SerializationFailure),
 );
 
-/// Client-chosen retry key for a read-write transaction (`BEGIN ... KEY '<nonce>' UNTIL <ts>`).
+/// Client-chosen retry key for a read-write transaction: the opaque bytes of one bounded retry identity
+/// ([`rtdb_value::retry_identity`]), whose horizon no separate field can change. The client sends the same bytes for every
+/// retry of one logical transaction, and never mints another key for one whose outcome is unknown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientKey {
-    pub nonce: Vec<u8>,
-    pub not_after: Timestamp,
+    bytes: Vec<u8>,
+    not_after: Timestamp,
 }
 
 impl ClientKey {
-    pub fn new(nonce: Vec<u8>, not_after: Timestamp) -> Result<Self> {
-        if nonce.is_empty() || nonce.len() > 64 {
-            return Err(Anomaly::from_code(
-                crate::errors::INVALID_CLIENT_KEY,
-                "Client retry key nonce must be 1 to 64 bytes",
-            ));
-        }
-        Ok(Self { nonce, not_after })
+    /// The key `bytes` hold. Bytes that carry no horizon are refused: a session key never outlives its own.
+    pub fn new(bytes: Vec<u8>) -> Result<Self> {
+        rtdb_tx::ledger::validate_key(&bytes)?;
+        let not_after = retry_identity::horizon(&bytes).ok_or_else(|| Anomaly::from_code(
+            crate::errors::INVALID_CLIENT_KEY,
+            "A client retry key must carry its horizon",
+        ))?;
+        Ok(Self { bytes, not_after })
     }
+
+    /// A new key for one logical transaction, valid until `not_after`, under a `nonce` of 16 to 56 bytes.
+    pub fn until(not_after: Timestamp, nonce: &[u8]) -> Result<Self> {
+        Ok(Self { bytes: retry_identity::bounded(not_after, nonce)?, not_after })
+    }
+
+    pub fn as_bytes(&self) -> &[u8] { &self.bytes }
+
+    pub fn not_after(&self) -> Timestamp { self.not_after }
 }
 
 /// Sealed transaction access mode: only the read-write arm carries a [`ClientKey`].
@@ -109,28 +121,7 @@ impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics 
         match wire.access {
             Some(Access::ReadOnly(_)) => Ok(Self::ReadOnly),
             Some(Access::ReadWrite(rw)) => {
-                let key = match rw.key {
-                    None => None,
-                    Some(wire_key) => {
-                        let ts = wire_key.not_after.ok_or_else(|| {
-                            Anomaly::from_code(
-                                crate::errors::INVALID_CLIENT_KEY,
-                                "ClientKey requires not_after timestamp",
-                            )
-                        })?;
-                        let micros = ts
-                            .seconds
-                            .checked_mul(1_000_000)
-                            .and_then(|s| s.checked_add(i64::from(ts.nanos / 1_000)))
-                            .ok_or_else(|| {
-                                Anomaly::from_code(
-                                    crate::errors::INVALID_CLIENT_KEY,
-                                    "ClientKey not_after timestamp overflow",
-                                )
-                            })?;
-                        Some(ClientKey::new(wire_key.nonce, Timestamp(micros))?)
-                    }
-                };
+                let key = rw.key.map(|key| ClientKey::new(key.identity)).transpose()?;
                 Ok(Self::ReadWrite { key })
             }
             None => Err(Anomaly::from_code(
@@ -152,12 +143,12 @@ const MAX_BACKOFF: Duration = Duration::from_millis(500);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubmissionKey {
     Client(ClientKey),
-    Session { nonce: [u8; 16], not_after: Timestamp },
+    Session(ClientKey),
 }
 
 impl SubmissionKey {
     /// The key a write commits under: its transaction's client key, or, without one, a random 128-bit `Session` key
-    /// minted at commit start `now` whose `not_after` is `now` plus the resubmission budget (the statement timeout, or
+    /// minted at commit start `now` whose horizon is `now` plus the resubmission budget (the statement timeout, or
     /// [`MINTED_KEY_WINDOW`] without one), under the writer's cap.
     pub fn for_commit(client: Option<ClientKey>, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
         match client {
@@ -166,24 +157,17 @@ impl SubmissionKey {
                 let window = statement_timeout.filter(|timeout| !timeout.is_zero()).unwrap_or(MINTED_KEY_WINDOW)
                     .min(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW);
                 let micros = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
-                Self::Session { nonce: uuid::Uuid::new_v4().into_bytes(), not_after: Timestamp(now.0.saturating_add(micros)) }
+                let not_after = Timestamp(now.0.saturating_add(micros).max(0));
+                Self::Session(ClientKey { bytes: retry_identity::minted(not_after, uuid::Uuid::new_v4().into_bytes()), not_after })
             }
         }
     }
 
-    pub fn nonce_bytes(&self) -> &[u8] {
-        match self {
-            Self::Client(key) => &key.nonce,
-            Self::Session { nonce, .. } => nonce,
-        }
+    fn identity(&self) -> &ClientKey {
+        match self { Self::Client(key) | Self::Session(key) => key }
     }
 
-    pub fn not_after(&self) -> Timestamp {
-        match self {
-            Self::Client(key) => key.not_after,
-            Self::Session { not_after, .. } => *not_after,
-        }
-    }
+    pub fn not_after(&self) -> Timestamp { self.identity().not_after }
 
     /// Whether the writer may already hold a decision under this key from an earlier commit call: only a client key
     /// outlives one call.
@@ -191,17 +175,18 @@ impl SubmissionKey {
         matches!(self, Self::Client(_))
     }
 
-    /// The key the writer's ledger slot holds this submission under, scoped to the key's kind so a client nonce never
-    /// names a minted key. The owner never enters the key: like a Native keyed write, a SQL submission is decided in its
-    /// principal's receipt namespace (`Principal::receipt_namespace`), which the request carries as the slot's
+    /// The key the writer's ledger slot holds this submission under, scoped to the key's kind so a client key never
+    /// names a minted key, and under the same horizon, so the stored row alone shows when it may be dropped. The owner
+    /// never enters the key: like a Native keyed write, a SQL submission is decided in its principal's receipt namespace (`Principal::receipt_namespace`), which the request carries as the slot's
     /// namespace, so the Control birth binding of `(actor, key)` names exactly the slot the original commit decided in.
     pub fn ledger_key(&self) -> Vec<u8> {
         let mut hash = Sha256::new();
-        hash.update(b"rtdb.session/retry-key/v4\0");
-        hash.update([match self { Self::Client(_) => 0u8, Self::Session { .. } => 1u8 }]);
-        hash.update((self.nonce_bytes().len() as u64).to_be_bytes());
-        hash.update(self.nonce_bytes());
-        hash.finalize().to_vec()
+        hash.update(b"rtdb.session/retry-key/v5\0");
+        hash.update([match self { Self::Client(_) => 0u8, Self::Session(_) => 1u8 }]);
+        let key = self.identity().as_bytes();
+        hash.update((key.len() as u64).to_be_bytes());
+        hash.update(key);
+        retry_identity::derived(key, hash.finalize().into())
     }
 }
 
@@ -514,6 +499,12 @@ mod tests {
         }
     }
 
+    fn client_key(name: &[u8], not_after: Timestamp) -> ClientKey {
+        let mut nonce = [0; 16];
+        nonce[..name.len()].copy_from_slice(name);
+        ClientKey::until(not_after, &nonce).unwrap()
+    }
+
     fn overloaded(retry_after: Duration) -> Anomaly {
         Anomaly::from_code(Code::new("rtdb.test/overloaded", Kind::Busy(BusyKind::Overloaded(Overload::Connections))), "overloaded")
             .with_retry_after(retry_after)
@@ -525,31 +516,37 @@ mod tests {
 
     #[test]
     fn a_client_key_is_kept_and_a_keyless_commit_mints_a_session_key_within_its_budget() {
-        let client = ClientKey::new(b"order-7".to_vec(), Timestamp(9_000_000)).unwrap();
+        let client = client_key(b"order-7", Timestamp(9_000_000));
         assert_eq!(SubmissionKey::for_commit(Some(client.clone()), Timestamp(1), None), SubmissionKey::Client(client));
         let minted = SubmissionKey::for_commit(None, Timestamp(1_000_000), Some(Duration::from_secs(5)));
-        assert!(matches!(minted, SubmissionKey::Session { not_after: Timestamp(6_000_000), .. }));
+        assert!(matches!(&minted, SubmissionKey::Session(key) if key.not_after() == Timestamp(6_000_000)));
         assert!(!minted.resumable());
         let unbounded = SubmissionKey::for_commit(None, Timestamp(0), None);
         assert_eq!(unbounded.not_after(), Timestamp(MINTED_KEY_WINDOW.as_micros() as i64));
-        assert_ne!(SubmissionKey::for_commit(None, Timestamp(0), None).nonce_bytes(), unbounded.nonce_bytes());
+        assert_ne!(SubmissionKey::for_commit(None, Timestamp(0), None), unbounded);
     }
 
     #[test]
     fn a_ledger_key_is_stable_per_nonce_and_kind() {
-        let key = |nonce: &[u8]| SubmissionKey::Client(ClientKey::new(nonce.to_vec(), Timestamp(9)).unwrap());
+        let key = |nonce: &[u8]| SubmissionKey::Client(client_key(nonce, Timestamp(9)));
         assert_eq!(key(b"order-7").ledger_key(), key(b"order-7").ledger_key());
         assert_ne!(key(b"order-7").ledger_key(), key(b"order-8").ledger_key());
-        let nonce = [7u8; 16];
-        let session = SubmissionKey::Session { nonce, not_after: Timestamp(9) };
-        assert_ne!(session.ledger_key(), key(&nonce).ledger_key(), "a client nonce never names a minted key");
-        assert_eq!(session.ledger_key().len(), 32);
-        rtdb_tx::ledger::RetryKey::validate_client(&key(b"order-7").ledger_key()).unwrap();
+        let session = SubmissionKey::Session(client_key(b"order-7", Timestamp(9)));
+        assert_ne!(session.ledger_key(), key(b"order-7").ledger_key(), "a client key never names a minted key");
+        assert_eq!(retry_identity::horizon(&session.ledger_key()), Some(Timestamp(9)), "the stored key keeps the horizon");
+        rtdb_tx::ledger::validate_key(&key(b"order-7").ledger_key()).unwrap();
+    }
+
+    #[test]
+    fn a_client_key_without_a_horizon_is_refused() {
+        assert_eq!(ClientKey::new(vec![1; 16]).unwrap_err().code, crate::errors::INVALID_CLIENT_KEY);
+        let key = client_key(b"order-7", Timestamp(9));
+        assert_eq!(ClientKey::new(key.as_bytes().to_vec()).unwrap(), key);
     }
 
     #[test]
     fn the_budget_is_the_earlier_of_the_statement_deadline_and_not_after() {
-        let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(5_000_000) };
+        let key = SubmissionKey::Session(client_key(b"k", Timestamp(5_000_000)));
         assert_eq!(Submitting::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(1))).budget_end(), Timestamp(2_000_000));
         assert_eq!(Submitting::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(10))).budget_end(), Timestamp(5_000_000));
         assert_eq!(Submitting::new(key, Timestamp(1_000_000), None).budget_end(), Timestamp(5_000_000));
@@ -557,7 +554,7 @@ mod tests {
 
     #[test]
     fn wall_regression_during_a_send_cannot_reopen_the_retry_budget() {
-        let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(60_000) };
+        let key = SubmissionKey::Session(client_key(b"k", Timestamp(60_000)));
         let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
         machine.admit(Timestamp(50_000), false).unwrap();
         let reply = overloaded(Duration::from_millis(10));
@@ -571,7 +568,7 @@ mod tests {
 
     #[test]
     fn a_late_retry_wakeup_exhausts_the_budget_without_counting_elapsed_wall_time_twice() {
-        let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(60_000) };
+        let key = SubmissionKey::Session(client_key(b"k", Timestamp(60_000)));
         let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
         let busy = overloaded(Duration::from_millis(20));
         assert!(matches!(machine.on_not_decided(Timestamp(0), &busy), RetryAction::Wait(_)));
@@ -587,7 +584,7 @@ mod tests {
         let wall = SteppingClock::new(0);
         let timer = SteppingClock::new(0);
         let cancel = CancellationToken::new();
-        let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(60_000) };
+        let key = SubmissionKey::Session(client_key(b"k", Timestamp(60_000)));
         let mut sub = Submitting::new(key.clone(), Timestamp(0), None);
         let busy = overloaded(Duration::from_millis(40));
         sub.not_decided(&busy, &wall, &timer, &cancel).await.unwrap();
@@ -605,7 +602,7 @@ mod tests {
     #[tokio::test]
     async fn submitting_ends_deadline_exceeded_from_clean_and_preserves_retry_after() {
         let clock = SteppingClock::new(1_000_000);
-        let key = SubmissionKey::Client(ClientKey::new(b"k1".to_vec(), Timestamp(1_050_000)).unwrap());
+        let key = SubmissionKey::Client(client_key(b"k1", Timestamp(1_050_000)));
         let mut sub = Submitting::new(key, Timestamp(1_000_000), Some(Duration::from_secs(10)));
         let cancel = CancellationToken::new();
         let ended = loop {
@@ -620,7 +617,7 @@ mod tests {
     #[tokio::test]
     async fn submitting_ends_completion_unknown_when_in_doubt_at_budget_lapse() {
         let clock = SteppingClock::new(1_000_000);
-        let key = SubmissionKey::Session { nonce: [7u8; 16], not_after: Timestamp(1_020_000) };
+        let key = SubmissionKey::Session(client_key(&[7; 16], Timestamp(1_020_000)));
         let mut sub = Submitting::new(key, Timestamp(1_000_000), None);
         let cancel = CancellationToken::new();
         let ended = loop {
@@ -635,7 +632,7 @@ mod tests {
     #[tokio::test]
     async fn a_non_deciding_reply_after_a_lost_send_keeps_the_outcome_unknown() {
         let clock = SteppingClock::new(0);
-        let key = SubmissionKey::Session { nonce: [9u8; 16], not_after: Timestamp(1_000_000) };
+        let key = SubmissionKey::Session(client_key(&[9; 16], Timestamp(1_000_000)));
         let mut sub = Submitting::new(key, Timestamp(0), None);
         let cancel = CancellationToken::new();
         sub.in_doubt(&link_lost(), &clock, &clock, &cancel).await.unwrap();
@@ -649,7 +646,7 @@ mod tests {
 
     #[test]
     fn a_fenced_resend_or_a_cancel_after_a_lost_send_keeps_the_outcome_unknown() {
-        let key = SubmissionKey::Session { nonce: [3u8; 16], not_after: Timestamp(10_000_000) };
+        let key = SubmissionKey::Session(client_key(&[3; 16], Timestamp(10_000_000)));
         let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
         machine.admit(Timestamp(0), false).unwrap();
         assert!(matches!(machine.on_in_doubt(Timestamp(1_000), &link_lost()), RetryAction::Wait(_)));
@@ -665,7 +662,7 @@ mod tests {
 
     #[test]
     fn an_undecided_end_keeps_its_reason_and_reports_the_outcome_unknown_only_after_a_lost_send() {
-        let key = SubmissionKey::Session { nonce: [4u8; 16], not_after: Timestamp(10_000_000) };
+        let key = SubmissionKey::Session(client_key(&[4; 16], Timestamp(10_000_000)));
         let refusal = || Anomaly::from_code(Code::new("rtdb.test/erasure-behind", Kind::Busy(BusyKind::ErasureBehind)), "behind");
         let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
         let clean = machine.settle(refusal());
@@ -680,7 +677,7 @@ mod tests {
     #[tokio::test]
     async fn submitting_returns_cancelled_when_cancelled_before_send() {
         let clock = SteppingClock::new(0);
-        let key = SubmissionKey::Session { nonce: [1u8; 16], not_after: Timestamp(1_000_000) };
+        let key = SubmissionKey::Session(client_key(&[1; 16], Timestamp(1_000_000)));
         let mut sub = Submitting::new(key, Timestamp(0), None);
         let cancel = CancellationToken::new();
         cancel.cancel();
@@ -691,7 +688,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancel_while_a_send_is_outstanding_is_completion_unknown() {
-        let key = SubmissionKey::Session { nonce: [2u8; 16], not_after: Timestamp(1_000_000) };
+        let key = SubmissionKey::Session(client_key(&[2; 16], Timestamp(1_000_000)));
         let mut sub = Submitting::new(key, Timestamp(0), None);
         let cancel = CancellationToken::new();
         let outstanding = async {
@@ -724,9 +721,9 @@ mod tests {
                 _ => Some(Duration::from_millis(5 + (next_u64(&mut rng) % 4_000))),
             };
             let key = if seed % 2 == 0 {
-                SubmissionKey::Client(ClientKey::new(format!("seed-{seed}").into_bytes(), not_after).unwrap())
+                SubmissionKey::Client(client_key(format!("seed-{seed}").as_bytes(), not_after))
             } else {
-                SubmissionKey::Session { nonce: [(seed & 0xFF) as u8; 16], not_after }
+                SubmissionKey::Session(client_key(&[(seed & 0xFF) as u8; 16], not_after))
             };
 
             let mut machine = SubmittingMachine::new(key, Timestamp(start_us), stmt_timeout);

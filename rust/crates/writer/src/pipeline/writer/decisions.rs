@@ -283,7 +283,7 @@ impl Writes<'_> {
         if request.validates_only() {
             let now = match witnessed {
                 Some(time) => time.lower(),
-                None if request.window.not_before.is_some() || request.window.not_after.is_some() => self.database.keeper_time().await?.lower(),
+                None if request.window.not_before.is_some() || request.retry_horizon().is_some() => self.database.keeper_time().await?.lower(),
                 None => self.database.durable_transactions().cut().system_time,
             };
             let mut validating = match self.database.seat.phase.serving() {
@@ -449,19 +449,16 @@ impl Writes<'_> {
                         }
                         Some(_) => false,
                     };
-                    let fits_not_after = fits_before && match request.window.not_after {
+                    let fits_horizon = fits_before && match request.retry_horizon() {
                         None => true,
                         Some(horizon) => {
-                            let max_window = rtdb_tx::ledger::effective_max_window(
-                                rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW, writer.pipeline.meta().history_window(),
-                            );
                             let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
                             let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
                             lower > Timestamp::MIN && assigned < horizon
-                                && rtdb_tx::ledger::check_not_after(lower, horizon, max_window).is_ok()
+                                && request.admit_key(lower, writer.pipeline.meta()).is_ok()
                         }
                     };
-                    if fits_not_after {
+                    if fits_horizon {
                         decided_wall_us = Some(local);
                         (lower, census_moment)
                     } else {

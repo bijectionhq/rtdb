@@ -1,10 +1,7 @@
 use rtdb_tx::transact::Receipt;
 use rtdb_value::{labels::{LabelScope, ReaderScope}, error::Result, id::Place, timestamp::Timestamp};
 
-use super::{DatabaseHandle, read_files::ReadBudget};
-
-/// The bytes one read-path receipt status lookup may hold, charged to the database's read memory.
-const RECEIPT_STATUS_READ_BYTES: u64 = 16 << 20;
+use super::DatabaseHandle;
 use super::transaction::{AnchorRouter, AnchoredRequest, OrderedReceipt, OrderedTransaction};
 
 impl DatabaseHandle {
@@ -99,36 +96,5 @@ impl DatabaseHandle {
 
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<OrderedReceipt> {
         self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Into::into)
-    }
-    /// Read-path status lookup for `key` over `rtdb$receipts` at a captured read (Pass E §3.3).
-    ///
-    /// Answerable on any replica without contacting the writer.
-    pub async fn receipt_status(
-        &self,
-        key: &rtdb_tx::ledger::LedgerKey,
-        witnessed_lower: Timestamp,
-    ) -> Result<rtdb_tx::ledger::StatusRead> {
-        let head = self.current_head().await?;
-        self.receipt_status_at(head.fold(), key, witnessed_lower).await
-    }
-
-    /// Read-path status lookup for `key` over `rtdb$receipts` at an explicit captured `head`.
-    pub async fn receipt_status_at(
-        &self,
-        head: &rtdb_fold_persisted::head::HeadState,
-        key: &rtdb_tx::ledger::LedgerKey,
-        witnessed_lower: Timestamp,
-    ) -> Result<rtdb_tx::ledger::StatusRead> {
-        let mut admission = ReadBudget::bounded(self.buffers.read_memory(), RECEIPT_STATUS_READ_BYTES)?;
-        let initial = std::collections::BTreeSet::from([key.read_key()]);
-        let (status, _) = rtdb_tx::transact::read_until(
-            head,
-            &self.buffers,
-            &mut admission.0,
-            initial,
-            |reads| rtdb_tx::ledger::read_receipt_status(head, reads, key, witnessed_lower, self.record_facts()),
-        )
-        .await?;
-        Ok(status)
     }
 }

@@ -198,7 +198,7 @@ impl Handler for NodeHandler {
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-            | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RetireReceiptBirth { .. } => {
+            | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
@@ -322,7 +322,7 @@ impl Handler for FollowerHandler {
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-            | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RetireReceiptBirth { .. } => {
+            | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };

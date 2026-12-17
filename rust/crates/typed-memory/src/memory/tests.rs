@@ -409,6 +409,31 @@ fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
 }
 
 #[test]
+fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_refused_from_there_on() {
+    let mut database = MemoryDatabase::create([1; 16], [2; 32]);
+    let principal = [3; 32];
+    let scope = DecisionVisibility::unrestricted();
+    let request = |horizon, value| Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        retry_key: rtdb_value::retry_identity::bounded(Timestamp(horizon), &[7; 16]).unwrap(),
+        guards: vec![],
+        ops: vec![Mutation::SetGlobal { key: b"installed-program".to_vec(), value_digest: [value; 32] }],
+        alternative: None,
+        within: None,
+    };
+    assert_eq!(database.submit(&request(10, 1), principal, &scope, Timestamp(10)), Err(Refusal::KeyExpired), "a horizon already reached admits nothing");
+    let first = database.submit(&request(100, 1), principal, &scope, Timestamp(20)).unwrap();
+    database.witness_time(Timestamp(99));
+    assert_eq!(database.submit(&request(100, 1), principal, &scope, Timestamp(120)).unwrap(), first);
+    database.witness_time(Timestamp(100));
+    let head = database.head;
+    assert_eq!(database.submit(&request(100, 1), principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
+    assert_eq!(database.submit(&request(100, 2), principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
+    assert_eq!(database.head, head);
+}
+
+#[test]
 fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
     use rtdb_typed::submit::GlobalRef;
 

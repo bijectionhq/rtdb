@@ -401,7 +401,15 @@ rule CommitTransaction {
 -- An in-place restore leaves every receipt row in place, and the row's position against the restored intervals says whether the restore undid it (history.allium UndoneReceiptReadsAsRedacted).
 -- Every retained-receipt lookup that finds an undone row answers it as a redacted receipt, RetryUnverifiable at its recorded position with key-relative MAY_HAVE_APPLIED, with or without a ticket (every SQL session commit included), and TxStatus answers the same.
 -- The undone receipt is evidence that the key was used, not that its effect survives, and it grants no fresh decision under that key: an APPLIED reported before the restore is answered MAY_HAVE_APPLIED and is never applied again under the same key.
--- A later not_after does not change the key, so it never turns an undone or lapsed key into a fresh one.
+-- A retry identity holds its own horizon: a key whose first byte has its top bit set is bounded and carries its horizon in its first 8 bytes, and any other key is perpetual (value retry_identity).
+-- No request, receipt or fingerprint carries a horizon beside the key, so the same key cannot be presented under another horizon: other horizon bytes are another key.
+-- A bounded key at or past its horizon at the keeper-witnessed lower bound of the folded head refuses KeyExpired with MAY_HAVE_APPLIED, judged from the key before its row is read.
+-- A row compaction dropped, a row it has not reached and a row that never existed therefore answer alike, and the refusal claims nothing about what the key decided.
+-- No host wall clock expires a key that may have been used: a horizon only the fresh keeper sample has reached refuses a key whose row the decision has just proved absent.
+-- Compaction of the receipts table drops the row of a bounded key whose horizon the witnessed bound of its planning root has reached, and no other live receipt row.
+-- Every head that can read the compacted file folds that root or a later one, and the witnessed bound never falls through restore, reopen, fork, declared loss or an imported birth, so the key stays refused wherever its row is gone.
+-- A perpetual key keeps its row for the life of its lineage, and a redacted row shows no key and so is kept as well.
+-- A caller mints one identity for one logical operation and keeps its bytes through every retry, and never mints another one for an operation whose outcome is unknown.
 -- The undone row keeps its body until an erase covers a unit it depends on, as every receipt row does, and no answer discloses it.
 -- The embedded engine keeps the same law by turning each receipt recorded above the cap into an occupied receipt without comparable body, answered RetryUnverifiable at its recorded position with MAY_HAVE_APPLIED.
 -- Reading an undone cut and redeeming a reservation grant keep their own effect and admission rules.
@@ -514,6 +522,9 @@ invariant EveryTypedRecordBindsItsCanonicalFingerprint {
 
 entity KeyedAttempt {
     -- A typed Submit, Publish or native Transact attempt under a retry key at its ordering owner.
+    -- The key carries a horizon the folded witnessed lower bound has reached.
+    horizon_reached: Boolean
+    refused_expired: Boolean
     retained_receipt: Boolean
     comparable: Boolean
     fingerprint_matches: Boolean
@@ -526,12 +537,28 @@ entity KeyedAttempt {
 rule ReplayRetainedReceiptBeforeFreshAdmission {
     -- Fresh checks are the current fence incarnation and enrollment, serving scope, authority, generation and reservation ticket admission.
     when: KeyedAttemptOrdered(attempt)
-    requires: attempt.retained_receipt and attempt.comparable and attempt.fingerprint_matches
+    requires: not attempt.horizon_reached and attempt.retained_receipt and attempt.comparable and attempt.fingerprint_matches
     ensures:
         attempt.replayed = true
         attempt.fresh_checks_run = false
         attempt.turn_spent = false
         attempt.position_assigned = false
+}
+
+rule RefuseExpiredKeyBeforeReadingItsReceipt {
+    when: KeyedAttemptOrdered(attempt)
+    requires: attempt.horizon_reached
+    ensures:
+        attempt.refused_expired = true
+        attempt.replayed = false
+        attempt.turn_spent = false
+        attempt.position_assigned = false
+}
+
+invariant AnExpiredKeyDecidesNothing {
+    -- The refusal does not depend on retained_receipt, so reclaiming the row changes no answer.
+    for attempt in KeyedAttempt:
+        attempt.horizon_reached implies (attempt.refused_expired and not attempt.replayed and not attempt.position_assigned)
 }
 
 invariant AReplayedAttemptSpendsNothing {
@@ -617,19 +644,18 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- An FFI database handle reports listeners while its node is open and refuses listener queries after the database is closed.
 -- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
 -- A writing transaction alone carries a client retry key, declared before its first statement.
--- A writing transaction's commit is sent to the writer under its client key with that key's not_after; a keyless commit is sent under a session key minted for that commit call, whose not_after is the commit start plus its resubmission budget, and which never leaves the call.
--- A session commit is decided in the ledger slot a Native keyed write uses: its key's kind-tagged ledger key (SubmissionKey::ledger_key), in its principal's receipt namespace, the one Native Transact uses, at Home.
+-- A writing transaction's commit is sent to the writer under its client key, a bounded retry identity; a keyless commit is sent under a session key minted for that commit call, whose horizon is the commit start plus its resubmission budget, and which never leaves the call.
+-- A session commit is decided in the ledger slot a Native keyed write uses: its key's kind-tagged ledger key under the same horizon (SubmissionKey::ledger_key), in its principal's receipt namespace, the one Native Transact uses, at Home.
 -- The namespace is its stable actor's, never a display name, grant or label set, so two actors never share a key space and one actor keeps one across grant, label and credential changes.
 -- In a cell a commit under a client key binds the key to the attached name's current birth in Control before the writer can admit anything under it, as Native Transact does (session key_births, one port for both protocols).
 -- A commit whose key is bound to another birth of the name is answered from the original birth's slot: its recorded receipt, RetryBirthRebound (150) on a complete lookup that found none, or Unavailable with prior use unknown on any other failure; it is never decided at the new birth.
 -- A minted session key lives in one commit call on one attachment, which a rebind ends, so it is never bound.
 -- A principal without a stable actor (a named development account) cannot bind a client key, and its keyed commit is refused before any effect.
 -- A session commit's receipt anchor is Home: no production resolution anchors session effects elsewhere, so the Home slot a binding names is the slot the commit decided in.
--- Native Transact sends the supplied retry cutoff with its client key, with either an explicit execution window or its default.
--- The writer applies the same retry horizon to fresh admission and the decided receipt's retention.
--- A retained Native retry compares its canonical operation using the original receipt's horizon.
--- Changing or omitting the horizon cannot retime the original admission or make a different operation replay.
--- The commit resubmits after retryable non-deciding writer replies and in-doubt sends, always under the same key, within the earlier of the statement deadline and the key's not_after, and never starts a wait that would cross that budget.
+-- Native Transact takes either key class and sends the key alone, with either an explicit execution window or its default.
+-- Fresh admission refuses a bounded key whose horizon lies past the smaller of the retry window cap and the history window, KeyWindowTooLong, and never clamps it.
+-- A client session key must be bounded, so a session never leaves a row that nothing can reclaim.
+-- The commit resubmits after retryable non-deciding writer replies and in-doubt sends, always under the same key, within the earlier of the statement deadline and the key's horizon, and never starts a wait that would cross that budget.
 -- A retry cannot use time already consumed at send admission, even when the wall clock moves backwards before the reply.
 -- A completed retry wait consumes its monotonic elapsed time even if wall time stalls or regresses.
 -- Wall time advancing during the same wait does not charge it twice.
@@ -659,7 +685,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Flight catalog discovery without an established attachment lists only databases the caller can currently read.
 -- No setting name is reserved, and no setting is a capability chain, a retry key or an await floor.
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
--- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's not_after, and a keyless commit's minted key lives no longer than that timeout.
+-- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's horizon, and a keyless commit's minted key lives no longer than that timeout.
 -- An idle session's image is its settings, its read floor keyed by database identity, and its SQL PREPARE definitions with the search path and timezone that bound them.
 -- A session with an open transaction has no image, and restoring an image into a session refuses an open transaction.
 -- The live session retains the greatest acknowledged cut per database identity, and a restored floor retains entries even when the database has no local attachment.
@@ -847,7 +873,7 @@ entity TypedSubmit {
 -- This includes effect-free success and recorded capacity, window and fence refusals.
 -- A retained row without comparable intent still occupies its key.
 -- When no authenticated original intent can be opened, a retained retry without comparable intent returns RetryUnverifiable.
--- Every retained-receipt answer (Native and adapter retry, publication retry, family erase resolution, router retry and TxStatus) applies the one receipt rule: a lapsed retention refuses KeyExpired (a TxStatus answers unknown), a row without comparable body answers RetryUnverifiable at its position, a matching commitment answers the first recorded outcome and another conflicts.
+-- Every retained-receipt answer (Native and adapter retry, publication retry, family erase resolution, router retry and TxStatus) applies the one receipt rule: a bounded key past its horizon refuses KeyExpired before its row is read (a TxStatus answers the same refusal), a perpetual adapter key whose retention lapsed refuses KeyExpired, a row without comparable body answers RetryUnverifiable at its position, a matching commitment answers the first recorded outcome and another conflicts.
 -- A TxStatus by key alone never discloses the recorded outcome of a row without comparable body: erasure that removed the body also removed what the outcome disclosed.
 -- An exact comparable retry returns the original receipt and cut after the staged bodies are released, including after Abandon releases a refused manifest.
 -- A changed terminal request under that key conflicts.

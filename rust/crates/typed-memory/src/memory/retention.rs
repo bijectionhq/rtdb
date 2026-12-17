@@ -83,6 +83,8 @@ impl Retention {
         let linked = Arc::new(());
         self.forks.lock().expect("memory fork pins").push((at, Arc::downgrade(&linked)));
         child.parent_link = Some(linked);
+        // The witnessed bound never falls, so a key the parent refuses as expired stays refused in the child.
+        child.witnessed_lo = self.witnessed_lo;
     }
 
     fn expire(&mut self) {

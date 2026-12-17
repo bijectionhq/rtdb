@@ -182,7 +182,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
     let receipt = Receipt {
         key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,
-        erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(),
     };
     let tx = ResolvedTransact {
         receipt_units: Default::default(), dated_units: Vec::new(),

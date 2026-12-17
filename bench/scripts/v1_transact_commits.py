@@ -156,7 +156,8 @@ def receipt(body):
 # --- the run ---
 
 def key_for(trial, client_id, sequence):
-    return trial.bytes + struct.pack(">QQ", client_id, sequence)
+    # A clear first bit makes the key perpetual: a set one reads as a horizon (`rtdb_value::retry_identity`).
+    return bytes([trial.bytes[0] & 0x7F]) + trial.bytes[1:] + struct.pack(">QQ", client_id, sequence)
 
 
 class Client:

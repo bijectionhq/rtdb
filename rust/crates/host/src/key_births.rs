@@ -12,7 +12,7 @@ use rtdb_cell::peer::control_client::ControlLifecycleClient;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
 use rtdb_session::key_births::{KeyBirths, KeyOrigin, OriginalReceipt};
 use rtdb_store::register::{Cell, Db};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 pub(crate) struct ControlKeyBirths {
@@ -38,7 +38,7 @@ impl ControlKeyBirths {
     }
 
     async fn current(
-        &self, principal: &Principal, database: Db, not_after: Option<Timestamp>, anchor: Option<&Anchor>,
+        &self, principal: &Principal, database: Db, anchor: Option<&Anchor>,
     ) -> Result<ReceiptBirth> {
         let named = self.records.named(&self.cell, database).await?.ok_or_else(unknown)?;
         let feed = rtdb_log::feed_key::at_birth(&named.value.feed_key, database.0);
@@ -52,34 +52,17 @@ impl ControlKeyBirths {
             let probe = rtdb_log::FreshProbe::new(self.log.database(database.0));
             (probe.cut().await?.position().0, rtdb_value::id::Place::Home)
         };
-        ReceiptBirth::new(database, feed, not_after, position, namespace.into_bytes(), place)
+        ReceiptBirth::new(database, feed, position, namespace.into_bytes(), place)
     }
 
-    /// The live binding of `key` that this principal made, retiring one past its horizon first. Control keys it by the
-    /// whole stable actor, so a local name given to another person meets no binding of its predecessor's.
-    async fn active(&self, principal: &Principal, key: &[u8]) -> Result<Option<ReceiptBirth>> {
-        let birth = self.unretired(principal, key).await?;
+    /// The binding of `key` that this principal made. Control keys it by the whole stable actor, so a local name given to
+    /// another person meets no binding of its predecessor's. A key past its horizon keeps its binding, and the bound
+    /// database refuses it.
+    async fn bound(&self, principal: &Principal, key: &[u8]) -> Result<Option<ReceiptBirth>> {
+        let actor = principal.tenant_member().ok_or_else(unbindable)?;
+        let birth = self.control.original_receipt_birth(actor, key).await?;
         if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }
         Ok(birth)
-    }
-
-    async fn unretired(&self, principal: &Principal, key: &[u8]) -> Result<Option<ReceiptBirth>> {
-        let actor = principal.tenant_member().ok_or_else(unbindable)?;
-        let Some(birth) = self.control.original_receipt_birth(actor, key).await? else { return Ok(None) };
-        if birth.not_after().is_some() {
-            let directory = self.directory(birth.database()).await.map_err(|_| unknown())?;
-            require_floor(&birth, directory.position())?;
-            if let Some(lower) = directory.lower()
-                && birth.retired(directory.position(), lower)
-            {
-                let named = self.records.named(&self.cell, birth.database()).await.map_err(|_| unknown())?.ok_or_else(unknown)?;
-                if birth.feed_key() != rtdb_log::feed_key::at_birth(&named.value.feed_key, birth.database().0) {
-                    return Err(unknown());
-                }
-                return self.control.retire_original_receipt_birth(actor, key, birth, directory.position(), lower).await;
-            }
-        }
-        Ok(Some(birth))
     }
 
     async fn disclosure(&self, principal: &Principal, birth: &ReceiptBirth) -> Result<ReaderScope> {
@@ -105,10 +88,6 @@ impl ControlKeyBirths {
 fn unknown() -> Anomaly {
     Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(),
         "The original receipt directory cannot establish the key's outcome").with_prior_use_unknown()
-}
-
-fn absence_retained(birth: &ReceiptBirth, lower: Option<Timestamp>) -> bool {
-    birth.not_after().is_none_or(|end| lower.is_some_and(|at| rtdb_tx::ledger::receipt_retained(at, end)))
 }
 
 fn require_floor(birth: &ReceiptBirth, position: u64) -> Result<()> {
@@ -140,36 +119,24 @@ fn origin(original: Option<&ReceiptBirth>, database: Db, feed_key: Option<&[u8]>
 
 #[async_trait::async_trait]
 impl KeyBirths for ControlKeyBirths {
-    async fn bind(&self, principal: &Principal, key: &[u8], database: [u8; 16], not_after: Option<Timestamp>, anchor: Option<&Anchor>) -> Result<KeyOrigin> {
+    async fn bind(&self, principal: &Principal, key: &[u8], database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin> {
         let actor = principal.tenant_member().ok_or_else(unbindable)?;
         let database = Db(Uuid::from_bytes(database));
-        let existing = self.active(principal, key).await?;
+        let existing = self.bound(principal, key).await?;
         if existing.as_ref().is_some_and(|birth| birth.database() != database) {
             return Ok(origin(existing.as_ref(), database, None));
         }
-        let current = self.current(principal, database, not_after, anchor).await.map_err(|_| unknown())?;
+        let current = self.current(principal, database, anchor).await.map_err(|_| unknown())?;
         let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;
         require_incarnation(&original, current.namespace())?;
-        if original.database() == database && original.feed_key() == current.feed_key()
-        {
-            if original.anchor() != current.anchor() {
-                return Err(unknown());
-            }
-            // A changed retry cutoff can reach the writer's retained fingerprint comparison only
-            // when the original slot already holds a decision under the first cutoff.
-            if original.not_after() != current.not_after() {
-                let directory = self.directory(database).await.map_err(|_| unknown())?;
-                require_floor(&original, directory.position())?;
-                let recorded = directory.lookup(key, original.namespace(), original.anchor(), None).await
-                    .map_err(|_| unknown())?.ok_or_else(unknown)?;
-                if recorded.not_after != original.not_after() { return Err(unknown()); }
-            }
+        if original.database() == database && original.feed_key() == current.feed_key() && original.anchor() != current.anchor() {
+            return Err(unknown());
         }
         Ok(origin(Some(&original), database, Some(current.feed_key())))
     }
 
     async fn resolve(&self, principal: &Principal, key: &[u8], database: [u8; 16]) -> Result<KeyOrigin> {
-        let original = self.active(principal, key).await?;
+        let original = self.bound(principal, key).await?;
         let db = Db(Uuid::from_bytes(database));
         let named = self.records.named(&self.cell, db).await?.ok_or_else(unknown)?;
         let feed = rtdb_log::feed_key::at_birth(&named.value.feed_key, db.0);
@@ -184,15 +151,15 @@ impl KeyBirths for ControlKeyBirths {
         let scope = self.disclosure(principal, &birth).await?;
         let directory = self.directory(birth.database()).await?;
         require_floor(&birth, directory.position())?;
-        if directory.lower().is_some_and(|lower| birth.retired(directory.position(), lower)) { return Err(unknown()); }
         let public = rtdb_value::labels::LabelScope::default();
         let labels = match &scope {
             ReaderScope::Unrestricted => None,
             ReaderScope::Scoped { labels } => Some(labels),
             ReaderScope::PublicOnly => Some(&public),
         };
+        // The directory judges the key against its witnessed time before it reads the row, so an expired key is refused
+        // here and a miss is never a collected receipt.
         let result = directory.lookup(key, birth.namespace(), birth.anchor(), labels).await?;
-        if result.is_none() && !absence_retained(&birth, directory.lower()) { return Err(unknown()); }
         if self.control.original_receipt_birth(actor, key).await?.as_ref() != Some(&birth)
             || self.disclosure(principal, &birth).await? != scope
         {
@@ -210,17 +177,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_miss_at_the_collection_boundary_is_not_proof_of_absence() -> Result<()> {
-        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], Some(Timestamp(10)), 7, [1; 32], rtdb_value::id::Place::Home)?;
-        assert!(!absence_retained(&birth, None));
-        assert!(absence_retained(&birth, Some(Timestamp(9))));
-        assert!(!absence_retained(&birth, Some(Timestamp(10))));
-        Ok(())
-    }
-
-    #[test]
     fn a_stale_original_directory_cannot_prove_absence() -> Result<()> {
-        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], None, 7, [1; 32], rtdb_value::id::Place::Home)?;
+        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], rtdb_value::id::Place::Home)?;
         let stale = require_floor(&birth, 6).unwrap_err();
         assert!(stale.prior_use_unknown());
         assert_eq!(stale.kind, Kind::Unavailable(UnavailableKind::Unavailable));
@@ -229,7 +187,7 @@ mod tests {
 
     #[test]
     fn another_incarnations_binding_is_unknown_and_never_absent() -> Result<()> {
-        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], None, 7, [1; 32], rtdb_value::id::Place::Home)?;
+        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], rtdb_value::id::Place::Home)?;
         require_incarnation(&birth, [1; 32])?;
         let other = require_incarnation(&birth, [2; 32]).unwrap_err();
         assert!(other.prior_use_unknown());
@@ -241,7 +199,7 @@ mod tests {
     fn a_key_bound_to_another_birth_of_the_name_is_rebound_and_an_absent_binding_is_unbound() -> Result<()> {
         let here = Db(Uuid::from_bytes([1; 16]));
         let there = Db(Uuid::from_bytes([2; 16]));
-        let birth = ReceiptBirth::new(here, vec![1; 16], None, 7, [1; 32], rtdb_value::id::Place::Home)?;
+        let birth = ReceiptBirth::new(here, vec![1; 16], 7, [1; 32], rtdb_value::id::Place::Home)?;
         assert_eq!(origin(None, here, None), KeyOrigin::Unbound);
         assert_eq!(origin(Some(&birth), here, None), KeyOrigin::Current);
         assert_eq!(origin(Some(&birth), here, Some(&[1; 16])), KeyOrigin::Current);

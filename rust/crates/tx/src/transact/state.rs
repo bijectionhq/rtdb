@@ -382,7 +382,6 @@ impl PreparedAppend {
             || receipt.reservation_guard.is_some()
             || receipt.extension.is_some()
             || !receipt.cancelled_deadlines.is_empty()
-            || receipt.not_after.is_some()
             || !tx.metadata.is_empty()
             || !tx.dated_units.is_empty()
             || tx.reaction_retirements.is_some()
@@ -828,18 +827,9 @@ impl RebindableAppend {
                     || prepared.cut.basis.database_id() != predecessor.basis.database_id()
                     || request.adapter.is_some() || request.write_admission != tx.write_admission
                     || request.key != tx.receipt.key || request.anchor != tx.anchor()
-                    || request.window.not_after != tx.receipt.not_after
+                    || request.admit_key(now, meta).is_err()
                 {
                     return Ok(None);
-                }
-                if let Some(not_after) = request.window.not_after {
-                    let max_window = crate::ledger::effective_max_window(
-                        crate::ledger::DEFAULT_MAX_RETRY_WINDOW,
-                        meta.history_window(),
-                    );
-                    if crate::ledger::check_not_after(now, not_after, max_window).is_err() {
-                        return Ok(None);
-                    }
                 }
                 if !request_matched && !same_rebindable_request(request, &original_request) {
                     let canonical = request.canonical_request()?;
@@ -974,6 +964,7 @@ impl RebindableAppend {
                     || request.write_admission != tx.write_admission
                     || request.key != tx.receipt.key
                     || request.anchor != tx.anchor()
+                    || request.admit_key(now, meta).is_err()
                     || (!request_matched && !same_rebindable_request(request, &original_request))
                 {
                     return Ok(None);

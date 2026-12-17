@@ -634,7 +634,8 @@ message Receipt {
   optional Outcome outcome = 4;
   optional bool replayed = 5;
   optional sint64 erasure = 6;
-  optional sint64 not_after = 7;
+  reserved 7;
+  reserved "not_after";
   optional AdapterEvidence adapter = 8;
   repeated CancelledDeadline cancelled_deadlines = 9;
 }
@@ -1496,7 +1497,8 @@ message RequestKey {
 message Window {
   optional sint64 not_before = 1;
   optional sint64 before = 2;
-  optional sint64 not_after = 3;
+  reserved 3;
+  reserved "not_after";
 }
 
 message CountRange {

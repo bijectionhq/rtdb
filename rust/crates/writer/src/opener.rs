@@ -610,10 +610,6 @@ pub struct ReceiptDirectory {
 impl ReceiptDirectory {
     pub fn position(&self) -> u64 { self.position }
 
-    pub fn lower(&self) -> Option<rtdb_value::timestamp::Timestamp> {
-        self.reader.head().meta.witnessed_lo()
-    }
-
     pub fn anchor(&self, anchor: Option<&rtdb_tx::transaction_api::request::Anchor>) -> rtdb_value::id::Place {
         anchor.map_or(rtdb_value::id::Place::Home, |anchor| anchor.place(self.reader.head().snapshot().lineage_keys()))
     }

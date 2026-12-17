@@ -26,7 +26,6 @@ pub struct OrderedReceipt {
     pub adapter: Option<Evidence>,
     pub extension: Option<Vec<u8>>,
     pub cancelled_deadlines: Vec<CancelledDeadline>,
-    pub not_after: Option<Timestamp>,
     /// The admission evidence committed with this write's events, released only with this receipt.
     pub admission: Option<rtdb_format::event::EventAdmission>,
 }
@@ -35,16 +34,16 @@ impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
         // A frameless sources-retired refusal stores no adapter evidence; every answer projects it from the receipt.
         let retired = rtdb_tx::transact::retired_sources_evidence(&receipt);
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission, .. } = receipt;
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, admission, .. } = receipt;
         let adapter = adapter.or(retired);
-        Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission }
+        Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, admission }
     }
 }
 
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
-        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after, admission }
+        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, admission } = self;
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, admission }
     }
 }
 
@@ -212,12 +211,12 @@ impl ResolvedEffects {
         self.0.is_empty() && self.1.is_empty()
     }
 
-    /// The request deciding these effects under `key`, whose ledger entry the writer keeps until `not_after` and
-    /// refuses at or past it (Pass E's `RetryKey` with its `not_after`), guarded by `claim`.
-    pub fn guarded(self, key: Vec<u8>, not_after: Timestamp, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
+    /// The request deciding these effects under `key`, whose receipt the writer answers until the horizon the key carries
+    /// and refuses at or past it (Pass E's `RetryKey`), guarded by `claim`.
+    pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
         let then = Effects { catalog: self.0, rows: self.1 };
         let mut request = GuardedWrite {
-            key, require: Vec::new(), window: Window { not_after: Some(not_after), ..Window::default() }, guards: vec![Guard::Unchanged(claim)], then,
+            key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], then,
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, client_admission_tag: None, write_admission: None, anchor: self.2,
         };
         let bytes = request.canonical_request()?.as_bytes().len();
@@ -247,7 +246,6 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
         erasure: Some(rtdb_value::timestamp::Timestamp(60)),
         adapter: None,
         cancelled_deadlines: vec![cancelled.clone()],
-        not_after: None,
         reservation_guard: None, extension: None, admission: None,
     }.into());
     assert_eq!(receipt.basis, basis);

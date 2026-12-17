@@ -65,7 +65,6 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         adapter: None,
         reservation_guard: None, extension: None, admission: None,
         cancelled_deadlines: Vec::new(),
-        not_after: None,
     };
     let payload = [ADMISSION_DOMAIN, &resolution.admission()].concat();
     let request = CanonicalRequest(bind_custody_edep(payload, dependency));

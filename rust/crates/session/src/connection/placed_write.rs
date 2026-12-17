@@ -97,9 +97,8 @@ impl PlacedWrite {
 /// Resolves `operations` against a linearizable read of `database`, or takes `open`'s resolution of them, and has its
 /// writer decide them under `submitting`'s one key, again at a fresh read while the database changed in between and its
 /// client read nothing inside the transaction.
-/// Every send carries the transaction's key, scoped to the principal's receipt `namespace`, and its `not_after`, and is
-/// fingerprinted by the operations its client sent,
-/// so a client resending them under the same key is answered the outcome the writer decided rather than applying them
+/// Every send carries the transaction's key, scoped to the principal's receipt `namespace`, and is
+/// fingerprinted by the operations its client sent, so a client resending them under the same key is answered the outcome the writer decided rather than applying them
 /// twice, and different operations under that key are refused.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]

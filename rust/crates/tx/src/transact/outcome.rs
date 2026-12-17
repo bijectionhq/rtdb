@@ -207,7 +207,6 @@ fn receipt_with_adapter(receipt: &Receipt, include_adapter: bool) -> Result<prot
         outcome: Some(outcome(&receipt.outcome)?),
         replayed: Some(receipt.replayed),
         erasure: receipt.erasure.map(|time| time.0),
-        not_after: receipt.not_after.map(|time| time.0),
         adapter: if include_adapter { receipt.adapter.as_ref().map(evidence).transpose()? } else { None },
         cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
     })
@@ -230,7 +229,6 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
         reservation_guard: None,
         extension: None, admission: None,
         cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(cancelled_deadline_of).collect::<Result<_>>()?,
-        not_after: receipt.not_after.map(Timestamp),
     })
 }
 
@@ -867,7 +865,7 @@ mod tests {
                 key: b"key".to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
                 outcome: Outcome::Otherwise { failed: vec![0, 2] }, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
                 reservation_guard: None, extension: None, admission: None,
-                cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
+                cancelled_deadlines: Vec::new(),
             },
             metadata, effects, receipt_units: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
             request: Some(request), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,

@@ -1295,7 +1295,7 @@ async fn a_session_on_a_placed_node_sees_its_own_database_and_no_other() {
 async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_report_it() {
     let placed = placed().await;
     let node = &placed.node;
-    let key = rtdb_session::txn::ClientKey::new(b"charge-7".to_vec(), Timestamp(11_000_000)).unwrap();
+    let key = rtdb_session::txn::ClientKey::until(Timestamp(11_000_000), b"charge-7-nonce-1").unwrap();
     let settings = TransactionSettings {
         access: Some(AccessSettings::ReadWrite(rtdb_session::session::ReadWriteSettings {
             key: Some(key),

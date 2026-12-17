@@ -109,6 +109,10 @@ pub struct CompactionJob {
     pub(crate) horizon: Option<Timestamp>,
     /// The complete-table rewrite requested by an explicit floor raise.
     pub(crate) certifies_pruning: bool,
+    /// For a job over the receipts table, the witnessed lower bound its planning root folded: the merge drops the receipt
+    /// of every bounded key whose horizon it reached. Every head that can read the job's output folds this root or a
+    /// later one, so it refuses such a key before it reads the missing row.
+    pub(crate) retry_floor: Option<Timestamp>,
     /// The one lineage erasure mask this merge applies to every input row.
     pub mask: Option<Arc<LineageErasures>>,
     /// For a job that takes a file holding a closed unit (SHARD-v2 §5.1 K11): the earliest rewrite deadline of the units its
@@ -296,6 +300,11 @@ pub(crate) async fn plan_catalog_tables<'a>(
                 job.purge = job.purge.or_else(|| job.names().filter_map(|name| hits.get(&name)).map(|hit| hit.rewrite_deadline).min());
             }
         }
+        if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
+            for job in &mut jobs[planned..] {
+                job.retry_floor = meta.as_ref().and_then(DbHead::witnessed_lo);
+            }
+        }
     }
     Ok(offer(jobs, &indexed, exclusive))
 }
@@ -327,7 +336,7 @@ pub fn plan_purge_jobs(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None, certifies_pruning: false,
+                inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None, certifies_pruning: false, retry_floor: None,
                 mask: mask.cloned(), purge: Some(hit.rewrite_deadline),
             })
         })
@@ -360,7 +369,7 @@ fn plan_pruning_job(
     let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?.with_epoch(epoch);
     Ok(Some(CompactionJob {
         table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition,
-        absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, mask: mask.cloned(), purge: None,
+        absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, retry_floor: None, mask: mask.cloned(), purge: None,
     }))
 }
 
@@ -436,7 +445,7 @@ pub fn plan_fork_cap_jobs(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
+                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
             })
         })
         .collect()
@@ -463,7 +472,7 @@ pub fn plan_mask_jobs(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
+                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
             })
         })
         .collect()
@@ -494,7 +503,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, absorbs_erase: None,
-            horizon: None, certifies_pruning: false, mask: None, purge: None,
+            horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
         });
         return Ok(jobs);
     }
@@ -509,7 +518,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
         });
     }
     // A skipped tainted file could stand between two candidates in scan precedence.
@@ -551,7 +560,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
             jobs.push(CompactionJob {
                 table: table.clone(), base, inputs: run.to_vec(), part: last.part().to_vec(),
                 output: last.clone().with_epoch(epoch), recency_mode: RecencyMode::Preserve,
-                absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
+                absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
             });
         }
     }
@@ -590,7 +599,7 @@ pub(crate) mod tests {
         let table = TableRef::new("public", table);
         CompactionJob {
             output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
-            absorbs_erase, horizon, certifies_pruning: false, mask: None, purge: None,
+            absorbs_erase, horizon, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
         }
     }
 

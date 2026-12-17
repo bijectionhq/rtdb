@@ -44,7 +44,6 @@ fn write(key: u8, title: &str, before: Option<Timestamp>) -> GuardedWrite {
         window: Window {
             not_before: None,
             before,
-            not_after: None,
         },
         guards: vec![],
         requires: vec![],

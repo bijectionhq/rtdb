@@ -10,8 +10,7 @@
 use rtdb_auth::Principal;
 use rtdb_database::transaction::OrderedReceipt;
 use rtdb_tx::transaction_api::request::Anchor;
-use rtdb_value::{coord::DatabaseId as Db, error::ConflictKind};
-use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, timestamp::Timestamp};
+use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind}};
 
 /// Where a key's original birth lies relative to the database a request names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,7 +29,7 @@ pub enum KeyOrigin {
 pub trait KeyBirths: Send + Sync {
     /// Binds `key` in `principal`'s namespace to the current birth of `database` on its first use, before admission
     /// (bind-then-admit), and answers where the key's original birth lies.
-    async fn bind(&self, principal: &Principal, key: &[u8], database: [u8; 16], not_after: Option<Timestamp>, anchor: Option<&Anchor>) -> Result<KeyOrigin>;
+    async fn bind(&self, principal: &Principal, key: &[u8], database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin>;
 
     /// Where the key's original birth lies, without binding it.
     async fn resolve(&self, principal: &Principal, key: &[u8], database: [u8; 16]) -> Result<KeyOrigin>;
@@ -55,7 +54,8 @@ pub async fn settle_origin(
     }
 }
 
-/// Only a complete lookup that found no receipt releases the key; any failure leaves its prior use unknown.
+/// Only a complete lookup that found no receipt releases the key; any failure leaves its prior use unknown. An expired
+/// key keeps its own refusal: no later lookup can settle it.
 fn settle(read: Result<OriginalReceipt>) -> Result<OrderedReceipt> {
     match read {
         Ok(OriginalReceipt::Recorded(receipt)) => Ok(receipt),
@@ -63,6 +63,7 @@ fn settle(read: Result<OriginalReceipt>) -> Result<OrderedReceipt> {
             Kind::Conflict(ConflictKind::RetryBirthRebound).code(),
             "The original database has no receipt for this key and the name has been rebound",
         )),
+        Err(error) if matches!(error.kind, Kind::NotFound(NotFoundKind::KeyExpired)) => Err(error.with_prior_use_unknown()),
         Err(_) => Err(Anomaly::from_code(
             Kind::Unavailable(UnavailableKind::Unavailable).code(),
             "The original transaction outcome cannot be established",
@@ -82,5 +83,8 @@ mod tests {
         let unreadable = settle(Err(Anomaly::gone("Original dropped"))).err().unwrap();
         assert_eq!(unreadable.kind, Kind::Unavailable(UnavailableKind::Unavailable));
         assert!(unreadable.prior_use_unknown());
+        let expired = settle(Err(rtdb_tx::ledger::expired_key(rtdb_value::timestamp::Timestamp(9)))).err().unwrap();
+        assert_eq!(expired.kind, Kind::NotFound(NotFoundKind::KeyExpired));
+        assert!(expired.prior_use_unknown());
     }
 }

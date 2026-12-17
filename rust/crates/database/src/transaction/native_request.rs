@@ -11,7 +11,7 @@ pub fn native_transaction(request: wire::ClientWrite, memory: Arc<MemoryReservat
     tx::GuardedWrite {
         key: request.key,
         require: request.require,
-        window: tx::Window { not_before: request.window.not_before, before: request.window.before, not_after: request.window.not_after },
+        window: tx::Window { not_before: request.window.not_before, before: request.window.before },
         requires: request.requires.into_iter().map(guard).collect(),
         guards: request.guards.into_iter().map(guard).collect(),
         then: effects(request.then),

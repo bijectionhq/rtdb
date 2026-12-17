@@ -303,8 +303,15 @@ async fn discard_all_clears_the_last_submitted_transaction_with_its_await_token(
     placed.stop().await;
 }
 
-fn keyed(nonce: &[u8]) -> TransactionSettings {
-    let key = ClientKey::new(nonce.to_vec(), Timestamp(i64::MAX)).unwrap();
+/// The client key of the order `name`, valid until `not_after`.
+fn order_key(name: &[u8], not_after: Timestamp) -> ClientKey {
+    let mut nonce = [0; 16];
+    nonce[..name.len()].copy_from_slice(name);
+    ClientKey::until(not_after, &nonce).unwrap()
+}
+
+fn keyed(name: &[u8]) -> TransactionSettings {
+    let key = order_key(name, Timestamp::MAX);
     TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings { key: Some(key), ..ReadWriteSettings::default() })), ..Default::default() }
 }
 
@@ -316,37 +323,37 @@ async fn a_retry_key_is_held_by_the_writing_transaction_and_fixed_from_its_first
     let state = session.state_mut();
     state.begin_with(keyed(b"order-1")).unwrap();
     let TxnState::Writing(tx) = state.txn() else { panic!("a keyed transaction writes") };
-    assert_eq!(tx.key().unwrap().nonce, b"order-1");
+    assert_eq!(*tx.key().unwrap(), order_key(b"order-1", Timestamp::MAX));
     let refused = state.set_transaction(read_only()).unwrap_err();
     assert_eq!(refused.code, KEYED_READ_ONLY);
     assert_eq!(refused.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
     assert!(state.is_read_write());
     state.set_transaction(read_write()).unwrap();
     let TxnState::Writing(tx) = state.txn() else { panic!("a keyed transaction writes") };
-    assert_eq!(tx.key().unwrap().nonce, b"order-1");
+    assert_eq!(*tx.key().unwrap(), order_key(b"order-1", Timestamp::MAX));
     state.execute_operation(insert()).await.unwrap();
     let late = state.set_transaction(keyed(b"order-2")).unwrap_err();
     assert_eq!(late.code, LATE_KEY);
     assert_eq!(late.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
     let TxnState::Writing(tx) = state.txn() else { panic!("a refused change leaves the transaction writing") };
-    assert_eq!(tx.key().unwrap().nonce, b"order-1");
+    assert_eq!(*tx.key().unwrap(), order_key(b"order-1", Timestamp::MAX));
     state.rollback_tx().unwrap();
     assert!(matches!(state.txn(), TxnState::Idle));
     drop(session);
     placed.stop().await;
 }
 
-fn keyed_until(nonce: &[u8], not_after: Timestamp) -> TransactionSettings {
-    let key = ClientKey::new(nonce.to_vec(), not_after).unwrap();
+fn keyed_until(name: &[u8], not_after: Timestamp) -> TransactionSettings {
+    let key = order_key(name, not_after);
     TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings { key: Some(key), ..ReadWriteSettings::default() })), ..Default::default() }
 }
 
 /// Ten minutes past the placed node's clock start, within the writer's retry window.
 fn in_ten_minutes() -> Timestamp { Timestamp(1_000_000 + 600_000_000) }
 
-async fn commit_keyed(session: &mut Session, nonce: &[u8], not_after: Timestamp, operation: TxOp) -> rtdb_tx::transaction_result::TransactionResult {
+async fn commit_keyed(session: &mut Session, name: &[u8], not_after: Timestamp, operation: TxOp) -> rtdb_tx::transaction_result::TransactionResult {
     let state = session.state_mut();
-    state.begin_with(keyed_until(nonce, not_after)).unwrap();
+    state.begin_with(keyed_until(name, not_after)).unwrap();
     state.execute_operation(operation).await.unwrap();
     match state.commit_tx(None).await.unwrap() {
         CommitResult::Executed(result) => result,

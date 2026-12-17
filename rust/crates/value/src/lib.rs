@@ -47,6 +47,7 @@ pub mod ordered;
 pub mod ordered_hex;
 pub mod place;
 pub mod position;
+pub mod retry_identity;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 pub mod spatial_geometry;

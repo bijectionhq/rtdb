@@ -443,7 +443,7 @@ fn ordered_submit(database: &str, time: i64) -> proto::SubmitRequest {
     proto::SubmitRequest {
         database: database.into(),
         database_id: Bytes::copy_from_slice(&super::support::database_id(database)),
-        retry_key: Bytes::from(vec![time as u8; 16]),
+        retry_key: Bytes::from(rtdb_value::retry_identity::perpetual(vec![time as u8; 16])),
         ..Default::default()
     }
 }

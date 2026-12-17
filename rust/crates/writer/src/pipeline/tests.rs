@@ -4926,8 +4926,14 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
     let _mirror = handle.exact_mirror();
 }
 
+/// `write` under the bounded key its own key is the nonce of.
+fn until(mut write: GuardedWrite, horizon: i64) -> GuardedWrite {
+    write.key = rtdb_value::retry_identity::bounded(Timestamp(horizon), &write.key).unwrap();
+    write
+}
+
 #[tokio::test]
-async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_expired_unreceipted() {
+async fn a_bounded_key_refuses_a_window_too_long_without_clamping_and_a_horizon_already_reached() {
     use rtdb_tx::errors::{KEY_EXPIRED, KEY_WINDOW_TOO_LONG};
 
     let cell = Cell::new();
@@ -4937,73 +4943,39 @@ async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_ex
     writer.set_history_window(Duration::from_secs(60)).await.unwrap();
     let head_before = writer.db_log.head().await.unwrap();
 
-    let mut too_long = put(1, 1, "too-long");
-    too_long.window = Window {
-        not_before: None,
-        before: None,
-        not_after: Some(Timestamp(1_000_000 + 60_000_001)),
-    };
+    let too_long = until(put(1, 1, "too-long"), 1_000_000 + 60_000_001);
     let err = writer.apply_transaction(&too_long).await.unwrap_err();
     assert_eq!(err.code, KEY_WINDOW_TOO_LONG);
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert!(writer.writes().tx_status(&too_long.key).await.is_err());
 
-    let mut expired = put(2, 2, "expired");
-    expired.window = Window {
-        not_before: None,
-        before: None,
-        not_after: Some(Timestamp(1_000_000)),
-    };
+    let expired = until(put(2, 2, "expired"), 1_000_000);
     let err = writer.apply_transaction(&expired).await.unwrap_err();
     assert_eq!(err.code, KEY_EXPIRED);
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert!(writer.writes().tx_status(&expired.key).await.is_err());
 
-    let mut valid = put(3, 3, "valid");
-    valid.window = Window {
-        not_before: None,
-        before: None,
-        not_after: Some(Timestamp(1_000_000 + 30_000_000)),
-    };
-    let receipt = writer.apply_transaction(&valid).await.unwrap();
-    assert_eq!(receipt.not_after, Some(Timestamp(1_000_000 + 30_000_000)));
+    let valid = until(put(3, 3, "valid"), 1_000_000 + 30_000_000);
+    assert_eq!(writer.apply_transaction(&valid).await.unwrap().key, valid.key);
 }
 
 #[tokio::test]
-async fn retry_ledger_checks_receipt_before_not_after_and_key_conflict_carries_durable_receipt() {
-    use rtdb_tx::errors::IDEMPOTENCY_KEY;
+async fn a_bounded_key_replays_until_its_horizon_and_no_other_horizon_names_it() {
+    use rtdb_tx::errors::{IDEMPOTENCY_KEY, KEY_EXPIRED};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     cell.at(1_000_000);
     let mut writer = cell.writer(DATABASE, 1).await;
 
-    let mut first = put(1, 1, "original");
-    first.window = Window {
-        not_before: None,
-        before: None,
-        not_after: Some(Timestamp(2_000_000)),
-    };
+    let first = until(put(1, 1, "original"), 5_000_000);
     let decided = writer.apply_transaction(&first).await.unwrap();
-    assert_eq!(decided.not_after, Some(Timestamp(2_000_000)));
-
     cell.at(3_000_000);
     let replayed = writer.apply_transaction(&first).await.unwrap();
     assert_eq!(replayed, Receipt { replayed: true, ..decided.clone() });
-    for changed_horizon in [None, Some(Timestamp(4_000_000))] {
-        let mut retry = first.clone();
-        retry.window.not_after = changed_horizon;
-        assert_eq!(writer.apply_transaction(&retry).await.unwrap(), replayed);
-    }
-    let unbounded = put(2, 2, "unbounded");
-    let unbounded_receipt = writer.apply_transaction(&unbounded).await.unwrap();
-    assert_eq!(unbounded_receipt.not_after, None);
-    let mut bounded_retry = unbounded;
-    bounded_retry.window.not_after = Some(Timestamp(4_000_000));
-    assert_eq!(writer.apply_transaction(&bounded_retry).await.unwrap(), Receipt { replayed: true, ..unbounded_receipt });
 
     let mut different = put(1, 1, "different-body");
-    different.window.not_after = Some(Timestamp(4_000_000));
+    different.key = first.key.clone();
     let conflict = writer.apply_transaction(&different).await.unwrap_err();
     assert_eq!(conflict.code, IDEMPOTENCY_KEY);
     assert_eq!(conflict.context.get("receipt-position").and_then(|v| v.as_u64()), Some(decided.basis.position()));
@@ -5012,7 +4984,68 @@ async fn retry_ledger_checks_receipt_before_not_after_and_key_conflict_carries_d
         Some(decided.system_time.0)
     );
     assert_eq!(conflict.context.get("receipt-outcome").and_then(|v| v.as_str()), Some("then"));
-    assert_eq!(conflict.context.get("receipt-not-after-micros").and_then(|v| v.as_i64()), Some(2_000_000));
+    assert_eq!(conflict.context.get("receipt-not-after-micros").and_then(|v| v.as_i64()), Some(5_000_000));
+
+    let later = until(put(1, 4, "another identity"), 9_000_000);
+    assert!(!writer.apply_transaction(&later).await.unwrap().replayed, "another horizon is another key");
+
+    cell.at(6_000_000);
+    writer.apply_transaction(&put(2, 2, "witnessed")).await.unwrap();
+    writer.apply_transaction(&put(3, 3, "folds the witness")).await.unwrap();
+    let head = writer.db_log.head().await.unwrap();
+    for retry in [&first, &different] {
+        let refused = writer.apply_transaction(retry).await.unwrap_err();
+        assert_eq!(refused.code, KEY_EXPIRED);
+        assert!(refused.prior_use_unknown(), "an expired key says nothing about what it decided");
+    }
+    let status = writer.writes().tx_status(&first.key).await.unwrap_err();
+    assert_eq!(status.code, KEY_EXPIRED);
+    assert!(status.prior_use_unknown());
+    assert_eq!(writer.db_log.head().await.unwrap(), head, "no refusal decided anything");
+}
+
+#[tokio::test]
+async fn a_key_whose_receipt_compaction_dropped_stays_refused_through_reopen_fork_and_restore() {
+    use rtdb_tx::errors::KEY_EXPIRED;
+
+    async fn refused(writer: &mut WriterCore, retry: &GuardedWrite) {
+        let head = writer.db_log.head().await.unwrap();
+        let error = writer.apply_transaction(retry).await.unwrap_err();
+        assert_eq!(error.code, KEY_EXPIRED);
+        assert!(error.prior_use_unknown());
+        assert_eq!(writer.db_log.head().await.unwrap(), head);
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    cell.at(1_000_000);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let first = until(put(1, 1, "original"), 2_000_000);
+    writer.apply_transaction(&first).await.unwrap();
+    let kept = writer.apply_transaction(&put(2, 2, "under a perpetual key")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let cut = writer.head().cut().system_time;
+
+    cell.at(3_000_000);
+    writer.apply_transaction(&put(3, 3, "witnessed")).await.unwrap();
+    writer.apply_transaction(&put(4, 4, "folds the witness")).await.unwrap();
+    for key in [10, 20, 30] {
+        drain(&cell, DATABASE, &mut writer, key).await;
+    }
+    refused(&mut writer, &first).await;
+    let replay = writer.apply_transaction(&put(2, 2, "under a perpetual key")).await.unwrap();
+    assert_eq!(replay, Receipt { replayed: true, ..kept }, "compaction keeps a perpetual key's receipt");
+
+    // The cut precedes the horizon, yet the child and the restored database keep the bound the root had witnessed.
+    let mut child = capped_fork(&cell, &mut writer, cut).await;
+    refused(&mut child, &first).await;
+    drop(child);
+
+    writer.forks().restore_to(cut, None).await.unwrap();
+    refused(&mut writer, &first).await;
+    drop(writer);
+    let mut reopened = cell.writer(DATABASE, 1).await;
+    refused(&mut reopened, &first).await;
 }
 
 #[tokio::test]
@@ -5029,7 +5062,6 @@ async fn timed_write_deadline_is_judged_at_ordering_in_one_record_without_termin
     in_time.window = Window {
         not_before: None,
         before: Some(Timestamp(2_000_000)),
-        not_after: None,
     };
     let committed = writer.apply_transaction(&in_time).await.unwrap();
     assert_eq!(committed.outcome, Outcome::Then);
@@ -5046,7 +5078,6 @@ async fn timed_write_deadline_is_judged_at_ordering_in_one_record_without_termin
     late.window = Window {
         not_before: None,
         before: Some(Timestamp(3_000_000)),
-        not_after: None,
     };
     let refused = writer.apply_transaction(&late).await.unwrap();
     match &refused.outcome {
