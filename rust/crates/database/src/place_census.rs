@@ -9,6 +9,16 @@ use std::{num::NonZeroUsize, sync::Arc};
 
 use crate::{read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::ReadTokens};
 
+fn stamp_cap(stamp: &mut Sha256, cap: Option<rtdb_catalog::ForkCap>) {
+    if let Some(cap) = cap {
+        stamp.update([1]);
+        stamp.update(cap.position.to_be_bytes());
+        stamp.update(cap.system_time.0.to_be_bytes());
+    } else {
+        stamp.update([0]);
+    }
+}
+
 /// Commits to `table`'s retained files as `snapshot` lists them, each with its data object and inherited fork cap.
 fn stamp_files(stamp: &mut Sha256, snapshot: &Snapshot, table: &TableRef) {
     let tries = snapshot.trie_entries(table);
@@ -23,13 +33,7 @@ fn stamp_files(stamp: &mut Sha256, snapshot: &Snapshot, table: &TableRef) {
         } else {
             stamp.update([0]);
         }
-        if let Some(cap) = trie.fork_cap {
-            stamp.update([1]);
-            stamp.update(cap.position.to_be_bytes());
-            stamp.update(cap.system_time.0.to_be_bytes());
-        } else {
-            stamp.update([0]);
-        }
+        stamp_cap(stamp, trie.fork_cap);
         // A masked file is read at its owned cells (SHARD-v2 R60 P1 §5): the stamp names them, and a file read whole, as
         // every file of a database never placed is, adds nothing, so its stamp is unchanged.
         if let Some(owned) = &trie.owned {
