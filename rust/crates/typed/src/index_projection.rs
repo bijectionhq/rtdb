@@ -42,9 +42,22 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
     let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
     let (kind, filters, partitions, sums) = match &index.kind {
         IndexKind::Ordered { columns } => {
+            // Keep a bounded numeric sample alongside a time-ordered posting. The
+            // projection identity includes the retained fields, including staged
+            // additions. Six scalar tags and words plus expiry fit a 64-byte slot.
+            let mut measures = Vec::new();
+            if let [.., kind, instant] = columns.as_slice()
+                && field(kind).is_some_and(|c| c.ty == ColumnType::Int64)
+                && field(instant).is_some_and(|c| c.ty == ColumnType::Timestamp)
+            {
+                let numeric: BTreeSet<_> = def.columns.iter().chain(added)
+                    .filter(|c| matches!(c.ty, ColumnType::Int64 | ColumnType::Float64) && !columns.contains(&c.name))
+                    .map(|c| &c.name).collect();
+                measures.extend(numeric.into_iter().take(6).cloned());
+            }
             let columns = columns.clone();
             let ordered = if sliced { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
-            (Kind::Ordered(ordered), Vec::new(), Vec::new(), Vec::new())
+            (Kind::Ordered(ordered), measures, Vec::new(), Vec::new())
         }
         IndexKind::Total { group_by, sums, keeps_erased, on_expire, .. } => {
             let group_by = group_by.clone();
@@ -70,7 +83,8 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
         IndexKind::Spatial { column, partition_fields } =>
             (Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::TypedPoint }, Vec::new(), partition_fields.clone(), Vec::new()),
     };
-    let backfills = backfills(index.fields(), field);
+    let retained = filters.iter().filter(|_| matches!(index.kind, IndexKind::Ordered { .. })).map(String::as_str);
+    let backfills = backfills(index.fields().chain(retained), field);
     let canonical_floats = matches!(index.kind, IndexKind::Ordered { .. } | IndexKind::Spatial { .. })
         && index.fields().any(|name| field(name).is_some_and(|column| column.ty == ColumnType::Float64));
     let typed_recipe = if canonical_floats {
@@ -319,6 +333,55 @@ pub fn summary_slice(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sample_payload_survives_signed_storage_with_and_without_valid_slices() {
+        use rtdb_index::{encoding::decode_projection_entry, section::Section};
+        use crate::model::ValidTime;
+
+        let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
+        let index = IndexDef { name: "by_sample".into(), kind: IndexKind::Ordered {
+            columns: vec!["kind".into(), "at".into()],
+        } };
+        for valid_time in [false, true] {
+            let mut def = TableDef {
+                table: crate::model::TableName::new("app", "samples").unwrap(),
+                columns: vec![column("kind", ColumnType::Int64), column("at", ColumnType::Timestamp)],
+                indexes: vec![index.clone()], valid_time, expires: false, place_by: None,
+            };
+            let added = [column("temperature", ColumnType::Float64)];
+            let staged = projection(&def, &index, &added).unwrap();
+            assert_ne!(projection(&def, &index, &[]).unwrap().identity(), staged.identity());
+            def.columns.extend(added);
+            let held = projection(&def, &index, &[]).unwrap();
+            assert_eq!(held.identity(), staged.identity());
+            let target = IndexTarget::new(def.table.table_ref(), 0, held.clone(), &[]);
+            let mut entries = Vec::new();
+            let bits = [(-0.0_f64).to_bits(), 0x7fff_ffff_ffff_ffff, 0x7fff_ffff_ffff_fffe, 0];
+            for (slot, &reading) in bits.iter().enumerate() {
+                let at = 20 + slot as i64;
+                let row = Row {
+                    id: vec![at as u8], place: b"plant".to_vec(), units: BTreeSet::new(),
+                    valid: ValidTime::ALWAYS, expires: None,
+                    columns: BTreeMap::from([
+                        ("kind".into(), Value::Int64(0)), ("at".into(), Value::Timestamp(at)),
+                        ("temperature".into(), Value::Float64(F64(f64::from_bits(reading)))),
+                    ]),
+                };
+                let version = VersionId { iid: [at as u8; 16], system_from: 7, version: 1, ordinal: 0 };
+                signed(&target, (1, 7), &Image { row, version }, Sign::Plus, &[(at, at + 1)], true, &mut entries);
+            }
+            let bytes = Section::new(entries).encode();
+            let stored = Section::decode(&bytes).unwrap();
+            assert_eq!(stored.entries().len(), 4);
+            for (entry, expected) in stored.entries().iter().zip(bits) {
+                let decoded = decode_projection_entry(&held, entry).unwrap();
+                let [OrderedField::Float64(value)] = decoded.filter_values.as_slice() else { panic!("missing sample") };
+                assert_eq!(value.to_bits(), expected);
+                assert_eq!(decoded.valid.is_some(), valid_time);
+            }
+        }
+    }
 
     #[test]
     fn float_sections_use_a_new_identity_and_totals_keep_their_group_addresses() {

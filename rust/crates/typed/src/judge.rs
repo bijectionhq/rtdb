@@ -744,7 +744,11 @@ fn stage(
         {
             return Err(Refusal::StageHeld { mutation, owner: held.owner.clone() });
         }
-        let fields: BTreeSet<_> = index.fields().collect();
+        // A staged time order must retain the target's payload columns too,
+        // including their pre-definition backfills.
+        let projection = crate::index_projection::projection(target, index, &[]);
+        let retained = projection.iter().flat_map(|p| p.filters.iter().map(String::as_str));
+        let fields: BTreeSet<_> = index.fields().chain(retained).collect();
         let added_columns = target.columns.iter().filter(|column| {
             fields.contains(column.name.as_str()) && committed.def.column(&column.name).is_none()
         }).cloned().collect();

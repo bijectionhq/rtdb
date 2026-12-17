@@ -322,6 +322,15 @@ pub fn file_section<'a>(
 pub async fn read_section(
     store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, owned: Option<&rtdb_domain::cell::CellMask>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Section>> {
+    read_section_range(store, object, key, cap, owned, memory, None).await
+}
+
+async fn read_section_range(
+    store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>,
+    owned: Option<&rtdb_domain::cell::CellMask>, memory: &Arc<MemoryBudget>, range: Option<&KeyRange>,
+) -> Result<Option<Section>> {
+    // Clipping an inherited temporal suffix can move it into the requested range.
+    let decode_range = range.filter(|_| cap.is_none());
     let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
     let size = object.expected.as_ref().and_then(|expected| expected.length);
     let size = match size {
@@ -335,7 +344,7 @@ pub async fn read_section(
     let mut admission = Admission::read(memory)?;
     admission.charge(size)?;
     match store.read_object(&object.key, read).await {
-        Ok(bytes) => match Section::decode_charging(&bytes, |extra| admission.charge(extra)) {
+        Ok(bytes) => match Section::decode_range(&bytes, decode_range, |extra| admission.charge(extra)) {
             Ok(section) => cap_run(owned_only(section, owned), key, cap).map(Some),
             Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => Ok(None),
             Err(error) => Err(error),
@@ -574,12 +583,14 @@ async fn file_sections(
             let mut stored = Admission::read(repair.memory)?;
             let mut intact = true;
             for object in objects {
-                let section = read_section(storage.object_store(), object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory).await?;
+                let section = read_section_range(
+                    storage.object_store(), object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(range),
+                ).await?;
                 let Some(section) = section else {
                     intact = false;
                     break;
                 };
-                let selected = section.within(range);
+                let selected = if trie.fork_cap.is_some() { section.within(range) } else { section };
                 stored.charge(selected.read_bytes())?;
                 runs.push(selected);
             }

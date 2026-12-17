@@ -28,6 +28,11 @@ value RowVersion {
 -- The first key is complete and subsequent keys share their maximal common prefix up to 80 bytes.
 -- The serving reader admits omitted bytes before reconstruction and never treats admission failure as missing coverage.
 -- Reconstruction preserves every signed entry at every cut, including opaque payload bytes and duplicate keys.
+-- Time orders ending in Int64 and Timestamp retain up to six other numeric Int64 or Float64 fields by name.
+-- Staging binds the same payload names and backfills as activation.
+-- Payload blocks of at most 32 entries borrow a literal only within one place and sealed section.
+-- Selected deltas expand at most 64 bytes each after admission, independent of every preceding delta.
+-- A fork that clips valid keys selects its range after clipping.
 -- An erasure rewrite encodes survivors anew with no references to the replaced object.
 value SignedEntry {
     key: Bytes

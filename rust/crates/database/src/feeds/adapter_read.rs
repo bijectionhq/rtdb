@@ -3060,7 +3060,7 @@ fn ordered_field_to_typed_value(field: rtdb_value::index_key::OrderedField) -> r
 
 fn decoded_entry_to_row(
     defined: &Defined,
-    index_columns: &[String],
+    planned: &TypedCoveringPlan,
     decoded: &rtdb_index::encoding::DecodedOrderedEntry,
 ) -> Row {
     let valid = if defined.def.valid_time {
@@ -3076,7 +3076,10 @@ fn decoded_entry_to_row(
     };
     let expires = if defined.def.expires { decoded.expires } else { None };
     let mut columns = BTreeMap::new();
-    for (name, field) in index_columns.iter().zip(&decoded.key_values) {
+    let measures = planned.descriptor.filter_columns.iter().map(|column| &column.name);
+    for (name, field) in planned.index_columns.iter().zip(&decoded.key_values)
+        .chain(measures.zip(&decoded.filter_values))
+    {
         let val = ordered_field_to_typed_value(field.clone());
         if !val.is_null() {
             columns.insert(name.clone(), val);
@@ -3505,7 +3508,7 @@ async fn eval_index_only_count(
             temporal,
             use_fast_summary,
             |decoded| {
-                let row = decoded_entry_to_row(defined, &planned.index_columns, decoded);
+                let row = decoded_entry_to_row(defined, planned, decoded);
                 entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access)
                     && query.predicate.valid.admits(&row.valid)
                     && query.predicate.matches(&row)
@@ -3639,7 +3642,7 @@ async fn eval_index_only_exists(
         ScanDirection::Forward,
         temporal,
         |decoded| {
-            let row = decoded_entry_to_row(defined, &planned.index_columns, decoded);
+            let row = decoded_entry_to_row(defined, planned, decoded);
             entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access)
                 && query.predicate.valid.admits(&row.valid)
                 && query.predicate.matches(&row)
@@ -3907,7 +3910,7 @@ async fn eval_index_only_rows(
                     "Ordered index entry could not be decoded for index-only projection",
                 )
             })?;
-            let row = decoded_entry_to_row(defined, &planned.index_columns, &decoded);
+            let row = decoded_entry_to_row(defined, planned, &decoded);
             decoded_group.push((decoded, row));
         }
         if defined.def.valid_time && decoded_group.len() > 1 {
@@ -4275,7 +4278,7 @@ async fn eval_late_materialize_rows(
                     planned.descriptor.filter_columns.len(),
                     planned.descriptor.carries_valid_slices,
                 ) else { return true; };
-                let probe_row = decoded_entry_to_row(defined, &planned.index_columns, &decoded);
+                let probe_row = decoded_entry_to_row(defined, planned, &decoded);
                 query.predicate.valid.admits(&probe_row.valid)
                     && index_terms.iter().all(|term| term.matches(&probe_row))
             });

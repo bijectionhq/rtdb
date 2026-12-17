@@ -4,12 +4,23 @@ Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` ·
 
 ## Persisted signed keys
 
-The rtdbix v3 section codec stores the common prefix length in the high seven bits of the sign byte, followed by a length-prefixed key suffix.
+The rtdbix v4 section codec stores the common prefix length in the high seven bits of the sign byte, followed by a length-prefixed key suffix.
 For example, adjacent keys `machine/20` and `machine/21` store the second key as nine shared bytes and the suffix `1`.
 The first key starts from empty and the shared length stops at 80 bytes, below the fixed entry overhead.
 The reader rejects impossible or nonmaximal prefixes and admits the omitted bytes before expanding the key.
-Each section still opens in full before range selection.
-The compression applies to all signed indexes, including ordered instant series, without interpreting timestamps, retractions or floating payloads.
+A typed order ending in an Int64 discriminator and Timestamp retains up to six other Int64 or Float64 columns in name order as lossless residual fields.
+The projection identity binds their names and backfills, so changing the selection requires matching coverage.
+Existing coverage planning decides whether these fields can answer a projection or predicate.
+A recorded read requiring base evidence still opens the row.
+
+Payload blocks restart at each place and after 32 entries.
+For example, the first temperature payload at a machine's place stores a literal.
+If the next nine-byte temperature differs only at byte eight, its payload record stores a two-byte change mask and that byte after the mask-size tag.
+The decoder copies unchanged bytes directly from the block literal, even for a reverse read whose lower bound excludes the literal.
+A width change, payload above 64 bytes or ineffective delta uses a literal.
+Each sign still names its own version and cut.
+The reader authenticates the whole section and scans key framing but expands only selected payloads and summaries.
+Inherited runs apply fork clipping before range selection because clipping can change key order.
 Flush, merge and erasure replacement each start an independent section.
 The live head and repaired entries use complete keys.
 Reset stores with earlier section encodings for this cut.

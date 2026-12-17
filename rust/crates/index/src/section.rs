@@ -372,6 +372,7 @@ impl Section {
         let mut out = SECTION_FORMAT.to_vec();
         out.extend_from_slice(&(self.entries.len() as u64).to_be_bytes());
         let mut previous: &[u8] = &[];
+        let mut block = PayloadBlock::default();
         for entry in &self.entries {
             let shared = shared_prefix(previous, &entry.key);
             let sign = match entry.sign { Sign::Minus => 0, Sign::Plus => 1 };
@@ -383,8 +384,7 @@ impl Section {
             entry.version.encode(&mut out);
             out.extend_from_slice(&entry.at.to_be_bytes());
             out.extend_from_slice(&entry.time.to_be_bytes());
-            out.extend_from_slice(&(entry.payload.len() as u32).to_be_bytes());
-            out.extend_from_slice(&entry.payload);
+            block.write(&entry.key, &entry.payload, &mut out);
             out.extend_from_slice(&entry.summary.rows.to_be_bytes());
             out.extend_from_slice(&entry.summary.length.to_be_bytes());
             out.extend_from_slice(&(entry.summary.sums.len() as u32).to_be_bytes());
@@ -400,15 +400,24 @@ impl Section {
     }
 
     /// The caller already holds the stored bytes. Charge each omitted prefix before expanding it.
-    pub fn decode_charging(bytes: &[u8], mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
+    pub fn decode_charging(bytes: &[u8], charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
+        Self::decode_range(bytes, None, charge)
+    }
+
+    /// Validate the complete sealed stream, but only expand payloads and summaries for selected keys.
+    /// Callers that can change keys (fork clipping) must select after applying that transformation.
+    pub fn decode_range(bytes: &[u8], range: Option<&KeyRange>, mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
         let mut rest = bytes.strip_prefix(SECTION_FORMAT.as_slice()).ok_or_else(|| corrupt("An index section has another format"))?;
         let count = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
-        let mut entries: Vec<SignedEntry> = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(rest.len() / 64));
+        let mut entries: Vec<SignedEntry> = Vec::new();
+        let mut block = PayloadBlock::default();
+        let mut skipped: Option<Vec<u8>> = None;
+        let mut last = None;
         for _ in 0..count {
             let [header] = take_entry::<1>(&mut rest)?;
             let sign = if header & 1 == 0 { Sign::Minus } else { Sign::Plus };
             let shared = usize::from(header >> 1);
-            let previous = entries.last().map_or(&[][..], |entry| entry.key.as_slice());
+            let previous = skipped.as_deref().or_else(|| entries.last().map(|entry| entry.key.as_slice())).unwrap_or_default();
             let prefix = previous.get(..shared).filter(|_| shared <= MAX_PREFIX)
                 .ok_or_else(|| corrupt("An index key prefix exceeds its predecessor or limit"))?;
             let suffix = take_bytes(&mut rest)?;
@@ -420,17 +429,26 @@ impl Section {
             let version = VersionId::decode(&take_entry::<{ VersionId::ENCODED }>(&mut rest)?);
             let at = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let time = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
-            let payload = take_bytes(&mut rest)?.to_vec();
+            if last.is_some_and(|tail| (previous, tail) > (key.as_slice(), (version, at, sign))) {
+                return Err(corrupt("An index section's entries are out of order"));
+            }
+            last = Some((version, at, sign));
+            let selected = range.is_none_or(|bounds| within(bounds, &key));
+            let payload = block.read(&key, &mut rest, selected, &mut charge)?;
             let rows = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let length = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
-            let width = u32::from_be_bytes(take_entry::<4>(&mut rest)?);
+            let width = u32::from_be_bytes(take_entry::<4>(&mut rest)?) as usize;
+            if width > rest.len() / 16 { return Err(corrupt("Truncated section sums")); }
+            if !selected {
+                skipped = Some(key);
+                rest = &rest[width * 16..];
+                continue;
+            }
             let sums = (0..width).map(|_| take_entry::<16>(&mut rest).map(i128::from_be_bytes)).collect::<Result<Vec<_>>>()?;
+            skipped = None;
             entries.push(SignedEntry { key, version, at, time, sign, payload, summary: Summary { rows, length, sums } });
         }
         if !rest.is_empty() { return Err(corrupt("An index section has bytes past its last entry")); }
-        if entries.windows(2).any(|pair| pair[0].order() > pair[1].order()) {
-            return Err(corrupt("An index section's entries are out of order"));
-        }
         Ok(Self::sorted(entries))
     }
 
@@ -562,7 +580,7 @@ impl SummaryBlock {
 }
 
 /// The tag every stored section starts with.
-const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x03";
+const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x04";
 
 // The sign byte leaves seven bits. Keep expansion below the 85 fixed bytes per entry
 // even for arbitrarily long, identical keys. No prefix crosses a sealed section.
@@ -570,6 +588,87 @@ const MAX_PREFIX: usize = 80;
 
 fn shared_prefix(previous: &[u8], key: &[u8]) -> usize {
     previous.iter().zip(key).take(MAX_PREFIX).take_while(|(a, b)| a == b).count()
+}
+
+// A block borrows one literal from this sealed section. Every other slot can be
+// decoded directly from it, even when the anchor falls outside the query.
+// A place boundary or 32 entries starts a new block. Unframed keys stand alone.
+#[derive(Default)]
+struct PayloadBlock<'a> {
+    place: Vec<u8>,
+    anchor: &'a [u8],
+    remaining: u8,
+}
+
+impl<'a> PayloadBlock<'a> {
+    fn continuing(&mut self, key: &[u8]) -> bool {
+        if self.remaining != 0 && key.starts_with(&self.place) {
+            self.remaining -= 1;
+            return true;
+        }
+        self.remaining = 0;
+        if let Some((_, rest)) = split_ordered_place(key) {
+            self.place = key[..key.len() - rest.len()].to_vec();
+            self.remaining = 31;
+        }
+        false
+    }
+
+    fn write(&mut self, key: &[u8], payload: &'a [u8], out: &mut Vec<u8>) {
+        if !self.continuing(key) {
+            self.anchor = payload;
+        } else if payload.len() == self.anchor.len() && (1..=64).contains(&payload.len()) {
+            let mut mask = 0_u64;
+            for (i, (value, base)) in payload.iter().zip(self.anchor).enumerate() {
+                if value != base { mask |= 1 << i; }
+            }
+            let bytes = payload.len().div_ceil(8);
+            if bytes + (mask.count_ones() as usize) < payload.len() {
+                out.push(bytes as u8);
+                out.extend_from_slice(&mask.to_le_bytes()[..bytes]);
+                for (i, byte) in payload.iter().enumerate() {
+                    if mask & (1 << i) != 0 { out.push(*byte); }
+                }
+                return;
+            }
+        }
+        out.push(0);
+        out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        out.extend_from_slice(payload);
+    }
+
+    fn read(&mut self, key: &[u8], rest: &mut &'a [u8], selected: bool, charge: &mut impl FnMut(u64) -> Result<()>) -> Result<Vec<u8>> {
+        let continuing = self.continuing(key);
+        let [bytes] = take_entry::<1>(rest)?;
+        if bytes == 0 {
+            let literal = take_bytes(rest)?;
+            if !continuing { self.anchor = literal; }
+            return Ok(if selected { literal.to_vec() } else { Vec::new() });
+        }
+        let bytes = usize::from(bytes);
+        let width = self.anchor.len();
+        if !continuing || width > 64 || bytes != width.div_ceil(8) {
+            return Err(corrupt("Invalid section payload reference"));
+        }
+        let mut bits = [0; 8];
+        let (bitmap, tail) = rest.split_at_checked(bytes).ok_or_else(|| corrupt("Truncated payload mask"))?;
+        bits[..bytes].copy_from_slice(bitmap);
+        let mut mask = u64::from_le_bytes(bits);
+        let changes = mask.count_ones() as usize;
+        if (width < 64 && mask >> width != 0) || bytes + changes >= width {
+            return Err(corrupt("Invalid section payload mask"));
+        }
+        let (values, tail) = tail.split_at_checked(changes).ok_or_else(|| corrupt("Truncated payload delta"))?;
+        *rest = tail;
+        if !selected { return Ok(Vec::new()); }
+        charge((width - changes) as u64)?;
+        let mut payload = self.anchor.to_vec();
+        for value in values {
+            payload[mask.trailing_zeros() as usize] = *value;
+            mask &= mask - 1;
+        }
+        Ok(payload)
+    }
 }
 
 fn corrupt(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::CORRUPT_SECTION, message) }
@@ -1243,6 +1342,61 @@ mod tests {
         assert!(read(&sections, 10, &erased).scan(&range).is_empty());
         let kept = section.retaining(|entry| entry.version == next.version);
         assert_eq!(Section::decode(&kept.encode()).unwrap().entries(), &[next]);
+    }
+
+    #[test]
+    fn sample_blocks_decode_only_selected_payloads_and_restart_at_places_and_erasure() {
+        let sample = |place: u8, slot: u8| {
+            let key = [place, 0, 1, slot];
+            let mut item = entry(&key, slot, 1, Sign::Plus, 0);
+            item.version.iid[0] = place;
+            item.payload = vec![place; 64];
+            item.payload[63] = slot;
+            item
+        };
+        let mut entries: Vec<_> = (0..35).map(|slot| sample(1, slot)).collect();
+        entries.push(sample(2, 0));
+        let section = Section::new(entries);
+        let bytes = section.encode();
+        let range = (sample(1, 31).key, sample(1, 33).key);
+        let mut expanded = 0;
+        let selected = Section::decode_range(&bytes, Some(&range), |n| {
+            if n == 63 { expanded += 1; }
+            Ok(())
+        }).unwrap();
+        assert_eq!(selected, section.within(&range));
+        assert_eq!(expanded, 1); // Slot 32 starts a new block.
+        let mut all = 0;
+        assert_eq!(Section::decode_charging(&bytes, |n| {
+            if n == 63 { all += 1; }
+            Ok(())
+        }).unwrap(), section);
+        assert_eq!(all, 33);
+        assert!(Section::decode_range(&bytes, Some(&range), |n| {
+            if n == 63 { return Err(corrupt("No payload budget")); }
+            Ok(())
+        }).is_err());
+        let surviving = section.retaining(|entry| entry.version != sample(1, 0).version);
+        assert_eq!(Section::decode(&surviving.encode()).unwrap(), surviving);
+        let rebuilt = (1..35).map(|slot| sample(1, slot)).chain([sample(2, 0)]);
+        assert_eq!(surviving.encode(), Section::new(rebuilt.collect()).encode());
+    }
+
+    #[test]
+    fn a_delta_requires_a_local_literal_and_a_mask_inside_its_width() {
+        let key = [1, 0, 1];
+        let base = [1; 9];
+        let mut block = PayloadBlock::default();
+        let mut encoded = Vec::new();
+        block.write(&key, &base, &mut encoded);
+        let first = encoded.len();
+        block.write(&key, &base, &mut encoded);
+        assert_eq!(&encoded[first..], &[2, 0, 0]);
+        let mut reader = PayloadBlock::default();
+        let mut rest = encoded.as_slice();
+        reader.read(&key, &mut rest, false, &mut |_| Ok(())).unwrap();
+        assert!(reader.read(&key, &mut &[2, 0, 2][..], false, &mut |_| Ok(())).is_err());
+        assert!(reader.read(&[2, 0, 1], &mut rest, true, &mut |_| Ok(())).is_err());
     }
 
     #[test]

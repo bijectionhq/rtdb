@@ -147,7 +147,7 @@ pub fn decode_filter_payload(
     };
     let mut filter_values = Vec::with_capacity(filter_arity);
     for _ in 0..filter_arity {
-        let (field, next) = split_ordered_field(rest)?;
+        let (field, next) = rtdb_value::index_key::split_retained_field(rest)?;
         filter_values.push(field);
         rest = next;
     }

@@ -141,6 +141,19 @@ pub enum OrderedField {
 
 /// Decodes the first ordered scalar and returns the remaining key bytes.
 pub fn split_ordered_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
+    split_field(key, crate::float_order::f64_from_key)
+}
+
+/// Inverse of retained_field. All bit patterns are values here, including
+/// the all-ones key that the ordered codec reserves for canonical NaN.
+pub fn split_retained_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
+    split_field(key, |bits| {
+        let sign = 1 << 63;
+        f64::from_bits(if bits & sign == 0 { !bits } else { bits ^ sign })
+    })
+}
+
+fn split_field(key: &[u8], float: fn(u64) -> f64) -> Option<(OrderedField, &[u8])> {
     let (tag, rest) = key.split_first()?;
     let word = || rest.split_first_chunk::<8>().map(|(bytes, end)| (u64::from_be_bytes(*bytes), end));
     Some(match tag {
@@ -157,7 +170,7 @@ pub fn split_ordered_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
         }
         4 => {
             let (bits, end) = word()?;
-            (OrderedField::Float64(crate::float_order::f64_from_key(bits)), end)
+            (OrderedField::Float64(float(bits)), end)
         }
         5 | 6 | 8 => {
             let (bytes, end) = split_ordered_place(rest)?;
