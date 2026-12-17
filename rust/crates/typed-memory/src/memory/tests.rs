@@ -6473,6 +6473,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
         valid_time: false,
         expires: false,
         place_by: None,
+        domain: None,
     };
     let submit = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
         let mut retry_key = [0u8; 16];
