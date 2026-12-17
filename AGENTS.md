@@ -38,9 +38,24 @@ Make illegal states unrepresentable: prefer sealed enums, narrow port traits, an
 * Use `!` only for breaking changes on a shipped user-facing surface.
 * Include tests and doc/spec updates in the same commit as the change they cover.
 
+## Fast iteration: zero production users
+
+RTDB is in a fast iteration phase.
+It has no production users, customer data or customer traffic in any environment.
+
+* Make hard cutovers in every environment, including staging and production.
+  Replace schemas, stored formats, wire formats, APIs and deployed services directly.
+* Add no migrations, legacy decoding, compatibility aliases, dual paths, drains or data-preservation steps for RTDB's own systems.
+  Reset or reinstall a deployment when a change needs it, limiting the reset to the change and preserving other agents' work in progress.
+* Push to `origin/main` progressively and aggressively: land each completed, reviewed change as soon as it is ready, in small increments.
+  Do not leave completed work on local branches or wait for broader verification beyond the pre-push static gate.
+  Report what did and did not run, and fix regressions promptly in follow-up commits.
+
+This overrides cutover, drain, data-preservation and pre-landing verification guidance elsewhere in this repository.
+
 ## Stakes
 
-RTDB is deployed as critical infrastructure.
+RTDB is built to run as critical infrastructure.
 
 * When you change an interface, grep for every consumer across the entire workspace, not just the crate you edited.
 * Make hard cutovers: leave no shims, compatibility aliases, or dead fallback branches.
