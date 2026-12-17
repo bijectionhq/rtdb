@@ -357,15 +357,21 @@ impl Seat {
     /// showed the segment fenced, an append of unknown outcome, a writer due to reseal. It compares no clocks across
     /// machines. A restarted or duplicate process under the same node identity cannot fence before `quiet` either: only
     /// this capability's segment key skips the keepers' quiet window.
+    ///
+    /// The judgment's last read is the capability's `needs_reseal`, after the clock: a holder fence of this segment
+    /// (`HolderFence`, from any path that reaches Logkeeper's `fence_recover` while this process holds the writer: a
+    /// seal over the `Hot` head, a reseal, a maintenance fence) exists only once that writer is broken `Fenced` under its
+    /// state lock (`WriterCore::relinquish`), so a judgment that reads `needs_reseal` false is ordered before the fence
+    /// lands, and the read it admits linearizes there. No path needs to hold `held` for writing to keep this order.
     pub fn has_head_lease(&self, quiet: Duration) -> bool {
         let Ok(held) = self.held.try_read() else { return false };
         let Some(writer) = held.as_ref() else { return false };
         let stand = self.stand();
-        if stand.fence_seen() || stand.unknown_seen() || writer.needs_reseal() { return false }
         let Some(lease_now) = self.lease_now.as_ref() else { return false };
         let Some(sent) = *lock(&stand.acknowledged_send) else { return false };
         let Some(elapsed) = lease_now().and_then(|now| now.checked_sub(sent)) else { return false };
-        logkeeper_contract::head_lease_holds(elapsed, quiet) && !stand.fence_seen() && !stand.unknown_seen()
+        logkeeper_contract::head_lease_holds(elapsed, quiet)
+            && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()
     }
 
     /// SegmentReads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
@@ -1570,6 +1576,35 @@ mod tests {
             Maintenance::fence(&log, &segment).await.unwrap();
             assert!(!writer.unfenced(&log).await);
             assert!(!writer.has_head_lease(Q));
+        });
+    }
+
+    /// N-K: a holder fence that reaches Logkeeper's `fence_recover` while this seat still holds its capability (here a
+    /// maintenance fence of the current segment; equally a seal over the `Hot` head) ends the head lease before the fence
+    /// can land, with no withdrawal and no write hold of the capability: the writer is broken `Fenced` before its proof
+    /// exists, and the lease reads that last.
+    #[test]
+    fn a_holder_fence_on_any_path_ends_the_head_lease_without_a_withdrawal() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (_, log, capability) = hot_writer().await;
+            let now = {
+                let monotonic = Arc::clone(&monotonic);
+                move || monotonic.now().into_std()
+            };
+            let lease = Arc::clone(&monotonic);
+            let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend());
+            let segment = writer.segment();
+            writer.append(segment.genesis.base, record(), AppendKind::Other).await.unwrap();
+            assert!(writer.has_head_lease(Q));
+            Maintenance::fence(&log, &segment).await.expect("the holder's own fence lands at once");
+            assert!(writer.holds().await, "nothing withdrew the capability");
+            assert!(!writer.stand().fence_seen(), "no call on the seat has observed the fence yet");
+            assert!(!writer.has_head_lease(Q), "the broken writer ended the lease before its proof left");
         });
     }
 
