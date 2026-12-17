@@ -1090,7 +1090,7 @@ guarantee DeclaredLoss {
 }
 
 guarantee KeyedRetryOnce {
-    -- A submission with a retry key is applied at most once per (stable principal, exact birth, key), and a matching retry returns the recorded receipt; receipts rewind with an in-place restore, so an undone record never answers APPLIED.
+    -- A submission with a retry key is applied at most once per (stable principal, exact birth, key), and a matching retry returns the recorded receipt; an in-place restore rewinds receipts and its record names every receipt it undid, so an undone record never answers APPLIED and a retry of its key after the marker answers ReceiptRestored (prior use unknown), never a second application.
     -- premises: LogSegment.PrefixDurable, StablePrincipal, WitnessedInstant.WitnessIsALowerBound (key horizon).
     -- class: safety.
     -- law: C4 + C5 + C6; transaction, writer, control-plane.
