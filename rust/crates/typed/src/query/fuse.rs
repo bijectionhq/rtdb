@@ -283,7 +283,7 @@ mod tests {
         let ids: Vec<_> = page.rows.iter().map(|(hit, _)| hit.row.0.id.clone()).collect();
         assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()]);
         let error = query.fuse_rank(cut, None, unranked, [
-            Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&predicate).into() }),
+            Answer::Ranked(RankedPage { rows: Vec::<((Row, ()), F64)>::new(), resume: None, footprint: (&predicate).into() }),
             Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&predicate).into() }),
         ]).unwrap_err();
         assert!(error.is(&Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate)));
