@@ -458,7 +458,8 @@ impl Seats {
             return Ok(false);
         };
         let (lower, upper) = self.fork_time().await?;
-        if lower >= until {
+        // The terminal retention is a lease the ended parent's forks hold: only the keeper-witnessed lower bound lapses it.
+        if rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(until), Some(rtdb_value::timestamp::Timestamp(lower))) {
             return Ok(false);
         }
         if upper >= until {

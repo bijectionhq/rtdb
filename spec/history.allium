@@ -412,7 +412,7 @@ entity FeedPin {
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking a pin refuses BasisRetired when after is below the restorable floor or past the head.
     -- PinFeed at c answers whether c remains retained and returns the pin's own recorded cut after c.
-    -- The pin expires when the folded keeper-witnessed lower bound on now reaches until.
+    -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
     -- An until more than the maximum history window (35 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
     -- R45. Ordering counts one member per live key in the database's shared pin register under the keeper witness.

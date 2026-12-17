@@ -50,8 +50,7 @@ pub fn adapter_receipt_retention(configured: std::time::Duration, history_window
 /// Whether a receipt, or a retry, stamped `time` has expired once the folded keeper-witnessed lower bound on now
 /// passes it by `retention`. The node's clock never decides it, so every replica of the log agrees.
 pub(super) fn receipt_expired(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> bool {
-    let retention = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
-    witnessed_lo.is_some_and(|lo| lo.0 >= time.0.saturating_add(retention))
+    rtdb_value::lapse::lapsed(rtdb_value::lapse::deadline(time, retention), witnessed_lo)
 }
 
 fn entity_id(id: &[u8]) -> EntityId {

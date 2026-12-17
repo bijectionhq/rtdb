@@ -32,8 +32,9 @@ pub struct HistoryPinState {
 }
 
 impl HistoryPinState {
+    /// Whether the pin still holds: it lapses only by [`rtdb_value::lapse::lapsed`] at its expiry.
     pub fn holds(&self, witnessed_lo: Option<Timestamp>) -> bool {
-        witnessed_lo.is_none_or(|lo| lo < self.expires)
+        !rtdb_value::lapse::lapsed(self.expires, witnessed_lo)
     }
 }
 

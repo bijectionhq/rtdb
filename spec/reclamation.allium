@@ -146,6 +146,14 @@ entity SegmentRetirement {
 -- After staging under registered custody, one witness CAS publishes the exact verified root and updates its protected inventory together.
 -- A saved negative proof must cover every intervening added dependency, including an addition later released.
 -- The exact segment or seal effect needs a family grant over a closed allocation and a strictly later verified physical floor.
+-- Claim ends (rtdb.allium Claim, ClaimEnd).
+-- A claim stops protecting only on a durable end record (release, tombstone, epoch install, a finished erase job, or a restore's end of session and hold claims in its undone interval), on a declared-loss succession, or on a lapse.
+-- A lapse is one law for every leased claim: the claim's deadline is at or below a keeper-witnessed lower bound on now.
+-- With no witness a leased claim holds; a node's clock, a batch's system time or an upper bound never lapses one.
+-- History pins and cursor holds in both hosts, a fork's hold on an ended parent's terminal retention, and adapter receipts and publication keys lapse by that law (Rust rtdb_value::lapse::lapsed).
+-- A dropped database's retention hold states the same law over integers in the kernel step its proof mounts (rtdb_reclaim::kernel_step::retention_hold_step); the two agree.
+-- A raised floor never ends a claim: it is clamped to the lowest live claim.
+-- Absence, silence and an incomplete traversal are never end evidence.
 -- The currently admitted collection contract follows below.
 rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.

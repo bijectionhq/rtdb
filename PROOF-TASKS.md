@@ -2323,3 +2323,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/log.allium` `DeclaredLossRestsOnAttestedSilence`, `RecordDeclaredLoss`, `DeclaredLossCoversSuffix`; source `rust/crates/cell/src/decide.rs` (`LossEvidence::is_complete`, `QuietWindow`, `loss`, `sealed_by_quorum`), `rust/crates/cell/src/lifecycle/seats/loss.rs` (`declare_lost`).
 - negative controls: skipping the quiet wait must break the read clause; accepting evidence that names one keeper must break the attestation premise's use; accepting a partition as loss must reproduce `a_partition_can_lose_then_recover_a_majority`, showing the attestation is necessary.
 - Verify: `lake build` of the new composition module from `verification/rtdb`.
+
+## One lapse law for leased claims
+
+- status: todo
+- files: `rust/crates/value/src/lapse.rs` (`lapsed`, `deadline`), `rust/crates/history/src/history_pin.rs` (`HistoryPinState::holds`), `rust/crates/tx/src/transact/adapter_resolve.rs` (`receipt_expired`), `rust/crates/cell/src/lifecycle/seats/fork.rs` (`retained_terminal_cut`), `rust/crates/reclaim/src/kernel_step.rs` (`retention_hold_step`, unchanged; mounted by `verification/verus/reclaim_kernel_step`).
+- obligation: one statement of 09 R2's lease source, `lapsed(d, w) ⇔ ∃ lo, w = some lo ∧ d ≤ lo`, of which each production lapse is an instance: a pin holds iff `¬lapsed(expires, w)`; an adapter receipt or publication key expires iff `lapsed(time + retention, w)` (saturating); an ended parent's terminal retention stops admitting forks iff `lapsed(until, lower)`; and the kernel's `hold_until` lapse clause equals `lapsed` on the integer projection. State it once beside `RTDB.Reclaim.Kernel.an_upper_bound_never_lapses_a_hold` and instantiate it for `Reclaim/ReaderRetention` pins.
+- maps-to: `spec/reclamation.allium` claim ends, `spec/history.allium` pin expiry, `spec/rtdb.allium` `ClaimEnd.witnessed_lease_lapse` (lane 01 vocabulary).
+- mutation-controls: lapse with no witness (`w = none` lapses, must fail); lapse on the upper bound of a keeper sample; lapse strictly after the deadline only (`d < lo`), which keeps a receipt past its retention and diverges from the kernel step.
