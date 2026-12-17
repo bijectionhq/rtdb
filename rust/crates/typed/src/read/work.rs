@@ -215,6 +215,10 @@ impl QueryWork {
     }
 
     pub(super) fn path(&mut self, access: AccessPath, index: Option<&str>) {
+        // A whole-table sibling can subsume the selected seek.
+        if access != AccessPath::OrderedIndexSeek {
+            self.ordered_candidate_estimate = None;
+        }
         self.access = access;
         self.index = index.map(str::to_owned);
     }
@@ -258,6 +262,16 @@ impl QueryWork {
 #[cfg(test)]
 mod tests {
     use super::{JoinWork, QueryWork};
+
+    #[test]
+    fn shared_scan_supersedes_an_estimated_empty_seek() {
+        let mut work = QueryWork::empty();
+        work.ordered_candidate_estimate = Some(0);
+        work.path(super::AccessPath::OrderedIndexSeek, Some("selected"));
+        assert_eq!(work.ordered_candidate_estimate, Some(0));
+        work.path(super::AccessPath::WholeTable, None);
+        assert_eq!(work.ordered_candidate_estimate, None);
+    }
 
     #[test]
     fn component_estimate_is_not_a_composite_estimate() {

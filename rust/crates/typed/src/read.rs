@@ -1257,7 +1257,9 @@ async fn answer_at<S: SectionSource>(
                 Some(seek) if !seek.alternatives.is_empty() && access == RowAccess::All => {
                     let at: BTreeSet<_> = at.collect();
                     let (key, entries, estimate) = costed_seek(captured, seek, &at, cut.system_time.0, admission).await?;
-                    if let Some(report) = work.get_mut(number) { report.ordered_candidate_estimate = estimate; }
+                    if scope == &ReaderScope::Unrestricted && let Some(report) = work.get_mut(number) {
+                        report.ordered_candidate_estimate = estimate;
+                    }
                     probed.push((key.arity, entries));
                     chosen.insert(number, key);
                 }

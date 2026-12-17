@@ -689,6 +689,7 @@ entity SealedSnapshotRead {
 -- Lookahead nominations do not imply transfers and count custody entries are a subset of index entries.
 -- Operator diagnostics may compare a selected unrestricted scalar window estimate with admitted logical work by query ordinal.
 -- This estimate precedes residuals, staging and deduplication and is absent on unknown, refused or combined plans.
+-- A shared full scan replacing an ordered seek clears the superseded estimate.
 -- Neither the estimate nor losing alternatives enter the adapter protocol.
 -- JoinWork partitions the admitted rows examined across the left read and completed right probes.
 -- A missing probe key contributes no right read, while an executed empty probe contributes one.
