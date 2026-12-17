@@ -162,14 +162,14 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// Looks up the effective side-index declaration named `name`, layering this transaction's own
     /// index declarations and drops over the base snapshot's table catalog.
     pub fn index_declaration_by_name(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
-        if let Some((_, change)) = self.index_changes.iter().find(|((_, held), _)| held == name) {
-            match change {
-                SqlIndexEdit::Install(declaration) => return Some(declaration.clone()),
-                SqlIndexEdit::Drop => return None,
-                SqlIndexEdit::Prepare(_) => {}
-            }
-        }
-        self.base.find_index_declaration(name)
+        let installed = self.index_changes.values().find_map(|change| match change {
+            SqlIndexEdit::Install(declaration) => (declaration.name == name).then_some(declaration),
+            SqlIndexEdit::Drop | SqlIndexEdit::Prepare(_) => None,
+        });
+        if let Some(declaration) = installed { return Some(declaration.clone()); }
+        let base = self.base.find_index_declaration(name)?;
+        let key = (base.table.clone(), base.name.clone());
+        (!matches!(self.index_changes.get(&key), Some(SqlIndexEdit::Drop))).then_some(base)
     }
 
     /// The iid this transaction keys `id` under in `table`, whose put carries `document`: see [`row_iid`].

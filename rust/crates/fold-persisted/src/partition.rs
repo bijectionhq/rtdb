@@ -403,6 +403,34 @@ mod tests {
     }
 
     #[test]
+    fn moving_an_index_name_between_tables_resolves_the_installed_index_declaration() {
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_format::derived::{IndexDeclaration, KindId};
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let declaration = |table: &str| IndexDeclaration {
+            table: TableRef::new("public", table),
+            name: "body_search".into(),
+            kind: KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: vec![],
+        };
+        for (from, to) in [("drafts", "posts"), ("posts", "drafts")] {
+            let old = declaration(from);
+            let new = declaration(to);
+            let base = state.snapshot().with_index_declaration(old.clone()).unwrap();
+            let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+            let mut tx = crate::live::TransactionBuffer::new(base, key, MemoryBudget::new(1 << 24)).unwrap();
+            tx.drop_index(old.table, old.name);
+            assert_eq!(tx.index_declaration_by_name(&new.name), None);
+            tx.declare_index(new.clone()).unwrap();
+            assert_eq!(tx.index_declaration_by_name(&new.name).as_ref(), Some(&new));
+            assert_eq!(tx.snapshot().unwrap().index_declarations().collect::<Vec<_>>(), vec![&new]);
+        }
+    }
+
+    #[test]
     fn staged_index_declarations_apply_and_drop_on_the_table_catalog() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_format::derived::{IndexDeclaration, KindId};

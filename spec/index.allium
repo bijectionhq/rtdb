@@ -617,6 +617,7 @@ rule DescribeStages {
 -- A non-null location without a derivable cover is retained for exact residual evaluation, with the same signed visibility as its row version.
 
 -- A pinned SQL table definition holds the staged declarations that apply and backfill maintain alongside the active declarations.
+-- Within a SQL transaction a drop hides the declaration on its table and a new declaration with that name on another table is visible regardless of table order.
 -- Claim providers and xt.indexes resolve active declarations as they stood at the read cut.
 -- A SQL release checks every new projection's signed-section coverage at the same decision basis as its guards.
 -- An uncovered projection is staged for backfill without applying the release's other changes.
