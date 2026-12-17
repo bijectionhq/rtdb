@@ -2557,3 +2557,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Paired history: S1 holds 1..10 acknowledged, a failover fences S1 at 10 and installs S2 at base 11 with no checkpoint, S2's members are terminated and named; before the change the successor was born `Empty` and 1..10 were discarded while S1's keepers still held them; after it the loss is refused until a checkpoint through 10 exists.
 - residual: no production act publishes a checkpoint through a sealed predecessor's end once the hot segment's quorum is gone (the writer's boundary root needs its seat); until one exists, such a database is refused a declared loss rather than losing sealed records. Owner: 03 (durable prefix) with 09.
 - note: Phase 3 lane 09. Nothing was proved, built or run.
+
+## P3-12-logkeeper-pin-dependencies Logkeeper dependency checks follow the pinned revision
+
+- status: todo
+- note: Phase 3 lane 12 (three-repository integration). Pins landed in `5ad646bf0e` (Logkeeper `6a12e0f9`) and `cac0ae2c33` (Logkeeper `869916a4`). Nothing was built, locked, proved or checked.
+- obligation: every regex in `verification/rtdb/dependencies/logkeeper-*.json` matches the Logkeeper source at the revision `Cargo.toml` pins, and every pin site `dev/check-logkeeper-pin.py` reads names that revision.
+- re-point (Codex-owned `verification/rtdb/dependencies/logkeeper-seat-roll.json`, check "the losing CAS records the prepared orphan and returns head moved" on `src/log/heads/seal.rs`; Logkeeper `5ce56943` binds the prepared signer and fences the unused segment as its holder): replace `if\\s+let\\s+Some\\(\\(segment,\\s+_,\\s+_\\)\\)\\s+=\\s+&prepared\\s+\\{` (written `if let Some\\(\\(segment, _, _\\)\\) = &prepared \\{` in the file) with `if let Some\\(\\(segment, signer, _\\)\\) = &prepared \\{`, and `self\\.fence_unused\\(segment\\)\\.await;` with `self\\.fence_unused\\(segment, signer\\)\\.await;`. Every other dependency path exists at `869916a4` (checked by path only; regexes not run).
+- lock refresh (release owner, not a proof): `Cargo.lock`, `bench/Cargo.lock` and `verification/rtdb/lake-manifest.json` still resolve Logkeeper `f0a3b121`; `dev/check-logkeeper-pin.py` refuses until they name the `Cargo.toml` pin. Refresh by `cargo update -p logkeeper` (both workspaces) and `lake update logkeeper` on the shared build core.
+- negative control: a pin commit that moves `Cargo.toml` but not `lakefile.lean` (or `logkeeper-persisted.json` `revision`) must fail `check-logkeeper-pin.py`; a Logkeeper wire `VERSION` change without the `wire.literal` entry must fail `persisted.py`.
+- maps-to: `spec/rtdb.allium` § Provider contract (the Logkeeper revision whose laws LK-1..LK-15 cite).
