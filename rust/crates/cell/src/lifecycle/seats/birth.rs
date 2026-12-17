@@ -56,6 +56,11 @@ impl Seats {
         } else if self.databases.opener().disposed(db.0).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
+        let edge = match plan {
+            BirthPlan::Created { .. } => None,
+            BirthPlan::Forked { parent, .. } | BirthPlan::LossSuccessor { lost: parent, .. } =>
+                Some((*parent, self.arm_fork_edge(*parent, db).await?)),
+        };
         let (root, basis) = match plan {
             BirthPlan::Created { window, census, custody_edep, .. } => {
                 let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_custody_edep(*custody_edep)?;
@@ -95,6 +100,9 @@ impl Seats {
             }
             Err(error) => return Err(write_error(error)),
         };
+        if let Some((parent, edge)) = &edge {
+            self.settle_fork_edge(*parent, db, edge, matches!(plan, BirthPlan::Forked { .. })).await;
+        }
         self.born(db, born).await
     }
 

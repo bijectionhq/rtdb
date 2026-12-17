@@ -130,6 +130,14 @@ impl Lineage {
     pub fn placed_ever(&self) -> bool { self.placed_ever }
 
     fn is_placed_tombstone(&self) -> bool { self.placed_ever && self.unlinked }
+
+    /// No attempt can bear this database any more: its birth was refused before any parent was recorded
+    /// ([`refuse_birth`]), or its certified disposal unlinked it from its parent. Nothing reads through its birth
+    /// reference in either state. A placed founder's tombstone is told apart by its flag.
+    pub fn birth_refused(&self) -> bool { self.unlinked && !self.placed_ever }
+
+    /// Some attempt may have borne this database or may still bear it, so its birth reference must stay.
+    pub fn birth_admitted(&self) -> bool { self.born_of.is_some() && !self.unlinked }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -497,6 +505,8 @@ pub async fn reference_birth_root(
     Ok(())
 }
 
+/// Releases `child`'s reference. Only `child`'s certified disposal or its refused birth ([`refuse_birth`]) may, since a
+/// child born on the catalog reads it through this reference alone.
 pub async fn release_birth_root(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
     rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
 }
@@ -597,6 +607,37 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<
     Ok(live)
 }
 
+/// Settles a birth of `child` on one of `owner`'s catalogs that nothing else keeps any more. Answers whether the birth
+/// is refused.
+/// The child's manifest decides, whatever its attempts saw. An attempt writes its birth object only after the manifest
+/// records the parent ([`record_child`], [`record_loss`]). When it already does, some attempt may have borne the child
+/// or may still bear it, so its reference stays. Otherwise the refusal is written in the same register first, and no
+/// attempt can record a parent after it, so the reference and the family record can go.
+/// A settlement interrupted after the refusal is completed by any later call, which also removes what a stalled attempt
+/// wrote again for a refused or disposed child. The refused id is never born.
+pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
+    let mut admitted = false;
+    edit(store, child, |lineage| {
+        admitted = lineage.birth_admitted() || lineage.placed_ever;
+        if admitted || lineage.unlinked { return Ok(false); }
+        lineage.unlinked = true;
+        Ok(true)
+    }).await?;
+    if admitted { return Ok(false); }
+    release_birth_root(store, owner, child).await?;
+    super::lineage_secrets::forget_birth(store, child).await?;
+    Ok(true)
+}
+
+/// Refuses an attempt to bear `child` of `parent` before it writes anything, once a birth of `child` was refused, `child` was
+/// disposed or another parent bore it. [`record_child`] and [`record_loss`] decide the same again, atomically.
+pub async fn require_birth_open(store: &UnitStore, child: Uuid, parent: Option<Uuid>) -> Result<()> {
+    let recorded = lineage(store, child).await?;
+    if recorded.birth_refused() { return Err(unlinked()); }
+    if recorded.parent().is_some_and(|recorded| parent != Some(recorded)) { return Err(parent_conflict()); }
+    Ok(())
+}
+
 /// Publishes the child's birth before making it visible in the parent's child index.
 pub async fn record_child(
     store: &UnitStore, parent: Uuid, child: Uuid, birth: Birth, t_birth_hi: Option<Timestamp>,
@@ -627,15 +668,19 @@ async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<(
                 accepted = recorded;
                 Ok(false)
             }
-            Some(_) => Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child is already recorded under another parent")),
+            Some(_) => Err(parent_conflict()),
             None => { lineage.born_of = Some(born); Ok(true) }
         }
     }).await?;
     change_child(store, accepted.database, child, ChildChange::Link(accepted)).await
 }
 
+fn parent_conflict() -> Anomaly {
+    Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child is already recorded under another parent")
+}
+
 fn unlinked() -> Anomaly {
-    Anomaly::from_code(crate::errors::LINEAGE_UNLINKED, "A disposed child cannot rejoin its lineage")
+    Anomaly::from_code(crate::errors::LINEAGE_UNLINKED, "A child that was disposed or refused its birth cannot join a lineage")
 }
 
 /// Deletes the parent's index entries, leaving the birth on the child's manifest for disposal retries.
@@ -816,7 +861,7 @@ pub async fn unflushed_losses(store: &UnitStore, successor: Uuid, source: Uuid) 
 /// `DeclaredLoss`. The child's manifest and parent's index are written before the successor exists and both name it, so
 /// no other object can place a database in a lineage through a loss, and both stay for as long as the successor does.
 /// The predecessor is read from the manifest because a root need not name it: a successor of a fork that never flushed
-/// is born on the fork parent's root, and one of an empty or imported database on a root with no ancestors.
+/// is born on the fork parent's root, and one of an empty database on a root with no ancestors.
 pub async fn loss_links(store: &UnitStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
     let mut links = LossLinks::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -954,6 +999,53 @@ mod tests {
         let loss = lineage(&store, successor).await.unwrap().born_of.unwrap();
         assert_eq!(loss.birth, Birth::DeclaredLoss);
         assert_eq!(loss.t_birth_hi, Some(Timestamp(800)));
+    }
+
+    /// P6-07 (unrun): the child's manifest orders a refusal against an admission. The one that comes second changes nothing.
+    #[tokio::test]
+    async fn a_birth_is_either_admitted_or_refused_and_a_refusal_never_drops_an_admitted_reference() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, born, unborn, other] = [1, 2, 3, 4].map(Uuid::from_u128);
+        for child in [born, unborn] {
+            super::super::lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+            reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
+        }
+        record_child(&store, parent, born, FORK, None).await.unwrap();
+
+        assert!(!refuse_birth(&store, parent, born).await.unwrap());
+        assert_eq!(birth_root_reference(&store, parent, born).await.unwrap(), Some((7, [9; 32])));
+        assert!(has_child(&store, parent, born).await.unwrap());
+        require_birth_open(&store, born, Some(parent)).await.unwrap();
+        let conflict = require_birth_open(&store, born, Some(other)).await.unwrap_err();
+        assert_eq!(conflict.code, crate::errors::FORK_PARENT_CONFLICT);
+
+        assert!(refuse_birth(&store, parent, unborn).await.unwrap());
+        assert_eq!(birth_root_reference(&store, parent, unborn).await.unwrap(), None);
+        assert!(!super::super::lineage_secrets::has_birth(&store, unborn).await.unwrap());
+        for late in [
+            record_child(&store, parent, unborn, FORK, None).await,
+            record_loss(&store, parent, unborn, 7, None).await,
+            require_birth_open(&store, unborn, Some(parent)).await,
+        ] {
+            assert_eq!(late.unwrap_err().code, crate::errors::LINEAGE_UNLINKED);
+        }
+        assert!(!has_child(&store, parent, unborn).await.unwrap());
+    }
+
+    /// P6-07 (unrun): a settlement that stopped after its refusal, or a stalled attempt that wrote its reference again,
+    /// leaves what the next settlement removes.
+    #[tokio::test]
+    async fn an_interrupted_birth_refusal_is_completed_by_the_next() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, child] = [1, 2].map(Uuid::from_u128);
+        for _ in 0..2 {
+            super::super::lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+            reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
+            assert!(refuse_birth(&store, parent, child).await.unwrap());
+            assert!(lineage(&store, child).await.unwrap().birth_refused());
+            assert!(birth_root_references(&store, parent).await.unwrap().is_empty());
+            assert!(!super::super::lineage_secrets::has_birth(&store, child).await.unwrap());
+        }
     }
 
     #[test]

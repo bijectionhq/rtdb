@@ -3047,7 +3047,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation:
   1. `Ancestry::of(d)` yields `(a, c)` exactly when `a` is a strict ancestor of `d`, with `c` the minimum cut on the path, and `d` and `a` hold the same version at `v` for every `v <= c`.
   2. Above `c` the two lines share no version: equal positions name different versions.
-  3. `shared_ancestor_through(a) = some c` in the folded ancestry of `d` agrees with (1) for every `a`, including each lost database that never flushed. Regional replacements are outside (3): their folded ancestry is empty.
+  3. `shared_ancestor_through(a) = some c` in the folded ancestry of `d` agrees with (1) for every `a`, including each lost database that never flushed. A regional replacement has no folded ancestor in its Cell; its unflushed successors list it (`P6-07-imported-loss-ancestry`).
   4. The walk refuses a cyclic map and answers no prefix for it.
 - refinement map: `parent d` is `lineage/<d>/manifest` `born_of` (`database`, `source_through`); the folded list is `Lineage::ancestors`.
 - maps-to: `spec/history.allium` lineage birth lines.
@@ -3079,7 +3079,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - interleavings to cover: release of `F`'s reference before `S`'s is written, between that write and the recheck, and after the recheck; a crash after each write followed by a retry with another witnessed time; two attempts for one `S`, where the second stalls before its recheck until `S` is rooted and `F` is released.
 - maps-to: `spec/history.allium` registered birth lines; `spec/reclamation.allium` edge claims.
 - negative controls: write the birth object before the recheck (safety must fail); decide the release of `S`'s reference from a birth object read before the recheck, or after a refusal that does not say `F` is unregistered (safety must fail); open the edge on `F`'s fork parent (no leak must fail: family hold capture is fenced and the parent's disposal never ends).
-- known counterexamples to (2), not repaired: a crash in `fork_lost` between the pin and the birth of a successor never retried; `restore_to` with a kept fork when the restore fails after `root_edge` and is never retried.
+- known counterexamples to (2), repaired in source by Phase 6 lane 07: a crash in `fork_lost` between the pin and the birth of a successor never retried now leaves an armed due item; `restore_to` no longer keeps a fork. The release rule of this task is superseded by `P6-07-birth-admission`.
 - regression source (unrun): `writer` `seated::{a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_and_is_born_of_the_loss, fork_birth_open_and_unflushed_loss_require_the_registered_birth}`.
 - Verify: none yet.
 
@@ -3227,6 +3227,54 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - (e) drop `clock`: every reader runs 6 behind, arrived 105, time 99.
 - remaining trusted: signatures and nonces do not repeat or forge; at least one answering keeper's clock is at most `error` behind real time. Nothing in either repository bounds `error`, so a consumer that subtracts nothing gets its result in keeper time.
 - maps-to: `spec/writer.allium` `ClosedIntakeGrant` (`FreshStampAfterIntake`, `GrantCoversCurrentFloors`), `AppendWitnessGrant` (`AppendProvesGrant`); `spec/log.allium` bounded appends; Logkeeper `DURABLE-TIME` (`round_after_durable`).
+
+## P6-07-birth-admission A birth is admitted or refused once, and an admitted child's catalog always has an owner
+
+- status: todo
+- note: Phase 6 lane 07. Source only; nothing was proved, run or checked. No regression source injects a close or a release between the reference and the recheck.
+- files: `rust/crates/fold-persisted/src/durable_roots.rs` (`put_birth_root`, `borrowed_catalog`, `require_birth_source`, `registered_imported_loss`); `rust/crates/lineage/src/lineage.rs` (`record_parent`, `refuse_birth`, `require_birth_open`); `rust/crates/erasure/src/passes/collection.rs` (`settle_interrupted_births`).
+- state: for a child `c` of owner `o` and root `r`: `src r` (the register, an open edge or the lost birth keeps `r`); `ref c`; `adm c : open | admitted | refused`; `obj c`. Attempts and collection passes interleave one storage operation at a time.
+- steps: an attempt runs `ref := true; read src; cas adm open -> admitted; obj := true`, and stops on a false read or a refused state. A pass reads `src`, then `ref`, and deletes `r` only if both were absent. A settlement runs `cas adm open -> refused; ref := false`. `src` goes from true to false and never back.
+- obligation:
+  1. **Single decision.** `adm c` leaves `open` at most once, and `obj c` implies `adm c = admitted`.
+  2. **No stale release.** While `adm c = admitted` and `c` has no root of its own and is not disposed, no step of any attempt or settlement makes `ref c` false.
+  3. **Safety.** If `adm c = admitted` and `c` still reads `r`, then `r` is not deleted.
+  4. **Reclamation.** If `adm c = open`, `src r` is false and passes keep running, then `ref c` is eventually false for good. A stalled attempt may write it again, and the next pass removes it.
+- proof sketch: for (3), the admitting attempt read `src` true after `ref` was durable. A pass that deletes `r` read `src` false, so that read came later, and its read of `ref` later still, where (2) gives `ref` true.
+- premises: the reads are in the order register, edges, references; `src` is monotone; manifest edits are compare-and-swap on one register; a disposed child is judged by its own certificate.
+- refinement map: `adm c` is `lineage/<c>/manifest`: `born_of` present is admitted, `unlinked` without `placed_ever` is refused, or disposed when `born_of` is present too; `ref c` is `birth-roots/<c>` under `o`.
+- negative controls, each must fail: admit before the recheck (3); swap the reference and the recheck (3); release the reference because the birth object is absent (2), which is F5-7; remove the reference before the refusal is durable (3); let a pass read references before the register (3).
+- paired histories: A stalls after the reference, the edge's due item closes it, the parent retires the root, A resumes: refused. A stalls after admission in the same history: the root stays.
+- not covered: a birth that was admitted and then abandoned before its head keeps its reference with no automatic owner.
+- maps-to: `spec/history.allium` birth admission lines; `spec/reclamation.allium` claim lines.
+- regression source (unrun): `lineage::tests::{a_birth_is_either_admitted_or_refused_and_a_refusal_never_drops_an_admitted_reference, an_interrupted_birth_refusal_is_completed_by_the_next}`; `writer` `seated::a_failed_birth_attempt_keeps_the_reference_of_a_successor_another_attempt_admitted`; `erasure_suite` `a_collection_pass_refuses_only_an_interrupted_birth_whose_root_nothing_else_keeps`.
+- Verify: none yet.
+
+## P6-07-edge-has-a-closer Every open fork edge of a birth has a durable closer
+
+- status: todo
+- note: Phase 6 lane 07. Source only; nothing was proved, run or checked.
+- files: `rust/crates/cell/src/lifecycle/seats/fork.rs` (`arm_fork_edge`, `settle_fork_edge`, `prepare_fork`); `rust/crates/cell/src/lifecycle/seats/birth.rs` (`birth`); `rust/crates/writer/src/pipeline/fork.rs` (`fork_lost`).
+- obligation: in every reachable state, an open edge `(p, c)` opened by `birth` or `prepare_fork` has an unfired due item naming `(p, c)` or a running operation that will close it. Closing it early never breaks `P6-07-birth-admission` (3).
+- premise: less than `FORK_EDGE_BOUND` passes between arming the item and opening the edge. Without it the item can fire first, and a later crash leaves the edge open.
+- negative controls: arm the item after the edge opens (a crash between the two must be a counterexample); clear the item when the close failed.
+- maps-to: `spec/history.allium` and `spec/reclamation.allium` edge lines.
+- regression source: none for the crash itself.
+- Verify: none yet.
+
+## P6-07-imported-loss-ancestry An erase of a lost regional replacement covers every unflushed successor
+
+- status: todo
+- note: Phase 6 lane 07. Source only; nothing was proved, run or checked. Extends `P5-05-unflushed-loss-erase-chain` to imported births.
+- files: `rust/crates/fold-persisted/src/catalog/roots.rs` (`open_imported_birth`); `rust/crates/fold-persisted/src/meta/fold_meta.rs` (`sharing_imported`); `rust/crates/erasure/src/passes/erasure/plan.rs`; `rust/crates/tx/src/restore_proof.rs` (`matches_folded_basis`).
+- obligation: let `L` be born on an image certified at `c`, and let `S1, .., Sn` each succeed the one before by declared loss, where none of `L, S1, .., S(n-1)` published a root.
+  1. `Sn` opens, and its folded ancestors are `[S(n-1), .., S1, L]`, each at `c`.
+  2. An erase that any of them acknowledged hides exactly the versions at or below `c` it covers, before any rewrite, in `Sn` and in every fork of `Sn`.
+  3. It hides no version `Sn` wrote above `c` at an equal position on another line.
+  4. A `DeclaredLoss` restore proof is accepted at version `v` iff `v = c`, for `L` and for every `Si`.
+- negative controls, each must fail: leave the ancestors empty (2); require the immediate loss to be the catalog's owner, as before this task (1, at `n = 2`); list `L` at its head in place of `c` (3); compare with zero when there is no ancestor (4, for `L`).
+- maps-to: `spec/history.allium` folded ancestry lines; `spec/erasure.allium` family masking lines.
+- regression source (unrun): `writer` `pipeline::fork::import` `an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_its_fork` (a whole-row erase; none drives an erase of exact versions through an import), `a_replacement_restores_to_its_certified_cut_and_replays_it`; `tx` `restore_proof::a_fork_restore_proof_matches_the_folded_version_above_the_birth_lsn`.
 - Verify: none yet.
 
 ## P6-01-witness-bounds A quorum's least and greatest signed times bound true time under one wrong clock

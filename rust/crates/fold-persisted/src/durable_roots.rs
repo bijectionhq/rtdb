@@ -1296,31 +1296,48 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// A regional replacement's `Imported` root joins the fork family its binding names, which was founded in another Cell;
 /// it names no parent in this storage domain, so no lineage manifest records it, and its catalog is its own.
 /// An in-Cell successor of a replacement that never flushed reads that replacement's imported catalog, which its birth
-/// root reference keeps.
+/// root reference keeps, however many such successors lie between.
+/// A child that borrows a catalog is admitted in three steps: its reference, then a check that the catalog was still kept
+/// when the reference became durable, then its parent in its own manifest. The manifest is one register, so a birth is
+/// either admitted or refused for good ([`rtdb_lineage::lineage::refuse_birth`]), and the birth object follows admission.
 /// A repeat with the same bytes is a completed retry.
 pub async fn put_birth_root(
     store: &UnitStore, child: Uuid, cold: &ColdImage,
     witnessed: Option<Witnessed>,
 ) -> Result<()> {
     let root = cold.decode()?;
-    let settled = matches!(&root, ColdRoot::Fork(_))
-        && birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object());
+    let parent = root.lost().or(match &root { ColdRoot::Fork(fork) => Some(fork.parent), _ => None });
+    rtdb_lineage::lineage::require_birth_open(store, child, parent).await?;
+    let settled = birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object());
     let source = match &root {
         // The birth object is published only after the selected version is written to the child's manifest.
         ColdRoot::Fork(_) if settled => Some(rtdb_lineage::lineage::lineage(store, child).await?.born_of
             .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered)?),
         ColdRoot::Fork(fork) => Some(registered_fork_version(store, cold, fork).await?),
         ColdRoot::Empty { lost, .. } => lost.map(|_| Version(0)),
-        ColdRoot::Imported(imported) => imported.lost.map(|_| imported.birth_version()),
+        ColdRoot::Imported(imported) => {
+            if !settled { require_birth_source(store, child, &root).await?; }
+            imported.lost.map(|_| imported.birth_version())
+        }
         ColdRoot::Root(_) => return Err(Anomaly::from_code(
             crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head",
         )),
     };
     let t_birth_hi = witnessed.map(|witness| witness.upper());
     record_birth(store, child, &root).await?;
-    if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
-        rtdb_lineage::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
+    if let Some((owner, at, digest)) = borrowed_catalog(child, &root) {
+        rtdb_lineage::lineage::reference_birth_root(store, owner, child, at, digest).await?;
+        // What kept the catalog until now may have let it go before the reference was durable: a fork edge that its timer
+        // or another attempt closed, or a lost birth that was released. Collection may then have passed without seeing the
+        // reference, so the child is not born. Its manifest settles whether an earlier attempt already was, whose reference this is too.
+        if !settled && let Err(refused) = require_birth_source(store, child, &root).await {
+            if refused.code == crate::errors::BASIS_RETIRED {
+                rtdb_lineage::lineage::refuse_birth(store, owner, child).await?;
+            }
+            return Err(refused);
+        }
     }
+    // Recording the parent admits the birth. From here the reference ends only with the child's disposal.
     match (source, root.lost(), &root) {
         (Some(version), Some(lost), _) => {
             rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await?;
@@ -1340,31 +1357,57 @@ pub async fn put_birth_root(
         }
         _ => {}
     }
-    if let ColdRoot::Fork(fork) = &root && fork.catalog_owner() != child {
-        rtdb_lineage::lineage::reference_birth_root(
-            store, fork.catalog_owner(), child, fork.at, fork.catalog_root().digest,
-        ).await?;
-    }
-    if let ColdRoot::Imported(imported) = &root && imported.owner != child {
-        rtdb_lineage::lineage::reference_birth_root(store, imported.owner, child, 0, imported.root_publish.root).await?;
-    }
-    if let ColdRoot::Fork(fork) = &root && let ForkCut::DeclaredLoss { lost, .. } = fork.cut && fork.parent != lost
-        && !settled && let Err(refused) = registered_inherited_loss(store, lost, fork).await
-    {
-        // The lost birth's reference held the catalog until this child's own was durable. Released before then, the
-        // catalog may already be collected, so the child is not born and its reference must not pin what remains.
-        // A child that another attempt bore keeps the reference both attempts share. If the lost birth was released, its
-        // successor was rooted or ended first, so that child is visible here. If the lost database published its own root
-        // instead, the declaration refuses, and no child born here is used. Any other failure proves nothing.
-        if refused.code == crate::errors::BASIS_RETIRED && birth_object(store, child).await?.is_none() {
-            rtdb_lineage::lineage::release_birth_root(store, fork.catalog_owner(), child).await?;
-        }
-        return Err(refused);
-    }
     birth_object_path(child)?.write(store, cold.object().encode()?).await?;
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
     // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
     // ancestry; its inherited versions lie at or below its parent's settled cut.
+    Ok(())
+}
+
+/// The catalog of another database that `child`, born on `root`, reads until it publishes a root of its own, as its owner,
+/// position and top-page digest. `None` when every file the birth names is the child's own.
+fn borrowed_catalog(child: Uuid, root: &ColdRoot) -> Option<(Uuid, u64, [u8; 32])> {
+    match root {
+        ColdRoot::Fork(fork) if fork.catalog_owner() != child => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
+        ColdRoot::Fork(fork) if fork.shared.is_some() => Some((fork.parent, fork.at, fork.root)),
+        ColdRoot::Imported(imported) if imported.owner != child => Some((imported.owner, 0, imported.root_publish.root)),
+        ColdRoot::Fork(_) | ColdRoot::Imported(_) | ColdRoot::Empty { .. } | ColdRoot::Root(_) => None,
+    }
+}
+
+/// Requires that something other than `child`'s own reference still keeps the catalog `child` borrows: the parent's root
+/// register or an open fork edge, or for a successor of a database that never flushed, that database's own birth.
+/// None of these holds a root again once it let the root go, so a refusal here is final for this catalog.
+async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot) -> Result<()> {
+    if borrowed_catalog(child, root).is_none() { return Ok(()); }
+    match root {
+        ColdRoot::Fork(fork) => match fork.cut {
+            ForkCut::DeclaredLoss { lost, .. } if fork.parent != lost => registered_inherited_loss(store, lost, fork).await,
+            _ => retained::RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await.map(|_| ()),
+        },
+        ColdRoot::Imported(imported) => registered_imported_loss(store, imported).await,
+        ColdRoot::Empty { .. } | ColdRoot::Root(_) => Ok(()),
+    }
+}
+
+/// Requires `successor` to be the birth of a successor of `lost`, an imported database that still reads the catalog its
+/// image was projected into: its own, or through its reference that of the replacement it succeeds.
+async fn registered_imported_loss(store: &UnitStore, successor: &ImportedRoot) -> Result<()> {
+    let lost = successor.lost.ok_or_else(|| malformed("an imported catalog belongs to another database"))?;
+    let retired = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).disposal_admitted(lost).await?
+        || !rtdb_lineage::lineage_secrets::has_birth(store, lost).await?
+        || retained::RegisteredRetainedRoot::newest_published(store, lost).await?.is_some();
+    let birth = birth_object(store, lost).await?.map(|image| image.decode()).transpose()?;
+    let Some(ColdRoot::Imported(inherited)) = birth.filter(|_| !retired) else { return Err(retained::unregistered()) };
+    let owner = inherited.owner;
+    if owner != lost
+        && rtdb_lineage::lineage::birth_root_reference(store, owner, lost).await? != Some((0, inherited.root_publish.root))
+    {
+        return Err(retained::unregistered());
+    }
+    if &(ImportedRoot { lost: Some(lost), custody_edep: successor.custody_edep, ..inherited }) != successor {
+        return Err(retained::unregistered());
+    }
     Ok(())
 }
 

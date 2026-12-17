@@ -2812,3 +2812,30 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
     assert!(erasure.units().keys().lineages().retired(LineageId(FOUNDER.into_bytes())).await.unwrap());
     assert!(!lineage_secrets::has_birth(store, CHILD).await.unwrap(), "the root's birth record goes after the key");
 }
+
+/// P6-07 (unrun). A birth that referenced a root and stopped before its manifest named the parent is refused once nothing
+/// else keeps that root. Control: one whose root is still registered is left to finish, and can.
+#[tokio::test]
+async fn a_collection_pass_refuses_only_an_interrupted_birth_whose_root_nothing_else_keeps() {
+    use rtdb_lineage::{lineage, lineage_secrets};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put_many(1, 1..=2)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let store = cell.store.as_ref();
+    for (child, digest) in [(SIBLING, root), (OTHER, [9; 32])] {
+        lineage_secrets::write_birth(store, child, DATABASE).await.unwrap();
+        lineage::reference_birth_root(store, DATABASE, child, at, digest).await.unwrap();
+    }
+
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    assert_eq!(lineage::birth_root_reference(store, DATABASE, SIBLING).await.unwrap(), Some((at, root)));
+    assert_eq!(lineage::birth_root_reference(store, DATABASE, OTHER).await.unwrap(), None);
+    let birth = lineage::Birth::fork(at, None, None);
+    lineage::record_child(store, DATABASE, SIBLING, birth, None).await.unwrap();
+    let late = lineage::record_child(store, DATABASE, OTHER, birth, None).await.unwrap_err();
+    assert_eq!(late.code, rtdb_lineage::errors::LINEAGE_UNLINKED);
+}

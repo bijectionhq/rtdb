@@ -648,8 +648,10 @@ struct MemberRoots {
 
 async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<MemberRoots> {
     let records = CollectionRecords::new(store);
-    let manifest = lineage::lineage(store, member).await?;
+    // The register before the edges, and both before the birth references: an edge opens while its root is registered, and
+    // a birth checks either one after its reference is durable. So a root missing from all three reads is held by none.
     let register = records.read_root_register(member).await?;
+    let manifest = lineage::lineage(store, member).await?;
     let pinned = manifest.edges.values().flat_map(|edge| edge.pinned());
     let registered = register.iter().flat_map(|register| register.walked());
     let fork_pins: BTreeSet<_> = pinned.map(|&(at, digest)| (member, at, digest)).collect();
@@ -676,6 +678,35 @@ async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Resul
     }
     admit_reach_entries(0, roots.len())?;
     Ok(MemberRoots { all: roots, fork_pins })
+}
+
+/// Refuses each birth that referenced a catalog of `owner` and stopped before its manifest admitted it, once nothing else
+/// keeps that catalog. No timer and no attempt's account decides it: an attempt still running fails at its own admission,
+/// and one that was admitted first keeps its reference ([`lineage::refuse_birth`]).
+/// A reference to a catalog that is still kept costs nothing, so its birth is left to finish.
+async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: bool) -> Result<()> {
+    let (mut unadmitted, mut held) = (Vec::new(), BTreeSet::new());
+    for (child, reference) in lineage::birth_root_references(store, owner).await? {
+        let recorded = lineage::lineage(store, child).await?;
+        if recorded.birth_refused() {
+            lineage::refuse_birth(store, owner, child).await?;
+        } else if !recorded.birth_admitted() {
+            unadmitted.push((child, reference));
+        } else if CollectionRecords::new(store).read_root_register(child).await?
+            .is_none_or(|registry| registry.root_published().next().is_none())
+        {
+            held.insert(reference);
+        }
+    }
+    if unadmitted.is_empty() { return Ok(()); }
+    let roots = current_roots(store, owner, disposed).await?;
+    held.extend(roots.all.into_iter().filter(|(database, ..)| *database == owner).map(|(_, at, digest)| (at, digest)));
+    for (child, reference) in unadmitted {
+        if !held.contains(&reference) {
+            lineage::refuse_birth(store, owner, child).await?;
+        }
+    }
+    Ok(())
 }
 
 impl Reclamation<'_> {
@@ -823,7 +854,9 @@ impl Reclamation<'_> {
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        match disposal(store, db).await? {
+        let disposal = disposal(store, db).await?;
+        settle_interrupted_births(store, db, matches!(disposal, Disposal::Disposing)).await?;
+        match disposal {
             Disposal::Disposing => return Ok(self.dispose_pass(db, log).await?.0),
             Disposal::Absent => return Ok(Collected::default()),
             Disposal::Undisposed => {}

@@ -180,7 +180,10 @@ entity SegmentRetirement {
 -- A reader whose claim has ended may race a retirement; object keys name their content, so its next read finds the object missing and refuses, never another object's bytes.
 -- A collector re-reads the protections just before deleting and restarts on the newest root when a read root has gone.
 -- Progress (C10-3): a leased claim whose holder died ends only when a keeper witness passes its deadline, so ReclamationProgress needs keeper witnesses to keep advancing (WitnessedInstant.EventuallyAdvances, a recovery premise).
--- An unleased claim (a registered root, an open fork edge, a birth reference) ends only by its owner's durable end record: a dead child's edge waits for its disposal, which no timer forces.
+-- An unleased claim (a registered root, an open fork edge, a birth reference) ends only by its owner's durable end record: a born child's reference waits for its root or its disposal, which no timer forces.
+-- An open fork edge is a claim only until its birth's reference is durable, so its due item may close it at any time: a birth that then finds the root no longer kept is refused.
+-- A reference whose child's manifest records no parent belongs to a birth that was never admitted.
+-- Once nothing else keeps its root, a collection pass refuses that birth in the child's manifest first and removes the reference second.
 -- A claim that outlives an erase's legal deadline wins over the deadline: the object or segment stays, the erase's Log line stays Pending, and an incident names the hold (EraseFrameDestruction).
 
 rule EraseFrameDestruction {

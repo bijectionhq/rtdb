@@ -91,6 +91,10 @@
 -- It opens no edge on the fork parent, which lists the lost child and never the successor.
 -- The lost child's birth reference holds the catalog until the successor's own reference is durable, and the successor's birth object is written only after the lost birth is found still registered.
 -- A lost birth released before then refuses the successor as retired.
+-- Every birth on another database's catalog is admitted in one order: its reference, a check that the catalog is still kept by something else, its parent in its own lineage manifest, and then its birth object.
+-- The child's manifest is the one register that admits or refuses a birth, and a refused child id is never born.
+-- An attempt that fails, however late, never drops the reference of a child whose manifest records its parent.
+-- An edge opened for a birth has a due item armed before it, so it closes whether or not the birth is retried.
 -- For an unprojected exact fork each successive loss root keeps the original version, recorded time, system-time cap and valid-time limit alongside the immediate loss predecessor.
 -- The registered predecessor determines the inherited selection before publication, and reopening needs no predecessor birth object.
 -- The format 6 parent manifest records the keeper-witnessed upper time bound at publication of a fork or declared-loss birth.
@@ -646,12 +650,12 @@ rule RecordInPlaceRestore {
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
     -- A database shares an ancestor's line through the least cut of every birth between them.
     -- The folded ancestry of an unflushed loss successor lists each lost database it continues ahead of the fork parent, at the cut they all inherited.
+    -- The folded ancestry of a successor of a regional replacement that never flushed lists each lost database down to that replacement, at the certified cut.
+    -- The replacement itself has no folded ancestor, so a restore to its birth floor is judged by the version its own log continues.
     -- A version above that cut belongs to one line only, whatever position another line gave it.
     -- For a fork, the signed inherited restore floor version equals the version selected in folded ancestry, and replay checks that equality.
     -- Before a fork writes its first frame, cold restore uses the folded inherited version as the head and the lower bound.
     -- An unprojected child establishes that floor through its registered birth reference to the parent catalog.
-    -- The folded ancestry of a successor of a regional replacement that never flushed lists each lost database down to that replacement, at the certified cut.
-    -- The replacement itself has no folded ancestor, so a restore to its birth floor is judged by the version its own log continues.
     -- The predecessor root's physical successor locates the child's birth opening when it has to be read from the log.
     -- A fork genesis signs the inherited version from the opened image and immediately follows its pinned LSN in the child log.
     -- The shared fork's first version lies above its inherited cut and every applicable birth cap.

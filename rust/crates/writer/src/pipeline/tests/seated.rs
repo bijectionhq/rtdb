@@ -2714,6 +2714,45 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     assert_eq!(listed.members, [CHILD], "the fork parent's family still lists whole");
 }
 
+/// F5-7 (P6-07, unrun). One attempt recorded the successor's parent and stalled before its birth object. The lost birth is
+/// then released, and another attempt finds it gone and fails. The failed attempt sees no birth object, which proves
+/// nothing: the recorded successor keeps the reference that both attempts share. Control: a successor that no attempt
+/// admitted leaves no reference.
+#[tokio::test]
+async fn a_failed_birth_attempt_keeps_the_reference_of_a_successor_another_attempt_admitted() {
+    use rtdb_fold_persisted::durable_roots::{birth_object, birth_object_path, put_birth_root, put_unflushed_loss_successor};
+    use rtdb_lineage::lineage;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+    let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let birth = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    handle.sibling(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+
+    let store = cell.store.as_ref();
+    let [admitted, unadmitted] = [0x3002, 0x3003].map(Uuid::from_u128);
+    let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(CHILD)).witness().await.unwrap();
+    let (successor, _) = put_unflushed_loss_successor(store, CHILD, admitted, witnessed, None).await.unwrap();
+    let reference = lineage::birth_root_reference(store, DATABASE, admitted).await.unwrap();
+    assert!(reference.is_some());
+    cell.lose(birth_object_path(admitted).unwrap().key()).await;
+    lineage::release_birth_root(store, DATABASE, CHILD).await.unwrap();
+
+    let retired = rtdb_fold_persisted::errors::BASIS_RETIRED;
+    assert_eq!(put_birth_root(store, admitted, &successor, Some(witnessed)).await.unwrap_err().code, retired);
+    assert!(birth_object(store, admitted).await.unwrap().is_none());
+    assert_eq!(lineage::birth_root_reference(store, DATABASE, admitted).await.unwrap(), reference);
+    assert!(!lineage::refuse_birth(store, DATABASE, admitted).await.unwrap(), "the manifest already admitted the birth");
+    assert_eq!(lineage::birth_root_reference(store, DATABASE, admitted).await.unwrap(), reference);
+
+    assert_eq!(put_unflushed_loss_successor(store, CHILD, unadmitted, witnessed, None).await.unwrap_err().code, retired);
+    assert_eq!(lineage::birth_root_reference(store, DATABASE, unadmitted).await.unwrap(), None);
+}
+
 #[tokio::test]
 async fn an_unflushed_lost_forks_erase_still_hides_what_its_successor_inherits() {
     use rtdb_fold_persisted::durable_roots::{put_birth_root, put_unflushed_loss_successor};

@@ -690,7 +690,8 @@ impl Forks<'_> {
         Ok((self.shared_birth(child, &basis, window, None).await?, basis.basis()))
     }
 
-    /// Inherits the lost database's newest authenticated checkpoint at its durable cut.
+    /// Inherits the lost database's newest authenticated checkpoint at its durable cut. It opens an edge to `child`, which
+    /// the caller closes once the child has its head, and for which it armed a due item first.
     pub async fn fork_lost(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
     ) -> Result<(ColdImage, RootBasis)> {
@@ -718,9 +719,12 @@ impl Forks<'_> {
                 Ok((cold, basis.basis()))
             }.await;
             if born.is_err() {
-                // No due item closes this edge, and a successor that was not born is not a child whose disposal would.
-                // One an earlier attempt bore keeps the catalog by its birth reference.
-                rtdb_lineage::lineage::close_edge(self.database.store.as_ref(), self.database.options.database, child).await?;
+                // A successor an earlier attempt bore keeps the catalog by its birth reference. The caller's due item closes
+                // the edge when this does not, so the birth's own refusal is the answer.
+                let closed = rtdb_lineage::lineage::close_edge(self.database.store.as_ref(), self.database.options.database, child).await;
+                if let Err(error) = closed {
+                    tracing::warn!(%child, code = %error.code.name, "A refused loss birth's edge stays open until its timer");
+                }
             }
             born
         }).await

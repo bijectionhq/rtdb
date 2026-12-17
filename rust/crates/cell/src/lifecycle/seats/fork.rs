@@ -30,7 +30,9 @@ use crate::lifecycle::acts::{Born, PreparedFork};
 use rtdb_cell_records::standing::Standing;
 use rtdb_cell_records::records::ParkedSeal;
 
-/// How long a fork edge stays open before its due item closes it if the preparer crashes after adopting.
+/// How long a birth's edge on the parent may stay open before its due item closes it, when the node that opened it did
+/// not. The bound is no judgment that the birth stopped: the edge only holds the root while the birth references it, and a
+/// birth that finds the root gone is refused ([`rtdb_fold_persisted::durable_roots::put_birth_root`]).
 const FORK_EDGE_BOUND: Duration = Duration::from_secs(300);
 
 fn evidence_mismatch() -> Anomaly {
@@ -118,14 +120,7 @@ impl Seats {
 
         let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
         self.registers.timers().arm_named(&expiry, self.node.as_str(), None).await?;
-        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
-        let edge = DueMarker::of_db(
-            self.pool.clone(),
-            wall.saturating_add(rtdb_cell_records::timing::millis(FORK_EDGE_BOUND)),
-            DueKind::ForkEdge,
-            child,
-        );
-        self.registers.timers().arm_named(&edge, self.node.as_str(), Some(&parent.to_string())).await?;
+        let edge = self.arm_fork_edge(parent, child).await?;
 
         let from = fork.cut.time_micros.map_or(ForkFrom::Position(fork.cut.position), |time_micros| {
             ForkFrom::Exact { position: fork.cut.position, time: Timestamp(time_micros) }
@@ -145,10 +140,39 @@ impl Seats {
             .await?;
 
         let adopted = self.adopt_fork_head(child, fork, selection, root, basis, feed_key).await?;
-        if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
-            let _ = self.registers.timers().clear(&edge).await;
-        }
+        self.settle_fork_edge(parent, child, &edge, true).await;
         self.born(child, adopted).await
+    }
+
+    /// Arms the due item that closes `child`'s edge on `parent`, before anything can open the edge, so that no crash leaves
+    /// an edge with no owner: an open edge to a child that was never born fences every family hold of `parent` and blocks
+    /// its disposal.
+    pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db) -> Result<DueMarker> {
+        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
+        let edge = DueMarker::of_db(
+            self.pool.clone(),
+            wall.saturating_add(rtdb_cell_records::timing::millis(FORK_EDGE_BOUND)),
+            DueKind::ForkEdge,
+            child,
+        );
+        self.registers.timers().arm_named(&edge, self.node.as_str(), Some(&parent.to_string())).await?;
+        Ok(edge)
+    }
+
+    /// Closes the edge of a child that has its head, whose birth reference holds the catalog from then on. The due item
+    /// closes it when this does not. `collect` runs the parent's collection pass after it, which a database whose declared
+    /// loss is not yet sealed leaves to its release.
+    pub(super) async fn settle_fork_edge(&self, parent: Db, child: Db, edge: &DueMarker, collect: bool) {
+        let opener = self.databases.opener();
+        let closed = if collect {
+            self.databases.collection().close_fork_edge(opener, &self.log(parent), child.0).await
+        } else {
+            rtdb_lineage::lineage::close_edge(opener.buffers().object_store().as_ref(), parent.0, child.0).await
+        };
+        match closed {
+            Ok(()) => { let _ = self.registers.timers().clear(edge).await; }
+            Err(error) => tracing::warn!(%child, code = %error.code.name, "A settled birth's edge stays open until its timer"),
+        }
     }
 
     pub(super) async fn ordinary_fork_image(
