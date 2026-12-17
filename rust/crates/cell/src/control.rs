@@ -5,7 +5,7 @@
 //! Fence recovery enumerates the cell's head registers; acting nodes hold the authority to seal and read the logs.
 
 mod balancer;
-mod administration;
+pub(crate) mod administration;
 mod fence_recovery;
 mod partner_node;
 use std::collections::BTreeSet;
@@ -251,6 +251,7 @@ pub struct ControlPlane {
     dialer: Dialer,
     desk: LifecycleDesk,
     route_appender: Arc<RouteAppends>,
+    online_indexes: Arc<crate::lifecycle::online_index::OnlineIndexCoordinator>,
     instance: Uuid,
 }
 
@@ -422,6 +423,11 @@ impl ControlPlane {
             dispatcher,
             legal_erasure_bound,
         );
+        let online_indexes = Arc::new(crate::lifecycle::online_index::OnlineIndexCoordinator::new(
+            cell.clone(),
+            registers.directory().shared().objects().clone(),
+            Arc::clone(dialer.monotonic()),
+        ));
         (Arc::new(Self {
             grant_roots,
             proof_clock,
@@ -433,12 +439,14 @@ impl ControlPlane {
             dialer,
             desk,
             route_appender,
+            online_indexes,
             instance,
         }), appender_driver)
     }
 
     pub fn membership(&self) -> &Arc<rtdb_cell_membership::membership::Membership> { self.edge.membership() }
     pub fn desk(&self) -> &LifecycleDesk { &self.desk }
+    pub fn online_indexes(&self) -> &Arc<crate::lifecycle::online_index::OnlineIndexCoordinator> { &self.online_indexes }
     fn registers(&self) -> &DueStore { &self.registers }
 
     /// Opens the current signed family authority for a member in the selected storage domain.
@@ -1079,6 +1087,69 @@ impl ControlPlane {
                 })?;
                 let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), &slot);
                 Ok(Reply::PoolSigner { name, pool_signer })
+            }
+            Request::CreateOnlineIndex {
+                name,
+                index_id,
+                table,
+                max_rows_per_chunk,
+                max_bytes_per_chunk,
+                min_inter_chunk_delay_millis,
+                checkpoint_every_chunks,
+            } => {
+                let db_name = DatabaseName::parse(&name)?;
+                let index_id = rtdb_catalog::IndexId::try_new(index_id)?;
+                let table = rtdb_value::id::TableRef::parse(&table)?;
+                let pacing = crate::admin::online_index_pacing(
+                    max_rows_per_chunk,
+                    max_bytes_per_chunk,
+                    min_inter_chunk_delay_millis,
+                    checkpoint_every_chunks,
+                )?;
+                let pool = self.edge.route(db_name.as_str()).await?;
+                let Some(db) = self.bound(&pool, db_name.as_str()).await? else { return Ok(Reply::Gone) };
+                self.require_operator(operator).await?;
+                let status = self.online_indexes.start_build(db, index_id, table, pacing).await?;
+                Ok(Reply::OnlineIndex { name, status })
+            }
+            Request::OnlineIndexStatus { name, index_id } => {
+                let db_name = DatabaseName::parse(&name)?;
+                let index_id = rtdb_catalog::IndexId::try_new(index_id)?;
+                let pool = self.edge.route(db_name.as_str()).await?;
+                let Some(db) = self.bound(&pool, db_name.as_str()).await? else { return Ok(Reply::Gone) };
+                let status = self.online_indexes.status(db, &index_id).await?;
+                Ok(Reply::OnlineIndex { name, status })
+            }
+            Request::ResumeOnlineIndex {
+                name,
+                index_id,
+                max_rows_per_chunk,
+                max_bytes_per_chunk,
+                min_inter_chunk_delay_millis,
+                checkpoint_every_chunks,
+            } => {
+                let db_name = DatabaseName::parse(&name)?;
+                let index_id = rtdb_catalog::IndexId::try_new(index_id)?;
+                let pacing = crate::admin::online_index_pacing(
+                    max_rows_per_chunk,
+                    max_bytes_per_chunk,
+                    min_inter_chunk_delay_millis,
+                    checkpoint_every_chunks,
+                )?;
+                let pool = self.edge.route(db_name.as_str()).await?;
+                let Some(db) = self.bound(&pool, db_name.as_str()).await? else { return Ok(Reply::Gone) };
+                self.require_operator(operator).await?;
+                let status = self.online_indexes.resume_build(db, index_id, pacing).await?;
+                Ok(Reply::OnlineIndex { name, status })
+            }
+            Request::AbortOnlineIndex { name, index_id, reason } => {
+                let db_name = DatabaseName::parse(&name)?;
+                let index_id = rtdb_catalog::IndexId::try_new(index_id)?;
+                let pool = self.edge.route(db_name.as_str()).await?;
+                let Some(db) = self.bound(&pool, db_name.as_str()).await? else { return Ok(Reply::Gone) };
+                self.require_operator(operator).await?;
+                let status = self.online_indexes.abort_build(db, &index_id, reason).await?;
+                Ok(Reply::OnlineIndex { name, status })
             }
             Request::RestorePoints { name } => {
                 let db_name = DatabaseName::parse(&name)?;

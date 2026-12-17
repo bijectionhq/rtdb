@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use crate::admin::Request;
 
 /// The exact typed target, effect and canonical request digest of one Admin request.
-pub(super) fn operation(request: &Request) -> OperatorOperation {
+pub(crate) fn operation(request: &Request) -> OperatorOperation {
     let effect = if request.mutates() { OperatorEffect::Write } else { OperatorEffect::Read };
     let database = |name: &str| OperatorTarget::Database { name: name.to_owned() };
     let target = match request {
@@ -18,7 +18,9 @@ pub(super) fn operation(request: &Request) -> OperatorOperation {
         Request::Fork { parent, child, .. } => OperatorTarget::Fork { parent: parent.clone(), child: child.clone() },
         Request::Drop { name } | Request::Restore { name, .. } | Request::DeclareLoss { name, .. }
         | Request::SetHistoryWindow { name, .. } | Request::EditCensusRegister { name, .. }
-        | Request::RestorePoints { name } | Request::Resolve { name } => database(name),
+        | Request::RestorePoints { name } | Request::Resolve { name }
+        | Request::CreateOnlineIndex { name, .. } | Request::OnlineIndexStatus { name, .. }
+        | Request::ResumeOnlineIndex { name, .. } | Request::AbortOnlineIndex { name, .. } => database(name),
         Request::ReadQuarantine { name } => OperatorTarget::Quarantine { name: name.clone(), database: None },
         Request::AcceptQuarantine { name, db, .. } =>
             OperatorTarget::Quarantine { name: name.clone(), database: Some(*db.0.as_bytes()) },
@@ -54,5 +56,34 @@ mod tests {
         assert_eq!(super::operation(&accept).target, OperatorTarget::Quarantine {
             name: "orders".into(), database: Some(*uuid::Uuid::from_u128(9).as_bytes()),
         });
+        let create_idx = Request::CreateOnlineIndex {
+            name: "orders".into(),
+            index_id: "idx_sku".into(),
+            table: "orders".into(),
+            max_rows_per_chunk: None,
+            max_bytes_per_chunk: None,
+            min_inter_chunk_delay_millis: None,
+            checkpoint_every_chunks: None,
+        };
+        assert_eq!(super::operation(&create_idx).target, OperatorTarget::Database { name: "orders".into() });
+        assert_eq!(super::operation(&create_idx).effect, OperatorEffect::Write);
+        let status_idx = Request::OnlineIndexStatus { name: "orders".into(), index_id: "idx_sku".into() };
+        assert_eq!(super::operation(&status_idx).target, OperatorTarget::Database { name: "orders".into() });
+        assert_eq!(super::operation(&status_idx).effect, OperatorEffect::Read);
+        let resume_idx = Request::ResumeOnlineIndex {
+            name: "orders".into(),
+            index_id: "idx_sku".into(),
+            max_rows_per_chunk: None,
+            max_bytes_per_chunk: None,
+            min_inter_chunk_delay_millis: None,
+            checkpoint_every_chunks: None,
+        };
+        assert_eq!(super::operation(&resume_idx).effect, OperatorEffect::Write);
+        let abort_idx = Request::AbortOnlineIndex {
+            name: "orders".into(),
+            index_id: "idx_sku".into(),
+            reason: "stop".into(),
+        };
+        assert_eq!(super::operation(&abort_idx).effect, OperatorEffect::Write);
     }
 }
