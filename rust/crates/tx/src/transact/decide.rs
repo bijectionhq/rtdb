@@ -290,6 +290,7 @@ fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibilit
 /// The rows the request puts in either arm with a label its own cells carry and the caller may write, by table: the one
 /// support beyond the caller's readable rows that a condition may disclose (trust.allium `DecisionClearance`).
 /// Either arm suffices: a caller that may write a row can always name it in the arm a condition selects.
+#[derive(Default)]
 pub(super) struct WrittenRows(BTreeMap<TableRef, BTreeSet<EntityId>>);
 
 impl WrittenRows {

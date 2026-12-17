@@ -678,8 +678,8 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
             binding: Default::default(),
         };
         let visibility = DecisionVisibility::unrestricted();
-        assert!(!decide::claim_unchanged(&view, &claim(1), Timestamp(10), &visibility)?);
-        assert!(decide::claim_unchanged(&view, &claim(2), Timestamp(10), &visibility)?);
+        assert!(!decide::claim_unchanged(&view, &claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
+        assert!(decide::claim_unchanged(&view, &claim(2), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     }
     assert!(head.meta.table(&table).is_none());
     assert!(head.snapshot().contains_table(&table));
@@ -687,8 +687,8 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
         basis: cut(version).basis, footprint: ClaimFootprint::default(), binding: Default::default(),
     };
     let visibility = DecisionVisibility::unrestricted();
-    assert!(!decide::claim_unchanged(&view, &database_claim(1), Timestamp(10), &visibility)?);
-    assert!(decide::claim_unchanged(&view, &database_claim(2), Timestamp(10), &visibility)?);
+    assert!(!decide::claim_unchanged(&view, &database_claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
+    assert!(decide::claim_unchanged(&view, &database_claim(2), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     Ok(())
 }
 
