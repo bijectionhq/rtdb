@@ -4277,7 +4277,7 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     let retract = |from, to, units| Mutation::Retract {
         table: table(), place: b"one".to_vec(), id: vec![1], from: Some(Instant::At(from)), to: Some(Instant::At(to)), units,
     };
-    apply(&mut db, 3, vec![retract(8, 12, [b"unit/a".to_vec(), b"unit/b".to_vec()].into())]);
+    apply(&mut db, 3, vec![retract(8, 12, [b"unit/first".to_vec(), b"unit/second".to_vec()].into())]);
     let rows = |db: &MemoryDatabase, at| {
         let mut query = text();
         query.predicate.valid = ValidSelect::At(at);
@@ -4296,10 +4296,10 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
         ).unwrap() else { panic!("a change page") };
         groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at.0, event.change.action.clone()))).collect::<Vec<_>>()
     };
-    apply(&mut db, 4, vec![erase(b"unit/a")]);
+    apply(&mut db, 4, vec![erase(b"unit/first")]);
     assert_eq!(slices(&db), [1, 0, 0, 1]);
     assert_eq!(markers(&db, 2), [(3, ChangeAction::Erased), (4, ChangeAction::Erased)]);
-    apply(&mut db, 5, vec![erase(b"unit/b")]);
+    apply(&mut db, 5, vec![erase(b"unit/second")]);
     assert_eq!(markers(&db, 4), [], "a masked delete is found by no later closure");
 
     apply(&mut db, 6, vec![retract(8, 16, BTreeSet::new())]);

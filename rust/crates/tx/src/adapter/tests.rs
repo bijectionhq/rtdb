@@ -616,8 +616,8 @@ fn a_removal_carries_its_units_and_refuses_a_closed_one_whether_or_not_the_row_i
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete(b"a", &units)])) else { panic!("writes") };
     assert!(matches!(writes.as_slice(), [Write::Delete { key, units: carried, .. }] if *key == held.key() && *carried == units));
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete(b"gone", &units)])) else { panic!("writes") };
-    assert!(writes.is_empty(), "an absent row still writes nothing");
+    assert!(matches!(decide(&view, &submit(vec![delete(b"gone", &units)])), Ok(Resolution::Validated { .. })),
+        "an absent row still writes nothing");
 
     let erase = || Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], hold: None });
     let invalid: BTreeSet<_> = [Vec::new()].into();
