@@ -414,7 +414,8 @@ rule FamilyReadAdmitsCommittedErase {
 -- In particular a write into a table with a capacity bound loses its recorded answer at the next erase of the lineage, also where the total keeps erased contributions.
 -- A receipt attachment is no application row's: it registers no unit at an anchor, owes no erase ledger entry, is never checked against closed units and counts in no written-unit set (tx record_effect::written_units).
 -- The embedded host keeps the units beside each retained receipt, and the family's erase epoch where its decision judged an aggregate.
--- It needs no subject entry, because its every erase closes a unit of the rows it names.
+-- It keeps no subject entry, because its every erase closes a unit of the rows it names, so it covers the same disclosures.
+-- The persisted host may redact more: a receipt that read another version of an erased row, or looked for that row, is redacted there and still replays in the embedded host.
 
 entity RedactedReceipt {
     -- A receipt row as a reader finds it once the admitted family closure closes an entry it depends on.
