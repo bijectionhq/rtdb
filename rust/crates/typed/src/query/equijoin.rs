@@ -148,10 +148,11 @@ pub struct JoinedGroup<'a> {
 /// in a semi or anti join refuses: neither emits a partner. The empty key
 /// yields exactly one group, even over no pairs. Integer sums keep the
 /// group rule: exact intermediate arithmetic, null when unrepresentable.
+/// The receipt counts every folded pair; a fold never replays.
 pub fn fold(
     mode: Mode, left: (&[Option<&str>], &[BTreeMap<String, Value>]),
     right: (&[Option<&str>], &[BTreeMap<String, Value>]), group: JoinedGroup<'_>, scratch_bytes: usize,
-) -> Result<Vec<Group>> {
+) -> Result<(Vec<Group>, Receipt)> {
     let ((left_keys, left_rows), (right_keys, right_rows)) = (left, right);
     if left_keys.len() > SIDE_LIMIT || right_keys.len() > SIDE_LIMIT
         || left_keys.len() != left_rows.len() || right_keys.len() != right_rows.len()
@@ -179,7 +180,9 @@ pub fn fold(
         };
         row.and_then(|row| row.get(&column.name)).cloned().unwrap_or(Value::Null)
     };
+    let mut enumerated = 0;
     for pair in pairs(mode, &index, left_keys.len()) {
+        enumerated += 1;
         let mut fields = BTreeMap::new();
         for (name, column) in keys.iter().zip(group.by) {
             fields.insert(name.clone(), value(column, pair));
@@ -194,7 +197,8 @@ pub fn fold(
         }
         aggregate.push_repeated(&fields, 1);
     }
-    Ok(aggregate.finish())
+    let receipt = Receipt { strategy: index.strategy(), workspace_bytes: index.workspace_bytes(), enumerated, replayed: 0 };
+    Ok((aggregate.finish(), receipt))
 }
 
 #[cfg(test)]
@@ -265,18 +269,19 @@ mod tests {
         let group = JoinedGroup { by: &by, measures: &measures };
         let east = Value::Utf8("east".into());
         let west = Value::Utf8("west".into());
-        let inner = fold(Mode::Inner, (&left_keys, &left), (&right_keys, &right), group, 0).unwrap();
+        let (inner, receipt) = fold(Mode::Inner, (&left_keys, &left), (&right_keys, &right), group, 0).unwrap();
+        assert_eq!((receipt.enumerated, receipt.replayed), (3, 0));
         assert_eq!(inner.iter().map(|group| (group.key.clone(), group.measures.clone())).collect::<Vec<_>>(), [
             (vec![east.clone()], vec![Value::Int64(2), Value::Int64(10)]),
             (vec![west.clone()], vec![Value::Int64(1), Value::Null]),
         ]);
-        let outer = fold(Mode::Left, (&left_keys, &left), (&right_keys, &right), group, 65536).unwrap();
+        let (outer, _) = fold(Mode::Left, (&left_keys, &left), (&right_keys, &right), group, 65536).unwrap();
         assert_eq!(outer.iter().map(|group| group.measures.clone()).collect::<Vec<_>>(), [
             vec![Value::Int64(3), Value::Int64(10)],
             vec![Value::Int64(2), Value::Null],
         ]);
         assert!(fold(Mode::Semi, (&left_keys, &left), (&right_keys, &right), group, 0).is_err());
-        let anti = fold(Mode::Anti, (&left_keys, &left), (&right_keys, &right),
+        let (anti, _) = fold(Mode::Anti, (&left_keys, &left), (&right_keys, &right),
             JoinedGroup { by: &by, measures: &[JoinedMeasure::Count] }, 0).unwrap();
         assert_eq!(anti.iter().map(|group| (group.key.clone(), group.measures.clone())).collect::<Vec<_>>(), [
             (vec![east], vec![Value::Int64(1)]),
@@ -292,7 +297,8 @@ mod tests {
         let sum = [JoinedMeasure::Sum(Column { side: Side::Right, name: "x".into() })];
         assert!(fold(Mode::Inner, (&keys, &left), (&keys, &right), JoinedGroup { by: &[], measures: &sum }, 0).is_err());
         let none: [Option<&str>; 0] = [];
-        let empty = fold(Mode::Inner, (&keys, &left), (&none, &[]), JoinedGroup { by: &[], measures: &[JoinedMeasure::Count] }, 0).unwrap();
+        let (empty, receipt) = fold(Mode::Inner, (&keys, &left), (&none, &[]), JoinedGroup { by: &[], measures: &[JoinedMeasure::Count] }, 0).unwrap();
+        assert_eq!(receipt.enumerated, 0);
         assert_eq!(empty.len(), 1);
         assert_eq!(empty[0].measures, [Value::Int64(0)]);
     }
