@@ -44,8 +44,9 @@ impl QuietWindow {
 /// their disks cannot return and serve the old quorum. Never produced automatically.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LossEvidence {
-    /// The lost keepers, by the ids the segment's genesis names its members by: at least two distinct members, which
-    /// Logkeeper's seal checks against the genesis (`LossEvidence{keepers, statement}`).
+    /// The lost keepers, by the ids the segment's genesis names its members by. How many lose a quorum is Logkeeper's
+    /// to say, over the segment being lost and the log's replication ([`loss`]). A keeper's id lives and dies with its
+    /// disk and key, so a named keeper never answers again for any segment, and one that does refutes the evidence.
     pub keepers: Vec<u128>,
     /// The terminated instances, as the cloud names them.
     pub terminated: Vec<String>,
@@ -66,10 +67,12 @@ impl LossEvidence {
         Ok(Self { keepers, terminated, statement, confirmed })
     }
 
-    /// Confirmed, naming at least two distinct keepers and at least one terminated instance, with a statement.
+    /// Confirmed, naming distinct keepers and their terminated instances, with a statement. Whether the keepers are a
+    /// lost quorum is not decided here, before any segment is read.
     pub fn is_complete(&self) -> bool {
         let keepers: BTreeSet<u128> = self.keepers.iter().copied().collect();
-        self.confirmed && keepers.len() >= 2 && !self.terminated.is_empty() && !self.statement.trim().is_empty()
+        self.confirmed && !keepers.is_empty() && keepers.len() == self.keepers.len()
+            && !self.terminated.is_empty() && !self.statement.trim().is_empty()
     }
 }
 
@@ -353,8 +356,8 @@ pub fn owner_ended(owner: uuid::Uuid, head: std::result::Result<Versioned<Head>,
 
 pub fn check_loss_evidence(evidence: &LossEvidence) -> Result<()> {
     if evidence.is_complete() { return Ok(()); }
-    Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCONFIRMED, "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
-         naming them, their instances and how the termination was established"))
+    Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCONFIRMED, "A declared loss needs the operator's confirmation that the segment's lost keepers are terminated, \
+         naming each once, their instances and how the termination was established"))
 }
 
 /// What a declared loss of `db` does with its head.
@@ -364,19 +367,28 @@ pub enum Loss {
     Declare { segment: SegmentId, genesis: SegmentGenesis },
     /// Already sealed lost to this successor: the declaration only finishes.
     Declared,
-    /// A retry after a refused declaration: the head names a segment that continues, by a quorum's fence, the one the
-    /// evidence names, which was sealed onward and so not lost.
+    /// The evidence does not cover the hot segment, and covers the one it continues by a quorum's fence: that segment
+    /// was sealed onward and so not lost.
     SealedOnward,
-    /// Refused: parked (nothing of its keeper state can be lost), or ended.
+    /// Refused: parked (nothing of its keeper state can be lost), ended, or hot on a segment the evidence does not show
+    /// to be lost.
     Refused(Anomaly),
 }
 
 /// A declared loss of `name`'s database `db` to `successor`, under `evidence`, over its head, where the database's log
 /// replicates as `replication`.
+///
+/// The hot segment's own members are judged first (Logkeeper `LossEvidence::covers_with_replication`, the cover its
+/// loss seal judges). Neighbouring segments often share their members, so evidence that also covers the predecessor
+/// says nothing against a loss of the hot segment (13 F5-1). Evidence left over from a segment sealed onward onto the
+/// same members passes here. Logkeeper's seal then fences the hot segment and refuses, because its keepers answer.
 pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEvidence, replication: Replication) -> Loss {
     match head {
+        Head::Hot { segment, genesis, .. } if log_evidence(evidence).covers_with_replication(&genesis.members, replication) => {
+            Loss::Declare { segment, genesis }
+        }
         Head::Hot { genesis, .. } if sealed_by_quorum(&genesis.predecessor, evidence, replication) => Loss::SealedOnward,
-        Head::Hot { segment, genesis, .. } => Loss::Declare { segment, genesis },
+        Head::Hot { genesis, .. } => Loss::Refused(loss_unproven(name, db, &genesis)),
         Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if log_address::successor(&named).1 == successor.0 => Loss::Declared,
         // A retry after a refused declaration whose failover the database has since parked lands here too.
         Head::Cold(..) => Loss::Refused(not_lost(name, db)),
@@ -417,6 +429,23 @@ pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence
 pub fn sealed_by_quorum(predecessor: &Predecessor, evidence: &LossEvidence, replication: Replication) -> bool {
     let Predecessor::Segment { members, .. } = predecessor else { return false };
     log_evidence(evidence).covers_with_replication(members, replication)
+}
+
+/// The evidence does not name a lost quorum of the hot segment `genesis` opens, or names a keeper outside it.
+fn loss_unproven(name: &str, db: Db, genesis: &SegmentGenesis) -> Anomaly {
+    let members: Vec<_> = genesis.members.iter().map(|member| format!("{:032x}", member.keeper.0)).collect();
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
+        "The evidence does not name a lost quorum of {name} ({db})'s current segment and only its members, which are {}. \
+         Nothing was declared", members.join(", "),
+    ))
+}
+
+/// A keeper the evidence names as terminated answered the loss's fence.
+pub fn loss_contradicted(name: &str, db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+        "A keeper named as terminated still answers for {name} ({db}), so the loss evidence is wrong. Nothing was declared and \
+         the name still binds the same database. Let it fail over, or terminate that keeper and declare the loss again",
+    ))
 }
 
 pub fn not_hot(name: &str) -> Anomaly {

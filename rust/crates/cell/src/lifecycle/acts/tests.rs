@@ -129,6 +129,11 @@ impl HeadAuthority for Trace {
         self.loss_evidence.lock().clone().ok_or_else(Anomaly::ended)
     }
 
+    async fn admit_loss(&self, _db: Db, version: u64, _successor: Db, evidence: &crate::decide::LossEvidence) -> Result<()> {
+        assert_eq!(self.standing.lock().0, version);
+        crate::decide::check_loss_evidence(evidence)
+    }
+
     async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
         if matches!(&op, SealOp::End { .. }) {
             let gate = self.terminal_cas_gate.lock().take();

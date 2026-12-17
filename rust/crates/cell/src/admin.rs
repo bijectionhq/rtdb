@@ -55,9 +55,10 @@ pub enum Request {
     /// Move `name` to `to_pool`, in the same storage domain: a pool in another domain is refused `rtdb.multi/move-domain`.
     /// Answers `Routed`, stamped with the route generation that names `to_pool`.
     Move { name: String, to_pool: Pool },
-    /// Declare `name`'s awake database lost (two of its segment's three keepers gone). Operator only: `keepers` names
-    /// at least two lost members of the segment (keeper ids in hex), `terminated` their instances, `statement` how the
-    /// termination was established, and `confirmed` says they are terminated, not merely unreachable.
+    /// Declare `name`'s awake database lost (its segment's keepers gone beyond a quorum). Operator only: `keepers` names
+    /// the lost members of its current segment, each once and nobody else (keeper ids in hex): two or three of three, or
+    /// the single local keeper. `terminated` names their instances, `statement` says how the termination was
+    /// established, and `confirmed` that they are terminated for good, not merely unreachable.
     DeclareLoss {
         name: String,
         keepers: Vec<String>,

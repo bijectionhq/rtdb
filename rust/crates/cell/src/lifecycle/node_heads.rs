@@ -163,6 +163,10 @@ impl HeadAuthority for NodeHeads {
         self.heads.selected_loss(db, version).await
     }
 
+    async fn admit_loss(&self, db: Db, version: u64, successor: Db, evidence: &crate::decide::LossEvidence) -> Result<()> {
+        self.seats.admit_loss(db, version, successor, evidence).await.map(drop)
+    }
+
     async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         self.seats.roll(db, reopening).await
     }

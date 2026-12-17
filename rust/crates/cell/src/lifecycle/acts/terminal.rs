@@ -210,7 +210,7 @@ impl LifecycleActs {
         Ok(outcome)
     }
 
-    /// Declared loss: waits the non-zero quiet window, births the successor from the lost
+    /// Declared loss: judges the evidence against the hot segment, waits the non-zero quiet window, births the successor from the lost
     /// database's newest durable root, then seals `End{Lost{successor}}`; `name` passes from the
     /// lost database to the successor after the seal.
     pub async fn declare_lost(
@@ -242,6 +242,7 @@ impl LifecycleActs {
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
         self.retain_completed_resume(db, &current).await?;
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
+        self.heads.admit_loss(db, version, successor, &evidence).await?;
         self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
         let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;

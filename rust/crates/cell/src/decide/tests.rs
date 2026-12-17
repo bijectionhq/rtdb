@@ -168,8 +168,10 @@ fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
 }
 
 #[test]
-fn a_loss_needs_two_named_members_confirmed_terminated() {
+fn a_loss_needs_distinct_named_members_confirmed_terminated() {
     assert!(evidence().is_complete());
+    assert!(LossEvidence { keepers: vec![1], ..evidence() }.is_complete(), "how many are a lost quorum is the replication's to say");
+    assert!(!LossEvidence { keepers: vec![], ..evidence() }.is_complete());
     assert!(!LossEvidence { keepers: vec![1, 1], ..evidence() }.is_complete());
     assert!(!LossEvidence { confirmed: false, ..evidence() }.is_complete());
     assert!(!LossEvidence { statement: " ".into(), ..evidence() }.is_complete());
@@ -185,13 +187,65 @@ fn a_loss_naming_the_sealed_predecessors_quorum_was_sealed_onward_by_logkeepers_
     };
     let names = |keepers: &[u128]| LossEvidence { keepers: keepers.to_vec(), ..evidence() };
     let standard = sealed(vec![member(1, "a"), member(2, "b"), member(3, "c")]);
-    assert!(sealed_by_quorum(&standard, &names(&[1, 3, 9]), Replication::Standard));
+    assert!(sealed_by_quorum(&standard, &names(&[1, 3]), Replication::Standard));
     assert!(!sealed_by_quorum(&standard, &names(&[1, 9]), Replication::Standard), "one member is no quorum loss");
     assert!(!sealed_by_quorum(&standard, &names(&[1, 1]), Replication::Standard), "a repeated keeper counts once");
     let single = sealed(vec![member(1, "a")]);
     assert!(sealed_by_quorum(&single, &names(&[1]), Replication::LocalSingleKeeper), "a single keeper is its own quorum");
     assert!(!sealed_by_quorum(&single, &names(&[1]), Replication::Standard), "one member is no standard segment");
     assert!(!sealed_by_quorum(&Predecessor::Empty, &evidence(), Replication::Standard));
+}
+
+/// A hot head on segment 8 over `members`, continuing segment 7, which a quorum of `before` sealed.
+fn hot_after(before: &[u128], members: &[u128]) -> Head {
+    let member = |keeper: &u128| logkeeper_contract::Member {
+        keeper: KeeperId(*keeper), zone: logkeeper_contract::Zone::new(format!("zone-{keeper}")).unwrap(),
+    };
+    let predecessor = Predecessor::Segment {
+        id: SegmentId(7), base: Lsn(1), end: Lsn(10), members: before.iter().map(member).collect(), chain: [6; 32],
+        seal: None, fence: Default::default(), checkpoint: None,
+    };
+    let db = logkeeper_contract::DbRef {
+        cell: logkeeper_contract::CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("a"), db: DbId(1),
+    };
+    let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
+        writer_binding: logkeeper_testkit::unbound_writer(),
+        format: logkeeper_contract::LOG_FORMAT,
+        feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+        db,
+        writer: key(1),
+        writer_node: logkeeper_contract::NodeId(1),
+        segment_key: logkeeper_contract::Signer::generate().unwrap().public_key(),
+        base: Lsn(11),
+        time_floor: predecessor.time_floor(),
+        predecessor,
+        members: members.iter().map(member).collect(),
+        masking_base: Lsn(0),
+        nonce: 1,
+        last_allowed: Lsn(10 + logkeeper_contract::MAX_SEGMENT_RECORDS),
+    });
+    Head::Hot { segment: SegmentId(8), writer: key(1), genesis }
+}
+
+/// 13 F5-1: the hot segment's own members decide. A segment and the one before it often share their keepers, and a
+/// cover of the predecessor must not refuse the real loss of the segment that continues it.
+#[test]
+fn a_loss_is_judged_over_the_hot_segment_before_its_predecessor() {
+    let judge = |head: Head, keepers: &[u128], replication| {
+        let evidence = LossEvidence { keepers: keepers.to_vec(), ..evidence() };
+        loss("a", db(1), head, db(2), &evidence, replication)
+    };
+    let declared = |outcome: Loss| matches!(outcome, Loss::Declare { segment: SegmentId(8), .. });
+    assert!(declared(judge(hot_after(&[1, 2, 3], &[1, 2, 3]), &[1, 2], Replication::Standard)), "both segments on the same keepers");
+    assert!(declared(judge(hot_after(&[1], &[1]), &[1], Replication::LocalSingleKeeper)), "the single keeper carries every segment");
+    assert_eq!(judge(hot_after(&[1, 2, 3], &[4, 5, 6]), &[1, 2], Replication::Standard), Loss::SealedOnward);
+    for keepers in [&[1, 4][..], &[4], &[7, 8]] {
+        match judge(hot_after(&[1, 2, 3], &[4, 5, 6]), keepers, Replication::Standard) {
+            Loss::Refused(anomaly) => assert_eq!(anomaly.code, rtdb_cell_records::errors::LOSS_EVIDENCE, "{keepers:?}"),
+            other => panic!("{keepers:?}: {other:?}"),
+        }
+    }
+    assert!(matches!(judge(hot_after(&[1, 2, 3], &[1, 2, 3]), &[1], Replication::Standard), Loss::Refused(_)), "one of three is no lost quorum");
 }
 
 #[test]

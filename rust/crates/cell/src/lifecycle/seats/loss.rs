@@ -3,26 +3,35 @@
 use super::*;
 
 impl Seats {
-    /// Declares `db`'s `Hot` head at `version` lost to `successor` (already born from `db`'s newest durable
-    /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. The caller
-    /// waited out the quiet window first. A head sealed onward by a quorum lost nothing and refuses
-    /// [`rtdb_cell_records::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
-    pub(in crate::lifecycle) async fn declare_lost(&self, db: Db, version: u64, order: Box<crate::lifecycle::acts::LossOrder>) -> Result<SealOutcome> {
-        decide::check_loss_evidence(&order.evidence)?;
-        let successor = order.successor;
+    /// The head of `db` at `version`, when `evidence` shows its hot segment lost ([`decide::loss`]).
+    pub(in crate::lifecycle) async fn admit_loss(
+        &self, db: Db, version: u64, successor: Db, evidence: &decide::LossEvidence,
+    ) -> Result<HeadObservation> {
+        decide::check_loss_evidence(evidence)?;
         let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         let name = db.to_string();
         let replication = self.log(db).verifier.replication();
-        match decide::loss(&name, db, current.head.value.clone(), successor, &order.evidence, replication) {
+        match decide::loss(&name, db, current.head.value.clone(), successor, evidence, replication) {
             Loss::Declare { .. } => {}
             Loss::Declared => return Err(head_moved(db, "reopen the selected loss envelope")),
             Loss::SealedOnward => return Err(decide::not_lost(&name, db)),
             Loss::Refused(refused) => return Err(refused),
         }
-        rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
         if current.head.version.0 != version {
             return Err(head_moved(db, format!("expected version {version}, found {}", current.head.version.0)));
         }
+        Ok(current)
+    }
+
+    /// Declares `db`'s `Hot` head at `version` lost to `successor` (already born from `db`'s newest durable
+    /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. The caller
+    /// waited out the quiet window first. A head sealed onward by a quorum lost nothing and refuses
+    /// [`rtdb_cell_records::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
+    pub(in crate::lifecycle) async fn declare_lost(&self, db: Db, version: u64, order: Box<crate::lifecycle::acts::LossOrder>) -> Result<SealOutcome> {
+        let successor = order.successor;
+        let current = self.admit_loss(db, version, successor, &order.evidence).await?;
+        let name = db.to_string();
+        rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
         let durable = self.loss_durable(db, &current).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         // The successor was born from its own read of the durable point. An End over another point would leave a
@@ -63,6 +72,8 @@ impl Seats {
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
             // next wake fails it over as a takeover does.
             Err(Refusal::NotLost) => Err(decide::not_lost(&name, db)),
+            // `admit_loss` judged the names over this same head version, so only an answer from a named keeper is left.
+            Err(Refusal::UnprovenLoss) => Err(decide::loss_contradicted(&name, db)),
             Err(refusal) => Err(log_error(refusal)),
         }
     }

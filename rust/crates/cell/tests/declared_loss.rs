@@ -49,11 +49,13 @@ impl DueReporter for NoopReporter {
 struct QuietHeads {
     monotonic: Arc<dyn Monotonic>,
     standings: parking_lot::Mutex<std::collections::BTreeMap<Db, (u64, u64, Standing)>>,
+    /// Whether the evidence fails to show the hot segment lost.
+    unproven: std::sync::atomic::AtomicBool,
 }
 
 impl QuietHeads {
     fn new(monotonic: Arc<dyn Monotonic>) -> Self {
-        Self { monotonic, standings: Default::default() }
+        Self { monotonic, standings: Default::default(), unproven: Default::default() }
     }
 
     fn insert_hot(&self, db: Db) {
@@ -85,6 +87,13 @@ impl HeadAuthority for QuietHeads {
     async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
     async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
     async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
+    async fn admit_loss(&self, db: Db, version: u64, _: Db, _: &LossEvidence) -> Result<()> {
+        assert_eq!(self.read_standing(db).await?.0, version);
+        match self.unproven.load(std::sync::atomic::Ordering::SeqCst) {
+            true => Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, "the evidence names another segment's keepers")),
+            false => Ok(()),
+        }
+    }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
         let mut map = self.standings.lock();
         let entry = map.entry(db).or_insert((1, 0, Standing::default()));
@@ -211,6 +220,31 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
             assert_eq!(successor.access, source.access);
             assert!(successor.access.admits(Some(TenantMember::Local { subject: "alice", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
             assert!(!successor.access.admits(Some(TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
+        })
+    });
+}
+
+/// The evidence is judged before the quiet window and the successor's birth, so one that names the wrong keepers costs
+/// nothing and leaves nothing to clean up.
+#[test]
+fn an_unproven_loss_is_refused_before_it_waits_or_births() {
+    deterministic(|effects| {
+        Box::pin(async move {
+            let (heads, acts, records) = harness(&effects);
+            let db = Db(Uuid::from_u128(5));
+            let successor = Db(Uuid::from_u128(6));
+            let name = DatabaseName::parse("unproven").unwrap();
+            publish_source(&heads, &acts, &records, db, &name).await;
+            heads.unproven.store(true, std::sync::atomic::Ordering::SeqCst);
+            let refused = tokio::time::timeout(
+                Duration::from_millis(QUIET_MS - 1),
+                acts.declare_lost(db, &name, (name.clone(), successor), Duration::from_secs(60), evidence(), None),
+            )
+            .await
+            .expect("refused without waiting out the quiet window");
+            assert_eq!(refused.unwrap_err().code, rtdb_cell_records::errors::LOSS_EVIDENCE);
+            assert_eq!(heads.read_standing(db).await.unwrap().0, 2, "the head did not move");
+            assert!(heads.read_standing(successor).await.is_err(), "no successor was born");
         })
     });
 }

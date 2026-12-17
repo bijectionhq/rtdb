@@ -277,6 +277,9 @@ pub trait HeadAuthority: Send + Sync {
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
     async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence>;
     async fn selected_loss(&self, db: Db, version: u64) -> Result<LossOrder>;
+    /// Whether `evidence` shows the hot segment of `db`'s head at `version` lost, judged before the declaration waits,
+    /// births a successor or recovers a root, so a refusal leaves nothing behind.
+    async fn admit_loss(&self, db: Db, version: u64, successor: Db, evidence: &LossEvidence) -> Result<()>;
     async fn resume_cut(&self, db: Db, expected_version: u64, fence: SuspensionCut) -> Result<ResumeCut>;
     /// Births `db` (`Heads::birth` → `Cold`); create-only, so a retry answers the birth that stands.
     async fn birth(&self, db: Db, plan: BirthPlan, admission: BirthAdmission) -> Result<Born>;

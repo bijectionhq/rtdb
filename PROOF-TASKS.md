@@ -3037,3 +3037,17 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - separating histories: certified and not replicated, `E` held by one fenced member that is then wiped (all agreement theorems hold, the position is unreadable); replicated and not certified, a quorum holds through `E'` while a committed position lies above `E'` (readable, and an acknowledged record is lost).
 - maps-to: `spec/rtdb.allium` LK-6r, `PrefixDurable`; consumers `ExactRecovery`, `DurableAcknowledgement`.
 - Verify: none yet.
+
+## P5-04-loss-judges-the-lost-segment A declared loss is admitted over the members of the segment it ends
+
+- status: todo
+- note: Phase 5 lane 04. Source reading only; nothing was proved, run or checked.
+- files: `rust/crates/cell/src/decide.rs` `loss`, `sealed_by_quorum`, `LossEvidence::is_complete`; `rust/crates/cell/src/lifecycle/seats/loss.rs` `admit_loss`, `declare_lost`; `rust/crates/cell/src/lifecycle/acts/terminal.rs` `declare_lost`.
+- obligation: let `cov N M R` be Logkeeper `covers_with_replication`, `M` the hot segment's members and `P` its sealed predecessor's. (1) `loss = Declare <-> cov N M R` for a Hot head, whatever `P` is. (2) `loss = SealedOnward <-> not cov N M R and cov N P R`. (3) Any other evidence is refused. (4) The act waits, births and seals only after `Declare` at the head version it read, so a refusal of the evidence has no effect. (5) No count of members appears outside `R`.
+- separating histories: `M = P = {a, b, c}`, `a` and `b` destroyed after the roll, `N = {a, b}`: the loss is real and must be admitted. `R = LocalSingleKeeper`, `M = P = {a}`, `N = {a}`: the same at every segment after the first. `M = {d, e, f}`, `P = {a, b, c}`, `N = {a, b}`: `SealedOnward`. `N = {a, d}` there: refused.
+- liveness note, not a safety conclusion: with `M = P` and live keepers, stale evidence passes (1), and the seal fences the hot segment before it refuses. `QuorumGoneAfterDeclaration` is not involved, because nothing is declared. The next wake fails the segment over.
+- negative controls: judge `P` before `M` (the first two histories must be refused); replace `cov` by `|N| >= 2` (the single keeper must be refused, and `N = {a, d}` admitted); move `admit_loss` after the birth ((4) must fail).
+- supersedes: "at least two named members" in the `LossAttestationSound` task above. The threshold is `members - quorum + 1` of `R`.
+- maps-to: `spec/log.allium` `DeclaredLossRestsOnAttestedSilence`; `spec/control-plane.allium` `DeclareLostWaitsQuietWindowAndCleansUpOnNotLost`; `spec/rtdb.allium` LK-10; Logkeeper `LOSS-EVIDENCE`.
+- regression source (unrun): `cell` `decide::tests::{a_loss_is_judged_over_the_hot_segment_before_its_predecessor, a_loss_needs_distinct_named_members_confirmed_terminated}`; `tests/declared_loss.rs` `an_unproven_loss_is_refused_before_it_waits_or_births`.
+- Verify: none yet.
