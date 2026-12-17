@@ -692,6 +692,7 @@ mod tests {
                 table: TableName::new("app", "counts").unwrap(), place: vec![5], id: vec![6], column: "count".into(),
                 delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
                 units_on_create: [unit.to_vec()].into(),
+                bindings: Vec::new(),
             }]).unwrap()),
             on_false: Vec::new(),
         })).unwrap();
@@ -739,6 +740,7 @@ mod tests {
                 table: TableName::new("app", "counts").unwrap(), place: vec![5], id: vec![6], column: "count".into(),
                 delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
                 units_on_create: [unit.to_vec()].into(),
+                bindings: Vec::new(),
             }]).unwrap()),
             on_false: Vec::new(),
         })).unwrap();
@@ -766,6 +768,7 @@ mod tests {
             bound_debits: Default::default(),
             table: TableName::new("app", "counts").unwrap(), place: vec![6], id: vec![7], column: "count".into(),
             delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None, units_on_create,
+            bindings: Vec::new(),
         })], None).unwrap();
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, unrelated.clone(), None, body([b"kept".to_vec()].into()), 4096).await.unwrap();
         let kept = edit.unwrap().next;

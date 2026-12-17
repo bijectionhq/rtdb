@@ -483,6 +483,7 @@ mod tests {
             min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse,
             expires: None, units_on_create: BTreeSet::new(),
             bound_debits: BoundDebits::new(vec![BoundDebit { group, disposition }]).unwrap(),
+            bindings: Vec::new(),
         };
         let submit = adapter::Submit {
             fence_lineage: None,
@@ -532,10 +533,16 @@ fn check_binding_writes(
     use rtdb_typed::erase::binding::{self, BindingDecision, BoundUnit};
     let table = binding::table();
     let attachments = binding::attachment_table();
-    let refs = || ops.iter().filter_map(|op| match op {
-        adapter::Mutation::PutBound { bindings, .. } => Some(bindings),
+    let refs = || ops.iter().flat_map(adapter::Mutation::binding_refs);
+    // Each carrier of bindings: a bound put names its exact units, and a bound add only the units it binds, since a
+    // live counter keeps its own.
+    let carriers = || ops.iter().filter_map(|op| match op {
+        adapter::Mutation::PutBound { table, row, bindings } =>
+            Some((table, rtdb_value::place::row_key(&row.place, &row.id), bindings, Some(&row.units))),
+        adapter::Mutation::Add(add) if !add.bindings.is_empty() =>
+            Some((&add.table, rtdb_value::place::row_key(&add.place, &add.id), &add.bindings, None)),
         _ => None,
-    }).flatten();
+    });
     let mut created = BTreeMap::new();
     for write in writes {
         let adapter::Write::Put { table: target, row } = write else { continue; };
@@ -543,12 +550,8 @@ fn check_binding_writes(
         let Some(typed::Value::Binary(bytes)) = row.columns.get(binding::UNIT) else { return Err(invalid_record()); };
         let unit = BoundUnit::from_bytes(bytes).ok_or_else(invalid_record)?;
         let key = row.key();
-        let named = ops.iter().find_map(|op| match op {
-            adapter::Mutation::PutBound { bindings, .. } =>
-                bindings.iter().find(|binding| matches!(binding.intent, binding::BindingIntent::Propose(_) | binding::BindingIntent::Adopt { .. })
-                    && binding.intent.unit() == unit && binding.key() == key),
-            _ => None,
-        }).ok_or_else(invalid_record)?;
+        let named = refs().find(|binding| matches!(binding.intent, binding::BindingIntent::Propose(_) | binding::BindingIntent::Adopt { .. })
+            && binding.intent.unit() == unit && binding.key() == key).ok_or_else(invalid_record)?;
         let position = i64::try_from(position.0).map_err(|_| invalid_record())?;
         if *row != named.live_row(unit, position) || created.insert(key.clone(), unit).is_some() {
             return Err(invalid_record());
@@ -622,9 +625,7 @@ fn check_binding_writes(
         }
     }
     if recorded != expected { return Err(invalid_record()); }
-    for op in ops {
-        let adapter::Mutation::PutBound { table, row, bindings } = op else { continue; };
-        let key = rtdb_value::place::row_key(&row.place, &row.id);
+    for (table, key, bindings, units) in carriers() {
         let has_attachment = writes.iter().any(|write| match write {
             adapter::Write::Put { table: target, row: applied } if target == table && applied.key() == key => {
                 let effect_units = effects.iter().find_map(|effect| match effect {
@@ -633,10 +634,13 @@ fn check_binding_writes(
                             Some(erased_units::row_units(cells.get(typed::UNITS))),
                     _ => None,
                 });
-                let expected: BTreeSet<_> = row.units.iter().cloned()
-                    .chain(bindings.iter().map(|binding| binding.intent.unit().bytes())).collect();
+                let bound: BTreeSet<_> = bindings.iter().map(|binding| binding.intent.unit().bytes()).collect();
+                let carried = match units {
+                    Some(units) => applied.units == units.iter().cloned().chain(bound).collect::<BTreeSet<_>>(),
+                    None => bound.is_subset(&applied.units),
+                };
                 let effect_has_units = effect_units.map_or(partial, |units| units.into_iter().eq(applied.units.iter().cloned()));
-                effect_has_units && !bindings.is_empty() && applied.units == expected
+                effect_has_units && !bindings.is_empty() && carried
             }
             _ => false,
         });
@@ -661,10 +665,8 @@ fn check_binding_writes(
     for effect in effects {
         let Effect::BindingPremise { carrier, point, decision, adopted_from } = effect else { continue; };
         let unit = decision.unit();
-        let named = ops.iter().any(|op| {
-            let adapter::Mutation::PutBound { table, row, bindings } = op else { return false; };
+        let named = carriers().any(|(table, key, bindings, _)| {
             let table = table.table_ref();
-            let key = rtdb_value::place::row_key(&row.place, &row.id);
             crate::typed::placer::declared_cell(head, &table, &key) == *carrier
                 && bindings.iter().any(|binding| {
                     !binding.intent.attach_only()

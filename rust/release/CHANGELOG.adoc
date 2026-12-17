@@ -2,6 +2,15 @@
 
 == Unreleased
 
+=== Bound counter adds
+
+`BoundedAdd.bindings` (field 12) orders unit bindings on a counter add as `PutBound.bindings` does on a put, under `typed.ordered-unit-binding-adds`.
+Every bound add judges its bindings and writes its counter, even with a zero delta.
+A created counter carries the bound units besides `units_on_create`.
+A live counter must already carry them, or the add refuses `InvalidMutation`.
+A bound unit in `units_on_create` is still refused, and an add in a `BoundedAddGroup` binds nothing.
+A server without the feature ignores the field, so require the feature before sending it.
+
 === Operator connections
 
 Replace `process.control.listen` with `peer` and `operator` addresses.

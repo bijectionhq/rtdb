@@ -329,6 +329,7 @@ fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: 7, min: 0, max: 5, overflow,
         expires: None,
         units_on_create: BTreeSet::new(),
+        bindings: Vec::new(),
     });
     let BatchOutcome::Writes { adds, writes, .. } = outcome(&defined(), &submit(vec![add(Overflow::Clamp)])) else { panic!("writes") };
     assert_eq!(adds, vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }]);
@@ -344,6 +345,7 @@ fn a_failed_condition_takes_the_alternative() {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: -1, min: 0, max: 5,
         overflow: Overflow::Refuse, expires: None,
         units_on_create: BTreeSet::new(),
+        bindings: Vec::new(),
     };
     let mut batch = submit(vec![put(b"a", "ada")]);
     batch.alternative = Some(Alternative {
@@ -370,6 +372,7 @@ fn counter(delta: i64, expires: Option<i64>) -> BoundedAdd {
         table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".to_owned(), delta, min: 0, max: 10,
         overflow: Overflow::Refuse, expires,
         units_on_create: BTreeSet::new(),
+        bindings: Vec::new(),
     }
 }
 
@@ -1211,6 +1214,68 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
     assert_eq!(judge(&view, &retry).unwrap_err(), Refusal::BindingClosed {
         mutation: 0, binding_ref_index: 0, binding_ref: exact,
+    });
+}
+
+#[test]
+fn ordered_binding_creates_a_bound_counter_and_keeps_a_live_one_inside_its_unit() {
+    use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
+
+    let unit = BoundUnit::new_dated(54, 0, [23; 10]).unwrap();
+    let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(unit) };
+    let mut view = binding_view();
+    let point = binding.point(54);
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
+    let created = BoundedAdd { units_on_create: [b"unit/subject".to_vec()].into(), bindings: vec![binding.clone()], ..counter(1, None) };
+    let Resolution::Append(batch) = decide_with(&view, &submit(vec![Mutation::Add(created.clone())])).unwrap()
+        else { panic!("a bound counter") };
+    let BatchOutcome::Writes { writes, bindings, adds, .. } = batch.outcome() else { panic!("writes") };
+    let [Write::Put { table: live, .. }, Write::Put { table: carrier, row }] = writes.as_slice()
+        else { panic!("one binding and its counter") };
+    assert_eq!((live, carrier), (&binding::table(), &table()));
+    assert_eq!(row.units, BTreeSet::from([b"unit/subject".to_vec(), unit.bytes()]));
+    assert_eq!(row.columns["balance"], Value::Int64(1));
+    assert_eq!(adds.len(), 1);
+    assert_eq!(bindings[0].carrier.bytes.as_ref(), row.key().as_slice());
+    assert_eq!(bindings[0].verdict, binding::CarrierBindingVerdict::Binding {
+        decision: BindingDecision::Create(unit), adopted_from: None,
+    });
+
+    // The bound is checked first, and a refused add orders no binding.
+    assert_eq!(decide_with(&view, &submit(vec![Mutation::Add(BoundedAdd { delta: 11, ..created.clone() })])).unwrap_err(),
+        Refusal::CounterBound { mutation: 0 });
+    // A bound unit is never accepted as a raw creation unit.
+    let raw = BoundedAdd { units_on_create: [unit.bytes()].into(), ..counter(1, None) };
+    assert_eq!(decide_with(&view, &submit(vec![Mutation::Add(raw)])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    // A condition's add binds nothing.
+    assert!(BoundedAddGroup::new(vec![created]).is_none());
+
+    // A live counter in the unit moves under the incumbent, and even a zero delta writes its carrier.
+    view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit });
+    let mut counted = counter_row(2, None);
+    counted.units = BTreeSet::from([unit.bytes()]);
+    view.rows.insert((table(), counted.key()), vec![counted.clone()]);
+    let exact = BoundedAdd {
+        bindings: vec![BindingRef { intent: BindingIntent::Existing(unit), ..binding.clone() }], ..counter(1, None)
+    };
+    for (delta, balance) in [(1, 3), (0, 2)] {
+        let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Add(BoundedAdd { delta, ..exact.clone() })]))
+            else { panic!("writes") };
+        let [Write::Put { row, .. }] = writes.as_slice() else { panic!("the counter alone") };
+        assert_eq!(row.units, counted.units);
+        assert_eq!(row.columns["balance"], Value::Int64(balance));
+    }
+
+    // A live counter outside the unit would survive its erasure.
+    let bare = Row { units: Default::default(), ..counted.clone() };
+    view.rows.insert((table(), bare.key()), vec![bare]);
+    assert_eq!(decide_with(&view, &submit(vec![Mutation::Add(exact.clone())])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+
+    // A closed binding refuses the add, as it refuses a bound put.
+    view.rows.insert((table(), counted.key()), vec![counted]);
+    view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
+    assert_eq!(decide_with(&view, &submit(vec![Mutation::Add(exact.clone())])).unwrap_err(), Refusal::BindingClosed {
+        mutation: 0, binding_ref_index: 0, binding_ref: exact.bindings[0].clone(),
     });
 }
 

@@ -1116,6 +1116,7 @@ message BoundedAdd {
   optional sint64 expires = 9;
   repeated bytes units_on_create = 10;
   repeated BoundDebit bound_debits = 11;
+  repeated Mutation.BindingRef bindings = 12;
 }
 
 message LegalHold {

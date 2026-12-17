@@ -63,9 +63,9 @@ impl ErasureView<'_> {
         let descendants = request.adapter_submit().and_then(|(_, submit)| {
             let mut descendants = None::<BTreeSet<DatabaseId>>;
             for operation in submit.all_ops() {
-                if let Mutation::PutBound { bindings, .. } = operation {
+                if matches!(operation, Mutation::PutBound { .. }) || !operation.binding_refs().is_empty() {
                     descendants.get_or_insert_with(BTreeSet::new)
-                        .extend(bindings.iter().filter_map(|binding| binding.intent.descendant()));
+                        .extend(operation.binding_refs().iter().filter_map(|binding| binding.intent.descendant()));
                 }
             }
             descendants

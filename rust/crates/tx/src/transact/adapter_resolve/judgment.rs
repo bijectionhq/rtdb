@@ -161,10 +161,8 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
 
             let descendant = bindings.first().and_then(|binding| binding.intent.descendant()).ok_or_else(invalid_record)?;
             let evidence = predecessor.binding_adoption().ok_or_else(invalid_record)?;
-            let pending = submit.selected_ops(branch).ok_or_else(invalid_record)?.iter().filter_map(|op| match op {
-                adapter::Mutation::PutBound { bindings, .. } => Some(bindings),
-                _ => None,
-            }).flatten().filter(|binding| {
+            let pending = submit.selected_ops(branch).ok_or_else(invalid_record)?.iter()
+                .flat_map(adapter::Mutation::binding_refs).filter(|binding| {
                 binding.intent.descendant() == Some(descendant)
                     && visibility.admits_write_label(&binding.place)
                     && matches!(evidence.witness(binding, binding.intent.unit(), descendant), Err(AdoptionRefusal::ProbeRequired))

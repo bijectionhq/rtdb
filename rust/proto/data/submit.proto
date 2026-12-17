@@ -131,6 +131,12 @@ message BoundedAdd {
   // Erasure units for a newly created counter. A live counter keeps its units.
   repeated bytes units_on_create = 10;
   repeated BoundDebit bound_debits = 11;
+  // Ordered unit bindings, judged on every add as a PutBound's are. A counter
+  // the add creates carries their units besides units_on_create. A live
+  // counter must already carry exactly its units and these, or the add is
+  // refused InvalidMutation. An add in a BoundedAddGroup names none.
+  // Requires typed.ordered-unit-binding-adds.
+  repeated UnitBindingRef bindings = 12;
 }
 
 message DropTable {

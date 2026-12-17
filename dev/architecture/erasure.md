@@ -75,6 +75,8 @@ An exact-match-only request refuses on vacancy.
 Wrapping-generation attachments retain their separate domain and floor.
 The create verdict requires a create-only live binding in the same decision as the carrier attachment.
 `typed.ordered-unit-binding-proposals` advertises the proposed-unit contract for `Mutation.put_bound`.
+`typed.ordered-unit-binding-adds` extends it to `BoundedAdd.bindings`. A bound add judges its bindings on every add and always writes its counter, so each premise names a put. A created counter carries the bound units. A live counter must already carry them, so its count is erased with the unit.
+Conflict coordinates then index the add's `bindings`.
 The database declares `sys.unit_bindings` with binary `unit` and `subject` columns, an integer `issued` column, key-place placement and `_place` visibility before its first bound put.
 The create records the deciding position in `issued`.
 The declaration indexes both `by_unit` and `by_subject_issued_unit`.

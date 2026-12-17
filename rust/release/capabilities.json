@@ -60,6 +60,7 @@
     "typed.live-section-repair",
     "typed.named-global-changes",
     "typed.on-expire-fold",
+    "typed.ordered-unit-binding-adds",
     "typed.ordered-unit-binding-proposals",
     "typed.owner-counters",
     "typed.pending-dues-scope",

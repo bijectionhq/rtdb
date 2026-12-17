@@ -336,7 +336,8 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
     let mut rows: BTreeMap<_, Row> = BTreeMap::new();
     for (mutation, add) in adds.iter().enumerate() {
         if let Some(work) = view.work { work.mutation_checked(); }
-        if crate::bound::is_bound_table(&add.table) { return Err(Refusal::InvalidMutation { mutation }); }
+        // A condition is judged before any binding is ordered, so its adds carry none.
+        if crate::bound::is_bound_table(&add.table) || !add.bindings.is_empty() { return Err(Refusal::InvalidMutation { mutation }); }
         let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
         let key = row_key(&add.place, &add.id);
@@ -911,7 +912,7 @@ fn judge_arm<V: Predecessor>(
     } else {
         let defer_bindings = branch == Branch::Primary && submit.alternative.is_some()
             && (submit.fit_condition().is_some() || !submit.unique_conditions().is_empty())
-            && ops.iter().any(|op| matches!(op, Mutation::PutBound { .. }));
+            && ops.iter().any(|op| !op.binding_refs().is_empty());
         let conditions = defer_bindings.then(|| initial.clone());
         let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings,
             Materialization::Ordinary).map(finish);
@@ -1277,8 +1278,19 @@ fn materialize<'v, V: Predecessor>(
                     Overflow::Clamp => effective_delta(before, add.delta, add.min, add.max),
                 };
                 adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });
-                if delta != 0 || current.as_ref().is_none_or(|row| row.expires != expires) {
-                    emitted.push(Write::Put { table: add.table.clone(), row: added_row(current.as_ref(), add, before + delta, expires) });
+                let mut row = added_row(current.as_ref(), add, before + delta, expires);
+                // An add's bindings are judged on every add, as a bound put's are on every put. A created counter
+                // carries their units. A live counter keeps its own, which must already include each of them.
+                if !add.bindings.is_empty() && !defer_bindings {
+                    if add.table.is_legal_hold() { return Err(Refusal::InvalidMutation { mutation }); }
+                    bind_carrier(&overlay, &add.table, &add.bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;
+                    if current.as_ref().is_some_and(|live| live.units != row.units) {
+                        return Err(Refusal::InvalidMutation { mutation });
+                    }
+                }
+                // A bound add always writes its carrier, as a bound put does, so its binding premises name a put.
+                if delta != 0 || current.as_ref().is_none_or(|row| row.expires != expires) || !add.bindings.is_empty() {
+                    emitted.push(Write::Put { table: add.table.clone(), row });
                 }
             }
             Mutation::Erase(erase) => {

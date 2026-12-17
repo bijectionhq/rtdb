@@ -456,6 +456,8 @@ rule FamilyReadAdmitsCommittedErase {
 
 -- The writer can reuse an authenticated binding premise and a matching carrier marker at the ordered predecessor.
 -- The same rule judges each binding of a composite carrier, and all its effects commit at one version.
+-- A bounded add is a carrier like a put: its bindings are judged on every add, and its counter row is always written.
+-- A live counter that lacks a bound unit refuses the add, so no count survives the erasure of a unit it was added under.
 -- The premise is keyed by the exact cell and a digest of the complete binding key.
 -- The committed carrier records the point, unit and create or existing verdict alongside the attachment.
 -- Folding or adopting a closure deletes the unit's premise in the same transition.

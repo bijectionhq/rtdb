@@ -77,23 +77,18 @@ fn mutations(
             Some(Op::Put(put)) => table(put.table.as_ref())?,
             Some(Op::PutBound(bound)) => {
                 table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
-                if bound.bindings.iter().any(|binding| {
-                    let has_descendant = binding.descendant.is_some();
-                    (binding.must_exist && has_descendant) || (binding.attach_only && !has_descendant)
-                        || (binding.must_exist && binding.attach_only)
-                }) {
-                    let reason = proto::refusal::Reason::InvalidMutation(proto::refusal::InvalidMutation { mutation_index });
-                    let refusal = proto::Refusal::new(reason, proto::RefusalEffect::NotApplied);
-                    return Err(Status::with_details(tonic::Code::InvalidArgument, "Incompatible binding intent fields",
-                        refusal.encode_to_vec().into()).into());
-                }
-                binding_refs(&bound.bindings)?;
+                ordered_bindings(&bound.bindings, mutation_index)?;
             }
             Some(Op::Delete(row)) => table(row.table.as_ref())?,
             Some(Op::Retract(retract)) => {
                 table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?
             }
-            Some(Op::Add(add)) => bounded_add(add)?,
+            Some(Op::Add(add)) => {
+                bounded_add(add)?;
+                if !add.bindings.is_empty() {
+                    ordered_bindings(&add.bindings, mutation_index)?;
+                }
+            }
             Some(Op::Erase(erase)) => {
                 permit(&erase.permit_digest)?;
                 require(
@@ -132,6 +127,21 @@ fn mutations(
         mutation_index += 1;
     }
     Ok(())
+}
+
+/// A carrier's ordered bindings: compatible intents, then well-formed references.
+fn ordered_bindings(bindings: &[proto::UnitBindingRef], mutation_index: u32) -> Result<(), Status> {
+    if bindings.iter().any(|binding| {
+        let has_descendant = binding.descendant.is_some();
+        (binding.must_exist && has_descendant) || (binding.attach_only && !has_descendant)
+            || (binding.must_exist && binding.attach_only)
+    }) {
+        let reason = proto::refusal::Reason::InvalidMutation(proto::refusal::InvalidMutation { mutation_index });
+        let refusal = proto::Refusal::new(reason, proto::RefusalEffect::NotApplied);
+        return Err(Status::with_details(tonic::Code::InvalidArgument, "Incompatible binding intent fields",
+            refusal.encode_to_vec().into()));
+    }
+    binding_refs(bindings).map(drop)
 }
 
 fn bounded_add(add: &proto::BoundedAdd) -> Result<(), Status> {
@@ -364,6 +374,7 @@ pub fn framing(
                         add.overflow() == proto::Overflow::Refuse,
                         "a condition add refuses overflow",
                     )?;
+                    require(add.bindings.is_empty(), "a condition add binds no unit")?;
                     let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
                     require(
                         cells.insert((named, &add.place, &add.id, &add.column)),

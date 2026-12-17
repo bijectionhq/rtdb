@@ -310,7 +310,11 @@ impl Part {
                     attached.extend(op.binding_refs().iter().map(|binding| binding.intent.unit().bytes()));
                     collect(table, &row.place, &row.id, &attached)?;
                 }
-                Mutation::Add(add) => collect(&add.table, &add.place, &add.id, &add.units_on_create)?,
+                Mutation::Add(add) => {
+                    let mut attached = add.units_on_create.clone();
+                    attached.extend(add.bindings.iter().map(|binding| binding.intent.unit().bytes()));
+                    collect(&add.table, &add.place, &add.id, &attached)?;
+                }
                 _ => {}
             }
         }
@@ -593,6 +597,7 @@ mod tests {
                 table: table.clone(), place: place.to_vec(), id: b"left".to_vec(), column: "count".into(),
                 delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
                 units_on_create: [common.clone()].into(),
+                bindings: Vec::new(),
             }]).unwrap()),
             on_false: vec![Mutation::PutBound {
                 table, row: row(b"right", [common.clone(), other.clone()].into()),

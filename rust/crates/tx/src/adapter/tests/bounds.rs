@@ -343,6 +343,7 @@ fn a_bounded_add_spends_its_delta_on_a_sum_bound() {
         bound_debits: BoundDebits::new(vec![refusing_charge("l")]).unwrap(),
         table: seats(), place: b"home".to_vec(), id: b"a".to_vec(), column: "amount".to_owned(), delta, min: i64::MIN, max: i64::MAX,
         overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
+        bindings: Vec::new(),
     });
     let (parent, blocks) = moved(&writes(&view, vec![add(2)]));
     assert_eq!((parent, blocks[&0].spent, blocks[&0].headroom), (None, 5, 0), "within the block: a local add");
@@ -527,6 +528,7 @@ fn only_the_arm_a_condition_selects_is_judged_against_a_bound() {
         bound_debits: Default::default(),
         table: seats(), place: b"home".to_vec(), id: b"a".to_vec(), column: "amount".to_owned(), delta: 1, min: i64::MIN, max,
         overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
+        bindings: Vec::new(),
     };
     let request = |max, primary: Vec<Mutation>, on_false: Vec<Mutation>| Submit {
         alternative: Some(Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![condition(max)]).unwrap()), on_false }),
@@ -558,6 +560,7 @@ fn a_bound_denial_attributes_the_net_overlay_and_condition_adds_separately() {
         bound_debits: BoundDebits::new(vec![refusing_charge("l")]).unwrap(),
         table: seats(), place: b"home".to_vec(), id: id.to_vec(), column: "amount".to_owned(), delta,
         min: i64::MIN, max: i64::MAX, overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
+        bindings: Vec::new(),
     };
     let request = Submit {
         alternative: Some(Alternative {

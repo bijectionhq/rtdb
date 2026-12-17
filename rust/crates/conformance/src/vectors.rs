@@ -2513,6 +2513,7 @@ fn add(def: &TableDef, place: &[u8], column: &str, delta: i64, overflow: Overflo
         overflow,
         expires: None,
         units_on_create: BTreeSet::new(),
+        bindings: Vec::new(),
     }
 }
 

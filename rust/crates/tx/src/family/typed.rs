@@ -711,7 +711,34 @@ fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
         expires: add.expires,
         units_on_create: set(&add.units_on_create),
         bound_debits: bound_debits(&add.bound_debits),
+        bindings: add.bindings.iter().map(binding_ref).collect(),
     }
+}
+
+fn binding_ref(binding: &rtdb_typed::erase::binding::BindingRef) -> proto::mutation::BindingRef {
+    proto::mutation::BindingRef {
+        place: Some(binding.place.clone()), subject: Some(binding.subject.to_vec()),
+        proposed_unit: Some(binding.intent.unit().bytes()),
+        must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)).then_some(true),
+        descendant: binding.intent.descendant().map(|id| id.0.to_vec()),
+        attach_only: binding.intent.attach_only().then_some(true),
+    }
+}
+
+fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtdb_typed::erase::binding::BindingRef>> {
+    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+    bindings.into_iter().map(|binding| {
+        let unit = BoundUnit::from_bytes(&required(binding.proposed_unit, "a binding proposal")?)
+            .ok_or_else(|| invalid("A binding proposal must be a dated RTDBIND2 unit"))?;
+        Ok::<_, rtdb_value::error::Anomaly>(BindingRef {
+            place: required(binding.place, "a binding place")?,
+            subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
+            intent: BindingIntent::from_unit(unit, binding.must_exist.unwrap_or(false),
+                binding.descendant.map(|id| array(id, "a binding descendant").map(rtdb_value::coord::DatabaseId)).transpose()?,
+                binding.attach_only.unwrap_or(false),
+            ).ok_or_else(|| invalid("A binding reference has incompatible intent fields"))?,
+        })
+    }).collect()
 }
 
 fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
@@ -731,6 +758,7 @@ fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
         expires: add.expires,
         units_on_create: set_of(add.units_on_create, "a counter's creation units")?,
         bound_debits: bound_debits_of(add.bound_debits)?,
+        bindings: binding_refs_of(add.bindings)?,
     })
 }
 
@@ -1004,13 +1032,7 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
         Mutation::Put { table: put, row } => Kind::Put(Put { table: Some(table(put)), row: Some(put_row(row)) }),
         Mutation::PutBound { table: put, row, bindings } => Kind::PutBound(proto::mutation::PutBound {
             carrier: Some(Put { table: Some(table(put)), row: Some(put_row(row)) }),
-            bindings: bindings.iter().map(|binding| proto::mutation::BindingRef {
-                place: Some(binding.place.clone()), subject: Some(binding.subject.to_vec()),
-                proposed_unit: Some(binding.intent.unit().bytes()),
-                must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)).then_some(true),
-                descendant: binding.intent.descendant().map(|id| id.0.to_vec()),
-                attach_only: binding.intent.attach_only().then_some(true),
-            }).collect(),
+            bindings: bindings.iter().map(binding_ref).collect(),
         }),
         Mutation::Delete { table: deleted, place, id } => Kind::Delete(Delete {
             table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()),
@@ -1094,19 +1116,7 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: PutRow { bound_debits: debits, ..put_row_of(put.row)? } },
         Kind::PutBound(bound) => {
             let carrier = required(bound.carrier, "a bound put's carrier")?;
-            use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-            let bindings = bound.bindings.into_iter().map(|binding| {
-                let unit = BoundUnit::from_bytes(&required(binding.proposed_unit, "a binding proposal")?)
-                    .ok_or_else(|| invalid("A binding proposal must be a dated RTDBIND2 unit"))?;
-                Ok::<_, rtdb_value::error::Anomaly>(BindingRef {
-                    place: required(binding.place, "a binding place")?,
-                    subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
-                    intent: BindingIntent::from_unit(unit, binding.must_exist.unwrap_or(false),
-                        binding.descendant.map(|id| array(id, "a binding descendant").map(rtdb_value::coord::DatabaseId)).transpose()?,
-                        binding.attach_only.unwrap_or(false),
-                    ).ok_or_else(|| invalid("A binding reference has incompatible intent fields"))?,
-                })
-            }).collect::<Result<_>>()?;
+            let bindings = binding_refs_of(bound.bindings)?;
             Mutation::PutBound { table: table_name_of(carrier.table)?, row: PutRow { bound_debits: debits, ..put_row_of(carrier.row)? }, bindings }
         }
         Kind::Delete(delete) => Mutation::Delete {
@@ -1874,6 +1884,7 @@ mod tests {
             table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: -2, min: 0, max: 10, overflow: Overflow::Refuse,
             expires: Some(90),
             units_on_create: [b"subject".to_vec()].into(),
+            bindings: Vec::new(),
         };
         Submit {
             fence_lineage: None,
@@ -1934,6 +1945,18 @@ mod tests {
             let mut encoded = mutation(&op);
             assert_eq!(mutation_of(encoded.clone()).unwrap(), op);
             let Some(proto::mutation::Kind::PutBound(bound)) = encoded.kind.as_mut() else { unreachable!() };
+            bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
+            assert_eq!(mutation_of(encoded).unwrap_err().code, invalid("").code);
+
+            let add = Mutation::Add(BoundedAdd {
+                table: notes(), place: b"p".to_vec(), id: b"c".to_vec(), column: "n".into(), delta: 1, min: 0, max: 9,
+                overflow: Overflow::Refuse, expires: None, units_on_create: [b"u".to_vec()].into(),
+                bindings: vec![BindingRef { place: b"p".to_vec(), subject: [3; 32], intent }],
+                bound_debits: Default::default(),
+            });
+            let mut encoded = mutation(&add);
+            assert_eq!(mutation_of(encoded.clone()).unwrap(), add);
+            let Some(proto::mutation::Kind::Add(bound)) = encoded.kind.as_mut() else { unreachable!() };
             bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
             assert_eq!(mutation_of(encoded).unwrap_err().code, invalid("").code);
         }

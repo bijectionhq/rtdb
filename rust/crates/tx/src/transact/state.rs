@@ -481,6 +481,7 @@ impl PreparedAppend {
                     if rtdb_typed::bound::is_bound_table(&add.table)
                         || add.expires.is_some()
                         || !add.bound_debits.is_empty()
+                        || !add.bindings.is_empty()
                     {
                         return Ok(None);
                     }

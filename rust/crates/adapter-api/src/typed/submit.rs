@@ -382,6 +382,7 @@ fn add_to_wire(add: &BoundedAdd) -> proto::BoundedAdd {
         expires_at_micros: add.expires,
         units_on_create: add.units_on_create.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
         bound_debits: bound_debits_to_wire(&add.bound_debits),
+        bindings: add.bindings.iter().map(super::append::binding_ref_to_wire).collect(),
     }
 }
 

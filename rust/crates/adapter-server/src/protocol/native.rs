@@ -527,6 +527,7 @@ fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
         },
         expires: add.expires_at_micros,
         units_on_create: add.units_on_create.iter().map(|unit| unit.to_vec()).collect(),
+        bindings: if add.bindings.is_empty() { Vec::new() } else { binding_refs(&add.bindings)? },
     })
 }
 
@@ -935,6 +936,7 @@ mod tests {
             table: table.clone(), place: b"home".to_vec(), id: b"counter".to_vec(), column: "counter".into(),
             delta: 2, min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: Some(100),
             units_on_create: [b"unit/unit".to_vec()].into(),
+            bindings: Vec::new(),
         };
         let add_condition = tx::Condition::Adds(tx::BoundedAddGroup::new(vec![bounded.clone()]).unwrap());
         let guard_condition = tx::Condition::Guards(tx::AssertionGroup::new(vec![guard.clone()]).unwrap());

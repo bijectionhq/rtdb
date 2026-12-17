@@ -340,7 +340,7 @@ impl Work {
             return false;
         }
         if self.request.adapter_submit().is_some_and(|(_, submit)| {
-            submit.all_ops().any(|op| matches!(
+            submit.all_ops().any(|op| !op.binding_refs().is_empty() || matches!(
                 op,
                 rtdb_typed::submit::Mutation::PutBound { .. } | rtdb_typed::submit::Mutation::SettleOwnerCounter(_)
             ))

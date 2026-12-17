@@ -364,6 +364,10 @@ pub struct BoundedAdd {
     pub expires: Option<i64>,
     /// The erasure units of a counter created from zero. A live row keeps its own units.
     pub units_on_create: BTreeSet<Vec<u8>>,
+    /// Ordered unit bindings, judged as a [`Mutation::PutBound`]'s are. A counter the add creates carries their units
+    /// besides `units_on_create`. A live counter must already carry each of them. A condition's add names none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bindings: Vec<crate::erase::binding::BindingRef>,
     #[serde(skip_serializing_if = "BoundDebits::is_empty")]
     pub bound_debits: BoundDebits,
 }
@@ -432,7 +436,7 @@ impl Mutation {
     /// Binding references in their original order within the carrier.
     pub fn binding_refs(&self) -> &[crate::erase::binding::BindingRef] {
         match self {
-            Self::PutBound { bindings, .. } => bindings,
+            Self::PutBound { bindings, .. } | Self::Add(BoundedAdd { bindings, .. }) => bindings,
             _ => &[],
         }
     }
@@ -647,7 +651,8 @@ impl BoundedAddGroup {
 
     pub fn new(adds: Vec<BoundedAdd>) -> Option<Self> {
         let cells = adds.iter().map(BoundedAdd::cell).collect::<BTreeSet<_>>();
-        (!adds.is_empty() && cells.len() == adds.len() && adds.iter().all(|add| add.overflow == Overflow::Refuse)).then_some(Self(adds))
+        (!adds.is_empty() && cells.len() == adds.len()
+            && adds.iter().all(|add| add.overflow == Overflow::Refuse && add.bindings.is_empty())).then_some(Self(adds))
     }
 }
 
@@ -1057,6 +1062,12 @@ impl Submit {
                 Mutation::PutBound { table, bindings, .. } => {
                     tables.extend([table.clone(), crate::erase::binding::table()]);
                     if bindings.iter().any(|binding| binding.intent.descendant().is_some()) {
+                        tables.insert(crate::erase::binding::attachment_table());
+                    }
+                }
+                Mutation::Add(add) if !add.bindings.is_empty() => {
+                    tables.insert(crate::erase::binding::table());
+                    if add.bindings.iter().any(|binding| binding.intent.descendant().is_some()) {
                         tables.insert(crate::erase::binding::attachment_table());
                     }
                 }
@@ -1883,6 +1894,7 @@ mod tests {
             place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: 1, min: 0, max: 10, overflow: Overflow::Refuse,
             expires: None,
             units_on_create: BTreeSet::new(),
+            bindings: Vec::new(),
         };
         Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()), on_false }
     }

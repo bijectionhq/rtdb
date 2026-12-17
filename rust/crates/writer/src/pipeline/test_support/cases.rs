@@ -316,6 +316,7 @@ macro_rules! typed_submission_fixture {
                 overflow,
                 expires: None,
                 units_on_create: Default::default(),
+                bindings: Vec::new(),
             })
         }
 

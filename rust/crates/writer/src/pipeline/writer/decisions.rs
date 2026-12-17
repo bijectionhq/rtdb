@@ -6,7 +6,7 @@ use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFen
 fn needs_erasure_admit(request: &GuardedWrite) -> bool {
     request.uses_erasure()
         || request.adapter_submit().is_some_and(|(_, submit)| {
-            submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::PutBound { .. }))
+            submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::PutBound { .. }) || !op.binding_refs().is_empty())
         })
 }
 
@@ -1484,6 +1484,7 @@ mod tests {
                     expires: None,
                     units_on_create: Default::default(),
                     bound_debits: Default::default(),
+                    bindings: Vec::new(),
                 })], None),
                 n if n % 3 == 0 => (
                     vec![
