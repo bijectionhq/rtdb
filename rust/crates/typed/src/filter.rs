@@ -329,6 +329,22 @@ impl Filter {
         self.matches_columns(&|column| column.value(row))
     }
 
+    /// A keys-only delete can lack a readable predecessor. Reject it only
+    /// when the address alone rules out every possible image of that row.
+    pub(super) fn may_match_id(&self, id: &[u8]) -> bool {
+        match self {
+            Self::Compare { column: Column::Id, .. } | Self::In { column: Column::Id, .. }
+            | Self::Prefix { column: Column::Id, .. } | Self::IsNull(Column::Id) =>
+                self.matches_columns(&|_| Value::Id(id.to_vec())),
+            Self::And(terms) => terms.iter().all(|term| term.may_match_id(id)),
+            Self::Or(terms) => terms.iter().any(|term| term.may_match_id(id)),
+            // A possible match of the inner term cannot disprove its negation.
+            Self::Not(_) | Self::Compare { .. } | Self::In { .. } | Self::Prefix { .. }
+            | Self::IsNull(_) | Self::Contains { .. } | Self::Keyset { .. }
+            | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => true,
+        }
+    }
+
     pub(super) fn matches_columns(&self, read: &impl Fn(&Column) -> Value) -> bool {
         match self {
             Self::Compare { column, op, value } => {

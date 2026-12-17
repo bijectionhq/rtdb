@@ -275,6 +275,11 @@ impl<Image> RowChange<Image> {
             self.before.clear();
             return visible.then_some(self);
         }
+        if selection.ids_only && matches!(self.action, ChangeAction::Delete)
+            && selection.filter.as_ref().is_some_and(|filter| !filter.may_match_id(&self.id))
+        {
+            return None;
+        }
         let matches = |image: &Image| {
             let row = row(image);
             valid.admits(&row.valid) && row.live_at(at) && selection.matches(row)
@@ -361,4 +366,35 @@ pub fn change_before_images<T: Clone>(
         }
     }
     Some(before)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{filter::{Column, Compare, Filter}, model::Value};
+
+    #[test]
+    fn keys_only_deletes_keep_unknown_images_but_skip_disjoint_addresses() {
+        let table = TableName::new("app", "offers").unwrap();
+        let lower = Filter::Compare { column: Column::Id, op: Compare::Ge, value: Value::Id(b"m".to_vec()) };
+        let field = Filter::IsNull(Column::Field("price".into()));
+        let mut selection = Selection {
+            table: table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), ids_only: true,
+            filter: Some(Filter::And(vec![lower.clone(), Filter::Not(Box::new(field.clone()))])),
+        };
+        let delete = |id: &[u8]| RowChange::<Row> {
+            table: table.clone(), place: b"shop".to_vec(), id: id.to_vec(),
+            before: Vec::new(), action: ChangeAction::Delete,
+        };
+        assert!(delete(b"a").select(&selection, true, 0).is_none());
+        assert!(delete(b"m").select(&selection, true, 0).is_some());
+        assert!(delete(b"m").select(&selection, false, 0).is_none());
+        let erased = RowChange { action: ChangeAction::ErasedAddress, ..delete(b"a") };
+        assert!(erased.select(&selection, true, 0).unwrap().id.is_empty());
+        selection.filter = Some(Filter::Or(vec![lower, field]));
+        assert!(delete(b"a").select(&selection, true, 0).is_some());
+        selection.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"m".to_vec()) });
+        assert!(delete(b"a").select(&selection, true, 0).is_none());
+        assert!(delete(b"m").select(&selection, true, 0).is_some());
+    }
 }

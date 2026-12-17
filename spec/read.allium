@@ -879,6 +879,8 @@ entity TypedChangeFeed {
     -- The hosted and embedded feeds apply the same interest projection to these images.
     -- The place index probes row id, equality prefixes and ordered keyset intervals using both before and put images.
     -- Each candidate still runs the full selection under its own authority; a put leaving the selection with an admitted before image is delivered as a delete.
+    -- A keys-only interest skips a delete when its row id alone disproves the selection, even without a readable predecessor.
+    -- Unknown fields cannot disprove a match and an erased address never participates in this pruning.
     -- Full projections reference images in a page-local stream per table, with a single entry for each distinct image.
     -- The image stream contains only images referenced by the delivered prefix.
     -- Keys-only interests receive no images, row images carry no unit memberships, and erased versions leave no payload in any retained group.
