@@ -643,6 +643,10 @@ fn version_request_matches(
         && page.version_id_marker().is_none_or(|id| id == markers.and_then(|m| m.version.as_deref()).unwrap_or_default())
         && page.delimiter().is_none_or(str::is_empty)
         && page.common_prefixes().is_empty()
+        && prefix.is_none_or(|prefix| {
+            page.next_key_marker().is_none_or(|next| next.is_empty() || next.starts_with(prefix))
+                && NativeVersion::listed(page).all(|entry| entry.key.is_some_and(|key| key.starts_with(prefix)))
+        })
 }
 
 struct NativeVersion<'a> {
@@ -1483,6 +1487,15 @@ mod tests {
                 )),
                 ("GET /test-bucket?versions", "", concat!(
                     "<ListVersionsResult><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>other</Key><VersionId>data</VersionId></Version></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>fork</Key><VersionId>data</VersionId></Version>",
+                    "<DeleteMarker><Key>other</Key><VersionId>marker</VersionId></DeleteMarker></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated>",
                     "<Version><Key>forked</Key><VersionId>other</VersionId></Version></ListVersionsResult>",
                 )),
                 ("GET /test-bucket?versions", "", concat!(
@@ -1549,6 +1562,8 @@ mod tests {
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
@@ -1565,8 +1580,10 @@ mod tests {
         let request = ListObjectVersionsOutput::builder().name("bucket").prefix("dir/")
             .key_marker("dir/a").version_id_marker("two");
         let matches = |page| version_request_matches(&page, "bucket", Some("dir/"), Some(&markers));
+        assert!(matches(request.clone().next_key_marker("dir/b").build()));
         assert!(matches(request.clone().build()));
         for page in [
+            request.clone().next_key_marker("dir2/a").build(),
             request.clone().name("elsewhere").build(),
             request.clone().prefix("").build(),
             request.clone().key_marker("dir/b").build(),
