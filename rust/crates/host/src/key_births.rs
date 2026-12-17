@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use rtdb_auth::{LabelCoverage, Principal, Right, RightSet};
+use rtdb_auth::{Principal, Right, RightSet};
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId, labels::ReaderScope, error::{Kind, UnavailableKind}};
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
@@ -41,11 +41,9 @@ impl ControlKeyBirths {
     ) -> Result<ReceiptBirth> {
         let named = self.records.named(&self.cell, database).await?.ok_or_else(unknown)?;
         let feed = rtdb_log::feed_key::at_birth(&named.value.feed_key, database.0);
-        let name = named.value.name.as_deref().unwrap_or_default();
-        let namespace = match principal.labels_on(name) {
-            LabelCoverage::All => principal.receipt_namespace(),
-            coverage @ LabelCoverage::Only(_) => principal.receipt_namespace_for(database.0.into_bytes(), &feed, coverage),
-        };
+        // The principal's stable actor alone fixes the namespace, so a binding made under another grant, label set or
+        // credential of the same actor names this one.
+        let namespace = principal.receipt_namespace();
         let (position, place) = if let Some(anchor) = anchor {
             let directory = self.directory(database).await?;
             (directory.position(), directory.anchor(Some(anchor)))
@@ -136,6 +134,8 @@ impl KeyBirths for ControlKeyBirths {
         let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;
         if original.database() == database && original.feed_key() == current.feed_key()
         {
+            // The namespace is the actor's own, which also keys this binding: a mismatch is a corrupt binding, never
+            // a credential change.
             if original.anchor() != current.anchor() || original.namespace() != current.namespace() {
                 return Err(unknown());
             }

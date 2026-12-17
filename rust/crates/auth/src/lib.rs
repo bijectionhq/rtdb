@@ -970,40 +970,30 @@ enum AccountProof {
 }
 
 impl Authority {
+    /// The namespace this authority's keyed writes are decided under: its stable actor's, the same tenant member
+    /// [`Principal::tenant_member`] names (a configured account named without proof is that account), or, for a
+    /// capability that names no stable member, its root and subject key. No right, label, grant or database enters it.
     fn receipt_namespace(&self) -> ReceiptNamespace {
-        match self {
-            Self::Capability { capability, .. } => receipt_namespace::for_capability(capability),
-            Self::Configured { account, .. } => {
-                configured_receipt_namespace(account, [0; 16], &[], &LabelCoverage::All)
-            }
-        }
-    }
-
-    fn receipt_namespace_for(
-        &self,
-        database_id: [u8; 16],
-        birth_key: &[u8],
-        labels: &LabelCoverage,
-    ) -> ReceiptNamespace {
-        match self {
-            Self::Capability { capability, .. } =>
-                receipt_namespace::capability_database(capability.root(), capability.subject_key(), database_id, birth_key, labels),
-            Self::Configured { account, .. } => {
-                configured_receipt_namespace(account, database_id, birth_key, labels)
-            }
-        }
+        use receipt_namespace::Owner;
+        let owner = match self {
+            Self::Configured { account, .. }
+            | Self::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } =>
+                Owner::Actor(account_member(account)),
+            Self::Capability { bearer: ChainBearer::KeyOnly, capability } => match capability.tenant_member_key() {
+                Some(key_digest) => Owner::Actor(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: capability.cell(), key_digest }),
+                None => Owner::Credential { root: capability.root(), subject_key: capability.subject_key() },
+            },
+        };
+        receipt_namespace::of(owner)
     }
 }
 
-fn configured_receipt_namespace(
-    account: &AccountIdentity, database_id: [u8; 16], birth_key: &[u8], labels: &LabelCoverage,
-) -> ReceiptNamespace {
-    let identity = match account {
-        AccountIdentity::Local(name) => receipt_namespace::ConfiguredAccount::Local(name.as_str()),
-        AccountIdentity::Oidc { issuer, sub } =>
-            receipt_namespace::ConfiguredAccount::Oidc { issuer: issuer.as_str(), subject: sub.as_str() },
-    };
-    receipt_namespace::configured(identity, database_id, birth_key, labels)
+fn account_member(account: &AccountIdentity) -> rtdb_domain::tenant::TenantMember<'_> {
+    use rtdb_domain::tenant::TenantMember;
+    match account {
+        AccountIdentity::Local(user) => TenantMember::Local(user.as_str()),
+        AccountIdentity::Oidc { issuer, sub } => TenantMember::Oidc { issuer: issuer.as_str(), subject: sub.as_str() },
+    }
 }
 
 pub struct Principal {
@@ -1097,13 +1087,8 @@ impl Principal {
         match &self.authority {
             Authority::Configured { proof: AccountProof::Named, .. } => None,
             Authority::Configured { account, proof: AccountProof::Proved | AccountProof::EmbeddedOwner, .. }
-            | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => Some(match account {
-                AccountIdentity::Local(user) => TenantMember::Local(user.as_str()),
-                AccountIdentity::Oidc { issuer, sub } => TenantMember::Oidc {
-                    issuer: issuer.as_str(),
-                    subject: sub.as_str(),
-                },
-            }),
+            | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } =>
+                Some(account_member(account)),
             Authority::Capability { bearer: ChainBearer::KeyOnly, capability } =>
                 capability.tenant_member_key().map(|key_digest| TenantMember::CapabilityKey {
                     cell: capability.cell(),
@@ -1171,17 +1156,12 @@ impl Principal {
         matches!(self.authority, Authority::Capability { .. })
     }
 
+    /// The namespace every keyed write of this principal is decided under, on every surface (Native, SQL, Data
+    /// adapter): a function of its stable actor alone, so it survives a narrowed or widened grant, a label change, a
+    /// reissued chain, a rotated leaf key and a new credential of the same actor. A receipt found there is disclosed
+    /// only under the current credential's authorization and reader scope.
     pub fn receipt_namespace(&self) -> ReceiptNamespace {
         self.namespace
-    }
-
-    pub fn receipt_namespace_for(
-        &self,
-        database_id: [u8; 16],
-        birth_key: &[u8],
-        labels: &LabelCoverage,
-    ) -> ReceiptNamespace {
-        self.authority.receipt_namespace_for(database_id, birth_key, labels)
     }
 
     pub fn rights_on(&self, database: &str) -> RightSet {
@@ -1597,6 +1577,29 @@ mod tests {
         auth.verify_password(user, "fixture-password").await.unwrap()
     }
 
+    /// 13 N12: one actor keeps one retry-key space across grant narrowing and widening and label changes, so a key
+    /// sent under one grant is answered, not decided again, after the grant changes; distinct actors never share one.
+    #[tokio::test]
+    async fn a_grant_or_label_change_keeps_the_actors_receipt_namespace() {
+        let write = RightSet::only(Right::Read).with(Right::Write);
+        let team = |label: &[u8]| LabelScope { read: [label.to_vec()].into(), write: [label.to_vec()].into() };
+        let wide = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::rights(RightSet::ALL))])).await;
+        let narrowed = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::scoped(write, team(b"a")))])).await;
+        let relabelled = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::scoped(write, team(b"b")))])).await;
+        let none = verified_user("alice", BTreeMap::new()).await;
+        assert_ne!(wide.labels_on("orders"), narrowed.labels_on("orders"));
+        for other in [&narrowed, &relabelled, &none] {
+            assert_eq!(wide.receipt_namespace(), other.receipt_namespace(), "a grant change keeps the key space");
+        }
+        let bob = verified_user("bob", BTreeMap::from([("orders".to_owned(), PolicyGrant::rights(RightSet::ALL))])).await;
+        assert_ne!(wide.receipt_namespace(), bob.receipt_namespace(), "another account is another key space");
+        let named = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("correct") },
+            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
+        let unproved = named.configured_named(UserName::new(ROOT_USERNAME).unwrap()).unwrap();
+        let proved = named.verify_password(ROOT_USERNAME, "correct").await.unwrap();
+        assert_eq!(unproved.receipt_namespace(), proved.receipt_namespace(), "a named account owns its account's key space");
+    }
+
     #[tokio::test]
     async fn knowing_the_configured_account_name_does_not_make_it_a_proved_actor() {
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("correct") },
@@ -1854,7 +1857,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn capability_admission_refuses_anonymous_and_preserves_receipt_namespace_across_reissue_and_rotation() {
+    async fn capability_admission_refuses_anonymous_and_keeps_one_receipt_namespace_per_actor_across_credentials() {
         let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
         let shared = MemRegister::default();
         let admin = TrustRootAdmin::new(shared.clone());
@@ -1924,7 +1927,8 @@ mod tests {
         assert_eq!(with_account.identity(), Identity::Account(account.identity.clone()));
         assert_eq!(with_account.proved_account().unwrap().identity, account.identity);
         assert!(!with_account.is_keyed_only());
-        assert_eq!(first.receipt_namespace(), with_account.receipt_namespace());
+        assert_ne!(first.receipt_namespace(), with_account.receipt_namespace(),
+            "a ticket without a stable member and the account bearing a chain are different actors");
 
         admin.activate_signer(2, &SeedCustody(2)).await.unwrap();
         roots.install(shared.observed(), monotonic.now());
@@ -1943,10 +1947,9 @@ mod tests {
         assert_eq!(first.receipt_namespace(), rotated.receipt_namespace());
 
         let configured = authenticator.configured(account).unwrap();
-        assert_ne!(
-            configured.receipt_namespace_for(db, &birth_key, &LabelCoverage::All),
-            first.receipt_namespace(),
-        );
+        assert_eq!(configured.receipt_namespace(), with_account.receipt_namespace(),
+            "a password login and a chain borne by the same account keep one key space");
+        assert_ne!(configured.receipt_namespace(), first.receipt_namespace());
 
         // Operator root has a distinct namespace from the pool signer even for the same subject key and database.
         let op_signer = PoolSigner::new(3, &[3; 32]);

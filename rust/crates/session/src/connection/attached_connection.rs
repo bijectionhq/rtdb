@@ -258,7 +258,7 @@ impl Node {
         let visibility = principal.decision_visibility(database);
         let admitted = crate::admission::write_provenance(principal, database, admission)?;
         let database = self.writable_database(database, placement)?;
-        let namespace = crate::admission::receipt_namespace(principal, &database, principal.labels_on(database.name()))?;
+        let namespace = principal.receipt_namespace().into_bytes();
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         let now = self.now();

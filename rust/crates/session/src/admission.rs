@@ -6,7 +6,7 @@ use {
     rtdb_database::read_selector::ReadSelector,
     rtdb_effects::WallTime,
     rtdb_tx::transaction_api::{NativeReceipt, request},
-    rtdb_value::{coord::Cut as Basis, error::{Anomaly, Kind, Result, UnavailableKind}, timestamp::Timestamp},
+    rtdb_value::{coord::Cut as Basis, error::{Anomaly, Result}, timestamp::Timestamp},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -120,7 +120,7 @@ impl ServiceAdmission {
         let principal = &caller.principal;
         let authority = authorize_principal(principal, database, right, node.now())?;
         let coverage = principal.labels_on(database.name());
-        let receipt_namespace = receipt_namespace(principal, database, coverage)?;
+        let receipt_namespace = principal.receipt_namespace().into_bytes();
         let coordinates = match coverage {
             LabelCoverage::All => ReadCoordinates::Main { receipt_namespace },
             LabelCoverage::Only(labels) => {
@@ -397,24 +397,6 @@ impl Admitted<'_> {
             ReadCoordinates::Projected(scope) => TransactionWriter::Scoped { writer, scope: scope.clone() },
         }
     }
-}
-
-/// The namespace `principal`'s keyed writes on `database` are decided in under `coverage`, its labels there: its
-/// credential's own namespace, or, under a label scope, the one bound to the database's exact birth. Native writes
-/// carry it to the ledger and SQL session writes hash it into their key, so a retry-key space belongs to one stable
-/// principal on either surface, and principals without an account never share one.
-pub(crate) fn receipt_namespace(principal: &Principal, database: &Database, coverage: &LabelCoverage) -> Result<[u8; 32]> {
-    let namespace = match coverage {
-        LabelCoverage::All => principal.receipt_namespace(),
-        LabelCoverage::Only(_) => {
-            let birth_key = database.serving().placed().feed_key().ok_or_else(|| {
-                Anomaly::from_code(Kind::Unavailable(UnavailableKind::KeyMissing).code(),
-                    "The database's authenticated birth key is unavailable")
-            })?;
-            principal.receipt_namespace_for(database.database_id(), birth_key, coverage)
-        }
-    };
-    Ok(namespace.into_bytes())
 }
 
 /// The provenance a write Permit on `database` records: a capability's chain member at its grant-root position, or

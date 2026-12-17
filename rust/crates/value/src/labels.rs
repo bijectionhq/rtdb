@@ -82,8 +82,9 @@ pub enum DecisionSupport<'a> {
     /// Every row the observation can match carries one of these labels, by construction of the request: the table is
     /// labelled by its place and the observation names a closed set of places.
     Labels(&'a BTreeSet<Vec<u8>>),
-    /// Every row the observation can match is at a key the same request is authorized to write, where a blind write
-    /// discloses an existing version anyway.
+    /// Every row the observation can match is at a key the same request is authorized to write. A refusal there discloses
+    /// only that an unreadable version exists at a key the caller names and may write, which the write authority policy
+    /// permits (trust.allium DecisionClearance); it never discloses content.
     Written,
     /// Support that depends on stored content or that no closed set of labels or written keys bounds.
     Open,

@@ -192,8 +192,8 @@ impl SubmissionKey {
     }
 
     /// The bytes the writer's ledger keys this submission by, scoped to the submitting principal's receipt `namespace`
-    /// (`crate::admission::receipt_namespace`: its credential's stable identity, never a display name that a principal
-    /// without an account would share) and to the key's kind, so a client nonce never names a minted key.
+    /// (`Principal::receipt_namespace`: its stable actor's, unchanged by a grant, label or credential change, and never a
+    /// display name another actor could share) and to the key's kind, so a client nonce never names a minted key.
     pub fn wire_key(&self, namespace: &[u8; 32]) -> Vec<u8> {
         let mut hash = Sha256::new();
         hash.update(b"rtdb.session/retry-key/v3\0");

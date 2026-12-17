@@ -1,19 +1,23 @@
 //! Byte encoding of the namespace used to address write receipts.
+//!
+//! A namespace names who owns a retry-key space, never what that owner may do: it is a function of the principal's
+//! stable actor alone (the same tenant member Control binds a key's original birth to and the fence lineage uses), so
+//! a narrowed or widened grant, a changed label set, a reissued chain, a rotated leaf key or a new credential for the
+//! same actor keeps every earlier key resolvable instead of deciding it again. Disclosure of a receipt found there is
+//! checked separately, under the current credential's authorization and reader scope.
 
 use rtdb_crypto::KeyDigest;
+use rtdb_domain::tenant::TenantMember;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    capability::{Coverage, LabelCoverage, RootRef},
-    trust_roots::AdmittedCapability,
-};
+use crate::capability::RootRef;
 
 mod f2;
 
 pub use f2::{Account, ConfiguredSource, ExactBirth, candidate_for_capability, candidate_for_configured};
 
-const DOMAIN_CAPABILITY: &[u8] = b"rtdb.auth/receipt-namespace/capability/v1\0";
-const DOMAIN_CONFIGURED: &[u8] = b"rtdb.auth/receipt-namespace/configured/v1\0";
+const DOMAIN_ACTOR: &[u8] = b"rtdb.auth/receipt-namespace/actor/v2\0";
+const DOMAIN_CREDENTIAL: &[u8] = b"rtdb.auth/receipt-namespace/credential/v2\0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct ReceiptNamespace([u8; 32]);
@@ -28,175 +32,96 @@ impl ReceiptNamespace {
     }
 }
 
-/// Credential identity inputs in the existing configured receipt encoding.
-pub enum ConfiguredAccount<'a> {
-    Local(&'a str),
-    Oidc { issuer: &'a str, subject: &'a str },
+/// The owner of a retry-key space.
+pub enum Owner<'a> {
+    /// A stable actor: a local account, an issuer-qualified OIDC subject, or a capability's stable member key in its
+    /// cell. A configured account named without proof is the same local account.
+    Actor(TenantMember<'a>),
+    /// A capability that names no stable member (a pool-signed ticket): its issuing root and subject key.
+    Credential { root: &'a RootRef, subject_key: KeyDigest },
 }
 
-pub fn for_capability(capability: &AdmittedCapability) -> ReceiptNamespace {
-    match capability.coverage() {
-        Coverage::Database {
-            id,
-            birth_key,
-            labels,
-        } => capability_database(
-            capability.root(),
-            capability.subject_key(),
-            *id,
-            birth_key,
-            labels,
-        ),
-        Coverage::Cell => capability_database(
-            capability.root(),
-            capability.subject_key(),
-            [0; 16],
-            &[],
-            &LabelCoverage::All,
-        ),
-        Coverage::KeyRanges { ranges } => {
-            let mut hash = Sha256::new();
-            hash.update(DOMAIN_CAPABILITY);
-            hash_root_ref(&mut hash, capability.root());
-            hash.update(capability.subject_key());
-            hash.update([2u8]);
-            hash.update((ranges.len() as u64).to_be_bytes());
-            for range in ranges {
-                hash.update((range.start().len() as u64).to_be_bytes());
-                hash.update(range.start());
-                match range.end() {
-                    Some(end) => {
-                        hash.update([1u8]);
-                        hash.update((end.len() as u64).to_be_bytes());
-                        hash.update(end);
-                    }
-                    None => hash.update([0u8]),
+/// The namespace `owner`'s keyed writes are decided under. Rights, label coverage, reader projection, grant
+/// identity, expiry and the database never enter it.
+pub fn of(owner: Owner<'_>) -> ReceiptNamespace {
+    let mut hash = Sha256::new();
+    match owner {
+        Owner::Actor(member) => {
+            hash.update(DOMAIN_ACTOR);
+            match member {
+                TenantMember::Local(subject) => {
+                    hash.update([0u8]);
+                    text(&mut hash, subject);
+                }
+                TenantMember::Oidc { issuer, subject } => {
+                    hash.update([1u8]);
+                    text(&mut hash, issuer);
+                    text(&mut hash, subject);
+                }
+                TenantMember::CapabilityKey { cell, key_digest } => {
+                    hash.update([2u8]);
+                    text(&mut hash, cell.as_str());
+                    hash.update(key_digest);
                 }
             }
-            ReceiptNamespace(hash.finalize().into())
+        }
+        Owner::Credential { root, subject_key } => {
+            hash.update(DOMAIN_CREDENTIAL);
+            match root {
+                RootRef::PoolSigner { pool } => {
+                    hash.update([0u8]);
+                    text(&mut hash, pool.as_str());
+                }
+                RootRef::Operator(id) => {
+                    hash.update([1u8]);
+                    text(&mut hash, id.as_str());
+                }
+            }
+            hash.update(subject_key);
         }
     }
-}
-
-pub fn capability_database(
-    root: &RootRef,
-    subject_key: KeyDigest,
-    database_id: [u8; 16],
-    birth_key: &[u8],
-    labels: &LabelCoverage,
-) -> ReceiptNamespace {
-    let mut hash = Sha256::new();
-    hash.update(DOMAIN_CAPABILITY);
-    hash_root_ref(&mut hash, root);
-    hash.update(subject_key);
-    hash_database_target(&mut hash, database_id, birth_key, labels);
     ReceiptNamespace(hash.finalize().into())
 }
 
-pub fn configured(
-    account: ConfiguredAccount<'_>,
-    database_id: [u8; 16],
-    birth_key: &[u8],
-    labels: &LabelCoverage,
-) -> ReceiptNamespace {
-    let mut hash = Sha256::new();
-    hash.update(DOMAIN_CONFIGURED);
-    match account {
-        ConfiguredAccount::Local(name) => {
-            hash.update([0u8]);
-            hash.update((name.len() as u64).to_be_bytes());
-            hash.update(name.as_bytes());
-        }
-        ConfiguredAccount::Oidc { issuer, subject } => {
-            hash.update([1u8]);
-            hash.update((issuer.len() as u64).to_be_bytes());
-            hash.update(issuer.as_bytes());
-            hash.update((subject.len() as u64).to_be_bytes());
-            hash.update(subject.as_bytes());
-        }
-    }
-    hash_database_target(&mut hash, database_id, birth_key, labels);
-    ReceiptNamespace(hash.finalize().into())
-}
-
-fn hash_root_ref(hash: &mut Sha256, root: &RootRef) {
-    match root {
-        RootRef::PoolSigner { .. } => hash.update([0u8]),
-        RootRef::Operator(id) => {
-            hash.update([1u8]);
-            hash.update((id.as_str().len() as u64).to_be_bytes());
-            hash.update(id.as_str().as_bytes());
-        }
-    }
-}
-
-fn hash_database_target(
-    hash: &mut Sha256,
-    database_id: [u8; 16],
-    birth_key: &[u8],
-    labels: &LabelCoverage,
-) {
-    hash.update(database_id);
-    hash.update((birth_key.len() as u64).to_be_bytes());
-    hash.update(birth_key);
-    match labels {
-        LabelCoverage::All => hash.update([0u8]),
-        LabelCoverage::Only(scope) => {
-            hash.update([1u8]);
-            hash.update((scope.read.len() as u64).to_be_bytes());
-            for label in &scope.read {
-                hash.update((label.len() as u64).to_be_bytes());
-                hash.update(label);
-            }
-            hash.update((scope.write.len() as u64).to_be_bytes());
-            for label in &scope.write {
-                hash.update((label.len() as u64).to_be_bytes());
-                hash.update(label);
-            }
-        }
-    }
+fn text(hash: &mut Sha256, value: &str) {
+    hash.update((value.len() as u64).to_be_bytes());
+    hash.update(value.as_bytes());
 }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{labels::LabelScope, ordered_hex::hex_bytes};
-    use rtdb_domain::{names::RootId};
+    use rtdb_domain::names::{CellName, PoolName, RootId};
 
     use super::*;
 
     #[test]
-    fn existing_receipt_namespace_bytes_are_preserved() {
-        let all = LabelCoverage::All;
-        let restricted = LabelCoverage::Only(LabelScope {
-            read: [b"r".to_vec()].into(),
-            write: [b"w".to_vec()].into(),
-        });
-        let operator = RootRef::Operator(RootId::try_from("custodian".to_owned()).unwrap());
-        let database = [1; 16];
-        let birth = &[0, 1];
-        for (namespace, expected) in [
-            (
-                configured(ConfiguredAccount::Local("alice"), database, birth, &all),
-                "44cda18353a974312574b1234b6a67ca233cc7bd3b321be0c3340b211581a7e0",
-            ),
-            (
-                configured(
-                    ConfiguredAccount::Oidc {
-                        issuer: "https://issuer.example/",
-                        subject: "alice",
-                    },
-                    database,
-                    birth,
-                    &all,
-                ),
-                "28a21199d38febd65f96f201ff167a3b4dcf69c11b0fb2f4a46db0f930b66fd6",
-            ),
-            (
-                capability_database(&operator, [3; 32], database, birth, &restricted),
-                "815a8b96810a17524df81ecf342bcf273e8132b07d9ceb535cc1395a2bfe13fa",
-            ),
-        ] {
-            assert_eq!(hex_bytes(namespace.as_bytes()), expected);
-        }
+    fn owners_of_distinct_actors_never_share_a_namespace() {
+        let east = CellName::try_from("east".to_owned()).unwrap();
+        let west = CellName::try_from("west".to_owned()).unwrap();
+        let billing = RootRef::Operator(RootId::try_from("billing".to_owned()).unwrap());
+        let other = RootRef::Operator(RootId::try_from("other".to_owned()).unwrap());
+        let signer = RootRef::PoolSigner { pool: PoolName::try_from("pool".to_owned()).unwrap() };
+        let owners = [
+            of(Owner::Actor(TenantMember::Local("alice"))),
+            of(Owner::Actor(TenantMember::Oidc { issuer: "https://a.example/", subject: "alice" })),
+            of(Owner::Actor(TenantMember::Oidc { issuer: "https://b.example/", subject: "alice" })),
+            of(Owner::Actor(TenantMember::Oidc { issuer: "https://a.example/", subject: "bob" })),
+            of(Owner::Actor(TenantMember::CapabilityKey { cell: &east, key_digest: [7; 32] })),
+            of(Owner::Actor(TenantMember::CapabilityKey { cell: &west, key_digest: [7; 32] })),
+            of(Owner::Actor(TenantMember::CapabilityKey { cell: &east, key_digest: [8; 32] })),
+            of(Owner::Credential { root: &signer, subject_key: [7; 32] }),
+            of(Owner::Credential { root: &billing, subject_key: [7; 32] }),
+            of(Owner::Credential { root: &other, subject_key: [7; 32] }),
+        ];
+        let distinct: std::collections::BTreeSet<_> = owners.iter().map(ReceiptNamespace::as_bytes).collect();
+        assert_eq!(distinct.len(), owners.len(), "an issuer, realm, cell, key or root change is another owner");
+    }
+
+    #[test]
+    fn one_actor_has_one_namespace() {
+        let east = CellName::try_from("east".to_owned()).unwrap();
+        let member = || TenantMember::CapabilityKey { cell: &east, key_digest: [7; 32] };
+        assert_eq!(of(Owner::Actor(member())), of(Owner::Actor(member())));
+        assert_eq!(of(Owner::Actor(TenantMember::Local("alice"))), of(Owner::Actor(TenantMember::Local("alice"))));
     }
 }

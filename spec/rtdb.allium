@@ -1084,7 +1084,7 @@ guarantee KeyedRetryOnce {
     -- class: safety.
     -- law: C4 + C5 + C6; transaction, writer, control-plane.
     -- Open: a SQL client key is not bound to its original birth, so a key that outlives a name rebinding re-executes at the new birth; Native Transact binds births (host key_births) (02; transaction.allium).
-    -- The SQL session's client key hashes the principal's receipt namespace (session/src/admission.rs receipt_namespace: credential identity, or the birth-bound namespace under a label scope), never a user name.
+    -- Every surface decides a key in the principal's receipt namespace, a function of its stable actor alone (auth Principal::receipt_namespace; trust.allium): Native Transact passes it to the ledger, the SQL session hashes it into its wire key, and the Data adapter scopes its receipt key by it. A grant, label or credential change of one actor keeps the key space; disclosure of what is found there follows the current scope.
     for l in Line:
         for a in l.records: for b in l.records:
             (a.retry != null and a.retry == b.retry and not a.undone and not b.undone) implies a.position == b.position

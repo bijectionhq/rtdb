@@ -361,7 +361,7 @@ rule CommitTransaction {
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.
--- Native Transact and TxStatus use the same receipt namespace from the authenticated principal and raw target coverage for every verb.
+-- Native Transact and TxStatus use the principal's receipt namespace, its stable actor's (trust.allium), for every verb and under every grant and label coverage.
 -- Native Transact and TxStatus resolve a named anchor from the immutable lineage keys loaded when the database opened, without confirming a head.
 -- A labelled native writer with effective PublicOnly visibility never counts a protected-label batch in its projected receipt position, including on guard-only Transact, exact retry and TxStatus.
 -- If native Transact obtains an ordered receipt and its final attachment check fails, the typed refusal keeps the attachment reason and reports MAY_HAVE_APPLIED for the caller's key.
@@ -614,8 +614,9 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
 -- A writing transaction alone carries a client retry key, declared before its first statement.
 -- A writing transaction's commit is sent to the writer under its client key with that key's not_after; a keyless commit is sent under a session key minted for that commit call, whose not_after is the commit start plus its resubmission budget, and which never leaves the call.
--- A session commit's key is scoped to the receipt namespace its principal holds on the attached database, derived as Native Transact derives it: a credential's stable identity (configured account, or capability trust root and subject key, with its covered birth), never a display name, so two principals without an account never share a key space.
+-- A session commit's key is scoped to its principal's receipt namespace, the one Native Transact uses: its stable actor's, never a display name, grant or label set, so two actors never share a key space and one actor keeps one across grant, label and credential changes.
 -- Open: a SQL client key is decided at the birth the attached name holds when each commit call runs; unlike Native Transact, the session binds no key to its original birth, so a retry after the name is rebound is decided afresh at the new birth.
+-- Closing it needs a Control binding in the identity SQL decides under: the session wire key with no ledger namespace, at the anchor its operations resolve to on each attempt. The Native binding (host key_births ReceiptBirth) looks a receipt up by key, namespace and the anchor fixed at bind, so reusing it for SQL would read a recorded commit as proven absence and refuse RetryBirthRebound as not applied.
 -- Native Transact sends the supplied retry cutoff with its client key, with either an explicit execution window or its default.
 -- The writer applies the same retry horizon to fresh admission and the decided receipt's retention.
 -- A retained Native retry compares its canonical operation using the original receipt's horizon.

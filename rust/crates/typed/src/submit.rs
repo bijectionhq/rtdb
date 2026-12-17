@@ -629,7 +629,7 @@ pub struct ScopedHolderRead {
     pub time: Timestamp,
 }
 
-/// The receipt scope reserved for system sweeps. Guest principals are derived by [`principal_digest`].
+/// The receipt scope reserved for system sweeps. Every principal's scope is its domain-separated receipt namespace.
 pub const SWEEP_PRINCIPAL: Digest = *b"rtdb.typed.v1/expiry-sweep\0\0\0\0\0\0";
 
 /// Bounds the point reads and writes of a sweep batch. Each entry can write at most three row effects.
@@ -1726,14 +1726,6 @@ impl From<Recorded> for Evidence {
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }
-}
-
-/// The principal a submission's receipt is scoped to, from the authenticated user id.
-pub fn principal_digest(user_id: &str) -> Digest {
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.adapter.v1.principal\0");
-    digest.update(user_id.as_bytes());
-    digest.finalize().into()
 }
 
 /// The transaction key a submission's receipt is recorded under: `H(principal ‖ retry_key)`, as the adapter erase scopes its own.

@@ -2284,7 +2284,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
 
 #[tokio::test]
 async fn a_labelled_principals_tx_status_finds_its_own_write() {
-    use rtdb_auth::{LabelCoverage, Method, MethodRule, PasswordHash, PolicyGrant};
+    use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
     use rtdb_session::connection::{Caller, CallerOwner};
     use rtdb_value::{coord::Cut, error::{ConflictKind, Kind, NotFoundKind}, id::Place, labels::{LabelScope, ReaderScope}};
     use tokio_util::sync::CancellationToken;
@@ -2359,9 +2359,8 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let principal = auth.verify_password("writer", "secret").await.unwrap();
     assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ReaderScope::PublicOnly);
     let serving = running.serving(DEFAULT_DATABASE);
-    let namespace = principal.receipt_namespace_for(
-        running.database_id(DEFAULT_DATABASE), serving.placed().feed_key().unwrap(), &LabelCoverage::Only(labels.clone()),
-    ).into_bytes();
+    // A label-scoped principal's receipts lie in its actor's one namespace, the same one an unrestricted grant uses.
+    let namespace = principal.receipt_namespace().into_bytes();
     let raw = serving.placed().tx_status_at(&key, Some(namespace), Place::Home).await.unwrap();
     assert_eq!(raw.system_time.0, status.system_time_micros);
     assert!(raw.basis.position() > projected_cut.position());

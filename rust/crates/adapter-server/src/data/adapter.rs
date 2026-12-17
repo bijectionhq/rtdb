@@ -326,10 +326,7 @@ impl<D: Serves> Call<D> {
     }
 
     fn mark_principal(&self) -> Option<[u8; 32]> {
-        self.writer_epoch.is_none().then(|| match self.principal.user_id() {
-            Some(user) => rtdb_typed::submit::principal_digest(user),
-            None => self.principal.receipt_namespace().into_bytes(),
-        })
+        self.writer_epoch.is_none().then(|| submit_principal(&self.principal))
     }
 
     pub(crate) fn database_id(&self) -> DatabaseId { DatabaseId(self.attachment().database_id()) }
