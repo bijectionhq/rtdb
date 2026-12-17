@@ -1008,6 +1008,10 @@ A native read passes its own budget, and a caller that runs passive operators ov
 `JoinReduction::window` also charges its matching scratch and returns it when the window is folded.
 `RankedWindow` charges a hit's projected copy before it makes it and returns the hit it evicts, so a page holds its hits, one lookahead and at most one copy more.
 A fused page charges the copies it takes of its components, which stay held as its inputs.
+A row page charges the cursor keys it selects by and its projected copy of each row, and returns the keys of the rows it does not answer.
+A row counts as `Row::held_bytes`, the memory it occupies, and never as the smaller measure of its submit envelope.
+A typed read's fetched rows and its operator state are held at once, so `rtdb_catalog::pressure::Admission::typed_read` adds them.
+A fetched row moves into the answer uncharged when it is shown once, and each further valid-time slice charges its copy.
 A refused charge is `ResourceExhausted`, distinct from the declared group bound and from logical work, and its message names no size.
 A replay at ordering uses an account that never refuses: its inputs are already held, and its verdict may not depend on capacity.
 
@@ -1016,7 +1020,7 @@ A replay at ordering uses an account that never refuses: its inputs are already 
 `rtdb_typed::query::join_chain` composes equality joins over one base relation.
 `order` runs relationships that only drop tuples first, then unique left lookups, and a fan-out as late as its dependents allow.
 It uses the mode, the uniqueness of the right key and the tree alone, never an estimate, and the order never changes a group.
-A caller holds at most one window of 1024 `Tuples` per relationship, charged to the request's account before it is copied, and folds the last relationship through `JoinReduction` without holding its pairs.
+A caller holds at most one window of 1024 `Tuples` per relationship, charged to the request's account before it is copied or its fields are renamed, and folds the last relationship through `JoinReduction` without holding its pairs.
 
 `rtdb_typed::query::tuple_predicate` tests the composed tuple after matching, with null below every value and equal to null.
 It differs from a condition on a relation's own read, which only removes partners, so under a left join the two answer differently.

@@ -141,7 +141,7 @@ pub async fn page<S: SectionSource>(
             }
         }
         for row in admitted_staged_rows(query, witness.cut().system_time, access, visibility).filter(|row| query.predicate.matches(row)) {
-            budget.charge(row.charged_bytes() as u64)?;
+            budget.charge(row.held_bytes() as u64)?;
             selected.push((row.clone(), None));
         }
     }

@@ -359,7 +359,9 @@ entity TypedRead {
     -- The page cursor keeps both so that resumption can continue within a row's surviving valid slices.
     -- Its derived witness covers the planned ranges through one lookahead when more matches remain, or the rest of the selected ranges for a final page.
     -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
-    -- The same budget funds the groups a read folds and the copies a ranked or fused page keeps, so concurrent operator state adds up.
+    -- The same budget funds the groups a read folds and the copies a row, ranked or fused page keeps, so concurrent operator state adds up.
+    -- Fetched rows count by the memory they hold, and operator state adds to them rather than being absorbed by them.
+    -- Each further valid-time slice of a fetched row is charged before it is copied.
     -- Only admitted inputs are charged, so a budget refusal never depends on a row the reader may not see.
     -- A change page's applied-batch read charges its rows, batch times and identities to the caller's memory budget under one per-read ceiling, and refuses ResourceExhausted past either.
     -- Retained read results hold their reservation through response projection.

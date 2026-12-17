@@ -821,7 +821,7 @@ fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
     let mut query = Query { shape: Shape::Count, ..text() };
     query.predicate.places.clear();
     query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
-    let read = |at| complete(db.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, 1024, Timestamp(3), None))
+    let read = |at| complete(db.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, 4096, Timestamp(3), None))
         .unwrap().result.answers.remove(0).answer;
     assert_eq!(read(Some(basis)), Answer::Count(1));
     assert_eq!(read(None), Answer::Count(1));
@@ -829,7 +829,7 @@ fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
     let state = db.retained(basis).unwrap();
     let erased = BTreeSet::from([UnitDigest::of(b"unit/subject")]);
     let source = source::MemorySections::new(&db, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &state.carries, &erased);
-    let mut budget = source::Budget::new(1024);
+    let mut budget = source::Budget::new(4096);
     let range = rtdb_typed::seek::unit_entries(b"unit/subject");
     let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], None, &mut budget)).unwrap();
     assert_eq!(keys, vec![rtdb_typed::seek::units_key(b"unit/subject", &rtdb_value::place::row_key(b"one", &[1]))]);
@@ -838,6 +838,35 @@ fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
         vec![rtdb_typed::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]))], None, &mut budget,
     )).unwrap();
     assert!(rows.into_iter().flatten().next().is_none());
+}
+
+/// A row of many small columns holds several times the bytes its submit envelope charges. The read counts what it holds.
+#[test]
+fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
+    let table = TableName::new("app", "wide").unwrap();
+    let names: Vec<String> = (0..64).map(|column| format!("c{column}")).collect();
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![Mutation::Define(TableDef {
+        table: table.clone(),
+        columns: names.iter().map(|name| ColumnDef { name: name.clone(), ty: ColumnType::Int64, nullable: true, backfill: None }).collect(),
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: None, domain: None,
+    })]);
+    apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row: PutRow {
+        bound_debits: Default::default(),
+        id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
+        columns: names.iter().map(|name| (name.clone(), Term::Value(Value::Int64(1)))).collect(),
+    } }]);
+    let query = Query {
+        predicate: Predicate { table, places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+        shape: Shape::Rows { project: Projection::All, order: Vec::new(), limit: 1, after: None },
+        staged: Default::default(), section_after: None,
+    };
+    let read = |budget| complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, budget, Timestamp(3), None));
+    let Answer::Rows { rows, .. } = read(1 << 20).unwrap().result.answers.remove(0).answer else { panic!("rows") };
+    let (held, envelope) = (rows[0].0.held_bytes(), rows[0].0.charged_bytes());
+    assert!(held > 4 * envelope, "{held} held, {envelope} in the envelope");
+    let refused = read(held - 1).err().expect("one byte short of the row");
+    assert!(refused.is(&Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
 }
 
 #[test]

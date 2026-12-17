@@ -110,6 +110,11 @@ pub fn qualified(relation: usize, row: JoinedRow) -> JoinedRow {
     row.into_iter().map(|(field, value)| (column(relation, &field), value)).collect()
 }
 
+/// The bytes `row` holds once [`qualified`] names it, known before a name is built.
+fn qualified_bytes(relation: usize, row: &JoinedRow) -> usize {
+    fields_bytes(row).saturating_add(row.len().saturating_mul(column(relation, "").len()))
+}
+
 /// One bounded window of composed tuples. Its bytes stay charged until [`Self::release`]. A field the tuple does not
 /// hold, as under an unmatched left partner, is null.
 #[derive(Debug)]
@@ -124,13 +129,15 @@ impl Tuples {
         if rows.len() > SIDE_LIMIT {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
         }
-        let rows: Vec<_> = rows.into_iter().map(|row| qualified(0, row)).collect();
-        let held = rows.iter().fold(0u64, |bytes, row| bytes.saturating_add(fields_bytes(row) as u64));
+        let held = rows.iter().fold(0u64, |bytes, row| bytes
+            .saturating_add(size_of::<JoinedRow>() as u64)
+            .saturating_add(qualified_bytes(0, row) as u64));
         budget.charge(held)?;
-        Ok(Self { rows, held })
+        Ok(Self { rows: rows.into_iter().map(|row| qualified(0, row)).collect(), held })
     }
 
-    /// The tuples that pass one of [`stages`], in their order. The bytes of the others are returned.
+    /// The tuples that pass one of [`stages`], in their order. The others' fields are returned, and
+    /// their slots stay charged with the window's allocation.
     pub fn retain(mut self, predicate: &TuplePredicate<TupleColumn>, budget: &mut impl Admission) -> Self {
         if predicate.is_trivial() {
             return self;
@@ -170,14 +177,14 @@ impl Tuples {
         if pairs.len() > SIDE_LIMIT || pairs.iter().any(|(left, _)| *left >= self.rows.len()) {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
         }
-        let pairs: Vec<_> = pairs.into_iter().map(|(left, right)| (left, right.map(|row| qualified(relation, row)))).collect();
         let bytes = pairs.iter().fold(0u64, |bytes, (left, right)| bytes
+            .saturating_add(size_of::<JoinedRow>() as u64)
             .saturating_add(fields_bytes(&self.rows[*left]) as u64)
-            .saturating_add(right.as_ref().map_or(0, fields_bytes) as u64));
+            .saturating_add(right.as_ref().map_or(0, |row| qualified_bytes(relation, row)) as u64));
         budget.charge(bytes)?;
         let rows = pairs.into_iter().map(|(left, right)| {
             let mut tuple = self.rows[left].clone();
-            tuple.extend(right.into_iter().flatten());
+            tuple.extend(right.into_iter().flat_map(|row| qualified(relation, row)));
             tuple
         }).collect();
         Ok(Self { rows, held: bytes })
@@ -206,7 +213,7 @@ mod tests {
             tuple_predicate::{Operand, TuplePredicate},
         },
         read::Admission,
-        workspace::Workspace,
+        workspace::{Workspace, fields_bytes},
     };
     use std::collections::BTreeMap;
 
@@ -419,6 +426,27 @@ mod tests {
         assert!(budget.charged() < 2 * held);
         window.release(budget);
         assert_eq!(budget.charged(), held);
+    }
+
+    /// The charge made before the names are built is what the named tuples hold.
+    #[test]
+    fn a_window_charges_the_names_it_will_build() {
+        let budget = &mut Workspace::default();
+        let held = |window: &Tuples| window.rows().iter().map(|row| (size_of::<JoinedRow>() + fields_bytes(row)) as u64).sum::<u64>();
+        let window = Tuples::base(vec![row(&[("a", text("left")), ("b", Value::Null)]), JoinedRow::new()], budget).unwrap();
+        assert_eq!(budget.charged(), held(&window));
+        let right = row(&[("a", text("right"))]);
+        let extended = window.extend(7, vec![(0, Some(right.clone())), (1, None)], budget).unwrap();
+        assert_eq!(budget.charged(), held(&window) + held(&extended));
+
+        // The exact limit answers, and one byte less refuses with nothing charged.
+        let exact = budget.charged();
+        for (limit, answers) in [(exact, true), (exact - 1, false)] {
+            let budget = &mut Workspace::new(limit);
+            budget.charge(held(&window)).unwrap();
+            assert_eq!(window.extend(7, vec![(0, Some(right.clone())), (1, None)], budget).is_ok(), answers);
+            assert_eq!(budget.charged(), if answers { exact } else { held(&window) });
+        }
     }
 
     /// Two relations that declare one field name keep both values.

@@ -196,7 +196,7 @@ impl SectionSource for MemorySections<'_> {
             for (_, history) in table.rows.range::<Vec<u8>, _>(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
-                        budget.charge(row.charged_bytes() as u64)?;
+                        budget.charge(row.held_bytes() as u64)?;
                         rows.push((event.version, (row, event.origin(self.database.id))));
                     }
                 }
@@ -225,7 +225,7 @@ impl SectionSource for MemorySections<'_> {
                 let mut live = false;
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if live_at.is_none_or(|at| row.live_at(at.0)) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
-                        budget.charge(row.charged_bytes() as u64)?;
+                        budget.charge(row.held_bytes() as u64)?;
                         window.push(event.version, (row, event.origin(self.database.id)))?;
                         live = true;
                     }

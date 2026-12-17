@@ -44,7 +44,7 @@ use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, Summary
 use crate::recorded_answer::AnswerErasure;
 use crate::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LiveRows, JoinCursor, LeafOrder, Nearness, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}, workspace::Workspace};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LiveRows, JoinCursor, LeafOrder, Nearness, Projection, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}, workspace::{self, Workspace}};
 
 mod analytics;
 mod empty_range;
@@ -898,8 +898,9 @@ async fn join_answer<S: SectionSource>(
             AdapterOrigin::Staged => None,
             AdapterOrigin::Committed { database, position } => Some((database, position)),
         };
-        identities.push(bincode::serialize(&(&row.place, &row.id, &row.valid, source, score))
-            .expect("a left fact has a fixed identity"));
+        let identity = bincode::serialize(&(&row.place, &row.id, &row.valid, source, score)).expect("a left fact has a fixed identity");
+        admission.charge((std::mem::size_of::<Vec<u8>>() + identity.len()) as u64)?;
+        identities.push(identity);
     }
     let generation = |cursor: &JoinCursor| {
         let position = bincode::serialize(&(&cursor.left, cursor.skip, &cursor.right))
@@ -1849,11 +1850,9 @@ fn aggregate_page(
                             if let Some(input) = group_inputs.get_mut(&prefix.fields) {
                                 *input = input.checked_add(rows).ok_or_else(invalid_count)?;
                             } else {
-                                let fields = prefix.fields.iter().map(|(name, value)| {
-                                    std::mem::size_of::<(String, TypedValue)>() + name.len() + value.charged_bytes()
-                                }).sum::<usize>();
-                                let bytes = std::mem::size_of::<(BTreeMap<String, TypedValue>, i64)>() + fields;
-                                budget.charge(bytes.saturating_mul(2) as u64)?;
+                                let bytes = workspace::entry_bytes::<BTreeMap<String, TypedValue>, i64>()
+                                    .saturating_add(workspace::fields_bytes(&prefix.fields));
+                                budget.charge(bytes as u64)?;
                                 group_inputs.insert(prefix.fields.clone(), rows);
                             }
                             selected_rows.push((&prefix.fields, live));
@@ -3058,7 +3057,58 @@ impl<R> Ord for ReplayRow<'_, '_, R> {
     fn cmp(&self, other: &Self) -> Ordering { Keyset::compare(self.order, &self.key, &other.key) }
 }
 
-/// Answers rows, counts and aggregates over visible inputs the caller already holds, charging the groups it folds.
+/// One page of visible inputs. The cursor keys held while it is selected and the answer's copies of its rows are charged
+/// before they are kept. A refused page returns everything it charged.
+#[allow(clippy::too_many_arguments)]
+fn row_page<'r, R: Clone + 'r>(
+    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[crate::filter::OrderKey], primary: bool, include_place: bool,
+    valid_time: bool, project: &Projection, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
+) -> Result<Answer<(Row, R)>> {
+    let before = budget.charged();
+    let page = select_page(selected, order, primary, include_place, valid_time, project, limit, after, budget);
+    if page.is_err() { budget.release(budget.charged() - before); }
+    page
+}
+
+#[allow(clippy::too_many_arguments)]
+fn select_page<'r, R: Clone + 'r>(
+    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[crate::filter::OrderKey], primary: bool, include_place: bool,
+    valid_time: bool, project: &Projection, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
+) -> Result<Answer<(Row, R)>> {
+    let held = |key: &Keyset| key.0.iter()
+        .fold(std::mem::size_of::<ReplayRow<'_, '_, R>>(), |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
+    let mut first = BinaryHeap::new();
+    for (row, extra) in selected {
+        let key = if primary { primary::cursor(row, valid_time) }
+            else { Keyset::of_page(order, row, include_place, valid_time) };
+        if after.is_some_and(|after| {
+            if primary { !Keyset::compare(order, after, &key).is_lt() }
+            else { !after.precedes_row(order, row) }
+        }) { continue; }
+        let candidate = ReplayRow { key, order, row, extra };
+        if first.len() < limit + 1 {
+            budget.charge(held(&candidate.key))?;
+            first.push(candidate);
+        } else if let Some(mut worst) = first.peek_mut() && candidate < *worst {
+            budget.charge(held(&candidate.key))?;
+            budget.release(held(&worst.key));
+            *worst = candidate;
+        }
+    }
+    let more = first.len() > limit;
+    if more && let Some(past) = first.pop() { budget.release(held(&past.key)); }
+    let mut first = first.into_sorted_vec();
+    let rows = first.iter().map(|entry| {
+        budget.charge((project.held_bytes(entry.row) + std::mem::size_of::<R>()) as u64)?;
+        Ok((project.copy(entry.row), entry.extra.clone()))
+    }).collect::<Result<_>>()?;
+    let resume = if more { Some(first.pop().expect("a full page").key) } else { None };
+    for entry in first { budget.release(held(&entry.key)); }
+    Ok(Answer::Rows { rows, resume })
+}
+
+/// Answers rows, counts and aggregates over visible inputs the caller already holds, charging the groups it folds and the
+/// page it copies.
 pub(crate) fn row_answer<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
     budget: &mut impl Admission,
@@ -3066,33 +3116,12 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
     let selected = visible.filter(|(row, _)| query.predicate.matches(row));
     Ok(match &query.shape {
         Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after } => {
-            let limit = effective_limit(*limit);
-            let mut first = BinaryHeap::new();
             let (order, primary) = if let Shape::Rows { order, .. } = &query.shape {
                 (order.as_slice(), primary_order(query, order))
             } else {
                 (&[][..], true)
             };
-            for (row, extra) in selected {
-                let key = if primary { primary::cursor(row, def.valid_time) }
-                    else { Keyset::of_page(order, row, include_place, def.valid_time) };
-                if after.as_ref().is_some_and(|after| {
-                    if primary { !Keyset::compare(order, after, &key).is_lt() }
-                    else { !after.precedes_row(order, row) }
-                }) { continue; }
-                let candidate = ReplayRow { key, order, row, extra };
-                if first.len() < limit + 1 {
-                    first.push(candidate);
-                } else if let Some(mut worst) = first.peek_mut() && candidate < *worst {
-                    *worst = candidate;
-                }
-            }
-            let more = first.len() > limit;
-            if more { first.pop(); }
-            let first = first.into_sorted_vec();
-            let resume = more.then(|| first.last().expect("a full page").key.clone());
-            let rows = first.into_iter().map(|entry| (project.apply(entry.row.clone()), entry.extra.clone())).collect();
-            Answer::Rows { rows, resume }
+            row_page(selected, order, primary, include_place, def.valid_time, project, effective_limit(*limit), after.as_ref(), budget)?
         }
         Shape::Count | Shape::CompleteCount => Answer::Count(selected.count() as u64),
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {

@@ -62,16 +62,14 @@ pub(crate) async fn read_strict_scan_at(
         examined += page.histories.len();
         for (_, events) in page.histories {
             let mut rows = Vec::new();
-            visit_row_versions(&captured, cut, Some(cut.system_time), defined.def.valid_time, events, |version, row| {
+            visit_row_versions(&captured, cut, Some(cut.system_time), defined.def.valid_time, events, &mut budget, |version, row| {
                 rows.push((version, row));
                 Ok(())
             }).await?;
             rows.sort_unstable_by_key(|(_, (row, _))| row.valid.from);
             for (_, (row, origin)) in rows {
                 if query.predicate.matches(&row) {
-                    let row = project.apply(row);
-                    budget.charge(row.charged_bytes() as u64)?;
-                    delivered.push((row, origin));
+                    delivered.push((project.apply(row), origin));
                 }
             }
         }

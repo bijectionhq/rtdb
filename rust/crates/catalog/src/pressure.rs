@@ -147,6 +147,9 @@ enum Scope {
     Unpublished(Arc<UnpublishedBudget>),
     /// A read's: growth is checked by the budget the reservation was taken from, and never touches `U`.
     Read,
+    /// A typed read's, checked as [`Scope::Read`] is. It holds the rows it fetched together with the groups, hits and
+    /// sections it builds from them, so a fetched row counts as charged and every later charge adds to it.
+    Typed,
 }
 
 impl Admission {
@@ -155,6 +158,11 @@ impl Admission {
         let reservation = Arc::try_unwrap(scope.reserve(0)?)
             .map_err(|_| Anomaly::from_code(crate::errors::ADMISSION, "A fresh reservation is shared"))?;
         Ok(Self { scope: Scope::Read, reservation, charged: 0, ceiling: None })
+    }
+
+    /// An admission for a typed read, whose fetched rows and operator state are held at once.
+    pub fn typed_read(scope: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { scope: Scope::Typed, ..Self::read(scope)? })
     }
 
     pub fn reserved(&self) -> u64 { self.reservation.bytes() as u64 }
@@ -174,7 +182,7 @@ impl Admission {
         if charged > self.reserved() {
             match &self.scope {
                 Scope::Unpublished(budget) => budget.grow(&mut self.reservation, charged)?,
-                Scope::Read => self.reservation.grow_to(usize::try_from(charged)
+                Scope::Read | Scope::Typed => self.reservation.grow_to(usize::try_from(charged)
                     .map_err(|_| Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory"))?)?,
             }
         }
@@ -184,7 +192,9 @@ impl Admission {
 
     /// Grows the reservation by `more` bytes of prefetched reads without the `U` check, refusing with nothing grown when its
     /// budget has no room: a batch's admission refuses `Overloaded{UnpublishedBytes}`, and a read's refuses as its budget does.
+    /// A typed read charges them, so its speculative ceiling bounds them too.
     pub fn hold_prefetched(&mut self, more: usize) -> Result<()> {
+        if matches!(self.scope, Scope::Typed) { return self.charge(more as u64); }
         let unpublished = matches!(self.scope, Scope::Unpublished(_));
         let Some(target) = self.reservation.bytes().checked_add(more) else {
             return Err(if unpublished {
@@ -207,7 +217,7 @@ impl Admission {
                 let free = budget.limits.unpublished_bytes.saturating_sub(budget.unpublished());
                 self.reserved().saturating_sub(self.charged).saturating_add(free)
             }
-            Scope::Read => u64::MAX,
+            Scope::Read | Scope::Typed => u64::MAX,
         }
     }
 
@@ -218,7 +228,7 @@ impl Admission {
         if to <= self.reserved() { return Ok(()); }
         match &self.scope {
             Scope::Unpublished(budget) => budget.grow(&mut self.reservation, to),
-            Scope::Read => Ok(()),
+            Scope::Read | Scope::Typed => Ok(()),
         }
     }
 
@@ -325,5 +335,42 @@ mod tests {
         assert_eq!(read.charged(), 60);
         drop(read);
         assert_eq!(node.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_typed_read_adds_its_operator_state_to_the_rows_it_fetched() {
+        let node = MemoryBudget::new(100);
+        let mut typed = Admission::typed_read(&node).unwrap();
+        typed.hold_prefetched(60).unwrap();
+        assert_eq!(typed.charged(), 60);
+        typed.charge(40).unwrap();
+        assert_eq!(node.used_bytes(), 100);
+        assert!(typed.charge(1).is_err());
+        assert!(typed.hold_prefetched(1).is_err(), "a refused fetch holds nothing");
+        assert_eq!((typed.charged(), node.used_bytes()), (100, 100));
+        // State returned before the next fetch is room for it.
+        typed.release(40);
+        typed.hold_prefetched(40).unwrap();
+        assert_eq!((typed.charged(), node.used_bytes()), (100, 100));
+        drop(typed);
+        assert_eq!(node.used_bytes(), 0);
+
+        // Any other read charges its fetched rows itself, so holding them leaves the charge to come.
+        let mut read = Admission::read(&node).unwrap();
+        read.hold_prefetched(60).unwrap();
+        read.charge(60).unwrap();
+        assert_eq!(node.used_bytes(), 60);
+    }
+
+    #[test]
+    fn a_speculative_ceiling_bounds_the_rows_a_typed_read_fetches() {
+        let mut typed = Admission::typed_read(&MemoryBudget::new(100)).unwrap();
+        typed.charge(10).unwrap();
+        typed.ceiling = Some(20);
+        assert!(typed.hold_prefetched(11).is_err());
+        typed.hold_prefetched(10).unwrap();
+        typed.ceiling = None;
+        typed.hold_prefetched(80).unwrap();
+        assert_eq!(typed.charged(), 100);
     }
 }

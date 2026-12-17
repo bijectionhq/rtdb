@@ -15,19 +15,19 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-/// The byte admission for one retained read.
+/// The byte admission for one retained read. Its fetched rows and the state built from them add up.
 #[derive(Debug)]
 pub struct ReadBudget(pub(crate) Admission);
 
 impl ReadBudget {
     pub fn new(bytes: u64) -> Result<Self> {
-        persisted::read_admission(bytes).map(Self)
+        Self::bounded(&MemoryBudget::new(usize::try_from(bytes).unwrap_or(usize::MAX)), bytes)
     }
 
     /// A read's admission charged to `memory` and its ancestors, refusing past `bytes` or once `memory` has no room.
     pub fn bounded(memory: &Arc<MemoryBudget>, bytes: u64) -> Result<Self> {
         let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
-        Admission::read(&memory.scope_with_limit(bytes)).map(Self)
+        Admission::typed_read(&memory.scope_with_limit(bytes)).map(Self)
     }
 
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
@@ -79,7 +79,7 @@ impl DatabaseFiles {
     }
 
     pub fn read_budget(&self) -> Result<ReadBudget> {
-        Admission::read(self.0.read_memory()).map(ReadBudget)
+        Admission::typed_read(self.0.read_memory()).map(ReadBudget)
     }
 
     pub async fn point_histories(

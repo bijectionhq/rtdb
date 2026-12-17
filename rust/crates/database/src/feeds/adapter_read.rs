@@ -1405,10 +1405,8 @@ impl SectionSource for DurableSections<'_> {
                 window.candidates += usize::from(counts(&events));
                 let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
                 window.set_frontier(key.clone());
-                visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time, events, |version, row| {
-                    budget.charge(row.0.charged_bytes() as u64)?;
-                    window.push(version, row)
-                }).await?;
+                visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time, events, budget,
+                    |version, row| window.push(version, row)).await?;
             }
         }
         self.record_zone_map_stats(local_stats);
@@ -1475,7 +1473,7 @@ async fn seek_rank_rows(
         let mut rows = Vec::new();
         for (id, events) in group {
             let EntityId::Binary(_) = id else { return Err(not_typed(&def.def.table)); };
-            visit_row_versions(captured, cut, Some(live_at), def.def.valid_time, events, |version, row| {
+            visit_row_versions(captured, cut, Some(live_at), def.def.valid_time, events, budget, |version, row| {
                 rows.push((version, row));
                 Ok(())
             }).await?;
@@ -1500,12 +1498,14 @@ fn typed_put<'a>(
     }
 }
 
-fn put_bytes(put: &TypedPut) -> usize { put.0.charged_bytes() }
+/// What a decoded row holds in memory. The fetch charges it, and the row then moves into the answer.
+fn put_bytes(put: &TypedPut) -> usize { put.0.held_bytes() }
 
-/// The typed version slices this captured cut sees, before any query-specific filter or projection.
+/// The typed version slices this captured cut sees, before any query-specific filter or projection. The fetch charged
+/// each row it decoded, so a row shown once moves uncharged, and every further slice charges its copy before making it.
 async fn visit_row_versions(
     captured: &OrderedRanges<'_>, cut: Cut, live_at: Option<Timestamp>, valid_time: bool,
-    events: Vec<ProjectedEvent<TypedPut>>, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
+    events: Vec<ProjectedEvent<TypedPut>>, budget: &mut ReadBudget, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
 ) -> Result<()> {
     let own = cut.basis.database_id();
     if events.len() == 1 {
@@ -1555,6 +1555,7 @@ async fn visit_row_versions(
                         visit(header.version().into(), (row, origin))?;
                         break;
                     }
+                    budget.charge(row.held_bytes() as u64)?;
                     visit(header.version().into(), (row.clone(), origin))?;
                 }
             }
@@ -2710,7 +2711,8 @@ async fn eval_primary_columnar(
                             "The row window has too many surviving valid-time slices",
                         )
                     })?;
-                    budget.charge(put.charged as u64)?;
+                    // The fetch charged the put, which every slice shares. A slice adds its own slot and key.
+                    budget.charge((std::mem::size_of::<ColumnarSlice>() + put.key.len()) as u64)?;
                     slices.push(ColumnarSlice { key: put.key.clone(), version, put, valid, origin });
                     Ok(())
                 },
@@ -4070,8 +4072,8 @@ async fn eval_late_materialize_exists(
                 Some(source.cut.system_time),
                 defined.def.valid_time,
                 events,
+                budget,
                 |_version, (row, _origin)| {
-                    budget.charge(row.charged_bytes() as u64)?;
                     fetched += 1;
                     if !found && query.predicate.valid.admits(&row.valid) && query.predicate.matches(&row) {
                         found = true;
@@ -4241,8 +4243,8 @@ async fn eval_late_materialize_count(
                     Some(source.cut.system_time),
                     defined.def.valid_time,
                     events,
+                    budget,
                     |_version, (row, origin)| {
-                        budget.charge(row.charged_bytes() as u64)?;
                         decoded_rows.push((row, origin));
                         Ok(())
                     },
@@ -4659,7 +4661,7 @@ async fn eval_index_only_rows(
                     });
                 }
                 let projected_row = if project_keeps_all_index_cols { row } else { project.apply(row) };
-                budget.charge(projected_row.charged_bytes() as u64)?;
+                budget.charge(projected_row.held_bytes() as u64)?;
                 rows.push((projected_row, origin));
             }
         }
@@ -5126,8 +5128,8 @@ async fn eval_late_materialize_rows(
                 Some(source.cut.system_time),
                 defined.def.valid_time,
                 events,
+                budget,
                 |version, (row, origin)| {
-                    budget.charge(row.charged_bytes() as u64)?;
                     decoded_rows.push((version, Some((row, origin))));
                     Ok(())
                 },
@@ -5199,7 +5201,9 @@ async fn eval_late_materialize_rows(
                         let (row, origin) = if can_move {
                             decoded_rows[pos].1.take().expect("single-use row available")
                         } else {
-                            decoded_rows[pos].1.as_ref().expect("shared row available").clone()
+                            let shared = decoded_rows[pos].1.as_ref().expect("shared row available");
+                            budget.charge(shared.0.held_bytes() as u64)?;
+                            shared.clone()
                         };
                         if rows.len() + 1 == limit {
                             last_keyset = Some(if planned.use_primary_resume {
