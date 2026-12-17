@@ -217,10 +217,15 @@ pub(crate) async fn write_l0(
     let mut writer = None;
     let mut metadata = MetadataBuilder::new(false, false, seed);
     let mut units = SegmentUnits::for_table(live.table());
+    let is_receipts = *live.table() == rtdb_fold_core::temporal::time_map::receipts_table();
+    let mut earliest_retry_horizon: Option<rtdb_value::timestamp::Timestamp> = None;
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
     let mut write = |page: &arrow_array::RecordBatch| {
         units.observe_page(page, memory)?;
+        if is_receipts {
+            observe_receipt_horizons(page, &mut earliest_retry_horizon)?;
+        }
         write_file_page(&mut writer, &handle, memory, page)
     };
     let (_, covered) = write_node(
@@ -300,6 +305,7 @@ pub(crate) async fn write_l0(
                         last: Some(last.0),
                     }
                 }),
+                earliest_retry_horizon: earliest_retry_horizon.map(|time| time.0),
                 ..Default::default()
             }
             .with_iid_prefixes(iids),
@@ -308,6 +314,35 @@ pub(crate) async fn write_l0(
         unit_filter: Some(evidence.filter),
         ..Default::default()
     })
+}
+
+fn observe_receipt_horizons(
+    page: &arrow_array::RecordBatch,
+    earliest: &mut Option<rtdb_value::timestamp::Timestamp>,
+) -> Result<()> {
+    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
+    use rtdb_format::{batch::EventBatch, event::EncodedEvent as _};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, time::EventOp};
+
+    let events = EventBatch::new(page.clone())?;
+    let binary = LogicalType::Scalar(ScalarType::Binary);
+    for row in 0..events.len() {
+        let horizon = if let Some(horizon) = events.retry_horizon(row) {
+            Some(horizon)
+        } else if events.header(row)?.op == EventOp::Put {
+            let event = events.borrow_event(row)?;
+            match event.put_cell(RECEIPT_KEY, &binary)?.as_ref() {
+                Value::Binary(key) => rtdb_value::retry_identity::horizon(key),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(horizon) = horizon {
+            *earliest = Some(earliest.map_or(horizon, |min| min.min(horizon)));
+        }
+    }
+    Ok(())
 }
 
 /// Writes each index section beside the file it is published with (wave 46 I1, `dev/architecture/index.md`): one opaque

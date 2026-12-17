@@ -263,6 +263,25 @@ fn principal_receipt_births_are_unlistable_by_pool_roles_and_immutable_in_contro
 }
 
 #[test]
+fn the_principal_receipt_birth_floor_is_nondeletable_and_control_only() {
+    let family = ControlFamily::PrincipalReceiptBirthFloor.declaration();
+    assert_eq!(family.write_discipline(), WriteDiscipline::Cas);
+    let resource = format!("{REGISTERS}/registers/{}*", family.prefix("c1", &[]).unwrap());
+    let bucket = section(None, "bucket");
+    let foreign = statement(&bucket, "DenyForeignPrincipalReceiptBirthFloorAccess");
+    let removal = statement(&bucket, "DenyPrincipalReceiptBirthFloorRemoval");
+    for deny in [&foreign, &removal] {
+        assert_eq!(deny["Effect"], "Deny");
+        assert_eq!(deny["Principal"], "*");
+        assert_eq!(strings(&deny["Resource"]), [resource.clone()]);
+    }
+    assert_eq!(strings(&foreign["Action"]), ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]);
+    assert_eq!(foreign["Condition"]["ArnNotEquals"]["aws:PrincipalArn"], CONTROL_ROLE);
+    assert_eq!(strings(&removal["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
+    assert!(removal.get("Condition").is_none());
+}
+
+#[test]
 fn the_authority_cut_rejects_all_deletions_and_limits_observation_and_order_to_control() {
     let family = ControlFamily::AuthorityCut.declaration();
     assert_eq!(family.write_discipline(), WriteDiscipline::Cas);

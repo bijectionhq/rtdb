@@ -378,7 +378,7 @@ async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
     let child_root = ColdRoot::Fork(ForkRoot {
         parent: parent.database(), at: checkpoint.through.0, root: [7; 32], cut: ForkCut::Head,
         depth: 1, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-        birth_time: rtdb_value::timestamp::Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None,
+        birth_time: rtdb_value::timestamp::Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
     }).encode().unwrap();
     let adopt = || child.adopt_fork_with_deadlines(child_root.clone(), basis.clone(), deadlines);
 

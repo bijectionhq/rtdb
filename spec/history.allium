@@ -705,7 +705,8 @@ rule UndoneReceiptReadsAsRedacted {
     -- The undone row keeps its unit attachment, so an erase that covers a unit it depends on removes its body as it removes any other receipt's.
     -- Exactness is paid for in the table: one receipt row for each perpetual key used and for each bounded key whose horizon the witnessed bound has not reached, whether its receipt survives or not.
     -- No bounded register can replace a perpetual key's row, since a bounded summary cannot tell every used key from a fresh one and such a key shows no age.
-    -- A bounded key holds its horizon in its own bytes, so once the witnessed bound reaches it the refusal needs no row, undone or not, and compaction drops it (transaction.allium RefuseExpiredKeyBeforeReadingItsReceipt).
+    -- A bounded key holds its horizon in its own bytes (and in `_retry_horizon` across erasure redaction), so once the witnessed bound reaches it the refusal needs no row, live, redacted, or undone, and compaction drops it (transaction.allium RefuseExpiredKeyBeforeReadingItsReceipt).
+    -- Fork roots carry a monotone keeper-witnessed `witnessed_floor` (`max(parent_witnessed_lo, keeper_lower)`) applied on open across ordinary, historical-cut, cold, filtered, and declared-loss forks so expiry never reverses when a fork adopts an older retained root or drops parent receipts.
     -- The register itself holds one interval for each restore and is never evicted.
     when: ReceiptLookedUp(fold, row)
     requires: exists link in fold.restores where link.cap.value < row.position.value and row.position.value < link.marker.value

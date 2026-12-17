@@ -6,7 +6,7 @@ mod selected;
 use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, NullArray, RecordBatch, StringArray, StructArray,
+    Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, Int64Array, NullArray, RecordBatch, StringArray, StructArray,
     TimestampMicrosecondArray, UInt32Array, UnionArray,
     builder::{BinaryBuilder, FixedSizeBinaryBuilder},
     cast::AsArray,
@@ -32,9 +32,9 @@ use rtdb_value::{
 
 use crate::event::{
     COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD,
-    DELETE_UNITS_FIELD, DeleteUnits, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, WRITE_ADMISSION_FIELD, EncodedEvent, EventAdmission, EventPage, EventPositionLayout, EventRef, PageEvent,
+    DELETE_UNITS_FIELD, DeleteUnits, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD, EncodedEvent, EventAdmission, EventPage, EventPositionLayout, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, delete_units_field, entity_key_field,
-    event_origin_field, event_position_field, event_size, invalid, write_admission_field,
+    event_origin_field, event_position_field, event_size, invalid, retry_horizon_field, write_admission_field,
 };
 
 /// Whether selected puts can be copied directly under a compatible persisted layout.
@@ -93,6 +93,7 @@ pub struct EventBatch {
     event_positions: Option<usize>,
     admissions: Option<usize>,
     units: Option<usize>,
+    retry_horizons: Option<usize>,
     /// The put leg's logical type, derived from its field on the first put read.
     put_type: std::sync::Arc<std::sync::OnceLock<LogicalType>>,
 }
@@ -128,6 +129,12 @@ impl EventBatch {
             && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<BinaryArray>())
         {
             return Err(invalid("Delete units require a nullable binary column"));
+        }
+        let retry_horizons = schema.index_of(RETRY_HORIZON_FIELD).ok();
+        if let Some(index) = retry_horizons
+            && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<Int64Array>())
+        {
+            return Err(invalid("Retry horizons require a nullable Int64 column"));
         }
         if let Some(index) = origins && schema.field(index).data_type() != &DataType::FixedSizeBinary(EventOrigin::WIDTH) {
             return Err(invalid("Event origins have an invalid binary width"));
@@ -195,7 +202,7 @@ impl EventBatch {
         {
             return Err(invalid("The final event operation must be redacted with a null payload"));
         }
-        let view = Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, admissions, units, put_type: Default::default() };
+        let view = Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, admissions, units, retry_horizons, put_type: Default::default() };
         if let Some(admissions) = view.admissions() {
             for (row, admission) in admissions.iter().enumerate() {
                 if let Some(admission) = admission
@@ -253,6 +260,7 @@ impl EventBatch {
             event_positions: self.event_positions,
             admissions: self.admissions,
             units: self.units,
+            retry_horizons: self.retry_horizons,
             put_type: std::sync::Arc::clone(&self.put_type),
         })
     }
@@ -344,6 +352,7 @@ impl EventBatch {
         };
         let origins = self.origins()?;
         let event_positions = fixed(self.event_positions, "Event position array type changed")?;
+        let retry_horizons = self.retry_horizons();
         Ok(move |row| {
             if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
             let op = usize::try_from(union.type_id(row)).ok().and_then(|id| ops[id]).ok_or_else(|| invalid("Event operation type ID has no leg"))?;
@@ -356,10 +365,11 @@ impl EventBatch {
                 positions.value(row).try_into().map(EventPosition::from_bytes).map_err(invalid)
             }).transpose()?;
             Self::require_redacted_position(op, origin, position, valid_time)?;
+            let retry_horizon = retry_horizons.filter(|horizons| horizons.is_valid(row)).map(|horizons| Timestamp(horizons.value(row)));
             Ok(PageEvent { page: Arc::clone(&page), offset: union.value_offset(row), row, iid, system_from: Timestamp(system_from[row]),
                 position,
                 commit_position: positions.map_or(0, |positions| positions.value(row)),
-                valid_time, op, recency: recency.map(|recency| Timestamp(recency[row])), origin,
+                valid_time, op, recency: recency.map(|recency| Timestamp(recency[row])), origin, retry_horizon,
                 retains_admission: op != EventOp::Redacted, bytes: std::sync::OnceLock::new() })
         })
     }
@@ -497,6 +507,14 @@ impl EventBatch {
         self.units().filter(|units| units.is_valid(row)).map(|units| units.value(row))
     }
 
+    fn retry_horizons(&self) -> Option<&Int64Array> {
+        self.retry_horizons.and_then(|index| self.batch.column(index).as_any().downcast_ref::<Int64Array>())
+    }
+
+    pub fn retry_horizon(&self, row: usize) -> Option<Timestamp> {
+        self.retry_horizons().filter(|horizons| horizons.is_valid(row)).map(|horizons| Timestamp(horizons.value(row)))
+    }
+
     pub fn entity_key(&self, row: usize) -> Result<Option<&[u8]>> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
         Ok(self.keys().map(|keys| keys.value(row)))
@@ -571,7 +589,7 @@ impl EventBatch {
         let recency = self.recency.map(|index| self.timestamp(index, row)).transpose()?;
         Ok(EventRef {
             header, recency, put, entity_key: self.entity_key(row)?, origin: self.origin(row)?, admission: self.admission_at(row),
-            units: self.units_at(row),
+            units: self.units_at(row), retry_horizon: self.retry_horizon(row),
         })
     }
 
@@ -1081,7 +1099,9 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     };
     let batch = with_event_origins(batch, events)?;
     let batch = with_event_positions(batch, headers.iter().map(|header| header.position), positions)?;
-    with_write_admissions(batch, events, memory).and_then(|batch| with_delete_units(batch, events, memory))
+    with_write_admissions(batch, events, memory)
+        .and_then(|batch| with_delete_units(batch, events, memory))
+        .and_then(|batch| with_retry_horizons(batch, events, memory))
 }
 
 fn with_write_admissions<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: Option<&Arc<MemoryBudget>>) -> Result<RecordBatch> {
@@ -1122,23 +1142,66 @@ fn with_delete_units<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: 
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)
 }
 
+fn with_retry_horizons<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: Option<&Arc<MemoryBudget>>) -> Result<RecordBatch> {
+    if !events.iter().any(|event| event.retry_horizon().is_some()) { return Ok(batch); }
+    let bytes = events.len().checked_mul(9).and_then(|bytes| bytes.checked_add(128)).ok_or_else(event_size)?;
+    let _charge = memory.map(|memory| memory.reserve(bytes)).transpose()?;
+    let array: Int64Array = events.iter().map(|event| event.retry_horizon().map(|horizon| horizon.0)).collect();
+    let mut fields = batch.schema().fields().to_vec();
+    fields.push(Arc::new(retry_horizon_field()));
+    let mut columns = batch.columns().to_vec();
+    columns.push(Arc::new(array));
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)
+}
+
 /// A fixed segment schema preserves the column even when a page has no surviving write admission.
 pub fn append_empty_write_admissions(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    let index = batch.schema().index_of(DELETE_UNITS_FIELD).unwrap_or(batch.num_columns());
+    let index = batch.schema().index_of(DELETE_UNITS_FIELD)
+        .or_else(|_| batch.schema().index_of(RETRY_HORIZON_FIELD))
+        .unwrap_or(batch.num_columns());
     let (field, column) = (write_admission_field(), empty_evidence(batch, memory)?);
     batch.with_inserted_column(index, field, column)
 }
 
 /// A fixed segment schema preserves the column even when a page has no delete that carries units.
 pub fn append_empty_delete_units(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    batch.with_appended_column(delete_units_field(), empty_evidence(batch, memory)?)
+    let index = batch.schema().index_of(RETRY_HORIZON_FIELD).unwrap_or(batch.num_columns());
+    batch.with_inserted_column(index, delete_units_field(), empty_evidence(batch, memory)?)
+}
+
+/// Attaches bounded retry horizons to a receipt batch so redaction preserves each bounded key's expiry.
+pub fn append_retry_horizons(
+    batch: &FundedBatch, horizons: impl ExactSizeIterator<Item = Option<Timestamp>>, memory: &Arc<MemoryBudget>,
+) -> Result<FundedBatch> {
+    let rows = batch.as_record_batch().num_rows();
+    if horizons.len() != rows {
+        return Err(invalid("Retry horizon count disagrees with event batch length"));
+    }
+    let bytes = rows.checked_mul(9).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
+    let charge = memory.reserve(bytes)?;
+    let array: Int64Array = horizons.map(|horizon| horizon.map(|time| time.0)).collect();
+    let column = FundedColumn::admit_transport(Arc::new(array), charge, None)?;
+    match batch.schema().index_of(RETRY_HORIZON_FIELD) {
+        Ok(index) => batch.with_replaced_column(index, column),
+        Err(_) => batch.with_appended_column(retry_horizon_field(), column),
+    }
+}
+
+/// A fixed segment schema preserves the column even when a page holds only perpetual receipts.
+pub fn append_empty_retry_horizons(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let rows = batch.as_record_batch().num_rows();
+    let bytes = rows.checked_mul(8).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
+    let charge = memory.reserve(bytes)?;
+    let array = arrow_array::new_null_array(&DataType::Int64, rows);
+    batch.with_appended_column(retry_horizon_field(), FundedColumn::admit_transport(array, charge, None)?)
 }
 
 /// Gives `batch` the empty evidence columns its file's `schema` declares and no event of the page carries.
 pub fn with_evidence_columns(batch: FundedBatch, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let missing = |batch: &FundedBatch, name: &str| schema.index_of(name).is_ok() && batch.schema().index_of(name).is_err();
     let batch = if missing(&batch, WRITE_ADMISSION_FIELD) { append_empty_write_admissions(&batch, memory)? } else { batch };
-    if missing(&batch, DELETE_UNITS_FIELD) { append_empty_delete_units(&batch, memory) } else { Ok(batch) }
+    let batch = if missing(&batch, DELETE_UNITS_FIELD) { append_empty_delete_units(&batch, memory)? } else { batch };
+    if missing(&batch, RETRY_HORIZON_FIELD) { append_empty_retry_horizons(&batch, memory) } else { Ok(batch) }
 }
 
 fn empty_evidence(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedColumn> {
@@ -1158,7 +1221,10 @@ pub fn append_put_admission(batch: &FundedBatch, admission: &EventAdmission, mem
     let credit = Credit::with_chunk(memory, 0);
     let mut builder = FundedBinaryBuilder::with_capacity(&credit, rows, admission.encoded().len())?;
     builder.append_option(Some(admission.encoded()))?;
-    batch.with_appended_column(write_admission_field(), builder.finish()?)
+    let index = batch.schema().index_of(DELETE_UNITS_FIELD)
+        .or_else(|_| batch.schema().index_of(RETRY_HORIZON_FIELD))
+        .unwrap_or(batch.num_columns());
+    batch.with_inserted_column(index, write_admission_field(), builder.finish()?)
 }
 
 pub fn origin_array(origins: impl IntoIterator<Item = Option<EventOrigin>>) -> Result<FixedSizeBinaryArray> {
@@ -1195,6 +1261,7 @@ pub fn append_origins(batch: &FundedBatch, origins: impl IntoIterator<Item = Opt
     let column = writer.finish()?;
     let index = batch.schema().index_of(EVENT_POSITION_FIELD).or_else(|_| batch.schema().index_of(WRITE_ADMISSION_FIELD))
         .or_else(|_| batch.schema().index_of(DELETE_UNITS_FIELD))
+        .or_else(|_| batch.schema().index_of(RETRY_HORIZON_FIELD))
         .unwrap_or(batch.num_columns());
     batch.with_inserted_column(index, event_origin_field(), column)
 }
@@ -1244,7 +1311,9 @@ pub fn append_event_positions(
         Ok(index) => batch.with_replaced_column(index, column),
         Err(_) => {
             let index = batch.schema().index_of(WRITE_ADMISSION_FIELD)
-                .or_else(|_| batch.schema().index_of(DELETE_UNITS_FIELD)).unwrap_or(batch.num_columns());
+                .or_else(|_| batch.schema().index_of(DELETE_UNITS_FIELD))
+                .or_else(|_| batch.schema().index_of(RETRY_HORIZON_FIELD))
+                .unwrap_or(batch.num_columns());
             batch.with_inserted_column(index, field, column)
         }
     }
@@ -1559,6 +1628,39 @@ mod tests {
         assert!(masked.admission.is_none());
         assert_eq!(masked.origin, event.origin);
         assert!(!format!("{page:?}").contains("0, 254"));
+    }
+
+    #[test]
+    fn retry_horizon_survives_redaction_and_compaction_copy() {
+        let memory = MemoryBudget::new(1 << 20);
+        let bounded = StoredEvent {
+            admission: None, position: None, origin: Some(EventOrigin([1; 32])),
+            entity_key: None, iid: Iid([4; 16]), system_from: Timestamp(10), commit_position: 0,
+            valid_time: Interval::ALL, operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(1))])),
+            recency: None,
+        };
+        let perpetual = StoredEvent {
+            origin: Some(EventOrigin([2; 32])), iid: Iid([5; 16]),
+            ..bounded.clone()
+        };
+        let raw = build_event_batch(&[bounded, perpetual], None, None).unwrap();
+        let funded = FundedBatch::admit_raw(raw, &memory).unwrap();
+        let with_horizons = append_retry_horizons(&funded, [Some(Timestamp(250)), None].into_iter(), &memory).unwrap();
+        let batch = EventBatch::new(with_horizons.as_record_batch().clone()).unwrap();
+        assert_eq!(batch.retry_horizon(0), Some(Timestamp(250)));
+        assert_eq!(batch.retry_horizon(1), None);
+        assert_eq!(batch.borrow_event(0).unwrap().retry_horizon, Some(Timestamp(250)));
+        assert_eq!(batch.borrow_event(1).unwrap().retry_horizon, None);
+
+        let mut page = batch.page_events().unwrap();
+        page[0].redact([4; 32], 0);
+        page[1].redact([5; 32], 1);
+        let copied = copy_encoded_batch_with_recency(&page, None, None, false).unwrap();
+        let copied = EventBatch::new(copied).unwrap();
+        assert_eq!(copied.read_event(0).unwrap().operation, StoredOperation::Redacted);
+        assert_eq!(copied.retry_horizon(0), Some(Timestamp(250)));
+        assert_eq!(copied.read_event(1).unwrap().operation, StoredOperation::Redacted);
+        assert_eq!(copied.retry_horizon(1), None);
     }
 
     #[test]

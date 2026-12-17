@@ -1,15 +1,20 @@
 //! Control resolves a full key in its authenticated actor's namespace before first admission.
 //!
-//! A binding is never deleted. Control holds no witnessed time of the original log, so nothing here could later tell a
-//! deleted binding from a key never used, and the next bind would admit the key again at another birth. The key's own
-//! bytes carry its horizon, and the original database refuses it from there on.
+//! A perpetual binding is never deleted. A bounded binding may be deleted only after Control has durably
+//! recorded a monotone keeper-witnessed lower bound (`PrincipalReceiptBirthFloor`) at or above the key's
+//! embedded horizon. Both lookup and bind re-check that durable floor before and after touching the birth
+//! register, so a deleted (or concurrently resurrected) expired bounded binding is refused with `KeyExpired`
+//! (`prior_use_unknown`) and can never be misread as unused or bound to a fresh database.
 
 use rtdb_trust::actor::{Purpose, digest};
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes};
+use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, timestamp::Timestamp};
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use serde::{Deserialize, Serialize};
 
-use super::{CasOutcome, Cell, ControlFamily, ControlRecords, Db, Pool, Register, RegisterKey};
+use super::{
+    CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, RegisterKey,
+    UpdateAction,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,12 +72,24 @@ impl ReceiptBirthOwner {
     }
 
     async fn claim<T>(&self, control: &ControlRecords, cell: &Cell, prepared: Result<T>) -> Result<T> {
+        let floor = control.receipt_birth_floor(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
+        if let Some(horizon) = rtdb_value::retry_identity::horizon(&self.issued_key)
+            && floor.is_some_and(|floor| floor >= horizon)
+        {
+            return Err(rtdb_tx::ledger::expired_key(horizon).with_prior_use_unknown());
+        }
         let actor = digest(Purpose::TerminalRevocation, &self.actor);
         control.claim_with_terminal_revocations(cell, |snapshot| {
             if snapshot.get(&actor).is_some() { return Err(not_admitted()); }
             prepared
         }).await.map_err(Anomaly::with_prior_use_unknown)
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiptBirthFloorRow {
+    witnessed_lo_micros: i64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -85,6 +102,66 @@ struct ReceiptBirthRow {
 impl ControlRecords {
     fn receipt_births(&self) -> Register<ReceiptBirthRow> {
         self.store().family(ControlFamily::PrincipalReceiptBirth.declaration())
+    }
+
+    fn receipt_birth_floors(&self) -> Register<ReceiptBirthFloorRow> {
+        self.store().family(ControlFamily::PrincipalReceiptBirthFloor.declaration())
+    }
+
+    fn receipt_birth_floor_key(cell: &Cell) -> Result<RegisterKey> {
+        ControlFamily::PrincipalReceiptBirthFloor.key(cell.as_str(), &["floor"])
+    }
+
+    /// The cell's durable monotone keeper-witnessed lower bound for bounded `PrincipalReceiptBirth` expiry.
+    pub async fn receipt_birth_floor(&self, cell: &Cell) -> Result<Option<Timestamp>> {
+        let key = Self::receipt_birth_floor_key(cell)?;
+        Ok(self.receipt_birth_floors().read(&key).await?.map(|row| Timestamp(row.value.witnessed_lo_micros)))
+    }
+
+    /// Advances the cell's durable keeper-witnessed floor monotonically. `witnessed_lo` must be a
+    /// keeper-witnessed lower bound (`lo_safe <= t_end`), never a host wall-clock reading.
+    pub async fn advance_receipt_birth_floor(&self, cell: &Cell, witnessed_lo: Timestamp) -> Result<Timestamp> {
+        let key = Self::receipt_birth_floor_key(cell)?;
+        let outcome = self.receipt_birth_floors().update(&key, DEFAULT_CAS_BUDGET, |current| {
+            if current.is_some_and(|row| row.witnessed_lo_micros >= witnessed_lo.0) {
+                Ok(UpdateAction::Noop)
+            } else {
+                Ok(UpdateAction::Write(ReceiptBirthFloorRow { witnessed_lo_micros: witnessed_lo.0 }))
+            }
+        }).await?.or_contended(&key)?;
+        Ok(outcome.map_or(witnessed_lo, |row| Timestamp(row.value.witnessed_lo_micros)))
+    }
+
+    /// Deletes up to `limit` expired bounded `PrincipalReceiptBirth` records whose horizon is at or below the
+    /// cell's durable floor. Perpetual bindings and records above the floor are never deleted.
+    pub async fn reclaim_expired_receipt_births(&self, cell: &Cell, limit: usize) -> Result<usize> {
+        if limit == 0 {
+            return Ok(0);
+        }
+        let Some(floor) = self.receipt_birth_floor(cell).await? else {
+            return Ok(0);
+        };
+        let family = ControlFamily::PrincipalReceiptBirth;
+        let prefix = family.prefix(cell.as_str(), &[])?;
+        let register = self.receipt_births();
+        let keys = register.list_all(&prefix).await?;
+        let mut deleted = 0usize;
+        for full in keys {
+            if deleted >= limit {
+                break;
+            }
+            let Some(rest) = full.strip_prefix(prefix.as_str()) else { continue };
+            let mut parts = rest.split('/');
+            let (Some(owner_hex), Some(key_hex), None) = (parts.next(), parts.next(), parts.next()) else { continue };
+            let Some(issued_key) = decode_hex_bytes(key_hex) else { continue };
+            if !rtdb_value::retry_identity::expired(&issued_key, Some(floor)) {
+                continue;
+            }
+            let Ok(reg_key) = family.key(cell.as_str(), &[owner_hex, key_hex]) else { continue };
+            register.delete(&reg_key).await?;
+            deleted += 1;
+        }
+        Ok(deleted)
     }
 
     pub async fn receipt_birth(&self, cell: &Cell, owner: &ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {
@@ -145,6 +222,19 @@ fn not_admitted() -> Anomaly {
 
 fn unknown_birth() -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, "The original receipt birth cannot be established").with_prior_use_unknown()
+}
+
+fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    for chunk in hex.as_bytes().chunks_exact(2) {
+        let hi = (chunk[0] as char).to_digit(16)?;
+        let lo = (chunk[1] as char).to_digit(16)?;
+        out.push(((hi << 4) | lo) as u8);
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -313,5 +403,67 @@ mod tests {
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 1)).await.unwrap(), None);
         let key = holder.key(&cell).unwrap();
         assert!(read_birth(&records.receipt_births(), &key, &holder).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn expired_bounded_receipt_births_reclaim_behind_monotone_floor_while_perpetual_bindings_stay() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+        let replacement = publish(&records, &cell, &pool, 2, "orders").await;
+
+        let bounded_100 = ReceiptBirthOwner {
+            issued_key: rtdb_value::retry_identity::bounded(Timestamp(100), &[1; 16]).unwrap(),
+            ..owner("ada", 1)
+        };
+        let bounded_200 = ReceiptBirthOwner {
+            issued_key: rtdb_value::retry_identity::bounded(Timestamp(200), &[2; 16]).unwrap(),
+            ..owner("ada", 2)
+        };
+        let perpetual = ReceiptBirthOwner {
+            issued_key: rtdb_value::retry_identity::perpetual([0xff; 16]).to_vec(),
+            ..owner("ada", 3)
+        };
+
+        records.bind_receipt_birth(&cell, bounded_100.clone(), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, bounded_200.clone(), original.clone(), &pool).await.unwrap();
+        records.bind_receipt_birth(&cell, perpetual.clone(), original.clone(), &pool).await.unwrap();
+
+        // Without a durable floor, reclamation deletes nothing.
+        assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 0);
+
+        // Floor advances monotonically and never moves backwards.
+        assert_eq!(records.advance_receipt_birth_floor(&cell, Timestamp(100)).await.unwrap(), Timestamp(100));
+        assert_eq!(records.advance_receipt_birth_floor(&cell, Timestamp(50)).await.unwrap(), Timestamp(100));
+        assert_eq!(records.receipt_birth_floor(&cell).await.unwrap(), Some(Timestamp(100)));
+
+        // Reclamation deletes only bounded_100; bounded_200 and perpetual stay.
+        assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 1);
+        assert_eq!(read_birth(&records.receipt_births(), &bounded_100.key(&cell).unwrap(), &bounded_100).await.unwrap(), None);
+        assert_eq!(records.receipt_birth(&cell, &bounded_200).await.unwrap(), Some(original.clone()));
+        assert_eq!(records.receipt_birth(&cell, &perpetual).await.unwrap(), Some(original.clone()));
+
+        // Post-delete lookup and rebind of the expired bounded key refuse with KeyExpired + prior_use_unknown,
+        // never returning None or rebinding to replacement.
+        let lookup_err = records.receipt_birth(&cell, &bounded_100).await.unwrap_err();
+        assert_eq!(lookup_err.code, rtdb_tx::errors::KEY_EXPIRED);
+        assert!(lookup_err.prior_use_unknown());
+        let bind_err = records.bind_receipt_birth(&cell, bounded_100.clone(), replacement.clone(), &pool).await.unwrap_err();
+        assert_eq!(bind_err.code, rtdb_tx::errors::KEY_EXPIRED);
+        assert!(bind_err.prior_use_unknown());
+
+        // Even if a delayed create resurrects the deleted expired row, lookup/bind still refuse and the next sweep deletes it.
+        let resurrected = ReceiptBirthRow { owner: bounded_100.clone(), birth: replacement.clone() };
+        records.receipt_births().create(&bounded_100.key(&cell).unwrap(), &resurrected).await.unwrap();
+        let after_resurrect = records.receipt_birth(&cell, &bounded_100).await.unwrap_err();
+        assert_eq!(after_resurrect.code, rtdb_tx::errors::KEY_EXPIRED);
+        assert!(after_resurrect.prior_use_unknown());
+        assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 1);
+
+        // Even at Timestamp::MAX, the perpetual binding is never deleted or expired.
+        assert_eq!(records.advance_receipt_birth_floor(&cell, Timestamp::MAX).await.unwrap(), Timestamp::MAX);
+        assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 1);
+        assert_eq!(records.receipt_birth(&cell, &perpetual).await.unwrap(), Some(original));
     }
 }

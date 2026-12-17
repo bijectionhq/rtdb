@@ -261,6 +261,8 @@ pub enum DuePurpose {
     PinExpiry { at_micros: i64 },
     /// The next typed row expiry sweep wakes the writer when the database is parked.
     RowExpiry { at_micros: i64 },
+    /// Earliest bounded retry horizon in `rtdb$receipts` whose reclamation wakes a quiet database.
+    ReceiptReclamation { at_micros: i64 },
     /// Row deadline slot in Store microseconds (binding Amendment 7).
     RowDeadline(RowDeadlineDue),
     /// Single application-contributed due entry.
@@ -309,6 +311,7 @@ impl DuePurpose {
             Self::Collect { .. } => DueKey::Collect,
             Self::PinExpiry { .. } => DueKey::PinExpiry,
             Self::RowExpiry { .. } => DueKey::RowExpiry,
+            Self::ReceiptReclamation { .. } => DueKey::ReceiptReclamation,
             Self::RowDeadline(row) => DueKey::RowDeadline {
                 table: row.table.clone(),
                 row_key: row.row_key.clone(),
@@ -362,6 +365,9 @@ impl DuePurpose {
             (Self::Awake { at_micros: a }, Self::Awake { at_micros: b }) => Self::Awake { at_micros: a.min(b) },
             (Self::Sweep { at_micros: a }, Self::Sweep { at_micros: b }) => Self::Sweep { at_micros: a.min(b) },
             (Self::RowExpiry { at_micros: a }, Self::RowExpiry { at_micros: b }) => Self::RowExpiry { at_micros: a.min(b) },
+            (Self::ReceiptReclamation { at_micros: a }, Self::ReceiptReclamation { at_micros: b }) => {
+                Self::ReceiptReclamation { at_micros: a.min(b) }
+            }
             (Self::ScopeJob { due, at_micros: a }, Self::ScopeJob { at_micros: b, .. }) => Self::ScopeJob { due, at_micros: a.min(b) },
             (a, _) => a,
         }
@@ -392,6 +398,7 @@ pub enum DueKey {
     Awake,
     Sweep,
     RowExpiry,
+    ReceiptReclamation,
     AfterErase(AfterErase),
     ScopeJob(ScopeJobDue),
 }
@@ -572,6 +579,7 @@ pub struct DeriveInput {
     pub needs_collect: bool,
     pub earliest_pin_expiry_micros: Option<i64>,
     pub row_expiry_micros: Option<i64>,
+    pub earliest_receipt_reclamation_micros: Option<i64>,
     /// Active row deadlines in Store microseconds (kept per binding Amendment 7).
     pub row_deadlines: Vec<RowDeadlineDue>,
     /// Optional single application due entry.
@@ -606,6 +614,9 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     }
     if disposition == Disposition::Parked && let Some(at_micros) = input.row_expiry_micros {
         items.push(DuePurpose::RowExpiry { at_micros });
+    }
+    if let Some(at_micros) = input.earliest_receipt_reclamation_micros {
+        items.push(DuePurpose::ReceiptReclamation { at_micros });
     }
     for row in &input.row_deadlines {
         items.push(DuePurpose::RowDeadline(row.clone()));

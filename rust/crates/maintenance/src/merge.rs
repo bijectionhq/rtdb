@@ -191,6 +191,8 @@ impl SegmentCompactor {
         }
         let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
         let include_units = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::DELETE_UNITS_FIELD).is_ok());
+        let include_retry_horizons = job.table == rtdb_fold_core::temporal::time_map::receipts_table()
+            || inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::RETRY_HORIZON_FIELD).is_ok());
         let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_ORIGIN_FIELD).is_ok());
         if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
             return Err(crate::invalid("Compaction input carries the retired owned event layout"));
@@ -220,6 +222,7 @@ impl SegmentCompactor {
         let initial_recency = if job.recency_mode == RecencyMode::Partition { None } else { job.output.recency() };
         let initial_schema = OutputSchema {
             put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg, include_units,
+            include_retry_horizons,
         }.with_unit_redaction(job).with_recency_layout(initial_recency);
         let retain_multiple = job.recency_mode == RecencyMode::Preserve
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
@@ -280,6 +283,13 @@ impl SegmentCompactor {
             charges.extend(reservations);
         }
         events.retain(|event| planner::matches_path(event.iid, path));
+        if job.table == rtdb_fold_core::temporal::time_map::receipts_table() {
+            for event in &mut events {
+                if event.retry_horizon.is_none() {
+                    event.retry_horizon = receipt_horizon(event)?;
+                }
+            }
+        }
         if let Some(floor) = job.retry_floor {
             let mut kept = Vec::with_capacity(events.len());
             for event in events {
@@ -442,15 +452,25 @@ impl SegmentCompactor {
     }
 }
 
-/// Whether `event` writes the receipt of a bounded key whose horizon the witnessed bound `floor` reached. A redacted
-/// receipt shows no key, so nothing proves its horizon and it stays.
+/// Whether `event` is a bounded receipt (live or redacted) whose horizon the witnessed bound `floor` reached.
+/// Perpetual receipts carry no horizon and stay forever.
 fn expired_receipt(event: &PageEvent, floor: Timestamp) -> Result<bool> {
+    if let Some(horizon) = event.retry_horizon {
+        return Ok(floor >= horizon);
+    }
+    Ok(receipt_horizon(event)?.is_some_and(|horizon| floor >= horizon))
+}
+
+fn receipt_horizon(event: &PageEvent) -> Result<Option<Timestamp>> {
     use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
     use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
-    if event.header().op != EventOp::Put { return Ok(false); }
+    if event.header().op != EventOp::Put { return Ok(None); }
     let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;
-    Ok(matches!(key.as_ref(), Value::Binary(key) if rtdb_value::retry_identity::expired(key, Some(floor))))
+    Ok(match key.as_ref() {
+        Value::Binary(key) => rtdb_value::retry_identity::horizon(key),
+        _ => None,
+    })
 }
 
 fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {

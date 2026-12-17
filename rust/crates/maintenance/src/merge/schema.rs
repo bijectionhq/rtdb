@@ -17,6 +17,7 @@ pub(super) struct OutputSchema {
     pub(super) include_origins: bool,
     pub(super) include_admissions: bool,
     pub(super) include_units: bool,
+    pub(super) include_retry_horizons: bool,
     pub(super) positions: EventPositionLayout,
     pub(super) redacted_leg: bool,
 }
@@ -68,8 +69,13 @@ impl OutputSchema {
         } else {
             batch
         };
-        if self.include_units && batch.as_record_batch().column_by_name(rtdb_format::event::DELETE_UNITS_FIELD).is_none() {
-            return rtdb_format::batch::append_empty_delete_units(&batch, memory);
+        let batch = if self.include_units && batch.as_record_batch().column_by_name(rtdb_format::event::DELETE_UNITS_FIELD).is_none() {
+            rtdb_format::batch::append_empty_delete_units(&batch, memory)?
+        } else {
+            batch
+        };
+        if self.include_retry_horizons && batch.as_record_batch().column_by_name(rtdb_format::event::RETRY_HORIZON_FIELD).is_none() {
+            return rtdb_format::batch::append_empty_retry_horizons(&batch, memory);
         }
         Ok(batch)
     }
@@ -80,6 +86,7 @@ impl OutputSchema {
         if let Some(position) = self.positions.field() { fields.push(Arc::new(position)); }
         if self.include_admissions { fields.push(Arc::new(rtdb_format::event::write_admission_field())); }
         if self.include_units { fields.push(Arc::new(rtdb_format::event::delete_units_field())); }
+        if self.include_retry_horizons { fields.push(Arc::new(rtdb_format::event::retry_horizon_field())); }
         Ok(Arc::new(arrow_schema::Schema::new(fields)))
     }
 }

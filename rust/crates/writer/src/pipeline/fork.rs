@@ -122,6 +122,7 @@ pub struct ChildBasis {
     pub parent: Checkpoint,
     exact: Option<ExactFork>,
     pub birth_time: Timestamp,
+    pub witnessed_floor: Option<Timestamp>,
     /// The family erases the inherited root still owes, which the child is born owing.
     owed: Vec<AppliedClosure>,
 }
@@ -145,6 +146,11 @@ struct PinnedFork {
 impl ChildBasis {
     pub fn with_birth_time(mut self, birth_time: Timestamp) -> Self {
         self.birth_time = birth_time;
+        self
+    }
+
+    pub fn with_witnessed_floor(mut self, floor: Timestamp) -> Self {
+        self.witnessed_floor = Some(self.witnessed_floor.map_or(floor, |existing| existing.max(floor)));
         self
     }
 
@@ -180,7 +186,10 @@ impl ChildBasis {
     fn fork(&self, cut: ForkCut, window: Duration) -> ForkRoot {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
-        ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, filtered: None, shared: None, owed: self.owed.clone(), custody_edep: None }
+        ForkRoot {
+            parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time,
+            filtered: None, shared: None, owed: self.owed.clone(), custody_edep: None, witnessed_floor: self.witnessed_floor,
+        }
     }
 }
 
@@ -275,6 +284,10 @@ impl Forks<'_> {
             let (empty, catalog) = projection.files(&head, Selection::Filter(filter, &mut birth_census), birth_version, cut).await?;
             let (census, birth_census) = birth_census.finish(fork.birth_time)?;
             let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
+            let meta = match fork.witnessed_floor {
+                Some(floor) => meta.witnessed(floor),
+                None => meta,
+            };
             let catalog = self.database.catalogs().checkpoint(&catalog, &meta)?;
             let (keys, output) = units.publication(tag.clone());
             let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
@@ -662,10 +675,13 @@ impl Forks<'_> {
                 None => self.local_retained_root_covering(frontier).await?.0,
             };
             let (at, root) = registered.identity();
+            let parent_witnessed = self.database.state().transactions.head().meta.witnessed_lo();
             let PinnedFork { parent, owed, cap, exact, window } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
-            let birth_time = self.database.keeper_time().await?.upper();
+            let witnessed = self.database.keeper_time().await?;
+            let birth_time = witnessed.upper();
+            let witnessed_floor = Some(parent_witnessed.map_or(witnessed.lower(), |lo| lo.max(witnessed.lower())));
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
-            Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, birth_time, owed })
+            Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, birth_time, witnessed_floor, owed })
         }).await
     }
 
@@ -709,10 +725,12 @@ impl Forks<'_> {
             ).await?;
             let (point, _, owed) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let born = async {
-                let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time, owed };
+                let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
+                let basis = ChildBasis {
+                    point, parent: durable.clone(), exact: None, birth_time, witnessed_floor: Some(witnessed.lower()), owed,
+                };
                 // The successor continues the lost database's history, so it keeps its window.
                 let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
-                let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
                 rtdb_fold_persisted::durable_roots::put_birth_root(
                     self.database.store.as_ref(), child, &cold, Some(witnessed),
                 ).await?;
@@ -743,8 +761,9 @@ impl Forks<'_> {
             let valid_time = from.valid_time();
             let (point, exact, owed) = self.fork_over(registered, &image, child, from).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
+            let witnessed_floor = self.database.state().transactions.head().meta.witnessed_lo();
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
-            Ok(ChildBasis { point, parent, exact, birth_time, owed })
+            Ok(ChildBasis { point, parent, exact, birth_time, witnessed_floor, owed })
         }).await
     }
 

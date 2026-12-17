@@ -3446,6 +3446,76 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/rtdb.allium` `PrefixDurable`; `spec/log.allium` successor-readable history rules; Logkeeper `READABLE-PREFIX` (`Logkeeper.Ideal.Readable`).
 - Verify: none yet.
 
+## P7-06-redacted-receipt-reclamation Redacted bounded receipts reclaim at their horizon while redacted perpetual receipts stay
+
+- status: todo
+- note: Phase 7 lane 06. Source only; nothing was compiled, tested, proved or checked. Codex-owned proof task.
+- files: `rust/crates/format/src/event.rs` (`RETRY_HORIZON_FIELD`, `PageEvent.retry_horizon`), `rust/crates/format/src/batch.rs` (`EventBatch.retry_horizon`, `append_retry_horizons`), `rust/crates/fold-persisted/src/live/{rows.rs, transaction.rs, state/table.rs}`, `rust/crates/maintenance/src/merge.rs` (`expired_receipt`, `masked_page`), `rust/crates/maintenance/src/merge/layout.rs`.
+- model: each `rtdb$receipts` row is `(op : Put | Redacted, key_class : Bounded(h) | Perpetual, col_h : Option Timestamp)`. `inv(row)`: `key_class = Bounded(h) -> col_h = Some h` and `key_class = Perpetual -> col_h = None`.
+- obligation:
+  1. **Redaction preserves horizon without payload.** Live redaction (`masking_erased`), compaction redaction (`mask_page_for_compaction`), and page-patched erasure (`slot_event_page`) preserve `inv(row)` while clearing all document cells and admission bytes.
+  2. **Safety (no premature drop / perpetual preservation).** Under witnessed floor `lo`: `expired_receipt(row, lo) = true` iff `col_h = Some h ∧ h ≤ lo`. A perpetual row (`col_h = None`) is never dropped (live or redacted).
+  3. **Eventual reclamation.** Once `lo ≥ h`, the next compaction/reclamation pass drops both live and redacted rows with `col_h = Some h`.
+- refinement map: `col_h` to Arrow column `_retry_horizon` (`Int64`, nullable); `expired_receipt` to `maintenance::merge::expired_receipt`; `masking_erased` and `mask_page_for_compaction` to the redaction transition.
+- separating histories (H2): bounded receipt (`h = 100`) and perpetual receipt both depend on closed unit `u`. Pass 1 (`lo = 99`) redacts both: bounded keeps `_retry_horizon = Some 100` and file summary keeps `earliest_retry_horizon = Some 100`; perpetual keeps `None`. Pass 2 (`lo = 100`) drops redacted bounded row, retains redacted perpetual row, and clears `earliest_retry_horizon = None`.
+- negative controls: (a) dropping `_retry_horizon` on `EventOp::Redacted` breaks (3) (redacted bounded leaks forever); (b) dropping any `EventOp::Redacted` with `col_h = None` breaks (2) (redacted perpetual re-admitted as fresh); (c) overloading `valid_time` breaks `ReceiptRead::visible` while `cut.system_time > h > witnessed_lo` (F13-P7-4).
+- regression sources (authored, not run): `format` `batch::tests::retry_horizon_survives_redaction_and_compaction_copy`; `maintenance` `merge::tests::redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpetual_receipts_stay`.
+- maps-to: `spec/transaction.allium` `RefuseExpiredKeyBeforeReadingItsReceipt`; `spec/erasure.allium` `ReceiptsRedactWhatErasureCovers`.
+- Verify: none yet.
+
+## P7-06-quiet-receipt-reclamation Quiet receipt files and quiet databases reclaim without looping or starving erasure
+
+- status: todo
+- note: Phase 7 lane 06. Source only; nothing was compiled, tested, proved or checked. Codex-owned proof task.
+- files: `rust/crates/catalog/proto/publication.proto` (`Summary.earliest_retry_horizon`), `rust/crates/writer/src/flush_cut.rs`, `rust/crates/maintenance/src/merge/layout.rs`, `rust/crates/maintenance/src/job.rs` (`plan_receipt_reclamation_jobs`, `JobRank::ReceiptReclamation`), `rust/crates/maintenance/src/key_tables.rs` (`publish_outputs`), `rust/crates/maintenance/src/jobs/domain.rs` (`pending_receipt_witness`), `rust/crates/writer/src/due.rs`, `rust/crates/writer/src/pipeline/{erasure.rs, writer.rs}`, `rust/crates/cell-due/src/due.rs`, `rust/crates/cell/src/agent/residency.rs`.
+- model: `FileSummary.earliest_h = min { h | row ∈ file ∧ row.col_h = Some h }`. Planner selects untaken `rtdb$receipts` files at `level ≥ 1` with `earliest_h ≤ lo` (and `masked ∨ ¬tainted`), capped by `RECEIPT_RECLAMATION_REWRITES_PER_PLAN`.
+- obligation:
+  1. **Summary soundness.** Every flushed (L0) and compacted `rtdb$receipts` file satisfies `earliest_retry_horizon = min { h | row ∈ file ∧ row.col_h = Some h }`.
+  2. **Progress & termination (no rewrite loop).** After rewriting a selected file at `retry_floor = lo`, every surviving row has `col_h = None ∨ col_h > lo`, so either the output is empty (retired with 0 replacement files by `publish_outputs`) or its new `earliest_retry_horizon > lo` or `None`; therefore the file is not selected again at `lo`.
+  3. **Quiet-database liveness without wall-clock expiry.** `DuePurpose::ReceiptReclamation { at_micros }` wakes the database via `DueKind::Maintenance` as a pacing hint only; `advance_receipt_witness` commits a checkpointed `Beacon` only when keeper-witnessed `sample.lower() ≥ earliest` (never subtracting `max_ahead_us` twice and never reading a host wall clock).
+  4. **Priority discipline.** `JobRank::ReceiptReclamation > JobRank::Compaction > JobRank::Erasure`, and `exclusive = true` withholds receipt reclamation while closed-unit removal is behind.
+- refinement map: `earliest_h` to `Publication.Summary.earliest_retry_horizon`; planner to `plan_receipt_reclamation_jobs`; empty retirement to `publish_outputs`; quiet wake to `DeriveInput.earliest_receipt_reclamation_micros` → `DueKind::Maintenance` → `advance_receipt_witness`.
+- separating histories (H1): quiet L1 `rtdb$receipts` file holding bounded (`h = 100`) + perpetual; at `lo = 99` no job planned; at `lo = 100` one `ReceiptReclamation` job planned and rewrites file to perpetual-only (`earliest_retry_horizon = None`); subsequent plan at `lo = 100` plans 0 jobs; bounded-only file retires with 0 outputs; `exclusive = true` with a purge hit withholds receipt reclamation.
+- negative controls: (a) omitting `job.retry_floor.is_some()` in `publish_outputs` leaves empty stub files; (b) planning without checking `earliest_retry_horizon ≤ lo` loops infinitely on perpetual-only files; (c) advancing witness from wall clock instead of `sample.lower()` expires unexpired keys early.
+- regression sources (authored, not run): `maintenance` `job::tests::quiet_receipt_files_are_planned_once_witnessed_lo_reaches_earliest_horizon_and_never_loop_on_perpetual_files`; `cell-due` `due::tests::receipt_reclamation_arms_maintenance_at_or_after_earliest_horizon`.
+- maps-to: `spec/transaction.allium` `RefuseExpiredKeyBeforeReadingItsReceipt`.
+- Verify: none yet.
+
+## P7-06-control-receipt-birth-floor Control deletes expired bounded receipt births only behind a durable monotone keeper floor
+
+- status: todo
+- note: Phase 7 lane 06. Source only; nothing was compiled, tested, proved or checked. Codex-owned proof task.
+- files: `rust/crates/cell-records/src/records.rs` (`ControlFamily::PrincipalReceiptBirthFloor`), `rust/crates/cell-records/src/records/principal_receipt_births.rs`, `rust/crates/deploy/src/iam/register_access.rs`, `rust/crates/cell/src/{control.rs, peer.rs, peer/control_client.rs}`.
+- model: state `(floor : Option Timestamp, births : Map (Owner, Key) Birth)`. Transitions: `AdvanceFloor(lo)` sets `floor := Some (max floor lo)` (monotone, non-deletable); `Delete(k)` requires `floor = Some f ∧ horizon(k) = Some h ∧ h ≤ f`; `Lookup(k)` and `Bind(k, b)` check `floor` BEFORE and AFTER touching `births` and refuse `KeyExpired (prior_use_unknown)` whenever `horizon(k) = Some h ∧ floor ≥ Some h`.
+- obligation:
+  1. **No deleted-as-unused confusion.** If `k` was ever bound and later deleted by `Reclaim`, then `floor ≥ Some h` already held before deletion; since `floor` is monotone and non-deletable, every subsequent `Lookup(k)` and `Bind(k, b')` refuses `KeyExpired (prior_use_unknown)` and never returns `Ok(None)` or binds `b'`.
+  2. **Delayed-create resurrection safety (`02-contract.md` §5.3).** Even if a delayed `create` resurrects `births[k]` after `Delete(k)`, the post-check in `ReceiptBirthOwner::claim` observes `floor ≥ Some h` and refuses `KeyExpired (prior_use_unknown)`, and the next sweep deletes the resurrected row.
+  3. **Perpetual preservation.** For any key with `horizon(k) = None`, `Delete(k)` is never enabled and `Lookup`/`Bind` never refuse `KeyExpired`.
+  4. **Eventual reclamation.** For every bounded binding with `horizon(k) = Some h`, once a live pool node reports keeper-witnessed `lo ≥ h` (`ReclaimReceiptBirths`), `AdvanceFloor(lo)` succeeds and bounded sweeps delete `k`.
+- refinement map: `floor` to `ControlFamily::PrincipalReceiptBirthFloor` (`WriteDiscipline::Cas`, IAM non-deletable); `births` to `ControlFamily::PrincipalReceiptBirth` (`WriteDiscipline::CreateThenDelete`); pre/post checks to `ReceiptBirthOwner::claim`.
+- separating histories (H3): bind `bounded(100)`, `bounded(200)`, `perpetual` to `db1`; advance floor to `100` (attempt rewind to `50` stays `100`); reclaim deletes only `bounded(100)`; lookup/rebind of `bounded(100)` against `db2` refuses `KeyExpired` + `prior_use_unknown`; manual resurrection via `create` still refuses `KeyExpired` and reclaims on next sweep; advance to `Timestamp::MAX` reclaims `bounded(200)` while `perpetual` remains readable.
+- negative controls: (a) omitting the post-check in `ReceiptBirthOwner::claim` lets a concurrent delete return `Ok(None)` or a delayed create return `Ok(db2)` (violating (1)/(2)); (b) allowing `PrincipalReceiptBirthFloor` deletion lets `floor` reset to `None` after deletion (violating (1)); (c) deleting without decoding `horizon` deletes perpetual bindings (violating (3)).
+- regression sources (authored, not run): `cell-records` `records::principal_receipt_births::tests::expired_bounded_receipt_births_reclaim_behind_monotone_floor_while_perpetual_bindings_stay`; `deploy` `iam::tests::the_principal_receipt_birth_floor_is_nondeletable_and_control_only`.
+- maps-to: `spec/control-plane.allium` (PrincipalReceiptBirth / PrincipalReceiptBirthFloor).
+- Verify: none yet.
+
+## P7-06-fork-restore-expiry-irreversibility Expiry and reclamation are irreversible across historical forks, filtered forks, and restore
+
+- status: todo
+- note: Phase 7 lane 06. Source only; nothing was compiled, tested, proved or checked. Codex-owned proof task.
+- files: `rust/crates/fold-persisted/src/durable_roots.rs` (`ForkRoot.witnessed_floor`, `WITNESSED_FLOOR`), `rust/crates/fold-persisted/src/catalog/roots.rs` (`open_fork_birth`, `open_projected_birth`), `rust/crates/writer/src/pipeline/fork.rs`, `rust/crates/writer/src/runtime.rs`, `rust/crates/cell/src/lifecycle/seats/fork.rs`, `rust/crates/typed-memory/src/memory.rs` (`reclaim_expired_receipts`).
+- model: lineage DAG of database heads `(witnessed_lo : Option Timestamp, receipts : Map Key Receipt)` with transitions `Witness(lo)`, `Reclaim`, `Restore(cap)`, and `Fork(parent, cut, filtered)`.
+- obligation:
+  1. **Monotonicity across restore.** `Restore(cap)` preserves `witnessed_lo' ≥ witnessed_lo`, so a key expired (and reclaimed) before restore remains refused `KeyExpired` even when restored to a cut before its first use.
+  2. **Monotonicity across every fork kind.** `Fork` (head, historical `Exact`, bitemporal, cold, filtered, and declared-loss) records `ForkRoot.witnessed_floor = max(parent.witnessed_lo, keeper.lower)` and applies `meta.witnessed(floor)` on open, so `child.witnessed_lo ≥ max(adopted_root.witnessed_lo, parent.witnessed_lo, keeper.lower)`.
+  3. **Irreversibility.** Once `expired(k, witnessed_lo)` holds on any head `H`, no reachable descendant of `H` via any sequence of `Witness`, `Reclaim`, `Restore`, and `Fork` transitions ever admits `k` as unused or executes `k` afresh.
+- refinement map: `ForkRoot.witnessed_floor` to `WITNESSED_FLOOR` wrapper in `durable_roots.rs`; `open_fork_birth` / `open_projected_birth` to `Fork` head install; `IndexHead::restore_in_place` and `MemoryDatabase::{fork, restore, reclaim_expired_receipts}` to `Restore`/`Fork`/`Reclaim`.
+- separating histories (H4 & H5): commit `bounded(100)` and `perpetual` after `before_use`; advance `witnessed_lo = 100` and reclaim (`bounded(100)` dropped, `perpetual` kept); fork at `before_use` (and projected/filtered fork) refuses `bounded(100)` with `KeyExpired`; restore to `before_use` refuses `bounded(100)` with `KeyExpired` and answers `RetryUnverifiable` for undone `perpetual`.
+- negative controls: (a) omitting `ForkRoot.witnessed_floor` lets a historical fork adopting an older root (`witnessed_lo = 50 < 100`) re-admit `bounded(100)` (violating (2)/(3)); (b) using `birth_time` (`upper()`) instead of `witnessed.lower()` expires unexpired keys early on the child; (c) rewinding `witnessed_lo` on restore lets reclaimed keys execute twice (violating (1)/(3)).
+- regression sources (authored, not run): `fold-persisted` `catalog::roots::tests::a_projected_fork_rejects_a_cut_other_than_the_recorded_one`; `fold-persisted` `durable_roots::tests::a_recovered_root_and_a_fork_of_it_carry_owed_family_erases_and_a_root_owing_none_keeps_its_bytes`; `typed-memory` `memory::tests::reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_while_perpetual_stays`.
+- maps-to: `spec/history.allium` `UndoneReceiptReadsAsRedacted`; `spec/transaction.allium` `RefuseExpiredKeyBeforeReadingItsReceipt`.
+- Verify: none yet.
+
 ## P6-04-unanswered-fence-read An unanswered fence read changes neither the tenure nor the capability
 
 - status: todo

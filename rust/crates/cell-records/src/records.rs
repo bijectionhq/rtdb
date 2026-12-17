@@ -168,6 +168,8 @@ pub enum ControlFamily {
     TerminalPrincipalRevocation,
     /// Control's original birth for one full retry key in an authenticated principal's namespace.
     PrincipalReceiptBirth,
+    /// Control's monotone keeper-witnessed lower bound for safe reclamation of expired bounded receipt births.
+    PrincipalReceiptBirthFloor,
     /// The nondeletable authority cut and its verified closure evidence for one cell.
     AuthorityCut,
     /// Control-signed authority for a founder family.
@@ -192,7 +194,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 48] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -229,6 +231,7 @@ impl ControlFamily {
         Self::GrantRoots,
         Self::TerminalPrincipalRevocation,
         Self::PrincipalReceiptBirth,
+        Self::PrincipalReceiptBirthFloor,
         Self::AuthorityCut,
         Self::FounderAuthority,
         Self::FounderTrust,
@@ -305,7 +308,10 @@ impl ControlFamily {
                 GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
             ),
             Self::PrincipalReceiptBirth => RegisterFamily::new(
-                GrantClass::CellControlOnly, WriteDiscipline::CreateOnly, OWNER, "principal-receipt-birth", 5,
+                GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 5,
+            ),
+            Self::PrincipalReceiptBirthFloor => RegisterFamily::new(
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "principal-receipt-birth-floor", 1,
             ),
             Self::AuthorityCut => RegisterFamily::new(
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "authority-cut", 1,

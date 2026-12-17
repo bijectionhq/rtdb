@@ -733,6 +733,15 @@ impl MemoryDatabase {
         }
     }
 
+    /// Drops expired bounded receipts (live, redacted, or undone) whose embedded horizon has been reached by
+    /// this database's witnessed lower bound. Perpetual receipts are never dropped.
+    pub fn reclaim_expired_receipts(&mut self) -> usize {
+        let Some(floor) = self.retention.witnessed_lower() else { return 0; };
+        let before = self.receipts.len();
+        self.receipts.retain(|(_, key), _| !rtdb_value::retry_identity::expired(key, Some(floor)));
+        before - self.receipts.len()
+    }
+
     /// End writer admission while retaining readable cuts and the obligation to purge inherited copies.
     pub fn seal(&mut self) -> Result<TimedCut> {
         self.require_live()?;

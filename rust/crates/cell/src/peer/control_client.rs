@@ -1,6 +1,6 @@
 //! Pool-side peer calls to the control lifecycle desk.
 
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use async_trait::async_trait;
 use rtdb_cell_membership::{
@@ -24,11 +24,12 @@ pub struct ControlLifecycleClient {
     records: ControlRecords,
     dialer: Dialer,
     wall: Arc<dyn WallClock>,
+    reclaimed_floor: AtomicI64,
 }
 
 impl ControlLifecycleClient {
     pub fn new(records: ControlRecords, dialer: Dialer, wall: Arc<dyn WallClock>) -> Self {
-        Self { records, dialer, wall }
+        Self { records, dialer, wall, reclaimed_floor: AtomicI64::new(i64::MIN) }
     }
 
     pub async fn rotate_grant_root(
@@ -64,6 +65,26 @@ impl ControlLifecycleClient {
         match self.ask(key.as_str(), peer::Request::BindReceiptBirth { owner, birth }).await.map_err(Anomaly::with_prior_use_unknown)? {
             Answer::ReceiptBirth(Some(birth)) => Ok(birth),
             other => Err(unexpected_control_answer(&other).with_prior_use_unknown()),
+        }
+    }
+
+    /// Reports a keeper-witnessed lower bound to Control and reclaims up to `limit` expired bounded
+    /// `PrincipalReceiptBirth` records behind that floor. Skips redundant calls once a floor is drained.
+    pub async fn reclaim_expired_receipt_births(
+        &self, witnessed_lo: rtdb_value::timestamp::Timestamp, limit: u32,
+    ) -> Result<u64> {
+        if limit == 0 || witnessed_lo.0 <= self.reclaimed_floor.load(Ordering::Relaxed) {
+            return Ok(0);
+        }
+        let key = format!("receipt-birth-floor:{}", self.dialer.identity().scope().cell.as_str());
+        match self.ask(&key, peer::Request::ReclaimReceiptBirths { witnessed_lo_micros: witnessed_lo.0, limit }).await? {
+            Answer::ReceiptBirthsReclaimed(deleted) => {
+                if deleted < u64::from(limit) {
+                    self.reclaimed_floor.fetch_max(witnessed_lo.0, Ordering::Relaxed);
+                }
+                Ok(deleted)
+            }
+            other => Err(unexpected_control_answer(&other)),
         }
     }
 

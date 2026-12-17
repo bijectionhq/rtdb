@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Schema, SchemaRef, UnionFields, UnionMode};
 use rtdb_value::error::Result;
 
 use super::{invalid, projection::{self, ConfiguredField, Descriptors, Preparation}};
-use crate::event::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, DELETE_UNITS_FIELD, EVENT_POSITION_FIELD, WRITE_ADMISSION_FIELD};
+use crate::event::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, DELETE_UNITS_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD};
 
 pub(super) struct EventProjection {
     pub(super) schema: SchemaRef,
@@ -59,7 +59,7 @@ impl EventProjection {
                     selections.push(Children(select_legs));
                 }
                 "_iid" | "_system_from" | "_valid_from" | "_valid_to" | "_recency" |
-                    ENTITY_KEY_FIELD | COMMIT_POSITION_FIELD | DELETE_UNITS_FIELD | EVENT_ORIGIN_FIELD | EVENT_POSITION_FIELD | WRITE_ADMISSION_FIELD => {
+                    ENTITY_KEY_FIELD | COMMIT_POSITION_FIELD | DELETE_UNITS_FIELD | EVENT_ORIGIN_FIELD | EVENT_POSITION_FIELD | RETRY_HORIZON_FIELD | WRITE_ADMISSION_FIELD => {
                     fields.push(Arc::clone(field));
                     selections.push(Keep);
                 }

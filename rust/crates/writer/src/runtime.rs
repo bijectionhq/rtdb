@@ -213,6 +213,7 @@ pub enum ForkImageRequest {
         selection: Option<(ForkFilter, rtdb_value::coord::TimedCut)>,
         staging: WritingForkStaging,
         birth_time: Timestamp,
+        witnessed_floor: Option<Timestamp>,
     },
     Ordinary {
         child: Uuid,
@@ -333,8 +334,11 @@ impl LifecyclePipeline for BasePipeline {
 
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage> {
         match request {
-            ForkImageRequest::Cold { child, from, window, selection, staging, birth_time } => {
-                let origin = self.0.cold_fork_point(child, from).await?.with_birth_time(birth_time);
+            ForkImageRequest::Cold { child, from, window, selection, staging, birth_time, witnessed_floor } => {
+                let mut origin = self.0.cold_fork_point(child, from).await?.with_birth_time(birth_time);
+                if let Some(floor) = witnessed_floor {
+                    origin = origin.with_witnessed_floor(floor);
+                }
                 match selection {
                     Some((filter, cut)) => self.0.filtered_birth(child, &origin, window, &filter, cut, Some(staging)).await,
                     None => self.0.shared_birth(child, &origin, window, Some(staging)).await,

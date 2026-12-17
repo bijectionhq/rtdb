@@ -434,6 +434,48 @@ fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_re
 }
 
 #[test]
+fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_while_perpetual_stays() {
+    let mut database = MemoryDatabase::create([1; 16], [2; 32]);
+    let principal = [3; 32];
+    let scope = DecisionVisibility::unrestricted();
+    let bounded_key = rtdb_value::retry_identity::bounded(Timestamp(100), &[7; 16]).unwrap();
+    let perpetual_key = rtdb_value::retry_identity::perpetual([0xff; 16]).to_vec();
+    let submit = |db_id: [u8; 16], retry_key: Vec<u8>, value: u8| Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId(db_id)).bytes(),
+        retry_key,
+        guards: vec![],
+        ops: vec![Mutation::SetGlobal { key: b"k".to_vec(), value_digest: [value; 32] }],
+        alternative: None,
+        within: None,
+    };
+
+    let before_use = database.cut();
+    database.submit(&submit([1; 16], bounded_key.clone(), 1), principal, &scope, Timestamp(20)).unwrap();
+    let perpetual_res = database.submit(&submit([1; 16], perpetual_key.clone(), 2), principal, &scope, Timestamp(30)).unwrap();
+
+    // Before horizon, nothing reclaims.
+    database.witness_time(Timestamp(99));
+    assert_eq!(database.reclaim_expired_receipts(), 0);
+
+    // At horizon, only the bounded receipt reclaims; the perpetual receipt stays.
+    database.witness_time(Timestamp(100));
+    assert_eq!(database.reclaim_expired_receipts(), 1);
+    assert_eq!(database.submit(&submit([1; 16], bounded_key.clone(), 1), principal, &scope, Timestamp(110)), Err(Refusal::KeyExpired));
+    assert_eq!(database.submit(&submit([1; 16], perpetual_key.clone(), 2), principal, &scope, Timestamp(110)).unwrap(), perpetual_res);
+
+    // H4: A fork at the older cut before the key was ever used still refuses the expired bounded key.
+    let mut child = database.fork([9; 16], before_use.basis.position(), [4; 32], None).unwrap();
+    assert_eq!(child.submit(&submit([9; 16], bounded_key.clone(), 9), principal, &scope, Timestamp(110)), Err(Refusal::KeyExpired));
+
+    // H5: Restoring to before the key was used after expiry & reclamation still refuses the expired bounded key
+    // and never re-executes it, while the undone perpetual receipt stays occupied (Redacted -> RetryUnverifiable).
+    database.restore(before_use.basis.position(), Timestamp(120)).unwrap();
+    assert_eq!(database.submit(&submit([1; 16], bounded_key, 1), principal, &scope, Timestamp(130)), Err(Refusal::KeyExpired));
+    assert_eq!(database.submit(&submit([1; 16], perpetual_key, 2), principal, &scope, Timestamp(130)), Err(Refusal::RetryUnverifiable));
+}
+
+#[test]
 fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
     use rtdb_typed::submit::GlobalRef;
 

@@ -517,9 +517,15 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         self.materialize()
     }
     fn materialize(&self) -> Result<StagedWrite> {
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let tables = self.tables.iter().map(|(table, pending)| {
-            let batch = Some(pending.copy_since(WritePosition::default(), &self.budget)?);
-            Ok((table.clone(), TableWrite::new(pending.declared.clone(), batch)
+            let batch = pending.copy_since(WritePosition::default(), &self.budget)?;
+            let batch = if *table == receipts {
+                batch.with_receipt_retry_horizons(&self.budget)?
+            } else {
+                batch
+            };
+            Ok((table.clone(), TableWrite::new(pending.declared.clone(), Some(batch))
                 .with_declarations(pending.sql_declarations.clone()).with_placement(pending.placement.clone())))
         }).collect::<Result<_>>()?;
         Ok(StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)?

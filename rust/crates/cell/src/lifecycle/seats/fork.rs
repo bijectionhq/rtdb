@@ -229,8 +229,11 @@ impl Seats {
         if let Some(observed) = fixed_parent {
             let log = self.log(parent);
             let runtime = self.open_fork_runtime(&log, observed).await?;
-            let birth_time = rtdb_log::KeeperTime::new(&log).witness().await?.upper();
-            return runtime.lifecycle.fork_image(ForkImageRequest::Cold { child: child.0, from, window, selection, staging, birth_time }).await;
+            let witnessed = rtdb_log::KeeperTime::new(&log).witness().await?;
+            return runtime.lifecycle.fork_image(ForkImageRequest::Cold {
+                child: child.0, from, window, selection, staging,
+                birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower()),
+            }).await;
         }
         let opener = self.databases.opener();
         match self.held(parent) {
@@ -242,10 +245,13 @@ impl Seats {
             }
             None => {
                 let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-                let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0)).witness().await?.upper();
+                let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0)).witness().await?;
                 database.load_newest_root().await?;
                 let runtime = opener.runtime(Arc::new(database)).await?;
-                runtime.lifecycle.fork_image(ForkImageRequest::Cold { child: child.0, from, window, selection, staging, birth_time }).await
+                runtime.lifecycle.fork_image(ForkImageRequest::Cold {
+                    child: child.0, from, window, selection, staging,
+                    birth_time: witnessed.upper(), witnessed_floor: Some(witnessed.lower()),
+                }).await
             }
         }
     }

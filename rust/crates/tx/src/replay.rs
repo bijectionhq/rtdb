@@ -2275,7 +2275,7 @@ mod stream_index_tests {
         let cold = ColdRoot::Fork(ForkRoot {
             parent, at: root_lsn.0, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), filtered: None, shared: None,
-            owed: Vec::new(), custody_edep: None,
+            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         });
         let birth = ColdImage::of(&cold, RootBasis::Fork { parent: Box::new(checkpoint), cap: through }).unwrap();
         put_birth_root(store, child, &birth, None).await.unwrap();

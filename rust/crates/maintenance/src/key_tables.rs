@@ -35,8 +35,9 @@ impl SegmentCompactor {
             RecencyMode::Preserve => job.output.recency(),
         };
         let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
-        // A file the horizon emptied is dropped rather than published, or a horizon rewrite would offer it again.
-        if job.horizon.is_some() {
+        // A file emptied by the system-time horizon or receipt reclamation is dropped rather than published,
+        // or the next plan would offer it again.
+        if job.horizon.is_some() || job.retry_floor.is_some() {
             outputs.retain(|output| !output.leaves.is_empty());
         }
         // Keep the publication's historical-then-primary order, and record the primary's routing index explicitly.

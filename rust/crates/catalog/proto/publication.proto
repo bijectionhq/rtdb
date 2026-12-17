@@ -86,6 +86,9 @@ message Publication {
         reserved "recency_upper", "custody", "custody_excluding";
         optional bool may_hold_erase = 5;
         optional PositionRange positions = 6;
+        // Earliest bounded retry horizon among the surviving rows of an `rtdb$receipts` file, in microseconds.
+        // Unset for non-receipt tables and for receipt files carrying only perpetual rows.
+        optional int64 earliest_retry_horizon = 9;
     }
 
     message File {

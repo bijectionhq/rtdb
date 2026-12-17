@@ -57,6 +57,13 @@ impl Seat {
         self.writes.advance_idle_owner_time(after, through).await
     }
 
+    /// Advances keeper-witnessed `witnessed_lo` for a quiet database whose bounded receipts reached `horizon`.
+    pub async fn advance_receipt_witness(
+        &self, horizon: rtdb_value::timestamp::Timestamp,
+    ) -> Result<rtdb_writer::writer::ReceiptWitness> {
+        self.writes.advance_receipt_witness(horizon).await
+    }
+
     pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
 
     pub async fn shutdown(&self) -> Result<()> {

@@ -156,6 +156,57 @@ impl IndexBatch {
     pub fn copy_events_with_put_schema(events: &[StoredEvent], declared: &StructFields<LogicalType>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         Self::build_events(events, declared, EventBuild::CopyCaptured, budget)
     }
+    /// Copies stored events and attaches bounded retry horizons when any row carries one.
+    pub fn copy_events_with_retry_horizons(
+        events: &[StoredEvent],
+        declared: &StructFields<LogicalType>,
+        horizons: &[Option<Timestamp>],
+        budget: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        let batch = Self::copy_events(events, declared, budget)?;
+        batch.with_retry_horizons(horizons, budget)
+    }
+    /// Attaches bounded retry horizons to this batch when any row carries one or the column is already present.
+    pub fn with_retry_horizons(self: &Arc<Self>, horizons: &[Option<Timestamp>], budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        if horizons.len() != self.len() {
+            return Err(invalid("Retry horizon count disagrees with event batch length"));
+        }
+        if !horizons.iter().any(Option::is_some)
+            && self.arrow().column_by_name(rtdb_format::event::RETRY_HORIZON_FIELD).is_none()
+        {
+            return Ok(Arc::clone(self));
+        }
+        let funded = rtdb_format::batch::append_retry_horizons(self.funded(), horizons.iter().copied(), budget)?;
+        Self::from_funded_rows_of(funded, std::iter::once(self.as_ref()), budget)
+    }
+    /// Derives bounded retry horizons from receipt keys on `rtdb$receipts` puts and attaches them as a column.
+    pub fn with_receipt_retry_horizons(self: &Arc<Self>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
+        use rtdb_value::logical::ScalarType;
+
+        let mut horizons = Vec::with_capacity(self.len());
+        let mut any = false;
+        let binary = LogicalType::Scalar(ScalarType::Binary);
+        for row in 0..self.len() {
+            let horizon = if let Some(horizon) = self.view().retry_horizon(row) {
+                Some(horizon)
+            } else if self.header(row)?.op == EventOp::Put {
+                let event = self.view().event_ref(row, self.put_field_types())?;
+                match event.put_cell(RECEIPT_KEY, &binary)? {
+                    Value::Binary(key) => rtdb_value::retry_identity::horizon(&key),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            any |= horizon.is_some();
+            horizons.push(horizon);
+        }
+        if !any {
+            return Ok(Arc::clone(self));
+        }
+        self.with_retry_horizons(&horizons, budget)
+    }
     /// Infers the put layout used by `copy_events` without declarations.
     /// The caller must fund schema inference scratch before calling.
     pub fn inferred_event_put_types(events: &[StoredEvent]) -> Option<StructFields<LogicalType>> {

@@ -99,6 +99,7 @@ enum Submission {
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
     IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<Version>> },
+    ReceiptWitness { horizon: Timestamp, reply: Reply<ReceiptWitness> },
     Park(Reply<Parked>),
     Publication(Box<PreparedPublication>, Reply<CatalogDecision>),
     Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<Request>, reply: Reply<Receipt> },
@@ -622,6 +623,17 @@ impl Observations {
     }
 }
 
+/// Result of attempting to advance the keeper-witnessed lower bound for receipt reclamation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReceiptWitness {
+    /// A beacon committed and published a root whose folded `witnessed_lo` covers the horizon.
+    Advanced(Version),
+    /// The horizon falls inside the keeper uncertainty interval `[lower, upper]`; retry shortly.
+    RetrySoon,
+    /// The horizon is already covered or still strictly in the future (`upper < horizon`).
+    NotDue,
+}
+
 impl WriterHandle {
     #[cfg(feature = "test-support")]
     pub fn fixture(database: WriterCore) -> Self { Self::new(database) }
@@ -675,6 +687,11 @@ impl WriterHandle {
     /// Asks the current single-log writer for time progress at the open end of an owner page.
     pub async fn advance_idle_owner_time(&self, after: Version, through: Version) -> Result<Option<Version>> {
         self.request(|reply| Submission::IdleOwnerTime { after, through, reply }).await
+    }
+
+    /// Advances keeper-witnessed `witnessed_lo` via a checkpointed Beacon when `horizon` has been reached on a quiet database.
+    pub async fn advance_receipt_witness(&self, horizon: Timestamp) -> Result<ReceiptWitness> {
+        self.request(|reply| Submission::ReceiptWitness { horizon, reply }).await
     }
 
     /// Parks the database between ordered writes.
@@ -1455,7 +1472,8 @@ impl CutSubmissionKind {
             Submission::Flush(_)
             | Submission::Park(_)
             | Submission::AfterCut(_)
-            | Submission::IdleOwnerTime { .. } => Self::BarrierAfterCut,
+            | Submission::IdleOwnerTime { .. }
+            | Submission::ReceiptWitness { .. } => Self::BarrierAfterCut,
             Submission::Write(work) if work.request.uses_erasure() => Self::ErasureWrite,
             Submission::Control(control)
                 if matches!(
@@ -1775,6 +1793,13 @@ impl Writer {
                 Submission::IdleOwnerTime { after, through, reply } => {
                     if !reply.is_closed() {
                         let result = Box::pin(database.writes().advance_idle_owner_time(after, through)).await;
+                        status.publish(&database);
+                        let _ = reply.send(result);
+                    }
+                }
+                Submission::ReceiptWitness { horizon, reply } => {
+                    if !reply.is_closed() {
+                        let result = Box::pin(database.writes().advance_receipt_witness(horizon)).await;
                         status.publish(&database);
                         let _ = reply.send(result);
                     }
@@ -2640,6 +2665,33 @@ impl Writes<'_> {
         while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
         flush.publish_current_root(epoch).await?;
         Ok(Some(at))
+    }
+
+    async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {
+        self.database.refresh_for_write().await?;
+        let epoch = self.database.authority()?;
+        let head = self.database.state().transactions.head();
+        if head.meta.witnessed_lo().is_some_and(|lo| lo >= horizon) {
+            return Ok(ReceiptWitness::NotDue);
+        }
+        let floor = head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time);
+        let sample = self.database.db_log.sample_idle_time().await?;
+        if sample.lower() < horizon || sample.lower() <= floor || sample.lower() >= Timestamp(i64::MAX - 1) {
+            let within_uncertainty = match self.database.keeper_time_source() {
+                Some(time) => time.witness().await.is_ok_and(|witnessed| witnessed.upper() >= horizon),
+                None => false,
+            };
+            return Ok(if within_uncertainty { ReceiptWitness::RetrySoon } else { ReceiptWitness::NotDue });
+        }
+        let mut write = self.reserve_control(epoch, Record::Beacon)?;
+        let at = write.version;
+        write.idle_time = Some(sample);
+        self.commit_one(epoch, write).await?;
+        self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.idle_since = self.database.options.monotonic.now();
+        let mut flush = self.database.flush_writer();
+        while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
+        flush.publish_current_root(epoch).await?;
+        Ok(ReceiptWitness::Advanced(at))
     }
 
     pub(super) async fn append_genesis(

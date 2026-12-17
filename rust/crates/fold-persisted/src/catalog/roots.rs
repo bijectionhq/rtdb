@@ -272,13 +272,25 @@ async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRo
 pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalogs) -> Result<HeadState> {
     let database = registered.database();
     let fork = registered.fork();
-    if let Some(parent) = registered.inherited_parent_root()? {
+    let mut head = if let Some(parent) = registered.inherited_parent_root()? {
         let cap = fork.as_of();
         let exact = fork.cut.exact().map(|cut| (Version(cut.position), cut.time));
         let valid_time = fork.valid_time();
-        return open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await.map(|(head, _)| head);
+        open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await?.0
+    } else {
+        open_projected_birth(database, fork, catalogs).await?
+    };
+    if let Some(floor) = fork.witnessed_floor {
+        let meta = Arc::new(head.meta.witnessed(floor));
+        head = HeadState::from_parts(
+            head.catalog().clone(),
+            meta,
+            head.live().clone(),
+            head.snapshot().lineage_keys().clone(),
+        )?;
+        head = catalogs.following(head);
     }
-    open_projected_birth(database, fork, catalogs).await
+    Ok(head)
 }
 
 /// Opens the selected basis of an unprojected child through its registered birth reference.
@@ -340,6 +352,9 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
         return Err(refused("the fork root's census moment time does not match its birth time"));
     }
     let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: meta.head().system_time }), TrieConfig::default());
+    if let Some(floor) = fork.witnessed_floor {
+        meta = meta.witnessed(floor);
+    }
     let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)), live, catalogs.lineage_keys.clone())?;
     Ok(catalogs.following(head))
 }
@@ -768,7 +783,7 @@ mod tests {
             parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
             depth: 1, window: parent.readable_window(), birth_time, filtered: None,
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),
-            owed: Vec::new(), custody_edep: None,
+            owed: Vec::new(), custody_edep: None, witnessed_floor: Some(Timestamp(1234)),
         });
         let decode = |root: ColdRoot| match ColdRoot::decode(&root.encode().unwrap()).unwrap() {
             ColdRoot::Fork(fork) => fork,
@@ -777,6 +792,8 @@ mod tests {
 
         let reopened = open_projected_birth(CHILD, &decode(projected(2)), &catalogs).await.unwrap();
         assert_eq!(reopened.meta.inherited_birth_version(), Some(Version(2)));
+        assert_eq!(reopened.meta.witnessed_lo(), Some(Timestamp(1234)),
+            "a projected fork inherits the monotone witnessed floor so expiry never reverses");
         assert!(open_projected_birth(CHILD, &decode(projected(1)), &catalogs).await.is_err());
     }
 

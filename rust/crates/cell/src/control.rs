@@ -1184,6 +1184,17 @@ impl ControlHandler {
         records.bind_receipt_birth(cell, owner, birth, &pool).await
     }
 
+    async fn reclaim_receipt_births(&self, peer: Certified, witnessed_lo_micros: i64, limit: u32) -> Result<u64> {
+        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
+        self.plane.require_live_node(&peer, &pool).await?;
+        let cell = self.plane.desk.cell();
+        let records = self.plane.desk.records();
+        records.require_active_authority_cut(cell).await?;
+        records.advance_receipt_birth_floor(cell, rtdb_value::timestamp::Timestamp(witnessed_lo_micros)).await?;
+        let deleted = records.reclaim_expired_receipt_births(cell, (limit as usize).min(256)).await?;
+        Ok(deleted as u64)
+    }
+
     async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
@@ -1298,6 +1309,12 @@ impl Handler for ControlHandler {
                 Ok(birth) => Answer::ReceiptBirth(Some(birth)),
                 Err(error) => Answer::refused(&error),
             },
+            peer::Request::ReclaimReceiptBirths { witnessed_lo_micros, limit } => {
+                match self.reclaim_receipt_births(peer, witnessed_lo_micros, limit).await {
+                    Ok(deleted) => Answer::ReceiptBirthsReclaimed(deleted),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
             peer::Request::CreatePlaced { order, request } => match boxed_send(self.create_placed(peer, order, request)).await {
                 Ok(outcome) => Answer::Acted(outcome),
                 Err(error) => Answer::refused(&error),

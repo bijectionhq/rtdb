@@ -48,6 +48,7 @@ struct FinalWriter<'a> {
     label_column: Option<&'a str>,
     zone_map_salt: [u8; 32],
     zone_maps: Vec<PageZoneMap>,
+    earliest_retry_horizon: Option<Timestamp>,
     schema: &'a OutputSchema,
     arrow_schema: arrow_schema::SchemaRef,
     memory: &'a Arc<MemoryBudget>,
@@ -66,9 +67,13 @@ impl FinalWriter<'_> {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
         self.units.observe_page(batch, self.memory)?;
         let events = EventBatch::new(batch.clone())?;
+        let is_receipts = *self.table == rtdb_fold_core::temporal::time_map::receipts_table();
         let mut zm_builder = PageZoneMapBuilder::new(&self.zone_map_salt);
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
+            if is_receipts && let Some(horizon) = receipt_ref_horizon(&event)? {
+                self.earliest_retry_horizon = Some(self.earliest_retry_horizon.map_or(horizon, |min| min.min(horizon)));
+            }
             let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
             zm_builder.observe_event_ref_with_units(&event, self.label_column, &units);
         }
@@ -323,6 +328,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<Memory
         label_column: input.label_column.as_deref(),
         zone_map_salt,
         zone_maps: Vec::new(),
+        earliest_retry_horizon: None,
         schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
     };
     pages(&mut output)?;
@@ -337,13 +343,35 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<Memory
     let _metadata_serialization = memory.reserve(serialization)?;
     let iids = output.metadata.iid_prefixes();
     let (metadata, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-    let summary = rtdb_catalog::proto::publication::Summary { metadata: Some(details), ..Default::default() }
-        .with_iid_prefixes(iids);
+    let summary = rtdb_catalog::proto::publication::Summary {
+        metadata: Some(details),
+        earliest_retry_horizon: output.earliest_retry_horizon.map(|time| time.0),
+        ..Default::default()
+    }
+    .with_iid_prefixes(iids);
     let sink = input.spill.create().map_err(crate::invalid)?;
     let (sink, run_index) = metadata.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;
     let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
     let evidence = output.units.finish()?;
     Ok(Normalized { data, metadata, summary, run_index, unit_filter: evidence.filter, unit_set: evidence.set })
+}
+
+fn receipt_ref_horizon(event: &rtdb_format::event::EventRef<'_>) -> Result<Option<Timestamp>> {
+    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
+    use rtdb_format::event::EncodedEvent as _;
+    use rtdb_value::{logical::{LogicalType, ScalarType}, time::EventOp, value::Value};
+
+    if let Some(horizon) = event.retry_horizon {
+        return Ok(Some(horizon));
+    }
+    if event.header.op != EventOp::Put {
+        return Ok(None);
+    }
+    let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;
+    Ok(match key.as_ref() {
+        Value::Binary(key) => rtdb_value::retry_identity::horizon(key),
+        _ => None,
+    })
 }
 
 fn deterministic_unit_salt(seed: StatsSeed, table: &TableRef, recency: Option<rtdb_value::calendar::CivilDate>) -> [u8; 32] {

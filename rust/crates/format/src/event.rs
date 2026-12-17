@@ -23,6 +23,7 @@ pub const EVENT_ORIGIN_FIELD: &str = "_event_origin";
 pub const EVENT_POSITION_FIELD: &str = "_event_position";
 pub const WRITE_ADMISSION_FIELD: &str = "_write_admission";
 pub const DELETE_UNITS_FIELD: &str = "_delete_units";
+pub const RETRY_HORIZON_FIELD: &str = "_retry_horizon";
 
 pub fn entity_key_field() -> Field {
     Field::new(ENTITY_KEY_FIELD, DataType::Binary, false)
@@ -46,6 +47,10 @@ pub fn write_admission_field() -> Field {
 
 pub fn delete_units_field() -> Field {
     Field::new(DELETE_UNITS_FIELD, DataType::Binary, true)
+}
+
+pub fn retry_horizon_field() -> Field {
+    Field::new(RETRY_HORIZON_FIELD, DataType::Int64, true)
 }
 
 /// How an event segment stores assigned positions across all its pages.
@@ -373,6 +378,8 @@ pub trait EncodedEvent {
     fn admission_bytes(&self) -> Option<&[u8]> { None }
     /// The encoded units a delete depends on, where it carries any.
     fn delete_units(&self) -> Option<&[u8]> { None }
+    /// The bounded retry horizon carried by a receipt row, preserved across redaction.
+    fn retry_horizon(&self) -> Option<Timestamp> { None }
     /// Whether every column the event's put document holds is among `fields`.
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool;
     /// The put document's `name` cell under the column type `ty`, as `struct_field_cell` takes it of the decoded document.
@@ -424,6 +431,8 @@ pub struct PageEvent {
     pub op: EventOp,
     pub recency: Option<Timestamp>,
     pub(crate) origin: Option<EventOrigin>,
+    /// The bounded retry horizon carried by a receipt row, preserved across redaction.
+    pub retry_horizon: Option<Timestamp>,
     /// Whether the event still shows its protected evidence: its admission, and a delete's units.
     pub(crate) retains_admission: bool,
     /// `document_bytes`, once asked for, since compaction charges an event's document at each stage it passes.
@@ -495,6 +504,7 @@ pub struct EventRef<'a> {
     pub(crate) origin: Option<EventOrigin>,
     pub(crate) admission: Option<&'a [u8]>,
     pub(crate) units: Option<&'a [u8]>,
+    pub(crate) retry_horizon: Option<Timestamp>,
 }
 
 pub use rtdb_columnar::TextCell as PutText;
@@ -573,6 +583,7 @@ impl EncodedEvent for EventRef<'_> {
     fn origin(&self) -> Option<EventOrigin> { self.origin }
     fn admission_bytes(&self) -> Option<&[u8]> { self.admission }
     fn delete_units(&self) -> Option<&[u8]> { self.units }
+    fn retry_horizon(&self) -> Option<Timestamp> { self.retry_horizon }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.put.is_none_or(|put| put.within(fields)) }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
         let put = self.put.ok_or_else(|| invalid("Only a put event has document cells"))?;
@@ -642,6 +653,7 @@ impl EncodedEvent for PageEvent {
         self.page.units.as_ref().filter(|units| self.op == EventOp::Delete && self.retains_admission && units.is_valid(self.row))
             .map(|units| units.value(self.row))
     }
+    fn retry_horizon(&self) -> Option<Timestamp> { self.retry_horizon }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         self.put_ref().is_none_or(|put| put.within(fields))
     }

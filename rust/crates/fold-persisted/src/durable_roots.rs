@@ -65,6 +65,7 @@ const FORK: u8 = 2;
 const STAMPED_BIRTH: u8 = 4;
 const IMPORTED: u8 = 5;
 const OWING: u8 = 6;
+const WITNESSED_FLOOR: u8 = 7;
 
 /// A root: the catalog its `publish` names, exact at `through`, with `last_masking` the newest masking position at or
 /// below `through`, of a database `depth` forks deep.
@@ -130,6 +131,9 @@ pub struct ForkRoot {
     pub shared: Option<CappedFork>,
     pub owed: Vec<AppliedClosure>,
     pub custody_edep: Option<u64>,
+    /// Monotone keeper-witnessed lower bound carried across the fork so expiry never reverses
+    /// even when the fork adopts an older historical root or projects a filtered catalog.
+    pub witnessed_floor: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -255,6 +259,9 @@ pub struct ImportedRoot {
     pub root_publish: RootPublish,
     pub owed: Vec<AppliedClosure>,
     pub custody_edep: Option<u64>,
+    /// Monotone keeper-witnessed lower bound carried across the fork so expiry never reverses
+    /// even when the fork adopts an older historical root or projects a filtered catalog.
+    pub witnessed_floor: Option<Timestamp>,
 }
 
 impl ImportedRoot {
@@ -619,6 +626,14 @@ impl ColdRoot {
             owing.put_slice(&bytes);
             bytes = owing.into();
         }
+        if let Self::Fork(ForkRoot { witnessed_floor: Some(floor), .. }) = self {
+            let mut floored = BytesMut::with_capacity(10 + bytes.len());
+            floored.put_u8(FORMAT);
+            floored.put_u8(WITNESSED_FLOOR);
+            floored.put_i64(floor.0);
+            floored.put_slice(&bytes);
+            bytes = floored.freeze();
+        }
         let dependency = match self {
             Self::Empty { custody_edep, .. } => *custody_edep,
             Self::Fork(fork) => fork.custody_edep,
@@ -721,11 +736,23 @@ impl ColdRoot {
             3 => Err(malformed("The covered birth root tag is retired")),
             STAMPED_BIRTH if bytes.remaining() >= 8 => {
                 let dependency = bytes.get_u64();
-                if !matches!(bytes, [FORMAT, EMPTY | FORK | IMPORTED | OWING, ..]) {
+                if !matches!(bytes, [FORMAT, EMPTY | FORK | IMPORTED | OWING | WITNESSED_FLOOR, ..]) {
                     return Err(malformed("A stamped root requires one bare birth root"));
                 }
                 let mut root = Self::decode(bytes)?;
                 root.set_birth_custody_edep(dependency)?;
+                Ok(root)
+            }
+            WITNESSED_FLOOR if bytes.remaining() >= 10 => {
+                let floor = Timestamp(bytes.get_i64());
+                if !matches!(bytes, [FORMAT, FORK | OWING, ..]) {
+                    return Err(malformed("A witnessed-floor wrapper requires one fork root"));
+                }
+                let mut root = Self::decode(bytes)?;
+                match &mut root {
+                    Self::Fork(fork) if fork.witnessed_floor.is_none() => fork.witnessed_floor = Some(floor),
+                    _ => return Err(malformed("A witnessed-floor wrapper applies once to a fork root")),
+                }
                 Ok(root)
             }
             OWING => {
@@ -839,7 +866,10 @@ impl ColdRoot {
                     }
                     _ => return Err(malformed("a fork root's catalog image is malformed")),
                 };
-                let fork = ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, birth_time, filtered, shared, owed: Vec::new(), custody_edep: None };
+                let fork = ForkRoot {
+                    parent: Uuid::from_bytes(parent), at, root, cut, depth, window, birth_time, filtered, shared,
+                    owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+                };
                 fork.check_catalog()?;
                 Ok(Self::Fork(fork))
             }
@@ -1567,7 +1597,7 @@ mod tests {
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None,
-            owed: Vec::new(), custody_edep: None,
+            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         };
         let as_of = ColdRoot::Fork(ForkRoot {
             cut: ForkCut::Exact { position: 4, time: Timestamp(5), cap: Some(Timestamp(6)), valid_time: None },
@@ -1622,7 +1652,7 @@ mod tests {
             let mut fork = ForkRoot {
                 parent: Uuid::from_u128(2), at: 7, root: [1; 32],
                 cut: ForkCut::Exact { position: 4, time, cap: Some(asked), valid_time: Some(Timestamp(77)) },
-                depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None,
+                depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             };
             assert_eq!(fork.genesis_cap_time(), signed);
             fork.cut = fork.loss_cut(Uuid::from_u128(9));
@@ -1638,7 +1668,7 @@ mod tests {
         let lost = Uuid::from_u128(9);
         let mut fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
-            depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None,
+            depth: 4, window: DAY, birth_time: Timestamp(42), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         };
         for (cap, valid_time) in [(None, None), (Some(Timestamp(6)), None), (None, Some(Timestamp(0))), (Some(Timestamp(6)), Some(Timestamp(-1)))] {
             fork.cut = ForkCut::Exact { position: 4, time: Timestamp(5), cap, valid_time };
@@ -2083,9 +2113,9 @@ mod tests {
         let root = RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: debt.clone() };
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1, window: DAY,
-            birth_time: Timestamp(42), filtered: None, shared: None, owed: debt.clone(), custody_edep: None,
+            birth_time: Timestamp(42), filtered: None, shared: None, owed: debt.clone(), custody_edep: None, witnessed_floor: None,
         };
-        let stamped = ForkRoot { custody_edep: Some(4), ..fork.clone() };
+        let stamped = ForkRoot { custody_edep: Some(4), witnessed_floor: Some(Timestamp(999)), ..fork.clone() };
         for owing in [ColdRoot::Root(root.clone()), ColdRoot::Fork(fork.clone()), ColdRoot::Fork(stamped)] {
             let encoded = owing.encode().unwrap();
             assert_eq!(ColdRoot::decode(&encoded).unwrap(), owing);

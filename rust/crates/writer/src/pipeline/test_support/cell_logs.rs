@@ -174,7 +174,7 @@ impl CellLogs {
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
         let birth_time = self.keeper_time(parent).witness().await?.upper();
-        let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time, filtered: None, shared: None, owed: Vec::new(), custody_edep: None };
+        let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time, filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
         rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), child, &cold, None).await?;
         self.observer(child).adopt_fork(cold.root.clone(), basis).await.map_err(write_anomaly)?;

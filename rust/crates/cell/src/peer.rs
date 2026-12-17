@@ -133,6 +133,8 @@ pub enum Request {
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
     ReadReceiptBirth(rtdb_cell_records::records::ReceiptBirthOwner),
     BindReceiptBirth { owner: rtdb_cell_records::records::ReceiptBirthOwner, birth: rtdb_cell_records::records::ReceiptBirth },
+    /// Live data-pool node advances Control's monotone keeper-witnessed floor and sweeps up to `limit` expired bounded births.
+    ReclaimReceiptBirths { witnessed_lo_micros: i64, limit: u32 },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -208,6 +210,7 @@ pub enum Answer {
     Maintenance { owed: bool },
     ScopeJob(HoldCloseOutcome),
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
+    ReceiptBirthsReclaimed(u64),
 }
 
 impl Answer {
@@ -234,7 +237,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } =>
+        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::ReclaimReceiptBirths { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,

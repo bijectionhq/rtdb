@@ -18,9 +18,10 @@ pub use derived_lane::{
 pub use driver::{CycleDriver, CycleHandle, CycleWorker};
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use job::{
-    CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank, MASK_REWRITES_PER_PLAN, RecencyMode,
-    available_jobs, available_jobs_erasing, available_jobs_purging, cap_rewrite, capped_files_remain, inherited_files_remain,
-    masked_files_remain, plan_compaction_jobs, plan_fork_cap_jobs, plan_mask_jobs, plan_purge_jobs,
+    CapRewrite, CompactionInput, CompactionJob, FORK_CAP_REWRITES_PER_PLAN, JobRank, MASK_REWRITES_PER_PLAN,
+    RECEIPT_RECLAMATION_REWRITES_PER_PLAN, RecencyMode, available_jobs, available_jobs_erasing, available_jobs_purging,
+    cap_rewrite, capped_files_remain, inherited_files_remain, masked_files_remain, plan_compaction_jobs,
+    plan_fork_cap_jobs, plan_mask_jobs, plan_purge_jobs, plan_receipt_reclamation_jobs,
 };
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
 

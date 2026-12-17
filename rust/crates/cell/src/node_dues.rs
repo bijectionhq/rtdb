@@ -917,6 +917,7 @@ impl DueExecutor for NodeDueExecutor {
                 HeadFireState::Suspended => Ok(FireOutcome::Deferred),
                 HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
             },
+            DuePurpose::ReceiptReclamation { .. } => self.maintain(db, &MaintenanceWork::Pass).await,
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
             DuePurpose::RowDeadline(_) => {
                 Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner"))

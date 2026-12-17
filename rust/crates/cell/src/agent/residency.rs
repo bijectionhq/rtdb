@@ -84,6 +84,7 @@ pub struct NodeServing {
     databases: Arc<dyn WriterDatabases>,
     jobs: Arc<JobDispatcher>,
     attachments: Arc<dyn LocalAttachments>,
+    control: Arc<crate::peer::control_client::ControlLifecycleClient>,
     residency: Arc<Residency>,
     /// This node's pool reads: the databases it follows to serve reads of databases it does not write.
     reads: crate::pool_reads::PoolReads,
@@ -99,6 +100,7 @@ impl NodeServing {
         me: Weak<Self>, monotonic: Arc<dyn Monotonic>, acts: Arc<LifecycleActs>, seats: Arc<Seats>,
         presence: Arc<NodePresence>, standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>,
         jobs: Arc<JobDispatcher>, attachments: Arc<dyn LocalAttachments>,
+        control: Arc<crate::peer::control_client::ControlLifecycleClient>,
         options: &AgentOptions,
     ) -> Self {
         let admission = Admission::new(options.admission, Arc::clone(&monotonic));
@@ -108,7 +110,7 @@ impl NodeServing {
         });
         Self {
             residency: Arc::clone(acts.residency()),
-            me, monotonic, acts, seats, presence, standing, databases, jobs, attachments, reads,
+            me, monotonic, acts, seats, presence, standing, databases, jobs, attachments, control, reads,
             admission,
             cover_failures: AtomicU64::new(0),
             job_delay: options.job_every,
@@ -581,10 +583,25 @@ impl NodeServing {
         }
         let cancellation = seat.bind_maintenance()?;
         seat.writer().flush().await?;
+        let mut retry_witness = false;
+        if let Some(root) = rtdb_maintenance::jobs::JobWriter::job_root(seat.writer()).await?
+            && let Some(earliest) = self.jobs.domain_jobs().pending_receipt_witness(db.0, root).await?
+        {
+            retry_witness = matches!(
+                seat.advance_receipt_witness(earliest).await?,
+                rtdb_writer::writer::ReceiptWitness::RetrySoon,
+            );
+        }
         let owed = self.jobs.pass(db.0, seat.writer(), &cancellation).await?;
         if cancellation.is_cancelled() { return Err(not_held()); }
+        if let Some(root) = rtdb_maintenance::jobs::JobWriter::job_root(seat.writer()).await?
+            && let Some(witnessed_lo) = self.jobs.domain_jobs().witnessed_lo(db.0, root).await?
+            && let Err(error) = self.control.reclaim_expired_receipt_births(witnessed_lo, 64).await
+        {
+            tracing::debug!(%db, code = %error.code, "Could not advance Control receipt-birth floor");
+        }
         let _hold = hold;
-        Ok(owed)
+        Ok(owed || retry_witness)
     }
 
     pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::peer::HoldCloseOutcome> {

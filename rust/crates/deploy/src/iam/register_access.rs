@@ -89,6 +89,7 @@ pub(super) fn bucket_denials() -> Vec<Statement> {
         ].into_iter().flatten()
     }).collect();
     let receipt_birth = cell_family(ControlFamily::PrincipalReceiptBirth.declaration());
+    let receipt_birth_floor = cell_family(ControlFamily::PrincipalReceiptBirthFloor.declaration()).resource();
     let authority_cut = cell_family(ControlFamily::AuthorityCut.declaration()).resource();
     statements.splice(3..3, [
         Statement::deny("DenyForeignPrincipalReceiptBirthAccess",
@@ -96,6 +97,11 @@ pub(super) fn bucket_denials() -> Vec<Statement> {
             vec![receipt_birth.resource()], Condition::OutsideControl),
         Statement::deny("DenyPrincipalReceiptBirthSwap", vec!["s3:PutObject"],
             vec![receipt_birth.resource()], Condition::CompareAndSwap),
+        Statement::deny("DenyForeignPrincipalReceiptBirthFloorAccess",
+            vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"],
+            vec![receipt_birth_floor.clone()], Condition::OutsideControl),
+        Statement::deny("DenyPrincipalReceiptBirthFloorRemoval",
+            vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![receipt_birth_floor], None),
         Statement::deny("DenyForeignAuthorityCutAccess", vec!["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"],
             vec![authority_cut.clone()], Condition::OutsideControl),
         Statement::deny("DenyAuthorityCutRemoval", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![authority_cut], None),

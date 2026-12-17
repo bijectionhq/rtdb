@@ -518,9 +518,20 @@ impl ErasureView<'_> {
             ending: None,
             disposal_remaining: false,
         };
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let catalog = state.transactions.head().catalog();
+        let earliest_receipt_reclamation_micros = if catalog.table_catalog().entry(&receipts).is_some() {
+            catalog.tries(&receipts).await?
+                .files().iter()
+                .filter_map(|file| file.descriptor.summary.as_ref().and_then(|summary| summary.earliest_retry_horizon))
+                .min()
+        } else {
+            None
+        };
         let extra = crate::due::DeriveInput {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
+            earliest_receipt_reclamation_micros,
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);

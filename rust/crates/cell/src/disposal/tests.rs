@@ -279,6 +279,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::ReservationLimits
             | rtdb_cell_records::records::ControlFamily::TerminalPrincipalRevocation
             | rtdb_cell_records::records::ControlFamily::PrincipalReceiptBirth
+            | rtdb_cell_records::records::ControlFamily::PrincipalReceiptBirthFloor
             | rtdb_cell_records::records::ControlFamily::AuthorityCut
             | rtdb_cell_records::records::ControlFamily::FenceEnrollment
             | rtdb_cell_records::records::ControlFamily::FenceLineage

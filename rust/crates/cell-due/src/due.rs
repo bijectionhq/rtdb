@@ -51,6 +51,9 @@ pub fn due_commit(set: &DueSet) -> Vec<Due> {
             DuePurpose::RowExpiry { at_micros } => {
                 items.push(Due { kind: DueKind::RowExpiry, at: crate::due_queue::pacing_millis(*at_micros) });
             }
+            DuePurpose::ReceiptReclamation { at_micros } => {
+                items.push(Due { kind: DueKind::Maintenance, at: crate::due_queue::pacing_millis(*at_micros) });
+            }
             _ => {}
         }
     }
@@ -86,6 +89,12 @@ mod tests {
         let set = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10_001 }]);
         assert_eq!(due_commit(&set), [Due { kind: DueKind::RowExpiry, at: 11 }]);
         assert_eq!(DueKind::RowExpiry.as_str(), "row_expiry");
+    }
+
+    #[test]
+    fn receipt_reclamation_arms_maintenance_at_or_after_earliest_horizon() {
+        let set = DueSet::from_iter([DuePurpose::ReceiptReclamation { at_micros: 10_001 }]);
+        assert_eq!(due_commit(&set), [Due { kind: DueKind::Maintenance, at: 11 }]);
     }
 
     #[test]

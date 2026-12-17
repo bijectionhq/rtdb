@@ -95,9 +95,9 @@
 -- Control conditionally creates the immutable birth binding and reads the winning row on a concurrent create.
 -- The issued key in the row carries its own horizon, so the binding records none and no later request can extend, remove or introduce one.
 -- The same immutable claim records the first quorum position of the original log, the authenticated receipt namespace and the lineage-derived anchor.
--- A binding is never deleted, because Control holds no witnessed time of the original log and could not tell a deleted binding from a key never used.
--- A key past its horizon keeps its binding, and the original database refuses it KeyExpired with prior use unknown, so it is never admitted at another birth.
--- The directory therefore grows by one row for each client key used in the cell.
+-- A perpetual binding is never deleted. A bounded binding may be deleted only after Control durably advances its non-deletable monotone keeper-witnessed lower bound (`PrincipalReceiptBirthFloor`) to or past the key's embedded horizon.
+-- Live data-pool nodes supply keeper-witnessed lower bounds (`ReclaimReceiptBirths`) and never a host wall clock. Both lookup and bind check `PrincipalReceiptBirthFloor` before and after touching `PrincipalReceiptBirth`, so a deleted or concurrently resurrected expired bounded binding refuses KeyExpired with prior use unknown and can never be misread as unused or rebound to another database.
+-- Retained bindings therefore grow only for perpetual keys and unexpired bounded keys.
 -- A changed name cannot replace that binding, and unreadable or conflicting evidence leaves prior use unknown.
 -- Nodes, followers, workers and ingress cannot read or enumerate the directory through the backing store.
 -- The directory is independent of database disposal.

@@ -153,12 +153,25 @@ impl CompactionJob {
         self.absorbs_erase.is_none() && matches!(self.inputs.as_slice(), [input] if input.trie.owned.is_some())
     }
 
+    /// Whether this job rewrites one quiet `rtdb$receipts` file alone to reclaim expired bounded receipts.
+    pub fn is_receipt_reclamation_rewrite(&self) -> bool {
+        self.table == rtdb_fold_core::temporal::time_map::receipts_table()
+            && self.retry_floor.is_some()
+            && self.absorbs_erase.is_none()
+            && self.purge.is_none()
+            && self.horizon.is_none()
+            && !self.is_mask_rewrite()
+            && !self.is_cap_rewrite()
+            && matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1)
+    }
+
     /// Where the planner orders this job, `indexed` saying whether its table declares an accelerated index.
     pub fn rank(&self, indexed: bool) -> JobRank {
         if self.absorbs_erase.is_some() || self.purge.is_some() { JobRank::Erasure }
         else if self.is_mask_rewrite() { JobRank::Unmask }
         else if self.is_cap_rewrite() { if indexed { JobRank::RestoreIndexes } else { JobRank::Materialize } }
         else if self.is_horizon_rewrite() { JobRank::Horizon }
+        else if self.is_receipt_reclamation_rewrite() { JobRank::ReceiptReclamation }
         else { JobRank::Compaction }
     }
     pub fn table(&self) -> &TableRef { &self.table }
@@ -203,6 +216,9 @@ pub enum JobRank {
     RestoreIndexes,
     Compaction,
     Horizon,
+    /// A rewrite of one quiet `rtdb$receipts` file whose earliest bounded retry horizon the folded witnessed bound
+    /// reached, below ordinary compaction and horizon pruning and withheld when closed-unit removal is behind.
+    ReceiptReclamation,
     /// A cap rewrite of a table no accelerator answers for.
     Materialize,
 }
@@ -301,8 +317,15 @@ pub(crate) async fn plan_catalog_tables<'a>(
             }
         }
         if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
+            let retry_floor = meta.as_ref().and_then(DbHead::witnessed_lo);
+            if let Some(floor) = retry_floor {
+                let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();
+                jobs.extend(plan_receipt_reclamation_jobs(
+                    &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), floor,
+                )?);
+            }
             for job in &mut jobs[planned..] {
-                job.retry_floor = meta.as_ref().and_then(DbHead::witnessed_lo);
+                job.retry_floor = retry_floor;
             }
         }
     }
@@ -446,6 +469,60 @@ pub fn plan_fork_cap_jobs(
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
                 inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+            })
+        })
+        .collect()
+}
+
+/// The most quiet `rtdb$receipts` files rewritten alone for bounded receipt reclamation per plan.
+pub const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;
+
+/// Pure planner for quiet `rtdb$receipts` files above level 0 whose earliest bounded retry horizon `retry_floor`
+/// has reached and that no other job in `taken` consumes. Rewrites at most
+/// [`RECEIPT_RECLAMATION_REWRITES_PER_PLAN`] files alone under the next epoch of each file's trie key.
+/// Perpetual-only files carry no `earliest_retry_horizon` and are never selected.
+pub fn plan_receipt_reclamation_jobs(
+    tries: &TableTries,
+    base: Version,
+    witness: Option<Version>,
+    mask: Option<&Arc<LineageErasures>>,
+    taken: &BTreeSet<ObjectName>,
+    fold: Option<&DbHead>,
+    retry_floor: Timestamp,
+) -> Result<Vec<CompactionJob>> {
+    if *tries.table() != rtdb_fold_core::temporal::time_map::receipts_table() {
+        return Ok(Vec::new());
+    }
+    tries.files().iter()
+        .filter(|file| {
+            file.meta.level >= 1
+                && !taken.contains(&file.meta.object.name)
+                && (witness.is_some() || !file.tainted)
+                && file.descriptor.summary.as_ref()
+                    .and_then(|summary| summary.earliest_retry_horizon)
+                    .is_some_and(|horizon| retry_floor >= Timestamp(horizon))
+        })
+        .take(RECEIPT_RECLAMATION_REWRITES_PER_PLAN)
+        .map(|file| {
+            let meta = &file.meta;
+            let input = CompactionInput::from_file(file, tries.table(), fold)?;
+            let epoch = input.trie.key.epoch().checked_add(1)
+                .filter(|epoch| *epoch <= i64::MAX as u64)
+                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
+            let output = input.trie.key.clone().with_epoch(epoch);
+            Ok(CompactionJob {
+                table: tries.table().clone(),
+                base,
+                part: meta.part.clone(),
+                output,
+                recency_mode: RecencyMode::Preserve,
+                inputs: vec![input],
+                absorbs_erase: if file.tainted { witness } else { None },
+                horizon: None,
+                certifies_pruning: false,
+                retry_floor: Some(retry_floor),
+                mask: mask.cloned(),
+                purge: None,
             })
         })
         .collect()
@@ -666,5 +743,89 @@ pub(crate) mod tests {
         let (rewrite, compaction) = (rewrite.rank(meta.declares_accelerators(&ordered)), compaction.rank(meta.declares_accelerators(&plain)));
         assert_eq!((rewrite, compaction), (JobRank::RestoreIndexes, JobRank::Compaction));
         assert!(rewrite < compaction);
+    }
+
+    #[tokio::test]
+    async fn quiet_receipt_files_are_planned_once_witnessed_lo_reaches_earliest_horizon_and_never_loop_on_perpetual_files() {
+        use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
+        use rtdb_fold_persisted::catalog::PageCache;
+        use rtdb_value::{coord::SpaceId, object::PhysicalObjectName};
+
+        let table = rtdb_fold_core::temporal::time_map::receipts_table();
+        let make_file = |seq: u64, earliest_retry_horizon: Option<i64>| {
+            let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+            let name = PhysicalObjectName { sequence: seq, ..producer }.history_name();
+            let metadata = PhysicalObjectName { sequence: seq + 10_000, ..producer }.history_name();
+            let object = |name: ObjectName| Some(publication::PhysicalObject {
+                name: Some(name.into()), length: Some(128), sha256: Some(vec![seq as u8; 32]), ..Default::default()
+            });
+            publication::File {
+                data: object(name),
+                metadata: object(metadata),
+                trie_key: Some(TrieKey::new(1, None, Vec::new(), Version(seq)).unwrap().to_string()),
+                summary: Some(publication::Summary { earliest_retry_horizon, ..Default::default() }),
+                ..Default::default()
+            }
+        };
+        let build_tries = |files: Vec<publication::File>, erase_after_first: bool| {
+            let table = table.clone();
+            async move {
+                let store = rtdb_unit_store::memory::writer();
+                let mut catalog = BoundedCatalog::empty(
+                    SpaceId([1; 32]),
+                    TableCatalog::default().with_entries_for([table.clone()]).unwrap(),
+                    store,
+                    rtdb_keys::memory::object_name_key(),
+                    PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+                );
+                let oid = catalog.table_catalog().entry(&table).unwrap().oid;
+                let mut version = 1u64;
+                for (index, file) in files.into_iter().enumerate() {
+                    let flushed = Version(index as u64);
+                    let publication = Publication {
+                        table_oid: oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(),
+                        tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
+                        drop_markers_below: None, absorbs_erase: None, horizon: None,
+                    };
+                    let record = PublishRecord::new(&publication, vec![file]).unwrap();
+                    catalog = catalog.step(Version(version), &CatalogEvent::Publish(record)).unwrap();
+                    version += 1;
+                    if erase_after_first && index == 0 {
+                        catalog = catalog.step(Version(version), &CatalogEvent::Erase(table.clone())).unwrap();
+                        version += 1;
+                    }
+                }
+                catalog.tries(&table).await.unwrap()
+            }
+        };
+
+        // File 1 (horizon 50) is tainted by an erase after it; file 2 (100), file 3 (200), file 4 (perpetual) are clean.
+        let tries = build_tries(vec![
+            make_file(1, Some(50)),
+            make_file(2, Some(100)),
+            make_file(3, Some(200)),
+            make_file(4, None),
+        ], true).await;
+
+        assert!(plan_receipt_reclamation_jobs(&tries, Version(10), None, None, &BTreeSet::new(), None, Timestamp(99)).unwrap().is_empty(),
+            "tainted file waits for witness and untainted bounded files have horizons above floor");
+
+        let at_100 = plan_receipt_reclamation_jobs(&tries, Version(10), None, None, &BTreeSet::new(), None, Timestamp(100)).unwrap();
+        assert_eq!(at_100.len(), 1);
+        assert_eq!(at_100[0].inputs[0].meta.object.name.seq, 2);
+        assert_eq!(at_100[0].rank(false), JobRank::ReceiptReclamation);
+        assert_eq!(at_100[0].output.epoch(), 1);
+
+        // Once the expired file is replaced by a perpetual-only file (earliest_retry_horizon = None), no loop is planned.
+        let after = build_tries(vec![
+            make_file(10, None),
+            make_file(3, Some(200)),
+            make_file(4, None),
+        ], false).await;
+        assert!(plan_receipt_reclamation_jobs(&after, Version(11), None, None, &BTreeSet::new(), None, Timestamp(100)).unwrap().is_empty());
+
+        // Exclusive closed-unit removal withholds receipt reclamation jobs.
+        let offered = offer(vec![at_100[0].clone(), purging("plain", 7, 300)], &BTreeSet::new(), true);
+        assert_eq!(order(&offered), [7]);
     }
 }

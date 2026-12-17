@@ -338,12 +338,13 @@ impl LiveTable {
     }
 
     pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
-        let mut events = Vec::new();
+        let mut events: Vec<(StoredEvent, Option<Timestamp>)> = Vec::new();
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let mut event = batch.view().read_event(row)?;
+                let horizon = batch.view().retry_horizon(row).or_else(|| receipt_horizon(&self.table, &event));
                 match stored_event_mask(erased, &self.table, &event) {
                     EventMask::Erase => {
                         event.operation = StoredOperation::Erase;
@@ -372,15 +373,17 @@ impl LiveTable {
                     }
                     _ => {}
                 }
-                events.push(event);
+                events.push((event, horizon));
             }
         }
         if !masked { return Ok(None); }
         let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
-        for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
-            let rows = IndexBatch::copy_events(group, &self.column_types, memory)?;
+        for group in events.chunk_by(|a, b| a.0.system_from == b.0.system_from) {
+            let group_events: Vec<StoredEvent> = group.iter().map(|(event, _)| event.clone()).collect();
+            let group_horizons: Vec<Option<Timestamp>> = group.iter().map(|(_, horizon)| *horizon).collect();
+            let rows = IndexBatch::copy_events_with_retry_horizons(&group_events, &self.column_types, &group_horizons, memory)?;
             let write = TableWrite::new((*self.column_types).clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
-            rebuilt = rebuilt.append(&write, group[0].system_from)?;
+            rebuilt = rebuilt.append(&write, group_events[0].system_from)?;
         }
         Ok(Some((rebuilt, tombstones)))
     }
@@ -553,7 +556,11 @@ impl LiveTable {
             from_field(op)?;
         }
         let include_positions = self.relation.iter().any(|(_, batch)| batch.view().has_position_column());
-        let evidence: Vec<_> = [rtdb_format::event::write_admission_field(), rtdb_format::event::delete_units_field()].into_iter()
+        let evidence: Vec<_> = [
+            rtdb_format::event::write_admission_field(),
+            rtdb_format::event::delete_units_field(),
+            rtdb_format::event::retry_horizon_field(),
+        ].into_iter()
             .filter(|field| self.relation.iter().any(|(_, batch)| batch.arrow().column_by_name(field.name()).is_some())).collect();
         let schema = if include_origins || include_positions || !evidence.is_empty() {
             let mut fields = schema.fields().to_vec();
@@ -777,7 +784,8 @@ impl BlockPages<'_> {
                     array
                 }
                 None if [
-                    rtdb_format::event::EVENT_ORIGIN_FIELD, rtdb_format::event::WRITE_ADMISSION_FIELD, rtdb_format::event::DELETE_UNITS_FIELD,
+                    rtdb_format::event::EVENT_ORIGIN_FIELD, rtdb_format::event::WRITE_ADMISSION_FIELD,
+                    rtdb_format::event::DELETE_UNITS_FIELD, rtdb_format::event::RETRY_HORIZON_FIELD,
                 ].contains(&field.name().as_str()) => {
                     let bytes = input.num_rows().checked_mul(64).and_then(|bytes| bytes.checked_add(1024))
                         .ok_or_else(|| invalid("Page row allocation overflow"))?;
@@ -865,4 +873,11 @@ pub(super) fn has_run_end(data_type: &DataType) -> bool {
         DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) => has_run_end(field.data_type()),
         _ => false,
     }
+}
+
+fn receipt_horizon(table: &TableRef, event: &StoredEvent) -> Option<Timestamp> {
+    if *table != rtdb_fold_core::temporal::time_map::receipts_table() { return None; }
+    let StoredOperation::Put(document) = &event.operation else { return None; };
+    let Some(Value::Binary(key)) = document.get(rtdb_fold_core::temporal::time_map::RECEIPT_KEY) else { return None; };
+    rtdb_value::retry_identity::horizon(key)
 }

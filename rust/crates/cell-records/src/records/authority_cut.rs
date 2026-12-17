@@ -90,7 +90,9 @@ impl Family {
             Self::Births => &[C::GenesisDatabase, C::Name, C::NameBinding, C::NameIndex, C::RouteName],
             Self::Publications => &[C::ForkDisposition],
             Self::Revocations => &[C::TerminalPrincipalRevocation],
-            Self::Receipts => &[C::Receipt, C::ReceiptWatermark, C::PrincipalReceiptBirth, C::LifecycleRetry],
+            Self::Receipts => &[
+                C::Receipt, C::ReceiptWatermark, C::PrincipalReceiptBirth, C::PrincipalReceiptBirthFloor, C::LifecycleRetry,
+            ],
             Self::RevocationFolds | Self::Staging | Self::Pins | Self::Tickets | Self::HeldAnswers | Self::Logs
             | Self::Checkpoints | Self::Backups => BORN,
             Self::Ingress | Self::Egress | Self::Relays => &[C::GrantRoots, C::Route, C::NameBinding],
