@@ -70,6 +70,7 @@
 -- A truncated inventory page without an advancing continuation refuses the listing, including when S3 version inventory lacks a key marker.
 -- Version inventory and erasure require an explicit final page with no continuation.
 -- Version inventory and erasure reject grouped pages and conflicting bucket, prefix, key marker or version marker echoes.
+-- S3 version inventory and erasure count versions and delete markers together against the requested page limit and any smaller limit declared in the response.
 -- Every listed version key, delete marker key and nonempty next key marker must start with the requested S3 prefix.
 -- S3 erasure validates the page before deleting any listed version or delete marker for the exact key.
 -- Missing keys or missing or empty identifiers on matching entries refuse erasure.

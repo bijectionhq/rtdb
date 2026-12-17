@@ -622,10 +622,10 @@ async fn list_version_page(
         }
     }
     let page = request.send().await.map_err(|error| map_sdk_error(request_key, error))?;
-    if !version_request_matches(&page, bucket, physical_prefix, markers) {
+    if !version_request_matches(&page, bucket, physical_prefix, markers, max_keys) {
         return Err(Error::Remote {
             key: request_key.to_string(),
-            message: "S3 version listing does not match the requested scope or markers".into(),
+            message: "S3 version listing does not match the requested scope, markers or page bound".into(),
         });
     }
     Ok(page)
@@ -636,8 +636,12 @@ fn version_request_matches(
     bucket: &str,
     prefix: Option<&str>,
     markers: Option<&VersionMarkers>,
+    max_keys: i32,
 ) -> bool {
-    page.name().is_none_or(|name| name == bucket)
+    let bound = page.max_keys().unwrap_or(max_keys).min(max_keys);
+    let returned = page.versions().len() + page.delete_markers().len();
+    usize::try_from(bound).is_ok_and(|limit| returned <= limit)
+        && page.name().is_none_or(|name| name == bucket)
         && page.prefix().is_none_or(|value| value == prefix.unwrap_or_default())
         && page.key_marker().is_none_or(|key| key == markers.map_or("", |m| m.key.as_str()))
         && page.version_id_marker().is_none_or(|id| id == markers.and_then(|m| m.version.as_deref()).unwrap_or_default())
@@ -1475,6 +1479,16 @@ mod tests {
                 ("POST /test-bucket/fork?uploadId=fixture-upload", "", "<CompleteMultipartUploadResult><ETag>\"fixture-unit\"</ETag></CompleteMultipartUploadResult>"),
                 ("GET /test-bucket?versions", "", concat!(
                     "<ListVersionsResult><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>fork</Key><VersionId>data</VersionId><Size>4</Size></Version>",
+                    "<DeleteMarker><Key>fork</Key><VersionId>marker</VersionId></DeleteMarker></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated><MaxKeys>1</MaxKeys>",
+                    "<Version><Key>fork</Key><VersionId>data</VersionId></Version>",
+                    "<DeleteMarker><Key>fork</Key><VersionId>marker</VersionId></DeleteMarker></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated>",
                     "<Version><Key>fork</Key><VersionId>data</VersionId></Version>",
                     "<DeleteMarker><Key>fork</Key><VersionId>marker</VersionId></DeleteMarker></ListVersionsResult>",
                 )),
@@ -1559,6 +1573,8 @@ mod tests {
             let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap();
             assert!(matches!(result, CreateOutcome::Created(_)));
             assert_eq!(parts.load(Ordering::SeqCst), 1);
+            assert!(matches!(store.list_versions(None, None, 1).await, Err(Error::Remote { .. })));
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
             assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
             assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
@@ -1573,13 +1589,28 @@ mod tests {
     }
 
     #[test]
+    fn version_listing_counts_versions_and_delete_markers_against_both_limits() {
+        use aws_sdk_s3::types::{DeleteMarkerEntry, ObjectVersion};
+
+        let page = ListObjectVersionsOutput::builder()
+            .versions(ObjectVersion::builder().key("dir/a").version_id("data").build())
+            .delete_markers(DeleteMarkerEntry::builder().key("dir/a").version_id("marker").build());
+        let accepts = |page, limit| version_request_matches(&page, "bucket", Some("dir/"), None, limit);
+        assert!(accepts(page.clone().build(), 2));
+        assert!(accepts(page.clone().max_keys(2).build(), 3));
+        assert!(!accepts(page.clone().max_keys(3).build(), 1));
+        assert!(!accepts(page.clone().max_keys(1).build(), 2));
+        assert!(!accepts(page.max_keys(-1).build(), 2));
+    }
+
+    #[test]
     fn version_listing_requires_matching_scope_and_request_markers() {
         let start = ListObjectVersionsOutput::builder().prefix("").key_marker("").version_id_marker("").build();
-        assert!(version_request_matches(&start, "bucket", None, None));
+        assert!(version_request_matches(&start, "bucket", None, None, 1));
         let markers = VersionMarkers { key: "dir/a".into(), version: Some("two".into()) };
         let request = ListObjectVersionsOutput::builder().name("bucket").prefix("dir/")
             .key_marker("dir/a").version_id_marker("two");
-        let matches = |page| version_request_matches(&page, "bucket", Some("dir/"), Some(&markers));
+        let matches = |page| version_request_matches(&page, "bucket", Some("dir/"), Some(&markers), 1);
         assert!(matches(request.clone().next_key_marker("dir/b").build()));
         assert!(matches(request.clone().build()));
         for page in [
