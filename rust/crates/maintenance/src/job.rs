@@ -517,6 +517,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         && files.iter().filter(|file| file.meta.class == FileClass::Historical).take(4).count() == 4
     {
         files.sort_by(|a, b| a.trie.key.scan_precedence().cmp(&b.trie.key.scan_precedence()));
+        let mut best = None;
         for run in files.windows(4) {
             let last = &run[3].trie.key;
             let Some(date) = last.recency() else { continue };
@@ -531,6 +532,18 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
             if run.iter().any(|file| file.trie.data_file_size > smallest.saturating_mul(2)) {
                 continue;
             }
+            // All candidates remove three descriptors. Prefer fewer input bytes
+            // while old roots may still retain the entire input generation.
+            let missing = run.iter().filter(|file| file.trie.metadata_file_size.is_none()).count();
+            let known = run.iter().map(|file| i128::from(file.trie.data_file_size)
+                + i128::from(file.trie.metadata_file_size.unwrap_or_default())).sum::<i128>();
+            let cost = (missing, known);
+            if best.is_none_or(|(previous, _)| cost < previous) {
+                best = Some((cost, run));
+            }
+        }
+        if let Some((_, run)) = best {
+            let last = &run[3].trie.key;
             // Reuse the last scan position in a fresh epoch. No outside source changes sides
             // of a same-time tie, and the maximum through position survives a resumed scan.
             let epoch = last.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
@@ -540,7 +553,6 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
                 output: last.clone().with_epoch(epoch), recency_mode: RecencyMode::Preserve,
                 absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
             });
-            break;
         }
     }
     Ok(jobs)

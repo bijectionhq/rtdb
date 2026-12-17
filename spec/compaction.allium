@@ -62,6 +62,7 @@ rule PlanAvailableJob {
     -- Without an L0 roll-up or current split, standard compaction may take one contiguous window of four historical files in full scan precedence per table.
     -- No file may have been filtered out for taint.
     -- Inputs agree on level, recency date and IID partition, and the largest data length is at most twice the smallest.
+    -- Rank eligible windows by fewest missing metadata lengths, then least known data and metadata bytes, then earliest scan order.
     -- The output preserves recency and takes the last input position with its epoch incremented.
     -- This selection confers no additional pruning or retirement authority.
     when: JobPlanned(compactor, job)

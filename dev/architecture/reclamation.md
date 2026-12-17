@@ -20,8 +20,21 @@ The history receipt joins a settled physical log prefix with the floor's version
 Registered roots, claims, open fork edges and birth references continue to protect their roots.
 Collection and disposal refuse `rtdb.erasure/owner-reference` when a stored entry remains in the retired owner-reference directory.
 Collection checks the observed head against its log and takes the target database from that same log.
+An ordinary retirement can be recorded before the writer registers a pending root and before it appends the publication.
+An older owner root stalls the record.
+For example, a failed rewrite at position 7 can leave another catalog at 7 that still names the input.
+Collection checks even equal and newer owner catalogs before retiring the input, including catalog-owned index sections.
+An unreadable catalog interrupts settlement.
+While fork staging has writers the collector reports pending work.
+Claimed ordinary inputs wait for upload collection to resolve the claims, including log-tail coverage by a published registration or a durable checkpoint.
+A pending registration alone cannot discharge replay.
 Ordinary and final retirement visit sealed successors before their recorded objects.
 An overlapping addition keeps the object's custody with the acquiring publication and excludes it from both deletion and puncture by that record.
+The parked audit counts physical bytes under the union of upload claims and ordinary retirement keys after excluding same-record additions.
+Each distinct key gets one fresh size probe, with absence counting zero.
+Above 256 keys it skips the probes, and overload, unreadable sizes or overflow leave the metric unknown.
+This observation spans reads and excludes unlisted successors, replica copies and lease-held caches.
+It establishes neither reclaimable space nor custody destruction.
 A collection due that finds outstanding retirement records stays armed for another pass without waking a parked database.
 An explicit raise keeps its collection due through a park and through suspension.
 When the due still owes a pruning publication or a covered log drop, it takes an erasure-purpose writer hold and dispatches the complete-table rewrites.

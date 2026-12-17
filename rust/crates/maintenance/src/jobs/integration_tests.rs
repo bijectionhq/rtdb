@@ -185,6 +185,18 @@ async fn historical_consolidation_replans_until_published_without_certifying_a_p
 }
 
 #[tokio::test]
+async fn historical_consolidation_minimizes_rewrite_bytes_then_keeps_scan_order() {
+    let mut files: Vec<_> = (1..=6).map(|seq| historical_file(seq, 2)).collect();
+    files[0].metadata.as_mut().unwrap().length = Some(100);
+    let jobs = available_jobs(&catalog(files.clone())).await.unwrap();
+    assert_eq!(jobs[0].names().collect::<Vec<_>>(), [name(2), name(3), name(4), name(5)]);
+    files[1].data.as_mut().unwrap().length = Some(11);
+    let jobs = available_jobs(&catalog(files)).await.unwrap();
+    assert_eq!(jobs[0].names().collect::<Vec<_>>(), [name(3), name(4), name(5), name(6)]);
+    assert_eq!(jobs[0].output().through(), Version(6));
+}
+
+#[tokio::test]
 async fn historical_consolidation_respects_intervening_sources_size_and_erase_fences() {
     let mut files: Vec<_> = (1..=5).map(|seq| historical_file(seq, 2)).collect();
     files[2] = historical_file(3, 3);

@@ -405,6 +405,80 @@ async fn collection_of_a_checked_loss_waits_for_the_named_successor_to_root() {
 }
 
 #[tokio::test]
+async fn pending_publication_cannot_discharge_a_retired_log_tail_after_restart() {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let key = ObjectKey::new(format!("~objects/{}/tail", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &key, Bytes::from_static(b"tail")).await;
+    let size = store.physical_size(&key).await.unwrap();
+    let claim = records.claim(CHILD, Claimant::LogTail(7), None, key.clone()).await.unwrap();
+    records.write_retirement(CHILD, &Retirement::from_keys(7, [1; 32], [key.clone()], []).unwrap()).await.unwrap();
+    records.write_root_register(CHILD, 1, [], Some((7, [1; 32]))).await.unwrap();
+    for epoch in [1, 2] {
+        let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+        assert!(pass.rooted_through(CHILD).await.unwrap().is_none_or(|through| through < 7));
+        assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 0, pending: 1 });
+        assert!(cell.raw.holds(&key).await);
+        records.write_root_register(CHILD, epoch, [], None).await.unwrap();
+    }
+    let retry = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    assert_eq!(retry.audit(CHILD).await.unwrap().retained_candidate_bytes, Some(size));
+    records.release_claim_key(claim.claim_key()).await.unwrap();
+    assert_eq!(retry.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0 });
+    assert_eq!(retry.audit(CHILD).await.unwrap().retained_candidate_bytes, Some(0));
+    assert!(!cell.raw.holds(&key).await);
+}
+
+#[tokio::test]
+async fn ordinary_retirement_waits_for_expired_fork_writers_to_drain() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let key = ObjectKey::new(format!("~objects/{}/staged", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &key, Bytes::from_static(b"staged")).await;
+    records.write_retirement(CHILD, &Retirement::from_keys(7, [1; 32], [key.clone()], []).unwrap()).await.unwrap();
+    let stages = cell.erasure.fork_staging(rtdb_store::register::Db(CHILD)).unwrap();
+    let attempt = Uuid::from_u128(37);
+    let prepared = stages.prepare(attempt, 50).await.unwrap();
+    let _writing = stages.start(prepared).await.unwrap();
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    stages.close_expired(attempt, 51).await.unwrap();
+    assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 0, pending: 1 });
+    assert!(cell.raw.holds(&key).await);
+    stages.drain(attempt, store.as_ref()).await.unwrap();
+    assert_eq!(pass.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0 });
+}
+
+#[tokio::test]
+async fn an_unreadable_owner_at_the_same_position_blocks_an_aborted_retirement() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let key = ObjectKey::new(format!("~objects/{}/input", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &key, Bytes::from_static(b"input")).await;
+    records.write_retirement(CHILD, &Retirement::from_keys(7, [1; 32], [key.clone()], []).unwrap()).await.unwrap();
+    records.write_root_register(CHILD, 1, [(7, [2; 32])], None).await.unwrap();
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    assert!(pass.collect_after_head(CHILD, false, None, None).await.is_err());
+    assert!(cell.raw.holds(&key).await);
+    assert_eq!(records.retirements(CHILD).await.unwrap().len(), 1);
+    records.write_root_register(CHILD, 2, [], None).await.unwrap();
+    let retry = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    assert_eq!(retry.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected { deleted: 1, pending: 0 });
+}
+
+#[tokio::test]
+async fn retained_candidate_bytes_refuse_partial_totals() {
+    let (_, store) = fixture();
+    let keys: Vec<_> = (0..257).map(|i| ObjectKey::new(format!("~objects/{}/{i}", CHILD.simple())).unwrap()).collect();
+    assert_eq!(super::retained_candidate_bytes(&store, keys.iter()).await, None);
+    assert_eq!(super::retained_candidate_bytes(&store, keys[..1].iter()).await, Some(0));
+}
+
+#[tokio::test]
 async fn a_collection_pass_deletes_unreached_retired_objects_over_fresh_evidence() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -636,7 +710,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
 
     let foreign_record = FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, [foreign_root.clone()]).unwrap();
     let err = reclamation
-        .settle_final_retirement(&mut family, CHILD, &foreign_record, false)
+        .settle_final_retirement(&mut family, CHILD, &foreign_record)
         .await
         .unwrap_err();
     assert_eq!(err.code.name, "rtdb/collection-database");

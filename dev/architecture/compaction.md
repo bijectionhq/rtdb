@@ -28,6 +28,10 @@ Row removal settles deadlines before history collection, which reclaims supersed
 When no L0 roll-up or current split is planned, ordinary compaction can offer one four-file historical merge per table.
 For example, consecutive L1 files through 11, 12, 13 and 14 in the same date and IID partition with data lengths 10, 12, 20 and 15 MiB can replace those four inputs at 14 in the next naming epoch.
 A 21 MiB file in place of the 20 MiB file breaks this size window.
+Among eligible windows prefer the fewest unknown metadata lengths, then the least known data and metadata bytes, then the earliest in scan order.
+For five equal data files with metadata lengths 50, 10, 10, 10 and 10 KiB, rewrite the last four.
+These are descriptor lengths, excluding auxiliary objects, replication and output size.
+The prior generation can remain entirely resident during and after publication.
 The size rule limits repeated rewriting of larger runs alongside small additions.
 A different partition, date, level or current file intervening in scan precedence breaks the window even if four matching files exist elsewhere in that order.
 A missing erase witness that excluded any input disables this selection.

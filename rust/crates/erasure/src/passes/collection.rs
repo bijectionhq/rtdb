@@ -7,8 +7,8 @@
 //! - A pass reads the database's retirement records and upload tags.
 //!   A reverse birth-root reference can lead to another reader only if its snapshot names the candidate object.
 //!   The catalog pages that make this decision stay until the referring edge leaves.
-//! - A root of `D` at or past the position a record names reaches nothing the record retires, since a retired file
-//!   never reappears; a record waits while `D` still has a current root before that position.
+//! - Earlier roots stall a record. At or past its position an ordinary record still needs a negative owner
+//!   probe, since the candidate publication could have been interrupted or aborted.
 //! - Before a deletion the collector rereads the registry and the relevant edges and checks their current roots.
 //! - A root that leaves the registry is no longer walked; a read still on it restarts on its database's newest root
 //!   once a file it needs has gone.
@@ -111,6 +111,9 @@ pub struct Collected {
 pub struct Audit {
     pub members: BTreeSet<Uuid>,
     pub retirements: BTreeMap<Uuid, usize>,
+    /// Physical bytes observed for distinct ordinary retirement and upload candidates.
+    /// None when incomplete. This is neither reclaimable space nor a deletion receipt.
+    pub retained_candidate_bytes: Option<u64>,
     pub tagged: BTreeMap<Uuid, usize>,
     pub disposed: usize,
     /// Stored objects that no upload tag, retirement record, unrooted entry or reachable root accounts for.
@@ -287,6 +290,7 @@ impl rtdb_maintenance::jobs::SuccessorSource for ByReachability {
 
 fn report(domain: &str, db: uuid::Uuid, audit: &Audit) {
     tracing::info!(domain, database = %db, members = audit.members.len(),
+        retained_candidate_bytes = ?audit.retained_candidate_bytes,
         retirements = audit.retirements.values().sum::<usize>(), retiring_databases = audit.retirements.len(),
         tagged = audit.tagged.values().sum::<usize>(), tagging_databases = audit.tagged.len(),
         disposed = audit.disposed, strays = audit.strays.len(), "Audited database collection");
@@ -841,18 +845,20 @@ impl Reclamation<'_> {
     async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let keep_upload_tags = self.fork_uploads_in_flight(db).await?;
+        // A fork can still be writing the very objects a failed attempt retired.
+        // Leave both the records and their claims intact until staging drains.
+        if self.fork_uploads_in_flight(db).await? {
+            return Ok(Collected { deleted: 0, pending: 1 });
+        }
         let records = collection.retirements(db).await?;
         let mut family = Reachability::of(self, db).await?;
-        let mut collected = self.settle_records(&mut family, db, records, keep_upload_tags).await?;
+        let mut collected = self.settle_records(&mut family, db, records).await?;
         if let Some(final_record) = collection.final_retirement(db).await? {
-            let final_collected = self.settle_final_retirement(&mut family, db, &final_record, keep_upload_tags).await?;
+            let final_collected = self.settle_final_retirement(&mut family, db, &final_record).await?;
             collected.deleted += final_collected.deleted;
             collected.pending += final_collected.pending;
         }
-        if !keep_upload_tags {
-            collected.deleted += self.collect_orphans(&mut family, db, head, replication).await?;
-        }
+        collected.deleted += self.collect_orphans(&mut family, db, head, replication).await?;
         if let Some(head) = head {
             let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
             collected.deleted += root_objects::retire_root_objects(
@@ -885,7 +891,6 @@ impl Reclamation<'_> {
     /// published adds, since reachability governs it from then on.
     async fn settle_records(
         &self, family: &mut Reachability<'_>, db: Uuid, records: Vec<(ObjectKey, Retirement)>,
-        keep_upload_tags: bool,
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
@@ -893,7 +898,7 @@ impl Reclamation<'_> {
             return Ok(Collected::default());
         }
         let landed = self.landed_roots(db, &records).await?;
-        let claims = if keep_upload_tags { BTreeMap::new() } else { collection.claims(db).await? };
+        let claims = collection.claims(db).await?;
         let published = records.iter()
             .filter(|(_, record)| landed.contains(&(record.at, record.root)))
             .flat_map(|(_, record)| record.added_keys());
@@ -948,11 +953,11 @@ impl Reclamation<'_> {
 
     async fn settle_final_retirement(
         &self, family: &mut Reachability<'_>, db: Uuid,
-        record: &FinalRetirement, keep_upload_tags: bool,
+        record: &FinalRetirement,
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let claims = if keep_upload_tags { BTreeMap::new() } else { collection.claims(db).await? };
+        let claims = collection.claims(db).await?;
         let recorded = record.retired_keys();
         if recorded.is_empty() {
             return Ok(Collected::default());
@@ -995,11 +1000,20 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let mut left = false;
         let mut deleted = BTreeSet::new();
-        // A retirement record's objects are governed by reachability alone: their upload claims leave with them.
+        // Ordinary settlement leaves outstanding uploads to collect_orphans,
+        // which checks replay coverage, writer epochs and active erase jobs.
         let no_claims = Claims::default();
+        // A candidate record precedes publication. Even an equal or newer owner
+        // root can still name its inputs after abort, retry or re-admission.
+        // Final disposal has already withdrawn the owner's own registration.
+        let readers = if at.is_some() { ReachReaders::Any } else { ReachReaders::OtherThan(db) };
         for key in retired.into_iter().filter(|key| !added.contains(key)) {
+            if at.is_some() && claims.contains_key(&key) {
+                left = true;
+                continue;
+            }
             family.refresh(db).await?;
-            match family.decide(db, &key, at, &no_claims, false, ReachReaders::OtherThan(db)).await? {
+            match family.decide(db, &key, at, &no_claims, false, readers).await? {
                 RemovalDecision::Delete => {}
                 RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
                     left = true;
@@ -1294,7 +1308,7 @@ impl Reclamation<'_> {
     async fn rooted_through(&self, db: Uuid) -> Result<Option<u64>> {
         let store = self.storage.store().as_ref();
         let registered = CollectionRecords::new(store).read_root_register(db).await?
-            .and_then(|register| register.live.iter().map(|(through, _)| *through).max());
+            .and_then(|register| register.root_published().map(|(through, _)| through).max());
         let cut = rtdb_fold_persisted::durable_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
         Ok(registered.max(cut))
     }
@@ -1343,9 +1357,9 @@ impl Reclamation<'_> {
         refuse_owner_references(store, db_id).await?;
         collection.delete_root_register(db_id).await?;
         let mut family = Reachability::of(self, db_id).await?;
-        let mut collected = self.settle_records(&mut family, db_id, collection.retirements(db_id).await?, false).await?;
+        let mut collected = self.settle_records(&mut family, db_id, collection.retirements(db_id).await?).await?;
         if let Some(final_record) = collection.final_retirement(db_id).await? {
-            let final_collected = self.settle_final_retirement(&mut family, db_id, &final_record, false).await?;
+            let final_collected = self.settle_final_retirement(&mut family, db_id, &final_record).await?;
             collected.deleted += final_collected.deleted;
             collected.pending += final_collected.pending;
         }
@@ -1408,11 +1422,11 @@ impl Reclamation<'_> {
         if !check.may_check_kept() {
             return Ok(false);
         }
-        let retry = self.settle_records(family, db_id, collection.retirements(db_id).await?, false).await?;
+        let retry = self.settle_records(family, db_id, collection.retirements(db_id).await?).await?;
         collected.deleted += retry.deleted;
         collected.pending = retry.pending;
         if let Some(final_record) = collection.final_retirement(db_id).await? {
-            let final_retry = self.settle_final_retirement(family, db_id, &final_record, false).await?;
+            let final_retry = self.settle_final_retirement(family, db_id, &final_record).await?;
             collected.deleted += final_retry.deleted;
             collected.pending += final_retry.pending;
         }
@@ -1732,10 +1746,15 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let mut audit = Audit { members: BTreeSet::from([db]), ..Audit::default() };
-        let retirements = collection.retirements(db).await?.len();
+        let records = collection.retirements(db).await?;
+        let retirements = records.len();
         if retirements > 0 { audit.retirements.insert(db, retirements); }
         let claims = collection.claims(db).await?;
         if !claims.is_empty() { audit.tagged.insert(db, claims.len()); }
+        let retired = records.iter().flat_map(|(_, record)| record.retired.difference(&record.added))
+            .map(|object| object.key());
+        audit.retained_candidate_bytes = retained_candidate_bytes(store, retired.chain(claims.keys())).await;
+        drop(records);
         audit.disposed = usize::from(collection.is_disposed(db).await?);
         let allocations = claims.keys().filter_map(allocation_prefix).collect();
         (audit.strays, audit.unreadable) = self.strays(db, allocations).await?;
@@ -1830,6 +1849,26 @@ impl Reclamation<'_> {
         }
         ((accounted, roots), unreadable)
     }
+}
+
+/// Bound fresh provider reads independently of the size of the backlog.
+/// A retry can find a missing object after deletion but before record settlement.
+async fn retained_candidate_bytes<'a>(store: &UnitStore, keys: impl Iterator<Item = &'a ObjectKey>) -> Option<u64> {
+    const MAX_PROBES: usize = 256;
+    let mut seen = BTreeSet::new();
+    let mut total = 0_u64;
+    for key in keys {
+        seen.insert(key);
+        if seen.len() > MAX_PROBES { return None; }
+    }
+    for key in seen {
+        match store.physical_size(key).await {
+            Ok(bytes) => total = total.checked_add(bytes)?,
+            Err(StorageError::MissingObject(_)) => {}
+            Err(_) => return None,
+        }
+    }
+    Some(total)
 }
 
 /// One stored claim as the kernel's evidence.
