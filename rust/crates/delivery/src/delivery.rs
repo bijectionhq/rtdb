@@ -54,15 +54,26 @@ impl ReleaseHold {
     }
 }
 
-/// A fixed transport cutoff checked by both the scheduling and wall clocks on this host.
+/// A fixed transport cutoff checked by the scheduling clock, the wall clock when the host gave one, and the scheduling
+/// port's clock that counts a host suspend ([`Monotonic::through_suspend`]) when it has one.
+///
+/// The scheduling clock stops while the host is suspended, so it alone would let plaintext outlive its window in real
+/// time; the wall clock counts the suspend but may be stepped back; the suspend-counting arm needs no wall clock.
 #[derive(Clone)]
 pub struct DeliveryDeadline {
     instant: Tick,
     wall: Option<(WallTime, Arc<dyn WallClock>)>,
+    /// The cutoff on [`Monotonic::through_suspend`], absent when the port has no such clock.
+    through_suspend: Option<Duration>,
     monotonic: Arc<dyn Monotonic>,
 }
 
 impl DeliveryDeadline {
+    /// The cutoff `remaining` from now on the port's suspend-counting clock.
+    fn suspend_cutoff(monotonic: &dyn Monotonic, remaining: Duration) -> Option<Duration> {
+        monotonic.through_suspend().and_then(|now| now.checked_add(remaining))
+    }
+
     fn sampled(
         now: Tick,
         wall: Option<(WallTime, Arc<dyn WallClock>)>,
@@ -73,6 +84,7 @@ impl DeliveryDeadline {
         Self {
             instant: until,
             wall: wall.map(|(w, clock)| (w.saturating_add(delta), clock)),
+            through_suspend: Self::suspend_cutoff(monotonic.as_ref(), delta),
             monotonic,
         }
     }
@@ -85,9 +97,11 @@ impl DeliveryDeadline {
         monotonic: Arc<dyn Monotonic>,
         wall_clock: Arc<dyn WallClock>,
     ) -> Option<Self> {
+        let until = instant.checked_add(allowance)?;
         Some(Self {
-            instant: instant.checked_add(allowance)?,
+            instant: until,
             wall: Some((wall.checked_add(allowance)?, wall_clock)),
+            through_suspend: Self::suspend_cutoff(monotonic.as_ref(), until.saturating_duration_since(monotonic.now())),
             monotonic,
         })
     }
@@ -112,9 +126,14 @@ impl DeliveryDeadline {
             (None, Some((b, clock))) => Some((*b, Arc::clone(clock))),
             (None, None) => None,
         };
+        let through_suspend = match (self.through_suspend, other.through_suspend) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         Self {
             instant: self.instant.min(other.instant),
             wall,
+            through_suspend,
             monotonic: Arc::clone(&self.monotonic),
         }
     }
@@ -125,12 +144,20 @@ impl DeliveryDeadline {
             (Some(_), None) | (None, None) => true,
             (None, Some(_)) => false,
         };
-        self.instant >= other.instant && wall_ok
+        let suspend_ok = match (self.through_suspend, other.through_suspend) {
+            (Some(a), Some(b)) => a >= b,
+            (Some(_), None) | (None, None) => true,
+            (None, Some(_)) => false,
+        };
+        self.instant >= other.instant && wall_ok && suspend_ok
     }
 
+    /// Live while every arm is before its cutoff. A suspend-counting cutoff that can no longer be read has passed:
+    /// absent evidence of elapsed time never extends a holder's window.
     pub fn is_live(&self) -> bool {
         self.monotonic.now() < self.instant
             && self.wall.as_ref().is_none_or(|(deadline, clock)| clock.now() < *deadline)
+            && self.through_suspend.is_none_or(|deadline| self.monotonic.through_suspend().is_some_and(|now| now < deadline))
     }
 
     pub fn instant(&self) -> Tick {
@@ -156,6 +183,7 @@ impl DeliveryDeadline {
         Some(Self {
             instant: now.checked_add(remaining)?,
             wall: Some((wall, wall_clock)),
+            through_suspend: Self::suspend_cutoff(monotonic.as_ref(), remaining),
             monotonic,
         })
     }
@@ -696,7 +724,7 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for DeliveryIo<W> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
     use super::*;
 
@@ -748,6 +776,36 @@ mod tests {
             let handoff = AnswerHandoff::new();
             assert!(window.writing(&handoff, async { Ok(()) }).await.is_err());
         });
+    }
+
+    /// A view with no wall clock (a resolver's or a detached statement's) is still bounded in real time: a host suspend
+    /// stops the scheduling clock but moves the port's suspend-counting clock past the window. Control: without the
+    /// suspend the window stays open.
+    #[test]
+    fn a_window_without_a_wall_clock_closes_across_a_host_suspend() {
+        struct Suspending {
+            ticks: Arc<dyn Monotonic>,
+            suspended_ms: AtomicU64,
+        }
+        impl Monotonic for Suspending {
+            fn now(&self) -> Tick { self.ticks.now() }
+            fn sleep_until(&self, deadline: Tick) -> rtdb_effects::Pause<'_> { self.ticks.sleep_until(deadline) }
+            fn yield_now(&self) -> rtdb_effects::Pause<'_> { self.ticks.yield_now() }
+            fn cooperate(&self) -> rtdb_effects::Pause<'_> { self.ticks.cooperate() }
+            fn through_suspend(&self) -> Option<Duration> {
+                Some(Duration::from_millis(self.suspended_ms.load(Ordering::SeqCst)))
+            }
+        }
+
+        let ticks = rtdb_effects::system::monotonic();
+        let suspending = Arc::new(Suspending { ticks: Arc::clone(&ticks), suspended_ms: AtomicU64::new(0) });
+        let monotonic: Arc<dyn Monotonic> = suspending.clone();
+        let now = monotonic.now();
+        let window = DeliveryDeadline::sampled(now, None, now.saturating_add(GRANT_WINDOW), Arc::clone(&monotonic));
+        assert!(window.is_live());
+        suspending.suspended_ms.store(u64::try_from(GRANT_WINDOW.as_millis()).unwrap(), Ordering::SeqCst);
+        assert!(monotonic.now() < window.instant(), "the scheduling clock did not move");
+        assert!(!window.is_live(), "the suspend closed the window");
     }
 
     #[test]
