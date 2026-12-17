@@ -995,7 +995,7 @@ No strategy enters a cursor, so every resumed window chooses again from its own 
 
 `rtdb_typed::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
 A batched window settles each probe strictly below its last key, so a hot key truncates it.
-The next unsettled probe starts a new batched window whose membership is its key and every greater unsettled probe, so the window settles it or proves it hot; this happens unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.
+An unsettled probe starts a new batched window over the unsettled probes from the least of them in key order, so windows advance in key order whatever the left order and each settles its least probe or proves it hot; a hot probe then reads its run; this happens unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.
 After `m` consecutive batches that each settled nothing, the next batch waits for `2^m - 1` runs.
 One hot key therefore costs one batch, its run and one batch for the rest of the window, instead of one read per later probe, and a window of only hot keys adds at most `log2(probes) + 1` batches beyond its runs.
 The choice uses only this request's admitted reads.
