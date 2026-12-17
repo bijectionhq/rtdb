@@ -6033,3 +6033,55 @@ fn a_sealed_text_interest_ignores_score_drift_and_invalidates_on_a_new_hit() {
     apply(&mut db, 4, vec![put(103, "fox", b"unit/one")]);
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(4)).unwrap(), Some(Version(db.cut().basis.position())));
 }
+
+#[test]
+fn expiry_is_metadata_at_the_selected_cut_until_swept() {
+    use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    def.indexes.clear();
+    let mut query = Query {
+        shape: Shape::Rows { project: Projection::Expiry, order: vec![], limit: 1, after: None }, ..text()
+    };
+    query.predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]) });
+    query.check(&def).unwrap();
+    let mut malformed = query.clone();
+    malformed.predicate.filter = Some(Filter::IsNull(Column::Field("body".into())));
+    assert!(malformed.check(&def).is_err());
+    let mut malformed = query.clone();
+    malformed.staged = rtdb_typed::query::Staged::new(vec![], vec![(b"one".to_vec(), vec![1])]).unwrap();
+    assert!(malformed.check(&def).is_err());
+    let mut malformed = query.clone();
+    if let Shape::Rows { order, .. } = &mut malformed.shape {
+        order.push(OrderKey { column: Column::Field("body".into()), descending: false });
+    }
+    assert!(malformed.check(&def).is_err());
+
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let Mutation::Put { table, mut row } = put(1, "private", b"unit/subject") else { unreachable!() };
+    row.expires = Some(Instant::At(10));
+    apply(&mut db, 2, vec![Mutation::Put { table, row }]);
+    let before = db.cut().basis.position();
+    apply(&mut db, 10, vec![put(2, "clock", b"unit/another")]);
+    let basis = db.cut().basis.position();
+    let rows = |db: &MemoryDatabase, at, projection| {
+        let mut page = query.clone();
+        if let Shape::Rows { project, .. } = &mut page.shape { *project = projection; }
+        let mut read = complete(db.read(&[page], Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(12), None)).unwrap();
+        let Answer::Rows { rows, resume: None } = read.result.answers.remove(0).answer else { panic!("one point") };
+        rows
+    };
+    assert_eq!(rows(&db, before, Projection::All).len(), 1);
+    assert!(rows(&db, basis, Projection::All).is_empty());
+    assert!(rows(&db, basis, Projection::Columns(Default::default())).is_empty());
+    let metadata = rows(&db, basis, Projection::Expiry);
+    assert_eq!(metadata.len(), 1);
+    assert!(metadata[0].0.columns.is_empty());
+    assert_eq!(metadata[0].0.expires, Some(10));
+    let entries = db.expired_keys(basis, Timestamp(10), None).unwrap();
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, entries);
+    db.submit(&sweep, SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(11)).unwrap();
+    assert!(rows(&db, db.cut().basis.position(), Projection::Expiry).is_empty());
+    assert_eq!(rows(&db, basis, Projection::Expiry), metadata);
+}

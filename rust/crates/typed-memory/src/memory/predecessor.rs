@@ -325,8 +325,8 @@ impl Predecessor for PredecessorView<'_> {
                             query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid)
                         } else {
                             query.predicate.matches(row)
-                        }) && row.live_at(at.system_time.0)
-                            && (event.erased(self.erased) || !row.live_at(time.0))
+                        }) && (query.reads_expiry() || row.live_at(at.system_time.0))
+                            && (event.erased(self.erased) || !query.reads_expiry() && !row.live_at(time.0))
                     }
                 }))
             });

@@ -532,6 +532,9 @@ entity TypedRead {
         -- A row whose _expires has passed at the cut, and a version an erase masked, reads as absent.
         -- The one exception is a row page read in primary order under the expiry projection: it answers an expired-but-unswept
         -- row's system columns, never a declared column, so the row's owner can judge its lifetime before the sweep.
+        -- Admission requires a lifetime table, no overlay or section continuation, and either no filter or exact id equality.
+        -- Primary selection and recorded replay skip only the expiry comparison, including at the minimum timestamp.
+        -- A sweep or replacement changes the visible version at its own cut.
         -- expired_rows_answered counts expired rows answered with a declared column.
         expired_rows_answered == 0 and erased_versions_answered == 0
     }

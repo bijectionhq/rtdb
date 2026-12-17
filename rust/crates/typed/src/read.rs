@@ -303,7 +303,7 @@ pub trait SectionSource: OwnerSectionSource {
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
     fn reads_point_cells(&self, _table: &TableRef) -> bool { false }
 
-    /// Rows live at `live_at`, the cut's system time when `None`.
+    /// Filter at the cut clock for ordinary pages. Only expiry pages omit the time filter.
     fn primary_rows(
         &self, def: &Defined, ranges: &[RowRange], limit: std::num::NonZeroUsize, live_at: Option<Timestamp>, budget: &mut Self::Budget,
     ) -> impl Future<Output = Result<RowWindow>> + Send;
@@ -1102,7 +1102,7 @@ async fn answer_at<S: SectionSource>(
                 }
                 let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
                 let result = primary::answer(
-                    captured, defined, query, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(),
+                    captured, defined, query, cut.system_time, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(),
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     telemetry.elapsed(clock, started);
@@ -1402,8 +1402,7 @@ impl<'a> PageOperator<'a> {
         query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a [u8]>,
     ) -> Self {
         // An expiry projection reads expired rows, which only the primary row plan holds.
-        let expiry = matches!(&query.shape, Shape::Rows { project, .. } if project.admits_expired());
-        if unit.is_none() && query.staged.is_empty() && !expiry
+        if unit.is_none() && query.staged.is_empty() && !query.reads_expiry()
             && let Some(ordered) = Self::ordered(query, def, visibility, access)
         {
             return Self::Ordered(ordered);

@@ -476,6 +476,8 @@ impl PrimaryColumnarPlan {
             }
             _ => return None,
         };
+        // Direct Arrow scans filter expired puts at the cut before projection.
+        if project.admits_expired() { return None; }
         if let Some(filter) = query.predicate.row_filter()
             && !filter_supports_vectorized(filter, &defined.def)
         {
@@ -714,7 +716,7 @@ pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, tempor
 }
 
 pub(super) async fn answer<S: SectionSource>(
-    source: &S, defined: &Defined, query: &Query, destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
+    source: &S, defined: &Defined, query: &Query, system_time: Timestamp, destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<AnswerErasure>)> {
     let temporal = defined.def.valid_time;
@@ -745,7 +747,7 @@ pub(super) async fn answer<S: SectionSource>(
     }
     let takes = ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse);
     // An expiry projection returns no declared column, so it may show the system columns of an expired row.
-    let live_at = project.admits_expired().then_some(Timestamp::MIN);
+    let live_at = (!project.admits_expired()).then_some(system_time);
     let window = source.primary_rows(defined, &takes, rows, live_at, budget).await?;
     let path = if id_order.is_none() { AccessPath::PrimaryKeySeek }
         else if query.predicate.every_place() { AccessPath::WholeTable }

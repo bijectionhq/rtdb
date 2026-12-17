@@ -209,6 +209,10 @@ pub(super) fn unit_page_key(cursor: &Keyset) -> Option<&[u8]> {
 }
 
 impl Query {
+    pub fn reads_expiry(&self) -> bool {
+        matches!(&self.shape, Shape::Rows { project, .. } | Shape::PrimaryRows { project, .. } if project.admits_expired())
+    }
+
     pub fn is_describe(&self) -> bool { matches!(self.shape, Shape::Describe) }
 
     pub fn is_strict_scan(&self) -> bool { matches!(self.shape, Shape::StrictScan { .. }) }
@@ -221,6 +225,19 @@ impl Query {
         }
         self.staged.check(&self.predicate, def)?;
         let project = |project: &Projection| project.check(def);
+        let row_project = |projection: &Projection| {
+            if !projection.admits_expired() { return project(projection); }
+            // Even a residual on a declared column would disclose its value through membership.
+            use crate::filter::{Column, Compare, Filter};
+            if !def.expires || !self.staged.is_empty() || self.section_after.is_some()
+                || !matches!(&self.predicate.filter, None | Some(Filter::Compare {
+                    column: Column::Id, op: Compare::Eq, value: Value::Id(_),
+                }))
+            {
+                return Err("Expiry requires a committed lifetime page with no filter except an exact id".into());
+            }
+            Ok(())
+        };
         let index = |name: &str, fits: &dyn Fn(&IndexKind) -> bool| match def.index(name) {
             Some(index) if fits(&index.kind) => Ok(()),
             Some(_) => Err(format!("Index {name} of {} is of another kind", def.table)),
@@ -231,10 +248,13 @@ impl Query {
                 && self.predicate.valid == ValidSelect::All && self.staged.is_empty() && self.section_after.is_none() => Ok(()),
             Shape::Describe => Err("Describe selects only a table".into()),
             Shape::Rows { project: projection, order, after, .. } => {
-                if !projection.admits_expired() { project(projection)?; }
+                row_project(projection)?;
                 check_order(order, def)?;
                 if crate::read::primary_order(self, order) {
                     return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time);
+                }
+                if projection.admits_expired() {
+                    return Err("Expiry requires primary row order".into());
                 }
                 match after {
                     Some(after) if after.0.len() == order.len() + 1 => Ok(()),
@@ -267,7 +287,7 @@ impl Query {
                 Ok(())
             }
             Shape::PrimaryRows { project: projection, after, .. } => {
-                if !projection.admits_expired() { project(projection)?; }
+                row_project(projection)?;
                 if !self.staged.is_empty() || self.section_after.is_some() {
                     return Err("A primary row page requires a committed view and a storage-key continuation".into());
                 }

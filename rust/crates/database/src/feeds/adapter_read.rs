@@ -1229,7 +1229,6 @@ impl SectionSource for DurableSections<'_> {
     async fn primary_rows(
         &self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, live_at: Option<Timestamp>, budget: &mut ReadBudget,
     ) -> Result<RowWindow> {
-        let live_at = live_at.unwrap_or(self.cut.system_time);
         let table = def.def.table.table_ref();
         let mut window = RowWindow::new(limit);
         let wanted = limit.get() + 1;
@@ -1237,7 +1236,7 @@ impl SectionSource for DurableSections<'_> {
         let access = self.scope.for_table(visibility.is_some());
         let mut allowance = RowWindowAllowance::new(limit);
         let counts = |events: &[ProjectedEvent<TypedPut>]| events.iter().any(|event| {
-            event.put.as_ref().is_some_and(|(row, _)| row.live_at(live_at.0))
+            event.put.as_ref().is_some_and(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)))
         });
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
@@ -1345,7 +1344,7 @@ async fn seek_rank_rows(
         let mut rows = Vec::new();
         for (id, events) in group {
             let EntityId::Binary(_) = id else { return Err(not_typed(&def.def.table)); };
-            visit_row_versions(captured, cut, live_at, def.def.valid_time, events, |version, row| {
+            visit_row_versions(captured, cut, Some(live_at), def.def.valid_time, events, |version, row| {
                 rows.push((version, row));
                 Ok(())
             }).await?;
@@ -1374,7 +1373,7 @@ fn put_bytes(put: &TypedPut) -> usize { put.0.charged_bytes() }
 
 /// The typed version slices this captured cut sees, before any query-specific filter or projection.
 async fn visit_row_versions(
-    captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, valid_time: bool,
+    captured: &OrderedRanges<'_>, cut: Cut, live_at: Option<Timestamp>, valid_time: bool,
     events: Vec<ProjectedEvent<TypedPut>>, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
 ) -> Result<()> {
     let own = cut.basis.database_id();
@@ -1386,7 +1385,7 @@ async fn visit_row_versions(
         let lo = header.valid_time.lower().0;
         let hi = header.valid_time.upper().0;
         if let Some((mut row, written)) = put
-            && row.live_at(live_at.0)
+            && live_at.is_none_or(|at| row.live_at(at.0))
         {
             let mut shown = rtdb_index::derive::uncovered(&covered, lo, hi).into_iter().peekable();
             if shown.peek().is_some() {

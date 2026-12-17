@@ -447,7 +447,8 @@ impl RecordedAnswer {
         &'a self, def: &'a TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
-        let rows = rows.filter(|row| row.live_at(time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column))));
+        let rows = rows.filter(|row| (self.query.reads_expiry() || row.live_at(time.0))
+            && access.admits(visibility.and_then(|column| row.visibility_label(column))));
         if matches!(self.query.shape, Shape::Spatial { .. }) {
             return self.agrees_spatial(def, rows, time, access, visibility);
         }
@@ -465,7 +466,7 @@ impl RecordedAnswer {
 
     fn ordered_rows(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> Option<OrderedPage> {
         let Shape::Rows { order, after, .. } = &self.query.shape else { return None; };
-        if !self.query.staged.is_empty() || !crate::read::ordered_rows_admitted(&self.query.predicate, visibility, access) {
+        if self.query.reads_expiry() || !self.query.staged.is_empty() || !crate::read::ordered_rows_admitted(&self.query.predicate, visibility, access) {
             return None;
         }
         ordered_row_plan(def, &self.query, order, after.as_ref())
