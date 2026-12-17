@@ -60,6 +60,7 @@
 -- Each request obtains its bearer access token from the configured absolute file and refuses unreadable, malformed or oversized credentials.
 -- Register, key and recovery media remain independent of the domain object provider.
 -- GCS inventory and erasure accept only flat object lists within the requested prefix and page limit.
+-- The list, its entries and their retention records must be JSON objects with named fields.
 -- Each entry must carry a name and a live generation, and only an omitted continuation ends the list.
 -- Erasure checks the whole page and its advancing continuation before deleting any exact-key generation.
 -- A missing generation never authorizes an unqualified delete.

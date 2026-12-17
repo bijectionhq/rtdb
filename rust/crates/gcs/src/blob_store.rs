@@ -227,7 +227,7 @@ impl GcsBlobStore {
         listing: Listing,
         physical_prefix: Option<&str>,
         continuation: Option<&ListContinuation>,
-    ) -> Result<(Vec<GcsListedObject>, Option<ListContinuation>)> {
+    ) -> Result<(Vec<JsonObject<GcsListedObject>>, Option<ListContinuation>)> {
         let mut url = self.list_url()?;
         let limit = match listing {
             Listing::Current(n) | Listing::Versions(n) => Some(n.clamp(1, 1000)),
@@ -254,7 +254,7 @@ impl GcsBlobStore {
             let text = response.text().await.unwrap_or_default();
             return Err(map_status(key, status, &text));
         }
-        let page: GcsListResponse = response.json().await.map_err(|error| Error::Remote {
+        let JsonObject(page): JsonObject<GcsListResponse> = response.json().await.map_err(|error| Error::Remote {
             key: key.to_string(),
             message: error.to_string(),
         })?;
@@ -498,7 +498,7 @@ struct GcsListedObject {
     #[serde(default)]
     retention_expiration_time: Option<String>,
     #[serde(default)]
-    retention: Option<GcsObjectRetention>,
+    retention: Option<JsonObject<GcsObjectRetention>>,
     #[serde(default)]
     time_deleted: Option<String>,
 }
@@ -512,7 +512,7 @@ impl GcsListedObject {
         let object_until = self
             .retention
             .as_ref()
-            .and_then(|retention| retention.retain_until_time.as_deref())
+            .and_then(|JsonObject(retention)| retention.retain_until_time.as_deref())
             .and_then(parse_rfc3339_micros);
         match (bucket_until, object_until) {
             (Some(a), Some(b)) => Some(a.max(b)),
@@ -526,7 +526,7 @@ impl GcsListedObject {
 struct GcsListResponse {
     kind: String,
     #[serde(default)]
-    items: Vec<GcsListedObject>,
+    items: Vec<JsonObject<GcsListedObject>>,
     #[serde(default)]
     prefixes: Vec<String>,
     #[serde(default, deserialize_with = "listed_token")]
@@ -540,10 +540,10 @@ fn listed_token<'de, D: serde::Deserializer<'de>>(field: D) -> std::result::Resu
 impl GcsListResponse {
     fn into_page(
         self, key: &ObjectKey, prefix: Option<&str>, after: Option<&ListContinuation>, limit: Option<usize>,
-    ) -> Result<(Vec<GcsListedObject>, Option<ListContinuation>)> {
+    ) -> Result<(Vec<JsonObject<GcsListedObject>>, Option<ListContinuation>)> {
         if self.kind != "storage#objects" || !self.prefixes.is_empty()
             || limit.is_some_and(|max| self.items.len() > max)
-            || self.items.iter().any(|item| item.name.is_empty() || !item.name.starts_with(prefix.unwrap_or_default())
+            || self.items.iter().any(|JsonObject(item)| item.name.is_empty() || !item.name.starts_with(prefix.unwrap_or_default())
                 || !live_generation(&item.generation))
         {
             return Err(Error::Remote {
@@ -865,7 +865,7 @@ impl BlobStore for GcsBlobStore {
                 &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
             ).await?;
             let mut entries = Vec::new();
-            for item in items {
+            for JsonObject(item) in items {
                 let raw_name = Some(item.name.as_str());
                 let Some(logical) = ObjectKey::from_provider_listing(raw_name, store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
                 let tag = Tag(item.generation.clone());
@@ -1188,7 +1188,7 @@ impl VersionInventory for GcsBlobStore {
                 &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
             ).await?;
             let mut entries = Vec::new();
-            for item in items {
+            for JsonObject(item) in items {
                 let raw_name = Some(item.name.as_str());
                 let Some(logical) = ObjectKey::from_provider_listing(raw_name, store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
                 let size = gcs_size(item.size.as_deref(), &logical)?;
@@ -1275,7 +1275,7 @@ impl BlobRetirement for GcsBlobStore {
                     key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
                 ).await?;
                 cursors.observe(next.as_ref(), Some(key))?;
-                for item in items {
+                for JsonObject(item) in items {
                     if item.name != physical.as_str() {
                         continue;
                     }
@@ -1411,7 +1411,7 @@ mod tests {
             r#"{"kind":"storage#objects","items":[{"name":"dir/key","generation":"1"},"#,
             r#"{"name":"dir/key","generation":"2"}]}"#,
         );
-        let read = |limit| serde_json::from_str::<GcsListResponse>(body).unwrap()
+        let read = |limit| serde_json::from_str::<JsonObject<GcsListResponse>>(body).unwrap().0
             .into_page(&key, Some("dir/"), None, Some(limit));
         assert!(matches!(read(1), Err(Error::Remote { .. })));
         assert_eq!(read(2).unwrap().0.len(), 2);

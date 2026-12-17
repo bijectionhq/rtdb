@@ -218,6 +218,9 @@ async fn gcs_erasure_checks_the_whole_listing_before_deleting_a_generation() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let invalid = [
+        r#"{"kind":"storage#objects","items":[["dir/key","5","7"]]}"#,
+        r#"["storage#objects",[]]"#,
+        r#"{"kind":"storage#objects","items":[{"name":"dir/key","generation":"5","retention":[]}]}"#,
         r#"{"kind":"storage#objects","items":[{"name":"dir/key"}]}"#,
         r#"{"kind":"storage#objects","items":[{"name":"dir/key","generation":"5"},{"name":"dir/key","generation":"0"}]}"#,
         r#"{"kind":"storage#objects","items":[{"generation":"5"}]}"#,
