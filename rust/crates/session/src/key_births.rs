@@ -1,12 +1,15 @@
-//! Original-birth selection for name-only keyed requests (authz NOTE, coordinator resolution of Confirm 3).
+//! Original-birth selection for name-only keyed requests, shared by Native Transact/TxStatus and SQL commit.
 //!
-//! A Native Transact or TxStatus names its database by name only, so a name rebound to another birth would otherwise
-//! let a lost-reply retry admit fresh work under the same key at the new birth. The key's scope is bound to the exact
-//! database birth at its first admission by the owner of the principal's key namespace (Control's principal-scoped
-//! register), and every keyed path resolves that binding before it constructs a receipt identity.
+//! Both protocols name a database by name only, so a name rebound to another birth would otherwise let a lost-reply
+//! retry admit fresh work under the same key at the new birth. The key's scope is bound to the exact database birth at
+//! its first admission by the owner of the principal's key namespace (Control's principal-scoped register), and every
+//! keyed path resolves that binding before it constructs a receipt identity. Native and SQL decide in one ledger slot
+//! shape, `(key, the actor's receipt namespace, anchor)`, so the slot a binding names is the slot the original write
+//! decided in, whichever protocol sent it.
 
 use rtdb_auth::Principal;
-use rtdb_tx::transaction_api::{NativeReceipt, request::Anchor};
+use rtdb_database::transaction::OrderedReceipt;
+use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId as Db, error::ConflictKind};
 use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, timestamp::Timestamp};
 
@@ -37,20 +40,23 @@ pub trait KeyBirths: Send + Sync {
 }
 
 pub enum OriginalReceipt {
-    Recorded(NativeReceipt),
+    Recorded(OrderedReceipt),
     Absent,
 }
 
-pub(crate) async fn admit_origin(
+/// The answer a keyed request whose key lies at `origin` takes before admission: the original birth's receipt for a
+/// rebound key, or `None` to decide at the named birth.
+pub async fn settle_origin(
     origin: KeyOrigin, births: &dyn KeyBirths, principal: &Principal, key: &[u8],
-) -> Result<Option<NativeReceipt>> {
+) -> Result<Option<OrderedReceipt>> {
     match origin {
         KeyOrigin::Current | KeyOrigin::Unbound => Ok(None),
         KeyOrigin::Rebound { original } => settle(births.original_receipt(principal, key, original).await).map(Some),
     }
 }
 
-fn settle(read: Result<OriginalReceipt>) -> Result<NativeReceipt> {
+/// Only a complete lookup that found no receipt releases the key; any failure leaves its prior use unknown.
+fn settle(read: Result<OriginalReceipt>) -> Result<OrderedReceipt> {
     match read {
         Ok(OriginalReceipt::Recorded(receipt)) => Ok(receipt),
         Ok(OriginalReceipt::Absent) => Err(Anomaly::from_code(

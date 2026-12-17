@@ -27,16 +27,9 @@ use crate::txn::Submitting;
 pub trait Writer: Send + Sync {
     async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
-    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt>;
-
-    /// The receipt under `key` its request anchored at `anchor`, which lives at that place (SHARD-v1 §7): across shards
-    /// the writer reads it at the shard owning the place. A writer of one shard reads a receipt anchored at `Home` only.
-    async fn tx_status_at(&self, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
-        if !anchor.is_home() {
-            return Err(Anomaly::from_code(crate::errors::ANCHOR_UNSUPPORTED, "This writer reads receipts anchored at Home only"));
-        }
-        self.tx_status(key, cancellation).await
-    }
+    /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, which lives at that place
+    /// (SHARD-v1 §7): across shards the writer reads it at the shard owning the place.
+    async fn tx_status_at(&self, key: &[u8], namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 }
 
 /// Maximum number of claim-conflict re-resolutions for an unread transaction under the same key.
@@ -78,18 +71,24 @@ pub async fn complete_write(
     let (key, decided) = decided.map_err(|error| submitting.settle(error))?;
     match decided {
         Decided::TakenKey(anchor) => {
-            let original = writer.tx_status_at(&key, anchor, cancellation).await?;
+            let original = writer.tx_status_at(&key, *namespace, anchor, cancellation).await?;
             let error = Anomaly::from_code(crate::errors::IDEMPOTENCY_CONFLICT, "The idempotency key names a different transaction");
             Ok(TransactionResult::Aborted { tx_key: tx_key(&original)?, error: Some(RetainedAnomaly::new(error, memory)?) })
         }
-        Decided::Receipt(receipt) => match receipt.outcome {
-            Outcome::Then => Ok(TransactionResult::Committed { tx_key: tx_key(&receipt)? }),
-            Outcome::Refused { ref error } => {
-                let error = RetainedAnomaly::new(error.clone(), memory)?;
-                Ok(TransactionResult::Aborted { tx_key: tx_key(&receipt)?, error: Some(error) })
-            }
-            ref outcome => Err(Anomaly::from_code(crate::errors::SESSION_OUTCOME, format!("A session write settled {outcome:?}"))),
-        },
+        Decided::Receipt(receipt) => receipt_result(receipt, memory),
+    }
+}
+
+/// A session write's answer from the receipt its key was decided under: here, or at the original birth a rebound
+/// name's client key was bound to.
+pub(crate) fn receipt_result(receipt: OrderedReceipt, memory: &Arc<MemoryBudget>) -> Result<TransactionResult> {
+    match receipt.outcome {
+        Outcome::Then => Ok(TransactionResult::Committed { tx_key: tx_key(&receipt)? }),
+        Outcome::Refused { ref error } => {
+            let error = RetainedAnomaly::new(error.clone(), memory)?;
+            Ok(TransactionResult::Aborted { tx_key: tx_key(&receipt)?, error: Some(error) })
+        }
+        ref outcome => Err(Anomaly::from_code(crate::errors::SESSION_OUTCOME, format!("A session write settled {outcome:?}"))),
     }
 }
 
@@ -107,7 +106,8 @@ enum Decided {
     TakenKey(Place),
 }
 
-/// Has `writer` decide the write under its single logical key (`submitting.key().wire_key(namespace)`), with the key's
+/// Has `writer` decide the write under its single logical key (`submitting.key().ledger_key()` in the principal's receipt
+/// `namespace`, the ledger slot a Native keyed write of the same actor decides in), with the key's
 /// `not_after` on every request, re-resolving unread claim conflicts under the same key and resubmitting non-deciding
 /// replies through [`submit`] (Pass N §3.1, N-2, N-6: one key per logical transaction, no attempt keys). Every request
 /// carries the provenance of the Permit that `admitted` the write, which the writer commits with its events.
@@ -119,14 +119,14 @@ async fn decide(
     fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<(Vec<u8>, Decided)> {
     let read = matches!(first, FirstAttempt::Read(_));
-    let key = submitting.key().wire_key(namespace);
+    let key = submitting.key().ledger_key();
     let mut anchor = match &first {
         FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved.ops.anchor(),
         FirstAttempt::None => Place::Home,
     };
     for _ in 0..MAX_UNREAD_RE_RESOLUTIONS {
         submitting.admit(clocks.wall, cancellation)?;
-        let recorded = if submitting.key().resumable() { recorded(writer, &key, anchor, cancellation).await? } else { None };
+        let recorded = if submitting.key().resumable() { recorded(writer, &key, *namespace, anchor, cancellation).await? } else { None };
         if recorded.as_ref().is_some_and(|receipt| matches!(receipt.outcome, Outcome::Otherwise { .. })) {
             if read { return Err(read_conflict()); }
             first = FirstAttempt::None;
@@ -143,6 +143,7 @@ async fn decide(
         };
         anchor = resolved.ops.anchor();
         let request = resolved.ops.guarded(key.clone(), submitting.not_after(), resolved.claim, fingerprint, memory)?
+            .with_receipt_namespace(*namespace)
             .with_visibility(resolved.visibility)
             .with_permit_provenance(admitted.cloned())?;
         let resolved_at = clocks.monotonic.now();
@@ -161,9 +162,10 @@ async fn decide(
     Err(serialization_failure())
 }
 
-/// The receipt `writer` holds for `key` at `anchor`; none for a key it has not decided there, or is still deciding.
-async fn recorded(writer: &dyn Writer, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
-    match writer.tx_status_at(key, anchor, cancellation).await {
+/// The receipt `writer` holds for `key` in `namespace` at `anchor`; none for a key it has not decided there, or is still
+/// deciding.
+async fn recorded(writer: &dyn Writer, key: &[u8], namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
+    match writer.tx_status_at(key, namespace, anchor, cancellation).await {
         Ok(receipt) => Ok(Some(receipt)),
         Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Busy) => Ok(None),
         Err(error) => Err(error),
@@ -282,6 +284,8 @@ mod tests {
         down: bool,
         /// The anchor of every receipt lookup, in order.
         anchors: Vec<Place>,
+        /// The receipt namespace of every receipt lookup, in order.
+        namespaces: Vec<[u8; 32]>,
         /// Holds the next request undelivered and answers its send with an unknown outcome.
         hold_next: bool,
         /// Requests held undelivered, which the test may deliver late.
@@ -341,8 +345,10 @@ mod tests {
             Ok(receipt)
         }
 
-        async fn tx_status(&self, key: &[u8], _: &CancellationToken) -> Result<OrderedReceipt> {
-            let writer = self.0.lock().unwrap();
+        async fn tx_status_at(&self, key: &[u8], namespace: [u8; 32], anchor: Place, _: &CancellationToken) -> Result<OrderedReceipt> {
+            let mut writer = self.0.lock().unwrap();
+            writer.anchors.push(anchor);
+            writer.namespaces.push(namespace);
             if writer.down { return Err(unknown_outcome()); }
             writer.decided.get(key).map(|(_, receipt)| {
                 let mut replay = receipt.clone();
@@ -352,10 +358,6 @@ mod tests {
                 .ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("rtdb/unknown-transaction", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound)), "No outcome is recorded"))
         }
 
-        async fn tx_status_at(&self, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
-            self.0.lock().unwrap().anchors.push(anchor);
-            self.tx_status(key, cancellation).await
-        }
     }
 
     /// Resolves every attempt to an empty write anchored at its place.
@@ -383,6 +385,8 @@ mod tests {
             .await.unwrap();
         assert!(matches!(other, TransactionResult::Aborted { .. }));
         assert_eq!(writer.0.lock().unwrap().anchors.last(), Some(&AT), "the decided key's receipt lives at its attempt's anchor");
+        assert!(writer.0.lock().unwrap().namespaces.iter().all(|namespace| *namespace == ALICE),
+            "every lookup reads the principal's receipt namespace, the slot a Control birth binding names");
 
         let before = writer.0.lock().unwrap().anchors.len();
         let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(AT), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
@@ -444,7 +448,7 @@ mod tests {
 
         let mut resolutions = Resolutions::default();
         let (key, Decided::Receipt(answer)) = run(&writer, &mut resolutions).await.unwrap() else { panic!("the retry is answered a receipt") };
-        let wire = client_key().wire_key(&ALICE);
+        let wire = client_key().ledger_key();
         assert_eq!(key, wire, "one key per logical transaction is kept across conflicts and retries");
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
         assert_eq!(answer.basis, writer.0.lock().unwrap().decided[&wire].1.basis);
@@ -468,7 +472,7 @@ mod tests {
         let mut resolutions = Resolutions::default();
         let (decided, ()) = tokio::join!(run(&writer, &mut resolutions), recover);
         let (key, Decided::Receipt(answer)) = decided.unwrap() else { panic!("the write is answered a receipt") };
-        assert_eq!(key, client_key().wire_key(&ALICE));
+        assert_eq!(key, client_key().ledger_key());
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
         assert_eq!(writer.0.lock().unwrap().applied, 1);
     }

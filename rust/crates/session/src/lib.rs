@@ -6,6 +6,7 @@ pub use admission::{Admitted, ReplicaAdmission, ServiceAdmission, catalog_not_ad
 
 pub mod connection;
 pub mod host;
+pub mod key_births;
 pub mod session;
 pub mod serving;
 pub mod node_runtime;

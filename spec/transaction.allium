@@ -365,7 +365,7 @@ rule CommitTransaction {
 -- Native Transact and TxStatus resolve a named anchor from the immutable lineage keys loaded when the database opened, without confirming a head.
 -- A labelled native writer with effective PublicOnly visibility never counts a protected-label batch in its projected receipt position, including on guard-only Transact, exact retry and TxStatus.
 -- If native Transact obtains an ordered receipt and its final attachment check fails, the typed refusal keeps the attachment reason and reports MAY_HAVE_APPLIED for the caller's key.
--- Native Transact and TxStatus settle a rebound name from the original principal's recorded receipt slot.
+-- Native Transact and TxStatus, and a SQL commit under a client key, settle a rebound name from the original principal's recorded receipt slot.
 -- A recorded receipt replays under current disclosure rights.
 -- Proven absence returns RetryBirthRebound (150), not applied, releasing the caller's key without admitting a write at the rebound name.
 -- Any uncertainty about the original directory returns Unavailable with prior use unknown and preserves the caller's key.
@@ -617,9 +617,13 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
 -- A writing transaction alone carries a client retry key, declared before its first statement.
 -- A writing transaction's commit is sent to the writer under its client key with that key's not_after; a keyless commit is sent under a session key minted for that commit call, whose not_after is the commit start plus its resubmission budget, and which never leaves the call.
--- A session commit's key is scoped to its principal's receipt namespace, the one Native Transact uses: its stable actor's, never a display name, grant or label set, so two actors never share a key space and one actor keeps one across grant, label and credential changes.
--- Open: a SQL client key is decided at the birth the attached name holds when each commit call runs; unlike Native Transact, the session binds no key to its original birth, so a retry after the name is rebound is decided afresh at the new birth.
--- Closing it needs a Control binding in the identity SQL decides under: the session wire key with no ledger namespace, at the anchor its operations resolve to on each attempt. The Native binding (host key_births ReceiptBirth) looks a receipt up by key, namespace and the anchor fixed at bind, so reusing it for SQL would read a recorded commit as proven absence and refuse RetryBirthRebound as not applied.
+-- A session commit is decided in the ledger slot a Native keyed write uses: its key's kind-tagged ledger key (SubmissionKey::ledger_key), in its principal's receipt namespace, the one Native Transact uses, at Home.
+-- The namespace is its stable actor's, never a display name, grant or label set, so two actors never share a key space and one actor keeps one across grant, label and credential changes.
+-- In a cell a commit under a client key binds the key to the attached name's current birth in Control before the writer can admit anything under it, as Native Transact does (session key_births, one port for both protocols).
+-- A commit whose key is bound to another birth of the name is answered from the original birth's slot: its recorded receipt, RetryBirthRebound (150) on a complete lookup that found none, or Unavailable with prior use unknown on any other failure; it is never decided at the new birth.
+-- A minted session key lives in one commit call on one attachment, which a rebind ends, so it is never bound.
+-- A principal without a stable actor (a named development account) cannot bind a client key, and its keyed commit is refused before any effect.
+-- A session commit's receipt anchor is Home: no production resolution anchors session effects elsewhere, so the Home slot a binding names is the slot the commit decided in.
 -- Native Transact sends the supplied retry cutoff with its client key, with either an explicit execution window or its default.
 -- The writer applies the same retry horizon to fresh admission and the decided receipt's retention.
 -- A retained Native retry compares its canonical operation using the original receipt's horizon.

@@ -23,7 +23,7 @@ pub struct HostedOptions {
     pub recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
     pub key_home: Option<Arc<keyhome::KeyHome>>,
     /// The cell's principal-scoped key bindings, which every name-only keyed Native request resolves first.
-    pub key_births: Option<Arc<dyn rtdb_native_api::grpc::KeyBirths>>,
+    pub key_births: Option<Arc<dyn rtdb_session::key_births::KeyBirths>>,
 }
 
 #[derive(Clone)]
@@ -186,7 +186,12 @@ impl ServerDriver {
         if let Some(home) = key_home {
             registrations.push(crate::metrics::register_key_home(&metrics, home)?);
         }
-        let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(session_state));
+        // Native Transact/TxStatus and every SQL commit resolve a client key's original birth through one port.
+        let session_node = match key_births {
+            Some(births) => node.clone().with_key_births(births),
+            None => node.clone(),
+        };
+        let sessions = rtdb_session::host::SessionHost::new(session_node, Arc::new(session_state));
         let pgwire = match &config.pgwire {
             Some(settings) => {
                 let mut configuration = rtdb_pgwire::ServerConfig { maximum_connections: settings.connections,
@@ -228,10 +233,6 @@ impl ServerDriver {
             let native = rtdb_native_api::grpc::NativeService::new(sessions.clone(), settings.page_token_ttl);
             let native = match exact_replicas {
                 Some(resolver) => native.with_exact_replicas(resolver),
-                None => native,
-            };
-            let native = match key_births {
-                Some(births) => native.with_key_births(births),
                 None => native,
             };
             let admin = rtdb_adapter_server::admin::AdminService::new(rtdb_adapter_server::admin::AdminRoutes {

@@ -14,3 +14,4 @@ pub(crate) use attached_connection::CommitKey;
 pub use attached_session::{AttachedSession, REOPEN_WAIT};
 pub(crate) use placed_write::{PlacedBatchRead, PlacedWrite, WriteReadMode, open_placed_write, submit_placed_write};
 pub use write_retry::{FirstAttempt, ResolveAttempt, ClaimedWrite, SubmitClocks, Writer, complete_write, interactive_conflicts};
+pub(crate) use write_retry::receipt_result;

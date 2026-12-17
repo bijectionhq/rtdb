@@ -1107,7 +1107,6 @@ guarantee KeyedRetryOnce {
     -- premises: LogSegment.PrefixDurable, StablePrincipal, WitnessedInstant.WitnessIsALowerBound (key horizon).
     -- class: safety.
     -- law: C4 + C5 + C6; transaction, writer, control-plane.
-    -- Open (N3.2): a SQL client key is not bound to its original birth, so a key that outlives a name rebinding re-executes at the new birth; Native Transact binds births (host key_births). Binding SQL needs a Control birth binding in SQL's ledger identity, since the SQL wire key carries no ledger namespace and re-resolves its anchor per attempt (06; transaction.allium).
     -- Every surface decides a key in the principal's receipt namespace, a function of its stable actor alone (auth Principal::receipt_namespace; trust.allium): Native Transact passes it to the ledger, the SQL session hashes it into its wire key, and the Data adapter scopes its receipt key by it. A grant, label or credential change of one actor keeps the key space; disclosure of what is found there follows the current scope.
     for l in Line:
         for a in l.records: for b in l.records:

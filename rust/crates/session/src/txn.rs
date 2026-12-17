@@ -191,14 +191,14 @@ impl SubmissionKey {
         matches!(self, Self::Client(_))
     }
 
-    /// The bytes the writer's ledger keys this submission by, scoped to the submitting principal's receipt `namespace`
-    /// (`Principal::receipt_namespace`: its stable actor's, unchanged by a grant, label or credential change, and never a
-    /// display name another actor could share) and to the key's kind, so a client nonce never names a minted key.
-    pub fn wire_key(&self, namespace: &[u8; 32]) -> Vec<u8> {
+    /// The key the writer's ledger slot holds this submission under, scoped to the key's kind so a client nonce never
+    /// names a minted key. The owner never enters the key: like a Native keyed write, a SQL submission is decided in its
+    /// principal's receipt namespace (`Principal::receipt_namespace`), which the request carries as the slot's
+    /// namespace, so the Control birth binding of `(actor, key)` names exactly the slot the original commit decided in.
+    pub fn ledger_key(&self) -> Vec<u8> {
         let mut hash = Sha256::new();
-        hash.update(b"rtdb.session/retry-key/v3\0");
+        hash.update(b"rtdb.session/retry-key/v4\0");
         hash.update([match self { Self::Client(_) => 0u8, Self::Session { .. } => 1u8 }]);
-        hash.update(namespace);
         hash.update((self.nonce_bytes().len() as u64).to_be_bytes());
         hash.update(self.nonce_bytes());
         hash.finalize().to_vec()
@@ -536,17 +536,15 @@ mod tests {
     }
 
     #[test]
-    fn a_wire_key_is_stable_per_principal_namespace_nonce_and_kind() {
-        const ALICE: [u8; 32] = [0xA1; 32];
-        const BOB: [u8; 32] = [0xB0; 32];
+    fn a_ledger_key_is_stable_per_nonce_and_kind() {
         let key = |nonce: &[u8]| SubmissionKey::Client(ClientKey::new(nonce.to_vec(), Timestamp(9)).unwrap());
-        assert_eq!(key(b"order-7").wire_key(&ALICE), key(b"order-7").wire_key(&ALICE));
-        assert_ne!(key(b"order-7").wire_key(&ALICE), key(b"order-7").wire_key(&BOB), "two key-only principals never share a nonce space");
-        assert_ne!(key(b"order-7").wire_key(&ALICE), key(b"order-8").wire_key(&ALICE));
+        assert_eq!(key(b"order-7").ledger_key(), key(b"order-7").ledger_key());
+        assert_ne!(key(b"order-7").ledger_key(), key(b"order-8").ledger_key());
         let nonce = [7u8; 16];
         let session = SubmissionKey::Session { nonce, not_after: Timestamp(9) };
-        assert_ne!(session.wire_key(&ALICE), key(&nonce).wire_key(&ALICE));
-        assert_eq!(session.wire_key(&BOB).len(), 32);
+        assert_ne!(session.ledger_key(), key(&nonce).ledger_key(), "a client nonce never names a minted key");
+        assert_eq!(session.ledger_key().len(), 32);
+        rtdb_tx::ledger::RetryKey::validate_client(&key(b"order-7").ledger_key()).unwrap();
     }
 
     #[test]

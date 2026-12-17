@@ -22,6 +22,7 @@ use rtdb_auth::{AnswerRelease, Principal, Right};
 use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted};
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
+use crate::key_births::{KeyOrigin, settle_origin};
 
 /// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding
 /// its resubmissions.
@@ -262,7 +263,11 @@ impl Node {
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
         let now = self.now();
-        let submitting = Submitting::new(SubmissionKey::for_commit(commit.key, now, commit.statement_timeout), now, commit.statement_timeout);
+        let key = SubmissionKey::for_commit(commit.key, now, commit.statement_timeout);
+        if let Some(original) = self.original_outcome(&key, principal, &database).await? {
+            return Ok(original);
+        }
+        let submitting = Submitting::new(key, now, commit.statement_timeout);
         let ordered = monotonic.now();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
         let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, admitted, namespace, submitting, clocks, || self.now(), cancellation).await?;
@@ -270,6 +275,21 @@ impl Node {
             admission_us = ordered.saturating_duration_since(started).as_micros() as u64,
             submit_us = monotonic.now().saturating_duration_since(ordered).as_micros() as u64);
         Ok(SubmittedTx { database: DatabaseId(database.database_id()), tx_id: result.tx_key().tx_id, settled: Some(result) })
+    }
+
+    /// Bind-then-admit for a client key: its original birth is fixed in Control before the writer can admit anything
+    /// under it, so a commit retried after the attached name was rebound is answered from the original birth (its
+    /// receipt, or `RetryBirthRebound` on a complete miss) or left indeterminate, and never decided afresh at the new
+    /// birth. A minted session key lives in one commit call on one attachment, which a rebind ends, so it is not bound.
+    /// A node outside a cell has no bindings.
+    async fn original_outcome(&self, key: &SubmissionKey, principal: &Principal, database: &Arc<Database>) -> Result<Option<SubmittedTx>> {
+        let (SubmissionKey::Client(client), Some(births)) = (key, self.key_births()) else { return Ok(None) };
+        let ledger_key = key.ledger_key();
+        let origin = births.bind(principal, &ledger_key, database.database_id(), Some(client.not_after), None).await?;
+        let KeyOrigin::Rebound { original } = origin else { return Ok(None) };
+        let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key).await? else { return Ok(None) };
+        let settled = crate::connection::receipt_result(receipt, self.memory())?;
+        Ok(Some(SubmittedTx { database: original, tx_id: settled.tx_key().tx_id, settled: Some(settled) }))
     }
 
     fn operations_erase(&self, operations: &[TxOp]) -> Result<bool> {

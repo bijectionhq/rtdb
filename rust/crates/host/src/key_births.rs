@@ -1,5 +1,6 @@
 //! A pool node's view of the cell's principal-scoped key bindings: the private Control birth-claim frames, called on
-//! behalf of the node's authenticated principal before a name-only keyed request constructs its receipt identity.
+//! behalf of the node's authenticated principal before a name-only keyed request (Native Transact/TxStatus or a SQL
+//! commit under a client key) constructs its receipt identity.
 
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use rtdb_value::{coord::DatabaseId, labels::ReaderScope, error::{Kind, Unavailab
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::peer::control_client::ControlLifecycleClient;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
-use rtdb_native_api::grpc::{KeyBirths, KeyOrigin, OriginalReceipt};
+use rtdb_session::key_births::{KeyBirths, KeyOrigin, OriginalReceipt};
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -182,7 +183,7 @@ impl KeyBirths for ControlKeyBirths {
             return Err(unknown());
         }
         Ok(match result {
-            Some(receipt) => OriginalReceipt::Recorded(rtdb_database::transaction::native_receipt(receipt.into())),
+            Some(receipt) => OriginalReceipt::Recorded(receipt.into()),
             None => OriginalReceipt::Absent,
         })
     }

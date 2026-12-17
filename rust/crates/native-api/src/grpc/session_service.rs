@@ -31,6 +31,8 @@ use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
+use rtdb_session::key_births::settle_origin;
+use rtdb_database::transaction::native_receipt;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, NativeWrite, PreparedSql, ReplicaAdmission, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
 use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, logical::LogicalType};
@@ -206,8 +208,6 @@ pub struct NativeService {
     pub(crate) plans: Arc<ReadPlanCache>,
     pub(crate) page_token_ttl: Duration,
     pub(crate) exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
-    /// The cell's principal-scoped key bindings every name-only keyed request resolves first; none outside a cell.
-    key_births: Option<Arc<dyn super::key_births::KeyBirths>>,
     admission: ServiceAdmission,
 }
 
@@ -220,15 +220,8 @@ impl NativeService {
             plans: Arc::new(ReadPlanCache::default()),
             page_token_ttl,
             exact_replicas: None,
-            key_births: None,
             admission,
         }
-    }
-
-    /// Binds each keyed request's key to the database birth of its first admission through the cell's `births`.
-    pub fn with_key_births(mut self, births: Arc<dyn super::key_births::KeyBirths>) -> Self {
-        self.key_births = Some(births);
-        self
     }
 
     /// The node whose sessions this service serves.
@@ -275,14 +268,14 @@ impl NativeService {
         let anchor = request.anchor.clone();
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(rtdb_wire::grpc::anomaly)?;
         // Bind-then-admit: the key's original birth is fixed before the writer can admit anything under it.
-        if let Some(births) = &self.key_births {
+        if let Some(births) = self.node().key_births() {
             let origin = births.bind(&call.caller.principal, &key, database.database_id(), not_after, anchor.as_ref()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
-            if let Some(receipt) = super::key_births::admit_origin(origin, births.as_ref(), &call.caller.principal, &key).await
+            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key).await
                 .map_err(rtdb_wire::grpc::anomaly)?
             {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
-                return transact::receipt(receipt);
+                return transact::receipt(native_receipt(receipt));
             }
         }
         let receipt = admitted.transact(transaction).await.map_err(rtdb_wire::grpc::anomaly)?;
@@ -298,14 +291,14 @@ impl NativeService {
         let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Right::Write)?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
-        if let Some(births) = &self.key_births {
+        if let Some(births) = self.node().key_births() {
             let origin = births.resolve(&call.caller.principal, &request.key, database.database_id()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
-            if let Some(receipt) = super::key_births::admit_origin(origin, births.as_ref(), &call.caller.principal, &request.key).await
+            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &request.key).await
                 .map_err(rtdb_wire::grpc::anomaly)?
             {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
-                return transact::receipt(receipt);
+                return transact::receipt(native_receipt(receipt));
             }
         }
         let receipt = admitted.tx_status(request.key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;

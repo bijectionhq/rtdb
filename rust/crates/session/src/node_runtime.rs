@@ -91,6 +91,9 @@ pub struct Node {
     shared_plans: Arc<crate::SharedPlans>,
     anchor_router: Option<Arc<dyn rtdb_database::transaction::AnchorRouter>>,
     session_keyring: Option<Arc<crate::portable::SessionStateKeyring>>,
+    /// The cell's principal-scoped key bindings every name-only keyed request (Native Transact/TxStatus, SQL commit)
+    /// resolves first; none outside a cell.
+    key_births: Option<Arc<dyn crate::key_births::KeyBirths>>,
 }
 
 pub struct NodeDriver {
@@ -135,7 +138,7 @@ impl Node {
         let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
         let catalog_metrics = services.catalog_metrics;
-        let node = Self { factory, placement: Arc::new(placement), run, catalog_metrics, scan_fragmenter, shared_plans, anchor_router: None, session_keyring };
+        let node = Self { factory, placement: Arc::new(placement), run, catalog_metrics, scan_fragmenter, shared_plans, anchor_router: None, session_keyring, key_births: None };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
     pub(crate) fn with_session_keyring(mut self, keyring: Arc<crate::portable::SessionStateKeyring>) -> Self {
@@ -160,6 +163,17 @@ impl Node {
     pub fn with_anchor_router(mut self, router: Arc<dyn rtdb_database::transaction::AnchorRouter>) -> Self {
         self.anchor_router = Some(router);
         self
+    }
+
+    /// Binds each keyed request's key to the database birth of its first admission through the cell's `births`.
+    pub fn with_key_births(mut self, births: Arc<dyn crate::key_births::KeyBirths>) -> Self {
+        self.key_births = Some(births);
+        self
+    }
+
+    /// The cell's key bindings; none on a node outside a cell.
+    pub fn key_births(&self) -> Option<&Arc<dyn crate::key_births::KeyBirths>> {
+        self.key_births.as_ref()
     }
     /// The budget a query or a result stream reserves from, as the node's query options shape it.
     pub fn query_memory(&self) -> Arc<MemoryBudget> { Arc::clone(&self.factory.query_memory) }

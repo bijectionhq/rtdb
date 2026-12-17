@@ -256,13 +256,14 @@ impl WritePort<'_> {
         }).await
     }
 
-    /// The receipt under `key` its request anchored at `anchor`, read at the shard owning that place (SHARD-v1 §7).
+    /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, read at the shard owning that
+    /// place (SHARD-v1 §7).
     pub async fn tx_status_at(
-        &self, key: &[u8], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
+        &self, key: &[u8], namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
-                self.0.placed.tx_status_at(key, None, anchor).await
+                self.0.placed.tx_status_at(key, Some(namespace), anchor).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -291,12 +292,8 @@ impl Writer for WritePort<'_> {
         self.transact(request, cancellation).await
     }
 
-    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt> {
-        self.tx_status(key, cancellation).await
-    }
-
-    async fn tx_status_at(&self, key: &[u8], anchor: rtdb_value::id::Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
-        self.tx_status_at(key, anchor, cancellation).await
+    async fn tx_status_at(&self, key: &[u8], namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+        self.tx_status_at(key, namespace, anchor, cancellation).await
     }
 }
 
