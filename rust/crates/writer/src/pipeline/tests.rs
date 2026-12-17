@@ -24,7 +24,7 @@ fn base_checkpoint(head: &rtdb_fold_persisted::head::HeadState) -> rtdb_fold_per
 }
 
 /// Run the idle lease tick for a settled WriterCore without a writer actor.
-async fn end_idle_hold(writer: &WriterCore) {
+pub(super) async fn end_idle_hold(writer: &WriterCore) {
     let gate = writer.seat.phase.writer().unwrap().hold_gate.as_ref().unwrap();
     assert!(!gate.has_unsettled_tail());
     if let Some(deadline) = gate.idle_deadline().await {

@@ -55,11 +55,14 @@ impl TransactState {
             .collect()
     }
 
-    /// Uses the same folded closures as a typed row decision, at this Stage's held head.
+    /// Uses the same folded closures as a typed row decision, at this Stage's held head under `family`, the erases of the
+    /// lineage chain. The held head alone does not name an ancestor's erase this member has not resolved.
     pub fn require_staging_units_open(
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, units: &crate::publication::StageUnits,
+        family: &std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     ) -> Result<Lookup<()>> {
-        crate::transact::receipts::lookup_view(reads, self.head(), self.record_facts(), |view| {
+        let head = self.head().with_lineage_erasures(std::sync::Arc::clone(family));
+        crate::transact::receipts::lookup_view(reads, &head, self.record_facts(), |view| {
             for unit in units.units() {
                 if erased_unit(view, unit)? { return Err(Anomaly::erased(unit.clone())); }
             }

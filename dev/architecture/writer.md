@@ -418,8 +418,11 @@ The single-log writer allocates immutable sealed units and records their log-tai
 It publishes the allocation keyring before ordering a staging-root transition.
 The claims protect an acknowledged staging edit through writer change until a checkpoint can take over reachability.
 Before uploading a protected page, the writer records its assigned seal and writer epoch in the staged-payload custody ledger.
-The custody record names only the allocation and key.
+The custody record names the allocation, its key and the units it protects.
 It survives any failure between allocation, upload and ordering.
+Once the custody of every protected page of a Stage is recorded, the writer reads the lineage's ledgers again and uploads the pages only if the Stage's units are still open.
+An erase job reads custody after its erase's mark is published, so it sees the Stage's custody or the Stage sees the erase.
+A Stage refused for a closed unit retires its payload keys before it answers.
 After an applied directory transition, the single-log writer uses the authenticated directory to identify currently held protected allocations without reading any body.
 It punctures absent allocations through its own writer epoch and releases custody only after both regions record the puncture or the entire keyring's retirement.
 A successor writer and reclaim passes retry remaining custody.

@@ -221,6 +221,10 @@ rule ReleaseAbandonedPublication {
 -- Stage checks its candidate manifest against surviving retained releases at installation, including a same-body acknowledgement.
 -- The single-log writer claims each new allocation at its next uncheckpointed position before uploading the sealed page.
 -- It records each protected page's assigned key and writer epoch before uploading the body.
+-- After recording the custody of every protected page of a Stage, it reads the lineage's ledgers afresh and uploads no body once one of the Stage's units is closed.
+-- Every Stage closure check reads the family's erases at that mark, including an ancestor's erase this member has not resolved.
+-- An erase job reads staged custody only after its erase's masking mark is published, so it finds that custody or the Stage finds the erase.
+-- A Stage refused for a closed unit retires its detached payload keys, and a retirement that fails leaves their custody recorded.
 -- Protected page custody survives a failed append, a lost reply and a settled directory edit.
 -- Only an applied single-log root and a settled writer prefix can prove that a page is no longer staged.
 -- An older writer cannot retire allocations claimed by a newer writer epoch.

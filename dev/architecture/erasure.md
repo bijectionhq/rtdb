@@ -89,6 +89,15 @@ The writerless boundary root does not wait for the lost database to resolve a fa
 The mask redacts a closed unit's versions whether or not the erase is resolved, and the successor keeps the issuer in its chain and resolves it there.
 Two debts do hold the recovery, since only a writer settles them: an erase at or below the sealed end whose masking mark never rose, and a family erase still owed from an imported birth root.
 
+Two kinds of object are stored before a root names them and hold no row file.
+
+- **Staged payloads.** The job finds them through their custody records, which no root needs to name, and a Stage uploads only after a ledger read that follows those records ([writer](writer.md)).
+- **Census pages.** No erase job visits them, whether a root names them or not.
+  A census page holds row ids, sizes, version coordinates, the valid times at which a row's slices change, and the value of a declared counter.
+  It holds no key and no other column.
+  The erase removes its rows from the live census, so roots published after it do not count them.
+  An older page goes only when collection removes the last root or log-tail claim that protects it, and no purge receipt is evidence of that.
+
 ## Ordered unit bindings
 
 The shared binding judgement takes positive liveness at the append's predecessor.

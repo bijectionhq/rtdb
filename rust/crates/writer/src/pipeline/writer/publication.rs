@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::{Arc, Mutex, PoisonError}};
 
 use bytes::Bytes;
 use logkeeper_contract::Lsn;
@@ -25,6 +25,8 @@ pub(super) struct PublicationPages {
     database: Uuid,
     epoch: u64,
     next: Lsn,
+    /// The protected payloads whose custody is recorded and whose bytes wait for [`Self::finish`].
+    payloads: Mutex<Vec<(UnitName, Bytes)>>,
 }
 
 /// Retire only allocations absent from the installed Home staging root and claimed through this epoch.
@@ -77,6 +79,7 @@ impl WriterCore {
             database: self.options.database,
             epoch: authority.epoch.0,
             next,
+            payloads: Mutex::default(),
         }
     }
 
@@ -116,7 +119,18 @@ impl WriterCore {
 }
 
 impl PublicationPages {
-    pub(super) async fn finish(&self) -> Result<()> { Ok(self.output.keys.publish().await?) }
+    /// Uploads the protected payloads, then names every page of this edit in its keyring.
+    pub(super) async fn finish(&self) -> Result<()> {
+        let payloads = std::mem::take(&mut *self.payloads.lock().unwrap_or_else(PoisonError::into_inner));
+        for (name, bytes) in payloads {
+            self.output.store.put_unit(&name, &rtdb_layout::FIXED, bytes).await?;
+        }
+        Ok(self.output.keys.publish().await?)
+    }
+
+    fn holds_payloads(&self) -> bool {
+        !self.payloads.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+    }
 
     async fn upload(&self, descriptor: PageDescriptor, bytes: Bytes, protected: Option<&ProtectedUnits>) -> Result<PhysicalObjectName> {
         descriptor.validate()?;
@@ -130,6 +144,8 @@ impl PublicationPages {
             records.claim_staged_payload(
                 self.database, StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() },
             ).await?;
+            self.payloads.lock().unwrap_or_else(PoisonError::into_inner).push((UnitName::new(key)?, bytes));
+            return Ok(address);
         }
         self.output.store.put_unit(&UnitName::new(key)?, &rtdb_layout::FIXED, bytes).await?;
         Ok(address)
@@ -242,19 +258,37 @@ impl WriterCore {
         };
         prepared.unchanged_prefix = unchanged_prefix;
         let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit).await?;
-        let edit = match edit {
-            Some(edit) => {
-                pages.finish().await?;
-                edit
-            }
-            None => StagingRootEdit::new(predecessor.clone(), predecessor),
-        };
+        let edit = edit.unwrap_or_else(|| StagingRootEdit::new(predecessor.clone(), predecessor));
         let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, manifest: staged.manifest, lease_until, lease_cutoff };
-        self.commit_staging_root(admission, id, edit, install).await?;
+        self.install_stage(admission, id, &pages, &staged_units, edit, install).await?;
         if expected.is_some() {
             self.retire_staged_payload_keys().await?;
         }
         Ok(staged)
+    }
+
+    /// Uploads a prepared Stage and installs its root.
+    /// An erase job reads payload custody only after its erase's mark is published. The custody of these payloads is
+    /// already recorded, so either that job sees it, or the mark is visible to the read below and no byte is uploaded.
+    pub(super) async fn install_stage(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, pages: &PublicationPages,
+        units: &rtdb_tx::publication::StageUnits, edit: StagingRootEdit, install: StagingRootInstall<'_>,
+    ) -> Result<()> {
+        let installed = async {
+            if pages.holds_payloads() {
+                self.require_staging_units_open(units).await?;
+            }
+            pages.finish().await?;
+            self.commit_staging_root(admission, id, edit, install).await
+        }.await;
+        // A closed unit refuses before the append, so the installed root is known not to hold these payloads.
+        if installed.as_ref().is_err_and(|error| error.erased_unit().is_some())
+            && let Err(error) = self.retire_staged_payload_keys().await
+        {
+            tracing::warn!(database = %self.options.database, code = %error.code,
+                "A refused Stage's payload keys stay in custody until a later retirement");
+        }
+        installed
     }
 
     /// Abandon exactly the named publication manifest and answer the bytes released by its acknowledged edit.
@@ -336,8 +370,9 @@ impl WriterCore {
     pub(super) async fn require_staging_units_open(&mut self, units: &rtdb_tx::publication::StageUnits) -> Result<()> {
         if units.is_empty() { return Ok(()); }
         self.erasure_work().refresh_ledgers_now().await?;
+        let family = self.erasure_reader.current();
         let reads = self.durable_transactions().staging_unit_reads(units);
-        self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units)).await?;
+        self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units, &family)).await?;
         Ok(())
     }
 

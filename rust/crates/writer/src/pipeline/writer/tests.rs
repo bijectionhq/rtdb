@@ -834,6 +834,81 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
     assert_eq!(refusal.erased_unit(), Some(b"unit/subject".as_slice()));
 }
 
+/// F01-6: an ancestor's erase acknowledged after a Stage last read the ledgers and before it uploads. The erase job may
+/// already have read this member's custody, so the Stage must upload nothing.
+#[tokio::test(start_paused = true)]
+async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
+    use crate::{pipeline::tests::{end_idle_hold, put}, test_support::{CHILD, Cell, DATABASE}};
+    use rtdb_blob::key::ObjectKey;
+    use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::Submit;
+
+    for overtaken in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut root = cell.writer(DATABASE, 1).await;
+        root.apply_transaction(&put(1, 1, "history")).await.unwrap();
+        let origin = root.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+        let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+        cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+        let mut member = cell.writer(CHILD, 1).await;
+
+        let bind = member.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: bind, grant: None };
+        let id = PublicationId { database: bind.db_log, principal: [1; 32], key: vec![2; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let part = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+            units_on_create: [b"unit/subject".to_vec()].into(), ..add()
+        })], None).unwrap();
+        let head = member.head();
+        let held = head.meta.staging_root().clone();
+        let units = part.validate_stage(head.snapshot(), key.cell).unwrap();
+        member.require_staging_units_open(&units).await.unwrap();
+        let pages = member.publication_pages().unwrap();
+        let (staged, edit) = crate::publication::Directory::new(&pages, &member.options.memory)
+            .stage(&held, &id, key.clone(), None, part.clone(), 4096).await.unwrap();
+
+        let store = cell.units();
+        let records = CollectionRecords::new(&store);
+        let (custody, _) = records.staged_payload_page(CHILD, None).await.unwrap();
+        assert_eq!(custody.len(), 1, "custody is recorded while the erase job can still read it");
+        let object = ObjectKey::new(custody[0].address.to_string()).unwrap();
+        assert!(!cell.stored(&object).await, "no byte is uploaded before the ledgers are read again");
+
+        if overtaken {
+            end_idle_hold(&member).await;
+            let database_id = root.writes().adapter_writer().await.unwrap().db_log.bytes();
+            let request = GuardedWrite::adapter([1; 32], Submit {
+                fence_lineage: None, database_id, retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
+                alternative: None, within: None,
+            });
+            assert!(root.apply_transaction(&request).await.unwrap().erasure.is_some());
+        }
+        let install = StagingRootInstall::Stage {
+            units: &units, staging_limit: 4096, manifest: staged.manifest, lease_until: None, lease_cutoff: None,
+        };
+        let installed = member.install_stage(admission, &id, &pages, &units, edit.unwrap(), install).await;
+        let left = records.staged_payload_page(CHILD, None).await.unwrap().0;
+        if overtaken {
+            assert_eq!(installed.unwrap_err().erased_unit(), Some(b"unit/subject".as_slice()));
+            assert!(!cell.stored(&object).await, "the overtaken Stage uploaded its payload");
+            assert!(left.is_empty(), "the refused Stage left its custody behind");
+            assert_eq!(member.head().meta.staging_root(), &held);
+            let later = member.stage_publication_part(admission, &id, key, None, part, 4096).await.unwrap_err();
+            assert_eq!(later.erased_unit(), Some(b"unit/subject".as_slice()), "the member has not resolved the erase");
+            assert!(records.staged_payload_page(CHILD, None).await.unwrap().0.is_empty());
+        } else {
+            installed.unwrap();
+            assert!(cell.stored(&object).await);
+            assert_eq!(left.len(), 1);
+            assert_ne!(member.head().meta.staging_root(), &held);
+        }
+    }
+}
+
 #[tokio::test]
 async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release() {
     use crate::test_support::{Cell, DATABASE};
