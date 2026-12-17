@@ -192,12 +192,13 @@ impl Schema for Lineage {
                 name: Some(name.clone()),
             }).collect(),
         }.encode_to_vec();
-        let cap_valid_times: Vec<BitemporalCapValidTime> = self.caps.iter().enumerate().filter_map(|(index, cap)| {
-            cap.valid_time.map(|vt| BitemporalCapValidTime {
-                cap_index: u32::try_from(index).ok(),
-                valid_time: Some(vt.0),
-            })
-        }).collect();
+        let mut cap_valid_times = Vec::new();
+        for (index, cap) in self.caps.iter().enumerate() {
+            if let Some(time) = cap.valid_time {
+                let index = u32::try_from(index).map_err(|_| invalid("A lineage fork cap index exceeds u32"))?;
+                cap_valid_times.push(BitemporalCapValidTime { cap_index: Some(index), valid_time: Some(time.0) });
+            }
+        }
         if !cap_valid_times.is_empty() {
             out.extend_from_slice(&LineageSnapshotBitemporalExt { cap_valid_times }.encode_to_vec());
         }
@@ -207,10 +208,18 @@ impl Schema for Lineage {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::LineageSnapshot::decode(bytes).map_err(malformed)?;
         let ext = LineageSnapshotBitemporalExt::decode(bytes).map_err(malformed)?;
-        let mut valid_times = BTreeMap::new();
+        let mut caps = snapshot.caps.into_iter().map(|cap| Ok(ForkCap {
+            at: required(cap.at, "a fork cap's position")?,
+            position: required(cap.position, "a fork cap's cut")?,
+            system_time: Timestamp(required(cap.system_time, "a fork cap's time")?),
+            valid_time: None,
+        })).collect::<Result<Vec<_>>>()?;
         for entry in ext.cap_valid_times {
-            if let (Some(index), Some(vt)) = (entry.cap_index, entry.valid_time) {
-                valid_times.insert(index as usize, Timestamp(vt));
+            let index = required(entry.cap_index, "a valid-time entry's fork cap index")?;
+            let time = Timestamp(required(entry.valid_time, "a fork cap's valid time")?);
+            let cap = caps.get_mut(index as usize).ok_or_else(|| invalid("A valid-time entry names an absent fork cap"))?;
+            if cap.valid_time.replace(time).is_some() {
+                return Err(invalid("A lineage snapshot sets a fork cap's valid time twice"));
             }
         }
         let mut fork_pins = ForkPins::default();
@@ -237,12 +246,7 @@ impl Schema for Lineage {
                 database_id: id16(ancestor.database_id, "an ancestor")?,
                 forked_at: required(ancestor.forked_at, "an ancestor's fork position")?,
             })).collect::<Result<_>>()?,
-            caps: snapshot.caps.into_iter().enumerate().map(|(index, cap)| Ok(ForkCap {
-                at: required(cap.at, "a fork cap's position")?,
-                position: required(cap.position, "a fork cap's cut")?,
-                system_time: Timestamp(required(cap.system_time, "a fork cap's time")?),
-                valid_time: valid_times.get(&index).copied(),
-            })).collect::<Result<_>>()?,
+            caps,
             fork_pins,
             restores: snapshot.restores.into_iter().map(decode_restore).collect::<Result<_>>()?,
             evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| Ok(rtdb_history::basis::RestoreLink {
@@ -1048,6 +1052,36 @@ mod tests {
         assert_eq!(decoded.tables, definitions.tables);
         assert_eq!(decoded.changed, definitions.changed);
         assert_eq!(decoded.encode()?, definitions.encode()?);
+        Ok(())
+    }
+
+    #[test]
+    fn lineage_preserves_sparse_valid_times_across_nested_fork_caps() -> Result<()> {
+        let mut lineage = Lineage::genesis([1; 16]);
+        lineage.caps = vec![
+            ForkCap { at: 5, position: 4, system_time: Timestamp(200), valid_time: Some(Timestamp(-10)) },
+            ForkCap { at: 8, position: 6, system_time: Timestamp(300), valid_time: None },
+            ForkCap { at: 9, position: 7, system_time: Timestamp(400), valid_time: Some(Timestamp(0)) },
+        ];
+        let decoded = Lineage::try_decode(&lineage.encode()?)?;
+        assert_eq!(decoded.caps, lineage.caps);
+        assert_eq!(decoded.inherited_cap(Version(5)).unwrap().valid_time, Some(Timestamp(-10)));
+        assert_eq!(decoded.inherited_cap(Version(6)).unwrap().valid_time, Some(Timestamp(0)));
+        assert_eq!(decoded.inherited_cap(Version(10)), None);
+        Ok(())
+    }
+
+    #[test]
+    fn lineage_refuses_incomplete_unknown_or_duplicate_valid_time_entries() -> Result<()> {
+        let mut lineage = Lineage::genesis([1; 16]);
+        lineage.caps.push(ForkCap { at: 5, position: 4, system_time: Timestamp(200), valid_time: Some(Timestamp(100)) });
+        for (cap_index, valid_time) in [(None, Some(50)), (Some(0), None), (Some(1), Some(50)), (Some(0), Some(150))] {
+            let mut bytes = lineage.encode()?;
+            LineageSnapshotBitemporalExt {
+                cap_valid_times: vec![BitemporalCapValidTime { cap_index, valid_time }],
+            }.encode(&mut bytes).unwrap();
+            assert_eq!(Lineage::try_decode(&bytes).unwrap_err().code.name, crate::errors::FOLD_INVALID_SNAPSHOT.name);
+        }
         Ok(())
     }
 
