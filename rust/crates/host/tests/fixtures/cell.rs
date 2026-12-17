@@ -724,7 +724,6 @@ pub fn node(
         Arc::clone(effects.wall()),
         cell.clone(),
         pool.clone(),
-        me,
         registers.clone(),
         log.clone(),
         databases,

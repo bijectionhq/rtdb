@@ -1295,45 +1295,6 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     second.kill().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_fence_due_can_seat_its_confirmed_segment_only_once() {
-    use rtdb_cell_due::due_queue::{SegmentSubject, SubjectMember};
-    use rtdb_cell_due::due_runner::FireOutcome;
-    use rtdb_cell_due::due_queue::SegmentDuePayload;
-
-    let cell = Cell::new();
-    let first = cell.start_node().await.unwrap();
-    let second = cell.start_node().await.unwrap();
-    let db = cell.create("orders", &first).await.unwrap();
-    first.put(db, &[(1, "before the fence")]).await.unwrap();
-    let segment = head(&first, db).await.segment().unwrap();
-    let subject = SegmentSubject {
-        db,
-        members: segment.genesis.members.iter().map(|member| SubjectMember {
-            keeper: format!("{:032x}", member.keeper.0),
-            zone: member.zone.as_str().to_owned(),
-        }).collect(),
-    };
-    let payload = serde_json::to_vec(&SegmentDuePayload { segment_id: segment.id.0, subject }).unwrap();
-    let due = DuePurpose::Fence { segment: payload, at_micros: 0 };
-    let budget = rtdb_cell_membership::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
-    let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
-    let runner = second.agent().due_runner();
-    assert_eq!(runner.fire_purpose(db, &due).await.unwrap(), FireOutcome::Done);
-
-    let log = second.log().database(db.0);
-    let installed = log.head().await.unwrap();
-    assert!(matches!(&installed.value, Head::Hot { writer, genesis, .. }
-        if *writer == second.writer_key()
-            && matches!(&genesis.predecessor, Predecessor::Segment { id, .. } if *id == segment.id)));
-    assert!(installed.version.0 > handed.version);
-
-    assert_eq!(first.agent().due_runner().fire_purpose(db, &due).await.unwrap(), FireOutcome::Done);
-    assert_eq!(log.head().await.unwrap(), installed);
-    first.kill().await;
-    second.kill().await;
-}
-
 // PinExpiry on a parked database.
 // Setup: one cell, one node A. A founder F and a fork family {F, C1, C2} pinned until expiry T.
 // Actions and assertions:

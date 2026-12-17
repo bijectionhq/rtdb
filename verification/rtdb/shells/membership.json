@@ -316,15 +316,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/node_dues.rs"
-      ],
-      "require": {
-        "segment due seating requires a verified fence for the checked Hot revision": "let selected = match log\\.head\\(\\)\\.await \\{[\\s\\S]*?checked_head\\(&log, &head\\.value\\)\\?;[\\s\\S]*?Head::Hot \\{ segment, writer, \\.\\. \\} if \\*segment == id && head\\.pool == log\\.db\\.pool =>\\s*Some\\(Handed \\{ version: head\\.version\\.0, last_writer: \\*writer \\}\\)[\\s\\S]*?let certificate = match self\\.log\\.maintenance\\.fence\\(&genesis\\)\\.await \\{\\s*Ok\\(certificate\\) => certificate,\\s*Err\\(WriteError::Definite\\(Refusal::NotFound\\)\\) => return Ok\\(unconfirmed\\(\\)\\),[\\s\\S]*?fenced_end\\(self\\.log\\.verifier\\.as_ref\\(\\), &genesis, certificate\\)\\?;[\\s\\S]*?ConfirmedSegmentFence \\{ database: db, predecessor \\}",
-        "a confirmed due only seats its pinned predecessor": "SegmentFenceOutcome::Pending => Ok\\(FireOutcome::NotYet\\),\\s*SegmentFenceOutcome::Confirmed\\(fence\\) => match self\\.acts\\.handoff\\(fence\\.database, fence\\.predecessor\\)\\.await \\{\\s*Err\\(error\\) if error\\.is\\(&Kind::Conflict\\(ConflictKind::HeadMoved\\)\\) => Ok\\(FireOutcome::NotYet\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "require": {

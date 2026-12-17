@@ -28,7 +28,7 @@ async fn cas_env<T: Serialize>(
     store.cas(key, expected, encode_envelope(format, value)?).await
 }
 
-const DUE_FORMAT: u32 = 6;
+const DUE_FORMAT: u32 = 7;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
 pub(crate) const CAPPED_ATTEMPT: u8 = 10;
@@ -68,9 +68,6 @@ impl DueBucket {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DueKind {
-    /// `orphan/<S>`: armed before a failover's or planned move's CAS for the segment `S` the CAS fences, its subject in
-    /// the body. Fence `S`; if the head still names it, its writer is silent: fail it over.
-    Orphan,
     /// `awake/<db>`: armed on winning a wake. Head still `Hot` and its writer silent: request failover, then park.
     Awake,
     /// `unbound/<db>`: armed before a create. No name binds the head: end it.
@@ -84,8 +81,6 @@ pub enum DueKind {
     ForkEdge,
     /// `dispose/<db>`: armed before a drop; drives disposal by reachability.
     Dispose,
-    /// `fence/<S>`: a declared loss retries `fence(S)`.
-    Fence,
     /// An erasure's puncture deadline, `erase_by − L_key`. Armed before the erase is acknowledged.
     Erasure,
     /// Collection of retired files (GC by reachability).
@@ -122,22 +117,20 @@ const _: () = {
 };
 
 impl DueKind {
-    pub const ALL: [Self; 20] = [
-        Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
+    pub const ALL: [Self; 18] = [
+        Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal,
         Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::AfterErase, Self::ScopeJob,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Orphan => "orphan",
             Self::Awake => "awake",
             Self::Unbound => "unbound",
             Self::Fork => "fork",
             Self::ForkStaging => "fork_staging",
             Self::ForkEdge => "fork_edge",
             Self::Dispose => "dispose",
-            Self::Fence => "fence",
             Self::Erasure => "erasure",
             Self::Collect => "collect",
             Self::Maintenance => "maintenance",
@@ -155,16 +148,13 @@ impl DueKind {
 
     fn parse(text: &str) -> Option<Self> { Self::ALL.into_iter().find(|kind| kind.as_str() == text) }
 
-    /// `orphan` and `fence`: the id is a segment's, and the body carries the [`SegmentSubject`] it fences.
-    pub fn is_segment(self) -> bool { matches!(self, Self::Orphan | Self::Fence) }
-
     /// Database obligations follow the database. Pool-local admission, seat and cleanup work
     /// still refers to the source objects that its invitation was armed to check.
     fn follows_database(self) -> bool {
         match self {
             Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry
             | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
-            Self::Orphan | Self::Fence | Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
+            Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal => false,
         }
     }
@@ -176,7 +166,7 @@ impl DueKind {
     }
 }
 
-/// One timer's logical identity. The id names a database, or a segment for `orphan` and `fence`.
+/// One timer's logical identity. The id names a database, with an item's own token after it where its kind has one.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DueMarker {
     pub pool: Pool,
@@ -253,11 +243,6 @@ impl DueMarker {
         })
     }
 
-    /// A marker about segment `segment`.
-    pub fn of_segment(pool: Pool, at: Millis, kind: DueKind, segment: u128) -> Self {
-        Self { pool, at, kind, id: format!("{segment:032x}") }
-    }
-
     pub(crate) fn reaction_conversion(pool: Pool, db: Db, enrollment: uuid::Uuid, generation: rtdb_value::coord::Version) -> Self {
         Self { pool, at: 0, kind: DueKind::ReactionConversion, id: format!("{db}.{}-{:016x}", enrollment.simple(), generation.0) }
     }
@@ -284,10 +269,8 @@ impl DueMarker {
         Some((Db(parse(db)?), parse(event)?))
     }
 
-    /// The database this marker is about, when it is about one. A segment timer's id is a segment's, never a database's,
-    /// although both are 32 hex digits.
+    /// The database this marker is about, when it is about one.
     pub fn db(&self) -> Option<Db> {
-        if self.kind.is_segment() { return None; }
         if self.kind == DueKind::RowDeadline { return self.row_deadline_subject().map(|(db, _)| db); }
         uuid::Uuid::try_parse(self.subject()).ok().filter(|_| self.subject().len() == 32).map(Db)
     }
@@ -362,40 +345,11 @@ impl DueMarker {
 
 }
 
-/// What a segment timer (`orphan`, `fence`) fences, written into its body when it is armed, before the CAS it covers.
-/// An r4 fence addresses a segment by its genesis, and the key names only the segment id: the members are where the
-/// runner asks for that genesis, which they return checked against the id (`Log::genesis(id, members)`), and `db` is
-/// the database whose head the runner re-reads after the fence.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SegmentSubject {
-    pub db: Db,
-    pub members: Vec<SubjectMember>,
-}
-
-/// Encoded subject payload carried by fence and orphan due purposes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SegmentDuePayload {
-    pub segment_id: u128,
-    pub subject: SegmentSubject,
-}
-
-/// One member of a [`SegmentSubject`]'s segment: the keeper's id (its certificate's UUID, in hex) and its zone, as the
-/// genesis names them. It names no key: a keeper's fence replies verify under its cell-CA identity.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SubjectMember {
-    pub keeper: String,
-    pub zone: String,
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MarkerBody {
     failures: u8,
     name: Option<String>,
-    segment: Option<SegmentSubject>,
     deadline: Millis,
     armed_by: String,
     claim: Option<DueClaim>,
@@ -746,12 +700,12 @@ impl DueRegisters<'_> {
     }
 
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
-        self.arm_indexed(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
+        self.arm_indexed(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
     }
 
     pub(crate) async fn arm_at_move(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>, guard: &MoveGuard<'_>) -> Result<()> {
         let body = MarkerBody {
-            failures: 0, name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None,
+            failures: 0, name: name.map(str::to_owned), deadline: marker.at, armed_by: armed_by.into(), claim: None,
         };
         self.arm_indexed(marker, body, ArmSchedule::Keep, Some(guard)).await
     }
@@ -760,15 +714,10 @@ impl DueRegisters<'_> {
     pub async fn advance(&self, marker: &DueMarker, armed_by: &str, payload: &str) -> Result<()> {
         if !marker.is_scope_job() { return Err(invalid_key(&marker.key())); }
         let body = MarkerBody {
-            failures: 0, name: Some(payload.to_owned()), segment: None,
+            failures: 0, name: Some(payload.to_owned()),
             deadline: marker.at, armed_by: armed_by.into(), claim: None,
         };
         self.arm_indexed(marker, body, ArmSchedule::Advance, None).await
-    }
-
-    pub async fn arm_segment(&self, marker: &DueMarker, armed_by: &str, subject: &SegmentSubject) -> Result<()> {
-        if !marker.kind.is_segment() { return Err(invalid_key(&marker.key())); }
-        self.arm_indexed(marker, MarkerBody { failures: 0, name: None, segment: Some(subject.clone()), deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
     }
 
     /// Arms `marker` in one CAS of its subject's index, unless the index already holds the item
@@ -936,10 +885,6 @@ impl DueRegisters<'_> {
         Ok(self.entry(&work.marker).await?
             .filter(|entry| entry.generation == work.generation)
             .and_then(|entry| entry.body.name))
-    }
-
-    pub async fn marker_segment(&self, marker: &DueMarker) -> Result<Option<SegmentSubject>> {
-        Ok(self.entry(marker).await?.and_then(|entry| entry.body.segment))
     }
 
     pub async fn marker_deadline(&self, marker: &DueMarker) -> Result<Millis> {
@@ -1627,12 +1572,10 @@ mod tests {
     }
 
     #[test]
-    fn marker_keys_round_trip_and_keep_segment_ids_distinct() {
+    fn marker_keys_round_trip() {
         let marker = DueMarker::of_db(Pool::new("p"), 12, DueKind::PinExpiry, db(3));
         assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
         assert_eq!(marker.db(), Some(db(3)));
-        let segment = DueMarker::of_segment(Pool::new("p"), 12, DueKind::Fence, 3);
-        assert_eq!(DueMarker::parse(&segment.key()).unwrap().db(), None);
     }
 
     /// A provider leaf that refuses to list.
@@ -1654,15 +1597,6 @@ mod tests {
         async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.0.complete(token).await }
         async fn abort(&self, token: &UploadToken) -> StoreResult<()> { self.0.abort(token).await }
         async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.0.completed(token).await }
-    }
-
-    #[test]
-    fn due_segment_members_refuse_an_obsolete_key_field() {
-        let member = serde_json::json!({"keeper": "keeper", "zone": "zone"});
-        assert!(serde_json::from_value::<SubjectMember>(member.clone()).is_ok());
-        let mut obsolete = member;
-        obsolete["key"] = serde_json::json!("old");
-        assert!(serde_json::from_value::<SubjectMember>(obsolete).is_err());
     }
 
     #[tokio::test]
@@ -1712,7 +1646,7 @@ mod tests {
         let notices = LocalTimerNotices::default();
         let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
-        let marker = DueMarker::of_segment(pool.clone(), 20, DueKind::Fence, 1);
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
         timers.arm(&marker, "n").await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         timers.settle(&work, 20).await.unwrap();

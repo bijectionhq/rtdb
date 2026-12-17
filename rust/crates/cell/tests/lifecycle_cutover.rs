@@ -1063,10 +1063,6 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
         Ok(())
     }
-    async fn fence_segment(&self, db: Db, _segment: &[u8], orphan: bool) -> Result<rtdb_cell::node_dues::SegmentFenceOutcome> {
-        self.ops.lock().push(format!("fence:{db}:orphan={orphan}"));
-        Ok(rtdb_cell::node_dues::SegmentFenceOutcome::Pending)
-    }
     async fn run_app_due(&self, db: Db, app: &rtdb_cell_due::due::AppDue) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
         Ok(rtdb_cell_due::due_runner::FireOutcome::Done)
@@ -1333,9 +1329,6 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     assert_eq!(runner.fire_purpose(db, &DuePurpose::PinExpiry { at_micros: 1_000 }).await.unwrap(), FireOutcome::NotYet);
     *heads.fork_time_lo.lock() = 1_500;
     assert_eq!(runner.fire_purpose(db, &DuePurpose::PinExpiry { at_micros: 1_000 }).await.unwrap(), FireOutcome::Done);
-    assert!(heads.wakes.lock().is_empty());
-
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::Fence { segment: vec![1], at_micros: 0 }).await.unwrap(), FireOutcome::NotYet);
     assert!(heads.wakes.lock().is_empty());
 
     // Unbound cleanup never ends a bound database, and ends an unbound one with DropRecord.

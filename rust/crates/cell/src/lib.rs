@@ -10,7 +10,7 @@
 //! | create | `Heads::birth` → `Cold(Empty)` | `unbound` timer before; bind the name after; re-check the head |
 //! | wake | `Cold → Hot{me}` | `awake` timer before the CAS; install and append only after it |
 //! | park | `Hot → Cold{root, through = E}` | folded obligations armed before the CAS |
-//! | planned move, failover | `Hot → Hot{other}` | the old writer fences first (move); `orphan` timer with the fenced segment's members and `awake` timer before the CAS |
+//! | planned move, failover | `Hot → Hot{other}` | the old writer fences first (move); `awake` timer before the CAS; Logkeeper's sweep destroys a displaced segment's key |
 //! | adapter handoff | `Hot{old}@v → Hot{successor}@v+1` | the old writer withdraws (storage); the successor's seal expects `v` and covers itself as a takeover does |
 //! | self-seal | `Hot{S, me} → Hot{S′, me}` | the writer saw `Fenced` or lost a member; withdraw its capability, `Withdrawn::reseal`, fresh writer |
 //! | drop | `→ End{Terminal, memo: empty}` | `dispose` timer before; name `Dropped` after |

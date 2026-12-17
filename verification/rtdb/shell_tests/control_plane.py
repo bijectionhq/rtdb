@@ -4110,21 +4110,6 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("membership", law, original, (replacement,))
 
-    def test_segment_due_seats_only_the_confirmed_revision(self):
-        bound_fence = "segment due seating requires a verified fence for the checked Hot revision"
-        for original, replacement in (
-            ("*segment == id && head.pool == log.db.pool", "*segment == id"),
-            ("Err(WriteError::Definite(Refusal::NotFound)) => return Ok(unconfirmed()),",
-             "Err(WriteError::Definite(Refusal::NotFound)) => return Ok(SegmentFenceOutcome::Settled),"),
-            ("rtdb_log::fenced_end(self.log.verifier.as_ref(), &genesis, certificate)?;", ""),
-        ):
-            self.check_rejected_replacements("membership", bound_fence, original, (replacement,))
-        self.check_rejected_replacements(
-            "membership", "a confirmed due only seats its pinned predecessor",
-            "self.acts.handoff(fence.database, fence.predecessor).await",
-            ("self.acts.wake(db, true, SeatKind::Serving).await",),
-        )
-
     def test_planned_handoff_uses_the_caller_cutoff_at_the_turn(self):
         self.check_rejected_replacements(
             "membership", "a source waiting for its database turn spends the caller deadline before fencing",

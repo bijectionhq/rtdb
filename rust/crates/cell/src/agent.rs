@@ -399,7 +399,6 @@ impl Agent {
             Arc::clone(&wall),
             cell_id.clone(),
             pool.clone(),
-            writer_key,
             registers.clone(),
             log.clone(),
             databases,

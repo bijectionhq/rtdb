@@ -275,10 +275,6 @@ pub enum DuePurpose {
     ForkStaging { attempt: String, at_micros: i64 },
     /// Pool-level disposal of a dropped database.
     Dispose { at_micros: i64 },
-    /// Pool-level declared-loss fence retry.
-    Fence { segment: Vec<u8>, at_micros: i64 },
-    /// Pool-level orphan segment fence.
-    Orphan { segment: Vec<u8>, at_micros: i64 },
     /// Pool-level silent-writer awake check.
     Awake { at_micros: i64 },
     /// Pool-level erasure verification sample sweep.
@@ -301,8 +297,6 @@ impl DuePurpose {
                 | Self::ForkEdge { .. }
                 | Self::ForkStaging { .. }
                 | Self::Dispose { .. }
-                | Self::Fence { .. }
-                | Self::Orphan { .. }
                 | Self::Awake { .. }
                 | Self::Sweep { .. }
         )
@@ -326,8 +320,6 @@ impl DuePurpose {
             Self::ForkEdge { parent, .. } => DueKey::ForkEdge { parent: *parent },
             Self::ForkStaging { attempt, .. } => DueKey::ForkStaging { attempt: attempt.clone() },
             Self::Dispose { .. } => DueKey::Dispose,
-            Self::Fence { segment, .. } => DueKey::Fence { segment: segment.clone() },
-            Self::Orphan { segment, .. } => DueKey::Orphan { segment: segment.clone() },
             Self::Awake { .. } => DueKey::Awake,
             Self::Sweep { .. } => DueKey::Sweep,
             Self::AfterErase(after) => DueKey::AfterErase(after.clone()),
@@ -367,12 +359,6 @@ impl DuePurpose {
             (Self::Dispose { at_micros: a }, Self::Dispose { at_micros: b }) => {
                 Self::Dispose { at_micros: a.min(b) }
             }
-            (Self::Fence { segment, at_micros: a }, Self::Fence { at_micros: b, .. }) => {
-                Self::Fence { segment, at_micros: a.min(b) }
-            }
-            (Self::Orphan { segment, at_micros: a }, Self::Orphan { at_micros: b, .. }) => {
-                Self::Orphan { segment, at_micros: a.min(b) }
-            }
             (Self::Awake { at_micros: a }, Self::Awake { at_micros: b }) => Self::Awake { at_micros: a.min(b) },
             (Self::Sweep { at_micros: a }, Self::Sweep { at_micros: b }) => Self::Sweep { at_micros: a.min(b) },
             (Self::RowExpiry { at_micros: a }, Self::RowExpiry { at_micros: b }) => Self::RowExpiry { at_micros: a.min(b) },
@@ -403,8 +389,6 @@ pub enum DueKey {
     ForkEdge { parent: Uuid },
     ForkStaging { attempt: String },
     Dispose,
-    Fence { segment: Vec<u8> },
-    Orphan { segment: Vec<u8> },
     Awake,
     Sweep,
     RowExpiry,

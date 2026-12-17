@@ -169,7 +169,6 @@ pub const TERMINAL_SEAL: Code = Code::new("rtdb/terminal-seal", Kind::Fault(Faul
 /// database but whose own manifest, the record of its cut, is not here.
 pub const TERMINAL_SUCCESSOR_UNRECORDED: Code = Code::new("rtdb.multi/terminal-successor-unrecorded", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TERMINAL_UNDECIDED: Code = Code::new("rtdb/terminal-undecided", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const TIMER: Code = Code::new("rtdb.multi/timer", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNEXPECTED_ANSWER: Code = Code::new("rtdb.peer/unexpected-answer", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_DATABASE: Code = Code::new("rtdb.multi/unknown-database", Kind::NotFound(NotFoundKind::NoHead));
 pub const UNKNOWN_NAME: Code = Code::new("rtdb.multi/unknown-name", Kind::NotFound(NotFoundKind::NotFound));

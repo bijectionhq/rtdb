@@ -821,7 +821,6 @@ fn node_with_logs<L>(
         Arc::clone(effects.wall()),
         cell.clone(),
         pool.clone(),
-        me,
         registers.clone(),
         log.clone(),
         databases,

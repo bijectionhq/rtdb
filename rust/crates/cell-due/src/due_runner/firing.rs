@@ -1,7 +1,6 @@
 //! Orders each fired invitation under its renewing claim through settlement.
 
 use super::*;
-use crate::due_queue::SegmentDuePayload;
 
 impl DueRunner {
     /// Fires one due purpose, implementing:
@@ -196,7 +195,7 @@ impl DueRunner {
     /// Fires what `marker` names as its due purpose (Pass C §3.3).
     ///
     /// `claimed` is the successor the fire's claim indexed. The claim's CAS removed `marker`'s own entry from its subject
-    /// index and carried the entry's body (payload, segment subject, deadline) onto `claimed`, so every body read goes
+    /// index and carried the entry's body (payload, deadline) onto `claimed`, so every body read goes
     /// through `claimed`, and register disposal names `claimed`, the invitation that is armed while the fire runs.
     async fn fire_marker(&self, marker: &DueMarker, claimed: &DueMarker) -> Result<FireOutcome> {
         if self.holds_due_for_move(marker).await? {
@@ -217,19 +216,6 @@ impl DueRunner {
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
                 let (db, row) = row_payload(marker, &payload)?;
                 return self.fire_purpose(db, &DuePurpose::RowDeadline(row)).await;
-            }
-            DueKind::Orphan | DueKind::Fence => {
-                let subject = timers.marker_segment(claimed).await?.ok_or_else(|| malformed("segment subject"))?;
-                let segment_id = u128::from_str_radix(marker.subject(), 16).map_err(|_| malformed("segment"))?;
-                let db = subject.db;
-                let segment = serde_json::to_vec(&SegmentDuePayload { segment_id, subject })
-                    .map_err(|_| malformed("encodable segment"))?;
-                let purpose = if marker.kind == DueKind::Orphan {
-                    DuePurpose::Orphan { segment, at_micros }
-                } else {
-                    DuePurpose::Fence { segment, at_micros }
-                };
-                return self.fire_purpose(db, &purpose).await;
             }
             DueKind::ForkEdge => {
                 let parent = timers.marker_name(claimed).await?

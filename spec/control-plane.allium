@@ -657,20 +657,6 @@ rule PreWarmedHandoffPhaseTwoActivatesAfterFence {
         target.replayed_delta = parked_cut - prewarm.through
 }
 
-rule SegmentDueSeatsConfirmedPredecessor {
-    -- Fence and Orphan work address the segment named by the admitted invitation.
-    -- A missing segment or unresolved fence supplies no predecessor for seating.
-    when: SegmentDueSeat(invitation, predecessor, keeper_fence, seal)
-    requires: invitation.database == predecessor.database
-        and invitation.segment == predecessor.segment
-        and predecessor.kind == Hot
-        and keeper_fence.confirmed
-        and keeper_fence.segment == invitation.segment
-
-    ensures:
-        seal.predecessor = predecessor
-}
-
 rule AwakeRedirectsToLiveWriter {
     -- The awake timer takes the exact standing read of another node's bound Hot writer before anything else.
     -- A writer whose own advertisement lease was live at read start is redirected to, and the due answers Done.
