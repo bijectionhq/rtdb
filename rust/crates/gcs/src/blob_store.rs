@@ -227,23 +227,19 @@ impl GcsBlobStore {
         listing: Listing,
         physical_prefix: Option<&str>,
         continuation: Option<&ListContinuation>,
-    ) -> Result<GcsListResponse> {
+    ) -> Result<(Vec<GcsListedObject>, Option<ListContinuation>)> {
         let mut url = self.list_url()?;
+        let limit = match listing {
+            Listing::Current(n) | Listing::Versions(n) => Some(n.clamp(1, 1000)),
+            Listing::Retirement => None,
+        };
         {
             let mut query = url.query_pairs_mut();
-            let limit = match listing {
-                Listing::Current(limit) => Some(limit),
-                Listing::Versions(limit) => {
-                    query.append_pair("versions", "true");
-                    Some(limit)
-                }
-                Listing::Retirement => {
-                    query.append_pair("versions", "true");
-                    None
-                }
-            };
+            if matches!(listing, Listing::Versions(_) | Listing::Retirement) {
+                query.append_pair("versions", "true");
+            }
             if let Some(limit) = limit {
-                query.append_pair("maxResults", &limit.clamp(1, 1000).to_string());
+                query.append_pair("maxResults", &limit.to_string());
             }
             if let Some(prefix) = physical_prefix {
                 query.append_pair("prefix", prefix);
@@ -258,10 +254,11 @@ impl GcsBlobStore {
             let text = response.text().await.unwrap_or_default();
             return Err(map_status(key, status, &text));
         }
-        response.json().await.map_err(|error| Error::Remote {
+        let page: GcsListResponse = response.json().await.map_err(|error| Error::Remote {
             key: key.to_string(),
             message: error.to_string(),
-        })
+        })?;
+        page.into_page(key, physical_prefix, continuation, limit)
     }
 
     async fn send_authed(
@@ -486,12 +483,16 @@ struct GcsObjectRetention {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GcsObjectMeta {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
     size: Option<String>,
-    #[serde(default)]
     generation: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GcsListedObject {
+    name: String,
+    generation: String,
+    size: Option<String>,
     #[serde(default)]
     temporary_hold: Option<bool>,
     #[serde(default)]
@@ -502,7 +503,7 @@ struct GcsObjectMeta {
     time_deleted: Option<String>,
 }
 
-impl GcsObjectMeta {
+impl GcsListedObject {
     fn hold_until(&self) -> Option<Timestamp> {
         let bucket_until = self
             .retention_expiration_time
@@ -523,16 +524,38 @@ impl GcsObjectMeta {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GcsListResponse {
+    kind: String,
     #[serde(default)]
-    items: Vec<GcsObjectMeta>,
+    items: Vec<GcsListedObject>,
     #[serde(default)]
+    prefixes: Vec<String>,
+    #[serde(default, deserialize_with = "listed_token")]
     next_page_token: Option<String>,
 }
 
+fn listed_token<'de, D: serde::Deserializer<'de>>(field: D) -> std::result::Result<Option<String>, D::Error> {
+    String::deserialize(field).map(Some)
+}
+
 impl GcsListResponse {
-    fn into_page(self) -> (Vec<GcsObjectMeta>, Option<ListContinuation>) {
-        let next = self.next_page_token.filter(|token| !token.is_empty()).map(ListContinuation::new);
-        (self.items, next)
+    fn into_page(
+        self, key: &ObjectKey, prefix: Option<&str>, after: Option<&ListContinuation>, limit: Option<usize>,
+    ) -> Result<(Vec<GcsListedObject>, Option<ListContinuation>)> {
+        if self.kind != "storage#objects" || !self.prefixes.is_empty()
+            || limit.is_some_and(|max| self.items.len() > max)
+            || self.items.iter().any(|item| item.name.is_empty() || !item.name.starts_with(prefix.unwrap_or_default())
+                || !live_generation(&item.generation))
+        {
+            return Err(Error::Remote {
+                key: key.to_string(),
+                message: "GCS listing lacks a bounded inventory of named generations in the requested scope".into(),
+            });
+        }
+        let next = self.next_page_token.map(ListContinuation::new);
+        if next.as_ref().is_some_and(|token| token.as_str().is_empty() || Some(token) == after) {
+            return Err(Error::Remote { key: key.to_string(), message: "GCS listing did not advance".into() });
+        }
+        Ok((self.items, next))
     }
 }
 
@@ -831,17 +854,17 @@ impl BlobStore for GcsBlobStore {
             let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
             let (items, next) = store.listing_page(
                 &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
-            ).await?.into_page();
+            ).await?;
             let mut entries = Vec::new();
             for item in items {
-                let raw_name = item.name.as_deref();
+                let raw_name = Some(item.name.as_str());
                 let Some(logical) = ObjectKey::from_provider_listing(raw_name, store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-                let tag = gcs_tag(&item, &logical)?;
+                let tag = Tag(item.generation.clone());
                 let size = gcs_size(item.size.as_deref(), &logical)?;
-                let version = item.generation.map(|generation| PhysicalObjectVersion {
+                let version = Some(PhysicalObjectVersion {
                     namespace: store.gcs_namespace.clone(),
-                    key: raw_name.expect("validated listing name").to_owned(),
-                    version: generation,
+                    key: item.name,
+                    version: item.generation,
                 });
                 entries.push(BlobMeta { key: logical, size, tag, sha256: None, version });
             }
@@ -1154,22 +1177,19 @@ impl VersionInventory for GcsBlobStore {
             let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
             let (items, next) = store.listing_page(
                 &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
-            ).await?.into_page();
+            ).await?;
             let mut entries = Vec::new();
             for item in items {
-                let raw_name = item.name.as_deref();
+                let raw_name = Some(item.name.as_str());
                 let Some(logical) = ObjectKey::from_provider_listing(raw_name, store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
                 let size = gcs_size(item.size.as_deref(), &logical)?;
-                let generation = item.generation.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
-                    key: logical.to_string(), message: "GCS version inventory lacks a generation".into(),
-                })?;
                 let is_latest = item.time_deleted.is_none();
                 entries.push(VersionEntry {
                     key: logical,
                     version: PhysicalObjectVersion {
                         namespace: store.gcs_namespace.clone(),
-                        key: raw_name.expect("validated listing name").to_owned(),
-                        version: generation,
+                        key: item.name,
+                        version: item.generation,
                     },
                     size,
                     is_latest,
@@ -1243,9 +1263,9 @@ impl BlobRetirement for GcsBlobStore {
             loop {
                 let (items, next) = store.listing_page(
                     key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
-                ).await?.into_page();
+                ).await?;
                 for item in items {
-                    if item.name.as_deref() != Some(physical.as_str()) {
+                    if item.name != physical.as_str() {
                         continue;
                     }
                     if item.temporary_hold.unwrap_or(false) {
@@ -1254,9 +1274,7 @@ impl BlobRetirement for GcsBlobStore {
                         continue;
                     }
                     let mut del_url = store.object_url(&physical)?;
-                    if let Some(generation) = &item.generation {
-                        del_url.query_pairs_mut().append_pair("generation", generation);
-                    }
+                    del_url.query_pairs_mut().append_pair("generation", &item.generation);
                     let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
                     match del.status().as_u16() {
                         200 | 204 | 404 => {}
@@ -1273,14 +1291,6 @@ impl BlobRetirement for GcsBlobStore {
                             return Err(map_status(key, s, &text));
                         }
                     }
-                }
-                if let Some(next_token) = &next
-                    && (next_token.as_str().is_empty() || continuation.as_ref() == Some(next_token))
-                {
-                    return Err(Error::Remote {
-                        key: key.to_string(),
-                        message: "GCS version listing did not advance".into(),
-                    });
                 }
                 continuation = next;
                 if continuation.is_none() {
@@ -1384,6 +1394,19 @@ mod tests {
     }
 
     #[test]
+    fn gcs_inventory_counts_raw_generations_before_projection() {
+        let key = ObjectKey::new("dir").unwrap();
+        let body = concat!(
+            r#"{"kind":"storage#objects","items":[{"name":"dir/key","generation":"1"},"#,
+            r#"{"name":"dir/key","generation":"2"}]}"#,
+        );
+        let read = |limit| serde_json::from_str::<GcsListResponse>(body).unwrap()
+            .into_page(&key, Some("dir/"), None, Some(limit));
+        assert!(matches!(read(1), Err(Error::Remote { .. })));
+        assert_eq!(read(2).unwrap().0.len(), 2);
+    }
+
+    #[test]
     fn gcs_size_preserves_zero_and_refuses_missing_or_invalid_evidence() {
         let key = super::ObjectKey::new("object").unwrap();
         for size in [serde_json::Value::Null, "-1".into(), "unavailable".into()] {
@@ -1461,15 +1484,15 @@ mod tests {
         let serve = async {
             respond(&listener, "200 OK", "", r#"{"location":"US","versioning":{"enabled":true}}"#).await;
             let listed = respond(&listener, "200 OK", "", concat!(
-                r#"{"items":[{"name":"base/dir/key","size":"7","generation":"17"}],"#,
+                r#"{"kind":"storage#objects","items":[{"name":"base/dir/key","size":"7","generation":"17"}],"#,
                 r#""nextPageToken":"a+b"}"#,
             )).await;
             assert!(listed.starts_with("get /storage/v1/b/test-bucket/o?versions=true&maxresults=2&prefix=base%2fdir%2f "));
 
-            let first = respond(&listener, "200 OK", "", r#"{"nextPageToken":"c+d"}"#).await;
+            let first = respond(&listener, "200 OK", "", r#"{"kind":"storage#objects","nextPageToken":"c+d"}"#).await;
             assert!(first.starts_with("get /storage/v1/b/test-bucket/o?versions=true&prefix=base%2fdir%2fkey "));
             let second = respond(&listener, "200 OK", "", concat!(
-                r#"{"items":[{"name":"base/dir/key-neighbor","generation":"19"},"#,
+                r#"{"kind":"storage#objects","items":[{"name":"base/dir/key-neighbor","generation":"19"},"#,
                 r#"{"name":"base/dir/key","generation":"17"}]}"#,
             )).await;
             assert!(second.starts_with("get /storage/v1/b/test-bucket/o?versions=true&prefix=base%2fdir%2fkey&pagetoken=c%2bd "));

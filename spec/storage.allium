@@ -59,6 +59,10 @@
 -- Only the node opens the separate retirement handle.
 -- Each request obtains its bearer access token from the configured absolute file and refuses unreadable, malformed or oversized credentials.
 -- Register, key and recovery media remain independent of the domain object provider.
+-- GCS inventory and erasure accept only flat object lists within the requested prefix and page limit.
+-- Each entry must carry a name and a live generation, and only an omitted continuation ends the list.
+-- Erasure checks the whole page and its advancing continuation before deleting any exact-key generation.
+-- A missing generation never authorizes an unqualified delete.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
 -- An S3 denial by status or service code takes precedence over unchanged, occupied, conflict and retry outcomes.
 -- A denied response never establishes a missing lock configuration, an aborted upload or a settled deletion.

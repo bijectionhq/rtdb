@@ -67,9 +67,9 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
         let read = respond(&listener, "200 OK", "x-goog-generation: 3\r\n", "staged-ok").await;
         assert!(read.starts_with(&format!("get {base}/contract%2fbeta?alt=media ")));
 
-        let first = respond(&listener, "200 OK", "", r#"{"items":[{"name":"contract/alpha","size":"7","generation":"2"}],"nextPageToken":"next"}"#).await;
+        let first = respond(&listener, "200 OK", "", r#"{"kind":"storage#objects","items":[{"name":"contract/alpha","size":"7","generation":"2"}],"nextPageToken":"next"}"#).await;
         assert!(first.contains("maxresults=1&prefix=contract%2f "));
-        let second = respond(&listener, "200 OK", "", r#"{"items":[{"name":"contract/beta","size":"9","generation":"3"}]}"#).await;
+        let second = respond(&listener, "200 OK", "", r#"{"kind":"storage#objects","items":[{"name":"contract/beta","size":"9","generation":"3"}]}"#).await;
         assert!(second.contains("maxresults=1&prefix=contract%2f&pagetoken=next "));
         for (tag, status) in [("1", "412 Precondition Failed"), ("2", "204 No Content")] {
             let delete = respond(&listener, status, "", "").await;
@@ -211,4 +211,42 @@ async fn fixture_store(endpoint: &str) -> (Arc<GcsBlobStore>, ProviderProfile) {
     let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(16 << 20));
     cfg.endpoint = Some(endpoint.to_owned());
     open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new()).await.unwrap()
+}
+
+#[tokio::test]
+async fn gcs_erasure_checks_the_whole_listing_before_deleting_a_generation() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let invalid = [
+        r#"{"kind":"storage#objects","items":[{"name":"dir/key"}]}"#,
+        r#"{"kind":"storage#objects","items":[{"name":"dir/key","generation":"5"},{"name":"dir/key","generation":"0"}]}"#,
+        r#"{"kind":"storage#objects","items":[{"generation":"5"}]}"#,
+        r#"{"kind":"storage#objects","items":[{"name":"elsewhere","generation":"5"}]}"#,
+        r#"{"kind":"storage#objects","prefixes":["dir/key/"]}"#,
+        r#"{"kind":"storage#objects","nextPageToken":""}"#,
+        r#"{"kind":"storage#objects","nextPageToken":null}"#,
+        r#"{"kind":"storage#bucket"}"#,
+        r#"{}"#,
+    ];
+    let serve = async {
+        respond(&listener, "200 OK", "", r#"{"location":"US","versioning":{"enabled":true}}"#).await;
+        for body in invalid.into_iter().chain([
+            r#"{"kind":"storage#objects","nextPageToken":"same"}"#,
+            r#"{"kind":"storage#objects","items":[{"name":"dir/key","generation":"7"}],"nextPageToken":"same"}"#,
+            r#"{"kind":"storage#objects"}"#,
+        ]) {
+            let request = respond(&listener, "200 OK", "", body).await;
+            assert!(request.starts_with("get /storage/v1/b/test-bucket/o?versions=true&prefix=dir%2fkey"), "{request}");
+        }
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("dir/key").unwrap();
+        for body in invalid {
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })), "{body}");
+        }
+        assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+        assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }
