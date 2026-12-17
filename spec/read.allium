@@ -296,11 +296,15 @@ entity TypedRead {
     -- A covered predicate and aggregate evaluate once per prefix fixing every remaining input, weighted by its count of live valid slices.
     -- A batch of at most 128 ordered prefixes projects only residual fields into Arrow and reduces live measures in key order.
     -- A vector batch has a 256 KiB scratch charge ceiling; a larger single prefix uses scalar evaluation.
+    -- Each candidate prefix is charged at a ceiling derived from its encoded entry before it is decoded.
     -- Batch boundaries never change the section frontier, signed contributor set or group identity.
     -- Integer group sums use exact intermediate arithmetic and return null if the final value cannot be represented.
     -- Floating group keys and extrema use the typed total order; a floating comparison is a residual rather than a section range bound.
-    -- A floating sum folds admitted non-null row values in ascending storage key and valid-start order, starting at negative zero.
-    -- An empty floating sum returns null, and an aggregate containing a floating sum uses the budgeted row path without section fragments.
+    -- A floating sum is the exact sum of the admitted signed non-null multiset, rounded once to the nearest double with ties to even.
+    -- An exact zero is positive zero; a net NaN, or net opposite infinities, is NaN; otherwise a net infinity or an out-of-range exact sum is that infinity.
+    -- Row order, batching, staged weights and retraction order cannot change a floating sum, so every strategy over the same multiset returns the same bits.
+    -- A floating sum with no net contributors returns null, and an aggregate containing a floating sum uses the row path without section fragments.
+    -- A merged section fragment never carries a rounded floating subtotal.
     -- The entries are read through the one read path (index ReadAtCut): the head sections and the section beside
     -- every file visible at the cut, netted, with every erased version masked.
     -- A missing or damaged file section is derived again.
@@ -1607,5 +1611,5 @@ entity CertifiedOwnerPage {
 -- Null inputs retain the group but do not enter a numeric measure.
 -- Integer overflow at publication, invalid multiplicity or refused fanout invalidates the entire step.
 -- Discard state on refusal or loss of stream continuity and reopen from a newly admitted baseline.
--- Maintained floating sums fold value multiplicities in total value order at each touched group.
+-- Maintained floating sums and averages use the read subsystem's exact floating sum, including integer contributors to the same measure.
 -- A nonfinite total refuses publication, including when finite inputs overflow.

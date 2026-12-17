@@ -5,6 +5,7 @@
 pub mod bound;
 pub mod duty;
 pub mod errors;
+pub mod exact_sum;
 pub mod index_projection;
 pub mod filter;
 pub mod model;

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
-use super::{AggregateFragment, F64, Group, GroupFragment, Measure, MeasureFragment, Shape, Value};
+use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value};
 
 /// The finished value of a paged count or grouped aggregate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,11 +120,10 @@ fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) ->
         (Measure::Sum(_), IntegerSum(left), IntegerSum(right)) => {
             IntegerSum(left.checked_add(right).ok_or_else(overflow)?)
         }
-        (Measure::Sum(_), Scalar(Value::Float64(left)), Scalar(Value::Float64(right))) => {
-            Scalar(Value::Float64(F64(left.0 + right.0)))
-        }
-        (Measure::Sum(_), Scalar(Value::Null), term @ (IntegerSum(_) | Scalar(Value::Float64(_) | Value::Null))) => term,
-        (Measure::Sum(_), term @ (IntegerSum(_) | Scalar(Value::Float64(_))), Scalar(Value::Null)) => term.clone(),
+        // A rounded floating subtotal cannot merge exactly, and floating sums
+        // never use section fragments, so a Float64 sum term is invalid.
+        (Measure::Sum(_), Scalar(Value::Null), term @ (IntegerSum(_) | Scalar(Value::Null))) => term,
+        (Measure::Sum(_), term @ IntegerSum(_), Scalar(Value::Null)) => term.clone(),
         (Measure::Min(_) | Measure::Max(_), Scalar(Value::Null), Scalar(value)) => Scalar(value),
         (Measure::Min(_) | Measure::Max(_), Scalar(value), Scalar(Value::Null)) => Scalar(value.clone()),
         (Measure::Min(_), Scalar(left), Scalar(right)) => Scalar(std::cmp::min(left, &right).clone()),

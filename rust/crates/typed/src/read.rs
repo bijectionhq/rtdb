@@ -1141,10 +1141,6 @@ async fn answer_at<S: SectionSource>(
                 }
                 let committed = admitted.map(|(_, (row, origin))| (row, origin));
                 let additions = &staged_additions[number];
-                if query.has_float_sum(&defined.def) {
-                    let count = committed.clone().count().saturating_add(additions.len());
-                    admission.charge(count.saturating_mul(std::mem::size_of::<(&Row, &AdapterOrigin)>()) as u64)?;
-                }
                 let answer = row_answer_with_staged(query, &defined.def, committed, additions.iter().copied(),
                     &AdapterOrigin::Staged, query.predicate.spans_places());
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(work.get_mut(number)) {
@@ -1328,10 +1324,6 @@ async fn answer_at<S: SectionSource>(
             let additions = &staged_additions[number];
             let committed = rows[&query.predicate.table].iter()
                 .filter(|(row, _)| membership.as_ref().is_none_or(|(places, _)| places.contains(&row.place)));
-            if query.has_float_sum(def) {
-                let count = committed.clone().count().saturating_add(additions.len());
-                admission.charge(count.saturating_mul(std::mem::size_of::<(&Row, &AdapterOrigin)>()) as u64)?;
-            }
             let committed = committed.map(|(row, origin)| (row, origin));
             let answer = if let Some((clock, telemetry)) = clock.zip(work.get_mut(number)) {
                 let started = clock();
@@ -1681,6 +1673,8 @@ fn aggregate_page(
         } else {
             let residual = query.predicate.row_filter().filter(|_| !plan.predicate_in_ranges);
             let selection = analytics::Selection::new(def, residual);
+            let names = def.columns.iter().map(|column| column.name.len()).max().unwrap_or(0);
+            let field_overhead = plan.fields().width().saturating_mul(256usize.saturating_add(names));
             let mut scratch = 0;
             let mut examined = 0;
             for range in &ranges {
@@ -1695,6 +1689,12 @@ fn aggregate_page(
                             exhausted = true;
                             break;
                         };
+                        // Reserve the candidate's ceiling before decoding it.
+                        let reserved = bytes.saturating_add(analytics::Candidate::ceiling(entry.len(), &remaining, field_overhead));
+                        if reserved > scratch {
+                            charge((reserved - scratch) as u64)?;
+                            scratch = reserved;
+                        }
                         let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
                             crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
                         ))?;
@@ -2918,17 +2918,9 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         }
         Shape::Count | Shape::CompleteCount => Answer::Count(selected.count() as u64),
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
+            // Floating sums are exact until finish, so row order cannot change them.
             let mut groups = AggregateFold::new(def, group_by, measures);
-            if query.has_float_sum(def) {
-                let mut selected = selected.collect::<Vec<_>>();
-                selected.sort_unstable_by(|(left, _), (right, _)| {
-                    (left.place.len(), &left.place, &left.id, left.valid.from)
-                        .cmp(&(right.place.len(), &right.place, &right.id, right.valid.from))
-                });
-                for (row, _) in selected { groups.push(row); }
-            } else {
-                for (row, _) in selected { groups.push(row); }
-            }
+            for (row, _) in selected { groups.push(row); }
             Answer::Groups(groups.finish())
         }
         Shape::LiveMin { column, .. } => minimum_answer(selected.filter_map(|(row, _)| {

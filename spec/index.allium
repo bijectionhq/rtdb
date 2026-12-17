@@ -178,7 +178,7 @@ rule ReadTotal {
     -- Covered ordered aggregates combine signed block summaries over ranges or constant-value prefixes.
     -- Scoped aggregate ranges pin the stored label, so both signs are admitted under the authority over the version they name.
     -- The signed summaries combine counts, while the typed value order selects extrema from the represented prefixes.
-    -- Floating sums require the ordered row fold defined by the read subsystem.
+    -- Floating sums use the read subsystem's exact row fold, never a section summary.
     -- A bounded aggregate continuation partitions these prefixes at one retained cut.
     -- A replacement retracts each affected valid slice in full and asserts any fragments that remain.
     -- The queried group's count and unscaled sums add the signed contributions of live slices intersecting the requested valid window.

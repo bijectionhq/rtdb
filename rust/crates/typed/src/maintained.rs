@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::model::F64;
+use crate::{exact_sum::ExactSum, model::F64};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -157,7 +157,8 @@ pub enum Cell<V> {
 
 enum Accumulator<V> {
     Count(i64),
-    Numeric { integers: i128, floats: BTreeMap<F64, i64>, count: i64 },
+    /// `floats` counts float contributors; their exact sum is `fractional`.
+    Numeric { integers: i128, floats: i64, fractional: Box<ExactSum>, count: i64 },
     Extreme(BTreeMap<V, i64>),
 }
 
@@ -166,7 +167,7 @@ impl<V: Ord + Clone> Accumulator<V> {
         match reduction {
             Reduction::Count => Self::Count(0),
             Reduction::Sum | Reduction::Average => Self::Numeric {
-                integers: 0, floats: BTreeMap::new(), count: 0,
+                integers: 0, floats: 0, fractional: Default::default(), count: 0,
             },
             Reduction::Min | Reduction::Max => Self::Extreme(BTreeMap::new()),
         }
@@ -181,9 +182,11 @@ impl<V: Ord + Clone> Accumulator<V> {
                 *integers = integers.checked_add(i128::from(n) * i128::from(delta)).ok_or(Refusal::Overflow)?;
                 Ok(())
             }
-            (Self::Numeric { floats, count, .. }, Cell::Float(n)) => {
+            (Self::Numeric { floats, fractional, count, .. }, Cell::Float(n)) => {
                 advance(count, delta)?;
-                adjust(floats, n, delta)
+                advance(floats, delta)?;
+                fractional.add_float(n.0, delta);
+                Ok(())
             }
             (Self::Extreme(values), Cell::Ordered(value)) => adjust(values, value, delta),
             _ => Err(Refusal::InvalidMeasure),
@@ -201,17 +204,18 @@ impl<V: Ord + Clone> Accumulator<V> {
                 };
                 Ok(bound.map_or(Cell::Null, |(v, _)| Cell::Ordered(v.clone())))
             }
-            Self::Numeric { integers, floats, count } => {
+            Self::Numeric { integers, floats, fractional, count } => {
                 if *count == 0 { return Ok(Cell::Null); }
                 let average = matches!(reduction, Reduction::Average);
-                if !average && floats.is_empty() {
+                if !average && *floats == 0 {
                     // A maintained answer cannot present overflow as an all-null group.
                     return i64::try_from(*integers).map(Cell::Integer).map_err(|_| Refusal::Overflow);
                 }
-                // Fold the final multiset in canonical value order on both
-                // seed and replay. Subtracting a prior rounded sum is lossy.
-                let fractional = floats.iter().fold(0.0, |sum, (n, w)| sum + n.0 * *w as f64);
-                let total = *integers as f64 + fractional;
+                // The canonical floating sum: the exact multiset total rounded
+                // once, so seed, replay and a fresh read agree in any order.
+                let mut exact = (**fractional).clone();
+                exact.add_integer(*integers);
+                let total = exact.value();
                 if !total.is_finite() { return Err(Refusal::Overflow); }
                 Ok(Cell::Float(F64(if average { total / *count as f64 } else { total })))
             }
@@ -289,7 +293,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
                 bytes = bytes.saturating_add(std::mem::size_of_val(state) as u64);
                 match state {
                     Accumulator::Count(_) => {}
-                    Accumulator::Numeric { floats, .. } => bytes = bytes.saturating_add(80 * floats.len() as u64),
+                    Accumulator::Numeric { .. } => bytes = bytes.saturating_add(std::mem::size_of::<ExactSum>() as u64),
                     Accumulator::Extreme(values) => for v in values.keys() {
                         bytes = bytes.saturating_add(72).saturating_add(value_bytes(v));
                     },
@@ -379,6 +383,34 @@ mod tests {
             assert_eq!(answer, Some(vec![Cell::Float(F64(3.0)), Cell::Float(F64(1.5))]));
             groups.change((), &cells(f64::MAX), 2).unwrap();
             assert_eq!(groups.finish(None, |_, _, _| panic!()), Err(Refusal::Overflow));
+        }
+    }
+
+    #[test]
+    fn float_sums_follow_the_exact_rule_under_cancellation_and_retraction() {
+        use crate::{exact_sum::ExactSum, model::F64};
+
+        let answer = |groups: &mut Groups<(), ()>| {
+            let mut answer = None;
+            groups.finish(None, |_, values, w| if w > 0 { answer = Some(values.to_vec()); }).unwrap();
+            answer
+        };
+        for order in [[1e16, 1.0, -1e16], [-1e16, 1e16, 1.0], [1.0, -1e16, 1e16]] {
+            let mut groups = Groups::<(), ()>::new(vec![Reduction::Sum]);
+            groups.change((), &[Cell::Float(F64(0.1))], 3).unwrap();
+            groups.change((), &[Cell::Float(F64(7.5))], 1).unwrap();
+            for n in order { groups.change((), &[Cell::Float(F64(n))], 1).unwrap(); }
+            groups.change((), &[Cell::Integer(4)], 1).unwrap();
+            groups.change((), &[Cell::Float(F64(7.5))], -1).unwrap();
+            let mut exact = ExactSum::default();
+            exact.add_float(0.1, 3);
+            exact.add_float(1.0, 1);
+            exact.add_integer(4);
+            assert_eq!(answer(&mut groups), Some(vec![Cell::Float(F64(exact.value()))]));
+            for n in order { groups.change((), &[Cell::Float(F64(n))], -1).unwrap(); }
+            groups.change((), &[Cell::Float(F64(0.1))], -3).unwrap();
+            // Without float contributors the integer type returns.
+            assert_eq!(answer(&mut groups), Some(vec![Cell::Integer(4)]));
         }
     }
 

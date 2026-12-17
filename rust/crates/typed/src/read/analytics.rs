@@ -18,6 +18,18 @@ pub(super) struct Candidate<'a> {
 }
 
 impl Candidate<'_> {
+    /// An upper bound on [`Self::scratch`] known before decoding `entry`.
+    /// Each ordered field encodes a tag before at least the bytes its decoded
+    /// value charges, so the decoded fields charge at most the entry length.
+    /// `fields` is the per-field overhead across the summary width.
+    pub fn ceiling(entry: usize, remaining: &KeyRange, fields: usize) -> usize {
+        256usize.saturating_add(remaining.0.len().max(entry))
+            .saturating_add(remaining.1.len().max(entry.saturating_add(1)))
+            .saturating_add(entry)
+            .saturating_add(fields)
+            .saturating_add(entry.saturating_mul(3))
+    }
+
     pub fn scratch(&self) -> usize {
         // Both range endpoints, optional id, decoded fields, projected
         // buffers, selection and weights. Reserve once at peak occupancy.

@@ -3,7 +3,7 @@
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
-use crate::summary_witness::SummaryWitness;
+use crate::{exact_sum::ExactSum, summary_witness::SummaryWitness};
 
 use rtdb_index::total::TotalFrame;
 
@@ -493,12 +493,6 @@ impl Query {
         }))
     }
 
-    pub fn has_float_sum(&self, def: &TableDef) -> bool {
-        matches!(&self.shape, Shape::Aggregate { measures, .. } if measures.iter().any(|measure| {
-            matches!(measure, Measure::Sum(name) if def.column(name).is_some_and(|field| field.ty == ColumnType::Float64))
-        }))
-    }
-
     pub(crate) fn exact_vector_replay<'q>(&'q self, def: &'q TableDef, cut: Cut) -> Option<VectorRanking<'q, ()>> {
         let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { return None; };
         let Some(IndexKind::Vector { column, recall, .. }) = def.index(index).map(|index| &index.kind) else { return None; };
@@ -635,7 +629,8 @@ impl<'a> AggregateFold<'a> {
 enum MeasureFold {
     Count(i64),
     IntegerSum(Option<i128>),
-    FloatSum(Option<f64>),
+    /// Signed non-null contributors and their exact sum. See [`ExactSum`].
+    FloatSum(Option<Box<(i64, ExactSum)>>),
     Min(Option<Value>),
     Max(Option<Value>),
 }
@@ -645,12 +640,14 @@ impl MeasureFold {
         match (self, value) {
             (Self::Count(total), _) => *total += count,
             (Self::IntegerSum(sum), Some(Value::Int64(value))) => {
-                *sum = Some(sum.unwrap_or_default() + i128::from(*value) * i128::from(count));
+                // A saturated subtotal is outside Int64 and finishes as null.
+                *sum = Some(sum.unwrap_or_default().saturating_add(i128::from(*value) * i128::from(count)));
             }
             (Self::FloatSum(sum), Some(Value::Float64(value))) => {
-                for _ in 0..count {
-                    *sum = Some(sum.unwrap_or(-0.0) + value.0);
-                }
+                // Signed weights retract exactly; the order of pushes is irrelevant.
+                let state = sum.get_or_insert_with(Default::default);
+                state.0 = state.0.saturating_add(count);
+                state.1.add_float(value.0, count);
             }
             (Self::Min(best), Some(value)) if best.as_ref().is_none_or(|best| value < best) => *best = Some(value.clone()),
             (Self::Max(best), Some(value)) if best.as_ref().is_none_or(|best| value > best) => *best = Some(value.clone()),
@@ -662,7 +659,7 @@ impl MeasureFold {
         match self {
             Self::Count(count) => Value::Int64(count),
             Self::IntegerSum(sum) => sum.and_then(|sum| i64::try_from(sum).ok()).map_or(Value::Null, Value::Int64),
-            Self::FloatSum(sum) => sum.map_or(Value::Null, |sum| Value::Float64(F64(sum))),
+            Self::FloatSum(sum) => sum.filter(|state| state.0 != 0).map_or(Value::Null, |state| Value::Float64(F64(state.1.value()))),
             Self::Min(best) | Self::Max(best) => best.unwrap_or(Value::Null),
         }
     }
@@ -710,6 +707,43 @@ mod tests {
             assert!(merger.push_bounded(AggregateFragment::Groups(section.finish_fragment()), 2).unwrap());
         }
         assert_eq!(merger.finish(), MergedAggregate::Groups(scalar.finish()));
+    }
+
+    #[test]
+    fn float_sums_are_exact_for_any_row_order_and_signed_weight() {
+        use crate::maintained::{Cell, Groups, Reduction};
+
+        let def = TableDef {
+            table: TableName::new("app", "docs").unwrap(),
+            columns: vec![ColumnDef { name: "x".into(), ty: ColumnType::Float64, nullable: true, backfill: None }],
+            indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
+        };
+        let (keys, measures) = (vec![], vec![Measure::Sum("x".into())]);
+        let fields = |x: f64| BTreeMap::from([("x".to_string(), Value::Float64(F64(x)))]);
+        let inputs = [(1e16, 1), (1.0, 1), (-1e16, 1), (0.1, 3), (2.5, 2), (2.5, -2)];
+        let mut seen = Vec::new();
+        for rotation in 0..inputs.len() {
+            let mut fold = AggregateFold::new(&def, &keys, &measures);
+            let mut maintained = Groups::<(), ()>::new(vec![Reduction::Sum]);
+            let rotated = inputs.iter().cycle().skip(rotation).take(inputs.len());
+            for &(x, weight) in rotated.clone() { fold.push_repeated(&fields(x), weight); }
+            // Maintained multiplicities stay legal: insertions before retractions.
+            for &(x, weight) in rotated.clone().filter(|i| i.1 > 0).chain(rotated.filter(|i| i.1 < 0)) {
+                maintained.change((), &[Cell::Float(F64(x))], weight).unwrap();
+            }
+            let Value::Float64(F64(fresh)) = fold.finish()[0].measures[0] else { panic!("a float sum") };
+            let mut published = None;
+            maintained.finish(None, |_, cells, w| if w > 0 { published = Some(cells.to_vec()); }).unwrap();
+            assert_eq!(published, Some(vec![Cell::Float(F64(fresh))]));
+            seen.push(fresh.to_bits());
+        }
+        seen.dedup();
+        assert_eq!(seen.len(), 1);
+        // A retracted contributor set is null, not zero.
+        let mut fold = AggregateFold::new(&def, &keys, &measures);
+        fold.push_repeated(&fields(0.0), 1);
+        fold.push_repeated(&fields(0.0), -1);
+        assert_eq!(fold.finish()[0].measures, vec![Value::Null]);
     }
 
     fn row(id: &[u8], place: &[u8], n: i64, body: &str) -> (Row, ()) {
