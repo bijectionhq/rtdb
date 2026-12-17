@@ -743,6 +743,19 @@ pub fn segment_collection_frontier(
     logkeeper_contract::Lsn(through.min(unsettled).max(already_collected.0))
 }
 
+/// The extent of one segment of an ended log. A segment whose genesis no keeper answers for begins the log exactly when it
+/// starts at the first position the database could write, since nothing of its own lies before that.
+fn terminal_extent(candidate: &rtdb_log::database_scope::TerminalSegment, first_own: u64) -> SegmentExtent {
+    match candidate.opened() {
+        Some(segment) => SegmentExtent::fenced(&segment.genesis, candidate.end()),
+        None => named_extent(candidate.base().0, candidate.end().0, first_own),
+    }
+}
+
+fn named_extent(base: u64, end: u64, first_own: u64) -> SegmentExtent {
+    SegmentExtent { base, end, begins_log: base == first_own }
+}
+
 /// What the drop journal says of a log that ended in a declared loss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LostLog {
@@ -1353,10 +1366,18 @@ impl<'a> CollectionRecords<'a> {
             TerminalSegments::Empty => return Ok(true),
             TerminalSegments::Local(local) => local,
         };
+        let born = lineage::lineage(self.store, log.database()).await?.born_of;
+        let first_own = born.map_or(1, |birth| birth.source_through.saturating_add(1));
+        let journalled: BTreeMap<_, _> = self.segment_retirements(log.database()).await?.into_iter()
+            .map(|(segment, record)| (segment, record.extent)).collect();
         let mut pending = Vec::new();
         for candidate in local {
-            let extent = SegmentExtent::fenced(&candidate.segment().genesis, candidate.end());
-            let id = Uuid::from_u128(candidate.segment().id.0);
+            let id = Uuid::from_u128(candidate.id().0);
+            let found = terminal_extent(&candidate, first_own);
+            // A keeper can answer for a genesis on one pass and not on another. The journal keeps its first answer, and
+            // an admitted extent outranks one known only by name.
+            let extent = journalled.get(&id).copied()
+                .filter(|kept| candidate.opened().is_none() || (kept.base, kept.end) == (found.base, found.end)).unwrap_or(found);
             let record = self.record_segment_drop(log.database(), id, extent).await?;
             if !matches!(record.state, SegmentRetirementState::Settled(_)) {
                 self.register_segment_drop_sender(log.database(), id, SegmentDropRequest::Terminal).await?;
@@ -1629,6 +1650,22 @@ fn malformed_disposal() -> Anomaly {
 mod tests {
     use std::sync::Arc;
     use super::*;
+
+    /// F5-10: with every keeper gone, a sealed predecessor known only by name closes the tile when nothing lies before it.
+    #[test]
+    fn an_unread_predecessor_closes_the_tile_only_from_the_first_own_position() {
+        let settled = SegmentRetirementState::Settled(rtdb_log::WitnessedDeadline::from_micros(5));
+        let tile = |base, first_own| {
+            let row = |id, extent| (Uuid::from_u128(id), SegmentRetirement { format: COLLECTION_FORMAT, extent, state: settled });
+            tiled_log_deadline(20, vec![
+                row(1, named_extent(base, 10, first_own)),
+                row(2, SegmentExtent { base: 11, end: 20, begins_log: false }),
+            ])
+        };
+        assert!(tile(1, 1).is_some(), "a founder's log starts at 1");
+        assert!(tile(8, 8).is_some(), "a fork's log starts past its birth cut");
+        assert!(tile(6, 1).is_none(), "an older segment is not accounted for");
+    }
 
     /// P5-10-lost-log-destruction: a segment lost above the durable point has an empty extent, and its drop still counts.
     #[test]

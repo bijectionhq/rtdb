@@ -319,10 +319,10 @@ impl DatabaseLog {
     pub async fn drop_terminal_segment(&self, segment: &TerminalSegment) -> Result<RegionalSegmentDrop> {
         use logkeeper_contract::SegmentKeyError;
 
-        if !segment.segment().db().same_database(&self.db) {
+        if segment.opened().is_some_and(|opened| !opened.db().same_database(&self.db)) {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
-        let id = segment.segment().id;
+        let id = segment.id();
         self.segment_keys.delete(&self.db, id).await.map_err(|error| {
             let refusal = match error {
                 SegmentKeyError::Busy(_) => Refusal::Busy,

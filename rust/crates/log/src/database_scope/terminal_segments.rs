@@ -1,4 +1,4 @@
-use logkeeper_contract::{EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentRef};
+use logkeeper_contract::{EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef};
 
 use super::DatabaseLog;
 
@@ -10,13 +10,33 @@ pub enum TerminalSegments {
 
 /// One local extent reached from the checked terminal head.
 pub struct TerminalSegment {
-    segment: SegmentRef,
+    link: LocalLink,
     end: Lsn,
 }
 
+/// How the checked chain names a segment of this database.
+enum LocalLink {
+    Opened(SegmentRef),
+    /// No keeper answers for its genesis. Its checked successor still names the segment, which is all that deleting its
+    /// key takes. What came before it is unknown.
+    Named { id: SegmentId, base: Lsn },
+}
+
 impl TerminalSegment {
-    pub fn segment(&self) -> &SegmentRef { &self.segment }
+    pub fn id(&self) -> SegmentId {
+        match &self.link { LocalLink::Opened(segment) => segment.id, LocalLink::Named { id, .. } => *id }
+    }
+
+    pub fn base(&self) -> Lsn {
+        match &self.link { LocalLink::Opened(segment) => segment.genesis.base, LocalLink::Named { base, .. } => *base }
+    }
+
     pub fn end(&self) -> Lsn { self.end }
+
+    /// The segment, when a keeper still answered for its genesis.
+    pub fn opened(&self) -> Option<&SegmentRef> {
+        match &self.link { LocalLink::Opened(segment) => Some(segment), LocalLink::Named { .. } => None }
+    }
 }
 
 impl DatabaseLog {
@@ -35,7 +55,7 @@ impl DatabaseLog {
             return Ok(TerminalSegments::Unconfirmed);
         }
         let mut segment = match (cause, basis) {
-            (EndCause::Terminal { last: Some(last), .. }, _) => Some(SegmentRef::new((**last).clone())),
+            (EndCause::Terminal { last: Some(last), .. }, _) => Some(LocalLink::Opened(SegmentRef::new((**last).clone()))),
             (EndCause::Terminal { last: None, .. }, RootBasis::Empty) if end == Lsn(0) => {
                 return Ok(TerminalSegments::Empty);
             }
@@ -45,18 +65,26 @@ impl DatabaseLog {
             (EndCause::Terminal { last: None, .. } | EndCause::Split { .. }, RootBasis::Checkpoint(checkpoint))
                 if checkpoint.db.same_database(&self.db) && checkpoint.through == end =>
             {
-                self.describe_terminal_segment(checkpoint.genesis()).await?
+                Some(self.describe_terminal_segment(checkpoint.genesis()).await?)
             }
             // The lost segment may hold frames past `end`. They were given up with it, and its one key covers them all.
             (EndCause::Lost { .. }, RootBasis::Lost { .. }) => match self.lost_segment(&head).await? {
-                Some(lost) => Some(lost),
+                Some(lost) => Some(LocalLink::Opened(lost)),
                 None => return Ok(TerminalSegments::Unconfirmed),
             },
             _ => return Ok(TerminalSegments::Unconfirmed),
         };
         let mut through = end;
         let mut local = Vec::new();
-        while let Some(current) = segment {
+        while let Some(link) = segment {
+            let current = match link {
+                LocalLink::Opened(current) => current,
+                LocalLink::Named { id, base } => {
+                    if through.0.checked_add(1).is_none_or(|next| next < base.0) { return Err(Refusal::Corrupted); }
+                    local.push(TerminalSegment { link: LocalLink::Named { id, base }, end: through });
+                    break;
+                }
+            };
             if !current.consistent() || !current.genesis.well_formed_with_replication(self.verifier.replication())
                 || !current.db().same_database(&self.db)
                 || through < current.genesis.predecessor_end()
@@ -66,29 +94,29 @@ impl DatabaseLog {
             let previous = match &current.genesis.predecessor {
                 Predecessor::Segment { id, members, base, end, .. } => {
                     let older = match self.segments.genesis(*id, members).await {
-                        Ok(older) if older.id == *id && older.genesis.base == *base && older.members() == members.as_slice() => Some(older),
+                        Ok(older) if older.id == *id && older.genesis.base == *base && older.members() == members.as_slice() => LocalLink::Opened(older),
                         Ok(_) => return Err(Refusal::Corrupted),
-                        Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => None,
+                        Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => LocalLink::Named { id: *id, base: *base },
                         Err(error) => return Err(error),
                     };
-                    (older, *end)
+                    (Some(older), *end)
                 }
                 Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) => {
-                    (self.describe_terminal_segment(checkpoint.genesis()).await?, checkpoint.through)
+                    (Some(self.describe_terminal_segment(checkpoint.genesis()).await?), checkpoint.through)
                 }
                 _ => (None, through),
             };
-            local.push(TerminalSegment { segment: current, end: through });
+            local.push(TerminalSegment { link: LocalLink::Opened(current), end: through });
             (segment, through) = previous;
         }
         Ok(TerminalSegments::Local(local))
     }
 
-    async fn describe_terminal_segment(&self, header: &SegmentHeader) -> ReadResult<Option<SegmentRef>> {
+    async fn describe_terminal_segment(&self, header: &SegmentHeader) -> ReadResult<LocalLink> {
         match self.segments.genesis(header.id(), &header.members).await {
-            Ok(segment) if segment.genesis.header() == *header => Ok(Some(segment)),
+            Ok(segment) if segment.genesis.header() == *header => Ok(LocalLink::Opened(segment)),
             Ok(_) => Err(Refusal::Corrupted),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(LocalLink::Named { id: header.id(), base: header.base }),
             Err(error) => Err(error),
         }
     }
