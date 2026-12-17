@@ -482,6 +482,23 @@ rule DeclaredLossRestsOnAttestedSilence {
         admitted == (confirmed and named_members >= 2 and quiet_waited and not quorum_answered and not log.terminal_sealed)
 }
 
+rule OwnSegmentWakeWaitsOutSilence {
+    -- A wake of a Hot head that names this node, which no writer here holds, seals over a segment some process of this node wrote: a restarted predecessor, or a live duplicate under the same identity.
+    -- With no holder proof its fence waits out q (L-quiet): the keepers refuse it NotSilent{remaining_ms}, which the seat answers rtdb.multi/writer-not-silent with Logkeeper's fence_retry_after(remaining_ms) as its retry_after (lifecycle/seats.rs seat_refused).
+    -- The wake waits that long under the database's turn and seals again, at most SILENCE_WAITS = 2 times (decide::wake_refused, lifecycle/acts/wake.rs wake_locked); a wait is not a wake attempt.
+    -- Progress premise: the predecessor process stopped and no refusing member restarted more than once during the waits; then the wake seats within q plus Logkeeper's margin per wait (CONTRACT §5, HOLDER-FENCE (4)).
+    -- Otherwise the wake answers rtdb.multi/writer-not-silent, retryable: a live duplicate keeps the segment, and the operator stops one of the two processes.
+    -- It never answers Redirect to this node (13 N-Q); NotSilent on another node's head redirects to that live writer (S1).
+    when: OwnSegmentSealRefused(wake, remaining_ms, waits)
+    requires: wake.place == Here
+    ensures:
+        if waits < 2:
+            wake.waits_then_seals(fence_retry_after(remaining_ms))
+        else:
+            wake.answers(writer_not_silent)
+        not wake.redirects_to(wake.node)
+}
+
 rule SegmentFenceRejectsStaleEpoch {
     -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
     -- Hosted Handoff orders the decoded optional predecessor on its named database and only replies with the next epoch of the authenticated predecessor.

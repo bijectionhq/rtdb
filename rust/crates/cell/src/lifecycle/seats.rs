@@ -175,13 +175,18 @@ fn ended(db: Db) -> Anomaly {
     Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))
 }
 
-/// The anomaly a definite refusal of a `Hot` seal answers. A moved or ended head is read again by the act; a
-/// writer the keepers still hear (S1) is not held here.
+/// The anomaly a definite refusal of a `Hot` seal answers. A moved or ended head is read again by the act. A writer
+/// the keepers still hear (S1) answers [`WRITER_NOT_SILENT`](rtdb_cell_records::errors::WRITER_NOT_SILENT), with
+/// Logkeeper's wait before a fence can land as its `retry_after`: the wake decides from where the head is whether that
+/// writer is another node's or a process of this node's own ([`crate::decide::wake_refused`]).
 pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
     match refusal {
         Refusal::HeadMoved { current } => head_moved(db, format!("found version {}", current.version.0)),
         Refusal::Ended { .. } => head_moved(db, "it ended"),
-        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced => not_held(db),
+        Refusal::NotSilent { remaining_ms } => Anomaly::from_code(rtdb_cell_records::errors::WRITER_NOT_SILENT,
+            format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
+            .with_retry_after(logkeeper_contract::fence_retry_after(remaining_ms)),
+        Refusal::NotWriter | Refusal::Fenced => not_held(db),
         refusal => log_error(refusal),
     }
 }
@@ -546,5 +551,9 @@ mod tests {
         assert_eq!(seat_refused(db, Refusal::Ended { current: Box::new(parked) }).code.name, HEAD_MOVED);
         assert_eq!(seat_refused(db, Refusal::NotWriter).code.name, NOT_HELD);
         assert_eq!(seat_refused(db, Refusal::Fenced).code.name, NOT_HELD);
+        let silent = seat_refused(db, Refusal::NotSilent { remaining_ms: 900 });
+        assert_eq!(silent.code, rtdb_cell_records::errors::WRITER_NOT_SILENT, "NotSilent keeps its wait, never NotHere");
+        assert!(!silent.is_not_here());
+        assert_eq!(silent.retry_after(), Some(logkeeper_contract::fence_retry_after(900)));
     }
 }

@@ -177,6 +177,9 @@ pub const WAKE_ANSWER: Code = Code::new("rtdb.multi/wake-answer", Kind::Fault(Fa
 /// A wake whose head kept moving under it.
 pub const WAKE_CONTENDED: Code = Code::new("rtdb.multi/wake-contended", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const WITNESS_UNCHECKED: Code = Code::new("rtdb.multi/witness-unchecked", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A seal of this node's own `Hot` head that the keepers refused `NotSilent`: some process spoke on the segment
+/// within `q`. Its `retry_after` is Logkeeper's `fence_retry_after` of the reported wait.
+pub const WRITER_NOT_SILENT: Code = Code::new("rtdb.multi/writer-not-silent", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const WRITER_MOVING: Code = Code::new("rtdb.multi/writer-moving", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const WRITER_UNLISTED: Code = Code::new("rtdb.multi/writer-unlisted", Kind::Unavailable(UnavailableKind::Unavailable));
 

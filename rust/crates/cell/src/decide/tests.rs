@@ -70,12 +70,34 @@ fn a_wake_answers_without_sealing_when_another_node_writes_unless_it_fails_over(
 
 #[test]
 fn a_refused_wake_redirects_to_a_live_writer_and_looks_again_otherwise() {
+    use crate::lifecycle::seats::seat_refused;
     let parked = Place::Parked { version: HeadVersion(1), root: root() };
-    assert_eq!(wake_refused(&Refusal::Fenced, &Place::Writer(key(2)), key(1)), WakeRefused::Answer(Outcome::Redirect { writer: key(2) }));
-    assert_eq!(wake_refused(&Refusal::NotWriter, &Place::Here, key(1)), WakeRefused::Answer(Outcome::Redirect { writer: key(1) }));
-    assert_eq!(wake_refused(&Refusal::Fenced, &parked, key(1)), WakeRefused::Again);
-    assert_eq!(wake_refused(&Refusal::Ended { current: Box::new(ended(None, false)) }, &parked, key(1)), WakeRefused::Again);
-    assert_eq!(wake_refused(&Refusal::Unreachable, &parked, key(1)), WakeRefused::Fail);
+    let fenced = seat_refused(db(1), Refusal::Fenced);
+    let not_writer = seat_refused(db(1), Refusal::NotWriter);
+    assert_eq!(wake_refused(&fenced, &Place::Writer(key(2)), 0), WakeRefused::Answer(Outcome::Redirect { writer: key(2) }));
+    assert_eq!(wake_refused(&not_writer, &Place::Here, 0), WakeRefused::Again, "never a redirect to this node");
+    assert_eq!(wake_refused(&fenced, &parked, 0), WakeRefused::Again);
+    assert_eq!(wake_refused(&seat_refused(db(1), Refusal::Unreachable), &parked, 0), WakeRefused::Fail);
+}
+
+/// N-Q: a restarted node's wake of its own `Hot` head, refused `NotSilent`, waits out the keepers' report and seals
+/// again, at most [`SILENCE_WAITS`] times; the same refusal on another node's head redirects to that live writer.
+#[test]
+fn a_wake_of_its_own_head_waits_out_not_silent_and_never_redirects_to_itself() {
+    let silent = seat_refused_not_silent(900);
+    let wait = logkeeper_contract::fence_retry_after(900);
+    assert_eq!(wake_refused(&silent, &Place::Here, 0), WakeRefused::Wait(wait));
+    assert_eq!(wake_refused(&silent, &Place::Here, SILENCE_WAITS - 1), WakeRefused::Wait(wait));
+    assert_eq!(wake_refused(&silent, &Place::Here, SILENCE_WAITS), WakeRefused::Fail, "a live duplicate is answered, not waited on");
+    assert_eq!(wake_refused(&silent, &Place::Writer(key(2)), 0), WakeRefused::Answer(Outcome::Redirect { writer: key(2) }));
+    assert_eq!(wake_refused(&silent, &Place::Parked { version: HeadVersion(1), root: root() }, 0), WakeRefused::Again);
+    for waited in 0..=SILENCE_WAITS {
+        assert!(!matches!(wake_refused(&silent, &Place::Here, waited), WakeRefused::Answer(Outcome::Redirect { .. })));
+    }
+}
+
+fn seat_refused_not_silent(remaining_ms: u64) -> Anomaly {
+    crate::lifecycle::seats::seat_refused(db(1), Refusal::NotSilent { remaining_ms })
 }
 
 #[test]

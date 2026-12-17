@@ -14,7 +14,7 @@ use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
-use crate::decide::{self, Place, Wake};
+use crate::decide::{self, Place, Wake, WakeRefused};
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_membership::membership::WriterAbsence;
 use rtdb_cell_due::due::{Disposition, ReportPosition};
@@ -24,7 +24,8 @@ use crate::lifecycle::seats::{Reopening, Rolled, Seats, seat_grant, seat_kind, s
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 
-/// How many times a wake reads the head again after another seal moved it.
+/// How many times a wake reads the head again after another seal moved it. A wait out of the keepers' `NotSilent`
+/// on this node's own segment is not an attempt; [`decide::SILENCE_WAITS`] bounds those.
 const WAKE_ATTEMPTS: usize = 4;
 
 /// The pinned Hot head a handoff left after fencing its segment.
@@ -145,7 +146,9 @@ impl LifecycleActs {
             standing.require_not_resuming()?;
             return Ok(Outcome::Writing { db });
         }
-        for _ in 0..WAKE_ATTEMPTS {
+        let mut silence_waits = 0;
+        let mut moved = 0;
+        while moved < WAKE_ATTEMPTS {
             let Some((version, place)) = self.heads.locate(db).await? else { return Ok(Outcome::Gone) };
             if let Some(handed) = handed {
                 let hot = matches!(place, Place::Here)
@@ -171,13 +174,25 @@ impl LifecycleActs {
             };
             let outcome = match self.heads.apply_seal(db, seat).await {
                 Ok(outcome) => outcome,
-                Err(error) if handed.is_none() && error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => continue,
-                Err(error) if error.is_not_here() => match place {
-                    // The writer is alive (S1): its keepers refused the fence.
-                    Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
-                    _ => continue,
+                Err(error) if handed.is_none() && error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => {
+                    moved += 1;
+                    continue;
+                }
+                Err(error) => match decide::wake_refused(&error, &place, silence_waits) {
+                    WakeRefused::Again => {
+                        moved += 1;
+                        continue;
+                    }
+                    // This node's own segment, which no writer here holds, was heard within `q`: wait out what the
+                    // keepers reported under the turn, then read and seal again. A wait is not an attempt.
+                    WakeRefused::Wait(wait) => {
+                        silence_waits += 1;
+                        tokio::time::sleep(wait).await;
+                        continue;
+                    }
+                    WakeRefused::Answer(outcome) => return Ok(outcome),
+                    WakeRefused::Fail => return Err(error),
                 },
-                Err(error) => return Err(error),
             };
             let (version, lsn) = match outcome {
                 SealOutcome::Sealed { version, lsn, .. } => (version, lsn),

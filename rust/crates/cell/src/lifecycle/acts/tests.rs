@@ -28,6 +28,8 @@ struct Trace {
     standing: Mutex<(u64, u64, Standing)>,
     equivocate_next: Mutex<bool>,
     fail_next_seat: Mutex<bool>,
+    /// The `remaining_ms` of each `NotSilent` the next seats are refused with, oldest first.
+    not_silent_seats: Mutex<Vec<u64>>,
     lose_seat_reply: Mutex<bool>,
     seat_epoch_override: Mutex<Option<u64>>,
     fail_next_exact_report: Mutex<bool>,
@@ -173,6 +175,11 @@ impl HeadAuthority for Trace {
                 self.events.lock().push(format!("seal:v{}", state.0));
             }
             SealOp::Seat { expected_version, writer_epoch, next_standing } => {
+                let not_silent = { let mut refusals = self.not_silent_seats.lock(); (!refusals.is_empty()).then(|| refusals.remove(0)) };
+                if let Some(remaining_ms) = not_silent {
+                    self.events.lock().push(format!("not-silent:{remaining_ms}"));
+                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_contract::Refusal::NotSilent { remaining_ms }));
+                }
                 if *self.fail_next_seat.lock() {
                     *self.fail_next_seat.lock() = false;
                     self.events.lock().push(format!("seat-failed:e{writer_epoch}"));
@@ -1379,6 +1386,32 @@ async fn a_suspended_database_wakes_only_for_erasure() {
     acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Erasure).await.unwrap();
     assert_eq!(*trace.events.lock(), vec!["seat:v6:e1", "exact:v6", "hygiene"]);
     assert_eq!(trace.derived.lock().last(), Some(&(db, Disposition::Parked)));
+}
+
+/// N-Q: a restarted node wakes its own `Hot` head, which no writer here holds, and its seal is refused `NotSilent`
+/// while its predecessor process's last append is within `q`. The wake waits out the keepers' report under the turn
+/// and seals again. A duplicate process that keeps speaking is answered `rtdb.multi/writer-not-silent` after
+/// [`crate::decide::SILENCE_WAITS`] full waits. Neither is a redirect to this node.
+#[tokio::test(start_paused = true)]
+async fn a_self_wake_refused_not_silent_waits_seals_again_and_never_redirects_to_itself() {
+    let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+    let db = Db(Uuid::from_u128(105));
+    *trace.place.lock() = Some(Place::Here);
+    *trace.not_silent_seats.lock() = vec![700];
+    let started = tokio::time::Instant::now();
+    let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
+    assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
+    assert!(started.elapsed() >= logkeeper_contract::fence_retry_after(700), "the wake waited out the keepers' report");
+    assert_eq!(*trace.events.lock(), vec!["not-silent:700", "seat:v5:e1", "exact:v5", "hygiene"]);
+
+    let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+    *trace.place.lock() = Some(Place::Here);
+    *trace.not_silent_seats.lock() = vec![900; crate::decide::SILENCE_WAITS + 1];
+    let refused = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::WRITER_NOT_SILENT);
+    assert_eq!(refused.retry_after(), Some(logkeeper_contract::fence_retry_after(900)));
+    assert_eq!(trace.events.lock().len(), crate::decide::SILENCE_WAITS + 1, "each wait is followed by one seal, then the answer");
+    assert!(trace.events.lock().iter().all(|event| event == "not-silent:900"), "nothing was seated");
 }
 
 #[tokio::test]

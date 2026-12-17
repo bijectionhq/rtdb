@@ -181,28 +181,42 @@ pub fn wake(place: &Place, takes_over: bool) -> Wake {
 /// own (an adapter handoff whose successor never sealed), and seals the head onward like any `Hot{me}` with no writer.
 pub fn keeps_writer(drops_withdrawn: bool, withdrawn: bool) -> bool { !(drops_withdrawn && withdrawn) }
 
+/// How many times a wake of this node's own `Hot` head waits out the keepers' `NotSilent` and seals again before it
+/// answers the refusal (N-Q): one wait covers a predecessor process of this node that stopped within `q`, and a second
+/// covers one member restart (its quiet window restarts at process start) within the first.
+pub const SILENCE_WAITS: usize = 2;
+
 /// What a wake does after the log refused its seal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WakeRefused {
-    /// Another waker won, or the head moved or ended: read it again.
+    /// Another waker won, or a seal of a parked or ended head was refused: read the head again.
     Again,
-    /// The writer is alive (S1): keepers refuse the fence. Send the request to it.
+    /// The keepers still hear a writer of this node's own segment, which no writer here holds: a predecessor process
+    /// of this node, or a duplicate one, spoke within `q`. Wait this long (Logkeeper's `fence_retry_after`), then read
+    /// and seal again. Never a redirect to this node.
+    Wait(Duration),
+    /// Another node's writer is alive (S1): the keepers refuse the fence. Send the request to it.
     Answer(Outcome),
-    /// Not a lifecycle refusal: the wake fails with it.
+    /// The wake fails with the refusal: not a lifecycle refusal, or this node's own segment kept speaking after
+    /// [`SILENCE_WAITS`] full waits (a live duplicate process under this node's identity, or member restarts).
     Fail,
 }
 
-/// After the seal of the head at `place` was refused `error`, definitely, by the node `me`. A seal whose outcome is
-/// unknown is no refusal: the act re-reads the head and settles it by Logkeeper's `Next::settle_unknown`.
-pub fn wake_refused(error: &Refusal, place: &Place, me: KeyDigest) -> WakeRefused {
-    match error {
-        Refusal::HeadMoved { .. } | Refusal::Ended { .. } => WakeRefused::Again,
-        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced => match place {
-            Place::Writer(writer) => WakeRefused::Answer(Outcome::Redirect { writer: *writer }),
-            Place::Here => WakeRefused::Answer(Outcome::Redirect { writer: me }),
-            Place::Ended { .. } | Place::Parked { .. } => WakeRefused::Again,
+/// After a seal of the head at `place` was refused `error`, definitely, once a wake already waited `silence_waits`
+/// times. A moved head is read again by the act before it reaches here; a seal whose outcome is unknown is no refusal:
+/// the seat re-reads the head and settles it by Logkeeper's `Next::settle_unknown`.
+pub fn wake_refused(error: &Anomaly, place: &Place, silence_waits: usize) -> WakeRefused {
+    let not_silent = error.code == rtdb_cell_records::errors::WRITER_NOT_SILENT;
+    if !not_silent && !error.is_not_here() {
+        return WakeRefused::Fail;
+    }
+    match place {
+        Place::Writer(writer) => WakeRefused::Answer(Outcome::Redirect { writer: *writer }),
+        Place::Here if not_silent => match error.retry_after() {
+            Some(wait) if silence_waits < SILENCE_WAITS => WakeRefused::Wait(wait),
+            _ => WakeRefused::Fail,
         },
-        _ => WakeRefused::Fail,
+        Place::Here | Place::Ended { .. } | Place::Parked { .. } => WakeRefused::Again,
     }
 }
 
