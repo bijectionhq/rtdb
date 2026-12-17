@@ -3,19 +3,95 @@
 //! order to the continuation and projects only the selected row ordinals.
 //! Larger inputs are windows of a resumable caller, and [`JoinReduction`]
 //! folds the groups of a join across them. Nothing here admits a row.
-use super::{Group, LiveRows, MeasureFold, NULL, admit_group, tuple_predicate::TuplePredicate};
+use super::{
+    Group, LiveRows, MeasureFold, NULL, admit_group,
+    tuple_expr::{ScalarError, ScalarExpr, compare_values},
+    tuple_predicate::TuplePredicate,
+};
 use crate::{
     errors::INVALID_PREDICATE,
-    model::Value,
+    model::{MAX_DECIMAL_PRECISION, Value},
     planning::{JoinMatches, JoinStrategy, Run, run_workspace},
     read::Admission,
-    workspace::with_scratch,
+    workspace::{fields_bytes, with_scratch},
 };
 use rtdb_value::{error::{Anomaly, Result}, exact_sum::LinearSum};
-use std::collections::BTreeMap;
+use std::{cmp::Ordering, collections::BTreeMap, ops::Range};
 
 /// Admitted slots per side and pairs per page in one invocation.
 pub const SIDE_LIMIT: usize = 1024;
+
+/// The most key fields one composite equality join names.
+pub const MAX_JOIN_KEYS: usize = 8;
+
+/// How an equality join compares null key components.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum KeyEquality {
+    /// Standard equality: any null or absent key component matches nothing.
+    #[default]
+    Standard,
+    /// Null-safe equality (`IS NOT DISTINCT FROM`): null equals null in every key position.
+    Exact,
+}
+
+/// A composite join key (1 to [`MAX_JOIN_KEYS`] lowered values), compared componentwise
+/// under [`compare_values`]: no string-delimited packing, so `("ab", "c") != ("a", "bc")`
+/// and `Null` never collides with `""` or `0`.
+#[derive(Clone, Debug)]
+pub struct JoinKey(pub Vec<Value>);
+
+impl JoinKey {
+    pub fn new(values: Vec<Value>) -> Result<Self> {
+        if !(1..=MAX_JOIN_KEYS).contains(&values.len()) {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "A join key names 1 to 8 fields"));
+        }
+        Ok(Self(values))
+    }
+
+    pub fn values(&self) -> &[Value] {
+        &self.0
+    }
+
+    /// Bytes this key holds in memory, for [`Admission`] accounting.
+    pub fn held_bytes(&self) -> usize {
+        size_of::<Self>().saturating_add(self.0.iter().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())))
+    }
+}
+
+impl PartialEq for JoinKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for JoinKey {}
+
+impl PartialOrd for JoinKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for JoinKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0
+            .iter()
+            .zip(&other.0)
+            .map(|(left, right)| compare_values(left, right))
+            .find(|ordering| ordering.is_ne())
+            .unwrap_or_else(|| self.0.len().cmp(&other.0.len()))
+    }
+}
+
+/// Lower a key tuple under `equality`: under [`KeyEquality::Standard`] any null component
+/// yields `None` (matches nothing); under [`KeyEquality::Exact`] every component stays present.
+pub fn key_of(values: Vec<Value>, equality: KeyEquality) -> Result<Option<JoinKey>> {
+    let key = JoinKey::new(values)?;
+    if equality == KeyEquality::Standard && key.0.iter().any(Value::is_null) {
+        return Ok(None);
+    }
+    Ok(Some(key))
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mode {
@@ -174,11 +250,38 @@ pub enum JoinedMeasure {
     Max(Column),
 }
 
-impl JoinedMeasure {
-    fn column(&self) -> Option<&Column> {
+/// A measure over joined pairs evaluated from a [`ScalarExpr`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ComputedMeasure {
+    Count,
+    /// Exact integer sum (`Int64` or `Null`).
+    Sum(ScalarExpr<Column>),
+    /// Exact floating sum (`Float64` or `Null`).
+    FloatSum(ScalarExpr<Column>),
+    /// Exact decimal sum at uniform `scale` (`Decimal` at `scale` or `Null`).
+    DecimalSum { expr: ScalarExpr<Column>, scale: u8 },
+    Min(ScalarExpr<Column>),
+    Max(ScalarExpr<Column>),
+}
+
+impl From<&JoinedMeasure> for ComputedMeasure {
+    fn from(measure: &JoinedMeasure) -> Self {
+        match measure {
+            JoinedMeasure::Count => Self::Count,
+            JoinedMeasure::Sum(column) => Self::Sum(ScalarExpr::Column(column.clone())),
+            JoinedMeasure::Min(column) => Self::Min(ScalarExpr::Column(column.clone())),
+            JoinedMeasure::Max(column) => Self::Max(ScalarExpr::Column(column.clone())),
+        }
+    }
+}
+
+impl ComputedMeasure {
+    fn expr(&self) -> Option<&ScalarExpr<Column>> {
         match self {
             Self::Count => None,
-            Self::Sum(column) | Self::Min(column) | Self::Max(column) => Some(column),
+            Self::Sum(expr) | Self::FloatSum(expr) | Self::DecimalSum { expr, .. } | Self::Min(expr) | Self::Max(expr) => {
+                Some(expr)
+            }
         }
     }
 }
@@ -223,8 +326,8 @@ pub enum Fold<T> {
 /// one settled [`Self::window`] or across the pages of [`Self::run`].
 pub struct JoinReduction {
     mode: Mode,
-    by: Vec<Column>,
-    measures: Vec<JoinedMeasure>,
+    by: Vec<ScalarExpr<Column>>,
+    measures: Vec<ComputedMeasure>,
     /// Tested on each pair before its group is admitted.
     matching: Option<TuplePredicate<Column>>,
     empty: Vec<MeasureFold>,
@@ -237,22 +340,45 @@ impl JoinReduction {
     /// semi or anti join refuses: neither emits a partner. The empty key
     /// yields exactly one group, even over no pairs.
     pub fn new(mode: Mode, group: JoinedGroup<'_>, limit: usize) -> Result<Self> {
-        let columns = || group.by.iter().chain(group.measures.iter().filter_map(JoinedMeasure::column));
-        if matches!(mode, Mode::Semi | Mode::Anti) && columns().any(|column| column.side == Side::Right) {
-            return Err(Anomaly::from_code(INVALID_PREDICATE, "Semi and anti joins group and measure left fields only"));
+        let by = group.by.iter().cloned().map(ScalarExpr::Column).collect();
+        let measures = group.measures.iter().map(ComputedMeasure::from).collect();
+        Self::new_expr(mode, by, measures, limit)
+    }
+
+    /// A reduction whose group dimensions and measures are computed [`ScalarExpr`]s.
+    /// Every expression is checked before any pair folds; semi and anti joins refuse any right column reference.
+    pub fn new_expr(
+        mode: Mode, by: Vec<ScalarExpr<Column>>, measures: Vec<ComputedMeasure>, limit: usize,
+    ) -> Result<Self> {
+        for expr in by.iter().chain(measures.iter().filter_map(ComputedMeasure::expr)) {
+            expr.check().map_err(ScalarError::into_anomaly)?;
+            if matches!(mode, Mode::Semi | Mode::Anti)
+                && expr.columns().into_iter().any(|column| column.side == Side::Right)
+            {
+                return Err(Anomaly::from_code(INVALID_PREDICATE, "Semi and anti joins group and measure left fields only"));
+            }
         }
         if limit == 0 {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "A grouped join admits at least one group"));
         }
-        let empty: Vec<_> = group.measures.iter().map(|measure| match measure {
-            JoinedMeasure::Count => MeasureFold::Count(Some(0)),
-            JoinedMeasure::Sum(_) => MeasureFold::Sum(LinearSum::default()),
-            JoinedMeasure::Min(_) => MeasureFold::Min(None),
-            JoinedMeasure::Max(_) => MeasureFold::Max(None),
-        }).collect();
+        let mut empty = Vec::with_capacity(measures.len());
+        for measure in &measures {
+            match measure {
+                ComputedMeasure::Count => empty.push(MeasureFold::Count(Some(0))),
+                ComputedMeasure::Sum(_) | ComputedMeasure::FloatSum(_) => empty.push(MeasureFold::Sum(LinearSum::default())),
+                ComputedMeasure::DecimalSum { scale, .. } => {
+                    if *scale > MAX_DECIMAL_PRECISION {
+                        return Err(Anomaly::from_code(INVALID_PREDICATE, "A decimal sum scale exceeds 38"));
+                    }
+                    empty.push(MeasureFold::DecimalSum { scale: *scale, total: None, overflow: false });
+                }
+                ComputedMeasure::Min(_) => empty.push(MeasureFold::Min(None)),
+                ComputedMeasure::Max(_) => empty.push(MeasureFold::Max(None)),
+            }
+        }
         // The empty key's one group is bounded by the query's measures alone.
-        let groups = if group.by.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
-        Ok(Self { mode, by: group.by.to_vec(), measures: group.measures.to_vec(), matching: None, empty, groups, limit })
+        let groups = if by.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
+        Ok(Self { mode, by, measures, matching: None, empty, groups, limit })
     }
 
     /// Fold only the pairs that pass `predicate`. It runs after matching, so it never turns a matched left row into an
@@ -273,20 +399,44 @@ impl JoinReduction {
 
     /// Fold one pair, given its left row and its partner's row, if any.
     fn pair(&mut self, left: &JoinedRow, right: Option<&JoinedRow>, budget: &mut impl Admission) -> Result<bool> {
-        if let Some(predicate) = &self.matching && !predicate.holds(&|column: &Column| column.of(left, right)) {
+        let read = |column: &Column| column.of(left, right);
+        if let Some(predicate) = &self.matching
+            && !predicate.holds_checked(&read).map_err(ScalarError::into_anomaly)?
+        {
             return Ok(true);
         }
+        let mut measured = Vec::with_capacity(self.measures.len());
         for measure in &self.measures {
-            if let JoinedMeasure::Sum(column) = measure && !matches!(column.of(left, right), Value::Null | Value::Int64(_)) {
-                return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined sum takes an integer field"));
+            let value = match measure.expr() {
+                None => None,
+                Some(expr) => Some(expr.eval(&read).map_err(ScalarError::into_anomaly)?),
+            };
+            match (measure, &value) {
+                (ComputedMeasure::Sum(_), Some(value)) if !matches!(value, Value::Null | Value::Int64(_)) => {
+                    return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined sum takes an integer field"));
+                }
+                (ComputedMeasure::FloatSum(_), Some(value)) if !matches!(value, Value::Null | Value::Float64(_)) => {
+                    return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined floating sum takes a float field"));
+                }
+                (ComputedMeasure::DecimalSum { scale, .. }, Some(value))
+                    if !matches!(value, Value::Null) && !matches!(value, Value::Decimal { scale: s, .. } if s == scale) =>
+                {
+                    return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined decimal sum takes a decimal of its declared scale"));
+                }
+                _ => {}
             }
+            measured.push(value);
         }
-        let key = self.by.iter().map(|column| column.of(left, right));
-        let Some(group) = admit_group(&mut self.groups, key, &self.empty, self.limit, budget)? else {
+        let key: Vec<Value> = self
+            .by
+            .iter()
+            .map(|expr| expr.eval(&read).map_err(ScalarError::into_anomaly))
+            .collect::<Result<_>>()?;
+        let Some(group) = admit_group(&mut self.groups, key.iter(), &self.empty, self.limit, budget)? else {
             return Ok(false);
         };
-        for (fold, measure) in group.iter_mut().zip(&self.measures) {
-            fold.push(measure.column().map(|column| column.of(left, right)).filter(|value| !value.is_null()), LiveRows::ONE, budget)?;
+        for (fold, value) in group.iter_mut().zip(&measured) {
+            fold.push(value.as_ref().filter(|value| !value.is_null()), LiveRows::ONE, budget)?;
         }
         Ok(true)
     }
@@ -356,6 +506,181 @@ impl JoinReduction {
         self.groups.into_iter().map(|(key, measures)| Group {
             key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
         }).collect()
+    }
+}
+
+/// A bounded, workspace-charged intermediate right relation sorted by its join key.
+/// Duplicate keys preserve their original input order, and every byte is charged before holding.
+#[derive(Debug)]
+pub struct MaterializedRight {
+    keys: Vec<Option<JoinKey>>,
+    rows: Vec<JoinedRow>,
+    held: u64,
+}
+
+impl MaterializedRight {
+    /// Materialize `rows` keyed by evaluating `key_exprs` under `equality`, bounded by `max_rows`.
+    /// Charges both keys and rows to `budget` before sorting or holding; on refusal charges nothing.
+    pub fn new(
+        rows: Vec<JoinedRow>, key_exprs: &[ScalarExpr<String>], equality: KeyEquality, max_rows: usize,
+        budget: &mut impl Admission,
+    ) -> Result<Self> {
+        if !(1..=MAX_JOIN_KEYS).contains(&key_exprs.len()) {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "A join key names 1 to 8 fields"));
+        }
+        if rows.len() > max_rows {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Intermediate right relation exceeds row bound"));
+        }
+        for expr in key_exprs {
+            expr.check().map_err(ScalarError::into_anomaly)?;
+        }
+        let mut entries: Vec<(Option<JoinKey>, usize, JoinedRow)> = Vec::with_capacity(rows.len());
+        let mut bytes = 0u64;
+        for (ordinal, row) in rows.into_iter().enumerate() {
+            let values: Vec<Value> = match key_exprs
+                .iter()
+                .map(|expr| expr.eval(&|name: &String| row.get(name).unwrap_or(&NULL)).map_err(ScalarError::into_anomaly))
+                .collect::<Result<_>>()
+            {
+                Ok(values) => values,
+                Err(error) => {
+                    budget.release(bytes);
+                    return Err(error);
+                }
+            };
+            let key = match key_of(values, equality) {
+                Ok(key) => key,
+                Err(error) => {
+                    budget.release(bytes);
+                    return Err(error);
+                }
+            };
+            let entry_bytes = (size_of::<Option<JoinKey>>() as u64)
+                .saturating_add(size_of::<JoinedRow>() as u64)
+                .saturating_add(key.as_ref().map_or(0, JoinKey::held_bytes) as u64)
+                .saturating_add(fields_bytes(&row) as u64);
+            if let Err(error) = budget.charge(entry_bytes) {
+                budget.release(bytes);
+                return Err(error);
+            }
+            bytes = bytes.saturating_add(entry_bytes);
+            entries.push((key, ordinal, row));
+        }
+        entries.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut keys = Vec::with_capacity(entries.len());
+        let mut sorted = Vec::with_capacity(entries.len());
+        for (key, _, row) in entries {
+            keys.push(key);
+            sorted.push(row);
+        }
+        Ok(Self { keys, rows: sorted, held: bytes })
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    pub fn rows(&self) -> &[JoinedRow] {
+        &self.rows
+    }
+
+    /// The contiguous slice of right rows matching `key`, in original input order.
+    pub fn range_for(&self, key: &JoinKey) -> Range<usize> {
+        let probe = Some(key);
+        let start = self.keys.partition_point(|slot| slot.as_ref() < probe);
+        let end = start + self.keys[start..].partition_point(|slot| slot.as_ref() <= probe);
+        start..end
+    }
+
+    pub fn run_for(&self, key: &JoinKey) -> &[JoinedRow] {
+        &self.rows[self.range_for(key)]
+    }
+
+    /// Emit up to `limit` pairs against `left_keys` from `from`, in left-major, right-input order.
+    pub fn page_pairs(&self, mode: Mode, left_keys: &[Option<JoinKey>], from: Resume, limit: usize) -> Result<Page> {
+        if left_keys.len() > SIDE_LIMIT || !(1..=SIDE_LIMIT).contains(&limit) {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
+        }
+        let stale = || Anomaly::from_code(INVALID_PREDICATE, "Stale equality join position");
+        if from != Resume::default() && from.left >= left_keys.len() {
+            return Err(stale());
+        }
+        let mut receipt = Receipt { strategy: JoinStrategy::Seek, workspace_bytes: 0, enumerated: 0, replayed: 0 };
+        let mut pairs = Vec::with_capacity(limit);
+        for (ordinal, key) in left_keys.iter().enumerate().skip(from.left) {
+            let range = match key {
+                Some(key) => self.range_for(key),
+                None => 0..0,
+            };
+            let count = emissions(mode, range.len());
+            let skip = if ordinal == from.left { from.emitted } else { 0 };
+            if skip > 0 && skip >= count {
+                return Err(stale());
+            }
+            for nth in skip..count {
+                if pairs.len() == limit {
+                    return Ok(Page { pairs, resume: Some(Resume { left: ordinal, emitted: nth }), receipt });
+                }
+                let right = match mode {
+                    Mode::Inner | Mode::Left => (nth < range.len()).then_some(range.start + nth),
+                    Mode::Semi | Mode::Anti => None,
+                };
+                pairs.push(Pair { left: ordinal, right });
+                receipt.enumerated += 1;
+            }
+        }
+        Ok(Page { pairs, resume: None, receipt })
+    }
+
+    /// Fold one window of left rows directly into `reduction` against this materialized right relation.
+    pub fn fold_into(
+        &self, reduction: &mut JoinReduction, left_keys: &[Option<JoinKey>], left_rows: &[&JoinedRow],
+        budget: &mut impl Admission,
+    ) -> Result<Fold<usize>> {
+        if left_keys.len() > SIDE_LIMIT || left_keys.len() != left_rows.len() {
+            return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
+        }
+        let existence = matches!(reduction.mode, Mode::Semi | Mode::Anti);
+        let mut total = 0usize;
+        for (key, &row) in left_keys.iter().zip(left_rows) {
+            let slice = match key {
+                Some(key) => self.run_for(key),
+                None => &[],
+            };
+            if slice.is_empty() {
+                match reduction.run(&[row], &[], 0, true, budget)? {
+                    Fold::Folded(pairs) => total += pairs,
+                    Fold::OverBound => return Ok(Fold::OverBound),
+                }
+                continue;
+            }
+            if existence {
+                match reduction.run(&[row], &slice[..1], 0, true, budget)? {
+                    Fold::Folded(pairs) => total += pairs,
+                    Fold::OverBound => return Ok(Fold::OverBound),
+                }
+                continue;
+            }
+            let mut before = 0usize;
+            for chunk in slice.chunks(SIDE_LIMIT) {
+                let ended = before + chunk.len() == slice.len();
+                match reduction.run(&[row], chunk, before, ended, budget)? {
+                    Fold::Folded(pairs) => total += pairs,
+                    Fold::OverBound => return Ok(Fold::OverBound),
+                }
+                before += chunk.len();
+            }
+        }
+        Ok(Fold::Folded(total))
+    }
+
+    /// Drop the materialized relation and return its charged bytes.
+    pub fn release(self, budget: &mut impl Admission) {
+        budget.release(self.held);
     }
 }
 
@@ -738,5 +1063,87 @@ mod tests {
         let mut second = JoinReduction::new(Mode::Inner, group, 64).unwrap();
         assert_eq!(first.run(&[&left], &partners, 0, true, &mut state).unwrap(), Fold::Folded(4));
         assert!(second.run(&[&left], &partners, 0, true, &mut state).is_err());
+    }
+
+    #[test]
+    fn composite_keys_separate_boundary_strings_and_honor_standard_vs_exact_nulls() {
+        use super::{JoinKey, KeyEquality, key_of};
+        let ab_c = JoinKey::new(vec![Value::Utf8("ab".into()), Value::Utf8("c".into())]).unwrap();
+        let a_bc = JoinKey::new(vec![Value::Utf8("a".into()), Value::Utf8("bc".into())]).unwrap();
+        assert_ne!(ab_c, a_bc);
+
+        let mixed = || vec![Value::Int64(1), Value::Null];
+        let empty_str = || vec![Value::Int64(1), Value::Utf8(String::new())];
+        // Standard equality: any null component produces None and never matches.
+        let std_left = [key_of(mixed(), KeyEquality::Standard).unwrap(), key_of(empty_str(), KeyEquality::Standard).unwrap()];
+        let std_right = [key_of(mixed(), KeyEquality::Standard).unwrap(), key_of(mixed(), KeyEquality::Standard).unwrap()];
+        let std_page = page(Mode::Inner, &std_left, &std_right, Resume::default(), 16, JOIN_SCRATCH_BYTES).unwrap();
+        assert!(std_page.pairs.is_empty());
+
+        // Exact null-safe equality: (1, null) matches (1, null) with M * N multiplicity and never equals (1, "").
+        let exact_left = [
+            key_of(mixed(), KeyEquality::Exact).unwrap(),
+            key_of(mixed(), KeyEquality::Exact).unwrap(),
+            key_of(empty_str(), KeyEquality::Exact).unwrap(),
+        ];
+        let exact_right = [
+            key_of(mixed(), KeyEquality::Exact).unwrap(),
+            key_of(mixed(), KeyEquality::Exact).unwrap(),
+            key_of(mixed(), KeyEquality::Exact).unwrap(),
+        ];
+        let exact_page = page(Mode::Inner, &exact_left, &exact_right, Resume::default(), 16, JOIN_SCRATCH_BYTES).unwrap();
+        assert_eq!(exact_page.pairs.len(), 6);
+        assert!(exact_page.pairs.iter().all(|pair| pair.left < 2));
+    }
+
+    #[test]
+    fn computed_measures_and_materialized_right_charge_and_release_workspace() {
+        use super::{ComputedMeasure, KeyEquality, MaterializedRight, key_of};
+        use crate::query::tuple_expr::{ScalarExpr, ScalarOp};
+
+        let left_rows: Vec<Row> = vec![
+            BTreeMap::from([("a".into(), Value::Int64(1)), ("b".into(), Value::Null), ("qty".into(), Value::Int64(2))]),
+            BTreeMap::from([("a".into(), Value::Int64(2)), ("b".into(), Value::Int64(5)), ("qty".into(), Value::Int64(3))]),
+        ];
+        let right_rows: Vec<Row> = vec![
+            BTreeMap::from([("x".into(), Value::Int64(1)), ("y".into(), Value::Null), ("price".into(), Value::Int64(10))]),
+            BTreeMap::from([("x".into(), Value::Int64(1)), ("y".into(), Value::Null), ("price".into(), Value::Int64(20))]),
+        ];
+        let budget = &mut Workspace::default();
+        let right = MaterializedRight::new(
+            right_rows,
+            &[ScalarExpr::Column("x".into()), ScalarExpr::Column("y".into())],
+            KeyEquality::Exact,
+            64,
+            budget,
+        )
+        .unwrap();
+        let held = budget.charged();
+        assert!(held > 0);
+        // Compute net = qty * coalesce(price, 0) per left key a.
+        let by = vec![ScalarExpr::Column(Column { side: Side::Left, name: "a".into() })];
+        let price = ScalarExpr::Apply {
+            op: ScalarOp::Coalesce,
+            args: vec![ScalarExpr::Column(Column { side: Side::Right, name: "price".into() }), ScalarExpr::Literal(Value::Int64(0))],
+        };
+        let net = ScalarExpr::Apply {
+            op: ScalarOp::Multiply,
+            args: vec![ScalarExpr::Column(Column { side: Side::Left, name: "qty".into() }), price],
+        };
+        let measures = vec![ComputedMeasure::Count, ComputedMeasure::Sum(net)];
+        let mut reduction = JoinReduction::new_expr(Mode::Left, by, measures, 16).unwrap();
+        let left_keys = vec![
+            key_of(vec![Value::Int64(1), Value::Null], KeyEquality::Exact).unwrap(),
+            key_of(vec![Value::Int64(2), Value::Int64(5)], KeyEquality::Exact).unwrap(),
+        ];
+        let left_refs: Vec<&Row> = left_rows.iter().collect();
+        assert_eq!(right.fold_into(&mut reduction, &left_keys, &left_refs, budget).unwrap(), Fold::Folded(3));
+        let finished = reduction.finish();
+        assert_eq!(finished, vec![
+            Group { key: vec![Value::Int64(1)], measures: vec![Value::Int64(2), Value::Int64(60)] },
+            Group { key: vec![Value::Int64(2)], measures: vec![Value::Int64(1), Value::Int64(0)] },
+        ]);
+        right.release(budget);
+        assert!(budget.charged() < held);
     }
 }

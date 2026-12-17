@@ -26,9 +26,11 @@
 -- A grouped equality join folds every pair of both complete admitted windows, so a group never reflects a sample of either side.
 -- Its count measure counts pairs, a left or anti row without a partner included, and right fields of an absent partner are null.
 -- Semi and anti joins group and measure left fields only, and a joined sum refuses any non-integer value.
--- A join of several relationships is a tree over one base: each relationship reads its left key from the base or from an earlier relation that emits its rows.
--- Each relationship decides its partners from that key alone, so every order that respects the tree folds the same groups.
--- An unmatched left partner leaves its fields null, and a null key of a later relationship matches nothing.
+-- A join of several relationships is a tree or DAG over one base: each relationship reads its single or composite left keys from the base or from earlier relations that emit their rows.
+-- Each relationship decides its partners from its key values alone, so every topological order that respects its parent relations folds the same groups.
+-- Under standard equality any null key component matches nothing; under null-safe exact equality null equals null in every key position, and a presence-guarded child join never probes from an absent outer partner.
+-- Computed scalar expressions over joined tuples evaluate under exact relation IR semantics: total two-valued comparisons with null lowest, short-circuiting three-valued logical connectives, coalesce and case, checked integer and decimal arithmetic refusing overflow or rounding, and null on integer divide-by-zero or non-finite floating results.
+-- A bounded materialized right relation sorts its rows by join key in original input order, charges its keys and rows to the caller's budget before holding them, and folds every matching partner slice with exact multiplicity.
 -- A tuple predicate tests each pair after matching, with null below every value and equal to null, so it drops an unmatched left row but never creates one.
 -- A conjunct may be tested as soon as every relation it names is composed, which changes the tuples held and never the groups.
 -- A dropped pair admits no group and charges no state, and still counts as folded.

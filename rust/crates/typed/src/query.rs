@@ -24,6 +24,7 @@ mod fuse;
 mod spatial;
 mod spatial_join;
 mod staged;
+pub mod tuple_expr;
 pub mod tuple_predicate;
 mod vector;
 
@@ -709,6 +710,8 @@ enum MeasureFold {
     Count(Option<i64>),
     /// Integer and floating contributors share one exact state. See [`LinearSum`].
     Sum(LinearSum),
+    /// Exact decimal sum at a uniform declared scale; finishes `Null` on overflow or empty.
+    DecimalSum { scale: u8, total: Option<i128>, overflow: bool },
     Min(Option<Value>),
     Max(Option<Value>),
 }
@@ -731,8 +734,29 @@ impl MeasureFold {
                 if sum.retained_bytes() == 0 { budget.charge(size_of::<ExactSum>() as u64)?; }
                 sum.add_float(value.0, count);
             }
-            (Self::Min(best), Some(value)) if best.as_ref().is_none_or(|best| value < best) => replace(best, value, budget)?,
-            (Self::Max(best), Some(value)) if best.as_ref().is_none_or(|best| value > best) => replace(best, value, budget)?,
+            (Self::DecimalSum { scale, total, overflow }, Some(Value::Decimal { scale: value_scale, unscaled })) => {
+                if *value_scale == *scale && !*overflow {
+                    match unscaled
+                        .checked_mul(i128::from(count))
+                        .and_then(|added| total.unwrap_or(0).checked_add(added))
+                    {
+                        Some(sum) => *total = Some(sum),
+                        None => *overflow = true,
+                    }
+                } else if *value_scale != *scale {
+                    *overflow = true;
+                }
+            }
+            (Self::Min(best), Some(value))
+                if best.as_ref().is_none_or(|best| tuple_expr::compare_values(value, best).is_lt()) =>
+            {
+                replace(best, value, budget)?
+            }
+            (Self::Max(best), Some(value))
+                if best.as_ref().is_none_or(|best| tuple_expr::compare_values(value, best).is_gt()) =>
+            {
+                replace(best, value, budget)?
+            }
             _ => {}
         }
         Ok(())
@@ -746,6 +770,13 @@ impl MeasureFold {
                 Total::Integer(sum) => integer_sum(sum),
                 Total::Float(sum) => Value::Float64(F64(sum)),
             },
+            Self::DecimalSum { scale, total, overflow } => {
+                if overflow {
+                    Value::Null
+                } else {
+                    total.and_then(|unscaled| Value::decimal(unscaled, u32::from(scale))).unwrap_or(Value::Null)
+                }
+            }
             Self::Min(best) | Self::Max(best) => best.unwrap_or(Value::Null),
         }
     }
