@@ -224,6 +224,9 @@ entity TypedRead {
     -- Readers repair missing sections under that identity from retained versions at the captured cut.
     -- Total group addresses keep the ledger encoding because payload-free residues may outlive their source versions.
     -- An empty intersection seeks nothing.
+    -- For admitted equality inputs of at most 64 slots each, physical probing may index either side within the available ordinal and mask workspace.
+    -- Every direction restores original left then right ordinals before applying relationship semantics or resuming.
+    -- Input lengths estimate comparison work only and cannot establish a match, absence or uniqueness.
     -- An ordered page seeks bounded membership prefixes even when the requested order includes those columns.
     -- Only leading columns omitted from the requested order are removed from the merge key, lookahead and continuation.
     -- For unrestricted rows, a compatible order reads this suffix and id in order across explicit places and family members.

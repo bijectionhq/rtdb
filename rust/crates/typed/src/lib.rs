@@ -10,6 +10,7 @@ pub mod filter;
 pub mod model;
 pub mod owner_counter;
 pub mod place_census;
+pub mod planning;
 pub mod query;
 pub mod seek;
 pub mod text;

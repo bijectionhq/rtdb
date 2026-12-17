@@ -970,3 +970,12 @@ Each observation names its record and has an absent generation when the record d
 The reply carries the cut's incarnation for a subsequent publication or Submit and the ordinary read cut evidence.
 A hosted capability's pool signer binds the observation and evidence to the database, cut and incarnation.
 Configured local callers use their trusted connection and the same cut evidence.
+
+### Bounded equality planning
+
+For two already admitted key vectors, compare the product of their lengths with sorting the smaller input and locating both ends of each equal run by binary search.
+With 16 left slots and 64 right slots the estimate is 720 comparisons against 1024 pairs, so build left when the ordinal and mask workspace fits.
+Reverse those lengths to build right.
+Two left slots favour direct comparison.
+These are planning units only.
+All keys may coincide, so preserve every right ordinal in its original left slot and apply the logical cursor in that order even after changing build direction.
