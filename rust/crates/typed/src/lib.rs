@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod algebra;
 pub mod bound;
 pub mod duty;
 pub mod errors;

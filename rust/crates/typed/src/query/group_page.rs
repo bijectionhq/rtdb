@@ -99,6 +99,45 @@ pub fn order_groups(
     Ok(GroupPage { groups, resume })
 }
 
+/// Delivered algebra properties of ordering and paging complete groups through [`order_groups`].
+/// Currently every resumed page recomputes the complete groups at the sealed cut, so `continuation`
+/// reports [`crate::algebra::Continuation::RecomputesPerPage`] unless pending erasures forbid it.
+pub fn group_page_properties(
+    input: &crate::algebra::Properties,
+    order: &[GroupOrder],
+    key_names: &[String],
+    measure_names: &[String],
+    pending_erasure: bool,
+    limit: Option<u64>,
+) -> std::result::Result<crate::algebra::Properties, crate::algebra::CompositionRefusal> {
+    use crate::algebra::{Continuation, CursorBinding, OrderLimitSpec, OrderTerm, compose_order_limit};
+    let mut terms = Vec::with_capacity(order.len());
+    for entry in order {
+        let name = match entry.term {
+            GroupTerm::Key(at) => key_names.get(at).cloned().unwrap_or_else(|| format!("key_{at}")),
+            GroupTerm::Measure(at) => measure_names.get(at).cloned().unwrap_or_else(|| format!("measure_{at}")),
+        };
+        terms.push(OrderTerm { column: name, descending: entry.descending, nulls_last: true });
+    }
+    let mut props = compose_order_limit(
+        input,
+        OrderLimitSpec {
+            terms,
+            tie_broken: true,
+            clear_order_fields: input.disclosure.clear_fields_only,
+            limit,
+            paged: !pending_erasure,
+        },
+    )?;
+    props.continuation = if pending_erasure {
+        Continuation::Forbidden
+    } else {
+        Continuation::RecomputesPerPage { binding: CursorBinding::FULL }
+    };
+    props.bounds.reply_byte_split = !pending_erasure;
+    Ok(props)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{GroupOrder, GroupTerm, order_groups};

@@ -37,6 +37,12 @@
 -- A group's key, accumulators, extrema and floating sums are charged before they are held, and a refused reduction answers nothing.
 -- Null follows every value in each term and key column, in both directions.
 -- Its position is the last emitted group key, and a key absent from the groups refuses rather than restarting.
+-- Compositional query operators carry delivered properties across order, identity, multiplicity, valid time, disclosure, dependency, approximation, continuation and bounds, and refuse composition before reading when requirements are unmet.
+-- An ungrouped join encoded with a copy count carries CountedBag multiplicity and refuses unweighted downstream composition unless expanded or weighted explicitly.
+-- A post-join predicate never pushes into the right side of a left or anti join, and semi or anti joins expose no right columns downstream.
+-- Exact fallback and recall-bounded approximation are mutually exclusive, and recall-bounded rankings forbid paged continuation.
+-- Moving-present valid time and live-present expiry preserve clock-bound dependency across composition, and erasure-unit sensitivity preserves erasure-bound dependency.
+-- Physical choices over admitted inputs (join strategy, right access, probe access, relationship order, predicate staging and index seek choice) preserve all delivered properties and never enter a cursor or answer.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
 -- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.

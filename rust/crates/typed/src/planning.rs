@@ -138,6 +138,28 @@ pub struct JoinAccessInputs {
     pub residual: bool,
 }
 
+impl JoinAccessInputs {
+    /// Derive physical access inputs directly from delivered right-side algebra properties.
+    /// Per-row disclosure and non-clear keys conservatively disable [`JoinAccess::Existence`].
+    pub const fn from_properties(
+        mode: crate::query::equijoin::Mode,
+        right: &crate::algebra::Properties,
+        unique_point: bool,
+        staged: bool,
+        residual: bool,
+    ) -> Self {
+        use crate::query::equijoin::Mode;
+        Self {
+            rows: matches!(mode, Mode::Inner | Mode::Left),
+            per_row: right.disclosure.per_row_admitted,
+            unique_point,
+            staged,
+            measurable: right.disclosure.clear_fields_only && !right.disclosure.per_row_admitted,
+            residual,
+        }
+    }
+}
+
 /// Choose the right side's access. Per-row disclosure never uses membership
 /// batches (`anyOf`) or grouped existence: a unique key without a residual
 /// predicate reads points, and a non-unique key or residual predicate reads
@@ -493,5 +515,31 @@ mod tests {
         }
         // On a clear relation, a residual predicate is tested by the batched range's own read.
         assert_eq!(join_access(JoinAccessInputs { residual: true, ..semi }), JoinAccess::Batch);
+    }
+
+    #[test]
+    fn access_from_properties_never_uses_existence_under_per_row_disclosure() {
+        use crate::{algebra::{Disclosure, Properties, ValidTime}, query::equijoin::Mode};
+        let public = Properties::index_scan(vec!["k".into()], false, ValidTime::Atemporal, Disclosure::PUBLIC, false, None);
+        assert_eq!(
+            join_access(JoinAccessInputs::from_properties(Mode::Anti, &public, false, false, false)),
+            JoinAccess::Existence
+        );
+        let scoped = Properties::index_scan(
+            vec!["k".into()],
+            false,
+            ValidTime::Atemporal,
+            Disclosure { per_row_admitted: true, ..Disclosure::PUBLIC },
+            false,
+            None,
+        );
+        assert_eq!(
+            join_access(JoinAccessInputs::from_properties(Mode::Anti, &scoped, false, false, false)),
+            JoinAccess::Runs
+        );
+        assert_eq!(
+            join_access(JoinAccessInputs::from_properties(Mode::Anti, &scoped, true, false, false)),
+            JoinAccess::Points
+        );
     }
 }
