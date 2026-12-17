@@ -34,9 +34,18 @@ pub enum Executor {
     StrictScan,
 }
 
+/// Breakdown of the admitted total, including right reads with no matches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JoinWork {
+    pub left_rows_examined: u64,
+    pub right_rows_examined: u64,
+    pub right_probes: u64,
+}
+
 /// Logical work for one query. Counters describe only inputs admitted by the same cut and masks as its answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryWork {
+    pub join: Option<JoinWork>,
     pub executor: Executor,
     pub access: AccessPath,
     pub index: Option<String>,
@@ -160,6 +169,7 @@ impl ReadReport {
 impl QueryWork {
     pub(super) fn empty() -> Self {
         Self {
+            join: None,
             executor: Executor::TypedPages, access: AccessPath::NoAccess, index: None, secondary_index: None, index_entries: 0,
             rows_examined: 0, rows_returned: 0, ranked_candidates: 0, sections_read: 0, serve_ns: 0, exact: true,
             member_roots: 0,
@@ -168,7 +178,17 @@ impl QueryWork {
 
     /// A spatial join's work: its left page and every right read, served by the spatial index.
     pub(super) fn joined(components: impl Iterator<Item = Self>) -> Self {
-        let mut work = Self::fused(components);
+        let mut join = JoinWork::default();
+        let mut work = Self::fused(components.enumerate().map(|(i, part)| {
+            if i == 0 {
+                join.left_rows_examined = part.rows_examined;
+            } else {
+                join.right_probes = join.right_probes.saturating_add(1);
+                join.right_rows_examined = join.right_rows_examined.saturating_add(part.rows_examined);
+            }
+            part
+        }));
+        work.join = Some(join);
         work.access = AccessPath::Spatial;
         work
     }
@@ -227,5 +247,21 @@ impl QueryWork {
             Answer::Fused { served, .. } => self.exact = served.iter().flatten().all(|report| report.exact),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{JoinWork, QueryWork};
+
+    #[test]
+    fn join_includes_empty_probes_without_counting_inputs_twice() {
+        let mut left = QueryWork::empty();
+        left.examined(3, true);
+        let mut right = QueryWork::empty();
+        right.examined(7, true);
+        let work = QueryWork::joined([left, QueryWork::empty(), right].into_iter());
+        assert_eq!(work.rows_examined, 10);
+        assert_eq!(work.join, Some(JoinWork { left_rows_examined: 3, right_rows_examined: 7, right_probes: 2 }));
     }
 }

@@ -91,6 +91,8 @@ pub struct IndexCoverageStats {
     pub index_sections_pruned_zone_map: u64,
     /// Index entries examined across active sections.
     pub index_entries_scanned: u64,
+    /// Subset of entries scanned solely for count erasure evidence.
+    pub custody_entries: u64,
     /// Per-query chosen sealed [`rtdb_index::coverage::IndexCoveragePlan`], in query order.
     pub plans: Vec<Option<rtdb_index::coverage::IndexCoveragePlan>>,
 }
@@ -367,6 +369,15 @@ async fn read_typed_at_mode_inner(
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
     use rtdb_typed::count_contributors;
 
+    // A view per evaluation, including shared seeks and answer recording. Never
+    // attribute a pool-wide delta to a query or attach raw storage work to a reply.
+    let observation = (work.enabled() && matches!(scope, ReaderScope::Unrestricted)
+        && tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG))
+        .then(|| {
+            let (pool, io) = storage.engine_files().observe_io();
+            (DatabaseFiles::from(pool), io)
+        });
+    let storage = observation.as_ref().map_or(storage, |(files, _)| files);
     let mut admission = storage.read_budget()?;
     let current_incarnation = head.incarnation_at(head.cut().basis.position());
     let version = cut.basis.version();
@@ -391,10 +402,10 @@ async fn read_typed_at_mode_inner(
         .then(|| head.fold().meta.index().edep_at(version)).flatten();
     work.observe_cover(home)?;
     let (mut source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
-    let shared_zm_stats = stats_out.is_some().then(|| {
+    let shared_zm_stats = (observation.is_some() || stats_out.is_some()).then(|| {
         Arc::new(std::sync::Mutex::new(rtdb_fold_persisted::persisted::ZoneMapPruningStats::default()))
     });
-    let shared_index_stats = index_stats_out.is_some().then(|| {
+    let shared_index_stats = (observation.is_some() || index_stats_out.is_some()).then(|| {
         Arc::new(std::sync::Mutex::new(IndexCoverageStats::default()))
     });
     source.zone_map_stats = shared_zm_stats.clone();
@@ -573,6 +584,7 @@ async fn read_typed_at_mode_inner(
                     let returned = columnar.num_rows() as u64;
                     let resume = columnar.resume.clone();
                     let query_work = started.map(|started| QueryWork {
+                        join: None,
                         executor: if query.predicate.row_filter().is_some() {
                             read::Executor::PrimaryArrowFilter
                         } else {
@@ -687,6 +699,19 @@ async fn read_typed_at_mode_inner(
     let mut coverage_publications = Vec::new();
     if queries.iter().any(Query::is_describe) {
         coverage_publications.push((rtdb_writer::cut_evidence::HOME_OWNER, head.state().catalog().at()));
+    }
+    if let (Some((_, io)), Some(zones), Some(index)) = (&observation, &shared_zm_stats, &shared_index_stats)
+        && let Ok(zones) = zones.lock() && let Ok(index) = index.lock()
+    {
+        tracing::debug!(
+            target: "rtdb::operator::physical_read",
+            queries = queries.len(), io = ?io,
+            pages_considered = zones.pages_considered, pages_skipped = zones.pages_skipped,
+            base_candidates = index.base_table_rows_fetched,
+            index_sections = index.index_sections_considered, index_pruned = index.index_sections_pruned_zone_map,
+            index_entries = index.index_entries_scanned, custody_entries = index.custody_entries,
+            "partial physical work for one completed typed evaluation"
+        );
     }
     if let (Some(out), Some(collected)) = (stats_out, shared_zm_stats)
         && let Ok(guard) = collected.lock()
@@ -3506,6 +3531,9 @@ async fn eval_index_only_count(
                 read.entries(&range, ScanDirection::Forward).try_for_each(record)?;
             }
             source.record_index_scan(read.sections().len(), 0, scanned);
+            if let Some(stats) = &source.index_stats && let Ok(mut stats) = stats.lock() {
+                stats.custody_entries = stats.custody_entries.saturating_add(scanned as u64);
+            }
         }
         Some(erasure)
     } else {
@@ -3529,6 +3557,7 @@ async fn eval_index_only_count(
     };
 
     let query_work = started.map(|started| QueryWork {
+        join: None,
         executor: read::Executor::IndexOnlyCount,
         access: read::AccessPath::OrderedIndexSeek,
         index: Some(planned.index_name.clone()),
@@ -3723,6 +3752,7 @@ async fn eval_index_only_rows(
             resume: None,
         });
         let qwork = started.map(|started| QueryWork {
+            join: None,
             executor: read::Executor::IndexOnlyRows,
             access: read::AccessPath::OrderedIndexSeek,
             index: Some(planned.index_name.clone()),
@@ -3956,6 +3986,7 @@ async fn eval_index_only_rows(
 
     let returned = rows.len() as u64;
     let qwork = started.map(|started| QueryWork {
+        join: None,
         executor: read::Executor::IndexOnlyRows,
         access: read::AccessPath::OrderedIndexSeek,
         index: Some(planned.index_name.clone()),
@@ -4048,6 +4079,7 @@ async fn eval_late_materialize_rows(
             resume: None,
         });
         let qwork = started.map(|started| QueryWork {
+            join: None,
             executor: read::Executor::LateMaterialize,
             access: read::AccessPath::OrderedIndexSeek,
             index: Some(planned.index_name.clone()),
@@ -4397,6 +4429,7 @@ async fn eval_late_materialize_rows(
 
     let returned = rows.len() as u64;
     let qwork = started.map(|started| QueryWork {
+        join: None,
         executor: read::Executor::LateMaterialize,
         access: read::AccessPath::OrderedIndexSeek,
         index: Some(planned.index_name.clone()),

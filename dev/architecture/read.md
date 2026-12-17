@@ -882,6 +882,17 @@ The executor identifies the evaluator that produced the answer. A rejected cover
 actual fallback evaluator in the report. Late materialization can finish without a base seek.
 Primary Arrow filtering records mask execution even for an empty batch. Columnar transport alone
 says nothing about filter execution. Physical seek, pruning and cache telemetry remain internal to RTDB.
+JoinWork reports admitted left and right rows examined within the existing total and counts actual right probes, including misses.
+For an unrestricted profiled read enable DEBUG on rtdb::operator::physical_read to observe one partial event per completed durable typed evaluation.
+Multiple queries may share the same work.
+Transfers count successful range and object payloads from the unit store to that evaluation's buffer pool view, including lower-tier reuse.
+They exclude metadata heads and cannot establish remote or device bytes.
+Decoded hits require the actual lease and identity checks.
+Page decodes include speculative work, and lookahead_queued counts futures queued behind other pages even if never polled.
+Zone-map page decisions, covering index sections and base candidates cover instrumented paths only.
+Custody entries are included in index entries and measure the extra count evidence walk.
+Never sum these fields as a cost, infer a cache miss from a transfer or attribute the entire batch to each query.
+Canceled attempts and other evaluation paths can lack an event.
 The optional replica flag describes the successful service route only when observed.
 Live Changes reads each interest under the scope of its own admitted chain, including after renewal.
 SealedRead and SealedChanges use the sealed database request's scope and re-confirm it with the hold before delivering.

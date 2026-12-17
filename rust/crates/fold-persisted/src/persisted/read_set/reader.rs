@@ -602,6 +602,7 @@ impl<'a> Reader<'a> {
                             let trie_ref = &keyed[ptrie];
                             let memory_ref = &self.memory;
                             let id_cols = identity.as_slice();
+                            if !in_flight.is_empty() { self.storage.record_lookahead(); }
                             in_flight.push_back(async move {
                                 let events = trie_ref.opened_event_batch(ppage, memory_ref, Some(id_cols)).await;
                                 (ptrie, ppage, est_bytes, events)
@@ -1019,6 +1020,7 @@ impl<'a> Reader<'a> {
                     }
                     in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
                     let memory_ref = &self.memory;
+                    if !in_flight.is_empty() { self.storage.record_lookahead(); }
                     in_flight.push_back(async move {
                         if !keyed_trie.admits_points(page, iids, memory_ref).await? {
                             return Ok::<_, Anomaly>((page, bounds, newest, est_bytes, None));

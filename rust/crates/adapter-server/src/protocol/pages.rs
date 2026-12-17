@@ -588,6 +588,11 @@ pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
     proto::QueryWork {
         executor: executor as i32,
         served_by_replica: None,
+        join: work.join.map(|join| proto::JoinWork {
+            left_rows_examined: join.left_rows_examined,
+            right_rows_examined: join.right_rows_examined,
+            right_probes: join.right_probes,
+        }),
         access: access as i32,
         index: work.index.clone(),
         secondary_index: work.secondary_index.clone(),

@@ -309,6 +309,14 @@ message QueryWork {
   Executor executor = 13;
   // Set only by a service that observed the winning route.
   optional bool served_by_replica = 14;
+  // Breakdown of rows_examined. Absent outside a completed join.
+  JoinWork join = 15;
+}
+
+message JoinWork {
+  uint64 left_rows_examined = 1;
+  uint64 right_rows_examined = 2;
+  uint64 right_probes = 3;
 }
 
 message SubmitWork {

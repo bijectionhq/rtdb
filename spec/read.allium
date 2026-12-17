@@ -661,6 +661,11 @@ entity SealedSnapshotRead {
 -- Work reporting changes neither the answer, cut, cursor, evidence, admission, charges nor cache keys.
 -- An unprofiled read collects no work, creates no report and reads no reporting clock.
 -- Physical pages, bytes and versions decoded stay in operator telemetry.
+-- A completed unrestricted profiled typed evaluation may emit one partial operator observation across the batch.
+-- It counts only transfers through its own pool view, including work shared by queries.
+-- Lookahead nominations do not imply transfers and count custody entries are a subset of index entries.
+-- JoinWork partitions the admitted rows examined across the left read and completed right probes.
+-- A missing probe key contributes no right read, while an executed empty probe contributes one.
 -- Change feeds filter the keys and images of protected events as well as their row payloads.
 -- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.
 -- A live typed Changes page, with the witness invalidations it drains, is released jointly by every live interest's authority after its snapshot, never by the stream opener's.

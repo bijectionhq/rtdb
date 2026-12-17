@@ -78,7 +78,25 @@ fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryRe
     memory.reserve(bytes).map_err(|_| Error::MemoryLimit { requested: bytes, limit: memory.limit_bytes(), retained: memory.used_bytes() })
 }
 
+/// Events observed through one pool view. No subtraction of shared cache totals.
+#[derive(Default, Debug)]
+pub struct ReadIo {
+    transfers: AtomicU64,
+    transferred_bytes: AtomicU64,
+    decoded_hits: AtomicU64,
+    page_decodes: AtomicU64,
+    lookahead_queued: AtomicU64,
+}
+
+impl ReadIo {
+    fn transferred(&self, bytes: usize) {
+        self.transfers.fetch_add(1, Ordering::Relaxed);
+        self.transferred_bytes.fetch_add(bytes as u64, Ordering::Relaxed);
+    }
+}
+
 pub struct BufferPool {
+    io: Option<Arc<ReadIo>>,
     store: Arc<UnitStore>,
     budget: Arc<CacheBudget>,
     memory: Arc<MemoryBudget>,
@@ -123,6 +141,34 @@ impl ScanTiming {
 }
 
 impl BufferPool {
+    /// Share all admission, cache and context state, isolating only the observation.
+    pub fn observe_io(&self) -> (Arc<Self>, Arc<ReadIo>) {
+        let io = Arc::new(ReadIo::default());
+        let pool = Self {
+            io: Some(Arc::clone(&io)),
+            store: Arc::clone(&self.store),
+            budget: Arc::clone(&self.budget),
+            memory: Arc::clone(&self.memory),
+            id: self.id,
+            scan_timing: Arc::clone(&self.scan_timing),
+            read_ctx: self.read_ctx.clone(),
+        };
+        (Arc::new(pool), io)
+    }
+
+    pub fn record_decoded_hit(&self) {
+        if let Some(io) = &self.io { io.decoded_hits.fetch_add(1, Ordering::Relaxed); }
+    }
+
+    pub fn record_page_decode(&self) {
+        self.budget.record_page_decode();
+        if let Some(io) = &self.io { io.page_decodes.fetch_add(1, Ordering::Relaxed); }
+    }
+
+    pub fn record_lookahead(&self) {
+        if let Some(io) = &self.io { io.lookahead_queued.fetch_add(1, Ordering::Relaxed); }
+    }
+
     pub fn monotonic(&self) -> &Arc<dyn Monotonic> { self.budget.monotonic() }
 
     pub fn new(store: Arc<UnitStore>, byte_limit: usize, monotonic: Arc<dyn Monotonic>) -> Self {
@@ -143,6 +189,7 @@ impl BufferPool {
             budget,
             memory,
             id,
+            io: None,
             scan_timing: Arc::new(ScanTiming::default()),
             read_ctx: crate::ReadContextSource::fixed(crate::ReadContext::foreground()),
         }
@@ -164,6 +211,7 @@ impl BufferPool {
             budget: Arc::clone(&self.budget),
             memory: Arc::clone(&self.memory),
             id: self.id,
+            io: self.io.clone(),
             scan_timing: Arc::clone(&self.scan_timing),
             read_ctx,
         })
@@ -205,6 +253,7 @@ impl BufferPool {
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
         let allocation = Arc::new(self.store.get_reserved_range(key, range, reservation).await?);
+        if let Some(io) = &self.io { io.transferred(length); }
         Ok(CacheLease::new(allocation, 0..length))
     }
 
@@ -257,10 +306,12 @@ impl BufferPool {
         let pool = self.id;
         let unit = key.clone();
         let generation = budget.fill_generation();
+        let io = self.io.clone();
         Ok(Arc::clone(&self.store).get_reserved_scan_ranges(read).map(move |result| {
             budget.missed();
             result.map(|(bytes, lease)| {
                 let len = bytes.len();
+                if let Some(io) = &io { io.transferred(len); }
                 let decoded = lease.map(|lease| {
                     let weak = Arc::downgrade(&budget);
                     let key = unit.clone();
@@ -291,6 +342,7 @@ impl BufferPool {
         self.budget.missed();
         let started = self.budget.monotonic().now();
         let allocation = self.store.get_reserved_scan_range(key, range, reservation).await?;
+        if let Some(io) = &self.io { io.transferred(length); }
         self.scan_timing.observe(length, self.budget.monotonic().now().saturating_duration_since(started));
         Ok(CacheLease::new(Arc::new(allocation), 0..length))
     }
@@ -303,6 +355,7 @@ impl BufferPool {
         let store = self.store.with_read_context(&ctx);
         let bytes = store.read_object(key, ObjectRead::FreshExact(length)).await?;
         let allocation = Arc::new(reservation.finish(bytes)?);
+        if let Some(io) = &self.io { io.transferred(length); }
         Ok(CacheLease::new(allocation, 0..length))
     }
 
@@ -315,7 +368,9 @@ impl BufferPool {
         let allocation = self.store.whole_object_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
-        Ok(Arc::new(self.store.get_reserved_object(key, reservation).await?))
+        let bytes = self.store.get_reserved_object(key, reservation).await?;
+        if let Some(io) = &self.io { io.transferred(bytes.len()); }
+        Ok(Arc::new(bytes))
     }
 
     /// As `get`, except that an object the pool cannot admit is read whole under `fallback`, and not kept.
@@ -394,7 +449,12 @@ mod pool_tests {
         let cache = BufferPool::new(store.clone(), 8, rtdb_effects::system::monotonic());
         assert!(matches!(cache.get(&key).await, Err(Error::MissingObject(_))));
         unit(&store, "later", b"present").await;
-        assert_eq!(cache.get(&key).await.unwrap().as_slice(), b"present");
+        let (first, io) = cache.observe_io();
+        let (second, other) = cache.observe_io();
+        assert!(first.same_pool(&second));
+        assert_eq!(first.get(&key).await.unwrap().as_slice(), b"present");
+        assert_eq!(io.transferred_bytes.load(Ordering::Relaxed), 7);
+        assert_eq!(other.transfers.load(Ordering::Relaxed), 0);
     }
 
     #[tokio::test]

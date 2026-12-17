@@ -79,6 +79,7 @@ pub(crate) async fn read_strict_scan_at(
 
     let window = CellRange::new(start, end)?;
     let work = started.map(|started| QueryWork {
+        join: None,
         executor: read::Executor::StrictScan,
         access: AccessPath::WholeTable, index: None, secondary_index: None, index_entries: 0,
         rows_examined: examined as u64, rows_returned: delivered.len() as u64, ranked_candidates: 0,

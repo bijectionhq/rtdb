@@ -416,6 +416,7 @@ impl PageReader {
                     && cached.object == self.published_digest
             },
         ) {
+            self.storage.record_decoded_hit();
             if let Some(window) = allowance { window.read(cached.entry.batch.num_rows())?; }
             let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
             return Ok((Arc::clone(&cached.entry), memory.reserve(bound)?));
@@ -444,7 +445,7 @@ impl PageReader {
             DataProjection::Full => reader.decode_page(page, owned)?,
             DataProjection::PutColumns(columns) => reader.decode_event_page(page, owned, columns)?,
         };
-        self.storage.budget().record_page_decode();
+        self.storage.record_page_decode();
         let size_bytes = batch.get_array_memory_size().max(base)
             .saturating_add(std::mem::size_of::<ResidentPage>())
             .saturating_add(std::mem::size_of::<EventBatch>());
@@ -507,7 +508,7 @@ impl PageReader {
             DataProjection::Full => reader.decode_page(page, bytes)?,
             DataProjection::PutColumns(columns) => reader.decode_event_page(page, bytes, columns)?,
         };
-        self.storage.budget().record_page_decode();
+        self.storage.record_page_decode();
         Ok((batch, charged))
     }
 
@@ -540,12 +541,12 @@ impl PageReader {
             None => None,
         };
         let (batch, charged) = if let Some(projected) = projected {
-            self.storage.budget().record_page_decode();
+            self.storage.record_page_decode();
             projected
         } else {
             let charged = memory.reserve(bound)?;
             let batch = reader.decode_page(page, page_buffer(wire))?;
-            self.storage.budget().record_page_decode();
+            self.storage.record_page_decode();
             (batch, charged)
         };
         IndexBatch::from_funded(FundedBatch::admit_transport(batch, charged, None)?, memory)
@@ -683,6 +684,7 @@ async fn visit_opened_pages_prefetched<M>(
             let (page, meta) = pending.next().expect("peeked page exists");
             in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
             file.storage().record_batch_requested();
+            if !in_flight.is_empty() { file.storage().record_lookahead(); }
             in_flight.push_back(async move {
                 let decoded = file.decode_opened_event_batch(page, memory, projection, true).await;
                 (page, meta, est_bytes, decoded)
