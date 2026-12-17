@@ -282,10 +282,10 @@ impl HeadState {
 
     /// This head over `catalog`, which differs from its own only in the statistics planning reads.
     fn with_statistics_of(&self, catalog: BoundedCatalog) -> Self {
-        let snapshot = Snapshot::new(Arc::clone(self.snapshot().trie_catalog_ref()), Arc::clone(catalog.table_catalog()),
-            Arc::clone(self.snapshot().live_ref()), self.snapshot().lineage_keys().clone())
-            .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
+        let tables = self.snapshot().table_catalog().with_statistics_of(catalog.table_catalog());
+        let snapshot = self.snapshot().clone().with_table_catalog(Arc::new(tables));
         Self::new(snapshot, Arc::new(catalog), Arc::clone(&self.meta))
+            .with_applied_version(self.applied_version).with_recorded_cut(self.recorded_cut)
     }
 
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
@@ -924,6 +924,30 @@ mod tests {
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap();
         let first = head.step(Version(3), &flush(docs(), 2, 10)).unwrap();
         (first.clone(), first.step(Version(4), &flush(other(), 2, 11)).unwrap())
+    }
+
+    #[test]
+    fn refreshing_statistics_preserves_staged_index_declarations() {
+        let store = rtdb_unit_store::memory::writer();
+        let (_, head) = flushed_head(&store);
+        let declaration = rtdb_format::derived::IndexDeclaration {
+            table: docs(),
+            name: "body_search".into(),
+            kind: rtdb_format::derived::KindId::literal("search"),
+            columns: vec!["body".into()],
+            partition_columns: Vec::new(),
+            generation: 7,
+            spec: br#"{"analyzer":"simple","history":false}"#.to_vec(),
+        };
+        let snapshot = head.snapshot().with_index_declaration(declaration.clone()).unwrap();
+        let staged = head.with_snapshot(snapshot).with_applied_version(Version(7)).with_recorded_cut(Some(Default::default()));
+        assert!(!staged.snapshot().column_sketches(&docs()).unwrap().is_empty());
+        let tables = staged.catalog().table_catalog().without_sketches(&docs());
+        let refreshed = staged.with_statistics_of(staged.catalog().with_table_catalog(Arc::new(tables)));
+        assert_eq!(refreshed.applied_version(), Version(7));
+        assert_eq!(refreshed.recorded_cut, staged.recorded_cut);
+        assert!(refreshed.snapshot().column_sketches(&docs()).unwrap().is_empty());
+        assert_eq!(refreshed.snapshot().table_catalog().index_declaration(&docs(), "body_search"), Some(&declaration));
     }
 
     #[test]

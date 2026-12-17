@@ -125,6 +125,7 @@ entity TableCat {
 }
 
 -- A catalog time floor keeps definition ordinals whose end equals the floor so exact cuts within the tie still resolve them.
+-- Refreshing column sketches preserves staged table registrations, index declarations and drops, the applied version and the recorded cut.
 -- A scan view is a projection of the published files still live at its captured cut.
 
 ---- Rules
