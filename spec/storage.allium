@@ -69,6 +69,7 @@
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.
 -- A truncated inventory page without an advancing continuation refuses the listing, including when S3 version inventory lacks a key marker.
 -- Version inventory and erasure require an explicit final page with no continuation.
+-- Version inventory and erasure reject grouped pages and conflicting bucket, prefix, key marker or version marker echoes.
 -- S3 erasure validates the page before deleting any listed version or delete marker for the exact key.
 -- Missing keys or missing or empty identifiers on matching entries refuse erasure.
 -- The literal null version is an explicit delete selector only.
