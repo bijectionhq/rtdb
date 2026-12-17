@@ -1049,7 +1049,7 @@ guarantee DefiniteOutcome {
     -- premises: LogSegment.PrefixDurable, LogSegment.LostEndCertified, LossDeclaration.LossAttestationSound, StablePrincipal.
     -- class: safety.
     -- law: C5; transaction, control-plane, writer, session.
-    -- Open: session/src/txn.rs SubmittingMachine on_not_decided returns InDoubt to clean on a non-deciding reply, reporting NOT_APPLIED after a lost reply (02, M17).
+    -- Session standing (02, M17): InDoubt is absorbing for a call; session/src/txn.rs on_not_decided keeps it, and every undecided end from doubt is marked prior_use_unknown (pgwire 40003, Flight SQL and the C ABI by the typed effect).
     --
     -- Interface discipline (typed carriage, not the semantic law):
     -- A refusal's typed answer is chosen by its Kind leaf alone: a taken name, a fenced or stale writer epoch, a quarantine, a settled fork, a retry key conflict or expiry, an unknown table, a hold or window refusal, a retired or unsealable cut, incomplete history, a target outside the caller's scope or a ledger class.
