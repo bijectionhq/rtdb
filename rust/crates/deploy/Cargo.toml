@@ -52,6 +52,7 @@ tracing.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

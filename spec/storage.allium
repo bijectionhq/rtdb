@@ -314,6 +314,7 @@ entity PublicationReceipt {
 -- Destroyed generations, cuts below the restorable floor and observations at or past bucket expiry refuse the certificate.
 -- A declared regional loss binds a dedicated, expiring reader to the selected database certificate's exact parent prefix in the partner region.
 -- The reader can open only object names under that prefix, list to establish an exact missing object and holds no write or key-home authority.
+-- A declared-loss history read accepts object bytes only on HTTP 200.
 -- Only a 404 with NoSuchKey directly establishes a missing history object.
 -- A 403 requires a validated one-key prefix listing even if its body says NoSuchKey.
 -- An empty final page or a first key strictly extending the requested name proves absence.

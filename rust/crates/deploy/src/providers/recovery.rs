@@ -347,7 +347,9 @@ impl HistoryReader {
 #[async_trait]
 impl RecoveryRead for HistoryReader {
     async fn get(&self, locator: &str) -> Result<Vec<u8>> {
-        let error = match self.client.get_object().bucket(&self.bucket).key(locator).send().await {
+        let error = match self.client.get_object().bucket(&self.bucket).key(locator)
+            .customize().interceptor(logkeeper_net::CompleteS3Read).send().await
+        {
             Ok(output) => {
                 let body = output.body.collect().await
                     .map_err(|error| reader_unavailable(format!("Declared-loss history body failed: {error}")))?;

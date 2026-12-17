@@ -53,3 +53,41 @@ fn only_no_such_key_or_an_exact_listing_without_the_key_reads_as_missing() {
     }
     assert_eq!(missing(locator).code, crate::errors::RECOVERY_OBJECT_MISSING);
 }
+
+#[tokio::test]
+async fn declared_loss_reads_only_complete_history_objects() {
+    use aws_sdk_s3::{config::{BehaviorVersion, Region}, primitives::SdkBody};
+    use aws_smithy_runtime_api::{
+        client::{
+            http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
+            orchestrator::{HttpRequest, HttpResponse},
+        },
+        http::StatusCode,
+    };
+
+    #[derive(Debug)]
+    struct History(u16);
+    impl HttpConnector for History {
+        fn call(&self, _: HttpRequest) -> HttpConnectorFuture {
+            let mut response = HttpResponse::new(StatusCode::try_from(self.0).unwrap(), SdkBody::from("history"));
+            response.headers_mut().insert("content-length", "7");
+            HttpConnectorFuture::new(async move { Ok(response) })
+        }
+    }
+
+    for status in [200, 206] {
+        let config = aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-1"))
+            .credentials_provider(Credentials::new("fixture", "secret", None, None, "test"))
+            .http_client(http_client_fn(move |_, _| SharedHttpConnector::new(History(status))))
+            .build();
+        let reader = HistoryReader { client: aws_sdk_s3::Client::from_conf(config), bucket: "lost-history".into() };
+        let result = reader.get("recovery/source/cut/database/image").await;
+        if status == 200 {
+            assert_eq!(result.unwrap(), b"history");
+        } else {
+            assert_eq!(result.unwrap_err().code, crate::errors::RECOVERY_READER);
+        }
+    }
+}
