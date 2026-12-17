@@ -1300,6 +1300,58 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
 }
 
 #[tokio::test]
+async fn a_fork_point_read_clips_entity_history_after_the_inclusive_valid_cut() {
+    use rtdb_catalog::{derived::entity_history::DESCRIPTOR, proto::publication::DerivedFile};
+    use rtdb_format::{batch::EventBatch, entity_history::{HistoryWriter, owner}, trie::proto::ArtefactRecord};
+
+    let (state, table, events) = live_table();
+    let value = state.value();
+    let trie = fixture_l0(value.live());
+    let entry = value.table_catalog().entry(&table).unwrap();
+    let fields = value.live().tables()[&table].column_types().clone();
+    let page = build_event_batch(&events[..1], Some(fields), None).unwrap();
+    let mut history = HistoryWriter::new(Vec::new(), owner(&entry.slug, &trie), &MemoryBudget::new(1 << 24)).unwrap();
+    history.append(0, &EventBatch::new(page).unwrap()).unwrap();
+    let (bytes, root) = history.finish().unwrap();
+    let mut file = fixture_descriptor(&trie, 1, 16);
+    file.artefacts.push(DerivedFile {
+        object: fixture_descriptor(&trie, bytes.len(), 18).data,
+        metadata: Some(ArtefactRecord {
+            kind: Some(DESCRIPTOR.id.to_string()),
+            format_generation: Some(DESCRIPTOR.format.get()),
+            stats: Some(root.encode()),
+            file_size: Some(bytes.len() as i64),
+            ..Default::default()
+        }),
+        planned: None,
+    });
+    let addition = CatalogTrie::published(&file).unwrap().with_fork_cap(Some(rtdb_catalog::ForkCap {
+        at: 2, position: 1, system_time: Timestamp(100), valid_time: Some(Timestamp(125)),
+    }));
+    let store = rtdb_unit_store::memory::writer();
+    let (_, object) = addition.intrinsic_artefact(DESCRIPTOR).unwrap();
+    rtdb_unit_store::memory::put(&store, &object.key, &rtdb_layout::FIXED, bytes.into()).await.unwrap();
+    state.replace_live_tries(table.clone(), [addition]).unwrap();
+    let snapshot = absorbed_fixture_snapshot(&state);
+    let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+    let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
+    let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
+        storage: &storage, observation: execution.scan_observation() };
+    let keys = [events[0].iid].into();
+    for (instant, expected) in [(124, 1), (125, 1), (126, 0)] {
+        let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot, storage: &storage,
+            bounds: TemporalBounds {
+                valid_time: Interval::at(Timestamp(instant)).unwrap(),
+                system_time: Interval::at(snapshot.tx_basis().unwrap().system_time).unwrap(),
+            },
+            memory: &memory, cancellation: &execution.context.cancellation,
+            basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
+        let rows = crate::point_read::entity_history::table_point_rows(&request, &keys).await.unwrap().unwrap();
+        assert_eq!(rows.len(), expected, "valid time {instant}");
+    }
+}
+
+#[tokio::test]
 async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_cap_and_reaches_the_older_version() {
     let (state, table, events) = live_table();
     let value = state.value();
