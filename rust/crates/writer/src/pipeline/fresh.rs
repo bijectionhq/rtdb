@@ -76,7 +76,7 @@ impl SeatLifecycle<'_> {
     pub(super) async fn confirm_leased(&mut self) -> Result<Option<Lsn>> {
         self.database.require_locally_clear()?;
         if self.database.authority().is_err() { return Ok(None) }
-        if self.database.db_log.seat().is_none_or(|seat| seat.has_head_lease().is_none()) { return Ok(None) }
+        if self.database.db_log.seat().is_none_or(|seat| !seat.has_head_lease()) { return Ok(None) }
         let target = self.database.state().head;
         self.settle_confirmed_read().await?;
         Ok(Some(target))

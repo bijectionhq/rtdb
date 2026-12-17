@@ -7,7 +7,7 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicI64, Ordering},
     },
-    time::{Duration, Instant as MonotonicInstant},
+    time::Duration,
 };
 
 use logkeeper_contract::{
@@ -56,9 +56,6 @@ struct SegmentRegistration {
 fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
     Anomaly::from_code(crate::errors::LOSS_UNDECLARED, format!("{db}'s declared loss has not been sealed on its predecessor"))
 }
-
-/// Rate-error premise for comparing keeper silence with the writer's monotonic clock.
-pub const CLOCK_RATE_DRIFT_PPM: u64 = 1_000;
 
 /// The one `Box<dyn Writer>` a seal returned for a database's segment, held for the seat's appender and flusher: a
 /// Monitor, whose roll and withdrawal wait until every call in flight on the capability has returned.
@@ -350,28 +347,25 @@ impl Seat {
 
     pub fn segment(&self) -> SegmentRef { self.stand().segment.clone() }
 
-    /// The quiet-window deadline if this segment still excludes a successor's fence locally.
-    /// An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers at receipt.
-    /// A successor's fence needs an intersecting quorum, so at least one keeper must have seen a full quiet window.
-    /// The writer starts at send, before every such receipt, and keeps that time only once a quorum acknowledges.
-    /// With rate error `d` on each clock, the fastest keeper's `q` can take `q * (1-d)/(1+d)` on the slowest writer.
-    /// The check adds the clock-rate drift margin and timer precision to the writer's elapsed time from local send time,
-    /// measured on the seat's lease clock, which counts a host suspend: a writer that resumes after its keepers' quiet
-    /// window passed holds no lease. It compares no clocks across machines. The deadline returned is on the scheduling
-    /// clock as of this call, for pacing only.
-    pub fn has_head_lease(&self, quiet_ms: u64) -> Option<MonotonicInstant> {
-        let held = self.held.try_read().ok()?;
-        let writer = held.as_ref()?;
+    /// Whether this segment still excludes every successor's fence, so the writer may answer at its applied head with
+    /// no Logkeeper round. An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers
+    /// at receipt, and a successor's fence needs an intersecting quorum, so at least one keeper must first see a full
+    /// quiet window. The elapsed time runs from the local send of the latest append a quorum acknowledged, before every
+    /// such receipt, on the seat's lease clock, which counts a host suspend. Logkeeper's rule decides
+    /// (`logkeeper_contract::head_lease_holds`: the clock-rate margin and timer precision against the keepers' `quiet`,
+    /// CONTRACT §5 "Writer authority and the head lease"); this seat adds the signals that end it early: a call that
+    /// showed the segment fenced, an append of unknown outcome, a writer due to reseal. It compares no clocks across
+    /// machines. A restarted or duplicate process under the same node identity cannot fence before `quiet` either: only
+    /// this capability's segment key skips the keepers' quiet window.
+    pub fn has_head_lease(&self, quiet: Duration) -> bool {
+        let Ok(held) = self.held.try_read() else { return false };
+        let Some(writer) = held.as_ref() else { return false };
         let stand = self.stand();
-        if stand.fence_seen() || stand.unknown_seen() { return None; }
-        let rate_drift_ms = (u128::from(quiet_ms) * 2 * u128::from(CLOCK_RATE_DRIFT_PPM)).div_ceil(1_000_000) as u64;
-        let margin = Duration::from_millis(rate_drift_ms.saturating_add(1));
-        let lease_now = self.lease_now.as_ref()?;
-        let sent = (*lock(&stand.acknowledged_send))?;
-        let elapsed = lease_now()?.checked_sub(sent)?;
-        let quiet = Duration::from_millis(quiet_ms);
-        let deadline = (self.runtime_now)().checked_add(quiet.checked_sub(elapsed)?)?;
-        (elapsed.checked_add(margin)? < quiet && !stand.fence_seen() && !stand.unknown_seen() && !writer.needs_reseal()).then_some(deadline)
+        if stand.fence_seen() || stand.unknown_seen() || writer.needs_reseal() { return false }
+        let Some(lease_now) = self.lease_now.as_ref() else { return false };
+        let Some(sent) = *lock(&stand.acknowledged_send) else { return false };
+        let Some(elapsed) = lease_now().and_then(|now| now.checked_sub(sent)) else { return false };
+        logkeeper_contract::head_lease_holds(elapsed, quiet) && !stand.fence_seen() && !stand.unknown_seen()
     }
 
     /// SegmentReads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
@@ -920,6 +914,8 @@ mod tests {
     use super::*;
 
     const TAKEOVER_QUIET: Duration = Duration::from_secs(1);
+    /// The keepers' quiet window the head-lease tests judge with.
+    const Q: Duration = Duration::from_millis(100);
 
     async fn hot_writer() -> (Arc<std::sync::Mutex<MemoryLogWorld>>, MemoryLog, Box<dyn Writer>) {
         let world = MemoryLog::world(Duration::from_millis(100));
@@ -1289,7 +1285,7 @@ mod tests {
         let (db, head, attempts) = placed_head_for_uninstalled_reader(1).await;
         let segment = head.value.segment().unwrap();
         let from = segment.id;
-        let seat = Seat::reading(segment, Vec::new(), MonotonicInstant::now);
+        let seat = Seat::reading(segment, Vec::new(), std::time::Instant::now);
         let _ = seat.observed::<()>(Err(WriteError::unknown(UnknownCause::Append)));
         let error = tokio::time::timeout(Duration::from_secs(10), seat.recover_append(&db, from, head.version.0))
             .await.expect("the roll must stop on the judge refusal").unwrap_err();
@@ -1536,7 +1532,7 @@ mod tests {
             let writer = Seat::new(Box::new(DelayedAck(capability, monotonic, |_| Duration::from_millis(100))), Vec::new(), now)
                 .with_lease_clock(move || lease.through_suspend());
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other).await.unwrap();
-            assert!(writer.has_head_lease(100).is_none());
+            assert!(!writer.has_head_lease(Q));
         });
     }
 
@@ -1556,25 +1552,24 @@ mod tests {
             let lease = Arc::clone(&monotonic);
             let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(move || lease.through_suspend());
             let segment = writer.segment();
-            assert!(writer.has_head_lease(100).is_none());
+            assert!(!writer.has_head_lease(Q));
 
-            let sent = monotonic.now().into_std();
             writer.append(segment.genesis.base, record(), AppendKind::Other).await.unwrap();
-            let deadline = sent + Duration::from_millis(100);
-            assert_eq!(writer.has_head_lease(100), Some(deadline));
-            monotonic.sleep(Duration::from_millis(97)).await;
-            assert_eq!(writer.has_head_lease(100), Some(deadline));
+            assert!(writer.has_head_lease(Q));
+            // Logkeeper's rule gives up ceil(q / 500) + 1 ms of the window: 1.2 ms of 100 ms.
+            monotonic.sleep(Duration::from_millis(98)).await;
+            assert!(writer.has_head_lease(Q));
             monotonic.sleep(Duration::from_millis(1)).await;
-            assert!(writer.has_head_lease(100).is_none());
+            assert!(!writer.has_head_lease(Q));
 
             writer.roll(segment.id, None).await.unwrap();
             let segment = writer.segment();
-            assert!(writer.has_head_lease(100).is_none());
+            assert!(!writer.has_head_lease(Q));
             writer.append(segment.genesis.base, record(), AppendKind::Other).await.unwrap();
-            assert!(writer.has_head_lease(100).is_some());
+            assert!(writer.has_head_lease(Q));
             Maintenance::fence(&log, &segment).await.unwrap();
             assert!(!writer.unfenced(&log).await);
-            assert!(writer.has_head_lease(100).is_none());
+            assert!(!writer.has_head_lease(Q));
         });
     }
 
@@ -1603,10 +1598,10 @@ mod tests {
             let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(lease);
             let sent = monotonic.now().into_std();
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other).await.unwrap();
-            assert!(writer.has_head_lease(100).is_some());
+            assert!(writer.has_head_lease(Q));
             suspended.store(200, std::sync::atomic::Ordering::SeqCst);
             assert!(monotonic.now().into_std() < sent + Duration::from_millis(100), "the ticks did not move");
-            assert!(writer.has_head_lease(100).is_none(), "the suspend ended the lease");
+            assert!(!writer.has_head_lease(Q), "the suspend ended the lease");
         });
     }
 
@@ -1622,7 +1617,7 @@ mod tests {
             let (_, _, capability) = hot_writer().await;
             let writer = Seat::new(capability, Vec::new(), move || monotonic.now().into_std());
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other).await.unwrap();
-            assert!(writer.has_head_lease(100).is_none());
+            assert!(!writer.has_head_lease(Q));
         });
     }
 

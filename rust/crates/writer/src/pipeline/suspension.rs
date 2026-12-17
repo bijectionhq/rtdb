@@ -51,13 +51,7 @@ impl WriterCore {
                 "The workload grant names a different writer pool"));
         }
         let admission = self.seat.admission.suspension;
-        // A serving writer under its head lease: the scope names this writer's epoch, under which the keepers fence its appends.
-        if seat.has_head_lease().is_some() && self.authority().is_ok() {
-            return admission.require_scope_for(&log.db, seat.epoch.0, writer_epoch, kind);
-        }
-        let (recorded_epoch, owns_head) = seat.writer.observe_head(log).await.map_err(rtdb_log::log_error)?;
-        // An in-place segment roll advances the register version while retaining the writer's epoch.
-        let current_epoch = if owns_head { seat.epoch.0 } else { recorded_epoch };
+        let (current_epoch, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
         admission.require_scope_for(&log.db, current_epoch, writer_epoch, kind)?;
         if !owns_head || seat.stand().fence_seen() {
             return Err(rtdb_log::no_writer());

@@ -2551,7 +2551,7 @@ async fn a_leased_confirmation_answers_the_applied_head_only_while_the_lease_hol
     assert_eq!(confirmed, applied);
 
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    assert!(writer.db_log.seat().unwrap().has_head_lease().is_none());
+    assert!(!writer.db_log.seat().unwrap().has_head_lease());
     assert_eq!(writer.seat_lifecycle().confirm_leased().await.unwrap(), None);
 
     let mut reader = cell.reader(DATABASE).await;

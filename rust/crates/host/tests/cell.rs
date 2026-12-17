@@ -1865,18 +1865,18 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
     node.kill().await;
 }
 
-// Fenced after send (API-v1 §5.2, OQ-7).
+// A second process under the writer's node identity (13 C02-2).
 // Setup: one cell, one node, the writer tick stalled at an hour.
 // Actions and assertions:
 // 1. Create D and write on S1, whose members are m1, m2, m3.
 // 2. Delay delivery to m2 and m3, then wait for m1 to accept a keyed write.
-// 3. Fence m2 and m3 as the writer while their appends are still in flight. Logkeeper answers `Unknown(Append)`,
-//    which RTDB reports as the outcome-unknown `rtdb/log-unavailable`.
-// 4. The writer reseals: its fence recovers E across m1, m2 and m3, and E decides whether the batch landed.
-// 5. The retry under the same key answers from the receipt if the batch landed, or applies it if not: exactly once.
-// Must NOT happen: a write reported "not applied" whose batch the reseal recovered; a keyed retry applying twice.
+// 3. Fence m2 and m3 under the node's own certificate, without the segment key's proof, while the appends are in
+//    flight. A restarted or duplicate process presents exactly this: the keepers refuse it `NotSilent`.
+// 4. The write commits on all three members and the segment stays the head.
+// Must NOT happen: the node identity alone ending a live writer's tenure before `q` of silence, while that writer may
+// still serve reads under its head lease.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exactly_once() {
+async fn the_writer_identity_alone_cannot_fence_its_live_segment() {
     use rtdb_cell::agent::residency::WakeKind;
     use rtdb_value::coord::DatabaseId;
 
@@ -1891,7 +1891,7 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     // Complete the initial publication before the fixture starts watching for the write's append.
     let seat = node.seats().held(db).expect("the preceding write holds the local seat");
     seat.maintenance().retained_root(None).await.unwrap();
-    let (Head::Hot { segment: s1, genesis, .. }, before) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    let (Head::Hot { segment: s1, genesis, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
 
     let own = cell.certificate(POOL, node.identity().key()).await.unwrap();
     let raw = cell.raw_keeper(&own).unwrap();
@@ -1921,50 +1921,17 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
         for member in remaining_keepers {
             // The pending Append already took its delay; let the Fence overtake it.
             cell.keepers().delay(member.keeper, Duration::ZERO);
-            let reply = raw.call(member.keeper, SegRequest::Fence { segment: s1 }).await.unwrap();
-            assert!(!matches!(reply, SegReply::Refused(_)), "the writer fences its own segment at {:?}: {reply:?}", member.keeper);
+            let reply = raw.call(member.keeper, SegRequest::Fence { segment: s1, holder: None }).await.unwrap();
+            assert!(matches!(reply, SegReply::Refused(SegRefusal::NotSilent { .. })),
+                "the node identity without the segment key waits out q at {:?}: {reply:?}", member.keeper);
         }
     };
     let (first, ()) = tokio::join!(write, fence);
-    let error = first.expect_err("the two fenced keepers cannot acknowledge the write");
-    assert_eq!(error.code, rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN, "sent and refused Fenced is unknown: {error:?}");
-    assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
-
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match node.head_version(db).await.unwrap() {
-                (Head::Hot { segment, .. }, _) if segment != s1 => break,
-                (Head::Cold(..), version) if version > before => break,
-                _ => tokio::time::sleep(Duration::from_millis(50)).await,
-            }
-        }
-    }).await.expect("the append error triggers recovery before a retry or the other operation's release");
+    first.expect("no fence landed, so the write commits");
+    let (Head::Hot { segment, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the segment stays hot") };
+    assert_eq!(segment, s1, "no successor installed");
+    assert_eq!(versions(&node, db, 2).await, 1);
     drop(hold);
-
-    let _hold = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match residency.wake(db_id, WakeKind::Demand).await {
-                Ok((Verdict::Accept { .. }, Some(hold))) => break hold,
-                Ok(_) => {}
-                Err(error) if error.is_not_here() || reseal_refusal(&error) => {}
-                Err(error) => panic!("{error:?}"),
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    }).await.expect("the recovered writer serves the keyed retry");
-    // The reseal the failed call triggers decides what landed; the retry under the same key settles the rest.
-    let mut landed = false;
-    for _ in 0..100 {
-        match node.put_keyed(db, &[(2, "two")], key).await {
-            Ok(()) => { landed = true; break; }
-            Err(error) if reseal_refusal(&error) => tokio::time::sleep(Duration::from_millis(100)).await,
-            Err(error) => panic!("{error:?}"),
-        }
-    }
-    assert!(landed, "the keyed retry lands within 10s of the reseal");
-    node.put_keyed(db, &[(2, "two")], key).await.expect("a retry of the acknowledged key");
-    assert_eq!(versions(&node, db, 2).await, 1, "whatever the first attempt left, the keyed retries applied it exactly once");
-    assert_eq!(written(&node, db).await, docs(&[(1, "one"), (2, "two")]));
     node.kill().await;
 }
 

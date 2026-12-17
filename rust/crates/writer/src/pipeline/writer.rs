@@ -982,12 +982,7 @@ impl WriterHandle {
         if pool.is_some_and(|pool| pool != seat.log.db.pool.name.as_str()) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
         }
-        let (current, owns_head) = if seat.has_head_lease().is_some() {
-            (seat.epoch.0, true)
-        } else {
-            let (recorded, owns_head) = seat.writer.observe_head(&seat.log).await.map_err(rtdb_log::log_error)?;
-            (if owns_head { seat.epoch.0 } else { recorded }, owns_head)
-        };
+        let (current, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
         if !owns_head || seat.stand().fence_seen() { return Err(not_seat()); }
         snapshot.admission.require_scope_for(&seat.log.db, current, epoch.unwrap_or(current), RequestKind::Write)?;
         Ok(current)
@@ -1027,7 +1022,7 @@ impl WriterHandle {
     /// Whether the serving writer's last published seat holds its clock-bounded head lease now. The actor checks the
     /// lease again as it reaches a leased read; this check only spares a lapsed lease the actor hop.
     fn holds_head_lease(&self) -> bool {
-        self.snapshot.borrow().as_ref().is_some_and(|snapshot| snapshot.seat.has_head_lease().is_some())
+        self.snapshot.borrow().as_ref().is_some_and(|snapshot| snapshot.seat.has_head_lease())
     }
 
     /// Confirms `read` under the head lease, or answers `None` when the lease does not hold and the caller takes a fresh

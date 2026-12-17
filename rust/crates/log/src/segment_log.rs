@@ -229,8 +229,18 @@ impl SeatedLog {
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
-    pub fn has_head_lease(&self) -> Option<std::time::Instant> {
-        self.writer.has_head_lease(self.log.limits.quiet_ms())
+    /// Whether this writer holds its head lease against the cell's quiet window ([`crate::seat::Seat::has_head_lease`]).
+    pub fn has_head_lease(&self) -> bool { self.writer.has_head_lease(self.log.limits.quiet()) }
+
+    /// The epoch a scope check of this writer is judged at, and whether this writer still owns the head. Under the head
+    /// lease no successor can have fenced, so it is this writer's epoch with no Logkeeper round. Otherwise the head is
+    /// read with the stand fixed ([`crate::seat::Seat::observe_head`]): an in-place segment roll advances the register
+    /// version while retaining the writer's epoch, and a successor's head answers the epoch recorded there. The one owner
+    /// of this choice for every scope check: the caller still refuses a head it does not own or a stand seen fenced.
+    pub async fn head_epoch(&self) -> logkeeper_contract::ReadResult<(u64, bool)> {
+        if self.has_head_lease() { return Ok((self.epoch.0, true)) }
+        let (recorded, owns_head) = self.writer.observe_head(&self.log).await?;
+        Ok((if owns_head { self.epoch.0 } else { recorded }, owns_head))
     }
 }
 
