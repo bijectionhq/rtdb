@@ -137,15 +137,17 @@ pub async fn folded_row_deadlines(
     Ok(rows)
 }
 
-/// The `rtdb$receipts` rows an in-place restore to `cap` undoes at `head`, by iid, ascending and distinct: those with an event
-/// above the cap and no put or redaction at or below it. A receipt recorded in the undone interval is undone whether it was
-/// later redacted or erased, since the iid alone is kept and names no key or body; one recorded at or below the cap survives
-/// even when an erase above the cap covered it. A row an earlier restore already undid is capped out of `head` and absent here;
-/// the lineage keeps it under that restore's marker. A receipt whose surviving put was physically reclaimed while an event
-/// above the cap remains is reported undone: occupied, never fresh.
+/// The `rtdb$receipts` rows an in-place restore to `cap` undoes at `head`, ascending and distinct by iid: those with an event
+/// above the cap and no put or redaction at or below it, each with the transaction position and system time of its earliest
+/// event above the cap, which is its recording and what a redacted row of it would answer (`ReceiptRead::visible`). A receipt
+/// recorded in the undone interval is undone whether it was later redacted or erased, since only its identity, position and
+/// time are kept, which name no key or body; one recorded at or below the cap survives even when an erase above the cap
+/// covered it. A row an earlier restore already undid is capped out of `head` and absent here; the lineage keeps it under
+/// that restore's marker. A receipt whose surviving put was physically reclaimed while an event above the cap remains is
+/// reported undone: occupied, never fresh.
 pub async fn undone_receipts(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cap: Cut,
-) -> Result<Vec<Iid>> {
+) -> Result<Vec<rtdb_history::lineage::UndoneReceipt>> {
     let table = receipts_table();
     if !head.catalog().tables().any(|existing| *existing == table) && !head.snapshot().contains_table(&table) {
         return Ok(Vec::new());
@@ -154,12 +156,12 @@ pub async fn undone_receipts(
     let head = head.with_lineage_erasures(masks);
     let resident = head.make_resident(std::slice::from_ref(&table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
-    let mut undone = BTreeSet::new();
+    let mut undone = BTreeMap::new();
     let mut held = 4096_usize;
     let mut kept = memory.reserve(held)?;
     let mut spans = vec![(0u128, u128::MAX)];
     while let Some((lower, upper)) = spans.pop() {
-        let mut above = BTreeSet::new();
+        let mut above = BTreeMap::<Iid, (u64, Timestamp)>::new();
         let mut surviving = BTreeSet::new();
         let mut scratch = memory.reserve(4096)?;
         let mut span_bytes = 4096_usize;
@@ -168,7 +170,14 @@ pub async fn undone_receipts(
             let after = event.system_from > cap.system_time
                 || event.position.is_some_and(|position| u64::try_from(position.transaction.0).is_ok_and(|at| at > cap.basis.position()));
             let fresh = if after {
-                above.insert(event.iid)
+                let recorded = (event.header().version().transaction_version().0, event.system_from);
+                match above.entry(event.iid) {
+                    std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(recorded); true }
+                    std::collections::btree_map::Entry::Occupied(mut slot) => {
+                        if recorded < *slot.get() { slot.insert(recorded); }
+                        false
+                    }
+                }
             } else if matches!(event.operation, StoredOperation::Put(_) | StoredOperation::Redacted) {
                 surviving.insert(event.iid)
             } else {
@@ -186,13 +195,13 @@ pub async fn undone_receipts(
             continue;
         }
         visited?;
-        for iid in above.difference(&surviving) {
-            held = held.saturating_add(std::mem::size_of::<Iid>() * 2);
+        for (iid, (position, system_time)) in above.into_iter().filter(|(iid, _)| !surviving.contains(iid)) {
+            held = held.saturating_add(std::mem::size_of::<rtdb_history::lineage::UndoneReceipt>() * 2);
             grow(&mut kept, held)?;
-            undone.insert(*iid);
+            undone.insert(iid, rtdb_history::lineage::UndoneReceipt { iid, position, system_time: system_time.0 });
         }
     }
-    Ok(undone.into_iter().collect())
+    Ok(undone.into_values().collect())
 }
 
 /// Rebuilds one table's inherited events at the exact cut.

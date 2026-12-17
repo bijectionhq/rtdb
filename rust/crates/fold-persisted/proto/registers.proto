@@ -72,10 +72,13 @@ message KeptNameEntry {
   optional string name = 2;
 }
 
-// A rtdb$receipts row an in-place restore undid, by iid, with the marker of that restore.
+// A rtdb$receipts row an in-place restore undid, by iid, with the marker of the first restore that undid it and the position
+// and system time of its recording, which a retry under its key answers as a redacted row's.
 message UndoneReceiptEntry {
   optional bytes iid = 1;
   optional uint64 marker = 2;
+  optional uint64 position = 3;
+  optional sint64 system_time = 4;
 }
 
 message LineageSnapshot {

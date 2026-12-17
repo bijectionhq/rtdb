@@ -123,6 +123,7 @@ impl Forks<'_> {
             // X-E1: the receipts this restore undoes, which the lineage keeps as prior-use evidence past the marker.
             let undone_receipts = point.head.undone_receipts_at_restore(&restore, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
+            let undone_receipts = self.database.persist_undone_receipts(writer_epoch, at_lsn.0, &undone_receipts).await?;
             let restored_section = rtdb_history::lineage::Restored {
                 cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: kept.clone(), scope_change: None,
                 marker_commit_micros: time.0,
@@ -404,6 +405,7 @@ impl Forks<'_> {
                 ).await?;
                 let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
                 let digest = self.database.persist_census_snapshot(epoch, at.0, &census).await?;
+                let undone_receipts = self.database.persist_undone_receipts(epoch, at.0, &undone_receipts).await?;
                 let restored_section = rtdb_history::lineage::Restored {
                     cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
                     root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),

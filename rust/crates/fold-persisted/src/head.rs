@@ -345,7 +345,7 @@ impl HeadState {
 
     /// [`HeadState::restored`] by a `Restored` section that names the `rtdb$receipts` rows the restore undid as `undone`
     /// ([`crate::history::DbHead::restored_undoing`]).
-    pub fn restored_undoing(&self, restore: RestoreRecord, undone: &[rtdb_value::id::Iid]) -> Result<Self> {
+    pub fn restored_undoing(&self, restore: RestoreRecord, undone: &[rtdb_history::lineage::UndoneReceipt]) -> Result<Self> {
         if self.live().row_count() != 0 {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED, "A restore folds only over a head with every row flushed"));
         }
@@ -429,6 +429,16 @@ impl HeadState {
     pub async fn read_census_snapshot(&self, digest: rtdb_value::hash::Digest) -> Result<crate::census::CensusFold> {
         let database = uuid::Uuid::from_bytes(self.cut().basis.database_id());
         self.catalog().read_census_snapshot(database, digest).await
+    }
+
+    /// The undone receipt set a `Restored` section names, read page by page under this database's catalog and refused on any
+    /// disagreement ([`crate::catalog::BoundedCatalog::read_undone_receipts`]); empty when it names none.
+    pub async fn read_undone_receipts(
+        &self, set: Option<rtdb_history::lineage::UndoneReceiptSet>,
+    ) -> Result<Vec<rtdb_history::lineage::UndoneReceipt>> {
+        let Some(set) = set else { return Ok(Vec::new()) };
+        let database = uuid::Uuid::from_bytes(self.cut().basis.database_id());
+        self.catalog().read_undone_receipts(database, set).await
     }
 
     pub async fn load_restore_census(
@@ -535,12 +545,12 @@ impl HeadState {
         Ok(census)
     }
 
-    /// The `rtdb$receipts` rows `restore` undoes at this head, the head it restores ([`crate::persisted::undone_receipts`]): what
-    /// its `Restored` section names as the prior-use evidence the lineage keeps (X-E1).
+    /// The `rtdb$receipts` rows `restore` undoes at this head, the head it restores ([`crate::persisted::undone_receipts`]): the
+    /// canonical set its `Restored` section names by reference as the prior-use evidence the lineage keeps (X-E1).
     pub async fn undone_receipts_at_restore(
         &self, restore: &RestoreRecord, buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
         memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<Vec<rtdb_value::id::Iid>> {
+    ) -> Result<Vec<rtdb_history::lineage::UndoneReceipt>> {
         let cap = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
         crate::persisted::undone_receipts(self, buffers, memory, cap).await
     }

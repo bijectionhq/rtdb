@@ -692,18 +692,15 @@ impl MemoryDatabase {
         Ok(self.cut())
     }
 
-    /// The receipts a restore to `cap` undid keep their key occupied but no longer answer their outcome: the effect they
-    /// recorded reads as never written, so a retry is in doubt (`RetryUnverifiable` at the recorded position, MAY_HAVE_APPLIED)
-    /// and never decided afresh, as the durable fold's undone receipts answer (X-E1). A receipt at or below the cap survives.
+    /// The receipts a restore to `cap` undid keep their key occupied but no longer answer their outcome: an undone receipt
+    /// reads exactly as a redacted one, at its recorded position (`spec/history.allium` `UndoneReceiptReadsAsRedacted`), so a
+    /// retry is `RetryUnverifiable` there and never decided afresh. The durable host answers the same from the lineage's undone
+    /// receipts (X-E1, `find_receipt_at`). A receipt already redacted keeps that answer, which is the same one; a receipt at or
+    /// below the cap survives.
     fn undo_receipts(&mut self, cap: u64) {
-        use rtdb_typed::submit::Recorded;
         for receipt in self.receipts.values_mut() {
-            let RetainedReceipt::Comparable { recorded: Recorded::Applied { head, .. } | Recorded::Refused { head, .. }, .. } = &receipt.retained else {
-                continue;
-            };
-            let position = head.cut.through;
-            if position.0 > cap {
-                receipt.retained = RetainedReceipt::Redacted { position };
+            if receipt.position.0 > cap && matches!(receipt.retained, RetainedReceipt::Comparable { .. }) {
+                receipt.retained = RetainedReceipt::Redacted { position: receipt.position };
             }
         }
     }

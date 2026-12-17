@@ -121,6 +121,8 @@ pub const SKETCH_READ_BOUND: Code =
 pub const SKETCH_UNREADABLE: Code = Code::new("rtdb.catalog/sketch-unreadable", Kind::Fault(FaultKind::Internal));
 pub const SKETCH_UNSEALED: Code = Code::new("rtdb.catalog/sketch-unsealed", Kind::Fault(FaultKind::Internal));
 pub const SNAPSHOT_MISMATCH: Code = Code::new("rtdb.census/snapshot-mismatch", Kind::Fault(FaultKind::Internal));
+/// A restore's undone receipt set whose pages, order or size disagree with the reference its `Restored` section names.
+pub const UNDONE_SET_MISMATCH: Code = Code::new("rtdb.history/undone-set-mismatch", Kind::Fault(FaultKind::Internal));
 pub const SNAPSHOT_SIZE: Code =
     Code::new("rtdb.index/snapshot-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const SUFFIX_CUT: Code = Code::new("rtdb.index/suffix-cut", Kind::Fault(FaultKind::Internal));

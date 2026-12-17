@@ -59,6 +59,7 @@ pub mod read;
 mod root;
 mod extension;
 mod census_pages;
+mod undone_pages;
 mod masks;
 mod retained;
 mod sketch_images;
@@ -115,6 +116,17 @@ pub fn database_id(database: uuid::Uuid) -> SpaceId {
 /// The top page address and digest recorded for a database root.
 pub fn root_ref(db_id: uuid::Uuid, through: Lsn, digest: [u8; 32]) -> ObjectRef {
     ObjectRef { name: root_name(database_id(db_id), through), digest }
+}
+
+/// Persists the canonical undone receipt set of a restore of `database` as content-addressed catalog pages, before the
+/// append whose `Restored` section names it, and returns its reference and object keys; `None` for an empty set.
+pub async fn write_undone_receipts(
+    database: uuid::Uuid,
+    undone: &[rtdb_history::lineage::UndoneReceipt],
+    names: &ObjectNameKey,
+    store: &Arc<UnitStore>,
+) -> Result<Option<(rtdb_history::lineage::UndoneReceiptSet, Vec<ObjectKey>)>> {
+    undone_pages::write_set(database, undone, names, store).await
 }
 
 /// Persists `census` as content-addressed catalog pages under `database` and returns its root digest and object keys.

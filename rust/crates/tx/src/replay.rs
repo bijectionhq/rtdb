@@ -1499,6 +1499,9 @@ impl Committed {
                             previous_marker: previous_marker.map(|marker| marker.0),
                         };
                         let predecessor = self.transactions.head().meta.staging_root();
+                        // The section names its undone receipts by reference: read every page by digest before folding, and
+                        // refuse a set whose pages or size disagree, never fold a short one.
+                        let undone_receipts = self.transactions.head().read_undone_receipts(undone_receipts).await?;
                         let restored = self.transactions.head().restored_undoing(restore, &undone_receipts)?;
                         let meta = restored.meta.as_ref().clone().with_restore_staging(predecessor, entry.sections.decode_section()?)?;
                         let restored = restored.with_meta(Arc::new(meta));
@@ -2305,7 +2308,7 @@ mod stream_index_tests {
         let marker = |root_lsn| Entry {
             epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates, record: Record::Beacon,
             sections: rtdb_history::Entry::single(&Restored {
-                cap: i64::MIN, marker_commit_micros: 101, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None, undone_receipts: Vec::new(),
+                cap: i64::MIN, marker_commit_micros: 101, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None, undone_receipts: None,
                 scope_change: Some(RestoreScopeChange {
                     database: *database.as_bytes(), retry_digest: [0; 32], predecessor_epoch: 1, successor_epoch: 2,
                     pool: "pool".into(), cell: "cell".into(), cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), kept_database: None,

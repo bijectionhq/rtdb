@@ -624,8 +624,9 @@ impl DbHead {
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.index.lineage.restore_coverage(floor) }
 
-    /// The restore that undid the `rtdb$receipts` row at `iid`, if one did: its key was used before that restore's marker.
-    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<rtdb_history::lineage::RestoreMark> {
+    /// The use an in-place restore undid of the `rtdb$receipts` row at `iid`, if one did: its key was used before that
+    /// restore's marker, at the position and time it records.
+    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<crate::history::UndoneUse> {
         self.index.lineage.undone_receipt(iid)
     }
 

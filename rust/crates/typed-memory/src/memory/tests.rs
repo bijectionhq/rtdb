@@ -6758,3 +6758,34 @@ mod structural_epochs {
         assert_eq!(db.cut().basis.position(), 1);
     }
 }
+
+/// N-T, C08-1 (lane 08, unrun): a retry whose receipt an in-place restore undid answers exactly as a redacted receipt does,
+/// `RetryUnverifiable` at its recorded position, and so does one an erase redacted before the restore undid it: one answer
+/// whichever came first, the answer the durable host gives from its lineage (`find_receipt_at`). Negative control: a
+/// receipt at or below the cap survives the restore and replays its recorded outcome.
+#[test]
+fn an_undone_receipt_answers_as_a_redacted_one() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let cap = db.cut().basis.version();
+    apply(&mut db, 2, vec![put(1, "undone", b"unit/one")]);
+    let undone = db.cut().basis.version();
+    apply(&mut db, 3, vec![put(2, "erased", b"unit/two")]);
+    let erased = db.cut().basis.version();
+    apply(&mut db, 4, vec![erase_unit(b"unit/two")]);
+    db.restore(cap.0, Timestamp(5)).unwrap();
+    let retry = |db: &mut MemoryDatabase, key: u8, ops: Vec<Mutation>, time: i64| db.submit(&Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![key; 16],
+        guards: Vec::new(), alternative: None, within: None, ops,
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time));
+    let unverifiable = |result: Result<Evidence, Refusal>| match result {
+        Err(refusal) => match refusal.site_and_cause().1 {
+            Refusal::RetryUnverifiable { position } => Some(*position),
+            _ => None,
+        },
+        Ok(_) => None,
+    };
+    assert_eq!(unverifiable(retry(&mut db, 2, vec![put(1, "undone", b"unit/one")], 6)), Some(undone), "undone, never fresh");
+    assert_eq!(unverifiable(retry(&mut db, 3, vec![put(2, "erased", b"unit/two")], 7)), Some(erased), "erased then undone");
+    assert!(retry(&mut db, 1, vec![definition()], 8).is_ok(), "a receipt at the cap replays");
+}

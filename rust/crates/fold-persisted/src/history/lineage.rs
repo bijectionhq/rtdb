@@ -2,7 +2,8 @@
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
 use rtdb_history::basis::RestoreLink;
-use {rtdb_value::{coord::Version, id::Iid}, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
+use rtdb_history::lineage::UndoneReceipt;
+use {rtdb_value::{coord::Version, id::Iid, timestamp::Timestamp}, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
 
@@ -36,10 +37,22 @@ pub(crate) struct Lineage {
     pub(crate) evicted_restore: Vec<RestoreLink>,
     /// The name each kept restore's fork is bound to, by the fork.
     pub(crate) kept_names: Map<[u8; 16], String>,
-    /// Each `rtdb$receipts` row an in-place restore undid, by iid, with the marker of the restore that undid it: durable
-    /// evidence that its key was used before that marker, which a lookup missing the row on the surviving line answers
-    /// with (X-E1). Body-free: an iid names no key, namespace or outcome. Kept for the life of the id, as a receipt row is.
-    pub(crate) undone_receipts: Map<Iid, u64>,
+    /// Each `rtdb$receipts` row an in-place restore undid, by iid, with the use it records ([`UndoneUse`]): durable evidence
+    /// that its key was used before that restore's marker, which a lookup missing the row on the surviving line answers
+    /// exactly as it answers a redacted row (X-E1, `spec/history.allium` `UndoneReceiptReadsAsRedacted`). Body-free: it
+    /// names no key, namespace, fingerprint or outcome. Kept for the life of the id, as a receipt row is, whatever restore
+    /// links eviction drops.
+    pub(crate) undone_receipts: Map<Iid, UndoneUse>,
+}
+
+/// The use an in-place restore undid of one `rtdb$receipts` row: the marker of the first restore that undid it, and the
+/// position and system time of its recording, which a retry under its key answers as [`crate::persisted::ReceiptVersion::Redacted`]
+/// answers a redacted row's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UndoneUse {
+    pub marker: u64,
+    pub position: u64,
+    pub system_time: Timestamp,
 }
 
 impl Lineage {
@@ -52,11 +65,13 @@ impl Lineage {
     }
 
     /// Records the receipts the restore whose marker is `marker` undid. A receipt an earlier restore undid keeps that
-    /// restore's marker: its row was already absent from the line the later restore undid.
-    pub(crate) fn record_undone_receipts(&mut self, marker: u64, undone: &[Iid]) {
-        for iid in undone {
-            if !self.undone_receipts.contains_key(iid) {
-                self.undone_receipts.insert(*iid, marker);
+    /// restore's use: its row was already absent from the line the later restore undid.
+    pub(crate) fn record_undone_receipts(&mut self, marker: u64, undone: &[UndoneReceipt]) {
+        for receipt in undone {
+            if !self.undone_receipts.contains_key(&receipt.iid) {
+                self.undone_receipts.insert(receipt.iid, UndoneUse {
+                    marker, position: receipt.position, system_time: Timestamp(receipt.system_time),
+                });
             }
         }
     }

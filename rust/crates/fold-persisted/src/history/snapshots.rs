@@ -191,9 +191,11 @@ impl Schema for Lineage {
                 child: Some(child.to_vec()),
                 name: Some(name.clone()),
             }).collect(),
-            undone_receipts: self.undone_receipts.iter().map(|(iid, marker)| proto::UndoneReceiptEntry {
+            undone_receipts: self.undone_receipts.iter().map(|(iid, used)| proto::UndoneReceiptEntry {
                 iid: Some(iid.as_bytes().to_vec()),
-                marker: Some(*marker),
+                marker: Some(used.marker),
+                position: Some(used.position),
+                system_time: Some(used.system_time.0),
             }).collect(),
         }.encode_to_vec();
         let mut cap_valid_times = Vec::new();
@@ -240,7 +242,12 @@ impl Schema for Lineage {
         let mut undone_receipts = Map::new();
         for undone in snapshot.undone_receipts {
             let iid = Iid(id16(undone.iid, "an undone receipt")?);
-            if undone_receipts.insert(iid, required(undone.marker, "an undone receipt's marker")?).is_some() {
+            let used = super::lineage::UndoneUse {
+                marker: required(undone.marker, "an undone receipt's marker")?,
+                position: required(undone.position, "an undone receipt's position")?,
+                system_time: Timestamp(required(undone.system_time, "an undone receipt's system time")?),
+            };
+            if undone_receipts.insert(iid, used).is_some() {
                 return Err(invalid("A lineage snapshot names an undone receipt twice"));
             }
         }
@@ -1126,10 +1133,14 @@ mod tests {
             position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(300 + 1_000)), at: 10, through: 9, root: [9; 32],
             kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
         })?;
-        lineage.record_undone_receipts(10, &[Iid([7; 16]), Iid([8; 16])]);
+        lineage.record_undone_receipts(10, &[
+            rtdb_history::lineage::UndoneReceipt { iid: Iid([7; 16]), position: 5, system_time: 500 },
+            rtdb_history::lineage::UndoneReceipt { iid: Iid([8; 16]), position: 6, system_time: 600 },
+        ]);
         let decoded = Lineage::try_decode(&lineage.encode()?)?;
         assert_eq!(decoded.undone_receipts, lineage.undone_receipts);
-        assert_eq!(decoded.undone_receipt(Iid([7; 16])).map(|mark| (mark.position, mark.at)), Some((3, 10)));
+        assert_eq!(decoded.undone_receipt(Iid([7; 16])).map(|used| (used.marker, used.position, used.system_time)),
+            Some((10, 5, Timestamp(500))), "a reopened checkpoint answers the undone use it recorded");
         assert_eq!(decoded.undone_receipt(Iid([9; 16])), None);
         assert_eq!(decoded.id.0, lineage.id.0);
         assert_eq!(decoded.edge, lineage.edge);

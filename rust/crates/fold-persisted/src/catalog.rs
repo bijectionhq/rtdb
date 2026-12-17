@@ -9,7 +9,7 @@ pub(crate) use placed::RETIRED_RESTORE_CAUSE;
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
     CatalogFile, PublicationPages, TableTries, database_id, page_key, root_key,
-    root_name, root_ref, write_census_snapshot,
+    root_name, root_ref, write_census_snapshot, write_undone_receipts,
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PageCache, reachable_index_pages, reachable_pages};
 pub use pages::publication_view::PublicationView;

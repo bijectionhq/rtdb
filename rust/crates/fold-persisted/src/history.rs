@@ -25,6 +25,7 @@ mod global_generations;
 mod owner_counters;
 mod group_counts;
 mod lineage;
+pub use lineage::UndoneUse;
 pub mod lineage_mask;
 mod missing_key;
 mod pins;
@@ -531,8 +532,8 @@ impl IndexHead {
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.lineage.restore_coverage(floor) }
 
-    /// The restore that undid the `rtdb$receipts` row at `iid`, if one did ([`Lineage::undone_receipt`]).
-    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<rtdb_history::lineage::RestoreMark> { self.lineage.undone_receipt(iid) }
+    /// The use an in-place restore undid of the `rtdb$receipts` row at `iid`, if one did ([`Lineage::undone_receipt`]).
+    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<UndoneUse> { self.lineage.undone_receipt(iid) }
 
     pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.lineage.check_feed_resume(after) }
 
@@ -683,7 +684,9 @@ impl IndexHead {
     }
 
     /// Home's restore folded into the index registers through the one carry policy [`IndexHead::restore_in_place`] that
-    /// [`crate::history::DbHead::restored_undoing`] applies, over the head `previous` the entry folds over.
+    /// [`crate::history::DbHead::restored_undoing`] applies, over the head `previous` the entry folds over. A section naming
+    /// an undone receipt set folds only where its pages are read ([`crate::HeadState::read_undone_receipts`], the replay of
+    /// the restore frame): this fold reads no storage, and never folds a set it has not read as empty.
     fn restore(&mut self, record: Restored, previous: TimedCut) -> Result<()> {
         let Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker, undone_receipts } = record;
         let restore = RestoreRecord {
@@ -704,7 +707,11 @@ impl IndexHead {
         {
             return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
-        self.restore_in_place(restore, previous.basis, &undone_receipts)
+        if undone_receipts.is_some() {
+            return Err(Anomaly::from_code(crate::errors::UNDONE_SET_MISMATCH,
+                "A restore naming undone receipts folds only with its persisted undone set"));
+        }
+        self.restore_in_place(restore, previous.basis, &[])
     }
 
     fn require_limits(&self) -> Result<()> {
@@ -1475,7 +1482,7 @@ mod tests {
             kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
             scope_change: None,
             previous_marker: None,
-            undone_receipts: Vec::new(),
+            undone_receipts: None,
         };
         let restored = Entry::single(&restore).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
@@ -1691,7 +1698,7 @@ mod tests {
         let restored = Entry::single(&Restored {
             cap: 300, marker_commit_micros: 1_000, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
             kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
-            scope_change: None, previous_marker: None, undone_receipts: Vec::new(),
+            scope_change: None, previous_marker: None, undone_receipts: None,
         }).unwrap();
         let folded = head.fold(Cut::new([1; 16], 10), None, None, &restored, &inventory).unwrap();
         let installed = DbHead::genesis([1; 16])

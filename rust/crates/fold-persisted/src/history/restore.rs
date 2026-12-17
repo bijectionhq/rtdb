@@ -14,7 +14,7 @@ use rtdb_history::basis::RestoreLink;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -130,7 +130,7 @@ impl DbHead {
     /// This fold restored by `restore`, whose `Restored` section names the `rtdb$receipts` rows it undid as `undone`.
     /// The host registers are kept: the census declarations, whose recount at the cap the marker's census section installs,
     /// and the reservation journal, in which a ticket at or below the marker is refused `ReservationRestored`.
-    pub fn restored_undoing(&self, restore: RestoreRecord, undone: &[Iid]) -> Result<Self> {
+    pub fn restored_undoing(&self, restore: RestoreRecord, undone: &[rtdb_history::lineage::UndoneReceipt]) -> Result<Self> {
         let Head { index: _, rest: HostRegisters(_, _) } = self;
         let head = self.index.cut;
         let (cap, position, at) = (restore.cap, restore.position, restore.at);
@@ -174,12 +174,12 @@ impl IndexHead {
     /// - `end`: a claim register, kept except for the claims the restore record ends;
     /// - `clear`: emptied, because nothing at the cap can still own it.
     ///
-    /// Receipts are rows of `rtdb$receipts`, so they rewind with every row under the lineage's cap; the lineage keeps the iid of
-    /// each one the restore undid (`undone`), so a lookup missing it on the surviving line answers that its key was used before
-    /// the marker, never that it is fresh (X-E1). Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
+    /// Receipts are rows of `rtdb$receipts`, so they rewind with every row under the lineage's cap; the lineage keeps the iid,
+    /// position and time of each one the restore undid (`undone`), so a lookup missing it on the surviving line answers its use
+    /// as a redacted row answers, never that its key is fresh (X-E1). Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
     /// The restore record is the durable end of every session and hold claim whose target lies in the undone interval
     /// (`spec/history.allium` `RecordInPlaceRestore`, M30): its consumer rebuilds from the cap and re-enrolls under the same name.
-    pub(crate) fn restore_in_place(&mut self, restore: RestoreRecord, changed: Basis, undone: &[Iid]) -> Result<()> {
+    pub(crate) fn restore_in_place(&mut self, restore: RestoreRecord, changed: Basis, undone: &[rtdb_history::lineage::UndoneReceipt]) -> Result<()> {
         let (position, cap, at) = (restore.position, restore.cap, restore.at);
         let database = changed.database_id();
         let IndexHead {
@@ -309,11 +309,11 @@ impl Lineage {
             .find(|mark| mark.position < position && position < mark.at)
     }
 
-    /// The restore that undid the `rtdb$receipts` row at `iid`, if one did, kept or evicted alike: its key was used before
-    /// that restore's marker, and the use reads as never written on the surviving line.
-    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<RestoreMark> {
-        let marker = *self.undone_receipts.get(&iid)?;
-        self.restore_links().map(restore_mark).find(|mark| mark.at == marker)
+    /// The use an in-place restore undid of the `rtdb$receipts` row at `iid`, if one did: its key was used before that
+    /// restore's marker, and the use reads as never written on the surviving line. It is kept by the lineage itself, so
+    /// eviction of the restore's link past [`MAX_RESTORES`] never loses it.
+    pub fn undone_receipt(&self, iid: rtdb_value::id::Iid) -> Option<super::lineage::UndoneUse> {
+        self.undone_receipts.get(&iid).copied()
     }
 
     /// The marker position of the newest in-place restore folded into this lineage, if any.
@@ -688,24 +688,52 @@ mod tests {
         Ok(())
     }
 
-    /// X-E1 (lane 07, unrun): the lineage keeps each receipt a restore undid under that restore's marker, a nested restore
-    /// does not rename it, a snapshot keeps it, and the classes are applied alike by the index fold of the `Restored` section.
+    /// X-E1 (lanes 07 and 08, unrun): the lineage keeps each receipt a restore undid with that restore's marker and the
+    /// receipt's own position and time, and a nested restore does not rename it (C08-3).
     #[test]
     fn a_restore_keeps_its_undone_receipts_as_prior_use_evidence() -> Result<()> {
+        use rtdb_history::lineage::UndoneReceipt;
         use rtdb_value::id::Iid;
 
+        let receipt = |byte, position, system_time| UndoneReceipt { iid: Iid([byte; 16]), position, system_time };
         let first = at(9, 900).restored_undoing(Restore {
             position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        }, &[Iid([7; 16])])?;
-        let mark = first.undone_receipt(Iid([7; 16])).expect("the undone receipt is evidence of its key's use");
-        assert_eq!((mark.position, mark.at), (4, 10));
+        }, &[receipt(7, 6, 600)])?;
+        let used = first.undone_receipt(Iid([7; 16])).expect("the undone receipt is evidence of its key's use");
+        assert_eq!((used.marker, used.position, used.system_time), (10, 6, Timestamp(600)));
         assert_eq!(first.undone_receipt(Iid([8; 16])), None, "a key never undone is unknown, not used");
         let nested = first.advance(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(1_200) })?.restored_undoing(Restore {
             position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
-        }, &[Iid([7; 16]), Iid([8; 16])])?;
-        assert_eq!(nested.undone_receipt(Iid([7; 16])).map(|mark| mark.at), Some(10), "the first restore that undid it keeps it");
-        assert_eq!(nested.undone_receipt(Iid([8; 16])).map(|mark| mark.at), Some(13));
+        }, &[receipt(7, 6, 600), receipt(8, 3, 300)])?;
+        assert_eq!(nested.undone_receipt(Iid([7; 16])).map(|used| used.marker), Some(10), "the first restore that undid it keeps it");
+        assert_eq!(nested.undone_receipt(Iid([8; 16])).map(|used| (used.marker, used.position)), Some((13, 3)),
+            "a receipt recorded between the two caps is learned by the second restore");
         assert_eq!(at(9, 900).restored(restore(300))?.undone_receipt(Iid([7; 16])), None, "a restore names only what it undid");
+        Ok(())
+    }
+
+    /// C08-2 (lane 08, unrun): an undone receipt outlives the eviction of its restore's link past [`MAX_RESTORES`], and the
+    /// evicted link is still traversed by every undone and feed judgment.
+    #[test]
+    fn an_undone_receipt_survives_eviction_of_its_restore() -> Result<()> {
+        use rtdb_history::lineage::UndoneReceipt;
+        use rtdb_value::id::Iid;
+
+        let mut meta = at(9, 900).restored_undoing(Restore {
+            position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        }, &[UndoneReceipt { iid: Iid([7; 16]), position: 6, system_time: 600 }])?;
+        for step in 1..=MAX_RESTORES as u64 {
+            let head = 10 + 3 * step;
+            let previous = meta.last_restore_marker().map(|marker| marker.0);
+            meta = meta.advance(Cut { basis: Basis::new([1; 16], head - 1), system_time: Timestamp(100 * (head as i64 - 1)) })?
+                .restored(Restore {
+                    position: head - 2, cap: Timestamp(100 * (head as i64 - 2)), marker_commit: Some(Timestamp(100 * head as i64)),
+                    at: head, through: head - 1, root: [9; 32], kept: None, scope_change: None, previous_marker: previous,
+                })?;
+        }
+        assert_eq!(meta.lineage().restores().len(), MAX_RESTORES);
+        assert!(meta.lineage().restore_links().any(|link| link.marker.0 == 10), "the evicted link is still traversed");
+        assert_eq!(meta.undone_receipt(Iid([7; 16])).map(|used| (used.marker, used.position)), Some((10, 6)));
         Ok(())
     }
 }

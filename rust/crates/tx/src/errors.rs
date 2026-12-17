@@ -120,10 +120,6 @@ pub const RESERVATION_REDEEMED: Code = Code::new("rtdb.tx/reservation-redeemed",
 /// replays; a surviving receipt replays first, spending no turn. A new conflict of the restored incarnation redeems fresh. Of the
 /// `CutUndone` kind, so the adapter answers it `Undone`.
 pub const RESERVATION_RESTORED: Code = Code::new("rtdb/reservation-restored", Kind::Conflict(ConflictKind::CutUndone));
-/// A retry key whose receipt an in-place restore undid (X-E1): the key was used before the restore's marker, so the request may
-/// have applied and its effect reads as never written. Of the `CutUndone` kind, naming the marker, with key-relative
-/// MAY_HAVE_APPLIED; never a fresh decision under the same key.
-pub const RECEIPT_RESTORED: Code = Code::new("rtdb/receipt-restored", Kind::Conflict(ConflictKind::CutUndone));
 /// A reservation ticket or deciding conflict of a database a new database succeeded, a fork child or a home-loss successor
 /// (SHARD-v2 R60 §3): refused at the successor naming it and the cut it was born at. Of the `CutUndone` kind.
 pub const RESERVATION_SUCCEEDED: Code = Code::new("rtdb/reservation-succeeded", Kind::Conflict(ConflictKind::CutUndone));

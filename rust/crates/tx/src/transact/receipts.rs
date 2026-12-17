@@ -156,16 +156,15 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8;
 }
 
 /// The receipt of `key` on the surviving line: its body, or the occupancy a family erase left of it. A key whose
-/// receipt an in-place restore undid has none there, yet answers [`super::receipt_restored`]: the lineage's undone
-/// receipt is evidence of its prior use, so no caller reads the miss as a fresh key (X-E1). This is every
-/// retained-receipt lookup's one read.
+/// receipt an in-place restore undid has none there, yet answers exactly as a redacted row of it would: occupied at its
+/// recorded position and time, with no outcome, so a retry is `RetryUnverifiable` until its retention lapses and is never
+/// decided afresh (X-E1, `spec/history.allium` `UndoneReceiptReadsAsRedacted`). The embedded host answers the same
+/// (`MemoryDatabase::undo_receipts`). This is every retained-receipt lookup's one read.
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     validate_key(key)?;
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else {
-        return match reads.head().meta.undone_receipt(reads.receipt_iid(anchor, namespace, key)) {
-            Some(mark) => Err(super::receipt_restored(reads.head().cut().basis.database_id(), mark)),
-            None => Ok(None),
-        };
+        return Ok(reads.head().meta.undone_receipt(reads.receipt_iid(anchor, namespace, key))
+            .map(|used| Retained::Redacted { position: used.position, system_time: used.system_time }));
     };
     row.try_map(|row| StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())).map(Some)
 }
