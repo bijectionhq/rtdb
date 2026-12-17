@@ -328,11 +328,7 @@ impl Seats {
     /// What survives `db`: its newest checkpoint, else its birth basis (Logkeeper's ruling 5).
     async fn durable(&self, db: Db) -> Result<Option<(DurablePoint, Bytes)>> {
         let buffers = self.databases.opener().buffers();
-        let mut point = rtdb_fold_persisted::durable_roots::durable_point(buffers.object_store().as_ref(), db.0).await?;
-        if let Some((DurablePoint::Checkpoint { checkpoint, stamps }, _)) = &mut point {
-            *stamps = self.own.database(db.0).checkpoint_stamps(checkpoint).await;
-        }
-        Ok(point)
+        rtdb_fold_persisted::durable_roots::durable_point(buffers.object_store().as_ref(), db.0).await
     }
 
     /// Pass E's pure `derive` over `db`'s committed state: the seated writer's folded head when it is held here,

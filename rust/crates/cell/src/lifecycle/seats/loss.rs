@@ -49,7 +49,7 @@ impl Seats {
             successor: log_address::successor_ref(self.own.scope.pool.clone(), successor.0),
             root: durable.1,
             durable: match &durable.0 {
-                DurablePoint::Checkpoint { checkpoint, stamps } => Some(((**checkpoint).clone(), stamps.clone())),
+                DurablePoint::Checkpoint(checkpoint) => Some((**checkpoint).clone()),
                 DurablePoint::Empty | DurablePoint::Fork { .. } => None,
             },
         };
@@ -141,7 +141,7 @@ impl Seats {
         let lost_log = self.own.database(lost.0);
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;
         let (cold, basis) = match &durable {
-            DurablePoint::Checkpoint { checkpoint, .. } => {
+            DurablePoint::Checkpoint(checkpoint) => {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), custody_edep).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {

@@ -5073,7 +5073,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let spec = db.seat.phase.writer().unwrap();
     let (witnessed, seed) = tokio::join!(spec.keeper_time.witness(), seat.log.segments.stamp(&segment));
     let (witnessed, seed) = (witnessed.unwrap(), seed.unwrap());
-    let seed_upper = Timestamp(seed.time_floor().unwrap());
+    let seed_upper = Timestamp(seed.latest().unwrap());
     assert_eq!(witnessed.upper(), seed_upper);
     assert!(seed_upper > spec.pipeline.grant_predecessor_time().unwrap_or(Timestamp::MIN));
 
@@ -5084,7 +5084,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let time = grant.time.assigned().unwrap();
     assert_eq!(position, spec.next);
     assert_eq!(time, seed_upper);
-    assert!(time.0 >= seed.not_durable_before(position).unwrap());
+    assert!(time.0 >= seed.not_durable_before(position, logkeeper_contract::Replication::Standard, 0).unwrap());
 }
 
 #[tokio::test]

@@ -170,7 +170,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
         segment_key: signer.public_key(), base: Lsn(1), predecessor: Predecessor::Empty,
         members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
         masking_base: Lsn(0), nonce: 1,
-        last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
+        last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
     };
     let commits = batch.iter().map(|(_, _, _, _, commit, _)| *commit).collect::<Vec<_>>();
     let root = plain_root(Lsn(1), commits.iter().copied()).unwrap();

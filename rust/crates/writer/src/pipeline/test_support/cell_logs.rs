@@ -219,10 +219,9 @@ impl CellLogs {
             self.replace_keeper(keeper, now);
         }
         tokio::time::sleep(QUIET).await;
-        let stamps = log.checkpoint_stamps(&checkpoint).await;
         let next = Next::End(Ending::Lost {
             evidence: LossEvidence { keepers, statement: bytes::Bytes::from_static(b"lost quorum") },
-            durable: Some((*checkpoint, stamps)),
+            durable: Some(*checkpoint),
             successor: Some(rtdb_log::log_address::successor_ref(Self::scope().pool, successor)),
         });
         let sealed = log.seal(head.version, next).await.map_err(write_anomaly)?.into_head();

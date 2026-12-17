@@ -423,7 +423,7 @@ impl RootObject {
 pub fn basis_chain(basis: &RootBasis) -> Digest32 {
     match basis {
         RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => EMPTY_CHAIN,
-        RootBasis::Checkpoint(checkpoint) | RootBasis::Lost { durable: DurablePoint::Checkpoint { checkpoint, .. }, .. } => checkpoint.chain,
+        RootBasis::Checkpoint(checkpoint) | RootBasis::Lost { durable: DurablePoint::Checkpoint(checkpoint), .. } => checkpoint.chain,
         RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. } => fork_child(parent, *cap).chain,
     }
 }
@@ -1016,7 +1016,7 @@ impl RootNamed<'_> {
 /// would keep history the loss successor lacks.
 pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(DurablePoint, Bytes)>> {
     if let Some((checkpoint, root)) = newest_owned_checkpoint(store, db).await? {
-        return Ok(Some((DurablePoint::Checkpoint { stamps: logkeeper_contract::Stamps::empty(checkpoint.genesis().id()), checkpoint: Box::new(checkpoint) }, root)));
+        return Ok(Some((DurablePoint::Checkpoint(Box::new(checkpoint)), root)));
     }
     let Some(birth) = birth_object(store, db).await? else { return Ok(None); };
     let point = match birth.basis {

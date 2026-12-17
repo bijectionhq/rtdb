@@ -688,7 +688,7 @@ impl DeadlineWriter {
                     if !rtdb_log::segment_log::valid_append(&ack, quorum, max_wall_us) {
                         return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
                     }
-                    let upper = ack.stamps.time_floor().map_or(Timestamp::MAX, Timestamp);
+                    let upper = ack.stamps.latest().map_or(Timestamp::MAX, Timestamp);
                     self.seat.witnessed.witnessed(ack.end, ack.stamps);
                     if ack.end != expected {
                         return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(SegmentLogError::Unavailable)));

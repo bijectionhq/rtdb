@@ -333,7 +333,7 @@ mod tests {
             }).collect(),
             masking_base: Lsn(0),
             nonce: 1,
-            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
         let rtdb_history::frame_header::FrameHeader::Continuing(next) = &mut opening.header else { unreachable!() };
         next.segment = genesis.id();

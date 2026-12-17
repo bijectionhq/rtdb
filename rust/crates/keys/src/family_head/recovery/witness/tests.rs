@@ -465,7 +465,6 @@ mod tenures {
             masking_base: Lsn(0),
             nonce: 42,
             last_allowed: Lsn(100),
-            time_floor: 0,
         }))
     }
 

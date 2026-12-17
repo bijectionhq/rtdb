@@ -300,17 +300,6 @@ pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
 }
 
 impl crate::DatabaseLog {
-    /// Signed copies of a checkpoint's exact chain point, when its segment can still be stamped.
-    /// The checkpoint's own Sealed evidence also carries a time floor after its keepers are gone.
-    pub async fn checkpoint_stamps(&self, checkpoint: &logkeeper_contract::Checkpoint) -> Stamps {
-        let header = checkpoint.genesis();
-        let id = header.id();
-        let Ok(segment) = self.segments.genesis(id, &header.members).await else { return Stamps::empty(id) };
-        let Ok(mut stamps) = self.fresh_stamps(&segment).await else { return Stamps::empty(id) };
-        stamps.stamps.retain(|stamp| stamp.accepted == checkpoint.through && stamp.chain == checkpoint.chain);
-        stamps
-    }
-
     /// A nonce-bound round of this segment's members, verified by the shared client and at the log boundary.
     pub(crate) async fn fresh_stamps(&self, segment: &SegmentRef) -> Result<Stamps> {
         let stamps = self.segments.stamp(segment).await.map_err(unwitnessed)?;

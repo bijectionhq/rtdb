@@ -151,9 +151,9 @@ async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
 
     let seed = writer.stamps().await.unwrap();
     let position = Lsn(1);
-    let time = seed.time_floor().unwrap();
+    let time = seed.latest().unwrap();
     assert!(seed.nonce.is_some_and(|nonce| nonce != [0; 32]));
-    assert!(time >= seed.not_durable_before(position).unwrap());
+    assert!(time >= seed.not_durable_before(position, logkeeper_contract::Replication::Standard, 0).unwrap());
     let record = Record::plain(Bytes::from_static(b"record"), [0; 32]);
     let appended = writer.send(position, vec![record.clone()]).unwrap().await.unwrap();
     assert_eq!(appended.end, position);

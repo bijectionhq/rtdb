@@ -22,7 +22,7 @@
 -- Segment genesis binds the append cutoff and the keeper time floor from its predecessor evidence.
 -- Keepers refuse append and repair past the cutoff definitively and store no part of the refused batch.
 -- A cutoff below the recovered predecessor end installs nothing and returns that end.
--- ClockAhead is a member fault on append and install and grants no evidence of acceptance.
+-- ClockAhead is a member fault on append and fence and grants no evidence of acceptance.
 -- The append seal commits the frame header's segment identifier and fold refuses a header from any other segment.
 -- A sealed frame cannot be resent into a successor segment.
 -- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.

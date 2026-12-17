@@ -18,7 +18,6 @@ fn members() -> Vec<Member> {
 }
 
 pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {
-    let time_floor = predecessor.time_floor();
     logkeeper_testkit::bind_writer(SegmentGenesis {
         writer_binding: logkeeper_testkit::unbound_writer(),
         format: LOG_FORMAT,
@@ -32,7 +31,7 @@ pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentG
         members: members(),
         masking_base: Lsn(0),
         nonce: 1,
-            last_allowed: Lsn(base - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor,
+            last_allowed: Lsn(base - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS),
     })
 }
 

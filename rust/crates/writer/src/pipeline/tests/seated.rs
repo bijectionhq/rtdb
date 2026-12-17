@@ -2595,7 +2595,7 @@ async fn a_flushed_databases_durable_point_is_its_newest_checkpoint_and_the_root
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
 
     let (point, root) = rtdb_fold_persisted::durable_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
-    let logkeeper_contract::DurablePoint::Checkpoint { checkpoint, .. } = point else { panic!("a flushed database's point is a checkpoint") };
+    let logkeeper_contract::DurablePoint::Checkpoint(checkpoint) = point else { panic!("a flushed database's point is a checkpoint") };
     assert_eq!(checkpoint.root, root_digest(&root), "the root bytes are the ones its checkpoint names");
     assert_eq!(Some(*checkpoint), rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap());
 }
@@ -2619,7 +2619,7 @@ async fn a_durable_point_never_falls_below_the_root_a_fork_child_was_born_from()
     assert!(forked.parent.through > below.through, "the child is born above the older checkpoint");
 
     let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
-    let logkeeper_contract::DurablePoint::Checkpoint { checkpoint, .. } = point else { panic!("a flushed database's point is a checkpoint") };
+    let logkeeper_contract::DurablePoint::Checkpoint(checkpoint) = point else { panic!("a flushed database's point is a checkpoint") };
     assert_eq!(*checkpoint, forked.parent, "the point reaches the checkpoint the child was born from");
 
     cell.lose(&crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, forked.parent.through).await).await;

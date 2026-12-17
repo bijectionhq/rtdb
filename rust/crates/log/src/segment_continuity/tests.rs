@@ -30,7 +30,7 @@ impl Roll {
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
             masking_base: Lsn(0),
             nonce: 1,
-            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
         let held = BatchSeal::sign_batch(&writer, prior.id(), Lsn(2), Lsn(1), [2; 32], [3; 32], [4; 32], Lsn(1));
         let final_seal = BatchSeal::sign_batch(&writer, prior.id(), held.last, held.previous_last,
@@ -52,7 +52,6 @@ impl Roll {
             },
             segment_key: Signer::from_seed(&[5; 32]).public_key(),
             nonce: 2,
-            time_floor: 1_000,
             ..prior.clone()
         });
         Self { prior, next, writer, held, identities }
@@ -66,12 +65,12 @@ impl Roll {
 #[test]
 fn genesis_authenticates_the_domain_and_refuses_prior_formats() {
     let genesis = Roll::new().prior;
-    assert_eq!(genesis.format, 25);
+    assert_eq!(genesis.format, 26);
     assert_eq!(SegmentGenesis::decode(&genesis.bytes()), Some(genesis.clone()));
     let mut foreign = genesis.clone();
     foreign.db.pool.domain = logkeeper_contract::DomainId::new("foreign").unwrap();
     assert_ne!(genesis.id(), foreign.id());
-    for format in [22, 23, 24] {
+    for format in [22, 23, 24, 25] {
         let previous = SegmentGenesis { format, ..genesis.clone() };
         assert!(SegmentGenesis::decode(&previous.bytes()).is_none());
     }

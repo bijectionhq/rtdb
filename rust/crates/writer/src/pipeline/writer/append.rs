@@ -427,7 +427,7 @@ impl Authority {
                 }
                 Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),
             };
-            let upper = witnessed.map_or(Timestamp::MAX, |witness| witness.time_floor().map_or(Timestamp::MAX, Timestamp));
+            let upper = witnessed.map_or(Timestamp::MAX, |witness| witness.latest().map_or(Timestamp::MAX, Timestamp));
             batch.acknowledge(head, upper)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })

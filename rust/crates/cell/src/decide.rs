@@ -402,7 +402,7 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
 pub struct Continued {
     pub successor: (PoolId, DbId),
     pub root: Bytes,
-    pub durable: Option<(Checkpoint, logkeeper_contract::Stamps)>,
+    pub durable: Option<Checkpoint>,
 }
 
 /// The `End` a declared loss seals: the CAS without a quorum fence, carrying `evidence`, at the durable point

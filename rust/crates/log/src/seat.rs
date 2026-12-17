@@ -877,7 +877,7 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
 pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis: &RootBasis) -> bool {
     match (durable, child_basis) {
         (DurablePoint::Empty, RootBasis::Empty) => true,
-        (DurablePoint::Checkpoint { checkpoint, .. }, RootBasis::Fork { parent, cap }) => {
+        (DurablePoint::Checkpoint(checkpoint), RootBasis::Fork { parent, cap }) => {
             DatabaseId::from(crate::log_address::database(&checkpoint.db)) == lost
                 && checkpoint == parent && *cap == checkpoint.through
         }
@@ -1014,7 +1014,7 @@ mod tests {
                     .database(uuid::Uuid::from_u128(db.db.0))
             };
             let stamps = Arc::new(ControlledStamps {
-                inner: log.segments.clone(), world, base: capability.segment().genesis.time_floor.max(1_800_000_000_000_000),
+                inner: log.segments.clone(), world, base: 1_800_000_000_000_000,
                 rounds: AtomicI64::new(0), release: Semaphore::new(0), fail,
             });
             log.segments = stamps.clone();
@@ -1028,7 +1028,7 @@ mod tests {
 
             let (seat, clock) = fixture(0).await;
             let at = seat.segment().genesis.base;
-            let wall = seat.segment().genesis.time_floor.max(1);
+            let wall = 1;
             clock.world.lock().unwrap().set_time(wall);
             let log = SegmentLog::new(uuid::Uuid::from_u128(seat.log.db.db.0)).seated(seat);
             let records = Arc::new(vec![(at, record().pop().unwrap())]);
@@ -1039,7 +1039,7 @@ mod tests {
             let Claim::Sent(accepted) = send(wall).await.unwrap() else { panic!("released position") };
             let (end, stamps) = accepted.await.unwrap();
             assert_eq!(end, at);
-            assert_eq!(stamps.unwrap().time_floor(), Some(wall));
+            assert_eq!(stamps.unwrap().latest(), Some(wall));
         }
 
         #[tokio::test]
@@ -2232,12 +2232,12 @@ mod tests {
         world.lock().unwrap().lose_quorum(cp_writer.segment().id);
         cp_lost_log.seal(cp_hot.version, Next::End(Ending::Lost {
             evidence: LossEvidence { keepers: cp_keepers, statement: Bytes::from_static(b"lost-cp") },
-            durable: Some((cp.clone(), logkeeper_contract::Stamps::empty(cp.genesis().id()))),
+            durable: Some(cp.clone()),
             successor: Some((scope.pool.clone(), cp_child_log.db.db)),
         })).await.unwrap();
 
         let cp_predecessor = DatabaseId::from(cp_lost_id);
-        let durable = DurablePoint::Checkpoint { checkpoint: Box::new(cp.clone()), stamps: logkeeper_contract::Stamps::empty(cp.genesis().id()) };
+        let durable = DurablePoint::Checkpoint(Box::new(cp.clone()));
         let same_lsn_other_root = Checkpoint { root: root_digest(b"other catalog"), ..cp.clone() };
         assert!(!matches_loss_basis(cp_predecessor, &durable, &RootBasis::Empty));
         assert!(!matches_loss_basis(predecessor, &durable, &basis));

@@ -270,7 +270,7 @@ pub(crate) mod tests {
             members,
             masking_base: Lsn(0),
             nonce: 1,
-            last_allowed: Lsn(base.0 - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
+            last_allowed: Lsn(base.0 - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS),
         })
     }
 

@@ -1596,7 +1596,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     for keeper in &keepers { fixture.memory.stop(*keeper); }
     log.seal_terminal_at(hot.version, Next::End(Ending::Lost {
         evidence: LossEvidence { keepers: keepers.clone(), statement: Bytes::from_static(b"terminated") },
-        durable: Some((checkpoint.clone(), logkeeper_contract::Stamps::empty(checkpoint.genesis().id()))),
+        durable: Some(checkpoint.clone()),
         successor: Some((pool_id(), address(successor).db)),
     }), Bytes::from(serde_json::json!({"predecessor": hot.version.0}).to_string())).await.unwrap();
     for keeper in keepers { fixture.memory.restart_without_wal(keeper); }

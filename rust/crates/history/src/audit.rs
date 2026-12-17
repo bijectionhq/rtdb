@@ -570,7 +570,6 @@ mod tests {
             masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
-            time_floor: 0,
         };
         let digest = hiding_digest(&record_salt, record_plaintext);
         let leaf = record_leaf(&record_salt, record_plaintext);

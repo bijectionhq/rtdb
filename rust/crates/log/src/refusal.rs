@@ -85,7 +85,7 @@ pub fn fence_refused() -> Anomaly {
 }
 
 /// A definite refusal: the call changed nothing it was asked to change.
-/// Logkeeper reduces a keeper's ClockAhead on install or append as a member fault.
+/// Logkeeper reduces a keeper's ClockAhead on append or fence as a member fault.
 /// Its public refusal is Unreachable when there is no quorum and the outcome is definite.
 pub fn log_error(error: Refusal) -> Anomaly {
     let code = match &error {

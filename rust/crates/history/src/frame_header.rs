@@ -1063,7 +1063,6 @@ mod tests {
             masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
-            time_floor: 0,
         };
         let FrameHeader::Continuing(next) = &mut header else { unreachable!() };
         next.segment = genesis.id();

@@ -1466,7 +1466,7 @@ mod pool_desk {
             members,
             masking_base: Lsn(0),
             nonce: 1,
-            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
         let opening = FrameOpening {
             header: FrameHeader::Genesis { segment: genesis.id(),
