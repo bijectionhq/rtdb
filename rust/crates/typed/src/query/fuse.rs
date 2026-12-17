@@ -279,7 +279,7 @@ mod tests {
         let docs = predicate("docs");
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let windows = [&["x"][..], &["y", "x"][..], &["y", "z", "x"][..]];
-        let canonical = 0.3 / 63.0 + 0.3 / 62.0 + 0.3 / 61.0;
+        let canonical: f64 = 0.3 / 63.0 + 0.3 / 62.0 + 0.3 / 61.0;
         assert_ne!(canonical, 0.3 / 61.0 + 0.3 / 62.0 + 0.3 / 63.0);
         let forward = fused((0..3).map(|_| component(&docs, 0.3)).collect(), 4);
         let hits = page(forward.fuse_rank(cut, None, windows.iter().map(|ids| window(&docs, ids))).unwrap());
