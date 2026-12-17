@@ -75,7 +75,9 @@ impl Collector {
         if evidence.frames_destroyed(member) {
             return Ok(FrameStanding::Settled);
         }
-        // The head is read before the witness: a frame appended after a closed head is later than the witnessed time.
+        // The witness is read before the head: a frame above a closed head is appended after this read, so it is later
+        // than the witnessed time. Read the other way round, a frame committed between the two could be earlier.
+        let now = self.time.witness_scope().await?;
         let head = match log.head().await {
             Ok(head) => {
                 log.check_head(&head.value).map_err(rtdb_log::log_error)?;
@@ -84,7 +86,6 @@ impl Collector {
             Err(Refusal::NotFound) => None,
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        let now = self.time.witness_scope().await?;
         let held = match self.frames_through(log, head.as_ref(), entry.t_e, now).await? {
             Ok(through) => {
                 self.record_frames_destroyed(issuer, position, member, through).await?;
