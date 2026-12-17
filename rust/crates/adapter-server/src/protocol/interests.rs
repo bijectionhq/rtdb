@@ -624,6 +624,20 @@ mod tests {
         assert!(index.unregister(1));
         assert_eq!(candidates(&index, 1), [3]);
         assert_eq!(candidates(&index, 2), [2, 3]);
+
+        let mut multiple = selection("items", &[b"home", b"work"], &[]);
+        multiple.filter = Some(Filter::In { column: Column::Id, values: vec![Value::Id(vec![1]), Value::Id(vec![2])] });
+        index.register(4, multiple, 0, None).unwrap();
+        assert_eq!(candidates(&index, 4), [3, 4]);
+        let outside = Row {
+            id: vec![4], place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+            expires: None, columns: BTreeMap::new(),
+        };
+        for id in [3, 4] {
+            assert!(!index.get(id).unwrap().matches(&outside));
+        }
+        assert!(index.unregister(4));
+        assert!(reading(&index, "items", b"work").is_empty());
     }
 
     #[test]
