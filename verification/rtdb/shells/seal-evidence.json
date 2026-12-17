@@ -36,7 +36,15 @@
       ],
       "require": {
         "terminal standing reads evidence selected by the committed End head": "(?s)async fn open_sealed_terminal\\(log: &DatabaseLog, db: Db, head: &Versioned<Head>\\).*?\\.read_control_record\\(&log\\.db, &head\\.annex, rtdb_log::head_annex::ControlKind::Terminal\\).*?predecessor\\.checked_add\\(1\\) != Some\\(head\\.version\\.0\\).*?if evidence\\.database != db \\|\\| !recorded\\.matches_head\\(&head\\.value\\) \\{.*?Ok\\(Some\\(evidence\\)\\).*?let sealed = open_sealed_terminal\\(&log, db, &observed\\.head\\)\\.await\\?\\.map\\(\\|evidence\\| evidence\\.digest\\(\\)\\);\\s*terminal_standing\\(&observed\\.head, sealed\\)\\?",
-        "an unknown exact End only replays its own successor version": "AfterUnknown::Landed if expected\\.0\\.checked_add\\(1\\) == Some\\(observed\\.head\\.version\\.0\\) => \\{[\\s\\S]*?read_control_record\\(&log\\.db, &observed\\.head\\.annex, rtdb_log::head_annex::ControlKind::Terminal\\)[\\s\\S]*?if envelope == selected \\{ return Ok\\(observed\\.head\\); \\}"
+        "an unknown exact End only replays its own selected envelope": "AfterUnknown::Landed => \\{[\\s\\S]*?read_control_record\\(&log\\.db, &observed\\.head\\.annex, rtdb_log::head_annex::ControlKind::Terminal\\)[\\s\\S]*?if selected == envelope \\{ return Ok\\(Ok\\(observed\\.head\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/decide.rs"
+      ],
+      "require": {
+        "an unknown exact End only replays its own successor version": "Next::End\\(ending\\) if expected\\.0\\.checked_add\\(1\\) == Some\\(current\\.version\\.0\\) && ending\\.settled_by\\(&current\\.value\\) => \\{\\s*AfterUnknown::Landed"
       }
     },
     {

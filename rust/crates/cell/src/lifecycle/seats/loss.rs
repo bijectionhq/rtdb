@@ -44,7 +44,7 @@ impl Seats {
             },
             order,
         })?;
-        let sealed = self.seal_end(db, current.head.version, next, envelope).await?;
+        let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope).await?;
         self.release(db).await;
         match sealed {
             Ok(head) => Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch }),
@@ -53,41 +53,6 @@ impl Seats {
             Err(Refusal::NotLost) => Err(decide::not_lost(&name, db)),
             Err(refusal) => Err(log_error(refusal)),
         }
-    }
-
-    /// An `End` seal of `db` from `expected`, retried while its outcome is unknown and the head did not move.
-    pub(super) async fn seal_end(&self, db: Db, expected: HeadVersion, next: Next, envelope: Bytes) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
-        let log = self.log(db);
-        for _ in 0..SEAL_ATTEMPTS {
-            match log.seal_terminal_at(expected, next.clone(), envelope.clone()).await {
-                Ok(Sealed::Settled(head)) => return Ok(Ok(head)),
-                Ok(Sealed::Hot { .. }) => return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head")),
-                Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
-                Err(WriteError::Unknown(unknown)) => {
-                    let observed = log.observe_head().await.map_err(log_error)?;
-                    rtdb_log::checked_head(&log, &observed.head.value)?;
-                    match decide::after_unknown_seal(&next, expected, &observed.head) {
-                        AfterUnknown::Retry => {
-                            tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
-                                "An end seal's outcome was unknown and the head did not move; sealing again");
-                        }
-                        AfterUnknown::Landed if expected.0.checked_add(1) == Some(observed.head.version.0) => {
-                            let scope = log.scoped_heads.as_ref().ok_or_else(|| log_error(Refusal::InvalidBasis))?;
-                            let selected = scope.read_control_record(
-                                &log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal,
-                            ).await.map_err(log_error)?;
-                            if selected == envelope { return Ok(Ok(observed.head)); }
-                            return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
-                        }
-                        AfterUnknown::Landed | AfterUnknown::Moved => {
-                            return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
-                        }
-                    }
-                }
-            }
-        }
-        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
-            format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
     /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root.

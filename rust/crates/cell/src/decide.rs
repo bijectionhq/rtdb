@@ -217,7 +217,8 @@ pub fn handed_off(current: &Versioned<Head>, handed: HeadVersion, last_writer: K
 pub enum AfterUnknown {
     /// The head is still at the version the seal expected: nothing landed, so the same seal is safe to send again.
     Retry,
-    /// The head moved and records the seal's ending: it landed.
+    /// The head moved exactly one version and records the seal's ending: it may have landed. An End seal that carries
+    /// a prepared envelope landed only if the head's selected control is that envelope; the caller compares it.
     Landed,
     /// The head moved otherwise: a `Hot` seal's head is `Hot` on a segment this node's seal may have installed but
     /// holds no capability for, or another act won. The act reads the head again and decides from it; a wake seals
@@ -231,7 +232,9 @@ pub fn after_unknown_seal(next: &Next, expected: HeadVersion, current: &Versione
         return AfterUnknown::Retry;
     }
     match next {
-        Next::End(ending) if ending.settled_by(&current.value) => AfterUnknown::Landed,
+        Next::End(ending) if expected.0.checked_add(1) == Some(current.version.0) && ending.settled_by(&current.value) => {
+            AfterUnknown::Landed
+        }
         _ => AfterUnknown::Moved,
     }
 }

@@ -184,12 +184,15 @@ fn a_drop_is_terminal_with_no_memo() {
 }
 
 /// API-v1 §5.3: a seal whose outcome is unknown is retried only from a head still at its expected version, an ending
-/// is settled by the head that records it, and any other move is read again, never reported refused.
+/// is settled only by the head at the seal's successor version that records it, and any other move is read again,
+/// never reported refused.
 #[test]
 fn an_unknown_seal_is_settled_by_the_head_read_after_it() {
     let drop = end(Lsn(3));
     assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &cold(4)), AfterUnknown::Retry);
-    assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &ended(None, false)), AfterUnknown::Landed);
+    assert_eq!(after_unknown_seal(&drop, HeadVersion(8), &ended(None, false)), AfterUnknown::Landed);
+    assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &ended(None, false)), AfterUnknown::Moved,
+        "an ending recorded past the seal's successor version is not this seal's");
     assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &cold(5)), AfterUnknown::Moved, "another act moved the head");
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
     assert_eq!(after_unknown_seal(&wake, HeadVersion(4), &cold(4)), AfterUnknown::Retry);

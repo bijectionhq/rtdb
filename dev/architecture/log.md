@@ -70,6 +70,8 @@ Restore segment operations have a database-bound read view on the same keeper an
 Resume reopens the preparation under the exact envelope's digest.
 Annex-only writes use the ordinary handle.
 A lost CAS reads back the head and returns its refusal, allowing an ordinary caller to reprepare only after checking an annex-only move on the same logical seal.
+A seal whose reply was lost is settled by the head read after it, never answered as a refusal: `rtdb_cell::decide::after_unknown_seal` resends only from the expected version and counts an End as landed only at the next version when the head records its ending.
+`rtdb_cell::lifecycle::pool_heads::seal_end` is the one End settlement for drops, terminal decisions, splits and declared losses, and accepts a landed End only when the head selects the envelope it sent.
 Writer reseal refuses Busy after sixteen annex-only displacements without installing a successor and keeps the writer only when no fence or genesis request was sent.
 RTDB stages each Park cut create-only within the database's tagged preparation object, at an address bound to the predecessor, root, position, chain, annex and Restore input.
 The register opens that exact cut and publishes it with the Cold head in the existing scoped-head encoding.

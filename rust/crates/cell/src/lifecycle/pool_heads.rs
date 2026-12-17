@@ -213,6 +213,47 @@ fn terminal_unsettled() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The keeper head's selected terminal envelope is unavailable")
 }
 
+/// The `End` seal of `db` from `expected` to `next`, selecting the prepared `envelope` in the same register CAS: the one
+/// settlement of an End seal's outcome, for drops, terminal decisions, splits and declared losses alike.
+///
+/// A seal Logkeeper could not settle is never answered as a refusal (API-v1 §5.3). The head is read again: a head still
+/// at `expected` is sealed again; a head at `expected + 1` that records the ending landed only if its selected Terminal
+/// control is `envelope`, and otherwise another envelope won; any other move answers `HeadMoved` with the observed head.
+/// A selected control that cannot be read leaves the outcome unsettled, which is [`terminal_unsettled`], never a refusal.
+pub(in crate::lifecycle) async fn seal_end(
+    log: &DatabaseLog, db: Db, expected: HeadVersion, next: Next, envelope: Bytes,
+) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
+    for _ in 0..SEAL_ATTEMPTS {
+        match log.seal_terminal_at(expected, next.clone(), envelope.clone()).await {
+            Ok(Sealed::Settled(head)) => return Ok(Ok(head)),
+            Ok(Sealed::Hot { .. }) => {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
+            }
+            Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
+            Err(WriteError::Unknown(unknown)) => {
+                let observed = log.observe_head().await.map_err(log_error)?;
+                rtdb_log::checked_head(log, &observed.head.value)?;
+                match after_unknown_seal(&next, expected, &observed.head) {
+                    AfterUnknown::Retry => {
+                        tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
+                            "An End seal's outcome was unknown and the head did not move; sealing again");
+                    }
+                    AfterUnknown::Landed => {
+                        let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+                        let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+                            .await.map_err(|_| terminal_unsettled())?;
+                        if selected == envelope { return Ok(Ok(observed.head)); }
+                        return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
+                    }
+                    AfterUnknown::Moved => return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) })),
+                }
+            }
+        }
+    }
+    Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
+        format!("{db}: the log could not settle a seal's outcome; retry")))
+}
+
 /// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
 /// or a head already exists for it (so its discard verifies the birth and ends it by drop).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -453,44 +494,13 @@ impl PoolHeads {
         Ok(Next::End(Ending::Split { expected_end: through, successors }))
     }
 
-    /// Seals `db` from `expected` to `next`. A seal Logkeeper could not settle is never answered as a
-    /// refusal (API-v1 §5.3): the head is read again; a head still at `expected` is sealed again, an
-    /// ending the head records is the seal landed, and any other move answers `HeadMoved`.
+    /// Seals `db` from `expected` to `next` through [`seal_end`], answering a lost predecessor `HeadMoved`.
     async fn seal(&self, db: Db, expected: HeadVersion, next: Next, envelope: Bytes) -> Result<Versioned<Head>> {
-        let log = self.log(db);
-        for _ in 0..SEAL_ATTEMPTS {
-            let result = log.seal_terminal_at(expected, next.clone(), envelope.clone()).await;
-            match result {
-                Ok(Sealed::Settled(head)) => return Ok(head),
-                Ok(Sealed::Hot { .. }) => {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
-                }
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) => {
-                    return Err(head_moved(db, "the terminal predecessor no longer admits the End"));
-                }
-                Err(WriteError::Definite(refusal)) => return Err(log_error(refusal)),
-                Err(WriteError::Unknown(unknown)) => {
-                    let observed = log.observe_head().await.map_err(log_error)?;
-                    rtdb_log::checked_head(&log, &observed.head.value)?;
-                    match after_unknown_seal(&next, expected, &observed.head) {
-                        AfterUnknown::Retry => {
-                            tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
-                                "A seal's outcome was unknown and the head did not move; sealing again");
-                        }
-                        AfterUnknown::Landed if expected.0.checked_add(1) == Some(observed.head.version.0) => {
-                            let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
-                            let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-                                .await.map_err(|_| terminal_unsettled())?;
-                            if envelope == selected { return Ok(observed.head); }
-                            return Err(head_moved(db, "another terminal envelope won"));
-                        }
-                        AfterUnknown::Landed | AfterUnknown::Moved => return Err(head_moved(db, "another seal won")),
-                    }
-                }
-            }
+        match seal_end(&self.log(db), db, expected, next, envelope).await? {
+            Ok(head) => Ok(head),
+            Err(Refusal::HeadMoved { .. }) => Err(head_moved(db, "another seal won, or the predecessor no longer admits the End")),
+            Err(refusal) => Err(log_error(refusal)),
         }
-        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
-            format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
     pub(super) async fn resume_control(
