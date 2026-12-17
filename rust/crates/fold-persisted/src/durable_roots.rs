@@ -385,7 +385,11 @@ pub enum ColdRoot {
 pub fn cold_root_time(bytes: &[u8]) -> Result<Option<i64>> {
     let time = match ColdRoot::decode(bytes)? {
         ColdRoot::Root(root) => Some(root.root_publish.t_through),
-        ColdRoot::Fork(root) => root.as_of(),
+        ColdRoot::Fork(root) => match (&root.filtered, root.cut.exact()) {
+            (Some(image), _) => Some(image.time),
+            (None, Some(cut)) => Some(cut.time),
+            (None, None) => root.shared.as_ref().map(|image| image.time),
+        },
         ColdRoot::Imported(root) => Some(root.root_publish.t_through),
         ColdRoot::Empty { .. } => None,
     };
@@ -1379,7 +1383,10 @@ mod tests {
             ..fork.clone()
         });
         assert_eq!(filtered.depth(), 0);
+        assert_eq!(cold_root_time(&filtered.encode().unwrap()).unwrap(), Some(5));
         let ColdRoot::Fork(mut projected) = filtered.clone() else { unreachable!() };
+        projected.cut = projected.loss_cut(Uuid::from_u128(3));
+        assert_eq!(cold_root_time(&ColdRoot::Fork(projected.clone()).encode().unwrap()).unwrap(), Some(5));
         for (position, time) in [(5, 6), (4, 5), (5, 5)] {
             projected.cut = ForkCut::Exact { position, time: Timestamp(time), cap: Some(Timestamp(6)), valid_time: None };
             let cold = ColdRoot::Fork(projected.clone());
@@ -1415,6 +1422,8 @@ mod tests {
             fork.cut = fork.loss_cut(Uuid::from_u128(9));
             assert_eq!(fork.genesis_cap_time(), signed);
             assert_eq!(fork.as_of(), Some(asked));
+            let encoded = ColdRoot::Fork(fork).encode().unwrap();
+            assert_eq!(cold_root_time(&encoded).unwrap(), signed.map(|time| time.0));
         }
     }
 

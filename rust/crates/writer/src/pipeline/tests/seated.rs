@@ -1752,6 +1752,36 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
 }
 
 #[tokio::test]
+async fn an_unwoken_exact_fork_records_the_time_of_its_restore_floor() {
+    use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW};
+
+    let cell = Cell::new();
+    let handle = cell.logs.scoped_log(1, DATABASE);
+    let empty = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+    put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = handle.create(empty.root).await.unwrap();
+    let mut writer = wake(&cell, &handle, cold).await;
+    cell.at(100);
+    let first = writer.apply_transaction(&put(1, 1, "selected")).await.unwrap();
+    cell.at(200);
+    let later = writer.apply_transaction(&put(2, 2, "past the cut")).await.unwrap();
+    let asked = Timestamp(first.system_time.0 + 1);
+    assert!(later.system_time > asked);
+    for (child, from) in [(CHILD, ForkFrom::AsOf(asked)), (super::SIBLING, ForkFrom::Position(first.basis.position()))] {
+        let basis = writer.forks().fork_root(child, from).await.unwrap();
+        let image = writer.forks().shared_birth(child, &basis, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        put_birth_root(cell.store.as_ref(), child, &image, None).await.unwrap();
+        let log = handle.sibling(child);
+        log.adopt_fork(image.root, image.basis).await.unwrap();
+        let observed = log.observe_head().await.unwrap();
+        let reader = cell.storage.recorded_reader_state_at_head(log.clone(), observed.head.clone()).await.unwrap();
+        let (floor, _) = reader.fork_history().restore_floor(&log, &observed).await.unwrap();
+        assert_eq!((floor.position, floor.time_micros), (first.basis.position(), Some(first.system_time.0)));
+        assert_eq!(observed.cut.time_micros, floor.time_micros, "{from:?}");
+    }
+}
+
+#[tokio::test]
 async fn an_as_of_fork_between_writes_signs_the_recorded_time_and_reads_at_the_requested_cap() {
     let cell = Cell::new();
     let log = Mem::new();
