@@ -404,6 +404,9 @@ pub async fn open_imported_birth(
         catalog = catalog.reincarnate(database_id(database), version);
     }
     let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: publish.t_through }), TrieConfig::default());
+    if let Some(floor) = imported.witnessed_floor {
+        meta = meta.witnessed(floor);
+    }
     let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)), live, catalogs.lineage_keys.clone())?;
     Ok(catalogs.following(head))
 }

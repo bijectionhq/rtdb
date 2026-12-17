@@ -347,7 +347,7 @@ impl ImportedRoot {
             source, lineage, certificate_digest, base_digest, position,
             cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), version), system_time },
         };
-        let root = Self { owner, lost, binding, root_publish, owed, custody_edep: None };
+        let root = Self { owner, lost, binding, root_publish, owed, custody_edep: None, witnessed_floor: None };
         root.check()?;
         Ok(root)
     }
@@ -626,7 +626,9 @@ impl ColdRoot {
             owing.put_slice(&bytes);
             bytes = owing.into();
         }
-        if let Self::Fork(ForkRoot { witnessed_floor: Some(floor), .. }) = self {
+        if let Self::Fork(ForkRoot { witnessed_floor: Some(floor), .. })
+            | Self::Imported(ImportedRoot { witnessed_floor: Some(floor), .. }) = self
+        {
             let mut floored = BytesMut::with_capacity(10 + bytes.len());
             floored.put_u8(FORMAT);
             floored.put_u8(WITNESSED_FLOOR);
@@ -745,13 +747,14 @@ impl ColdRoot {
             }
             WITNESSED_FLOOR if bytes.remaining() >= 10 => {
                 let floor = Timestamp(bytes.get_i64());
-                if !matches!(bytes, [FORMAT, FORK | OWING, ..]) {
-                    return Err(malformed("A witnessed-floor wrapper requires one fork root"));
+                if !matches!(bytes, [FORMAT, FORK | IMPORTED | OWING, ..]) {
+                    return Err(malformed("A witnessed-floor wrapper requires a fork or imported birth root"));
                 }
                 let mut root = Self::decode(bytes)?;
                 match &mut root {
                     Self::Fork(fork) if fork.witnessed_floor.is_none() => fork.witnessed_floor = Some(floor),
-                    _ => return Err(malformed("A witnessed-floor wrapper applies once to a fork root")),
+                    Self::Imported(imported) if imported.witnessed_floor.is_none() => imported.witnessed_floor = Some(floor),
+                    _ => return Err(malformed("A witnessed-floor wrapper applies once to a fork or imported birth root")),
                 }
                 Ok(root)
             }
@@ -2076,7 +2079,7 @@ mod tests {
             source: SOURCE, lineage: FOUNDER, certificate_digest: [6; 32], base_digest: [7; 32], position: 12, cut,
         };
         let root_publish = RootPublish { frontier: Version(9), through: rtdb_value::coord::Lsn(0), ..root_publish(0) };
-        ImportedRoot { owner: REPLACEMENT, lost: None, binding, root_publish, owed: Vec::new(), custody_edep: None }
+        ImportedRoot { owner: REPLACEMENT, lost: None, binding, root_publish, owed: Vec::new(), custody_edep: None, witnessed_floor: None }
     }
 
     fn owed(issuer: u128, position: u64, unit: u8) -> AppliedClosure {
@@ -2155,6 +2158,8 @@ mod tests {
         assert_eq!((imported.birth_version(), imported.predecessor()), (Version(9), SOURCE));
         let stamped = image.with_birth_custody_edep(Some(4)).unwrap();
         assert!(matches!(stamped.decode().unwrap(), ColdRoot::Imported(ImportedRoot { custody_edep: Some(4), .. })));
+        let floored = ColdRoot::Imported(ImportedRoot { witnessed_floor: Some(Timestamp(777)), custody_edep: Some(4), ..imported });
+        assert_eq!(ColdRoot::decode(&floored.encode().unwrap()).unwrap(), floored);
     }
 
     #[test]

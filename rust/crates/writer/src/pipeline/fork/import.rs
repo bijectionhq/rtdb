@@ -158,6 +158,7 @@ impl WriterCore {
         };
         let imported = ImportedRoot {
             owner: replacement, lost: None, binding: *binding, root_publish, owed: owed(image), custody_edep: None,
+            witnessed_floor: state.transactions.head().meta.witnessed_lo(),
         };
         ColdImage::of(&ColdRoot::Imported(imported), RootBasis::Empty)
     }
