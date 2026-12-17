@@ -539,6 +539,10 @@ rule RecordDeclaredLoss {
     -- Logkeeper refuses a lower point InvalidBasis (law::loss_covers, DurablePoint::covers); its predecessor walk refuses on an unreadable predecessor, an exhausted walk, or a found checkpoint that fails verification, and never falls back to the birth basis below it.
     -- The cell judges the same cover (cell/src/decide.rs loss_cover) before it writes a successor root or sends the seal, and refuses LOSS_UNCOVERED, retryable once a checkpoint through that end is published.
     -- The loss evidence names only the hot segment's members, so a sealed predecessor's records, held by keepers no evidence names, are never discarded.
+    -- The durable point is the newest checkpoint over the listed root objects and every root the database owns by record: its root register's published roots and each root a live fork edge pins (fold-persisted durable_roots::durable_point, newest_owned_checkpoint).
+    -- A fork child is born only from such a root (RegisteredRetainedRoot::pin_fork), so the point never falls below a checkpoint a child inherits, whatever the listing misses (13 N-R, C05-1, C05-2).
+    -- An owned root whose object cannot be read refuses rtdb/basis-unretained instead of placing the point below it; a root retired between the two reads no longer constrains the point (C05-3).
+    -- A fork that pins after the point is read pins only a root owned then: only the lost database's writer adds to its register, fenced by epoch, and DeclaredLossRestsOnAttestedSilence excludes that writer.
     when: LossDeclared(log, certified_lost_end)
     requires: not log.terminal_sealed and certified_lost_end.value >= log.sealed_through.value
 
@@ -597,6 +601,7 @@ invariant NoAppendWhileQuarantined {
 
 invariant DeclaredLossCoversSuffix {
     -- Enforced by Logkeeper law::loss_covers at the seal and by cell decide::loss_cover before the successor's birth (RecordDeclaredLoss).
+    -- The lost end also reaches every checkpoint a live fork child was born from, by the owned-root durable point (RecordDeclaredLoss); Logkeeper cannot see fork edges, so this half is RTDB's and is not part of law::loss_covers.
     for log in SegmentLog:
         log.lost_end != null implies log.lost_end.value >= log.sealed_through.value
 }

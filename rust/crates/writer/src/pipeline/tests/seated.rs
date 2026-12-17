@@ -2603,6 +2603,35 @@ async fn a_flushed_databases_durable_point_is_its_newest_checkpoint_and_the_root
     assert_eq!(Some(*checkpoint), rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap());
 }
 
+/// 13 N-R, C05-1, C05-2: a fork child is born from the parent's checkpoint `T` above an older checkpoint `c`. The
+/// durable point a declared loss continues is `T`; when the listing no longer finds `T`'s root object, the point is
+/// refused rather than placed at `c`, where the child would keep `(c, T]` that the loss successor lacks.
+#[tokio::test]
+async fn a_durable_point_never_falls_below_the_root_a_fork_child_was_born_from() {
+    use rtdb_fold_persisted::durable_roots::{durable_point, newest_checkpoint};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "below the fork")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let below = newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().expect("a flushed checkpoint");
+    writer.apply_transaction(&put(2, 2, "inherited by the child")).await.unwrap();
+    let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    assert!(forked.parent.through > below.through, "the child is born above the older checkpoint");
+
+    let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    let logkeeper_contract::DurablePoint::Checkpoint { checkpoint, .. } = point else { panic!("a flushed database's point is a checkpoint") };
+    assert_eq!(*checkpoint, forked.parent, "the point reaches the checkpoint the child was born from");
+
+    cell.lose(&crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, forked.parent.through).await).await;
+    assert!(newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().is_none_or(|listed| listed.through < forked.parent.through),
+        "the listing alone would place the point below the child's birth");
+    let refused = durable_point(cell.store.as_ref(), DATABASE).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_UNRETAINED, "{refused:?}");
+}
+
 #[tokio::test]
 async fn an_unflushed_bitemporal_fork_keeps_its_cut_across_successive_losses() {
     use rtdb_fold_persisted::durable_roots::{put_birth_root, put_unflushed_loss_successor};

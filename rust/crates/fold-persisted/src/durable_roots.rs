@@ -27,6 +27,7 @@ pub mod retained;
 pub use fetch::{ParentLogs, ParentRoots, RootFetchOutcome, STORE_BOUND, SyncFetchFallback, fetch_from_store, fetched_cold_head};
 
 use rtdb_store::ObjectRead;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
@@ -951,8 +952,16 @@ impl RootNamed {
 /// What survives `db` whatever its keepers lose (IDEAL §0.2, Logkeeper's ruling 5), and the root bytes it names: its
 /// newest checkpoint and that root object, or, never flushed, its birth basis and birth root. `None` before its birth
 /// root is written.
+///
+/// "Newest" is judged over the roots `db` owns by record, not only over a listing: a fork child is born only from a
+/// root its parent's root register publishes or a live fork edge pins ([`retained::RegisteredRetainedRoot::require`]),
+/// so the point is the newest checkpoint among the listed root objects and every such owned root
+/// ([`newest_owned_checkpoint`]). A listing that misses the root a child was born from cannot place a declared loss
+/// below it, where the child would keep history the successor lacks (13 N-R, C05-1, C05-2).
 pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(DurablePoint, Bytes)>> {
-    if let Some(checkpoint) = newest_checkpoint(store, db).await? {
+    let listed = newest_checkpoint(store, db).await?;
+    let owned = newest_owned_checkpoint(store, db, listed.as_ref().map(|checkpoint| checkpoint.through)).await?;
+    if let Some(checkpoint) = owned.or(listed) {
         let root = object_at(store, db, checkpoint.through, RootNamed::Object(checkpoint.root)).await?.root;
         return Ok(Some((DurablePoint::Checkpoint { stamps: logkeeper_contract::Stamps::empty(checkpoint.genesis().id()), checkpoint: Box::new(checkpoint) }, root)));
     }
@@ -963,6 +972,51 @@ pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(Durabl
         _ => return Err(malformed("a birth root object is not on a birth basis")),
     };
     Ok(Some((point, birth.root)))
+}
+
+/// The roots `db` owns by record: each one its root register publishes and each one a live fork edge of its lineage
+/// manifest pins, as position and catalog digest. Every root a fork of `db` can be born from is among them when it pins
+/// ([`retained::RegisteredRetainedRoot::pin_fork`]); only `db`'s writer, fenced by epoch, adds to the register.
+async fn owned_roots(store: &UnitStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
+    let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db).await?;
+    let edges = rtdb_lineage::lineage::lineage(store, db).await?.edges;
+    Ok(register.iter().flat_map(|register| register.root_published())
+        .chain(edges.values().flat_map(|edge| edge.pinned().copied()))
+        .collect())
+}
+
+/// The owned roots strictly above `floor` (all of them without one), newest first: the candidates that can raise a
+/// listed durable point.
+fn owned_above(owned: &BTreeSet<(u64, [u8; 32])>, floor: Option<Lsn>) -> Vec<(u64, [u8; 32])> {
+    owned.iter().rev().copied().filter(|(through, _)| floor.is_none_or(|floor| *through > floor.0)).collect()
+}
+
+/// The newest checkpoint an owned root of `db` above `floor` carries ([`owned_roots`]), or `None` when no owned root
+/// above it carries one. A root no fork can be born from, one whose object carries no checkpoint, is passed over
+/// (the fork refuses it, `FORK_UNCHECKED`). An owned root whose object cannot be found refuses `BASIS_UNRETAINED`
+/// while `db` still owns it: the point would otherwise fall below a root a child may have been born from. A root
+/// retired between the two reads no longer constrains the point (13 C05-3) and is passed over.
+pub async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid, floor: Option<Lsn>) -> Result<Option<Checkpoint>> {
+    for (through, digest) in owned_above(&owned_roots(store, db).await?, floor) {
+        let keys = object_keys_at(store, db, Lsn(through)).await?;
+        let Some(image) = select_image(store, db, keys, Some(RootNamed::Catalog(digest))).await? else {
+            if owned_roots(store, db).await?.contains(&(through, digest)) {
+                return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, format!(
+                    "{db} owns the root at {through} that a fork may be born from, but its root object cannot be read; \
+                     its durable point cannot be placed below it",
+                )));
+            }
+            continue;
+        };
+        match image.basis {
+            RootBasis::Checkpoint(checkpoint) if checkpoint.through == Lsn(through) && checkpoint.root == root_digest(&image.root) => {
+                return Ok(Some(*checkpoint));
+            }
+            RootBasis::Checkpoint(_) => return Err(malformed("an owned root object's checkpoint names another position or other root bytes")),
+            _ => {}
+        }
+    }
+    Ok(None)
 }
 
 /// The newest root object of `db`, found by one listing: a root it cut, or the birth root it was created with.
@@ -1344,6 +1398,15 @@ mod tests {
         let [parent, lost] = [1, 2].map(Uuid::from_u128);
         lineage::record_child(&store, parent, lost, Birth::Fork { at: 5, as_of: Some(11) }, None).await.unwrap();
         assert_eq!(inherited_loss_version(&store, lost).await.unwrap(), Version(5));
+    }
+
+    #[test]
+    fn owned_roots_above_a_listed_checkpoint_are_tried_newest_first() {
+        let owned = BTreeSet::from([(4, [1; 32]), (9, [2; 32]), (9, [3; 32]), (12, [4; 32])]);
+        assert_eq!(owned_above(&owned, Some(Lsn(9))), vec![(12, [4; 32])], "a root at the listed checkpoint cannot raise it");
+        assert_eq!(owned_above(&owned, Some(Lsn(3))), vec![(12, [4; 32]), (9, [3; 32]), (9, [2; 32]), (4, [1; 32])]);
+        assert_eq!(owned_above(&owned, None).len(), 4, "with nothing listed every owned root is a candidate");
+        assert!(owned_above(&owned, Some(Lsn(12))).is_empty());
     }
 
     fn root_publish(through: u64) -> RootPublish {
