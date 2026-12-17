@@ -1117,6 +1117,7 @@ fn count_at(db: Db, at: u64) -> proto::SealedReadRequest {
             staged: None,
             section_after: None,
         }],
+        require_audit_proof: false,
         report_work: true,
     }
 }
