@@ -3019,6 +3019,66 @@ fn least_budget(db: &MemoryDatabase, query: &Query, scope: &ReaderScope) -> usiz
 }
 
 #[test]
+fn an_unindexed_count_seeks_the_index_its_conjuncts_select_fewest_entries_of_at_the_cut() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+    use rtdb_value::labels::LabelScope;
+
+    let text_column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
+    let def = TableDef {
+        table: table(),
+        columns: vec![text_column("a"), text_column("b")],
+        indexes: ["a", "b"].map(|column| IndexDef {
+            name: format!("by_{column}"), kind: IndexKind::Ordered { columns: vec![column.into()] },
+        }).to_vec(),
+        valid_time: false, expires: false, place_by: None,
+    };
+    let row = |id: u8, a: &str, b: &str| Mutation::Put { table: table(), row: PutRow {
+        bound_debits: Default::default(),
+        id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([b"unit/subject".to_vec()]),
+        valid_from: None, valid_to: None, expires: None,
+        columns: BTreeMap::from([("a".into(), Term::Value(Value::Utf8(a.into()))), ("b".into(), Term::Value(Value::Utf8(b.into())))]),
+    } };
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut rows = vec![Mutation::Define(def.clone())];
+    rows.extend((1..=38).map(|id| row(id, "hot", "common")));
+    rows.extend([row(39, "hot", "rare"), row(40, "hot", "rare"), row(41, "cold", "common"), row(42, "cold", "common")]);
+    apply(&mut db, 1, rows);
+    let both = |a: &str, b: &str| Query {
+        predicate: Predicate {
+            filter: Some(Filter::And(["a", "b"].into_iter().zip([a, b]).map(|(column, value)| Filter::Compare {
+                column: Column::Field(column.into()), op: Compare::Eq, value: Value::Utf8(value.into()),
+            }).collect())),
+            ..text().predicate
+        },
+        shape: Shape::Count, ..text()
+    };
+    let tick = std::time::Instant::now();
+    let clock = || tick;
+    let read = |db: &MemoryDatabase, scope: &ReaderScope| {
+        let queries = [both("hot", "rare"), both("cold", "common")];
+        let read = complete(db.read(&queries, None, scope, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
+        read.result.answers.iter().map(|answer| answer.answer.clone()).zip(read.result.work.iter().map(|work| {
+            (work.index.clone(), work.rows_examined)
+        })).collect::<Vec<_>>()
+    };
+    assert_eq!(read(&db, &ReaderScope::Unrestricted), vec![
+        (Answer::Count(2), (Some("by_b".to_owned()), 2)),
+        (Answer::Count(2), (Some("by_a".to_owned()), 2)),
+    ]);
+
+    // A scoped reader's counts could include rows it cannot see, so it keeps the static choice.
+    let mut governed = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut def = def;
+    def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+    let mut rows = vec![Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }];
+    rows.extend((1..=38).map(|id| row(id, "hot", "common")));
+    rows.extend([row(39, "hot", "rare"), row(40, "hot", "rare"), row(41, "cold", "common"), row(42, "cold", "common")]);
+    apply(&mut governed, 1, rows);
+    let scoped = ReaderScope::scoped(LabelScope { read: [b"x".to_vec()].into(), write: BTreeSet::new() });
+    assert!(read(&governed, &scoped).iter().all(|(answer, (index, _))| *answer == Answer::Count(0) && index.as_deref() == Some("by_a")));
+}
+
+#[test]
 fn a_column_label_count_holds_only_its_admitted_label_ranges() {
     use rtdb_value::labels::LabelScope;
 

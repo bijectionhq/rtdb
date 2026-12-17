@@ -137,6 +137,11 @@ rule ReadAtCut {
     -- A scoped ranked, ordered row, spatial or seek read holds one window per selected place it admits, enclosing only that place's sought ranges.
     -- A scoped aggregate, minimum or total read holds one window per sought range, each pinning admitted labels.
     -- A place or label prefix outside those windows is never opened, charged or merged, so it changes neither the read's admission nor its work.
+    -- Each section maintains signed summary blocks as its entries are written, so a range's live entry count at a cut adds block summaries and reads only the entries of its partial blocks.
+    -- A seek whose filter pins or bounds the leading columns of several ordered indexes counts each candidate's sought windows at its selected places at the cut, under the read's erasure mask and valid window.
+    -- It seeks the candidate with the fewest live entries, keeping the longest pinned prefix, then a bounded next column, then declaration order among equal counts.
+    -- Only a reader that sees every row of the table chooses by these counts; a scoped reader keeps the static order, so rows it cannot see never decide its plan or its work.
+    -- The choice changes which entries name candidate rows, never the answer, which every row still decides under the whole filter.
     when: IndexRead(state, cut, range, hits, summary_rows)
     requires: state.active_identity = state.projection.identity
 

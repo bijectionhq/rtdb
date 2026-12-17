@@ -970,7 +970,7 @@ async fn answer_at<S: SectionSource>(
         matches!(operators[*number], PageOperator::Scalar)
             && !query.predicate.has_membership() && visible_table(&query.predicate.table)
     });
-    let seeks = ordered_seeks(captured, remaining, definitions);
+    let mut seeks = ordered_seeks(captured, remaining, definitions);
     let entry_tables = units.keys().map(|&number| &queries[number].predicate.table)
         .filter(|name| visible_table(name)).map(|name| Index::Units.of(name)).collect();
     captured.prepare_units(&entry_tables).await?;
@@ -1192,6 +1192,8 @@ async fn answer_at<S: SectionSource>(
         let mut places = BTreeSet::new();
         let mut every = false;
         let mut entry_ranges = BTreeMap::<_, (EntryKey, BTreeSet<KeyRange>)>::new();
+        let mut chosen = BTreeMap::new();
+        let mut probed = Vec::new();
         for (number, query) in selected.clone() {
             if let Some((members, _)) = &indexed[number] {
                 places.extend(members.iter().cloned());
@@ -1204,6 +1206,13 @@ async fn answer_at<S: SectionSource>(
             match seek {
                 None if predicate.every_place() => every = true,
                 None => places.extend(at),
+                // Counts over a scoped table would include rows the reader cannot see, so only an unrestricted seek chooses by them.
+                Some(seek) if !seek.alternatives.is_empty() && access == RowAccess::All => {
+                    let at: Vec<_> = at.collect();
+                    let (key, entries) = narrowest_seek(captured, seek, &at, cut.system_time.0, admission).await?;
+                    probed.push((key.arity, entries));
+                    chosen.insert(number, key);
+                }
                 Some(seek) => {
                     let (_, ranges) = entry_ranges.entry((seek.table.clone(), seek.key.section()))
                         .or_insert_with(|| (seek.key.clone(), BTreeSet::new()));
@@ -1213,8 +1222,19 @@ async fn answer_at<S: SectionSource>(
                 }
             }
         }
+        for (number, key) in chosen {
+            if let Some(seek) = seeks.get_mut(&number) { seek.key = key; }
+        }
         let read_whole = |place: &[u8]| every || places.contains(place);
         let mut named = BTreeSet::new();
+        for (arity, entries) in probed.into_iter().filter(|_| !every) {
+            for entry in entries {
+                let row = rtdb_index::derive::entry_row(&entry, arity);
+                if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(place)) {
+                    named.insert(row);
+                }
+            }
+        }
         // A table read whole holds every row an entry could name.
         for (_, (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
             let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Places };
@@ -2611,6 +2631,43 @@ async fn admitted_versions<S: SectionSource>(
 struct IndexSeek {
     table: TableRef,
     key: EntryKey,
+    /// The other ordered indexes the filter pins or bounds, in static preference order after `key`.
+    alternatives: Vec<EntryKey>,
+}
+
+/// Of a seek's candidate indexes, the one whose sought windows at `places` hold the fewest live entries at the cut, with
+/// those entries in key order.
+///
+/// Each count adds the signed summary blocks every section maintains as its entries are written, under the read's cut,
+/// erasure mask and valid window, so it reads no entry outside a partial block and is exact at the cut.
+/// Ties keep the static preference, so a choice is a function of the cut alone.
+async fn narrowest_seek<S: SectionSource>(
+    captured: &S, seek: &IndexSeek, places: &[Vec<u8>], now: i64, budget: &mut S::Budget,
+) -> Result<(EntryKey, Vec<Vec<u8>>)> {
+    let mut narrowest: Option<(i128, &EntryKey, Held<S::Sections>, Vec<KeyRange>)> = None;
+    for key in std::iter::once(&seek.key).chain(&seek.alternatives) {
+        let ranges: Vec<_> = places.iter().flat_map(|place| key.window.ranges(place)).collect();
+        let held = Held::open(captured, &key.section, &ranges, Reach::Enclosing, budget).await?;
+        let temporal = key.valid.map(|valid| (valid.section_window(), now));
+        let count = {
+            let reads = held.reads();
+            ranges.iter().map(|range| reads.at(range).map(|read| read.count(range, temporal).0)).sum::<Result<i128>>()?
+        };
+        if narrowest.as_ref().is_none_or(|(least, ..)| count < *least) {
+            narrowest = Some((count, key, held, ranges));
+        }
+    }
+    let (_, key, held, ranges) = narrowest.expect("a seek has at least one candidate");
+    let reads = held.reads();
+    let temporal = key.valid.map(|valid| (valid.section_window(), now));
+    let mut entries = Vec::new();
+    for range in &ranges {
+        for entry in ordered_keys(reads.at(range)?, range, ScanDirection::Forward, temporal) {
+            budget.charge((entry.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+            entries.push(entry.to_vec());
+        }
+    }
+    Ok((key.clone(), entries))
 }
 
 /// The ordered window on the index over `arity` columns, at each of the query's places.
@@ -2643,16 +2700,17 @@ fn ordered_seeks<'q, S: SectionSource>(
     queries.filter_map(|(number, query)| {
         let name = &query.predicate.table;
         let Defined { def, .. } = definitions.get(name)?;
-        let seek = match index::predicate_seek(def, &query.predicate) {
-            ReadSeek::Places | ReadSeek::Units { .. } => return None,
-            ReadSeek::Ordered { index, arity, window } => {
-                let table = name.table_ref();
-                let section = section_key(def, &index, captured.generation(&table))?;
-                let valid = ordered_slices(def).then_some(query.predicate.valid);
-                IndexSeek { table, key: EntryKey { name: index, section, arity, window, valid } }
-            }
-        };
-        Some((number, seek))
+        let table = name.table_ref();
+        let generation = captured.generation(&table);
+        let valid = ordered_slices(def).then_some(query.predicate.valid);
+        let mut keys = index::predicate_seeks(def, &query.predicate).into_iter().map(|seek| match seek {
+            ReadSeek::Places | ReadSeek::Units { .. } => None,
+            ReadSeek::Ordered { index, arity, window } =>
+                section_key(def, &index, generation).map(|section| EntryKey { name: index, section, arity, window, valid }),
+        });
+        let key = keys.next()??;
+        let alternatives = keys.collect::<Option<Vec<_>>>()?;
+        Some((number, IndexSeek { table, key, alternatives }))
     }).collect()
 }
 

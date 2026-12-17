@@ -789,20 +789,22 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
 /// Chooses the longest equality prefix, followed by a range on the next indexed column when the filter supplies one.
 /// A query without a usable leading constraint seeks its selected places.
 pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
-    let Some(filter) = filter else { return ReadSeek::Places };
-    let mut best = None;
-    let mut best_score = (0, false);
-    for (name, columns) in ordered_indexes(def) {
+    read_seeks(def, filter).into_iter().next().unwrap_or(ReadSeek::Places)
+}
+
+/// Every ordered index whose leading columns the filter pins or bounds, as [`ReadSeek::Ordered`], from the longest
+/// equality prefix and then a bounded next column; equal candidates keep their declaration order.
+pub fn read_seeks(def: &TableDef, filter: Option<&Filter>) -> Vec<ReadSeek> {
+    let Some(filter) = filter else { return Vec::new() };
+    let mut candidates: Vec<_> = ordered_indexes(def).filter_map(|(name, columns)| {
         let (sets, next) = ordered_constraints(columns, Some(filter));
         let score = (sets.len(), !next.0.is_empty() || !next.1.is_empty());
-        if score > best_score {
-            best_score = score;
-            best = Some((name, columns.len(), sets, next));
-        }
-    }
-    let Some((index, arity, sets, next)) = best else { return ReadSeek::Places };
-    let prefixes = pinned_prefixes(sets);
-    ReadSeek::Ordered { index: index.to_owned(), arity, window: OrderedWindow { prefixes, next } }
+        (score > (0, false)).then(|| (score, ReadSeek::Ordered {
+            index: name.to_owned(), arity: columns.len(), window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
+        }))
+    }).collect();
+    candidates.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    candidates.into_iter().map(|(_, seek)| seek).collect()
 }
 
 fn ordered_constraints(columns: &[String], filter: Option<&Filter>) -> (Vec<BTreeSet<Value>>, KeyRange) {
@@ -851,13 +853,19 @@ pub(super) fn spatial_prefixes(columns: &[String], filter: Option<&Filter>) -> O
 /// ([`sought_unit`]); every row of the table where it selects every place, since an ordered index's entries lead with
 /// their place; and otherwise as [`read_seek`] chooses.
 pub fn predicate_seek(def: &TableDef, predicate: &Predicate) -> ReadSeek {
+    predicate_seeks(def, predicate).into_iter().next().unwrap_or(ReadSeek::Places)
+}
+
+/// Every seek [`predicate_seek`] may choose, its static choice first: the `units` seek alone where the filter requires a
+/// unit, none where the predicate selects every place, and otherwise each of [`read_seeks`].
+pub fn predicate_seeks(def: &TableDef, predicate: &Predicate) -> Vec<ReadSeek> {
     if let Some(unit) = predicate.row_filter().and_then(sought_unit) {
-        return ReadSeek::Units { unit };
+        return vec![ReadSeek::Units { unit }];
     }
     if predicate.every_place() {
-        return ReadSeek::Places;
+        return Vec::new();
     }
-    read_seek(def, predicate.row_filter())
+    read_seeks(def, predicate.row_filter())
 }
 
 #[cfg(test)]
@@ -1069,6 +1077,22 @@ mod tests {
         assert!(within(&range, &second));
         assert!(!within(&range, &entry(1, Some(0))));
         assert_eq!(ordered_tuple_key(place, [&Value::List(Vec::new())]), None);
+    }
+
+    #[test]
+    fn every_pinned_or_bounded_index_is_a_seek_candidate_in_static_preference_order() {
+        let def = parts_table();
+        let field = |name: &str| Column::Field(name.to_owned());
+        let parts = Filter::In { column: field("part"), values: vec![Value::Binary(b"a".to_vec())] };
+        let ranked = Filter::And(vec![parts.clone(), Filter::Compare { column: field("rank"), op: Compare::Eq, value: Value::Int64(3) }]);
+        let names = |filter: &Filter| read_seeks(&def, Some(filter)).into_iter().map(|seek| match seek {
+            ReadSeek::Ordered { index, .. } => index,
+            other => panic!("an ordered candidate, not {other:?}"),
+        }).collect::<Vec<_>>();
+        assert_eq!(names(&ranked).first(), Some(&"by_part_rank".to_owned()));
+        assert!(names(&ranked).contains(&"by_part".to_owned()));
+        assert_eq!(read_seek(&def, Some(&ranked)), read_seeks(&def, Some(&ranked)).remove(0));
+        assert!(read_seeks(&def, None).is_empty());
     }
 
     #[test]
