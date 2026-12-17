@@ -584,20 +584,18 @@ impl VersionMarkers {
     }
 
     fn after(page: &ListObjectVersionsOutput, previous: Option<&Self>, key: &ObjectKey) -> Result<Option<Self>> {
-        if page.is_truncated() != Some(true) {
-            return Ok(None);
-        }
         let next = page.next_key_marker().filter(|marker| !marker.is_empty());
         let version = page.next_version_id_marker().filter(|marker| !marker.is_empty());
-        if let Some(next) = next {
-            if previous.is_none_or(|previous| previous.key != next || previous.version.as_deref() != version) {
-                return Ok(Some(Self { key: next.to_owned(), version: version.map(str::to_owned) }));
-            }
+        match (page.is_truncated(), next, version) {
+            (Some(false), None, None) => Ok(None),
+            (Some(true), Some(next), version) if previous.is_none_or(|previous| {
+                next > previous.key.as_str() || (next == previous.key && version != previous.version.as_deref())
+            }) => Ok(Some(Self { key: next.to_owned(), version: version.map(str::to_owned) })),
+            _ => Err(Error::Remote {
+                key: key.to_string(),
+                message: "S3 version listing lacks an explicit end or an advancing marker".into(),
+            }),
         }
-        Err(Error::Remote {
-            key: key.to_string(),
-            message: "truncated S3 version listing lacks an advancing marker".into(),
-        })
     }
 
     fn encode(self) -> ListContinuation {
@@ -1503,6 +1501,32 @@ mod tests {
             assert_eq!(parts.load(Ordering::SeqCst), 1);
         };
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    #[test]
+    fn version_inventory_needs_an_explicit_end_without_a_next_marker() {
+        let key = ObjectKey::new("directory").unwrap();
+        let end = ListObjectVersionsOutput::builder().is_truncated(false);
+        assert!(VersionMarkers::after(&end.clone().build(), None, &key).unwrap().is_none());
+        for page in [
+            ListObjectVersionsOutput::builder().build(),
+            end.clone().next_key_marker("directory/key").build(),
+            end.next_version_id_marker("version").build(),
+        ] {
+            assert!(matches!(VersionMarkers::after(&page, None, &key), Err(Error::Remote { .. })));
+        }
+    }
+
+    #[test]
+    fn version_inventory_rejects_a_regressing_key_but_accepts_another_version() {
+        let key = ObjectKey::new("directory").unwrap();
+        let previous = VersionMarkers { key: "directory/b".into(), version: Some("two".into()) };
+        let page = ListObjectVersionsOutput::builder().is_truncated(true).next_version_id_marker("one");
+        let earlier = page.clone().next_key_marker("directory/a").build();
+        assert!(VersionMarkers::after(&earlier, Some(&previous), &key).is_err());
+        let same = page.next_key_marker("directory/b").build();
+        let next = VersionMarkers::after(&same, Some(&previous), &key).unwrap().unwrap();
+        assert_eq!(next.version.as_deref(), Some("one"));
     }
 
     #[test]

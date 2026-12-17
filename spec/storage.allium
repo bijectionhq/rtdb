@@ -68,6 +68,8 @@
 -- S3 staged uploads with tokens that lack part checksums can be aborted or checked for prior completion, and must be restaged to complete.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.
 -- A truncated inventory page without an advancing continuation refuses the listing, including when S3 version inventory lacks a key marker.
+-- Version inventory and erasure require an explicit final page with no continuation.
+-- A version cursor cannot move to an earlier key and treats version identifiers within one key as opaque.
 -- S3 direct-child name listings read one provider page and retain the evidence of each usable name.
 -- Unclear continuation evidence leaves name coverage unknown.
 -- An echoed listing scope or request marker must agree with the authenticated request before it can establish coverage or advance the cursor.
