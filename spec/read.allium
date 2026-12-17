@@ -1,4 +1,9 @@
 -- allium: 3
+-- Typed temporal joins consume one resolved, ordered, disjoint timeline per key at the held knowledge cut.
+-- Predecessor includes equal starts.
+-- As-of also requires coverage, so gaps survive deletes and no earlier winner revives.
+-- Alignment preserves left order, ties and gaps, and overlap returns all intersecting right slices in order.
+-- Splitting probes requires identical cuts, authority, staged inputs and ordering across the split.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
 -- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.
