@@ -42,7 +42,7 @@ struct InstallationGrant(Arc<InstallationWork>);
 impl InstallationAdminAuthority for InstallationGrant {
     fn authorize(&self, actor: &TenantSelector, _: InstallationAdminAction<'_>) -> Result<()> {
         self.0.admission.fetch_add(1, Ordering::Relaxed);
-        if !matches!(actor, TenantSelector::Local { realm, subject } if realm.as_str() == "cell" && subject == OWNER) {
+        if !matches!(actor, TenantSelector::Local { realm, subject, .. } if realm.as_str() == "cell" && subject == OWNER) {
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                 "Installation administration is unavailable to this account"));
         }
@@ -66,7 +66,7 @@ impl InstallationLifecycle for Installation {
     }
 
     async fn delete_installation(&self, request: proto::DeleteInstallationRequest, actor: &TenantSelector) -> Result<proto::ErasureProof> {
-        assert!(matches!(actor, TenantSelector::Local { realm, subject } if realm.as_str() == "cell" && subject == OWNER));
+        assert!(matches!(actor, TenantSelector::Local { realm, subject, .. } if realm.as_str() == "cell" && subject == OWNER));
         self.work.lookup.fetch_add(1, Ordering::Relaxed);
         if !self.present {
             return Err(Anomaly::from_code(Kind::NotFound(NotFoundKind::Database).code(), "The installation is absent"));

@@ -55,9 +55,8 @@ impl ControlKeyBirths {
         ReceiptBirth::new(database, feed, not_after, position, namespace.into_bytes(), place)
     }
 
-    /// The live binding of `key` that this principal's incarnation made, retiring one past its horizon first. A live
-    /// binding of another incarnation of the name is refused as unknown here, before its database is compared, so no
-    /// caller can be routed to its receipt.
+    /// The live binding of `key` that this principal made, retiring one past its horizon first. Control keys it by the
+    /// whole stable actor, so a local name given to another person meets no binding of its predecessor's.
     async fn active(&self, principal: &Principal, key: &[u8]) -> Result<Option<ReceiptBirth>> {
         let birth = self.unretired(principal, key).await?;
         if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }
@@ -117,10 +116,9 @@ fn require_floor(birth: &ReceiptBirth, position: u64) -> Result<()> {
     Ok(())
 }
 
-/// Control keys a binding by the actor's name selector and records the namespace of the incarnation that bound it. A
-/// credential change keeps the namespace; a mismatch is a local name given to another person retrying its
-/// predecessor's key, or a corrupt binding. Either way the original outcome is not this principal's to learn and its
-/// absence is not proven: unknown, never a receipt and never absent.
+/// Control keys a binding by the stable actor and records the namespace that actor decides under. Both name the same
+/// actor and neither reads its credential, grants or labels, so a mismatch is a corrupt binding: its outcome is unknown,
+/// never a receipt and never absent.
 fn require_incarnation(birth: &ReceiptBirth, namespace: [u8; 32]) -> Result<()> {
     if birth.namespace() != namespace { return Err(unknown()); }
     Ok(())
@@ -151,7 +149,6 @@ impl KeyBirths for ControlKeyBirths {
         }
         let current = self.current(principal, database, not_after, anchor).await.map_err(|_| unknown())?;
         let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;
-        // A concurrent bind can install another incarnation's birth after the read above.
         require_incarnation(&original, current.namespace())?;
         if original.database() == database && original.feed_key() == current.feed_key()
         {

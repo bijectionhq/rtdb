@@ -79,8 +79,10 @@ Use the Cell's name as the local authentication realm.
 
 [source,json]
 ----
-{"operation":"create","name":"kernel","pool":"local","tenant_grants":[{"kind":"local","realm":"local","subject":"kernel"}]}
+{"operation":"create","name":"kernel","pool":"local","tenant_grants":[{"kind":"local","realm":"local","subject":"kernel","incarnation":"<uuid>"}]}
 ----
+
+The `incarnation` is the one the node's `!UserList` configuration assigns `kernel`; the built-in root account's is the nil UUID.
 
 Configure the serving node to authenticate `kernel` and grant its required rights on the `kernel` database name.
 The operator request records membership with that database's birth.

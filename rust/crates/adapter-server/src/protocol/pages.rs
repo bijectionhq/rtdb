@@ -1037,7 +1037,7 @@ mod tests {
         let realm = rtdb_domain::names::CellName::try_from("home".to_owned()).unwrap();
         let recorded = WriteAdmission {
             provenance: PermitProvenance::recorded(&realm, 1, AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 9).unwrap(),
-                PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, grant: [3; 32] }).unwrap(),
+                PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, grant: [3; 32] }).unwrap(),
             client_tag: Some(ClientAdmissionTag::from_versioned(1, &[0xff, 0x00, 0xfe]).unwrap()),
         };
         let mut readable = touch(1, AdapterChange::Delete, true);

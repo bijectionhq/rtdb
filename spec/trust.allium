@@ -239,7 +239,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Trust derives receipt namespace bytes from the authenticated principal's stable actor alone: a local account's name and the incarnation its configuration assigns, an issuer-qualified OIDC subject, or a capability's stable member key in its cell.
 -- A configured account named without proof owns its account's namespace, and a capability that names no stable member, such as a pool-signed ticket, owns the namespace of its issuing root and subject key.
 -- Native, SQL and Data adapter writes of one actor share one key space and distinct actors never share one.
--- The actor's name selector (without incarnation) keys its Control birth bindings and fence lineages; a binding records the namespace of the incarnation that made it, and a later incarnation of the name meeting it answers unknown with prior use unknown, never the predecessor's outcome and never proven absence.
+-- The whole stable actor, a local account's incarnation included, keys its Control birth bindings and fence lineages, so a later incarnation of a name meets none of its predecessor's; a binding also records the namespace that made it, and a mismatch answers unknown with prior use unknown.
 -- The Erase right occupies ordinal 9, outside the two aggregate grant sets.
 -- Assigned chains constrain Erase with the independent access bit 16.
 -- Rights, label coverage, reader projection, grant identity, expiry, the bearer credential and the target database never enter those bytes, so a narrowed or widened grant, a changed label set, a reissued chain, a rotated leaf key and a new credential of the same actor keep every earlier retry key resolvable.
@@ -247,13 +247,16 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The Data adapter scopes submission receipts, reaction lanes, read marks and history pins to the same namespace, never to an account subject alone, which the same subject at another issuer or realm would share.
 -- Every configured local account carries an incarnation the operator assigns: a new one whenever the name is given to another person, the same one across password changes; the single root account has the fixed root incarnation.
 -- The cell's configured policy digest binds every local account's incarnation, so two nodes that disagree on one (and so on its namespace) never both hold the recorded revision and neither decides a configured read or write.
--- Premise (StablePrincipal, 13 N-L): an issuer-qualified OIDC subject and a local account's (name, incarnation) each name one person while any receipt decided under it is retained. OIDC issuers never reassign a subject; an operator never gives an existing incarnation to another person. A password change keeps the account, and so the namespace, by design.
--- Open (N-L2): tenant audiences, fence lineages, permit provenance and Control birth-binding owners name a local account by its realm and name only (TenantSelector::Local), so a reassigned name is admitted to its predecessor's tenant databases and fence lineages. Closing it needs the incarnation in TenantSelector::Local and its encodings (rtdb.admission.v1 Local, cell lifecycle Local, key image and copy publication selectors).
+-- Premise (StablePrincipal, 13 N-L): an issuer-qualified OIDC subject and a local account's (name, incarnation) each name one person while any receipt decided under it, tenant audience, fence lineage or permit that names it is retained. OIDC issuers never reassign a subject; an operator never gives an existing incarnation to another person. A password change keeps the account, and so the namespace, by design.
+-- Tenant audiences, fence lineages, permit provenance and Control birth-binding owners name a local account by realm, name and incarnation (TenantSelector::Local, N-L2), so a reassigned name reaches nothing its predecessor held and a password change keeps everything.
+-- The incarnation is required in every encoding of a local selector; one without it is refused, and no reader falls back to the name.
+-- A recorded permit of a local account is covered only by a configured grant to the same name at the same incarnation.
+-- A configured policy that grants to a name it does not list as a local account has no revision and serves no cell.
 -- The successor F2 candidate commits the authority epoch, deployment realm, exact authority lineage, stable actor, exact database and birth, and canonical raw grant coverage.
 -- A configured grant and a development rule use distinct authority tags, and a chain includes the issuing root and its authenticated stable member key.
 -- Local realm and exact OIDC issuer distinguish accounts with the same subject, including accounts carried by a capability.
 -- Receipt ownership, F2 candidates and terminal revocations share one canonical actor encoding and use distinct purpose prefixes.
--- Local, OIDC and key identities keep their independent type tags and bind the local realm, exact issuer or key cell.
+-- Local, OIDC and key identities keep their independent type tags and bind the local realm and incarnation, exact issuer or key cell.
 -- A different raw write label set produces a different candidate, while verb, demanded rights, and reader projection are absent from its derivation.
 -- The settlement owner uses a candidate only after establishing complete absence of a stable original binding, and the candidate supplies no permission to order.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.
@@ -263,7 +266,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A database attachment requires the tenant fact in its immutable birth or ordered first publication.
 -- A serving attachment carries that resolved fact for its lifetime.
 -- An absent tenant fact and a hidden birth both deny on nodes and read followers.
--- Local tenant selectors match a proved subject in the deployment cell's authentication realm.
+-- Local tenant selectors match a proved subject at its incarnation in the deployment cell's authentication realm.
 -- The configured in-process development owner can match the embedding's fixed local root tenant selector without minting an account credential.
 -- An FFI authentication request with a supplied username and no credential is refused before catalog work.
 -- Opening an FFI session returns the same typed denial for an absent database and a database outside the caller's authority.

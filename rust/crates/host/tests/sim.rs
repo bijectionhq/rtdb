@@ -631,9 +631,7 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
             home_account: None,
             assignment_root: None,
             genesis_databases: vec![rtdb_cell::lifecycle::desk::GenesisDatabase {
-                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_principal(
-                    rtdb_auth::ROOT_USERNAME,
-                ),
+                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_account(rtdb_auth::ROOT_USERNAME, rtdb_domain::tenant::AccountIncarnation::ROOT),
                 name: rtdb_cell_records::name::DatabaseName::parse("simdb").unwrap(),
                 database_id: db,
                 pool: Pool::new("pool-a"),

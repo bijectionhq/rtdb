@@ -217,7 +217,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
             home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
             genesis_databases: vec![GenesisDatabase {
-                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_principal(rtdb_auth::ROOT_USERNAME),
+                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_account(rtdb_auth::ROOT_USERNAME, rtdb_domain::tenant::AccountIncarnation::ROOT),
                 name: DatabaseName::parse("occupied").unwrap(),
                 database_id: target_database,
                 pool: Pool::new("pool-a"),
@@ -446,7 +446,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     fresh.fresh_tenant_disposition = Some(proto::TenantDisposition {
         disposition: Some(proto::tenant_disposition::Disposition::Restricted(proto::RestrictedTenant {
             identities: vec![proto::IdentitySelector { identity: Some(proto::identity_selector::Identity::Local(proto::identity_selector::Local {
-                realm: "cell".into(), subject: "recipient".into(),
+                realm: "cell".into(), subject: "recipient".into(), incarnation: vec![1; 16].into(),
             })) }], explicit_ceilings: Vec::new(),
         })),
     });
@@ -1194,7 +1194,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
             home_account: None,
             assignment_root: None,
             genesis_databases: vec![GenesisDatabase {
-                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_principal(rtdb_auth::ROOT_USERNAME),
+                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_account(rtdb_auth::ROOT_USERNAME, rtdb_domain::tenant::AccountIncarnation::ROOT),
                 name: DatabaseName::parse(name).unwrap(),
                 database_id,
                 pool: pool.clone(),
@@ -1233,8 +1233,8 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
     let binding = records.binding(&cell, id).await.unwrap().unwrap();
-    assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local(name))));
-    assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local("another-account"))));
+    assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: name, incarnation: rtdb_domain::tenant::AccountIncarnation::ROOT })));
+    assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "another-account", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
     let realm = rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
     assert!(binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [11; 32] })));
     assert!(!binding.access.admits(Some(rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [12; 32] })));
@@ -1306,11 +1306,14 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let request = serde_json::from_str(r#"{
         "operation":"create","name":"ledger","pool":"pool-a",
         "stale_work_bound_micros":30,
-        "tenant_grants":[{"kind":"local","realm":"memory","subject":"kernel"}]
+        "tenant_grants":[{"kind":"local","realm":"memory","subject":"kernel","incarnation":"01010101-0101-0101-0101-010101010101"}]
     }"#).unwrap();
     let Reply::Created { db: ledger, .. } = operator.request_admin(&address, request).await.unwrap()
         else { panic!("expected the commissioned database") };
-    assert!(records.binding(&cell, ledger).await.unwrap().unwrap().access.admits(Some(TenantMember::Local("kernel"))));
+    assert!(records.binding(&cell, ledger).await.unwrap().unwrap().access.admits(Some(TenantMember::Local { subject: "kernel", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
+    assert!(!records.binding(&cell, ledger).await.unwrap().unwrap().access
+        .admits(Some(TenantMember::Local { subject: "kernel", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([2; 16]) })),
+        "a reassigned name is not the audience the operator granted");
 
     let revision = std::num::NonZeroU64::MIN;
     let read = Request::ReadStaleWorkBound { founder: ledger };
@@ -1340,7 +1343,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let request = serde_json::from_str(r#"{"operation":"create","name":"other","pool":"pool-a"}"#).unwrap();
     let Reply::Created { db, .. } = operator.request_admin(&address, request).await.unwrap()
         else { panic!("expected the other database") };
-    assert!(!records.binding(&cell, db).await.unwrap().unwrap().access.admits(Some(TenantMember::Local("kernel"))));
+    assert!(!records.binding(&cell, db).await.unwrap().unwrap().access.admits(Some(TenantMember::Local { subject: "kernel", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
     assert_eq!(operator.request_admin(&address, Request::ReadStaleWorkBound { founder: db }).await.unwrap(),
         Reply::StaleWorkBound { founder: db, revision, bound_micros: None });
 

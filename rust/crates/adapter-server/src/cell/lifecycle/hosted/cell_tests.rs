@@ -164,6 +164,7 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
     let creator = rtdb_domain::tenant::TenantSelector::Local {
         realm: rtdb_domain::names::CellName::try_from(api.desk.cell().to_string()).unwrap(),
         subject: caller.principal().to_owned(),
+        incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     };
     let first = api.dispatch(&caller, Some(&creator), None, Request::Create(req.clone())).await.unwrap();
     let second = api.dispatch(&caller, Some(&creator), None, Request::Create(req)).await.unwrap();

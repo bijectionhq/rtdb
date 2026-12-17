@@ -627,7 +627,7 @@ mod tenant_admission_tests {
         for access in [
             AttachmentAccess::default(),
             AttachmentAccess::from_birth(cell.clone(), TenantAccess::Hidden),
-            AttachmentAccess::from_birth(cell.clone(), TenantAccess::restricted(TenantSelectors::for_local(cell.clone(), "orders", None).unwrap(), Default::default())),
+            AttachmentAccess::from_birth(cell.clone(), TenantAccess::restricted(TenantSelectors::for_local(cell.clone(), "orders", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(), Default::default())),
             restricted(connection_key),
         ] {
             assert!(port(access, proof, birth_key.clone()).unwrap().admit_authority(&interest).await.is_err());

@@ -187,10 +187,13 @@ Each `explicit_ceilings` entry (`cell`, `key_digest`, `rights`) extends Erase, E
 A chain under the assignment root gains that right on this database only when every signed link carries it with its Access bit; no aggregate grants either right.
 Use `{kind = "capability_key", cell = "production", key_digest = "<64 lowercase hexadecimal characters>"}` for a key-only capability holder.
 The digest names the first delegated SPKI authenticated by the cell's grant root, or the proved holder key in a directly issued operator leaf.
-Local account selectors use `kind = "local"`, the deployment cell as `realm`, and `subject`.
+Local account selectors use `kind = "local"`, the deployment cell as `realm`, `subject`, and the `incarnation` that `configured_access` assigns the account.
+A selector without an incarnation is refused, and a name given to another person under a new incarnation is not admitted to its predecessor's databases.
 OIDC selectors use `kind = "oidc"`, `issuer`, and `subject`.
 Configured accounts still need a separate name grant.
-Each declaration includes a tenant grant for its `creator`, which defaults to the built-in `rtdb` account.
+Each declaration includes a tenant grant for its `creator`, a local account's `{subject, incarnation}`.
+The default is the built-in `rtdb` root account, whose incarnation is the nil UUID.
+No account listed in `configured_access` can have that incarnation, so name the creator to admit one of them.
 Terraform outputs describe what control will commission.
 The control process waits for those pools to join, creates the empty data databases with the default seven-day history window, and reports ready after every declaration has settled.
 An exact binding is idempotent, and a conflicting binding fails control startup with a typed refusal.

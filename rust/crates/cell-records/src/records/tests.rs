@@ -789,7 +789,7 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
     assert_eq!(records.loss_record(&cell, db1).await.unwrap(), None);
 
     // Prior name-binding and fork-disposition envelopes cannot supply a tenant audience.
-    for (ver, id) in [(3, 10u128), (5, 11), (6, 12), (9, 13)] {
+    for (ver, id) in [(3, 10u128), (5, 11), (6, 12), (9, 13), (10, 14)] {
         let key = records.named_key(&cell, Db(Uuid::from_u128(id))).unwrap();
         let raw = format!(r#"{{"format":{ver},"value":{{"name":"orders","feed_key":[1]}}}}"#);
         records.store().create(key.as_str(), raw.into_bytes()).await.unwrap();
@@ -801,14 +801,16 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
 
     let old = r#"{"state":"granted","principals":["ada"]}"#;
     assert!(serde_json::from_str::<TenantAccess>(old).is_err());
-    let wire = r#"{"state":"restricted","identities":[{"kind":"local","realm":"c1","subject":"ada"}]}"#;
+    let wire = r#"{"state":"restricted","identities":[{"kind":"local","realm":"c1","subject":"ada","incarnation":"01010101-0101-0101-0101-010101010101"}]}"#;
+    assert!(serde_json::from_str::<TenantAccess>(r#"{"state":"restricted","identities":[{"kind":"local","realm":"c1","subject":"ada"}]}"#).is_err(),
+        "an audience recorded by name alone does not decode");
     let tenant = serde_json::from_str::<TenantAccess>(wire).unwrap();
     assert_eq!(serde_json::to_string(&tenant).unwrap(), wire);
     let access = rtdb_database::serving::AttachmentAccess::from_birth(
         rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), tenant,
     );
-    assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local("ada"))));
-    assert!(!access.admits(Some(rtdb_domain::tenant::TenantMember::Local("bea"))));
+    assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "ada", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
+    assert!(!access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "bea", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
     assert!(!access.admits(None));
     assert_eq!(serde_json::to_string(&TenantAccess::Hidden).unwrap(), r#"{"state":"hidden"}"#);
 }

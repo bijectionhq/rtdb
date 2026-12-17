@@ -1488,7 +1488,8 @@ struct Administrators;
 
 impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for Administrators {
     fn authorize(&self, actor: &rtdb_domain::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>) -> rtdb_value::error::Result<()> {
-        assert!(matches!(actor, rtdb_domain::tenant::TenantSelector::Local { realm, subject } if realm.as_str() == "c" && subject == "rtdb"));
+        assert!(matches!(actor, rtdb_domain::tenant::TenantSelector::Local { realm, subject, incarnation }
+            if realm.as_str() == "c" && subject == "rtdb" && *incarnation == rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])));
         assert!(matches!(action,
             rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { installation: "ledger" } | rtdb_adapter_server::admin::installation::InstallationAdminAction::Delete { installation: "ledger" }));
         Ok(())
@@ -1521,7 +1522,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: Some(TENANT.0.to_vec()) };
     let created = client.create_installation(cell.request(create.clone())).await.unwrap().into_inner();
     let control = pool.installations_at_control.lock().unwrap().clone();
-    let actor = rtdb_domain::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into() };
+    let actor = rtdb_domain::tenant::TenantSelector::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
     assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0 && request.actor == actor));
     assert_eq!(created, admin::Installation {
         installation: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),

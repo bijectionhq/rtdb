@@ -377,7 +377,7 @@ async fn a_named_fork_keeps_its_parents_tenant_access() {
     let parent = Db(Uuid::from_u128(100));
     let child = Db(Uuid::from_u128(101));
     let named = NamedRecord {
-        birth_access: Some(TenantAccess::for_local(realm, "alice").unwrap()),
+        birth_access: Some(TenantAccess::for_local(realm, "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap()),
         ..NamedRecord::new("orders")
     };
     records.create_named(&cell, parent, &named).await.unwrap();
@@ -388,8 +388,8 @@ async fn a_named_fork_keeps_its_parents_tenant_access() {
     let source = records.binding(&cell, parent).await.unwrap().unwrap();
     let fork = records.binding(&cell, child).await.unwrap().unwrap();
     assert_eq!(fork.access, source.access);
-    assert!(fork.access.admits(Some(TenantMember::Local("alice"))));
-    assert!(!fork.access.admits(Some(TenantMember::Local("bob"))));
+    assert!(fork.access.admits(Some(TenantMember::Local { subject: "alice", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
+    assert!(!fork.access.admits(Some(TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
 }
 
 #[tokio::test]
@@ -399,7 +399,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let child = Db(Uuid::from_u128(101));
     records.create_named(&Cell::new("c1"), parent, &rtdb_cell_records::records::NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::for_local(
-            rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice",
+            rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
         ).unwrap()),
         ..rtdb_cell_records::records::NamedRecord::new("orders")
     }).await.unwrap();
@@ -461,6 +461,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
                 subject: "alice".to_owned(),
+                incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             },
             None,
         ).unwrap(), ceilings: Default::default(),
@@ -470,7 +471,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     // Attach from owning principal binds pool name, claims route, and transitions ForkDisposition to Attached.
     let attach_key = ReceiptKey { issued_at_millis: 1_020, principal: "alice".into(), key: "att-1".into() };
     let excluded = rtdb_domain::tenant::TenantSelectors::for_local(
-        rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "bob", None,
+        rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(), "bob", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
     ).unwrap();
     let LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, .. } = attach_req.clone()
         else { unreachable!() };
@@ -507,6 +508,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
                 subject: "alice".to_owned(),
+                incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             },
             None,
         ).unwrap(), ceilings: Default::default(),
@@ -544,6 +546,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
                 subject: "alice".to_owned(),
+                incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             },
             None,
         ).unwrap(), ceilings: Default::default(),
@@ -570,6 +573,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from("c1".to_owned()).unwrap(),
                 subject: "alice".to_owned(),
+                incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             },
             None,
         ).unwrap(), ceilings: Default::default(),

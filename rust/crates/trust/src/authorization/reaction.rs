@@ -73,7 +73,8 @@ pub fn authorize_keyed_reaction(
         && current.incarnation() == admitted.incarnation() && tombstones.cell() == requested.cell.as_str();
     let actor = match provenance.origin() {
         PermitOrigin::Configured { actor, .. } | PermitOrigin::Capability { actor, .. } => actor.clone(),
-        PermitOrigin::Development { realm, name, .. } => TenantSelector::Local { realm: realm.clone(), subject: name.clone() },
+        PermitOrigin::Development { realm, name, incarnation, .. } =>
+            TenantSelector::Local { realm: realm.clone(), subject: name.clone(), incarnation: *incarnation },
     };
     let actor_revoked = tombstones.get(&actor::digest(Purpose::TerminalRevocation, &actor)).is_some();
     let grant_revoked = tombstones.get(&actor::authority_revocation(&requested.cell, provenance.origin())).is_some();
@@ -159,7 +160,7 @@ mod tests {
         assert_eq!(class(authorize(changed_event, position(7), &snapshot)), "anomalous");
         assert_eq!(class(authorize(target.clone(), position(6), &snapshot)), "lagging");
         let foreign = PermitProvenance::from_recorded_structure(1, position(7), PermitOrigin::Configured {
-            actor: TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "service".into() },
+            actor: TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "service".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
             grant: [3; 32],
         }).unwrap();
         assert_eq!(class(authorize_keyed_reaction(target.clone(), ExactBirth { cell: &cell, pool: &pool, database: [4; 16], key: &[5] },
@@ -187,9 +188,9 @@ mod tests {
         };
         let snapshot = PrincipalRevocations::empty(cell.to_string());
         let development = PermitProvenance::recorded(&cell, 1, position(3),
-            PermitOrigin::Development { realm: cell.clone(), name: "dev".into(), rule: [9; 32] }).unwrap();
+            PermitOrigin::Development { realm: cell.clone(), name: "dev".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), rule: [9; 32] }).unwrap();
         let capability = PermitProvenance::recorded(&cell, 1, position(3), PermitOrigin::Capability {
-            actor: TenantSelector::Local { realm: cell.clone(), subject: "svc".into() }, member: [9; 32],
+            actor: TenantSelector::Local { realm: cell.clone(), subject: "svc".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, member: [9; 32],
         }).unwrap();
         let decide = |recorded: &PermitProvenance, policy: Option<&dyn RecordedWriteCoverage>| class(authorize_keyed_reaction(
             target.clone(), ExactBirth { cell: &cell, pool: &pool, database: [4; 16], key: &[5] }, event, recorded, &[],

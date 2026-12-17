@@ -188,7 +188,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
         10,
         LifecycleRequest::Create {
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare { stale_work_bound_micros: None },
-            audience: rtdb_domain::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", None).unwrap(),
+            audience: rtdb_domain::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
             custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),
@@ -236,7 +236,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
         10,
         LifecycleRequest::Create {
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare { stale_work_bound_micros: None },
-            audience: rtdb_domain::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", None).unwrap(),
+            audience: rtdb_domain::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
             custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),

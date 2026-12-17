@@ -273,7 +273,11 @@ fn installation_selectors(
         };
         let subject = text("subject")?;
         let principal = match text("kind")?.as_str() {
-            "local" => TenantSelector::Local { realm: CellName::try_from(text("realm")?)?, subject },
+            "local" => TenantSelector::Local {
+                realm: CellName::try_from(text("realm")?)?, subject,
+                incarnation: uuid::Uuid::parse_str(&text("incarnation")?).map(|id| AccountIncarnation::from_bytes(id.into_bytes()))
+                    .map_err(|_| invalid(format!("'incarnation' in {field} must be a UUID")))?,
+            },
             "oidc" => TenantSelector::Oidc { issuer: text("issuer")?, subject },
             _ => return Err(invalid(format!("{field} requires a local or oidc identity selector"))),
         };
@@ -293,9 +297,12 @@ mod installation_tests {
     #[test]
     fn installation_grants_distinguish_issuer_realm_and_action() {
         let issuer = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
-        let local = |realm: &str| TenantSelector::Local { realm: realm.to_owned().try_into().unwrap(), subject: "operator".into() };
+        let reassigned = |realm: &str, incarnation| TenantSelector::Local {
+            realm: realm.to_owned().try_into().unwrap(), subject: "operator".into(), incarnation: AccountIncarnation::from_bytes([incarnation; 16]),
+        };
+        let local = |realm: &str| reassigned(realm, 1);
         let Yaml::Sequence(admins) = serde_yaml::from_str("[{kind: oidc, issuer: 'https://one.example', subject: operator}]").unwrap() else { panic!() };
-        let Yaml::Sequence(creators) = serde_yaml::from_str("[{kind: local, realm: one, subject: operator}]").unwrap() else { panic!() };
+        let Yaml::Sequence(creators) = serde_yaml::from_str("[{kind: local, realm: one, subject: operator, incarnation: 01010101-0101-0101-0101-010101010101}]").unwrap() else { panic!() };
         let authority = installation_administrators(Some(admins), Some(creators)).unwrap().unwrap();
         let create = Create { installation: "ledger" };
         let delete = Delete { installation: "ledger" };
@@ -304,6 +311,7 @@ mod installation_tests {
         assert!(authority.authorize(&local("one"), create).is_ok());
         assert!(authority.authorize(&local("one"), delete).is_err());
         assert!(authority.authorize(&local("two"), create).is_err());
+        assert!(authority.authorize(&reassigned("one", 2), create).is_err(), "a reassigned name loses its predecessor's grant");
     }
 }
 

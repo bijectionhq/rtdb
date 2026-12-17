@@ -168,7 +168,7 @@ impl World {
         self.running.cell.create(id).await;
         let seat = Seat::new(self.running.cell.writer(id, 2).await);
         let realm = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
-        let identities = rtdb_domain::tenant::TenantSelectors::for_local(realm.clone(), TENANT_B, None).unwrap();
+        let identities = rtdb_domain::tenant::TenantSelectors::for_local(realm.clone(), TENANT_B, rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap();
         let access = AttachmentAccess::from_birth(realm, TenantAccess::restricted(identities, Default::default()));
         let attachment = Arc::new(Attachment::new(
             HostedDatabase::new(Arc::clone(seat.handle()), self.running.cell.memory.clone())

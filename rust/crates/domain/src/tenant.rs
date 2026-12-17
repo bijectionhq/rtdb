@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::names::CellName;
 
@@ -16,11 +17,36 @@ pub const INVALID_TENANT_SELECTOR: Code = Code::new(
     "rtdb.value/tenant-selector", Kind::Incorrect(IncorrectKind::Invalid),
 );
 
-/// Durable identity selectors. The database's deployment cell is its local authentication realm.
+/// The incarnation of a local account: the operator assigns a new one whenever a name is given to another person and
+/// keeps it across password changes, so a reassigned name never owns anything its predecessor held.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AccountIncarnation(Uuid);
+
+impl AccountIncarnation {
+    /// The single root account's, which no configuration gives to anyone else.
+    pub const ROOT: Self = Self(Uuid::nil());
+
+    /// The incarnation a configuration assigns to a listed account; the nil identifier is reserved for the root account.
+    pub fn new(id: [u8; 16]) -> Result<Self> {
+        if id == *Self::ROOT.as_bytes() {
+            return Err(Anomaly::from_code(INVALID_TENANT_SELECTOR, "A configured local account incarnation must not be nil"));
+        }
+        Ok(Self::from_bytes(id))
+    }
+
+    /// The incarnation a selector names, the root account's included.
+    pub const fn from_bytes(id: [u8; 16]) -> Self { Self(Uuid::from_bytes(id)) }
+
+    pub const fn as_bytes(&self) -> &[u8; 16] { self.0.as_bytes() }
+}
+
+/// Durable identity selectors. The database's deployment cell is its local authentication realm. A local account is its
+/// name and its incarnation: a selector without one does not decode, and no reader falls back to the name.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TenantSelector {
-    Local { realm: CellName, subject: String },
+    Local { realm: CellName, subject: String, incarnation: AccountIncarnation },
     Oidc { issuer: String, subject: String },
     CapabilityKey { cell: CellName, #[serde(with = "key_hex")] key_digest: [u8; 32] },
 }
@@ -28,7 +54,7 @@ pub enum TenantSelector {
 /// A member asserted by a credential verifier or by an authenticated relay.
 #[derive(Clone, Copy, Debug)]
 pub enum TenantMember<'a> {
-    Local(&'a str),
+    Local { subject: &'a str, incarnation: AccountIncarnation },
     Oidc { issuer: &'a str, subject: &'a str },
     CapabilityKey { cell: &'a CellName, key_digest: [u8; 32] },
 }
@@ -36,7 +62,8 @@ pub enum TenantMember<'a> {
 impl TenantSelector {
     pub fn from_member(realm: &CellName, member: TenantMember<'_>) -> Option<Self> {
         match member {
-            TenantMember::Local(subject) => Some(Self::Local { realm: realm.clone(), subject: subject.to_owned() }),
+            TenantMember::Local { subject, incarnation } =>
+                Some(Self::Local { realm: realm.clone(), subject: subject.to_owned(), incarnation }),
             TenantMember::Oidc { issuer, subject } => Some(Self::Oidc { issuer: issuer.to_owned(), subject: subject.to_owned() }),
             TenantMember::CapabilityKey { cell, key_digest } if cell == realm =>
                 Some(Self::CapabilityKey { cell: cell.clone(), key_digest }),
@@ -50,7 +77,8 @@ impl TenantSelector {
             return None;
         }
         match self {
-            Self::Local { realm: local, subject } if local == realm => Some(TenantMember::Local(subject)),
+            Self::Local { realm: local, subject, incarnation } if local == realm =>
+                Some(TenantMember::Local { subject, incarnation: *incarnation }),
             Self::Oidc { issuer, subject } => Some(TenantMember::Oidc { issuer, subject }),
             Self::CapabilityKey { cell, key_digest } if cell == realm =>
                 Some(TenantMember::CapabilityKey { cell, key_digest: *key_digest }),
@@ -117,8 +145,8 @@ impl TenantSelectors {
         Self::try_from(selectors)
     }
 
-    pub fn for_local(realm: CellName, subject: &str, additional: Option<Self>) -> Result<Self> {
-        Self::provision(TenantSelector::Local { realm, subject: subject.to_owned() }, additional)
+    pub fn for_local(realm: CellName, subject: &str, incarnation: AccountIncarnation, additional: Option<Self>) -> Result<Self> {
+        Self::provision(TenantSelector::Local { realm, subject: subject.to_owned(), incarnation }, additional)
     }
 
     /// Decode an optional field whose omission is meaningful and whose present value must be an audience.
@@ -305,7 +333,8 @@ mod tests {
     fn a_rebuilt_cell_keeps_every_stable_key_ceiling_and_its_erase_grant() {
         let (source, replacement) = (cell("source"), cell("replacement"));
         let conductor = TenantSelector::CapabilityKey { cell: source.clone(), key_digest: [7; 32] };
-        let local = TenantSelector::Local { realm: source.clone(), subject: "operator".to_owned() };
+        let incarnation = AccountIncarnation::from_bytes([1; 16]);
+        let local = TenantSelector::Local { realm: source.clone(), subject: "operator".to_owned(), incarnation };
         let audience = TenantSelectors::try_from(BTreeSet::from([conductor.clone(), local.clone()])).unwrap();
         let ceilings = ExplicitCeilings::declared(
             vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &audience,
@@ -320,7 +349,32 @@ mod tests {
         assert!(moved.rights_of(&replacement, [7; 32]).erase);
         assert!(!moved.rights_of(&replacement, [7; 32]).export);
         assert!(moved_audience.admits(&replacement, TenantMember::CapabilityKey { cell: &replacement, key_digest: [7; 32] }));
-        assert!(!moved_audience.admits(&replacement, TenantMember::Local("operator")));
+        assert!(!moved_audience.admits(&replacement, TenantMember::Local { subject: "operator", incarnation }),
+            "a rebuilt cell admits no account of the same name, even at the same incarnation");
         assert!(moved_audience.selectors().any(|selector| selector == &local));
+    }
+
+    /// N-L2: an audience names the person, not the name.
+    #[test]
+    fn a_reassigned_local_name_leaves_its_predecessors_audience() {
+        let realm = cell("home");
+        let [first, second] = [1, 2].map(|byte| AccountIncarnation::from_bytes([byte; 16]));
+        let audience = TenantSelectors::for_local(realm.clone(), "alice", first, None).unwrap();
+        assert!(audience.admits(&realm, TenantMember::Local { subject: "alice", incarnation: first }));
+        assert!(!audience.admits(&realm, TenantMember::Local { subject: "alice", incarnation: second }));
+        assert!(!audience.admits(&realm, TenantMember::Local { subject: "alice", incarnation: AccountIncarnation::ROOT }));
+        assert!(!audience.contains_audience(&TenantSelectors::for_local(realm, "alice", second, None).unwrap()));
+    }
+
+    #[test]
+    fn a_local_selector_round_trips_its_incarnation_and_one_without_it_is_refused() {
+        let wire = r#"{"kind":"local","realm":"home","subject":"alice","incarnation":"01010101-0101-0101-0101-010101010101"}"#;
+        let selector: TenantSelector = serde_json::from_str(wire).unwrap();
+        assert_eq!(selector, TenantSelector::Local {
+            realm: cell("home"), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]),
+        });
+        assert_eq!(serde_json::to_string(&selector).unwrap(), wire);
+        assert!(serde_json::from_str::<TenantSelector>(r#"{"kind":"local","realm":"home","subject":"alice"}"#).is_err());
+        assert!(AccountIncarnation::new([0; 16]).is_err(), "a configuration never assigns the root incarnation");
     }
 }

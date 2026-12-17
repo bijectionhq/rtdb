@@ -33,10 +33,11 @@ pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
 
 fn actor_fields(hash: &mut Sha256, actor: &TenantSelector) {
     match actor {
-        TenantSelector::Local { realm, subject } => {
+        TenantSelector::Local { realm, subject, incarnation } => {
             hash.update([0]);
             text(hash, realm.as_str());
             text(hash, subject);
+            hash.update(incarnation.as_bytes());
         }
         TenantSelector::Oidc { issuer, subject } => {
             hash.update([1]);
@@ -125,7 +126,7 @@ mod tests {
     fn a_configured_grant_id_is_stable_and_names_every_coordinate() {
         use crate::{capability::LabelCoverage, rights::{Right, RightSet}};
         let realm = CellName::try_from("east".to_owned()).unwrap();
-        let local = TenantSelector::Local { realm: realm.clone(), subject: "service".to_owned() };
+        let local = TenantSelector::Local { realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         let read = RightSet::only(Right::Read);
         let scoped = |label: &[u8]| LabelCoverage::Only(rtdb_value::labels::LabelScope {
             read: [label.to_vec()].into(), write: Default::default(),
@@ -133,8 +134,11 @@ mod tests {
         let base = configured_grant(&local, "orders", read, &LabelCoverage::All, false);
         assert_eq!(base, configured_grant(&local, "orders", read, &LabelCoverage::All, false));
         let others = [
+            configured_grant(&TenantSelector::Local {
+                realm: realm.clone(), subject: "service".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([2; 16]),
+            }, "orders", read, &LabelCoverage::All, false),
             configured_grant(&TenantSelector::Oidc { issuer: "east".into(), subject: "service".into() }, "orders", read, &LabelCoverage::All, false),
-            configured_grant(&TenantSelector::Local { realm, subject: "other".into() }, "orders", read, &LabelCoverage::All, false),
+            configured_grant(&TenantSelector::Local { realm, subject: "other".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, "orders", read, &LabelCoverage::All, false),
             configured_grant(&local, "*", read, &LabelCoverage::All, false),
             configured_grant(&local, "orders", read.with(Right::Write), &LabelCoverage::All, false),
             configured_grant(&local, "orders", read, &scoped(b"a"), false),
@@ -147,13 +151,16 @@ mod tests {
     }
 
     #[test]
-    fn terminal_tombstones_do_not_cross_realms_issuers_or_key_actor_kinds() {
+    fn actor_addresses_do_not_cross_realms_issuers_account_incarnations_or_key_actor_kinds() {
         let east = CellName::try_from("east".to_owned()).unwrap();
         let west = CellName::try_from("west".to_owned()).unwrap();
-        let local = |realm: &CellName| TenantSelector::Local { realm: realm.clone(), subject: "service".to_owned() };
+        let holder = |realm: &CellName, incarnation| TenantSelector::Local {
+            realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([incarnation; 16]),
+        };
+        let local = |realm: &CellName| holder(realm, 1);
         let oidc = |issuer: &str| TenantSelector::Oidc { issuer: issuer.to_owned(), subject: "service".to_owned() };
         let key = |cell: &CellName| TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [17; 32] };
-        let actors = [local(&east), local(&west), oidc("https://issuer.example/"), oidc("https://issuer.example"), key(&east), key(&west)];
+        let actors = [local(&east), holder(&east, 2), local(&west), oidc("https://issuer.example/"), oidc("https://issuer.example"), key(&east), key(&west)];
         let addresses: std::collections::BTreeSet<_> = actors.iter().map(|actor| digest(Purpose::TerminalRevocation, actor)).collect();
         assert_eq!(addresses.len(), actors.len());
         for actor in &actors {
@@ -167,6 +174,6 @@ mod tests {
             assert!(![terminal, owner, candidate].contains(&fence), "a fence actor shares no digest with another purpose");
         }
         let fences: std::collections::BTreeSet<_> = actors.iter().map(|actor| digest(Purpose::FenceActor, actor)).collect();
-        assert_eq!(fences.len(), actors.len(), "fence actors never cross realms, issuers or key actor kinds");
+        assert_eq!(fences.len(), actors.len(), "fence actors never cross realms, issuers, account incarnations or key actor kinds");
     }
 }

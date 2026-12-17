@@ -552,7 +552,7 @@ pub(crate) fn identity_selector(
     use rtdb_value::error::Anomaly;
     use rtdb_domain::{
         names::CellName,
-        tenant::{INVALID_TENANT_SELECTOR, TenantSelector},
+        tenant::{AccountIncarnation, INVALID_TENANT_SELECTOR, TenantSelector},
     };
 
     let invalid = || Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector");
@@ -560,6 +560,7 @@ pub(crate) fn identity_selector(
         Identity::Local(local) => TenantSelector::Local {
             realm: CellName::try_from(local.realm)?,
             subject: local.subject,
+            incarnation: AccountIncarnation::from_bytes(local.incarnation[..].try_into().map_err(|_| invalid())?),
         },
         Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer, subject: oidc.subject },
         Identity::CapabilityKey(key) => {
@@ -631,7 +632,7 @@ fn restricted_test_audience(subjects: &[&str]) -> proto::TenantDisposition {
         disposition: Some(proto::tenant_disposition::Disposition::Restricted(proto::RestrictedTenant {
             identities: subjects.iter().map(|subject| proto::IdentitySelector {
                 identity: Some(proto::identity_selector::Identity::Local(proto::identity_selector::Local {
-                    realm: "cell".to_owned(), subject: (*subject).to_owned(),
+                    realm: "cell".to_owned(), subject: (*subject).to_owned(), incarnation: Bytes::from_static(&[1; 16]),
                 })),
             }).collect(), explicit_ceilings: Vec::new(),
         })),
@@ -1059,6 +1060,13 @@ mod tests {
         assert_eq!(tenant_disposition(None).unwrap(), None);
         assert!(tenant_disposition(Some(proto::TenantDisposition::default())).is_err());
         assert!(tenant_disposition(Some(restricted_test_audience(&[]))).is_err());
+        for incarnation in [vec![], vec![1; 15], vec![1; 17]] {
+            let mut nameless = restricted_test_audience(&["alice"]);
+            let Some(Disposition::Restricted(tenant)) = &mut nameless.disposition else { unreachable!() };
+            let Some(Identity::Local(local)) = &mut tenant.identities[0].identity else { unreachable!() };
+            local.incarnation = incarnation.into();
+            assert!(tenant_disposition(Some(nameless)).is_err(), "a local account is its name and its whole incarnation");
+        }
         assert!(tenant_disposition(Some(proto::TenantDisposition {
             disposition: Some(Disposition::Open(Open {})),
         })).is_err());
@@ -1073,7 +1081,7 @@ mod tests {
         let access = tenant_disposition(Some(declaration(vec![7; 32]))).unwrap().unwrap();
         let cell = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
         assert!(access.admits(&cell, rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [7; 32] }));
-        assert!(!access.admits(&cell, rtdb_domain::tenant::TenantMember::Local("cell")));
+        assert!(!access.admits(&cell, rtdb_domain::tenant::TenantMember::Local { subject: "cell", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }));
     }
 
     #[test]

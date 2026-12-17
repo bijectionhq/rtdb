@@ -5322,7 +5322,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     let realm = CellName::try_from("cell".to_owned()).unwrap();
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
-        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "handler".into() }, grant: [3; 32] },
+        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "handler".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, grant: [3; 32] },
     ).unwrap();
     let admitted = |submit: adapter::Submit| GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionVisibility::unrestricted())
         .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance.clone())).unwrap();
@@ -5409,7 +5409,7 @@ async fn non_keyed_firing(erase_source: bool) {
     let realm = CellName::try_from("cell".to_owned()).unwrap();
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
-        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "handler".into() }, grant: [3; 32] },
+        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "handler".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, grant: [3; 32] },
     ).unwrap();
     let admitted = |submit: adapter::Submit| GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionVisibility::unrestricted())
         .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance.clone())).unwrap();

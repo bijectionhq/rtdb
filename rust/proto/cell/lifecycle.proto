@@ -83,6 +83,9 @@ message IdentitySelector {
   message Local {
     string realm = 1;
     string subject = 2;
+    // The 16-byte incarnation the cell's configuration assigns the account; all zero for the single root account.
+    // Required: a selector without it names no account.
+    bytes incarnation = 3;
   }
   message Oidc {
     string issuer = 1;

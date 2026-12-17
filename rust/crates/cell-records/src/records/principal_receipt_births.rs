@@ -199,16 +199,19 @@ mod tests {
 
     use super::*;
 
-    fn owner(subject: &str, key: u8) -> ReceiptBirthOwner {
+    fn owner(subject: &str, key: u8) -> ReceiptBirthOwner { incarnate(subject, 1, key) }
+
+    fn incarnate(subject: &str, incarnation: u8, key: u8) -> ReceiptBirthOwner {
         ReceiptBirthOwner::new(TenantSelector::Local {
             realm: CellName::try_from("c1".to_owned()).unwrap(), subject: subject.to_owned(),
+            incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([incarnation; 16]),
         }, vec![key; 16])
     }
 
     async fn publish(records: &ControlRecords, cell: &Cell, pool: &Pool, id: u128, name: &str) -> ReceiptBirth {
         let database = Db(Uuid::from_u128(id));
         let mut birth = super::super::NamedRecord::new(name);
-        birth.birth_access = Some(TenantAccess::for_local(CellName::try_from("c1".to_owned()).unwrap(), "ada").unwrap());
+        birth.birth_access = Some(TenantAccess::for_local(CellName::try_from("c1".to_owned()).unwrap(), "ada", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap());
         records.create_named(cell, database, &birth).await.unwrap().applied().unwrap();
         records.claim_route(cell, name, pool, database, false).await.unwrap();
         ReceiptBirth::new(database, database.0.as_bytes().to_vec(), None, 7, [1; 32], rtdb_value::id::Place::Home).unwrap()
@@ -228,6 +231,22 @@ mod tests {
         assert_ne!(replacement, original);
         assert_eq!(records.receipt_birth(&cell, &owner).await.unwrap(), Some(original.clone()));
         assert_eq!(records.bind_receipt_birth(&cell, owner, replacement, &pool).await.unwrap(), original);
+    }
+
+    /// N-L2 (I3): the next holder of a name meets no binding its predecessor made under the same key, and binds its own.
+    #[tokio::test]
+    async fn a_reassigned_name_neither_reads_nor_occupies_its_predecessors_binding() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let (first, second) = (incarnate("ada", 1, 1), incarnate("ada", 2, 1));
+        let original = publish(&records, &cell, &pool, 1, "orders").await;
+        records.bind_receipt_birth(&cell, first.clone(), original.clone(), &pool).await.unwrap();
+        assert_eq!(records.receipt_birth(&cell, &second).await.unwrap(), None);
+        let own = publish(&records, &cell, &pool, 2, "accounts").await;
+        assert_eq!(records.bind_receipt_birth(&cell, second.clone(), own.clone(), &pool).await.unwrap(), own);
+        assert_eq!(records.receipt_birth(&cell, &second).await.unwrap(), Some(own));
+        assert_eq!(records.receipt_birth(&cell, &first).await.unwrap(), Some(original));
     }
 
     #[tokio::test]

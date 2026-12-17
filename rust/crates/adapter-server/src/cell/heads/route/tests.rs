@@ -92,7 +92,7 @@ async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_seale
     let fixture = Fixture::with_root_fetch(DueStore::in_memory(), None, Default::default());
     let database = DatabaseId::from(fixture.bind_with_birth_access("orders", 1, None).await.0);
     let access = rtdb_database::attached::TenantAccess::for_local(
-        rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(), "other",
+        rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(), "other", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
     ).unwrap();
     let denied = DatabaseId::from(fixture.bind_with_birth_access("other", 3, Some(access)).await.0);
     let absent = DatabaseId::from(Uuid::from_u128(2));
@@ -2651,7 +2651,7 @@ async fn a_bound_principal_reports_the_fence_actor_its_lineages_are_keyed_by() {
     let bound = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let realm = rtdb_domain::names::CellName::try_from(fixture.heads.access.cell().to_owned()).unwrap();
     let actor = bound.fence_actor().unwrap();
-    let own = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "reader".into() };
+    let own = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "reader".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
     assert_eq!(actor.digest(), rtdb_auth::fence_actor_digest(Some(own.clone())).unwrap());
     assert_eq!(actor.digest(), rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(&realm, &own)).unwrap(),
         "the operator read of the same identity resolves the same digest");

@@ -107,7 +107,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     }).await.unwrap();
     let request = LifecycleRequest::Attach {
         child, name: None, pool: source.clone(), placement: destination.clone(), reservation_receipt: owner.clone(),
-        audience: rtdb_domain::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", None).unwrap(), ceilings: Default::default(),
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(desk.cell().as_str().to_owned().try_into().unwrap(), "admin", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(), ceilings: Default::default(),
     };
     let retry = ReceiptKey { key: "attach".into(), ..owner };
     let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
@@ -216,7 +216,7 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let pool = Pool::new("p1");
     let name = DatabaseName::parse("genesis.cell.indexer").unwrap();
     let db = Db(Uuid::from_u128(12));
-    let database = GenesisDatabase { name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_principal("rtdb"), stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default() };
+    let database = GenesisDatabase { name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT), stale_work_bound_micros: None, tenant_grants: None, explicit_ceilings: Default::default() };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
@@ -251,7 +251,7 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
     let name = DatabaseName::parse("orders").unwrap();
     let db = Db(Uuid::from_u128(12));
     let database = GenesisDatabase {
-        name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_principal("alice"), stale_work_bound_micros: None, tenant_grants: None,
+        name: name.clone(), database_id: db, pool: pool.clone(), access: GenesisCreator::for_account("alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])), stale_work_bound_micros: None, tenant_grants: None,
         explicit_ceilings: Default::default(),
     };
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
@@ -259,6 +259,7 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
         birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::provision(
             rtdb_domain::tenant::TenantSelector::Local {
                 realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "bob".to_owned(),
+                incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
             }, None,
         ).unwrap(), Default::default())),
         ..rtdb_cell_records::records::NamedRecord::new(name.as_str())
@@ -271,8 +272,8 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
     assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT);
     assert!(dispatcher.0.lock().is_empty());
     let access = records.binding(&cell, db).await.unwrap().unwrap().access;
-    assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local("bob"))));
-    assert!(!access.admits(Some(rtdb_domain::tenant::TenantMember::Local("alice"))));
+    assert!(access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
+    assert!(!access.admits(Some(rtdb_domain::tenant::TenantMember::Local { subject: "alice", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
 }
 
 /// K11: a drop's deadline is the keepers' lower bound plus the bound the desk was configured with, not a default.
@@ -324,7 +325,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "claim-1".into() };
     let request = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: Some(30) },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
@@ -362,7 +363,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let db = Db(Uuid::from_u128(10));
     let req = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
@@ -384,7 +385,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     // Different request under the same key conflicts.
     let conflict = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("billing").unwrap(),
         pool: Pool::new("p1"),
@@ -402,7 +403,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     }]).unwrap();
     let outside_ceiling = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("erasable").unwrap(),
         pool: Pool::new("p1"),
@@ -419,7 +420,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     // Window exceeding policy is refused before dispatch.
     let bad_window = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("big").unwrap(),
         pool: Pool::new("p1"),
@@ -443,7 +444,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     );
     let req3 = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("secret").unwrap(),
         pool: Pool::new("p1"),
@@ -506,7 +507,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
     let db = Db(Uuid::from_u128(42));
     let req = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
@@ -562,7 +563,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let req = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: pool.clone(),
@@ -856,7 +857,7 @@ fn a_quarantine_acceptance_fingerprint_binds_the_held_seal_it_accepts() {
 fn a_create_fingerprint_binds_its_database_class() {
     let data = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
@@ -870,7 +871,7 @@ fn a_create_fingerprint_binds_its_database_class() {
     };
     let ledger = LifecycleRequest::Create {
         founder: FounderProvision::Declare { stale_work_bound_micros: None },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", None).unwrap(),
+        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
         custody_edep: None,
         name: name.clone(),
         pool: pool.clone(),

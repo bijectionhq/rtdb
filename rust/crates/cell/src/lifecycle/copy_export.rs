@@ -193,8 +193,8 @@ mod tests {
         let other_name = DatabaseName::parse("unrequested").unwrap();
         let reservation = ReceiptKey { issued_at_millis: 9, principal: "assigned:member".into(), key: "copy".into() };
         let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let audience = TenantSelectors::for_local(realm.clone(), "recipient", None).unwrap();
-        let other = TenantSelectors::for_local(realm, "other", None).unwrap();
+        let audience = TenantSelectors::for_local(realm.clone(), "recipient", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap();
+        let other = TenantSelectors::for_local(realm, "other", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap();
         let source = ExportedSource {
             source: ForkSource { parent: Db(Uuid::from_u128(29)), cut: TerminalCut { position: 7, time_micros: None } },
             birth_key: vec![27], pool, provenance: vec![1, 2, 3],

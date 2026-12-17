@@ -498,7 +498,7 @@ impl Cell {
             .ok_or_else(|| Anomaly::from_code(CREATE, "The test Control process has no operator address"))?;
         let addr = peer::advertised(&endpoint, None)?;
         let pool = owner.pool();
-        let tenant_grants = TenantSelectors::for_local(CellName::try_from(CELL.to_owned())?, "rtdb", None)?;
+        let tenant_grants = TenantSelectors::for_local(CellName::try_from(CELL.to_owned())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT, None)?;
         let reply = control.operator.request_admin(&addr, Request::Create {
             name: name.to_owned(),
             pool: pool.clone(),
@@ -530,7 +530,7 @@ impl Cell {
         let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
         let principal = "rtdb".to_owned();
         let caller = CallerScope::Pool { principal: principal.clone(), pool: pool.clone() };
-        let audience = rtdb_domain::tenant::TenantSelectors::for_local(rtdb_domain::names::CellName::try_from(CELL.to_owned())?, &principal, None)?;
+        let audience = rtdb_domain::tenant::TenantSelectors::for_local(rtdb_domain::names::CellName::try_from(CELL.to_owned())?, &principal, rtdb_domain::tenant::AccountIncarnation::ROOT, None)?;
         let desk = LifecycleDesk::new(
             rtdb_store::register::Cell::new(CELL), records, Default::default(),
             60_000, Arc::new(AllowAuthorized), Arc::new(acts), Duration::from_secs(60),

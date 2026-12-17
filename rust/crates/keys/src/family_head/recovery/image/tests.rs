@@ -47,7 +47,7 @@ fn birth() -> ImageBirth {
     let conductor = TenantSelector::CapabilityKey { cell: realm("source"), key_digest: [7; 32] };
     let identities = TenantSelectors::try_from(std::collections::BTreeSet::from([
         conductor.clone(),
-        TenantSelector::Local { realm: realm("source"), subject: "operator".into() },
+        TenantSelector::Local { realm: realm("source"), subject: "operator".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
     ])).unwrap();
     let ceilings = ExplicitCeilings::declared(
         vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &identities,
@@ -125,7 +125,7 @@ fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside
 
     let ImageAccess::Restricted { ceilings, .. } = birth().access else { unreachable!() };
     let narrower = TenantSelectors::try_from(std::collections::BTreeSet::from([
-        TenantSelector::Local { realm: realm("source"), subject: "operator".into() },
+        TenantSelector::Local { realm: realm("source"), subject: "operator".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
     ])).unwrap();
     let mut outside = base();
     outside.birth.access = ImageAccess::Restricted { identities: narrower, ceilings };

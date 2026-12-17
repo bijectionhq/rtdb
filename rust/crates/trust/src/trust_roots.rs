@@ -620,11 +620,11 @@ mod tests {
         };
         let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
         let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
-        let actor = TenantSelector::Local { realm: cell(), subject: "writer".into() };
+        let actor = TenantSelector::Local { realm: cell(), subject: "writer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         let read = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Read), now).unwrap();
         assert!(read.into_write_admission(actor.clone()).is_err());
         let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
-        let foreign = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "writer".into() };
+        let foreign = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "writer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         assert!(write.into_write_admission(foreign).is_err());
         let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
         let unassigned = TenantSelector::CapabilityKey { cell: cell(), key_digest: [5; 32] };
@@ -748,7 +748,7 @@ mod tests {
         let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
         let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
         let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
-        let actor = rtdb_domain::tenant::TenantSelector::Local { realm: cell(), subject: "writer".into() };
+        let actor = rtdb_domain::tenant::TenantSelector::Local { realm: cell(), subject: "writer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         assert!(write.into_write_admission(actor).is_err());
     }
 
@@ -989,7 +989,7 @@ mod tests {
         let admit = |labels, rights, access| fresh.admit(&chain_of(labels, rights, access), [8; 32], now).unwrap();
         let whole = admit(LabelCoverage::All, rights, access);
         use rtdb_domain::tenant::TenantSelector;
-        let actor = TenantSelector::Local { realm: cell(), subject: "preparer".into() };
+        let actor = TenantSelector::Local { realm: cell(), subject: "preparer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         let permit = whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).unwrap();
         let provenance = permit.record_copy_export().unwrap();
         assert_eq!(provenance.position(), stream.position(1).unwrap());
@@ -1004,7 +1004,7 @@ mod tests {
             .record_copy_export().unwrap();
         assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: proved, member: whole.chain_digest() });
         assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, key([99; 32]), now).is_err());
-        let wrong_realm = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "preparer".into() };
+        let wrong_realm = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "preparer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, wrong_realm, now).is_err());
         let no_export = RightSet::only(Right::Read).with(Right::ReadProtected);
         let no_protected = RightSet::only(Right::Read).with(Right::Export);
@@ -1086,7 +1086,7 @@ mod tests {
             "an extension names an audience member");
         assert!(ExplicitCeilings::declared(vec![ExplicitCeiling { identity: key(member), rights: ExtendedRights::NONE }], &audience).is_err(),
             "an extension names at least one right");
-        let local = TenantSelector::Local { realm: cell(), subject: "alice".into() };
+        let local = TenantSelector::Local { realm: cell(), subject: "alice".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         assert!(ExplicitCeilings::try_from(vec![ExplicitCeiling { identity: local, rights: ExtendedRights { erase: true, export: false } }]).is_err(),
             "accounts take Erase and Export from their configured grants");
     }

@@ -1,7 +1,7 @@
 use rtdb_value::admission::{ClientAdmissionTag};
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, IncorrectKind, Kind, Result}};
-use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector}};
+use rtdb_domain::{names::CellName, tenant::{AccountIncarnation, TenantMember, TenantSelector}};
 
 pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/rtdb.admission.v1.rs"));
@@ -48,7 +48,9 @@ fn encode_actor(selector: TenantSelector, proof: v1::Proof) -> v1::Actor {
     use v1::actor::Identity;
 
     let identity = match selector {
-        TenantSelector::Local { realm, subject } => Identity::Local(v1::Local { realm: realm.to_string(), subject }),
+        TenantSelector::Local { realm, subject, incarnation } => Identity::Local(v1::Local {
+            realm: realm.to_string(), subject, incarnation: incarnation.as_bytes().to_vec(),
+        }),
         TenantSelector::Oidc { issuer, subject } => Identity::Oidc(v1::Oidc { issuer, subject }),
         TenantSelector::CapabilityKey { cell, key_digest } => Identity::CapabilityKey(v1::CapabilityKey {
             cell: cell.to_string(), key_digest: key_digest.to_vec(),
@@ -73,6 +75,7 @@ fn decode_proved_actor(wire: &v1::Actor) -> Result<TenantSelector> {
     Ok(match wire.identity.as_ref().ok_or_else(invalid)? {
         Identity::Local(local) => TenantSelector::Local {
             realm: CellName::try_from(local.realm.clone()).map_err(|_| invalid())?, subject: local.subject.clone(),
+            incarnation: local_incarnation(local).ok_or_else(invalid)?,
         },
         Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer.clone(), subject: oidc.subject.clone() },
         Identity::CapabilityKey(key) => TenantSelector::CapabilityKey {
@@ -80,6 +83,11 @@ fn decode_proved_actor(wire: &v1::Actor) -> Result<TenantSelector> {
             key_digest: key.key_digest.as_slice().try_into().map_err(|_| invalid())?,
         },
     })
+}
+
+/// The incarnation a local identity names; a message without one names no account.
+fn local_incarnation(local: &v1::Local) -> Option<AccountIncarnation> {
+    local.incarnation.as_slice().try_into().ok().map(AccountIncarnation::from_bytes)
 }
 
 fn invalid() -> Anomaly {
@@ -97,8 +105,8 @@ impl From<&WriteAdmission> for v1::WriteAdmission {
             PermitOrigin::Capability { actor, member } => {
                 (encode_actor(actor.clone(), v1::Proof::Proved), Kind::ChainMemberDigest(member.to_vec()))
             }
-            PermitOrigin::Development { realm, name, rule } => {
-                let local = TenantSelector::Local { realm: realm.clone(), subject: name.clone() };
+            PermitOrigin::Development { realm, name, incarnation, rule } => {
+                let local = TenantSelector::Local { realm: realm.clone(), subject: name.clone(), incarnation: *incarnation };
                 (encode_actor(local, v1::Proof::Named), Kind::DevelopmentRuleId(rule.to_vec()))
             }
         };
@@ -147,7 +155,8 @@ fn open_admission_body(wire: &v1::WriteAdmission) -> Result<WriteAdmission> {
                 return Err(invalid_write_admission());
             };
             let realm = CellName::try_from(local.realm.clone()).map_err(|_| invalid_write_admission())?;
-            PermitOrigin::Development { realm, name: local.subject.clone(), rule: fixed(rule)? }
+            let incarnation = local_incarnation(local).ok_or_else(invalid_write_admission)?;
+            PermitOrigin::Development { realm, name: local.subject.clone(), incarnation, rule: fixed(rule)? }
         }
     };
     let provenance = PermitProvenance::from_recorded_structure(provenance.version, position, origin)?;
@@ -172,8 +181,17 @@ mod tests {
     fn actor_preserves_issuer_bytes_and_refuses_foreign_local_realms() {
         let home = CellName::try_from("home".to_owned()).unwrap();
         let other = CellName::try_from("other".to_owned()).unwrap();
-        let local = proved_actor(&home, TenantMember::Local("reader")).unwrap();
+        let local = proved_actor(&home, TenantMember::Local { subject: "reader", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }).unwrap();
         assert!(open_proved_actor(&local, &other).is_err());
+        assert_eq!(open_proved_actor(&local, &home).unwrap(), TenantSelector::Local {
+            realm: home.clone(), subject: "reader".into(), incarnation: AccountIncarnation::from_bytes([1; 16]),
+        });
+        for incarnation in [vec![], vec![1; 15], vec![1; 17]] {
+            let mut nameless = local.clone();
+            let Some(v1::actor::Identity::Local(account)) = &mut nameless.identity else { unreachable!() };
+            account.incarnation = incarnation;
+            assert!(open_proved_actor(&nameless, &home).is_err(), "a local actor is never opened by its name alone");
+        }
         let mut selectors = Vec::new();
         for issuer in ["https://issuer.example/team", "https://issuer.example/team/"] {
             let oidc = proved_actor(&home, TenantMember::Oidc { issuer, subject: "reader" }).unwrap();
@@ -196,7 +214,7 @@ mod tests {
             PermitOrigin::Capability {
                 actor: TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: [8; 32] }, member: [9; 32],
             },
-            PermitOrigin::Development { realm: realm.clone(), name: "rtdb".into(), rule: [10; 32] },
+            PermitOrigin::Development { realm: realm.clone(), name: "rtdb".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), rule: [10; 32] },
         ];
         for origin in origins {
             let admission = WriteAdmission {
@@ -218,7 +236,7 @@ mod tests {
         let position = AuthorityPosition::from_coordinates(2, [1; 32], [2; 16], 41).unwrap();
         let admission = WriteAdmission {
             provenance: PermitProvenance::recorded(&realm, 1, position, PermitOrigin::Development {
-                realm: realm.clone(), name: "rtdb".into(), rule: [10; 32],
+                realm: realm.clone(), name: "rtdb".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::ROOT, rule: [10; 32],
             }).unwrap(),
             client_tag: Some(ClientAdmissionTag::from_versioned(1, &[]).unwrap()),
         };

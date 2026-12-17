@@ -25,7 +25,7 @@ use minicbor::{Decoder, Encoder, encode::Error};
 use rtdb_crypto::Signer;
 use rtdb_domain::{
     names::CellName,
-    tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors},
+    tenant::{AccountIncarnation, ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors},
 };
 use rtdb_value::{
     coord::{Cut, Lsn, TimedCut},
@@ -45,7 +45,7 @@ use super::{
 use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v3";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v4";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -305,7 +305,8 @@ fn write_birth(out: &mut Cbor, birth: &ImageBirth) -> std::result::Result<(), Er
 
 fn write_selector(out: &mut Cbor, selector: &TenantSelector) -> std::result::Result<(), Error<Infallible>> {
     match selector {
-        TenantSelector::Local { realm, subject } => out.array(3)?.u8(SELECTOR_LOCAL)?.str(realm.as_str())?.str(subject)?,
+        TenantSelector::Local { realm, subject, incarnation } =>
+            out.array(4)?.u8(SELECTOR_LOCAL)?.str(realm.as_str())?.str(subject)?.bytes(incarnation.as_bytes())?,
         TenantSelector::Oidc { issuer, subject } => out.array(3)?.u8(SELECTOR_OIDC)?.str(issuer)?.str(subject)?,
         TenantSelector::CapabilityKey { cell, key_digest } =>
             out.array(3)?.u8(SELECTOR_KEY)?.str(cell.as_str())?.bytes(key_digest)?,
@@ -348,13 +349,14 @@ fn read_birth(input: &mut Decoder<'_>) -> Option<ImageBirth> {
 }
 
 fn read_selector(input: &mut Decoder<'_>) -> Option<TenantSelector> {
-    array(input, 3)?;
-    Some(match input.u8().ok()? {
-        SELECTOR_LOCAL => TenantSelector::Local {
+    let fields = input.array().ok()??;
+    Some(match (input.u8().ok()?, fields) {
+        (SELECTOR_LOCAL, 4) => TenantSelector::Local {
             realm: CellName::try_from(input.str().ok()?.to_owned()).ok()?, subject: input.str().ok()?.to_owned(),
+            incarnation: AccountIncarnation::from_bytes(fixed(input)?),
         },
-        SELECTOR_OIDC => TenantSelector::Oidc { issuer: input.str().ok()?.to_owned(), subject: input.str().ok()?.to_owned() },
-        SELECTOR_KEY => TenantSelector::CapabilityKey {
+        (SELECTOR_OIDC, 3) => TenantSelector::Oidc { issuer: input.str().ok()?.to_owned(), subject: input.str().ok()?.to_owned() },
+        (SELECTOR_KEY, 3) => TenantSelector::CapabilityKey {
             cell: CellName::try_from(input.str().ok()?.to_owned()).ok()?, key_digest: fixed(input)?,
         },
         _ => return None,

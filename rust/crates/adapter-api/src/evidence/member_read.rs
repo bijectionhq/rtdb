@@ -185,7 +185,7 @@ mod tests {
         changed_chain.grant_chain = vec![3; 32].into();
         assert!(verify(&changed_chain, request_digest(&request), member, "cell", "pool", &slot).is_err());
         let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let substituted = rtdb_wire::admission::proved_actor(&realm, rtdb_domain::tenant::TenantMember::Local("reader")).unwrap();
+        let substituted = rtdb_wire::admission::proved_actor(&realm, rtdb_domain::tenant::TenantMember::Local { subject: "reader", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }).unwrap();
         delegation.admission = Some(substituted);
         assert!(verify(&delegation, request_digest(&request), member, "cell", "pool", &slot).is_err());
 

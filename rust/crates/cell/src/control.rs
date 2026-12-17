@@ -1376,7 +1376,7 @@ mod tests {
         let cell = CellName::try_from("cell-one".to_owned()).unwrap();
         let audience = operator.audience(None).unwrap();
         assert!(audience.admits(&cell, TenantMember::CapabilityKey { cell: &cell, key_digest: [0x51; 32] }));
-        assert!(!audience.admits(&cell, TenantMember::Local("operator")));
+        assert!(!audience.admits(&cell, TenantMember::Local { subject: "operator", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }));
         assert_eq!(admitted(0x81, 0x52).caller, operator.caller);
         assert!(operator.receipt_key(WallTime::from_micros(2_000_000)).is_err());
     }

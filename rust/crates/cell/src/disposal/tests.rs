@@ -167,6 +167,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 name: Some(name.into()),
                 audience: rtdb_domain::tenant::TenantSelectors::provision(rtdb_domain::tenant::TenantSelector::Local {
                     realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "user".into(),
+                    incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
                 }, None).unwrap(),
                 ceilings: Default::default(),
                 owner: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },

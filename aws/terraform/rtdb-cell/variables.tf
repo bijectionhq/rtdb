@@ -236,15 +236,19 @@ variable "genesis_databases" {
   type = list(object({
     role                    = string
     pool_class              = string
-    creator                 = optional(string, "rtdb")
+    creator = optional(object({
+      subject     = string
+      incarnation = string
+    }), { subject = "rtdb", incarnation = "00000000-0000-0000-0000-000000000000" })
     stale_work_bound_micros = optional(number)
     tenant_grants = optional(list(object({
-      kind       = string
-      realm      = optional(string)
-      subject    = optional(string)
-      issuer     = optional(string)
-      cell       = optional(string)
-      key_digest = optional(string)
+      kind        = string
+      realm       = optional(string)
+      subject     = optional(string)
+      incarnation = optional(string)
+      issuer      = optional(string)
+      cell        = optional(string)
+      key_digest  = optional(string)
     })))
     explicit_ceilings = optional(list(object({
       cell       = string
@@ -280,16 +284,17 @@ variable "genesis_databases" {
       length(database.tenant_grants) > 0 && alltrue([for selector in database.tenant_grants :
         selector.kind == "local" ? (
           try(can(regex("^[a-z0-9-]{1,63}$", selector.realm)) && trimspace(selector.subject) != "", false) &&
+          can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", selector.incarnation)) &&
           selector.issuer == null && selector.cell == null && selector.key_digest == null
           ) : selector.kind == "oidc" ? (
           try(can(regex("^https?://", selector.issuer)) && trimspace(selector.subject) != "", false) &&
-          selector.realm == null && selector.cell == null && selector.key_digest == null
+          selector.realm == null && selector.incarnation == null && selector.cell == null && selector.key_digest == null
           ) : selector.kind == "capability_key" ? (
           can(regex("^[a-z0-9-]{1,63}$", selector.cell)) && can(regex("^[0-9a-f]{64}$", selector.key_digest)) &&
-          selector.realm == null && selector.subject == null && selector.issuer == null
+          selector.realm == null && selector.subject == null && selector.incarnation == null && selector.issuer == null
         ) : false
     ])])
-    error_message = "A present tenant_grants list requires one or more exact local, oidc, or capability_key identities."
+    error_message = "A present tenant_grants list requires one or more exact local, oidc, or capability_key identities; a local identity names its account's incarnation."
   }
   validation {
     condition = alltrue([for database in var.genesis_databases : try(
@@ -303,8 +308,12 @@ variable "genesis_databases" {
     error_message = "Each genesis database role and pool class pair must be distinct."
   }
   validation {
-    condition     = alltrue([for database in var.genesis_databases : trimspace(database.creator) != ""])
-    error_message = "Each genesis database needs one creating principal."
+    condition = alltrue([for database in var.genesis_databases : try(
+      trimspace(database.creator.subject) != "" &&
+      can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", database.creator.incarnation)),
+      false
+    )])
+    error_message = "Each genesis database needs one creating local account, named by its subject and incarnation."
   }
   validation {
     condition = alltrue([for database in var.genesis_databases :

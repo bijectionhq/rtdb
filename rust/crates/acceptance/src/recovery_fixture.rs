@@ -328,7 +328,7 @@ process:
         - name: {DATABASE}
           pool: {POOL}
           databaseId: '{id}'
-          access: {{state: granted, principals: [{USER}]}}
+          access: {{state: granted, subject: {USER}, incarnation: 00000000-0000-0000-0000-000000000001}}
     node:
       peer: '[::1]:0'
       clientPort: 0

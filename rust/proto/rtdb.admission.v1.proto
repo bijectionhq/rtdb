@@ -11,6 +11,8 @@ enum Proof {
 message Local {
   string realm = 1;
   string subject = 2;
+  // The 16-byte incarnation of the account, so a reassigned name is another actor. Required.
+  bytes incarnation = 3;
 }
 
 message Oidc {

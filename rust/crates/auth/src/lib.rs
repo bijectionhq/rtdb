@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 
 pub use oidc::{DeviceAuthorization, OidcConfig, OidcTransport};
 pub use password::PasswordHash;
+pub use rtdb_domain::tenant::AccountIncarnation;
 pub use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
     capability::{AccessTarget, Coverage, LabelCoverage},
@@ -298,29 +299,6 @@ pub enum AuthConfig {
 
 pub type Grants = BTreeMap<String, BTreeMap<String, PolicyGrant>>;
 
-/// The incarnation of a configured local account: the operator assigns a new one whenever a name is given to another
-/// person and keeps it across password changes, so a reassigned name never owns its predecessor's retry keys.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
-pub struct AccountIncarnation([u8; 16]);
-
-impl AccountIncarnation {
-    /// The single root account's ([`ROOT_USERNAME`] under `SingleRootUser` or `InsecureLocalRoot`), which no
-    /// configuration gives to anyone else. No configured local account may use it.
-    pub const ROOT: Self = Self([0; 16]);
-
-    /// A configured local account's incarnation; the nil identifier is reserved for the root account.
-    pub fn new(id: [u8; 16]) -> Result<Self> {
-        if id == Self::ROOT.0 {
-            return Err(Anomaly::from_code(crate::errors::USER_NAME, "A local account incarnation must not be nil"));
-        }
-        Ok(Self(id))
-    }
-
-    pub fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
-    }
-}
-
 /// A configured local account: its password hash, which may change, and its incarnation, which changes only when the
 /// name is given to another person.
 #[derive(Clone, Debug)]
@@ -449,21 +427,24 @@ impl AuthConfig {
     /// The canonical digest of the configured access policy this configuration grants in `realm`: the sorted
     /// configured grant ids of every configured account and the incarnation of every local account. Secrets, method
     /// rules and the node do not enter it, so every node of a cell with the same grants and accounts computes the same
-    /// digest, and two nodes that disagree on an account's incarnation (and so on its receipt namespace) never both hold
-    /// the recorded revision.
+    /// digest, and two nodes that disagree on an account's incarnation (and so on its identity) never both hold the
+    /// recorded revision. A grant to a local name the configuration does not list is refused: it would belong to whoever
+    /// next holds the name.
     pub fn policy_digest(&self, realm: &rtdb_domain::names::CellName) -> Result<[u8; 32]> {
         use rtdb_domain::tenant::TenantSelector;
 
-        let local = |subject: &str| TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned() };
+        let local = |subject: &str, incarnation| TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned(), incarnation };
         let mut ids = Vec::new();
         match self {
             Self::Disabled => {}
             Self::SingleRootUser { .. } | Self::InsecureLocalRoot => {
-                ids.extend(AccessPolicy::superuser()?.grant_ids(&local(ROOT_USERNAME)));
+                ids.extend(AccessPolicy::superuser()?.grant_ids(&local(ROOT_USERNAME, AccountIncarnation::ROOT)));
             }
             Self::UserList { users, grants, .. } => {
                 for (user, grants) in grants {
-                    ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&local(user)));
+                    let account = users.get(user).ok_or_else(|| Anomaly::from_code(crate::errors::USER_NAME,
+                        format!("The grants name '{user}', which is no listed local account")))?;
+                    ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&local(user, account.incarnation)));
                 }
                 ids.extend(users.iter().map(|(user, account)| local_incarnation_id(realm, user, account.incarnation)));
             }
@@ -483,14 +464,18 @@ impl AuthConfig {
         Ok(hash.finalize().into())
     }
 
-    /// The configured access policy of `actor` in `realm`, if this configuration names that account.
+    /// The configured access policy of `actor` in `realm`, if this configuration names that account: for a local account,
+    /// the same name at the same incarnation, so a name given to another person leaves nothing its predecessor recorded
+    /// covered by the new grants.
     fn account_policy(&self, realm: &rtdb_domain::names::CellName, actor: &rtdb_domain::tenant::TenantSelector) -> Result<Option<AccessPolicy>> {
         use rtdb_domain::tenant::TenantSelector;
 
         Ok(match (self, actor) {
-            (Self::SingleRootUser { .. } | Self::InsecureLocalRoot, TenantSelector::Local { realm: named, subject })
-                if named == realm && subject == ROOT_USERNAME => Some(AccessPolicy::superuser()?),
-            (Self::UserList { grants, .. }, TenantSelector::Local { realm: named, subject }) if named == realm => {
+            (Self::SingleRootUser { .. } | Self::InsecureLocalRoot, TenantSelector::Local { realm: named, subject, incarnation })
+                if named == realm && subject == ROOT_USERNAME && *incarnation == AccountIncarnation::ROOT => Some(AccessPolicy::superuser()?),
+            (Self::UserList { users, grants, .. }, TenantSelector::Local { realm: named, subject, incarnation })
+                if named == realm && users.get(subject).is_some_and(|account| account.incarnation == *incarnation) =>
+            {
                 grants.get(subject).map(|grants| AccessPolicy::for_account(Some(grants)))
             }
             (Self::OpenIdConnect(config), TenantSelector::Oidc { issuer, subject }) if *issuer == config.issuer_url => {
@@ -949,10 +934,11 @@ impl OidcSub {
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum AccountIdentity {
     Oidc { issuer: String, sub: OidcSub },
-    /// A local account of the node's configuration: its name, which grants and tenant audiences use, and its
+    /// A local account of the node's configuration: its name, by which the same configuration lists its grants, and its
     /// incarnation, which separates the people a name was given to. A proved account always carries the incarnation
-    /// its configuration lists; only a name trusted without proof that the configuration does not list has none, and
-    /// it holds no grant.
+    /// its configuration lists; only a name trusted without proof that the configuration does not list has none. Such
+    /// a name is no tenant member and no stable actor, and on a cell node it holds no grant
+    /// ([`AuthConfig::policy_digest`]).
     Local { name: UserName, incarnation: Option<AccountIncarnation> },
 }
 
@@ -1064,11 +1050,13 @@ fn local_incarnation_id(realm: &rtdb_domain::names::CellName, user: &str, incarn
     hash.finalize().into()
 }
 
-fn account_member(account: &AccountIdentity) -> rtdb_domain::tenant::TenantMember<'_> {
+/// The tenant identity `account` names; none for a local name without an incarnation.
+fn account_member(account: &AccountIdentity) -> Option<rtdb_domain::tenant::TenantMember<'_>> {
     use rtdb_domain::tenant::TenantMember;
     match account {
-        AccountIdentity::Local { name, .. } => TenantMember::Local(name.as_str()),
-        AccountIdentity::Oidc { issuer, sub } => TenantMember::Oidc { issuer: issuer.as_str(), subject: sub.as_str() },
+        AccountIdentity::Local { name, incarnation } =>
+            incarnation.map(|incarnation| TenantMember::Local { subject: name.as_str(), incarnation }),
+        AccountIdentity::Oidc { issuer, sub } => Some(TenantMember::Oidc { issuer: issuer.as_str(), subject: sub.as_str() }),
     }
 }
 
@@ -1164,7 +1152,7 @@ impl Principal {
             Authority::Configured { proof: AccountProof::Named, .. } => None,
             Authority::Configured { account, proof: AccountProof::Proved | AccountProof::EmbeddedOwner, .. }
             | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } =>
-                Some(account_member(account)),
+                account_member(account),
             Authority::Capability { bearer: ChainBearer::KeyOnly, capability } =>
                 capability.tenant_member_key().map(|key_digest| TenantMember::CapabilityKey {
                     cell: capability.cell(),
@@ -1181,7 +1169,8 @@ impl Principal {
 
     /// The authenticated, stable actor of this principal in `realm`: the one derivation every actor-keyed structure
     /// (permit provenance, fence lineages) uses. A key-only chain names `CapabilityKey { cell, first-delegated key }`;
-    /// a proved local or OIDC account names its issuer-qualified identity. No grant, receipt-namespace input or label
+    /// a proved local account names its realm, name and incarnation, and an OIDC account its issuer-qualified identity.
+    /// No grant, receipt-namespace input or label
     /// enters it. A named configured account, a pool-signed ticket and a chain for another cell have none.
     pub fn stable_actor(&self, realm: &rtdb_domain::names::CellName) -> Option<rtdb_domain::tenant::TenantSelector> {
         rtdb_domain::tenant::TenantSelector::from_member(realm, self.tenant_member()?)
@@ -1355,9 +1344,13 @@ impl Principal {
                 PermitOrigin::Configured { actor, grant }
             }
             AccountProof::Named => {
-                let named = rtdb_domain::tenant::TenantSelector::Local { realm: cell.realm.clone(), subject: account.subject().to_owned() };
+                let AccountIdentity::Local { name, incarnation: Some(incarnation) } = account else {
+                    return Err(authentication_required());
+                };
+                let (name, incarnation) = (name.as_str().to_owned(), *incarnation);
+                let named = rtdb_domain::tenant::TenantSelector::Local { realm: cell.realm.clone(), subject: name.clone(), incarnation };
                 let rule = policy.grant_id_on(&named, database);
-                PermitOrigin::Development { realm: cell.realm.clone(), name: account.subject().to_owned(), rule }
+                PermitOrigin::Development { realm: cell.realm.clone(), name, incarnation, rule }
             }
         };
         PermitProvenance::recorded(&cell.realm, PermitProvenance::VERSION, position, origin).map(Some)
@@ -1434,10 +1427,16 @@ mod tests {
 
     use super::*;
 
+    /// The listed local account `name` at `incarnation`.
+    fn listed(name: &str, incarnation: u8) -> BTreeMap<String, LocalAccount> {
+        let hash = PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into());
+        [(name.to_owned(), LocalAccount::new(hash, AccountIncarnation::new([incarnation; 16]).unwrap()))].into()
+    }
+
     #[test]
     fn a_configured_grant_id_names_the_deciding_entry() {
         let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let alice = rtdb_domain::tenant::TenantSelector::Local { realm, subject: "alice".into() };
+        let alice = rtdb_domain::tenant::TenantSelector::Local { realm, subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
         let read = PolicyGrant::rights(RightSet::only(Right::Read));
         let policy = AccessPolicy::with_labels(read.clone(), [("orders".to_owned(), read.clone().with_control().unwrap())].into());
         let default = policy.grant_id_on(&alice, "other");
@@ -1456,15 +1455,17 @@ mod tests {
         let grants = |rights: RightSet| -> Grants {
             [("alice".to_owned(), [("*".to_owned(), read.clone()), ("orders".to_owned(), PolicyGrant::rights(rights))].into())].into()
         };
-        let base = list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap();
-        assert_eq!(base, list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap());
-        assert_ne!(base, list(grants(RightSet::only(Right::Read).with(Right::Write)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap(),
+        assert_eq!(list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap_err().code, errors::USER_NAME,
+            "a grant names a listed account, never a name someone may hold later");
+        let base = list(grants(RightSet::only(Right::Read)), listed("alice", 1), Vec::new()).policy_digest(&realm).unwrap();
+        assert_eq!(base, list(grants(RightSet::only(Right::Read)), listed("alice", 1), Vec::new()).policy_digest(&realm).unwrap());
+        assert_ne!(base, list(grants(RightSet::only(Right::Read).with(Right::Write)), listed("alice", 1), Vec::new()).policy_digest(&realm).unwrap(),
             "a changed grant is a new revision");
         let other = CellName::try_from("other".to_owned()).unwrap();
-        assert_ne!(base, list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&other).unwrap(),
+        assert_ne!(base, list(grants(RightSet::only(Right::Read)), listed("alice", 1), Vec::new()).policy_digest(&other).unwrap(),
             "the digest is realm-scoped");
         let removed: Grants = [("alice".to_owned(), [("*".to_owned(), read.clone())].into())].into();
-        assert_ne!(base, list(removed, BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap(), "a removed grant is a new revision");
+        assert_ne!(base, list(removed, listed("alice", 1), Vec::new()).policy_digest(&realm).unwrap(), "a removed grant is a new revision");
         assert_eq!(AuthConfig::Disabled.policy_digest(&realm).unwrap(), list(Grants::new(), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap(),
             "no configured account grants nothing either way");
         assert_eq!(AuthConfig::InsecureLocalRoot.policy_digest(&realm).unwrap(),
@@ -1505,11 +1506,11 @@ mod tests {
 
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         let with = |rights: RightSet, labels: LabelCoverage| AuthConfig::UserList {
-            users: BTreeMap::new(), rules: Vec::new(),
+            users: listed("alice", 1), rules: Vec::new(),
             grants: [("alice".to_owned(), [("orders".to_owned(), PolicyGrant { rights, labels, control: DatabaseControl::Denied })].into())].into(),
         };
         let write = RightSet::only(Right::Write);
-        let alice = TenantSelector::Local { realm: realm.clone(), subject: "alice".into() };
+        let alice = TenantSelector::Local { realm: realm.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
         let decide = |config: AuthConfig, labels: &[Vec<u8>]| {
             let digest = config.policy_digest(&realm).unwrap();
             RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &digest).unwrap()
@@ -1521,11 +1522,17 @@ mod tests {
         let scoped = LabelCoverage::Only(LabelScope { read: Default::default(), write: [b"eu".to_vec()].into() });
         assert!(decide(with(write, scoped.clone()), &[b"eu".to_vec()]));
         assert!(!decide(with(write, scoped), &[b"us".to_vec()]), "a narrowed write scope withdraws an uncovered label");
-        let other = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "alice".into() };
+        let other = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
         let config = with(write, LabelCoverage::All);
         let digest = config.policy_digest(&realm).unwrap();
         let policy = RecordedConfiguredPolicy::verified(Arc::new(config.clone()), realm.clone(), "orders".into(), &digest).unwrap();
         assert!(!policy.covers_write(&other, &[]), "an actor of another realm is never covered");
+        assert!(policy.covers_write(&alice, &[]));
+        let AuthConfig::UserList { rules, grants, .. } = config.clone() else { unreachable!() };
+        let reassigned = AuthConfig::UserList { users: listed("alice", 2), rules, grants };
+        let digest = reassigned.policy_digest(&realm).unwrap();
+        let policy = RecordedConfiguredPolicy::verified(Arc::new(reassigned), realm.clone(), "orders".into(), &digest).unwrap();
+        assert!(!policy.covers_write(&alice, &[]), "the same grant to a reassigned name covers nothing its predecessor recorded");
         let drift = RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &[9; 32]).err().unwrap();
         assert_eq!(drift.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift));
     }
@@ -1540,7 +1547,7 @@ mod tests {
             ("rows".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected))),
         ];
         let config = AuthConfig::UserList {
-            users: BTreeMap::new(), rules: Vec::new(), grants: [("alice".to_owned(), grants.into())].into(),
+            users: listed("alice", 1), rules: Vec::new(), grants: [("alice".to_owned(), grants.into())].into(),
         };
         let recorded = Arc::new(RecordedPolicy(Mutex::new(config.policy_digest(&realm).unwrap())));
         let auth = Authenticator::open_in_cell(
@@ -1561,7 +1568,7 @@ mod tests {
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         let rights = RightSet::only(Right::Read).with(Right::Write);
         let config = AuthConfig::UserList {
-            users: BTreeMap::new(), rules: Vec::new(),
+            users: listed("alice", 1), rules: Vec::new(),
             grants: [("alice".to_owned(), [("orders".to_owned(), PolicyGrant::rights(rights))].into())].into(),
         };
         let recorded = Arc::new(RecordedPolicy(Mutex::new(config.policy_digest(&realm).unwrap())));
@@ -1576,14 +1583,14 @@ mod tests {
         alice.authorize_scoped("orders", Right::Write).unwrap();
         alice.revalidate(Timestamp(0)).await.unwrap();
         let provenance = alice.configured_provenance("orders").unwrap().unwrap();
-        let actor = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "alice".into() };
+        let actor = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
         assert_eq!(provenance.origin(), &PermitOrigin::Configured {
             grant: rtdb_trust::actor::configured_grant(&actor, "orders", rights, &LabelCoverage::All, false), actor,
         });
         assert_eq!(provenance.position(), AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3).unwrap());
         let named = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
         assert!(matches!(named.configured_provenance("orders").unwrap().unwrap().origin(),
-            PermitOrigin::Development { name, .. } if name == "alice"), "a named account records a development origin");
+            PermitOrigin::Development { name, incarnation, .. } if name == "alice" && *incarnation == AccountIncarnation::from_bytes([1; 16])), "a named account records a development origin");
 
         *recorded.0.lock().unwrap() = [9; 32];
         let drift = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift);
@@ -1679,6 +1686,34 @@ mod tests {
         let reassigned = verified_incarnation("alice", 2, "one", grants()).await;
         assert_eq!(first.receipt_namespace(), rotated.receipt_namespace(), "a password change keeps the key space");
         assert_ne!(first.receipt_namespace(), reassigned.receipt_namespace(), "a reassigned name is another key space");
+    }
+
+    /// N-L2 (I1, I2): the tenant member and the stable actor, which key audiences, fence lineages, permits and birth
+    /// bindings, survive a password change and never pass to the next holder of the name.
+    #[tokio::test]
+    async fn a_reassigned_local_name_is_another_actor_and_a_password_change_is_not() {
+        use rtdb_domain::tenant::TenantSelectors;
+
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let first = verified_incarnation("alice", 1, "one", BTreeMap::new()).await;
+        let rotated = verified_incarnation("alice", 1, "two", BTreeMap::new()).await;
+        let reassigned = verified_incarnation("alice", 2, "one", BTreeMap::new()).await;
+        assert_eq!(first.stable_actor(&cell), rotated.stable_actor(&cell));
+        assert_eq!(first.fence_actor(&cell).unwrap(), rotated.fence_actor(&cell).unwrap());
+        assert_ne!(first.stable_actor(&cell), reassigned.stable_actor(&cell));
+        assert_ne!(first.fence_actor(&cell).unwrap(), reassigned.fence_actor(&cell).unwrap());
+        let audience = TenantSelectors::provision(first.stable_actor(&cell).unwrap(), None).unwrap();
+        assert!(audience.admits(&cell, rotated.tenant_member().unwrap()));
+        assert!(!audience.admits(&cell, reassigned.tenant_member().unwrap()));
+    }
+
+    /// C07-2: a name trusted without proof that the configuration does not list has no incarnation, so it is nobody's
+    /// tenant member.
+    #[test]
+    fn a_local_account_without_an_incarnation_is_no_tenant_member() {
+        let name = UserName::new("alice").unwrap();
+        assert!(account_member(&AccountIdentity::Local { name: name.clone(), incarnation: None }).is_none());
+        assert!(account_member(&AccountIdentity::Local { name, incarnation: Some(AccountIncarnation::ROOT) }).is_some());
     }
 
     /// 13 N12: one actor keeps one retry-key space across grant narrowing and widening and label changes, so a key
@@ -1869,7 +1904,7 @@ mod tests {
         let key = TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] };
         assert_eq!(named_stable_actor(&cell, &key), Some(key.clone()));
         assert_eq!(named_stable_actor(&other, &key), None);
-        assert_eq!(named_stable_actor(&cell, &TenantSelector::Local { realm: other.clone(), subject: "alice".into() }), None);
+        assert_eq!(named_stable_actor(&cell, &TenantSelector::Local { realm: other.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }), None);
         let oidc = TenantSelector::Oidc { issuer: "https://issuer.example".into(), subject: "svc".into() };
         assert_eq!(named_stable_actor(&cell, &oidc), Some(oidc.clone()));
         assert_eq!(named_stable_actor(&cell, &TenantSelector::Oidc { issuer: "issuer".into(), subject: "svc".into() }), None);
@@ -1950,7 +1985,7 @@ mod tests {
 
         let alice = verified_user("alice", BTreeMap::new()).await;
         assert_eq!(alice.fence_actor(&cell).unwrap(), rtdb_trust::actor::digest(rtdb_trust::actor::Purpose::FenceActor,
-            &rtdb_domain::tenant::TenantSelector::Local { realm: cell.clone(), subject: "alice".into() }));
+            &rtdb_domain::tenant::TenantSelector::Local { realm: cell.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }));
         assert_ne!(alice.fence_actor(&cell).unwrap(), alice.fence_actor(&other_cell).unwrap());
         let own = alice.fence_enrollment_read(&cell, alice.fence_actor(&cell).unwrap()).unwrap();
         assert!(own.into_answer_release(TestMonotonic.now(), now).unwrap().windows().is_empty());

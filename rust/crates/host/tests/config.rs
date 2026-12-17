@@ -216,10 +216,11 @@ fn the_retired_reader_scope_grant_field_is_refused() {
 
 #[test]
 fn installation_administration_grants_require_explicit_principals() {
-    let local = "installationAdminPrincipals: [{kind: local, realm: cell, subject: automation}]";
+    let local = "installationAdminPrincipals: [{kind: local, realm: cell, subject: automation, incarnation: 01010101-0101-0101-0101-010101010101}]";
     let issuer = "installationCreatePrincipals: [{kind: oidc, issuer: 'https://issuer.example/team/', subject: automation}]";
     assert!(decode(local).is_ok());
     assert!(decode(&format!("{local}\nflightSql: null")).is_ok());
+    assert!(decode("installationAdminPrincipals: [{kind: local, realm: cell, subject: automation}]").is_err());
     assert!(decode("installationAdminPrincipals: [automation]").is_err());
     assert!(decode("installationAdminPrincipals: [123]").is_err());
     assert!(decode("installationAdminPrincipals: [' ']").is_err());

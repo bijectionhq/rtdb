@@ -645,7 +645,7 @@ impl Node {
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
             access: rtdb_database::attached::TenantAccess::for_local(
-                rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb",
+                rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,
             )?,
             claim: IdClaim::First,
             custody_edep: None,

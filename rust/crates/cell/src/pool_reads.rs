@@ -327,7 +327,7 @@ mod tests {
         records.create_named(&cell, unprovisioned, &NamedRecord::new("unprovisioned")).await.unwrap();
         records.create_named(&cell, provisioned, &NamedRecord {
             birth_access: Some(TenantAccess::restricted(rtdb_domain::tenant::TenantSelectors::for_local(
-                rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), "alice", None,
+                rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
             ).unwrap(), Default::default())),
             ..NamedRecord::new("provisioned")
         }).await.unwrap();
@@ -338,11 +338,11 @@ mod tests {
             cell, pool, registers, log: host.logs().observer_pool(), opener: host.storage().clone(),
             max_followed: 1,
         });
-        let absent = reads.admit("absent", Some(rtdb_domain::tenant::TenantMember::Local("bob")), None).await.unwrap_err();
+        let absent = reads.admit("absent", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err();
         assert!(absent.is_gone());
-        assert_eq!(reads.admit("unprovisioned", Some(rtdb_domain::tenant::TenantMember::Local("bob")), None).await.unwrap_err(), absent);
-        assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local("bob")), None).await.unwrap_err(), absent);
-        assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local("alice")), None).await.unwrap().0, DatabaseId::from(provisioned.0));
+        assert_eq!(reads.admit("unprovisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err(), absent);
+        assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err(), absent);
+        assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "alice", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap().0, DatabaseId::from(provisioned.0));
     }
 
     #[tokio::test]

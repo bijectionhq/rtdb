@@ -44,7 +44,7 @@ locals {
           databaseId           = database.database_id
           name                 = database.name
           pool                 = database.pool
-          access               = { state = "granted", principals = [local.genesis_declarations[key].creator] }
+          access               = merge({ state = "granted" }, local.genesis_declarations[key].creator)
           staleWorkBoundMicros = local.genesis_declarations[key].stale_work_bound_micros
           }, local.genesis_declarations[key].tenant_grants == null ? {} : {
           tenantGrants = [for selector in local.genesis_declarations[key].tenant_grants : {

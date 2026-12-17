@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use rtdb_value::{admission::ClientAdmissionTag, error::{Anomaly, IncorrectKind, Kind, Result}, hash::Digest as Coordinate};
 
-use crate::{names::CellName, tenant::TenantSelector};
+use crate::{names::CellName, tenant::{AccountIncarnation, TenantSelector}};
 
 /// A sampled point in the authority's authenticated stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +35,8 @@ impl AuthorityPosition {
 pub enum PermitOrigin {
     Configured { actor: TenantSelector, grant: Coordinate },
     Capability { actor: TenantSelector, member: Coordinate },
-    Development { realm: CellName, name: String, rule: Coordinate },
+    /// A listed local account named without proof.
+    Development { realm: CellName, name: String, incarnation: AccountIncarnation, rule: Coordinate },
 }
 
 /// Data recorded when a Permit orders an event. This structure confers no authority.

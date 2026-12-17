@@ -66,7 +66,9 @@ A capability that carries an OIDC account revalidates the account proof as well 
 Trust owns the byte encoding of receipt namespaces.
 Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
 A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_namespace::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
-`AuthConfig::policy_digest` binds every local account's incarnation beside the configured grant ids.
+`TenantSelector::Local`, `TenantMember::Local` and `PermitOrigin::Development` carry that incarnation too, so tenant audiences, fence lineages, permit provenance and Control birth-binding owners name the person and never the name.
+Every decoder requires it and none falls back to the name; a local name without an incarnation is no tenant member and no stable actor.
+`AuthConfig::policy_digest` binds every local account's incarnation beside the configured grant ids, and refuses a grant to a name the configuration does not list.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
 The shared decoder reads optional `erase` and `export` booleans beside `access` and `labels` on each `!UserList` database grant.
 Each defaults to false and enters the policy digest through its own right bit.

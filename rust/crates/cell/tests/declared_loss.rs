@@ -177,7 +177,7 @@ fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleAc
 }
 
 async fn publish_source(heads: &QuietHeads, acts: &LifecycleActs, records: &ControlRecords, db: Db, name: &DatabaseName) {
-    let access = TenantAccess::for_local(CellName::try_from(acts.cell().to_string()).unwrap(), "alice").unwrap();
+    let access = TenantAccess::for_local(CellName::try_from(acts.cell().to_string()).unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap();
     let named = NamedRecord { birth_access: Some(access), ..NamedRecord::new(name.as_str()) };
     records.create_named(acts.cell(), db, &named).await.unwrap();
     records.bind_name(acts.cell(), acts.pool(), name.as_str(), db, RouteClaim::Claim).await.unwrap();
@@ -209,8 +209,8 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
             let source = records.binding(acts.cell(), db).await.unwrap().unwrap();
             let successor = records.binding(acts.cell(), successor).await.unwrap().unwrap();
             assert_eq!(successor.access, source.access);
-            assert!(successor.access.admits(Some(TenantMember::Local("alice"))));
-            assert!(!successor.access.admits(Some(TenantMember::Local("bob"))));
+            assert!(successor.access.admits(Some(TenantMember::Local { subject: "alice", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
+            assert!(!successor.access.admits(Some(TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
         })
     });
 }

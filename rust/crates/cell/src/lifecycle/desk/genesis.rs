@@ -5,7 +5,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::PoolName;
-use rtdb_domain::tenant::TenantSelectors;
+use rtdb_domain::tenant::{AccountIncarnation, TenantSelectors};
 use serde::{Deserialize, Serialize};
 
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
@@ -13,16 +13,17 @@ use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord, NamedRecord};
 
-/// The one local creator selected by the deployment for this genesis database.
+/// The one local account the deployment selects as this genesis database's creator: its name and its incarnation, the
+/// nil UUID for the single root account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GenesisCreator {
-    Granted { principals: BTreeSet<String> },
+    Granted { subject: String, incarnation: AccountIncarnation },
 }
 
 impl GenesisCreator {
-    pub fn for_principal(principal: impl Into<String>) -> Self {
-        Self::Granted { principals: [principal.into()].into() }
+    pub fn for_account(subject: impl Into<String>, incarnation: AccountIncarnation) -> Self {
+        Self::Granted { subject: subject.into(), incarnation }
     }
 }
 
@@ -53,7 +54,11 @@ impl GenesisDatabase {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
                     "Genesis databases need distinct names and distinct, non-nil database ids"));
             }
-            database.creator()?;
+            let GenesisCreator::Granted { subject, .. } = &database.access;
+            if subject.trim().is_empty() || subject.contains('\0') {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
+                    "A genesis database requires a named creating account"));
+            }
             // The creator is a local account, so every capability key an extension names is one of the tenant grants.
             let granted = database.explicit_ceilings.is_empty() || database.tenant_grants.as_ref()
                 .is_some_and(|grants| database.explicit_ceilings.require_within(grants).is_ok());
@@ -70,18 +75,11 @@ impl GenesisDatabase {
             format!("Genesis database {} ({}) conflicts with a prior binding or declaration", self.name, self.database_id))
     }
 
-    fn creator(&self) -> Result<&str> {
-        let invalid = || Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
-            "A genesis database requires exactly one creating principal");
-        let GenesisCreator::Granted { principals } = &self.access;
-        if principals.len() != 1 { return Err(invalid()); }
-        principals.first().map(String::as_str)
-            .filter(|principal| !principal.trim().is_empty() && !principal.contains('\0'))
-            .ok_or_else(invalid)
-    }
-
     fn audience(&self, cell: &Cell) -> Result<TenantSelectors> {
-        TenantSelectors::for_local(rtdb_domain::names::CellName::try_from(cell.to_string())?, self.creator()?, self.tenant_grants.clone())
+        let GenesisCreator::Granted { subject, incarnation } = &self.access;
+        TenantSelectors::for_local(
+            rtdb_domain::names::CellName::try_from(cell.to_string())?, subject, *incarnation, self.tenant_grants.clone(),
+        )
     }
 
     pub(super) fn birth_access(&self, cell: &Cell) -> Result<TenantAccess> {

@@ -470,7 +470,7 @@ fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
         "    genesisDatabases:\n",
         "      - name: genesis.cell.indexer\n",
         "        pool: pool-a\n",
-        "        access: {state: granted, principals: [rtdb]}\n",
+        "        access: {state: granted, subject: rtdb, incarnation: '00000000-0000-0000-0000-000000000000'}\n",
         "        staleWorkBoundMicros: 2592000000000\n",
         "        tenantGrants:\n",
         "          - {kind: capability_key, cell: local, key_digest: 'abababababababababababababababababababababababababababababababab'}\n",
@@ -481,7 +481,7 @@ fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
     assert_eq!(database.name.as_str(), "genesis.cell.indexer");
     assert_eq!(database.pool.as_str(), "pool-a");
     assert_eq!(database.stale_work_bound_micros, Some(2_592_000_000_000));
-    assert_eq!(database.access, rtdb_cell::lifecycle::desk::GenesisCreator::for_principal("rtdb"));
+    assert_eq!(database.access, rtdb_cell::lifecycle::desk::GenesisCreator::for_account("rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT));
     let cell = rtdb_domain::names::CellName::try_from("local".to_owned()).unwrap();
     let access = database.tenant_grants.as_ref().unwrap();
     assert!(access.admits(&cell, rtdb_domain::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [0xab; 32] }));

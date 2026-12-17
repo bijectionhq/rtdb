@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use minicbor::Encoder;
 use rtdb_value::{error::Result};
-use rtdb_domain::{names::{CellName, PoolName}, tenant::TenantSelector};
+use rtdb_domain::{names::{CellName, PoolName}, tenant::{AccountIncarnation, TenantSelector}};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -25,7 +25,7 @@ pub struct ExactBirth<'a> {
 
 /// The immutable account identity available from verified proof.
 pub enum Account<'a> {
-    Local { realm: &'a CellName, subject: &'a str },
+    Local { realm: &'a CellName, subject: &'a str, incarnation: AccountIncarnation },
     Oidc { issuer: &'a str, subject: &'a str },
 }
 
@@ -92,7 +92,7 @@ pub fn candidate_for_configured(
 
 fn check_birth(birth: &ExactBirth<'_>, account: Option<&Account<'_>>) -> Result<()> {
     let in_realm = match account {
-        Some(Account::Local { realm, subject }) => *realm == birth.cell && !subject.is_empty(),
+        Some(Account::Local { realm, subject, .. }) => *realm == birth.cell && !subject.is_empty(),
         Some(Account::Oidc { issuer, subject }) => !issuer.is_empty() && !subject.is_empty(),
         None => true,
     };
@@ -105,7 +105,8 @@ fn check_birth(birth: &ExactBirth<'_>, account: Option<&Account<'_>>) -> Result<
 impl Account<'_> {
     fn selector(self) -> TenantSelector {
         match self {
-            Self::Local { realm, subject } => TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned() },
+            Self::Local { realm, subject, incarnation } =>
+                TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned(), incarnation },
             Self::Oidc { issuer, subject } => TenantSelector::Oidc { issuer: issuer.to_owned(), subject: subject.to_owned() },
         }
     }

@@ -161,7 +161,7 @@ impl Authorized<DatabaseTarget> {
         let position = target.position.ok_or_else(invalid_grant)?;
         let exact_actor = match actor.member_in(&target.cell) {
             Some(TenantMember::CapabilityKey { key_digest, .. }) => target.member_key == Some(key_digest),
-            Some(TenantMember::Local(_) | TenantMember::Oidc { .. }) => true,
+            Some(TenantMember::Local { .. } | TenantMember::Oidc { .. }) => true,
             None => false,
         };
         if !decision::write_admission(

@@ -229,13 +229,13 @@ mod attachment_access_tests {
         let access = AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities, Default::default()));
         assert!(access.admits(member));
         assert!(!access.admits(None));
-        assert!(!access.admits(Some(TenantMember::Local("cell"))));
+        assert!(!access.admits(Some(TenantMember::Local { subject: "cell", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) })));
         assert!(!access.admits(Some(TenantMember::CapabilityKey { cell: &other, key_digest: key })));
         assert!(!access.admits(Some(TenantMember::CapabilityKey { cell: &realm, key_digest: [6; 32] })));
         assert!(!AttachmentAccess::default().admits(member));
         assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::Hidden).admits(member));
         let identities = rtdb_domain::tenant::TenantSelectors::provision(
-            rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "tenant".to_owned() },
+            rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "tenant".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
             None,
         ).unwrap();
         assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(identities, Default::default())).admits(member));

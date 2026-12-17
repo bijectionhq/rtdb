@@ -73,7 +73,10 @@ In a cell, state the nodes' `authn` grants to the control process as `process.co
 The control process records the policy's digest in the cell's grant-root stream, and a node whose own grants differ refuses every configured-grant read and write with `rtdb.multi/grant-roots`.
 Secrets, method rules and the node do not enter the digest; omission records the default `authn`, which configures no account.
 Each `!UserList` account is `{incarnation: <uuid>, password: !Argon2id|!BCrypt <hash>}`.
-Its incarnation enters the digest and the account's receipt namespace: keep it across password changes, and assign a new one whenever a name is given to another person, so the new holder is never answered the previous holder's retried writes.
+Its incarnation enters the digest and is part of the account's identity: keep it across password changes, and assign a new one whenever a name is given to another person.
+The new holder then reaches none of the previous holder's tenant databases, fence lineages, recorded permits or retried writes.
+Tenant grants and installation administrators name a local account as `{kind: local, realm: <cell>, subject: <name>, incarnation: <uuid>}`; a selector without the incarnation is refused.
+On a cell node a grant to a name that `users` does not list is refused.
 Cell Attach records the admitted audience when it publishes a prepared fork.
 A capability-key selector names the cell and the SHA-256 digest of the first delegated key's canonical SPKI.
 For a direct operator-root leaf, the selector uses the TLS-proved leaf key.

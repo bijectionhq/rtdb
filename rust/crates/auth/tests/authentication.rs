@@ -83,7 +83,7 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     assert!(named.tenant_member().is_none());
     let owner = trust.authenticate_default_trust().unwrap();
     assert!(owner.proved_account().is_none());
-    assert!(matches!(owner.tenant_member(), Some(rtdb_domain::tenant::TenantMember::Local("rtdb"))));
+    assert!(matches!(owner.tenant_member(), Some(rtdb_domain::tenant::TenantMember::Local { subject: "rtdb", incarnation: rtdb_domain::tenant::AccountIncarnation::ROOT })));
     assert!(principal.proved_account().is_some());
     assert!(named.authorize_control("rtdb").is_ok());
     assert!(principal.authorize_control("rtdb").is_ok());

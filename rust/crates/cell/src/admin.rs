@@ -251,7 +251,7 @@ mod tests {
             assert!(serde_json::from_str::<Request>(&wire).is_err(), "{refused}");
         }
         let local = wire.replace(&format!(r#"{{"identity":{{"kind":"capability_key","cell":"cell","key_digest":"{key}"}}"#),
-            r#"{"identity":{"kind":"local","realm":"cell","subject":"alice"}"#);
+            r#"{"identity":{"kind":"local","realm":"cell","subject":"alice","incarnation":"01010101-0101-0101-0101-010101010101"}"#);
         assert!(serde_json::from_str::<Request>(&local).is_err(), "an account takes Erase and Export from configured grants");
     }
 

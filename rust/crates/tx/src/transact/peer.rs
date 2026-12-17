@@ -118,7 +118,7 @@ mod tests {
         use rtdb_domain::{admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::TenantSelector};
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         PermitProvenance::recorded(&realm, PermitProvenance::VERSION, AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3).unwrap(),
-            PermitOrigin::Capability { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, member: [4; 32] }).unwrap()
+            PermitOrigin::Capability { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, member: [4; 32] }).unwrap()
     }
 
     #[test]

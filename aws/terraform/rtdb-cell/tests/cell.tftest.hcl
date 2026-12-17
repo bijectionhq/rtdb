@@ -1136,7 +1136,7 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
       {
         role                    = "maintenance"
         pool_class              = "cell"
-        creator                 = "maintenance-owner"
+        creator                 = { subject = "maintenance-owner", incarnation = "01010101-0101-0101-0101-010101010101" }
         stale_work_bound_micros = 2592000000000
         tenant_grants = [{
           kind       = "capability_key"
@@ -1171,7 +1171,11 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
         databaseId           = database.database_id
         name                 = database.name
         pool                 = database.pool
-        access               = { state = "granted", principals = [database.name == "genesis.cell.maintenance" ? "maintenance-owner" : "rtdb"] }
+        access = merge({ state = "granted" }, database.name == "genesis.cell.maintenance" ? {
+          subject = "maintenance-owner", incarnation = "01010101-0101-0101-0101-010101010101"
+          } : {
+          subject = "rtdb", incarnation = "00000000-0000-0000-0000-000000000000"
+        })
         staleWorkBoundMicros = database.name == "genesis.cell.maintenance" ? 2592000000000 : null
         }, database.name == "genesis.cell.maintenance" ? {
         tenantGrants = [{

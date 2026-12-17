@@ -12,7 +12,7 @@ use minicbor::{Decoder, Encoder, data::Type};
 use rtdb_crypto::{KeyDigest, PublicKey, signed::{Signable, Signed}};
 use rtdb_domain::{
     names::CellName,
-    tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors},
+    tenant::{AccountIncarnation, ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors},
 };
 use rtdb_value::error::{Anomaly, Result};
 
@@ -81,7 +81,8 @@ fn encode<'a>(encoder: &'a mut Encoder<Vec<u8>>, publication: &CopyPublication) 
 
 fn encode_selector<'a>(encoder: &'a mut Encoder<Vec<u8>>, selector: &TenantSelector) -> Encoded<'a> {
     match selector {
-        TenantSelector::Local { realm, subject } => encoder.array(3)?.u8(0)?.str(realm.as_str())?.str(subject),
+        TenantSelector::Local { realm, subject, incarnation } =>
+            encoder.array(4)?.u8(0)?.str(realm.as_str())?.str(subject)?.bytes(incarnation.as_bytes()),
         TenantSelector::Oidc { issuer, subject } => encoder.array(3)?.u8(1)?.str(issuer)?.str(subject),
         TenantSelector::CapabilityKey { cell, key_digest } => encoder.array(3)?.u8(2)?.str(cell.as_str())?.bytes(key_digest),
     }
@@ -123,13 +124,14 @@ fn decode(decoder: &mut Decoder<'_>) -> Option<CopyPublication> {
 }
 
 fn decode_selector(decoder: &mut Decoder<'_>) -> Option<TenantSelector> {
-    if decoder.array().ok()? != Some(3) {
-        return None;
-    }
-    match decoder.u8().ok()? {
-        0 => Some(TenantSelector::Local { realm: cell_name(decoder)?, subject: decoder.str().ok()?.to_owned() }),
-        1 => Some(TenantSelector::Oidc { issuer: decoder.str().ok()?.to_owned(), subject: decoder.str().ok()?.to_owned() }),
-        2 => Some(TenantSelector::CapabilityKey { cell: cell_name(decoder)?, key_digest: decoder.bytes().ok()?.try_into().ok()? }),
+    let fields = decoder.array().ok()??;
+    match (decoder.u8().ok()?, fields) {
+        (0, 4) => Some(TenantSelector::Local {
+            realm: cell_name(decoder)?, subject: decoder.str().ok()?.to_owned(),
+            incarnation: AccountIncarnation::from_bytes(decoder.bytes().ok()?.try_into().ok()?),
+        }),
+        (1, 3) => Some(TenantSelector::Oidc { issuer: decoder.str().ok()?.to_owned(), subject: decoder.str().ok()?.to_owned() }),
+        (2, 3) => Some(TenantSelector::CapabilityKey { cell: cell_name(decoder)?, key_digest: decoder.bytes().ok()?.try_into().ok()? }),
         _ => None,
     }
 }
@@ -177,7 +179,7 @@ mod tests {
     fn publication() -> CopyPublication {
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let member = TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] };
-        let audience = TenantSelectors::for_local(cell.clone(), "recipient", Some(TenantSelectors::try_from(
+        let audience = TenantSelectors::for_local(cell.clone(), "recipient", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), Some(TenantSelectors::try_from(
             BTreeSet::from([member.clone(), TenantSelector::Oidc { issuer: "https://issuer.example".into(), subject: "s".into() }]),
         ).unwrap())).unwrap();
         let ceilings = ExplicitCeilings::declared(vec![ExplicitCeiling {

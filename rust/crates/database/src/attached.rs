@@ -332,8 +332,10 @@ impl TenantAccess {
         Self::Restricted { identities, ceilings }
     }
 
-    pub fn for_local(realm: rtdb_domain::names::CellName, subject: &str) -> Result<Self> {
-        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, None)
+    pub fn for_local(
+        realm: rtdb_domain::names::CellName, subject: &str, incarnation: rtdb_domain::tenant::AccountIncarnation,
+    ) -> Result<Self> {
+        rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, incarnation, None)
             .map(|identities| Self::restricted(identities, rtdb_domain::tenant::ExplicitCeilings::NONE))
     }
 }

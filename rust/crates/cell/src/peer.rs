@@ -660,6 +660,7 @@ mod tests {
 
         let owner = ReceiptBirthOwner::new(TenantSelector::Local {
             realm: CellName::try_from("cell-a".to_owned()).unwrap(), subject: "ada".into(),
+            incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
         }, vec![1; 16]);
         let birth = ReceiptBirth::new(Db(uuid::Uuid::from_u128(1)), vec![1], Some(Timestamp(10)), 3, [2; 32], Place::Home).unwrap();
         let request = Request::RetireReceiptBirth { owner, birth, position: 4, lower: Timestamp(11) };

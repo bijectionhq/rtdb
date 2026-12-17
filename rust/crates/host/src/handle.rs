@@ -163,6 +163,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     let request = admin::CreateInstallationRequest { installation: name.to_owned(), database_id: None };
     let operator = rtdb_domain::tenant::TenantSelector::Local {
         realm: node.lifecycle.realm()?, subject: rtdb_auth::ROOT_USERNAME.into(),
+        incarnation: rtdb_auth::AccountIncarnation::ROOT,
     };
     match node.lifecycle.create_installation(request, &operator).await {
         Ok(installation) => uuid::Uuid::from_slice(&installation.database_id).map(DatabaseId::from)
