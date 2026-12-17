@@ -17,7 +17,7 @@ use rtdb_value::{
 use rtdb_typed::{
     changes::{ChangeAction, RowChange},
     erase::binding::{self, AdoptionBirth, BindingRef, BindingState, DescendantBindingProbe},
-    model::PLACE,
+    model::{PLACE, TableName},
     submit::Refusal,
     index_projection::{keeps_on_erase, kept_group, maintained_keys},
     purge::{ErasureState, PurgeFacts},
