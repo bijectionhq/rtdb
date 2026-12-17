@@ -62,7 +62,7 @@ pub(crate) async fn read_strict_scan_at(
         examined += page.histories.len();
         for (_, events) in page.histories {
             let mut rows = Vec::new();
-            visit_row_versions(&captured, cut, cut.system_time, defined.def.valid_time, events, |version, row| {
+            visit_row_versions(&captured, cut, Some(cut.system_time), defined.def.valid_time, events, |version, row| {
                 rows.push((version, row));
                 Ok(())
             }).await?;
