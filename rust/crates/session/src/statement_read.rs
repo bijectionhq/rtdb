@@ -134,6 +134,18 @@ impl<'a> StatementBinding<'a> {
         PreparedSql::prepare_typed_bound(source, self.0, search_path, parameter_hints, resolve_result_schema, plans)
     }
 
+    /// Prepares a read query directly from a cached parsed AST without re-lexing or re-parsing SQL text.
+    pub fn prepare_cached_read(
+        &self,
+        cached: &crate::CachedSqlRead,
+        search_path: Vec<String>,
+        parameter_hints: &[Option<LogicalType>],
+        resolve_result_schema: bool,
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<PreparedSql> {
+        PreparedSql::prepare_cached_read_bound(cached, self.0, search_path, parameter_hints, resolve_result_schema, plans)
+    }
+
     pub(crate) fn prepare_statement(
         &self,
         syntax: DeferredStatementSyntax<'_>,

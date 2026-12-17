@@ -302,6 +302,9 @@ impl Turn<'_> {
     }
 }
 
+/// Soft byte bound per submit group, keeping groups well below Logkeeper's 4 MiB `APPEND_BYTES`.
+const MAX_GROUP_BYTES: u64 = 2 * 1024 * 1024;
+
 /// A resident slot is reusable only after a successful ordered publication.
 /// Replays, joined retries, and refusals conservatively keep their slot until the turn ends.
 struct Intake {
@@ -324,6 +327,21 @@ impl Intake {
         let free = self.capacity - resident;
         free.min(self.budget - admitted)
     }
+}
+
+fn estimated_write_bytes(work: &Work) -> u64 {
+    if let Some(bytes) = work.prefetched.as_ref()
+        .and_then(|p| p.resolved.as_ref())
+        .and_then(|r| r.admission_bytes(&work.request))
+    {
+        return bytes.max(512);
+    }
+    let rows: usize = work.request.then.rows.iter().map(|effect| match effect {
+        rtdb_tx::transact::RowEffect::Put { rows, .. } => rows.len(),
+        rtdb_tx::transact::RowEffect::Delete { ids, .. } | rtdb_tx::transact::RowEffect::Erase { ids, .. } => ids.len(),
+        rtdb_tx::transact::RowEffect::DeletePlaced { rows, .. } | rtdb_tx::transact::RowEffect::ErasePlaced { rows, .. } => rows.len(),
+    }).sum();
+    (rows as u64).saturating_mul(512).saturating_add(1024)
 }
 
 fn target_depth(database: &WriterCore, configured: usize) -> usize {
@@ -859,6 +877,7 @@ fn fill(
     limit: usize,
     side: &SideRefresh,
 ) {
+    let mut group_bytes: u64 = queued.iter().map(estimated_write_bytes).sum();
     while queued.len() < limit && barrier.is_none() && !side.has_priority() {
         match input.try_recv() {
             Ok(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
@@ -867,6 +886,10 @@ fn fill(
             Ok(Submission::Write(work)) if work.batchable() => queued.push(work),
             Ok(submission) => *barrier = Some(submission),
             Err(_) => break,
+        }
+        if let Some(last) = queued.last() {
+            group_bytes = group_bytes.saturating_add(estimated_write_bytes(last));
+            if group_bytes >= MAX_GROUP_BYTES { break; }
         }
     }
 }
@@ -1098,17 +1121,7 @@ async fn stage_distinct_batch(
         return;
     }
     if let Some(writer) = database.seat.phase.serving() {
-        for prepared in queued.iter_mut().filter_map(|work| work.prefetched.as_mut()) {
-            let from = prepared.durable.cut();
-            if from == writer.pipeline.durable().cut() { continue; }
-            let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
-            // An unprovable interval or exhausted preparation budget leaves no usable evidence.
-            match writer.pipeline.advance_receipts(prepared.mark.generation, reads, &mut prepared.admission) {
-                Ok(Some(current)) => prepared.durable = current,
-                Ok(None) => {}
-                Err(error) => tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot"),
-            }
-        }
+        advance_prepared_receipts(&writer.pipeline, &mut queued);
     }
     let append_context = database.seat.phase.serving().zip(database.db_log.seat()).map(|(writer, seat)| {
         let lower = writer.keeper_time.lower();
@@ -1147,6 +1160,91 @@ async fn stage_distinct_batch(
         }
     }
     deferred.held.extend(works);
+}
+
+/// Advances prefetched durable receipt reads across intervening acknowledged commits in O(H + N)
+/// by scanning receipt `EventHeader` iids once for the entire batch instead of decoding Arrow
+/// receipt rows per write via `bring_forward`, falling back to `SpeculativeHead::advance_receipts`
+/// whenever a receipt iid was written or an index/renewal change occurred.
+fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
+    let durable_cut = pipeline.durable().cut();
+    let durable_pos = durable_cut.basis.position();
+    let generation = pipeline.generation();
+    let mut positions: Vec<u64> = queued.iter()
+        .filter_map(|work| work.prefetched.as_ref())
+        .filter(|p| p.mark.generation == generation && p.durable.cut() != durable_cut)
+        .map(|p| p.durable.cut().basis.position())
+        .filter(|&pos| pos < durable_pos)
+        .collect();
+    positions.sort_unstable();
+    positions.dedup();
+
+    let summary = positions.into_iter().find_map(|min_pos| {
+        let (written, staged) = pipeline.staged_since(SnapshotMark { generation, position: min_pos })?;
+        let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
+        let mut unsafe_pos = 0u64;
+        let span = usize::try_from(durable_pos.saturating_sub(min_pos)).unwrap_or(0).min(256);
+        let mut receipt_pos = std::collections::HashMap::with_capacity(span);
+        for (footprint, write) in written.into_iter().zip(staged.into_iter()) {
+            let pos = footprint.position();
+            if pos > durable_pos { break; }
+            if !write.index_changes().is_empty() || write.renews_tables() {
+                unsafe_pos = pos;
+                continue;
+            }
+            if let Some(ledger) = write.tables().get(&receipts_table) {
+                match ledger.batch() {
+                    Some(batch) => {
+                        for header in batch.headers() {
+                            receipt_pos.insert(header.iid, pos);
+                        }
+                    }
+                    None => unsafe_pos = pos,
+                }
+            }
+        }
+        Some((min_pos, unsafe_pos, receipt_pos))
+    });
+
+    for work in queued.iter_mut() {
+        let Some(prepared) = work.prefetched.as_mut() else { continue };
+        let from = prepared.durable.cut();
+        if from == durable_cut { continue; }
+        let from_pos = from.basis.position();
+        if let Some((min_pos, unsafe_pos, ref receipt_pos)) = summary
+            && prepared.mark.generation == generation
+            && from_pos >= min_pos
+            && from_pos < durable_pos
+            && from_pos >= unsafe_pos
+        {
+            let namespace = work.request.receipt_namespace(
+                work.origin.transaction().authority().map(|scope| scope.receipt_namespace),
+            );
+            let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
+            if receipt_pos.get(&iid).is_none_or(|&pos| pos <= from_pos)
+                && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, &work.request.key, durable_cut)
+            {
+                let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
+                match reads.rebase(durable_cut, ReadSet::empty(durable_cut)) {
+                    Ok(current) => {
+                        prepared.durable = current;
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot");
+                        continue;
+                    }
+                }
+            }
+        }
+        let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
+        // An unprovable interval or exhausted preparation budget leaves no usable evidence.
+        match pipeline.advance_receipts(prepared.mark.generation, reads, &mut prepared.admission) {
+            Ok(Some(current)) => prepared.durable = current,
+            Ok(None) => {}
+            Err(error) => tracing::debug!(code = %error.code.name, "Receipt preparation needs a new snapshot"),
+        }
+    }
 }
 
 async fn stage(
@@ -2456,5 +2554,92 @@ mod tests {
             prev = pos;
         }
         assert_eq!(gate.group_sizes.lock().unwrap().as_slice(), &[1, 4, 1, 3]);
+    }
+
+    #[test]
+    fn intake_allows_pipelined_second_group_while_first_full_group_is_in_flight() {
+        let capacity = 256;
+        let mut fg = Intake::new(capacity, 2, &Turn::Foreground(None));
+        assert_eq!(fg.limit(0), capacity);
+        // After admitting a 128-write first group, 128 resident slots remain immediately for group 2.
+        assert_eq!(fg.limit(128), 128);
+        // Once all 256 resident slots are occupied, intake pauses until publication frees slots.
+        assert_eq!(fg.limit(capacity), 0);
+        fg.published = 128;
+        assert_eq!(fg.limit(capacity), 128);
+
+        let before_pub = Intake::new(capacity, 2, &Turn::BeforePublication);
+        assert_eq!(before_pub.limit(0), capacity);
+        assert_eq!(before_pub.limit(capacity), 0);
+    }
+
+    #[tokio::test]
+    async fn advance_prepared_receipts_fast_path_advances_untouched_and_preserves_retry_detection() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        // Commit a seed write so subsequent commits form a contiguous retained interval.
+        database.apply_transaction(&put(0, 0, "seed")).await.unwrap();
+        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+        let basis = database.seat.phase.writer().unwrap().pipeline.generation();
+
+        // Prefetch two writes at the seeded durable cut (before commit 2).
+        let fresh_req = put(10, 10, "fresh");
+        let retry_req = put(1, 1, "original");
+        let (mut fresh_work, _) = work(fresh_req.clone(), epoch, basis);
+        let (mut retry_work, _) = work(retry_req.clone(), epoch, basis);
+        fresh_work.prefetched = Some(database.writes().prefetch_at_snapshot(&fresh_work.request, &fresh_work.claims).await.unwrap());
+        retry_work.prefetched = Some(database.writes().prefetch_at_snapshot(&retry_work.request, &retry_work.claims).await.unwrap());
+
+        // Commit retry_req so durable cut advances past the prefetched cut and writes retry_req's receipt.
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+        let (commit_work, _commit_reply) = work(retry_req.clone(), epoch, basis);
+        stage_batch(&mut database, &mut staged, &mut joined, vec![commit_work], &mut SideRefresh::default()).await;
+        let Staged { write, .. } = staged.pop_front().unwrap();
+        let auth = database.authority().unwrap();
+        let (accepted, digests) = {
+            let mut authority = database.write_view().append_authority(auth.epoch).unwrap();
+            let Ok(appended) = authority.append(vec![write], 0).await else {
+                panic!("commit append failed");
+            };
+            (appended.accepted, appended.frame_digests)
+        };
+        database.writes().publish_staged(auth, accepted, digests).await.unwrap();
+
+        let durable_cut = database.durable_transactions().cut();
+        assert!(durable_cut.basis.position() > fresh_work.prefetched.as_ref().unwrap().durable.cut().basis.position());
+
+        let mut batch = vec![fresh_work, retry_work];
+        {
+            let writer = database.seat.phase.serving().unwrap();
+            advance_prepared_receipts(&writer.pipeline, &mut batch);
+        }
+
+        // Both receipts advanced to the new durable cut: fresh stays absent, retry sees the committed receipt.
+        assert_eq!(batch[0].prefetched.as_ref().unwrap().durable.cut(), durable_cut);
+        assert_eq!(batch[1].prefetched.as_ref().unwrap().durable.cut(), durable_cut);
+        let fresh_receipt = batch[0].prefetched.as_ref().unwrap().durable
+            .receipt(fresh_req.anchor, None, &fresh_req.key).unwrap();
+        assert!(fresh_receipt.is_none());
+        let retry_receipt = batch[1].prefetched.as_ref().unwrap().durable
+            .receipt(retry_req.anchor, None, &retry_req.key).unwrap();
+        assert!(retry_receipt.is_some());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn isolated_writer_actor_commits_and_shuts_down_cleanly_on_multi_thread_runtime() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let database = cell.writer(DATABASE, 1).await;
+        let handle = WriterHandle::new(database);
+        let mut receipts = Vec::new();
+        for i in 1..=8i64 {
+            let receipt = handle.transact(put(i as u8, i, &format!("mt-{i}"))).await.unwrap();
+            receipts.push(receipt.basis.position());
+        }
+        assert!(receipts.windows(2).all(|pair| pair[1] > pair[0]));
+        handle.shutdown().await.unwrap();
+        drop(handle);
     }
 }

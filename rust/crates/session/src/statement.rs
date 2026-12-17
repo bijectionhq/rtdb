@@ -273,6 +273,23 @@ impl PreparedSql {
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
         let parsed = syntax.resolve_in(context.memory)?;
+        let candidate = plans.filter(|plans| plans.can_keep_read_syntax(&parsed)).map(|_| parsed.clone());
+        let prepared = Self::prepare_typed_parsed(parsed, context, search_path, parameter_hints, resolve_result_schema, plans)?;
+        if let (Some(plans), Some(candidate)) = (plans, candidate) {
+            plans.remember_read_syntax(&candidate);
+        }
+        Ok(prepared)
+    }
+
+    pub(crate) fn prepare_cached_read_bound(
+        cached: &crate::CachedSqlRead,
+        context: QueryBinding<'_>,
+        search_path: Vec<String>,
+        parameter_hints: &[Option<LogicalType>],
+        resolve_result_schema: bool,
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<Self> {
+        let parsed = cached.0.parsed_in(context.memory);
         Self::prepare_typed_parsed(parsed, context, search_path, parameter_hints, resolve_result_schema, plans)
     }
 

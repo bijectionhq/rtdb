@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{borrow::Cow, collections::{BTreeMap, HashMap}};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
@@ -255,6 +255,122 @@ impl CopyMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OrdinaryNonControl {
+    start: usize,
+    end: usize,
+}
+
+struct ParsedSqlSlot {
+    key: Arc<str>,
+    value: OrdinaryNonControl,
+    prev: Option<usize>,
+    next: Option<usize>,
+}
+
+/// Bounded per-connection O(1) LRU cache of syntactic extended-parse + non-control classifications.
+/// Keyed by exact SQL text (up to `MAX_SQL_BYTES`); zero cross-connection lock contention.
+struct ParsedSqlCache {
+    slots: Vec<Option<ParsedSqlSlot>>,
+    free: Vec<usize>,
+    index: HashMap<Arc<str>, usize>,
+    head: Option<usize>,
+    tail: Option<usize>,
+    capacity: usize,
+}
+
+impl ParsedSqlCache {
+    const DEFAULT_CAPACITY: usize = 64;
+    const MAX_SQL_BYTES: usize = 4096;
+
+    fn new(capacity: usize) -> Self {
+        Self {
+            slots: Vec::new(),
+            free: Vec::new(),
+            index: HashMap::new(),
+            head: None,
+            tail: None,
+            capacity,
+        }
+    }
+
+    fn get(&mut self, sql: &str) -> Option<OrdinaryNonControl> {
+        if sql.len() > Self::MAX_SQL_BYTES { return None; }
+        let &slot = self.index.get(sql)?;
+        self.move_to_tail(slot);
+        Some(self.slots[slot].as_ref().expect("indexed slot").value)
+    }
+
+    fn insert(&mut self, sql: &str, value: OrdinaryNonControl) {
+        if self.capacity == 0 || sql.len() > Self::MAX_SQL_BYTES { return; }
+        if let Some(&slot) = self.index.get(sql) {
+            self.slots[slot].as_mut().expect("indexed slot").value = value;
+            self.move_to_tail(slot);
+            return;
+        }
+        if self.index.len() >= self.capacity {
+            self.evict_oldest();
+        }
+        let key: Arc<str> = Arc::from(sql);
+        let slot = match self.free.pop() {
+            Some(idx) => {
+                self.slots[idx] = Some(ParsedSqlSlot { key: Arc::clone(&key), value, prev: self.tail, next: None });
+                idx
+            }
+            None => {
+                let idx = self.slots.len();
+                self.slots.push(Some(ParsedSqlSlot { key: Arc::clone(&key), value, prev: self.tail, next: None }));
+                idx
+            }
+        };
+        if let Some(prev_tail) = self.tail {
+            self.slots[prev_tail].as_mut().expect("tail slot").next = Some(slot);
+        } else {
+            self.head = Some(slot);
+        }
+        self.tail = Some(slot);
+        self.index.insert(key, slot);
+    }
+
+    fn evict_oldest(&mut self) {
+        let Some(oldest) = self.head else { return };
+        let removed = self.slots[oldest].take().expect("head slot");
+        self.head = removed.next;
+        if let Some(new_head) = self.head {
+            self.slots[new_head].as_mut().expect("new head slot").prev = None;
+        } else {
+            self.tail = None;
+        }
+        self.index.remove(removed.key.as_ref());
+        self.free.push(oldest);
+    }
+
+    fn move_to_tail(&mut self, slot: usize) {
+        if self.tail == Some(slot) { return; }
+        let (prev, next) = {
+            let node = self.slots[slot].as_ref().expect("slot");
+            (node.prev, node.next)
+        };
+        match prev {
+            Some(p) => self.slots[p].as_mut().expect("prev").next = next,
+            None => self.head = next,
+        }
+        if let Some(n) = next {
+            self.slots[n].as_mut().expect("next").prev = prev;
+        }
+        let old_tail = self.tail;
+        if let Some(t) = old_tail {
+            self.slots[t].as_mut().expect("tail").next = Some(slot);
+        } else {
+            self.head = Some(slot);
+        }
+        let node = self.slots[slot].as_mut().expect("slot");
+        node.prev = old_tail;
+        node.next = None;
+        self.tail = Some(slot);
+    }
+}
+
 pub(crate) struct ProtocolSession {
     session: Session,
     host: SessionHost,
@@ -272,11 +388,13 @@ pub(crate) struct ProtocolSession {
     copy: CopyMode,
     /// The encoding environment last built, with the identity of the session settings it copied.
     environment_cache: Option<(rtdb_session::settings::SessionSettingsHandle, Arc<SessionEnvironment>)>,
+    parsed_sql: ParsedSqlCache,
 }
 impl ProtocolSession {
     pub fn new(session: Session, host: SessionHost, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
         Self { session, host, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
-            statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
+            statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None,
+            parsed_sql: ParsedSqlCache::new(ParsedSqlCache::DEFAULT_CAPACITY) }
     }
     pub fn extended(&self) -> bool { self.extended }
     pub fn portal_deadline(&self) -> Option<tokio::time::Instant> {
@@ -544,6 +662,27 @@ impl ProtocolSession {
 
     async fn prepare_client_once(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
         Box::pin(async move {
+        let mut options = self.options();
+        if let Some(settings) = settings { options = StatementOptions::with_search_path(settings.search_path.to_vec()); }
+        let lexical_bytes = original.len().saturating_mul(4).saturating_add(256);
+        if let Some(cached) = self.session.shared_plans().and_then(|plans| plans.peek_cached_read(original)) {
+            let _admit = self.host.memory().reserve(lexical_bytes)?;
+            let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
+            let (hints, dynamic_pg) = pg_parameter_hints(&oids);
+            let prepared = context.binding().prepare_cached_read(&cached, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans())?;
+            let shape = sql_shape(prepared.with_runtime_decimal_layout(), oids.len(), dynamic_pg)?;
+            return self.retain_prepared(original, oids, shape);
+        }
+        if let Some(ordinary) = self.parsed_sql.get(original)
+            && let Some(source) = original.get(ordinary.start..ordinary.end)
+        {
+            let _admit = self.host.memory().reserve(lexical_bytes)?;
+            let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
+            let (hints, dynamic_pg) = pg_parameter_hints(&oids);
+            let prepared = context.binding().prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans())?;
+            let shape = sql_shape(prepared.with_runtime_decimal_layout(), oids.len(), dynamic_pg)?;
+            return self.retain_prepared(source, oids, shape);
+        }
         let mut input = ExtendedParse::parse(original, self.host.memory())?;
         let source = match input.take_statement() {
             ExtendedStatement::Empty => "",
@@ -555,8 +694,6 @@ impl ProtocolSession {
             ExtendedStatement::Ordinary(source) => source,
             ExtendedStatement::Prepare(syntax) => return self.retain_sql_prepare(Arc::new(syntax), oids),
         };
-        let mut options = self.options();
-        if let Some(settings) = settings { options = StatementOptions::with_search_path(settings.search_path.to_vec()); }
         let shape = if source.is_empty() {
             PreparedShape { kind: PreparedKind::Empty, columns: None, parameter_count: 0 }
         } else if let Some(control) = options.parse_control(source, self.host.memory())? {
@@ -565,6 +702,11 @@ impl ProtocolSession {
                 _ => control_shape(PreparedControl::Extended(Arc::new(control)), oids.len())?,
             }
         } else {
+            if let Some(start) = source.as_ptr().addr().checked_sub(original.as_ptr().addr())
+                && start + source.len() <= original.len()
+            {
+                self.parsed_sql.insert(original, OrdinaryNonControl { start, end: start + source.len() });
+            }
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
             let (hints, dynamic_pg) = pg_parameter_hints(&oids);
             let prepared = context.binding().prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans())?;
@@ -1046,6 +1188,15 @@ impl ProtocolSession {
             let allocation = memory.reserve(normalized.0.len() + normalized.1.len())?;
             (Cow::Owned([normalized.0, normalized.1].concat()), Some(allocation))
         };
+        if let Some(cached) = self.session.shared_plans().and_then(|plans| plans.peek_cached_read(&source)) {
+            let _admit = memory.reserve(source.len().saturating_mul(4).saturating_add(256))?;
+            let single_autocommit = self.session.state().status() == TransactionStatus::Idle;
+            self.begin_implicit(None)?;
+            let result = Box::pin(self.run_cached_simple_read(&cached, single_autocommit, writer)).await;
+            self.simple_statement_result(result, writer).await?;
+            self.retired.clear();
+            return self.settle_simple_transaction().await.map_err(Into::into);
+        }
         let mut batch = StatementBatch::parse(&source, &memory)?;
         let single_autocommit = batch.is_single() && self.session.state().status() == TransactionStatus::Idle;
         while let Some(statement) = batch.next_for_execution() {
@@ -1060,6 +1211,41 @@ impl ProtocolSession {
         }
         drop(batch);
         self.settle_simple_transaction().await.map_err(Into::into)
+    }
+
+    async fn run_cached_simple_read<W: AsyncWrite + Unpin>(
+        &mut self, cached: &rtdb_session::CachedSqlRead, commit_dml_before_reply: bool, writer: &mut Writer<W>,
+    ) -> Step<()> {
+        let source = cached.source();
+        let options = self.options();
+        let token = self.token();
+        let admitting = !self.session.state().is_read_write();
+        let _active = admitting.then(|| self.cancellations.enter(&token));
+        let (prepared, read) = {
+            let attempt = async {
+                let mut read = None;
+                let prepared = if admitting {
+                    let context = self.session.admit_statement_read(&token).await?;
+                    let prepared = context.binding().prepare_cached_read(cached, options.into_search_path(), &[], true, self.session.shared_plans())?;
+                    read = Some((context, token));
+                    prepared
+                } else {
+                    let context = self.session.prepare_statement_read(None, &token).await?;
+                    context.binding().prepare_cached_read(cached, options.into_search_path(), &[], true, self.session.shared_plans())?
+                };
+                let shape = sql_shape(prepared, 0, false)?;
+                Ok::<_, Anomaly>((self.retain_prepared(source, Vec::new(), shape)?, read))
+            }.await;
+            match attempt {
+                Err(error) if restarts(&error) => (Box::pin(self.prepare_client(source, Vec::new(), None)).await?, None),
+                prepared => prepared?,
+            }
+        };
+        Self::planning_warnings(&prepared, writer).await?;
+        if !prepared.oids.is_empty() { return Err(protocol("Parameters not allowed in simple queries").into()); }
+        let mut portal = self.bind(prepared, None, Vec::new(), &[], read).await?;
+        if portal.columns.is_some() { Self::description(portal.columns.as_deref(), self.fallback(), writer).await?; }
+        self.execute(&mut portal, 0, commit_dml_before_reply, writer).await
     }
 
     async fn run_simple_statement<W: AsyncWrite + Unpin>(&mut self, statement: BatchExecution<'_, '_>, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Step<()> {
@@ -1675,5 +1861,25 @@ mod tests {
         for (command, tag) in [("INSERT", "INSERT 0 0"), ("UPDATE", "UPDATE 0"), ("DELETE", "DELETE 0"), ("PATCH", "PATCH 0"), ("ERASE", "ERASE 0"), ("CREATE", "CREATE TABLE"), ("MERGE", "MERGE"), ("", "")] {
             assert_eq!(dml_tag(command), tag);
         }
+    }
+
+    #[test]
+    fn parsed_sql_lru_cache_promotes_hits_evicts_oldest_and_skips_oversized_sql() {
+        let mut cache = ParsedSqlCache::new(2);
+        let a = OrdinaryNonControl { start: 0, end: 10 };
+        let b = OrdinaryNonControl { start: 1, end: 11 };
+        let c = OrdinaryNonControl { start: 0, end: 12 };
+        cache.insert("SELECT 1", a);
+        cache.insert("INSERT INTO t VALUES ($1)", b);
+        // Promote "SELECT 1" so the INSERT becomes LRU.
+        assert_eq!(cache.get("SELECT 1"), Some(a));
+        cache.insert("UPDATE t SET v = $1", c);
+        assert_eq!(cache.get("INSERT INTO t VALUES ($1)"), None);
+        assert_eq!(cache.get("SELECT 1"), Some(a));
+        assert_eq!(cache.get("UPDATE t SET v = $1"), Some(c));
+
+        let huge = "x".repeat(ParsedSqlCache::MAX_SQL_BYTES + 1);
+        cache.insert(&huge, a);
+        assert_eq!(cache.get(&huge), None);
     }
 }

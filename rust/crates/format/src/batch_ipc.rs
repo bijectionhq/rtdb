@@ -135,6 +135,10 @@ fn parse_wire_column_layouts(
 /// Resolves compact batch `SchemaId`s back to their canonical wire schemas during decode/replay.
 pub trait SchemaResolver: Send + Sync {
     fn resolve(&self, id: SchemaId) -> Option<Arc<RegisteredSchema>>;
+
+    /// Records a schema learned from an inline `COMPACT_KIND_DEF` frame so subsequent
+    /// WAL frames decoded separately against the same resolver can resolve `COMPACT_KIND_REF`.
+    fn register(&self, _schema: Arc<RegisteredSchema>) {}
 }
 
 struct EmptySchemaResolver;
@@ -211,6 +215,19 @@ impl SchemaRegistry {
         self.register_wire_schema(&schema)
     }
 
+    /// Inserts an already-validated [`RegisteredSchema`] (e.g. learned from an inline `DEF` frame).
+    pub fn register_decoded(&self, schema: Arc<RegisteredSchema>) {
+        if let Ok(state) = self.inner.read()
+            && state.by_id.contains_key(&schema.id)
+        {
+            return;
+        }
+        if let Ok(mut state) = self.inner.write() {
+            let canonical = Arc::clone(state.by_id.entry(schema.id).or_insert_with(|| Arc::clone(&schema)));
+            state.by_schema.entry(canonical.wire_schema.as_ref().clone()).or_insert(canonical);
+        }
+    }
+
     pub fn get(&self, id: SchemaId) -> Option<Arc<RegisteredSchema>> {
         self.inner.read().ok()?.by_id.get(&id).cloned()
     }
@@ -224,10 +241,14 @@ impl SchemaRegistry {
 
 impl SchemaResolver for SchemaRegistry {
     fn resolve(&self, id: SchemaId) -> Option<Arc<RegisteredSchema>> { self.get(id) }
+
+    fn register(&self, schema: Arc<RegisteredSchema>) { self.register_decoded(schema); }
 }
 
 impl SchemaResolver for Arc<SchemaRegistry> {
     fn resolve(&self, id: SchemaId) -> Option<Arc<RegisteredSchema>> { self.get(id) }
+
+    fn register(&self, schema: Arc<RegisteredSchema>) { self.register_decoded(schema); }
 }
 
 /// Computes the deterministic 128-bit canonical schema digest for `schema`.
@@ -477,6 +498,32 @@ pub fn encode_batch_with_registered_schema(
     memory: &Arc<MemoryBudget>,
     out: &mut FragmentBytes,
 ) -> Result<()> {
+    encode_batch_with_registered_schema_inner(batch, registered, None, memory, out)
+}
+
+/// Fast-path self-contained compact stream encoder when the caller already holds the [`RegisteredSchema`]:
+/// emits an inline `DEF` frame the first time `registered.id()` appears in `emitted`, and a compact
+/// 24-byte `REF` frame on every subsequent batch in the same stream/segment.
+pub fn encode_batch_with_registered_schema_stream(
+    batch: &ColumnBatch,
+    registered: &RegisteredSchema,
+    emitted: &mut HashSet<SchemaId>,
+    memory: &Arc<MemoryBudget>,
+    out: &mut FragmentBytes,
+) -> Result<()> {
+    let inline = (!emitted.contains(&registered.id)).then_some(registered.schema_ipc_bytes.as_ref());
+    encode_batch_with_registered_schema_inner(batch, registered, inline, memory, out)?;
+    emitted.insert(registered.id);
+    Ok(())
+}
+
+fn encode_batch_with_registered_schema_inner(
+    batch: &ColumnBatch,
+    registered: &RegisteredSchema,
+    inline_schema: Option<&[u8]>,
+    memory: &Arc<MemoryBudget>,
+    out: &mut FragmentBytes,
+) -> Result<()> {
     if !registered.matches_arrow_batch(batch) {
         return Err(invalid(crate::errors::FRAGMENT_ENCODE, "Batch columns differ from the registered schema"));
     }
@@ -495,10 +542,26 @@ pub fn encode_batch_with_registered_schema(
             &RecordBatchOptions::new().with_row_count(Some(batch.len)),
         ).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
         let slice_bodies = vec![None; batch.columns.len()];
-        write_compact_record(&record, &slice_bodies, registered, None, memory, out)
+        write_compact_record(&record, &slice_bodies, registered, inline_schema, memory, out)
     })();
     if result.is_err() { out.bytes.truncate(prefix); }
     result
+}
+
+/// Returns whether a length-prefixed batch IPC buffer begins with a compact `DEF` frame.
+pub fn is_compact_def_frame(bytes: &[u8]) -> bool {
+    bytes.len() >= 8 + COMPACT_HEADER_LEN
+        && bytes[8..12] == COMPACT_MAGIC
+        && bytes[12] == COMPACT_VERSION
+        && bytes[13] == COMPACT_KIND_DEF
+}
+
+/// Returns whether a length-prefixed batch IPC buffer begins with a compact `REF` frame.
+pub fn is_compact_ref_frame(bytes: &[u8]) -> bool {
+    bytes.len() >= 8 + COMPACT_HEADER_LEN
+        && bytes[8..12] == COMPACT_MAGIC
+        && bytes[12] == COMPACT_VERSION
+        && bytes[13] == COMPACT_KIND_REF
 }
 
 /// Appends self-contained compact Schema-ID framed batches: the first time a `SchemaId` appears in `emitted`,
@@ -961,6 +1024,7 @@ fn decode_compact_fragment(
                 return Err(malformed("Compact fragment schema id disagrees with its schema message"));
             }
             stream_schemas.insert(schema_id, Arc::clone(&registered));
+            resolver.register(Arc::clone(&registered));
             (registered, body_offset)
         }
         _ => return Err(malformed("Unknown compact fragment frame kind")),
@@ -1917,6 +1981,41 @@ mod tests {
             assert_eq!(batch.columns[2].value(0).unwrap(), Value::Utf8(format!("user-{i}")));
         }
         drop((decoded, legacy_stream, first));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn def_frame_populates_resolver_registry_so_separate_ref_frames_decode_across_wal_records() {
+        let memory = MemoryBudget::new(16 << 20);
+        let writer_registry = SchemaRegistry::new();
+        let row1 = oltp_one_row_batch(&memory, 10, "alpha");
+        let row2 = oltp_one_row_batch(&memory, 20, "beta");
+        let registered = writer_registry.register_arrow_batch_schema(&row1).unwrap();
+
+        let mut legacy = FragmentBytes::new(&memory).unwrap();
+        encode_batch(&row1, &memory, &mut legacy).unwrap();
+
+        let mut emitted = HashSet::new();
+        let mut def_frame = FragmentBytes::new(&memory).unwrap();
+        encode_batch_with_registered_schema_stream(&row1, &registered, &mut emitted, &memory, &mut def_frame).unwrap();
+        let mut ref_frame = FragmentBytes::new(&memory).unwrap();
+        encode_batch_with_registered_schema_stream(&row2, &registered, &mut emitted, &memory, &mut ref_frame).unwrap();
+
+        assert!(is_compact_def_frame(def_frame.as_slice()));
+        assert!(is_compact_ref_frame(ref_frame.as_slice()));
+        assert!(legacy.as_slice().len() - ref_frame.as_slice().len() > 1_000);
+
+        let reader_registry = SchemaRegistry::new();
+        assert!(reader_registry.is_empty());
+        let d1 = decode_batches_with_schema(def_frame.into_ipc_buffer(), &reader_registry, &memory).unwrap();
+        assert_eq!(reader_registry.len(), 1);
+        let d2 = decode_batches_with_schema(ref_frame.into_ipc_buffer(), &reader_registry, &memory).unwrap();
+
+        assert_eq!(d1[0].columns[0].value(0).unwrap(), Value::I64(10));
+        assert_eq!(d1[0].columns[2].value(0).unwrap(), Value::Utf8("alpha".into()));
+        assert_eq!(d2[0].columns[0].value(0).unwrap(), Value::I64(20));
+        assert_eq!(d2[0].columns[2].value(0).unwrap(), Value::Utf8("beta".into()));
+        drop((d1, d2, legacy, row1, row2));
         assert_eq!(memory.used_bytes(), 0);
     }
 }

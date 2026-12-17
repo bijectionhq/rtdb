@@ -24,6 +24,10 @@ pub(in crate::pipeline) struct Append {
     pub(in crate::pipeline) admit_before: Option<Timestamp>,
     /// Every chain ledger's mark the decision read, an ancestor absent reading as never published (§2.10-H.19 G8).
     pub(super) family_mask_read: rtdb_fold_core::erasure::LedgerMark,
+    /// True when the staged transaction is a plain SQL put with no removals, adapter frame,
+    /// automatic expiries, or reaction retirements, allowing `DeadlineBatch::from_writes` to skip
+    /// re-decoding `TxBatch` when no reaction enrollments are active.
+    pub(super) skip_deadline_decode: bool,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(in crate::pipeline) _admission: Option<Admission>,
 }
@@ -44,6 +48,7 @@ pub(in crate::pipeline) struct Authority {
     pub(super) stream: FrameCoordinates,
     pub(super) budget: LogBudget,
     pub(super) wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
+    pub(super) wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
 }
 
 pub(in crate::pipeline) struct Appended {
@@ -123,9 +128,12 @@ impl Authority {
         self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
     }
 
-    /// Compact Schema-ID WAL batch codec sharing this writer's schema registry.
+    /// Compact Schema-ID WAL batch codec sharing this writer's schema registry and segment emission tracker.
     pub(in crate::pipeline) fn wal_batch_codec(&self) -> rtdb_tx::log_entry::WalBatchCodec {
-        rtdb_tx::log_entry::WalBatchCodec::with_registry(Arc::clone(&self.wal_schemas))
+        rtdb_tx::log_entry::WalBatchCodec::with_shared_state(
+            Arc::clone(&self.wal_schemas),
+            Arc::clone(&self.wal_emitted),
+        )
     }
 
     /// One batch with nothing of this authority's in flight: [`Self::prepare`], [`Self::send`] (waiting for room while
@@ -168,6 +176,7 @@ impl Authority {
         self.stream = view.database.state().stream;
         self.budget = view.log_budget();
         self.wal_schemas = Arc::clone(view.database.state().wal_schemas());
+        self.wal_emitted = Arc::clone(view.database.state().wal_emitted());
         if self.owner_reactions.is_none() {
             self.reaction_head = Some(view.database.head());
         }
@@ -203,7 +212,8 @@ impl Authority {
             }
             let has_tx_batch = write.entry.sections.section(TxBatch::NAME).is_some();
             if has_tx_batch
-                && !rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?
+                && (write.skip_deadline_decode
+                    || !rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?)
             {
                 application_batch = true;
             }

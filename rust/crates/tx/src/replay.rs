@@ -83,6 +83,7 @@ pub struct Committed {
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
     wal_schemas: Arc<rtdb_format::batch_ipc::SchemaRegistry>,
+    wal_emitted: Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>>,
     prepared_census: Option<PreparedCensus>,
     erase_reader: Arc<rtdb_erase_ledger::erase_ledger::ErasureReader>,
     erase_ledger_bytes: u64,
@@ -482,9 +483,17 @@ impl Committed {
         &self.wal_schemas
     }
 
-    /// Returns a passive WAL batch codec backed by this state's compact schema registry.
+    /// Segment-scoped emitted schema set for default self-contained compact WAL framing.
+    pub fn wal_emitted(&self) -> &Arc<std::sync::RwLock<std::collections::HashSet<rtdb_format::batch_ipc::SchemaId>>> {
+        &self.wal_emitted
+    }
+
+    /// Returns a passive WAL batch codec backed by this state's compact schema registry and segment emission tracker.
     pub fn wal_batch_codec(&self) -> crate::log_entry::WalBatchCodec {
-        crate::log_entry::WalBatchCodec::with_registry(Arc::clone(&self.wal_schemas))
+        crate::log_entry::WalBatchCodec::with_shared_state(
+            Arc::clone(&self.wal_schemas),
+            Arc::clone(&self.wal_emitted),
+        )
     }
 
     /// Folds a Store hold change into the head's fold metadata, where a root carries it.
@@ -547,6 +556,7 @@ impl Committed {
             head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?,
             wal_schemas: Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
+            wal_emitted: Arc::new(std::sync::RwLock::new(std::collections::HashSet::new())),
             prepared_census: None,
             erase_reader: Arc::clone(&catalogs.erase_reader),
             erase_ledger_bytes: catalogs.erase_ledger_bytes,

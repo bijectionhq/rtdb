@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicU64, Ordering}}};
+use std::{collections::{BTreeMap, HashMap}, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryReservation;
@@ -47,6 +47,119 @@ pub(crate) struct SharedPlanCacheStats {
     pub syntax_retained_bytes: usize,
 }
 
+/// Read-only cached parsed SQL AST handle returned by [`SharedPlans::peek_cached_read`].
+#[derive(Clone)]
+pub struct CachedSqlRead(pub(crate) Arc<CachedReadSyntax>);
+
+impl CachedSqlRead {
+    pub fn source(&self) -> &str { self.0.source() }
+}
+
+struct SyntaxSlot {
+    key: Arc<str>,
+    value: Arc<CachedReadSyntax>,
+    prev: Option<usize>,
+    next: Option<usize>,
+}
+
+/// Bounded O(1) LRU cache for immutable parsed read-query ASTs, keyed by exact SQL text.
+#[derive(Default)]
+struct SyntaxLru {
+    slots: Vec<Option<SyntaxSlot>>,
+    free: Vec<usize>,
+    index: HashMap<Arc<str>, usize>,
+    head: Option<usize>, // oldest (LRU)
+    tail: Option<usize>, // newest (MRU)
+}
+
+impl SyntaxLru {
+    fn len(&self) -> usize { self.index.len() }
+    fn is_empty(&self) -> bool { self.index.is_empty() }
+
+    fn contains(&self, source: &str) -> bool {
+        self.index.contains_key(source)
+    }
+
+    fn get(&mut self, source: &str) -> Option<Arc<CachedReadSyntax>> {
+        let &slot = self.index.get(source)?;
+        self.move_to_tail(slot);
+        Some(Arc::clone(&self.slots[slot].as_ref().expect("indexed slot").value))
+    }
+
+    fn push(&mut self, value: Arc<CachedReadSyntax>, capacity: usize) {
+        if self.index.contains_key(value.source()) { return; }
+        if self.len() >= capacity {
+            self.pop_oldest();
+        }
+        let key: Arc<str> = Arc::from(value.source());
+        let slot = match self.free.pop() {
+            Some(idx) => {
+                self.slots[idx] = Some(SyntaxSlot { key: Arc::clone(&key), value, prev: self.tail, next: None });
+                idx
+            }
+            None => {
+                let idx = self.slots.len();
+                self.slots.push(Some(SyntaxSlot { key: Arc::clone(&key), value, prev: self.tail, next: None }));
+                idx
+            }
+        };
+        if let Some(prev_tail) = self.tail {
+            self.slots[prev_tail].as_mut().expect("tail slot").next = Some(slot);
+        } else {
+            self.head = Some(slot);
+        }
+        self.tail = Some(slot);
+        self.index.insert(key, slot);
+    }
+
+    fn pop_oldest(&mut self) -> Option<Arc<CachedReadSyntax>> {
+        let oldest = self.head?;
+        let removed = self.slots[oldest].take().expect("head slot");
+        self.head = removed.next;
+        if let Some(new_head) = self.head {
+            self.slots[new_head].as_mut().expect("new head slot").prev = None;
+        } else {
+            self.tail = None;
+        }
+        self.index.remove(removed.key.as_ref());
+        self.free.push(oldest);
+        Some(removed.value)
+    }
+
+    fn clear(&mut self) {
+        self.slots.clear();
+        self.free.clear();
+        self.index.clear();
+        self.head = None;
+        self.tail = None;
+    }
+
+    fn move_to_tail(&mut self, slot: usize) {
+        if self.tail == Some(slot) { return; }
+        let (prev, next) = {
+            let node = self.slots[slot].as_ref().expect("slot");
+            (node.prev, node.next)
+        };
+        match prev {
+            Some(p) => self.slots[p].as_mut().expect("prev").next = next,
+            None => self.head = next,
+        }
+        if let Some(n) = next {
+            self.slots[n].as_mut().expect("next").prev = prev;
+        }
+        let old_tail = self.tail;
+        if let Some(t) = old_tail {
+            self.slots[t].as_mut().expect("tail").next = Some(slot);
+        } else {
+            self.head = Some(slot);
+        }
+        let node = self.slots[slot].as_mut().expect("slot");
+        node.prev = old_tail;
+        node.next = None;
+        self.tail = Some(slot);
+    }
+}
+
 /// Read plans and resolved syntax shared between a node's sessions.
 /// A plan is reused for an equal key where its catalog lookups and join estimates still agree.
 pub struct SharedPlans {
@@ -54,7 +167,7 @@ pub struct SharedPlans {
     entry_bytes: usize,
     entries: Mutex<Vec<(SharedPlanKey, Arc<SharedPlan>)>>,
     syntax_memory: Arc<MemoryBudget>,
-    syntax: Mutex<Vec<Arc<CachedReadSyntax>>>,
+    syntax: Mutex<SyntaxLru>,
     read_preparations: AtomicU64,
     plan_misses: AtomicU64,
     syntax_hits: AtomicU64,
@@ -63,6 +176,7 @@ pub struct SharedPlans {
 
 impl SharedPlans {
     const ENTRIES: usize = 128;
+    const SYNTAX_ENTRIES: usize = 256;
     const ENTRY_BYTES: usize = 512 << 10;
     const SYNTAX_ENTRY_BYTES: usize = 128 << 10;
 
@@ -74,7 +188,7 @@ impl SharedPlans {
         let entry_bytes = Self::ENTRY_BYTES.min(memory.limit_bytes() / 4);
         Self {
             memory, entry_bytes, entries: Mutex::new(Vec::new()),
-            syntax_memory, syntax: Mutex::new(Vec::new()),
+            syntax_memory, syntax: Mutex::new(SyntaxLru::default()),
             read_preparations: AtomicU64::new(0), plan_misses: AtomicU64::new(0),
             syntax_hits: AtomicU64::new(0), syntax_misses: AtomicU64::new(0),
         }
@@ -97,16 +211,20 @@ impl SharedPlans {
         }
     }
 
+    /// Speculatively looks up a cached read-query AST by exact SQL text without counting a miss,
+    /// allowing protocol layers (such as pgwire) to bypass lexing/parsing on repeated SQL statements.
+    pub fn peek_cached_read(&self, source: &str) -> Option<CachedSqlRead> {
+        let syntax = self.syntax.lock().get(source)?;
+        self.syntax_hits.fetch_add(1, Ordering::Relaxed);
+        Some(CachedSqlRead(syntax))
+    }
+
     /// Looks up resolved syntax by complete input, independent of the current binding options.
     pub(crate) fn read_syntax(&self, source: &str) -> Option<Arc<CachedReadSyntax>> {
-        let mut entries = self.syntax.lock();
-        let Some(index) = entries.iter().position(|entry| entry.source() == source) else {
+        let Some(syntax) = self.syntax.lock().get(source) else {
             self.syntax_misses.fetch_add(1, Ordering::Relaxed);
             return None;
         };
-        let entry = entries.remove(index);
-        let syntax = Arc::clone(&entry);
-        entries.push(entry);
         self.syntax_hits.fetch_add(1, Ordering::Relaxed);
         Some(syntax)
     }
@@ -121,18 +239,17 @@ impl SharedPlans {
     pub(crate) fn remember_read_syntax(&self, parsed: &ParsedStatement<'_>) {
         if !self.can_keep_read_syntax(parsed) { return; }
         let mut entries = self.syntax.lock();
-        if entries.iter().any(|entry| entry.source() == parsed.source()) { return; }
-        if entries.len() == Self::ENTRIES { entries.remove(0); }
+        if entries.contains(parsed.source()) { return; }
         loop {
             if let Some(syntax) = parsed.retain_read_syntax(&self.syntax_memory) {
-                entries.push(Arc::new(syntax));
+                entries.push(Arc::new(syntax), Self::SYNTAX_ENTRIES);
                 return;
             }
             if entries.is_empty() {
-                *entries = Vec::new();
+                entries.clear();
                 return;
             }
-            entries.remove(0);
+            entries.pop_oldest();
         }
     }
 
@@ -192,3 +309,27 @@ impl SharedPlans {
 }
 
 fn size_error() -> Anomaly { Anomaly::from_code(crate::errors::SHARED_PLAN_SIZE, "Shared plan retained size exceeds usize") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn syntax_lru_promotes_hits_and_evicts_least_recently_used_entry() {
+        let memory = MemoryBudget::new(4 << 20);
+        let retain = |sql: &str| {
+            let mut stmts = rtdb_sql::parse_in(sql, &memory).unwrap();
+            Arc::new(stmts.pop().unwrap().retain_read_syntax(&memory).unwrap())
+        };
+        let mut lru = SyntaxLru::default();
+        lru.push(retain("SELECT 1"), 2);
+        lru.push(retain("SELECT 2"), 2);
+        assert!(lru.get("SELECT 1").is_some());
+        lru.push(retain("SELECT 3"), 2);
+        assert!(lru.get("SELECT 2").is_none());
+        assert!(lru.get("SELECT 1").is_some());
+        assert!(lru.get("SELECT 3").is_some());
+        lru.clear();
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}

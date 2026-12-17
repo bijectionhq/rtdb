@@ -78,7 +78,8 @@ use super::{
     sequencer::Sequencer,
 };
 
-const SUBMISSION_QUEUE_CAPACITY: usize = 64;
+const SUBMISSION_QUEUE_CAPACITY: usize = 256;
+const MAX_ADAPTIVE_GROUP_SIZE: usize = 256;
 
 pub const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
@@ -459,10 +460,70 @@ impl Work {
     }
 }
 
+/// Owns the serial writer actor task, isolating it onto a dedicated single-thread runtime
+/// when running under a multi-threaded Tokio runtime so client connection tasks cannot preempt
+/// the Judge loop, while staying on the caller runtime under single-threaded / paused-time tests.
+enum WriterActor {
+    Shared(AbortOnDropHandle<()>),
+    Isolated {
+        cancel: CancellationToken,
+        thread: Option<std::thread::JoinHandle<()>>,
+    },
+}
+
+impl WriterActor {
+    fn spawn(database_id: [u8; 16], writer: Writer) -> Self {
+        let multi_thread = tokio::runtime::Handle::try_current()
+            .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+        if !multi_thread {
+            return Self::Shared(AbortOnDropHandle::new(tokio::spawn(writer.run())));
+        }
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            return Self::Shared(AbortOnDropHandle::new(tokio::spawn(writer.run())));
+        };
+        let cancel = CancellationToken::new();
+        let thread_cancel = cancel.clone();
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let name = format!(
+            "rtdb-writer-{:02x}{:02x}{:02x}{:02x}",
+            database_id[0], database_id[1], database_id[2], database_id[3],
+        );
+        let thread = std::thread::Builder::new()
+            .name(name)
+            .spawn(move || {
+                tracing::dispatcher::with_default(&dispatch, || {
+                    runtime.block_on(async move {
+                        tokio::select! {
+                            biased;
+                            () = thread_cancel.cancelled() => {}
+                            () = writer.run() => {}
+                        }
+                    });
+                    runtime.shutdown_background();
+                });
+            })
+            .expect("spawn isolated writer actor thread");
+        Self::Isolated { cancel, thread: Some(thread) }
+    }
+}
+
+impl Drop for WriterActor {
+    fn drop(&mut self) {
+        if let Self::Isolated { cancel, thread } = self {
+            cancel.cancel();
+            if let Some(handle) = thread.take()
+                && handle.thread().id() != std::thread::current().id()
+            {
+                let _ = handle.join();
+            }
+        }
+    }
+}
+
 pub struct WriterHandle {
     input: mpsc::Sender<Submission>,
     control: mpsc::Sender<Control>,
-    _task: AbortOnDropHandle<()>,
+    _task: WriterActor,
     database_id: [u8; 16],
     lineage_keys: rtdb_keys::lineage::LineageKeys,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
@@ -762,11 +823,11 @@ impl WriterHandle {
             input: receive,
             controls,
         };
-        let task = tokio::spawn(writer.run());
+        let task = WriterActor::spawn(database_id, writer);
         Self {
             input,
             control,
-            _task: AbortOnDropHandle::new(task),
+            _task: task,
             database_id,
             lineage_keys,
             monotonic,
@@ -2136,6 +2197,28 @@ pub(super) enum Planned {
 }
 
 impl Planned {
+    fn mark_plain_put_without_deadlines(mut self, request: &GuardedWrite) -> Self {
+        use rtdb_fold_persisted::{history::ReactionRetirements, sections::TxBatch};
+        use rtdb_tx::transact::RowEffect;
+        use rtdb_value::schema::Schema;
+
+        if let Self::Append(write) = &mut self
+            && request.adapter.is_none()
+            && request.then.catalog.is_empty()
+            && request.otherwise.catalog.is_empty()
+            && request.then.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }))
+            && request.otherwise.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }))
+            && write.automatic_expiries.is_empty()
+            && write.head_removals.is_empty()
+            && !write.reaction_edits
+            && write.entry.sections.section(ReactionRetirements::NAME).is_none()
+            && write.entry.sections.section(TxBatch::NAME).is_some()
+        {
+            write.skip_deadline_decode = true;
+        }
+        self
+    }
+
     fn with_ceiling(mut self, ceiling: Option<i64>, decided_wall_us: Option<i64>) -> Self {
         if let Self::Append(write) = &mut self {
             write.witness_ceiling = ceiling;
@@ -2390,8 +2473,13 @@ impl WriteView<'_> {
     }
 
     fn burst_capacity(&self) -> usize {
-        self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
-            .map_or(rtdb_log::append_capacity::DEFAULT_BURST_CAPACITY, |capacity| capacity.burst_capacity()).get()
+        let default = rtdb_log::append_capacity::DEFAULT_BURST_CAPACITY.get();
+        let configured = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+            .map_or(default, |capacity| capacity.burst_capacity().get());
+        let adaptive = if configured == default { MAX_ADAPTIVE_GROUP_SIZE } else { configured };
+        adaptive
+            .min(logkeeper_contract::MAX_APPEND_RECORDS)
+            .min(rtdb_log::seal_pack::MAX_RECORDS as usize)
     }
 
     pub(super) fn new_pipeline(&self) -> Result<SpeculativeHead> {
@@ -2399,7 +2487,9 @@ impl WriteView<'_> {
         let mut durable = state.transactions.clone().with_legal_erasure_bound(self.database.options.legal_erasure_bound);
         let head = state.capture_basis(durable.head().clone())?;
         durable.rebase(head)?;
-        let mut pipeline = SpeculativeHead::new(durable, self.burst_capacity())?;
+        let depth = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+            .map_or(1, |capacity| capacity.pipeline_depth().get().clamp(1, 4));
+        let mut pipeline = SpeculativeHead::new(durable, self.burst_capacity().saturating_mul(depth))?;
         pipeline.set_lineage_erasures(self.database.erasure_reader.current());
         if let (Some(seat), Some(objects)) = (self.database.db_log.seat(), &self.database.options.row_deadline_store) {
             pipeline = pipeline.with_deadline_index(seat.log.clone(), objects.clone());
@@ -2428,6 +2518,7 @@ impl WriteView<'_> {
             stream: self.database.state().stream,
             budget: self.log_budget(),
             wal_schemas: Arc::clone(self.database.state().wal_schemas()),
+            wal_emitted: Arc::clone(self.database.state().wal_emitted()),
         })
     }
 }
@@ -2689,6 +2780,7 @@ impl Writes<'_> {
             witness_ceiling: None,
             decided_wall_us: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
+            skip_deadline_decode: false,
             _admission: None,
             head_removals: Default::default(),
             automatic_expiries: BTreeMap::new(),
@@ -2856,6 +2948,7 @@ fn stage_ordered(
         witness_ceiling: None,
         decided_wall_us: None,
         family_mask_read,
+        skip_deadline_decode: false,
         _admission: None,
         head_removals: Default::default(),
         automatic_expiries,

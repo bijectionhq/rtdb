@@ -39,7 +39,7 @@ pub mod statement_batch;
 mod statement_read;
 pub use statement_read::{MaterializedDelivery, ReadCpuAllowance, ResultCursor, Schema, StatementAdmission, StatementBinding, StatementPreparation, StatementRead};
 pub use rtdb_tx::resolution::ReturnedRows;
-pub use shared_plans::SharedPlans;
+pub use shared_plans::{CachedSqlRead, SharedPlans};
 pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_query};
 
 mod capture_context;

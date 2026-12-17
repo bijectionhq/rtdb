@@ -239,4 +239,46 @@ mod compact_wal_replay_tests {
         drop((legacy_batches, stream_batches, ref1, ref2));
         assert_eq!(memory.used_bytes(), 0);
     }
+
+    #[tokio::test]
+    async fn default_compact_wal_framing_replays_frame_by_frame_across_segment_reopen() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "seg-1-a")).await.unwrap();
+        writer.apply_transaction(&put(2, 2, "seg-1-b")).await.unwrap();
+
+        let memory = MemoryBudget::new(8 << 20);
+        let row1 = make_oltp_record(1, "seg-1-a");
+        let row2 = make_oltp_record(2, "seg-1-b");
+        let row3 = make_oltp_record(3, "seg-2-a");
+
+        let epoch = writer.authority().unwrap();
+        let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let codec = authority.wal_batch_codec();
+        let legacy = WalBatchCodec::encode_record_batch_legacy(&row2, &memory).unwrap();
+
+        let def_frame = codec.encode_record_batch_default(10, 1, &row1, &memory).unwrap();
+        let ref_frame = codec.encode_record_batch_default(10, 1, &row2, &memory).unwrap();
+        assert!(rtdb_format::batch_ipc::is_compact_def_frame(def_frame.as_slice()));
+        assert!(rtdb_format::batch_ipc::is_compact_ref_frame(ref_frame.as_slice()));
+        assert!(legacy.as_slice().len() - ref_frame.as_slice().len() > 1_000);
+
+        // Cold recovery decodes frame 1 (DEF) then frame 2 (REF) in separate calls with zero prior state.
+        let mut recovered = cell.writer(DATABASE, 2).await;
+        recovered.refresh().await.unwrap();
+        let recovered_codec = recovered.wal_batch_codec().unwrap();
+        assert_eq!(recovered_codec.decode_record_batches(Bytes::from_owner(def_frame), &memory).unwrap(), vec![row1]);
+        assert_eq!(recovered_codec.decode_record_batches(Bytes::from_owner(ref_frame), &memory).unwrap(), vec![row2]);
+
+        // Segment reopen emits DEF again so a brand-new cold follower starting on segment 2 replays cleanly.
+        codec.reset_segment();
+        let seg2_def = codec.encode_record_batch_default(10, 1, &row3, &memory).unwrap();
+        assert!(rtdb_format::batch_ipc::is_compact_def_frame(seg2_def.as_slice()));
+        let follower_codec = WalBatchCodec::new();
+        assert_eq!(follower_codec.decode_record_batches(Bytes::from_owner(seg2_def), &memory).unwrap(), vec![row3]);
+
+        drop(legacy);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 }

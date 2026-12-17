@@ -249,6 +249,13 @@ impl TransactState {
         ReceiptRow::read_key_at(anchor, namespace, key)
     }
 
+    /// The physical `Iid` under which `rtdb$receipts` stores `(anchor, namespace, key)` in this head.
+    pub fn anchored_receipt_iid(&self, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_value::id::Iid {
+        let table = rtdb_fold_core::temporal::time_map::receipts_table();
+        let id = rtdb_fold_core::temporal::time_map::anchored_receipt_id(anchor, namespace, key);
+        self.head().snapshot().iids(&table).at(anchor, &id)
+    }
+
     /// Only a complete lookup of the recorded original slot can yield absence.
     pub fn original_receipt(
         &self, set: &ReadSet, key: &[u8], namespace: [u8; 32], anchor: Place,

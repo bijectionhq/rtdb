@@ -60,6 +60,14 @@ impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
     fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>, has_index: bool, facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<Option<Self>> {
+        if write.skip_deadline_decode
+            && !write.reaction_edits
+            && write.automatic_expiries.is_empty()
+            && write.head_removals.is_empty()
+            && reactions.is_none_or(|owner| owner.registry.is_empty())
+        {
+            return Ok(None);
+        }
         let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, facts)? else {
             let rewind = if has_index {
                 write.entry.sections.decode_section::<rtdb_history::lineage::Restored>()?.map(|restore| ReactionRewind {

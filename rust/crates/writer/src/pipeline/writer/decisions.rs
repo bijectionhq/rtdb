@@ -523,6 +523,7 @@ impl Writes<'_> {
                         admission.hold_staged(candidate.write().retained_batch_bytes())?;
                         let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
                             writer_epoch, stream, family_mask_read.clone())?;
+                        let planned = planned.mark_plain_put_without_deadlines(request);
                         tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
                         return Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
                     }
