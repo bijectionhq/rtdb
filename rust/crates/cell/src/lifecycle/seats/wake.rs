@@ -143,10 +143,15 @@ impl Seats {
 
     /// The `Hot` seal of `db` from `expected`. A seal Logkeeper could not settle is never answered as a refusal
     /// (API-v1 §5.3): the head is read again and settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC
-    /// §9.4). A head still at `expected` is sealed again, and so is one only annex writes moved when the sender is a
-    /// wake, whose seal re-prepares over them. A `Hot` that landed returned no writer: like any other move it answers
-    /// `HeadMoved`, and the next wake seals onward from the observed version, fencing that orphan segment. A handoff
-    /// seal is exact at the handed-off version, so an annex write there answers `HeadMoved` too.
+    /// §9.4). A head still at `expected`, or a read below it (`Stale`, which decides nothing), is sealed again, and so
+    /// is one only annex writes moved when the sender is a wake, whose seal re-prepares over them. A `Hot` that landed
+    /// returned no writer: like any other move (`Moved`, `Superseded`) it answers `HeadMoved`, and the next wake seals
+    /// onward from the observed version, fencing that orphan segment. A handoff seal is exact at the handed-off
+    /// version, so an annex write there answers `HeadMoved` too.
+    ///
+    /// No selection identifies a `Hot`, and one that landed gives this node nothing, so a definite refusal of a resend
+    /// after an unknown send is the caller's answer as it is (Logkeeper `SealSends` is not needed here): a delayed
+    /// original that lands later is an orphan the next seal fences, never a writer this node believes it holds.
     pub(super) async fn seal_hot(
         &self, db: Db, predecessor: SeatPredecessor, loss_predecessor: Option<DatabaseId>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
@@ -167,19 +172,23 @@ impl Seats {
                     // No selection identifies a lost `Hot`: its segment is unknown, and a landed one holds no writer
                     // here, so `Landed` and `Moved` answer alike.
                     match (next.settle_unknown(expected, &observed.head, observed.last_seal, true), predecessor) {
-                        (SealSettlement::Resend, _) | (SealSettlement::Reprepare, SeatPredecessor::Wake(_)) => {
+                        (SealSettlement::Resend | SealSettlement::Stale, _)
+                        | (SealSettlement::Reprepare, SeatPredecessor::Wake(_)) => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
                                 "A hot seal's outcome was unknown and no seal moved the head; sealing again");
                         }
-                        (SealSettlement::Reprepare | SealSettlement::Landed | SealSettlement::Moved, _) => {
+                        (
+                            SealSettlement::Reprepare | SealSettlement::Landed | SealSettlement::Moved
+                            | SealSettlement::Superseded,
+                            _,
+                        ) => {
                             return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
                         }
                     }
                 }
             }
         }
-        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
-            format!("{db}: the log could not settle a seal's outcome; retry")))
+        Err(crate::lifecycle::pool_heads::seal_unsettled(db))
     }
 
     /// Opens a writer on the `Hot` head `won` this node's seal installed. A wake opens from the `Cold` head it

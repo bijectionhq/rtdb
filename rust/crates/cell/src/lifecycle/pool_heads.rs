@@ -19,7 +19,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn,
-    RetireUnbornOutcome, SealSettlement, Sealed, Versioned, WriteError,
+    RetireUnbornOutcome, SealSends, SealSettlement, Sealed, Versioned, WriteError,
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_log::terminal_memo::TerminalMemo;
@@ -216,49 +216,60 @@ fn terminal_unsettled() -> Anomaly {
 /// The `End` seal of `db` from `expected` to `next`, selecting the prepared `envelope` in the same register CAS: the one
 /// settlement of an End seal's outcome, for drops, terminal decisions, splits and declared losses alike.
 ///
-/// A seal Logkeeper could not settle is never answered as a refusal (API-v1 §5.3). The head is read again and settled by
-/// Logkeeper's one judgment (`Next::settle_unknown`, SPEC §9.4): a head still at `expected` is sealed again; the End at
-/// exactly `expected + 1` that records the ending is this seal's only if its selected Terminal control is `envelope`,
-/// the RTDB meaning of the selection, and otherwise another envelope won; any other move answers `HeadMoved` with the
-/// observed head. An End is final, so a `HeadMoved` here proves this seal never landed. The selection is read only for
-/// that one candidate; a selected control that cannot be read leaves the outcome unsettled, which is
+/// A seal Logkeeper could not settle is never answered as a refusal (API-v1 §5.3). The sends of the envelope are kept
+/// together by Logkeeper's `SealSends` (SPEC §9.4): a definite refusal is the answer only while no send was unknown.
+/// After an unknown send, a refusal of a resend speaks for that resend only (the delayed original may be the head, 13
+/// N-M), so the head is read again and settled by `Next::settle_unknown`:
+/// - `Resend` and `Stale` (a read below `expected`, 13 N-N) decide nothing, and the same envelope is sent again;
+/// - `Landed`: the End at exactly `expected + 1` records the ending, and it is this seal's only if its selected
+///   Terminal control is `envelope`, the RTDB meaning of the selection; otherwise another envelope won there;
+/// - `Reprepare` and `Moved` prove that this End never landed (an End admits no later write), answered `HeadMoved`
+///   with the observed head.
+///
+/// The selection is read only for that one candidate. A head or selection that cannot be read, a `Superseded` answer
+/// (never given for an End) and sends exhausted without a settlement leave the outcome unknown: [`seal_unsettled`] or
 /// [`terminal_unsettled`], never a refusal.
 pub(in crate::lifecycle) async fn seal_end(
     log: &DatabaseLog, db: Db, expected: HeadVersion, next: Next, envelope: Bytes,
 ) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
+    let mut sends = SealSends::default();
     for _ in 0..SEAL_ATTEMPTS {
-        match log.seal_terminal_at(expected, next.clone(), envelope.clone()).await {
-            Ok(Sealed::Settled(head)) => return Ok(Ok(head)),
-            Ok(Sealed::Hot { .. }) => {
+        let unsettled = match sends.decide(log.seal_terminal_at(expected, next.clone(), envelope.clone()).await) {
+            Ok(Ok(Sealed::Settled(head))) => return Ok(Ok(head)),
+            Ok(Ok(Sealed::Hot { .. })) => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
             }
-            Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
-            Err(WriteError::Unknown(unknown)) => {
-                let observed = log.observe_head().await.map_err(log_error)?;
-                rtdb_log::checked_head(log, &observed.head.value)?;
-                // The candidate is judged first with its selection granted: the law answers `Landed` only for the
-                // End at `expected + 1` that records this ending, and the selection then decides it.
-                match next.settle_unknown(expected, &observed.head, observed.last_seal, true) {
-                    SealSettlement::Resend => {
-                        tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
-                            "An End seal's outcome was unknown and the head did not move; sealing again");
-                    }
-                    SealSettlement::Landed => {
-                        let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
-                        let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-                            .await.map_err(|_| terminal_unsettled())?;
-                        if selected == envelope { return Ok(Ok(observed.head)); }
-                        return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
-                    }
-                    SealSettlement::Reprepare | SealSettlement::Moved => {
-                        return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
-                    }
-                }
+            Ok(Err(refusal)) => return Ok(Err(refusal)),
+            Err(unsettled) => unsettled,
+        };
+        let observed = log.observe_head().await.map_err(|_| seal_unsettled(db))?;
+        rtdb_log::checked_head(log, &observed.head.value)?;
+        // The candidate is judged first with its selection granted: the law answers `Landed` only for the End at
+        // `expected + 1` that records this ending, and the selection then decides it.
+        match next.settle_unknown(expected, &observed.head, observed.last_seal, true) {
+            SealSettlement::Resend | SealSettlement::Stale => {
+                tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
+                    "An End seal's outcome is unsettled and the head read decides nothing; sealing again");
             }
+            SealSettlement::Landed => {
+                let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+                let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+                    .await.map_err(|_| terminal_unsettled())?;
+                if selected == envelope { return Ok(Ok(observed.head)); }
+                return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
+            }
+            SealSettlement::Reprepare | SealSettlement::Moved => {
+                return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
+            }
+            SealSettlement::Superseded => return Err(seal_unsettled(db)),
         }
     }
-    Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
-        format!("{db}: the log could not settle a seal's outcome; retry")))
+    Err(seal_unsettled(db))
+}
+
+/// A seal whose outcome no read settled: it may or may not have landed, and the caller retries (API-v1 §5.3).
+pub(in crate::lifecycle) fn seal_unsettled(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, format!("{db}: the log could not settle a seal's outcome; retry"))
 }
 
 /// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,

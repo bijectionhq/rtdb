@@ -497,7 +497,11 @@ impl DatabaseLog {
             Ok(Sealed::Settled(_)) => Err(Refusal::Corrupted.into()),
             // Settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC §9.4). The selection is RTDB's: the
             // seal at `installed` opened that writer epoch in this pool from this prepared Resume. A replay holds no
-            // writer; the caller answers the committed head.
+            // writer; the caller answers the committed head. `HeadMoved` is read for too: an earlier wake of this
+            // Resume (a retried request) sent an interchangeable envelope, the same predecessor and selected control,
+            // which may be the head. Anything short of `Landed` keeps this send's own answer: `Unknown` stays unknown
+            // (`Resend`, `Stale`, `Superseded` and an unreadable head decide nothing), and a definite `HeadMoved` is
+            // this send's own refusal, with no send of this call in doubt.
             Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
                 if let Ok(mut current) = self.observe_head().await
                     && current.writer_epoch == installed.0 && current.head.pool == self.db.pool

@@ -429,20 +429,28 @@ rule HeadSealIsTheOnlyAuthorityChange {
 
 rule UnknownSealSettledByTheHead {
     -- Logkeeper SPEC §9.4: a seal whose reply was lost may or may not have landed, so it is never answered as a refusal.
-    -- One judgment settles every seal sender: Logkeeper law::settle_unknown_seal, through contract Next::settle_unknown, over the expected predecessor version, the version read back, the version of the seal that wrote the head read back (sealed_at: the scoped register's last_seal, which annex writes keep; an End's own version, since no write follows an End), and whether that head records the envelope's transition and the sender's selection.
-    -- Resend: the head still stands at the expected version; the same seal is sent again, at most three times.
+    -- One judgment settles every seal sender: Logkeeper law::settle_unknown_seal, through contract Next::settle_unknown, over the expected predecessor version, the version read back, the version of the seal that wrote the head read back (sealed_at: the scoped register's last_seal, which annex writes keep; an End's own version, since no write follows an End), whether the envelope is an End, and whether that head records the envelope's transition and the sender's selection.
+    -- Attempts: the sends of one envelope are judged together (Logkeeper law::settle_send, contract SealSends). A definite refusal proves non-application only while no send of the envelope was unknown; after one was, a refusal of a resend (HeadMoved, Ended, NotLost or any other) speaks for that resend only, since the delayed original may be the head, and the head decides (13 N-M).
+    -- Resend: the head read stands at the expected version; the same seal is sent again, at most three times. A delayed earlier send may still land, so this decides nothing.
+    -- Stale: the version read is below the expected version, or the seal version is above it; a lagging read decides nothing (13 N-N), and the sender reads and sends again within the same bound.
     -- Reprepare: only annex writes moved the head past the expected version; nothing landed and the envelope never can. A wake's sender re-prepares over them; every other sender answers HeadMoved.
     -- Landed: the seal at exactly the expected version plus one wrote the head, which records the transition and the selection.
-    -- Moved: anything else answers HeadMoved with the observed head.
-    -- The selection is RTDB's meaning and must identify the sender's envelope among every envelope over the same version: for an End, its Terminal control selected in the annex (cell/src/lifecycle/pool_heads.rs seal_end, the one End settlement for drops, terminal decisions, splits and declared losses); for a Resume, the writer epoch it opened in this pool from the prepared Resume (log/src/database_scope.rs resume_seat_at); for a Move, its selected Move control in this pool (cell/src/lifecycle/seats/movement.rs).
-    -- Terminal immutability: an End admits no later write, so an End seal answered HeadMoved never landed; for any other transition a later seal may have superseded one that landed, so HeadMoved is no proof of non-application.
-    -- A Hot seal holds no selection and is never settled as landed with a capability: its writer was lost with the reply, Landed and Moved answer alike, and the next wake seals Hot again from the observed version, which fences the orphan segment (cell/src/lifecycle/seats/wake.rs seal_hot).
-    -- Cert and NextOk are not premises of the settlement: it reads only register versions and what the head records.
-    when: SealOutcomeUnknown(expected_version, observed_version, sealed_at, records_transition, selects_envelope, resent, reprepared, landed)
+    -- Moved: proof of non-application. The seal at exactly the expected version plus one records another envelope, or the envelope is an End and a later seal wrote the head (terminal immutability). The sender answers HeadMoved with the observed head.
+    -- Superseded: a seal above the expected version plus one wrote the head of a non-ending envelope; it may have landed and been superseded, so the outcome stays unknown.
+    -- Bounds exhausted, Superseded, an unreadable head and an unreadable selection answer LOG_UNKNOWN (cell/src/lifecycle/pool_heads.rs seal_unsettled, terminal_unsettled), never a refusal.
+    -- The selection is RTDB's meaning and must identify the sender's envelope among every envelope over the same version: for an End, its Terminal control selected in the annex (cell/src/lifecycle/pool_heads.rs seal_end, the one End settlement for drops, terminal decisions, splits and declared losses); for a Resume, the writer epoch it opened in this pool from the prepared Resume (log/src/database_scope.rs resume_seat_at); for a Move, its selected Move control in this pool, read as a refusal only at the exact successor version itself, since annex writes may follow (cell/src/lifecycle/seats/movement.rs Seats::adopt).
+    -- Resume and Move are sent once per request, and a retried request sends an interchangeable envelope: a HeadMoved there is read for a landed earlier one before it is answered.
+    -- A Hot seal holds no selection and is never settled as landed with a capability: its writer was lost with the reply, Landed, Moved and Superseded answer alike, and the next wake seals Hot again from the observed version, which fences the orphan segment (cell/src/lifecycle/seats/wake.rs seal_hot). The orphan never had a writer, so it holds no acknowledged append. A refused Hot resend is answered as it is: a delayed original that lands later is such an orphan.
+    -- Inside Logkeeper, an ambiguous head put is settled by its nonce: lost only to the exact successor or for an End (law::settle_put), so a definite refusal from Logkeeper is never a superseded landing.
+    -- Cert and NextOk are not premises of the settlement: it reads only register versions and what the head records. No linearizable head read is assumed.
+    when: SealOutcomeUnknown(expected_version, observed_version, sealed_at, ending, records_transition, selects_envelope, resent, stale, reprepared, landed, moved, superseded)
     ensures:
-        resent == (observed_version == expected_version)
-        reprepared == (observed_version > expected_version and sealed_at <= expected_version)
-        landed == (observed_version != expected_version and sealed_at == expected_version + 1 and records_transition and selects_envelope)
+        stale == (observed_version < expected_version or sealed_at > observed_version)
+        resent == (not stale and observed_version == expected_version)
+        reprepared == (not stale and observed_version > expected_version and sealed_at <= expected_version)
+        landed == (not stale and observed_version != expected_version and sealed_at == expected_version + 1 and records_transition and selects_envelope)
+        moved == (not stale and observed_version != expected_version and ((sealed_at == expected_version + 1 and not (records_transition and selects_envelope)) or (sealed_at > expected_version + 1 and ending)))
+        superseded == (not stale and observed_version != expected_version and sealed_at > expected_version + 1 and not ending)
 }
 
 rule HeadLeaseExcludesASuccessorFence {

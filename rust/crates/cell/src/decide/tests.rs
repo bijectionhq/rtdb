@@ -214,6 +214,29 @@ fn an_unknown_seal_is_settled_by_its_exact_successor_version() {
     assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(4), HeadVersion(4), true), SealSettlement::Resend);
     assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(5), HeadVersion(5), true), SealSettlement::Moved,
         "another act parked the head");
+    // 13 N-N: a read below the predecessor decides nothing, not even for an End.
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &cold(7), HeadVersion(7), true), SealSettlement::Stale);
+    // A non-ending seal sealed over past its successor version may have landed: undecided, never a refusal.
+    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(7), HeadVersion(6), true), SealSettlement::Superseded);
+}
+
+/// 13 N-M as RTDB's End sender (`seal_end`) consumes it through Logkeeper `SealSends`: the first send is unknown, the
+/// head still reads the predecessor (`Resend`), the delayed original lands, and the resend is refused `HeadMoved`. The
+/// refusal is not the answer: the head is read again, and the End at exactly the next version settles it `Landed`.
+#[test]
+fn a_refused_resend_after_an_unknown_end_is_settled_by_the_head() {
+    use logkeeper_contract::{Refusal, SealSends, SealSettlement, UnknownCause, WriteError};
+    let drop = end(Lsn(3));
+    let mut sends = SealSends::default();
+    assert!(sends.decide(Err::<(), _>(WriteError::unknown(UnknownCause::Register))).is_err());
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &cold(8), HeadVersion(8), true), SealSettlement::Resend);
+    let landed = ended(None, false);
+    let resend = Err::<(), _>(WriteError::Definite(Refusal::HeadMoved { current: Box::new(landed.clone()) }));
+    assert!(sends.decide(resend).is_err(), "a refusal of the resend speaks for the resend only");
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &landed, HeadVersion(8), true), SealSettlement::Landed);
+    // Control: with no send in doubt, the same refusal is this sender's answer.
+    let fresh = Err::<(), _>(WriteError::Definite(Refusal::HeadMoved { current: Box::new(landed) }));
+    assert!(matches!(SealSends::default().decide(fresh), Ok(Err(Refusal::HeadMoved { .. }))));
 }
 
 #[test]

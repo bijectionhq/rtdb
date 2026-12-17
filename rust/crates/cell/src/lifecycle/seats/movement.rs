@@ -70,28 +70,48 @@ impl Seats {
         ).await?;
         self.registers.fired_dues().stage_database_move(&guard, db).await?;
         guard.check().await?;
-        if let Err(error) = log.adopt_move_at(&old, fence.id()?).await
-            && !matches!(&error, WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. }))
-        {
-            return Err(write_error(error));
-        }
+        // A definite refusal other than `HeadMoved` took no effect. `HeadMoved` is read for: an earlier adoption of
+        // this Move (a retried request) sends an interchangeable envelope, the same predecessor and selected control.
+        let committed = match log.adopt_move_at(&old, fence.id()?).await {
+            Ok(_) => true,
+            Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. })) => false,
+            Err(error) => return Err(write_error(error)),
+        };
         // Whether it answered or not, the seal is settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC
         // §9.4) over the head read back: the Move landed only as the seal at exactly `expected_version + 1`, into this
-        // pool, and only with this Move's control selected, RTDB's meaning of the selection.
-        let adopted = log.observe_head().await.map_err(log_error)?;
+        // pool, and only with this Move's control selected, RTDB's meaning of the selection. Only an exact successor
+        // that is another seal (`Moved`, `Reprepare`, or another control selected at `expected_version + 1` itself)
+        // proves this Move did not land. A head that cannot be read, a read below the predecessor (`Stale`), a later
+        // seal over `expected_version + 1` (`Superseded`, which a landed Move may precede), a head still at the
+        // predecessor, and a committed send the read does not show leave the outcome unknown.
+        let adopted = log.observe_head().await.map_err(|_| crate::lifecycle::pool_heads::seal_unsettled(db))?;
         guard.check().await?;
-        let selected = MoveFence::open(&log, &adopted).await?;
-        let landed = Next::Move { to: log.db.pool.clone() }
-            .settle_unknown(HeadVersion(expected_version), &adopted.head, adopted.last_seal, true)
-            == SealSettlement::Landed;
-        if !landed || !matches!(selected, Some((ref opened, MoveStep::Adopted)) if opened.same_selection(&fence)
-            && opened.selected_digest(&adopted.head)? == fence.selected_digest(&old.head)?)
-        {
-            return Err(head_moved(db, "this move's destination seal could not be opened"));
+        let settlement = Next::Move { to: log.db.pool.clone() }
+            .settle_unknown(HeadVersion(expected_version), &adopted.head, adopted.last_seal, true);
+        match settlement {
+            SealSettlement::Landed => {
+                let selected = MoveFence::open(&log, &adopted).await?;
+                if matches!(selected, Some((ref opened, MoveStep::Adopted)) if opened.same_selection(&fence)
+                    && opened.selected_digest(&adopted.head)? == fence.selected_digest(&old.head)?)
+                {
+                    return Ok(SealOutcome::Sealed {
+                        version: adopted.head.version.0, lsn: adopted.head.value.recorded().0,
+                        writer_epoch: adopted.writer_epoch,
+                    });
+                }
+                // Annex writes since the seal may have replaced the selected control: only the exact successor read
+                // as it was sealed names another Move.
+                if !committed && adopted.head.version.0 == expected_version + 1 {
+                    return Err(head_moved(db, "another Move's destination seal won"));
+                }
+                Err(crate::lifecycle::pool_heads::seal_unsettled(db))
+            }
+            SealSettlement::Moved | SealSettlement::Reprepare if !committed => {
+                Err(head_moved(db, "this move's destination seal did not land"))
+            }
+            SealSettlement::Resend | SealSettlement::Stale | SealSettlement::Superseded
+            | SealSettlement::Moved | SealSettlement::Reprepare => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
         }
-        Ok(SealOutcome::Sealed {
-            version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch,
-        })
     }
 
     /// Opens the verified source checkpoint and its inherited version for adoption.
