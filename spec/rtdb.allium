@@ -29,52 +29,52 @@
 -- Discharged for Logkeeper by refining Writer/Port.FencedLog and TerminalLog from Logkeeper's Ideal.Sys under the export class of the Provider contract section below (PROOF-TASKS "FencedLog and TerminalLog from Logkeeper Ideal.Sys"); until then the port is assumed.
 
 entity LogAppend {
-    -- One append the log provider acknowledged or refused, on one segment.
+    -- One append a writer sent, on one segment: refused, stored by a minority, effective, or acknowledged.
     position: Integer
     epoch: Integer
-    -- Keeper-witnessed instant of the provider's acknowledgement, or null if never acknowledged.
-    acknowledged_at: Integer?
+    -- The provider step at which a quorum of the segment's members had admitted the append, or null if none ever did.
+    -- Steps order one segment's events; they are no clock reading, since two keepers' witnessed times are not ordered.
+    effective_step: Integer?
+    -- The writer was told the append is effective. The answer may arrive after any later step, a declared loss included.
+    acknowledged: Boolean
     -- Readable by any later reader of the segment, across provider and host restarts.
     survives_restart: Boolean
 }
 
 entity LogSegment {
     appends: List<LogAppend>
-    -- The highest epoch fenced into the segment and the keeper-witnessed instant of that fence.
+    -- The highest epoch fenced into the segment, the step at which a quorum was fenced, and its keeper-witnessed instant.
     fenced_epoch: Integer
+    fence_step: Integer?
     fenced_at: Integer?
     -- The last keeper-witnessed acknowledgement to the fenced predecessor, and the quiet period a fence waits out.
     predecessor_last_ack: Integer?
     quiet_period: Integer
-    -- The certified end of the surviving prefix after an unrecoverable loss, and the declaration's witnessed instant.
+    -- The certified end of the surviving prefix after an unrecoverable loss, and the step that declared it.
     lost_end: Integer?
-    declared_at: Integer?
+    declared_step: Integer?
 
     invariant PrefixDurable {
-        -- Every append at or below an acknowledged position survives restart, unless a certified loss ended the segment below it.
+        -- Every effective append survives restart, unless a certified loss ended the segment below it.
+        -- It says nothing of an append that was refused or that only a minority stored: a later epoch may commit another record at that position.
         for a in appends:
-            a.acknowledged_at != null implies
-                (for b in appends:
-                    (b.position <= a.position and (lost_end == null or b.position <= lost_end)) implies b.survives_restart)
+            (a.effective_step != null and (lost_end == null or a.position <= lost_end)) implies a.survives_restart
     }
 
     invariant FencedAppendExclusive {
-        -- At most one epoch occupies a position, and no append of a fenced epoch is acknowledged after its fence.
-        (for a in appends: for b in appends: a.position == b.position implies a.epoch == b.epoch)
+        -- Only effective appends are acknowledged, at most one epoch has an effective append at a position, and no append of a fenced epoch becomes effective after its fence.
+        -- It ranges over effective appends only. Epoch 1 stores p at one keeper and is fenced, then epoch 2 commits p: both sent an append at p, and that run is lawful.
+        (for a in appends: a.acknowledged implies a.effective_step != null)
+        and (for a in appends: for b in appends:
+            (a.position == b.position and a.effective_step != null and b.effective_step != null) implies a.epoch == b.epoch)
         and (for a in appends:
-            (fenced_at != null and a.epoch < fenced_epoch and a.acknowledged_at != null) implies a.acknowledged_at < fenced_at)
+            (fence_step != null and a.epoch < fenced_epoch and a.effective_step != null) implies a.effective_step < fence_step)
     }
 
     invariant FenceRequiresQuiet {
         -- L-quiet: a fence lands only once its predecessor has been unacknowledged for the whole quiet period, on witnessed time.
         -- Discharged in production by keeper Refusal::NotSilent; consumed by the head lease (log/src/seat.rs has_head_lease, log.allium HeadLeaseExcludesASuccessorFence).
         (fenced_at != null and predecessor_last_ack != null) implies fenced_at >= predecessor_last_ack + quiet_period
-    }
-
-    invariant WitnessedTimeMonotonic {
-        for a in appends: for b in appends:
-            (a.position < b.position and a.acknowledged_at != null and b.acknowledged_at != null)
-                implies a.acknowledged_at <= b.acknowledged_at
     }
 
     invariant LostEndCertified {
@@ -84,20 +84,23 @@ entity LogSegment {
 }
 
 entity LossDeclaration {
-    -- LossAttestationSound: the members a declared loss attests silent never acknowledge again.
-    -- Production source of the hypothesis: System/Assumptions/DeclaredLoss.no_quorum_after_declared_loss (permanentlySilent).
+    -- LossAttestationSound: the members a declared loss attests silent admit nothing from the attestation on.
+    -- The attestation precedes the quiet window of the drain, which precedes the declaration.
+    -- It is external (X-4) and speaks of the named members only. It does not bound the lost segment's appends by itself: an unnamed member can complete a quorum that a named member joined before it went silent.
+    -- A guarantee that needs that bound cites QuorumGoneAfterDeclaration.
     segment: LogSegment
     attested_silent: Set<String>
-    acknowledgers_after_declaration: Set<String>
+    admitters_after_attestation: Set<String>
 
     invariant LossAttestationSound {
-        for k in acknowledgers_after_declaration: not attested_silent.contains(k)
+        for k in admitters_after_attestation: not attested_silent.contains(k)
     }
 
     invariant QuorumGoneAfterDeclaration {
-        -- With every attested member silent and every other member fenced before the declaration (Provider contract LK-10 hev), no append of the lost segment is acknowledged after the declaration.
-        segment.declared_at != null implies
-            (for a in segment.appends: a.acknowledged_at != null implies a.acknowledged_at < segment.declared_at)
+        -- With every attested member silent and every other member fenced before the declaration (Provider contract LK-10 hev), no append of the lost segment becomes effective after the declaration.
+        -- The writer may still learn after the declaration that an append became effective before it. Such an append lies above the lost end or in the surviving prefix, like any other.
+        segment.declared_step != null implies
+            (for a in segment.appends: a.effective_step != null implies a.effective_step < segment.declared_step)
     }
 }
 
@@ -184,7 +187,7 @@ invariant GenerationStatesDisjoint {
 --
 -- | Guarantee | Site | Premise |
 -- | PhysicalErasure | keyhome L_KEY over keyhome::BootClock (Linux CLOCK_BOOTTIME, Apple CLOCK_MONOTONIC): keys/src/keyrings/leases.rs Leases, erase-ledger MaskingMarks and unit-store plaintext_cache never hold a key, mark or plaintext past the lease | host Clock rate on a clock that counts suspension (ClockInterval.RateBounded, ClockInterval.CountsSuspension) |
--- | DeclaredLoss | cell/src/decide.rs QuietWindow: the successor takes its turn one quiet window after the loss evidence | host Clock rate |
+-- | DeclaredLoss | cell/src/decide.rs QuietWindow: the successor takes its turn one quiet window after the loss evidence, whose attestation already silenced the named members | host Clock rate, and suspension counted on the lost holder's lease clock |
 -- | SerialHistory, ExactCut | log/src/seat.rs has_head_lease through logkeeper_contract::head_lease_holds, sent and elapsed both on Monotonic::through_suspend (Seat::with_lease_clock; no lease clock, no lease); read confirmation in writer/src/pipeline/fresh.rs confirm_leased | host Clock rate on a clock that counts suspension, and each keeper's local clock rate over one quiet window (a keeper clock that stops during suspend only lengthens its wait), with LogSegment.FenceRequiresQuiet; Provider contract LK-12 to LK-14, X-5 |
 -- | LogicalErasure | delivery/src/delivery.rs DeliveryDeadline: GRANT_WINDOW on the tick, the wall clock when present, and Monotonic::through_suspend when the port has it, shorter than fold-core EraseInflight::MIN (keeper time): plaintext delivered under a grant cannot outlive an erase's in-flight bound | host Clock rate on a clock that counts suspension, against Keeper |
 -- | RetentionSafety | value lapse (lapsed, deadline): every leased claim lapses only when a keeper-witnessed lower bound passes its deadline | Keeper only |
@@ -351,6 +354,7 @@ invariant EncoderIdentity {
 -- opened: claimed and installed.
 -- effective(owner, epoch, index): Committed at index on a segment of the tenure, with base <= index.
 -- acknowledged: effective and Acked (a writer fact of Step.commit). Acknowledged is not durable: durability is PrefixDurable, which a declared loss bounds at its lost end.
+-- effective_step: the first Ideal.Sys now at which Committed holds. An append that is sent and never Committed has no image in FencedLog.
 -- appended(attempt, index): Committed on the attempt's segment at an index at or above its first position.
 -- fenced(attempt): a quorum of the segment's members is fenced before any member admitted the attempt's first position.
 -- headLin(invoked, head): a fresh read invoked at that instant answered at that cut (answerQuorum, answerBeacon or answerCold).
@@ -385,7 +389,8 @@ invariant EncoderIdentity {
 --   Dropped with Cert and NextOk kept: E is held by one fenced keeper only; that keeper restarts empty and the successor's history through E has a position no member can serve (PrefixDurable fails).
 -- LK-7 NextOk.
 --   Dropped with Cert and Rep kept: a successor at base E + 2 leaves a hole that no page can cross as a prefix, one at base E overwrites acknowledged E, or an End at expected_end other than E makes seal_exact false.
--- LK-8 Install before write, commit by quorum (Step.write hinst, Step.commit hacc; Rust law::installs, the writer's per-batch quorum).
+-- LK-8 An acknowledgement names a position that a quorum admitted on an installed segment (Step.commit hinst and hacc; Rust law::installs, the writer's per-batch quorum).
+--   Step.write hinst repeats the install guard one step earlier and is no separate premise: no conclusion names a record that was written and never committed.
 --   Dropped: a writer acknowledges before install while a racing wake installs another segment at the same base; the acknowledged record is not history.
 -- LK-9 One reader rule: an answer comes from an all-unfenced quorum of responses produced after invocation on an installed segment, or from a strongly consistent Cold read (answerQuorum, answerBeacon, answerCold; Rust Log::fresh, law::answer).
 --   Dropped: a read answered from a cached Cold or from a quorum with a fenced member returns a cut below an acknowledgement completed before it was invoked (Head.covers fails).
@@ -409,16 +414,24 @@ invariant EncoderIdentity {
 --   A keeper fence is per segment, not per epoch, and its Fenced answer leaves only after its WAL group syncs (LK-4, Logkeeper COMMIT-DURABLE trace).
 --   RTDB-discharged half (Ideal.Sys has no fork): the durable point is at or above every checkpoint a live fork child was born from (fold-persisted durable_point over owned roots, 164948e6c0; PROOF-TASKS P4-05-loss-reaches-fork-births). Writerless recovery (Logkeeper Checkpoint::boundary, cell lifecycle seats/loss.rs recover_boundary; PROOF-TASKS P4-06-writerless-boundary) only supplies a durable point through the sealed predecessor's E; the End{lost} CAS still goes through the same Logkeeper seal, so it does not bypass fence_unnamed.
 --   Dropped (hev, the pre-c9ff818d seal): members a, b, c; a admits batch [9, 10], then a and b are terminated and c is slow; the fence round reaches nobody, the evidence names {a, b} and End{lost} is CASed at a checkpoint through 4; c, unnamed and unfenced, admits [9, 10] and the writer counts {a, c} and acknowledges 9 and 10 after the End (loss_no_commit_after and QuorumGoneAfterDeclaration fail).
---   Dropped (hminority): a loss declared while a quorum is alive lets the old writer commit after End; a recovered child misses an acknowledged record its parent still serves (DeclaredLossEndsTheId fails).
+--   The three guards exclude different histories. hcov keeps the records acknowledged on other segments, hev freezes the lost segment, and hminority makes the loss necessary.
+--   Dropped (hminority): an aborted takeover fenced live members a, b and c of a segment acknowledged through 12; End{lost} is CASed at a checkpoint through 4, and records 5 to 12 are discarded although a seal could still certify 12 (DeclaredLoss, which covers only an unrecoverable loss, fails).
+--   hev still holds in that history and nothing commits after End, so hminority carries no part of QuorumGoneAfterDeclaration (Logkeeper inv_declareLoss does not take it). Its Rust carriers are LossEvidence::covers_with_replication and the NotLost refusal when a fence quorum answers.
 -- LK-11 Drop order: the segment key is deleted before the bytes, both under a verified checkpoint that covers E (Step.dropKey, Step.drop, drop_requires_cover, drop_safe; Rust Log::drop_segment). It enters RetentionSafety and PhysicalErasure, never FencedLog; with it the key home's create-only, never-deleted tombstone (Step.createKey requires absent; keyhome Held::Retired) enters as KeyGeneration.UnversionedKeyHome.
---   Dropped: bytes dropped before a checkpoint covers E leave a Cold reroot reading a dropped position (ReadableUntilRetired fails).
+--   Dropped (cover): bytes dropped under a checkpoint below E; a failover opens from the newest published root and its replay meets a dropped position (RetentionSafety fails).
+--   Dropped (order): bytes dropped before the key; the process dies before the key's deletion, and a member that missed the drop returns holding ciphertext whose key is still live (PhysicalErasure fails). Log::drop_segment sends no keeper drop until the key home answers the deletion.
+-- LK-16 Published point, an RTDB obligation and not a provider premise: every checkpoint RTDB hands Logkeeper to rest on (the durable point of LK-10, the coverage of LK-11, the handover of a reseal) names a root that RTDB's root register records as published.
+--   Logkeeper verifies that the checkpoint is certified and cannot see whether its root is published (CONTRACT section 4, Certified is not published). Certification, replication and publication are three facts, and none implies another.
+--   RTDB: durable_roots::publication::PublishedCheckpoint for drops and handovers (PROOF-TASKS P5-06-published-evidence), durable_point for losses and forks.
+--   Dropped: flush X is certified at E and abandoned before its RootPublish applies; the segment through E is dropped under X's checkpoint, or a loss ends at it; X's object is reclaimed as unpublished, and acknowledged records through E are in no root and no segment (RetentionSafety and ExactRecovery fail).
+--   Open: start_writer registers the newest listed root as published after a failover, so the register can name a root whose publication an erase refused (13 F5-4).
 --
 -- External class. No component checks these; each conditions the Rust image of the premise it names.
 -- X-1 Signature unforgeability (Signature.Unforgeable): a signed certificate, position, batch seal or HolderFence is created only by its key's holder. Conditions every signed-fact correspondence of the export and LK-12.
 --   Dropped: a forged fenced reply with a high accepted inflates E, and NextOk installs a successor over positions no member holds.
 -- X-2 Object-store conditional write atomicity (ConditionalRegister.ConditionalCasAtomic). Conditions LK-5.
 -- X-3 Keeper disk durability: a synced WAL record survives power loss, and a torn write loses only the unsynced tail (log.allium KeeperSectorWrite, 04). Conditions LK-4.
--- X-4 Loss attestation (LossDeclaration.LossAttestationSound): every keeper a declaration names is permanently gone. Its scope is exactly the named keepers; every other member is fenced by mechanism (LK-10 hev). Conditions LK-10's gone; never an export premise.
+-- X-4 Loss attestation (LossDeclaration.LossAttestationSound): every keeper a declaration names is permanently gone, and its keeper id never answers again, under a replacement process or disk either. Its scope is exactly the named keepers, from the attestation on; every other member is fenced by mechanism (LK-10 hev). Conditions LK-10's gone and the start of the DeclaredLoss drain; never an export premise.
 -- X-5 Clock physics: the lease clock and keeper clocks meet ClockInterval.RateBounded, and the lease clock counts suspension. Conditions LK-13.
 -- X-6 Segment-key residency: no process other than the one that generated a segment key reads it (no core dump, ptrace or memory disclosure). Conditions LK-12's holder clause.
 -- Key uniqueness per segment gives epochs_unique for FencedLog; it never implies one live process per writer.
@@ -1054,7 +1067,7 @@ guarantee ExactCut {
 guarantee RetentionSafety {
     -- No live claim — retained root, pinned cut, active hold, fork birth or restorable floor — loses any object or log frame it depends on.
     -- A claim stops protecting only on a durable end record, a lease lapse judged by a keeper-witnessed lower bound, or an attested declared loss.
-    -- premises: StoredObject.ReadableUntilRetired, LogSegment.PrefixDurable, WitnessedInstant.WitnessIsALowerBound, LossDeclaration.LossAttestationSound.
+    -- premises: StoredObject.ReadableUntilRetired, LogSegment.PrefixDurable, WitnessedInstant.WitnessIsALowerBound, LossDeclaration.QuorumGoneAfterDeclaration.
     -- class: safety.
     -- law: C6 retention row and claim ends; reclamation, storage, log, history; 07 owns claim lifecycle, 06 the restore carry policy.
     for c in Claim:
@@ -1090,7 +1103,9 @@ guarantee DeclaredLoss {
     -- Every unrecoverable log loss is bounded by a certified lost end and recorded as a declared-loss succession with a new database id, whose history is the lost prefix through the cut.
     -- The successor publishes only after every read the lost holder confirmed under its head lease (the quiet-window drain).
     -- Acknowledged writes above the cut are lost by design: no acknowledgement path consults the head lease, and DurableAcknowledgement holds only until the declared loss ends the id.
-    -- premises: LogSegment.LostEndCertified, LossDeclaration.LossAttestationSound, LossDeclaration.QuorumGoneAfterDeclaration, LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded.
+    -- The drain counts from the attestation: a named member admits nothing after it, so every lease the lost holder has was sent before it and lapses within the window.
+    -- It does not rest on FenceRequiresQuiet: the named members are never fenced, and the quorum behind the lease may consist of named members only.
+    -- premises: LogSegment.LostEndCertified, LossDeclaration.LossAttestationSound (the drain), LossDeclaration.QuorumGoneAfterDeclaration (the cut), ClockInterval.RateBounded, ClockInterval.CountsSuspension on the lost holder's lease clock.
     -- class: safety, conditioned on the external loss attestation; host Clock for the drain (Serve/Lease.declared_successor_closes_acks; log.allium DeclaredLossRestsOnAttestedSilence).
     -- law: C1 succession + C5 + C6 claim end; log, history, control-plane; 06 owns the shared succession record.
     for s in Succession:
@@ -1149,7 +1164,7 @@ guarantee PhysicalErasure {
 guarantee DefiniteOutcome {
     -- Every write or control outcome states whether it NOT_APPLIED, APPLIED or MAY_HAVE_APPLIED, and each report is true for every continuation consistent with the reporter's evidence.
     -- A lost reply, Busy, a budget lapse, overload, cancellation and expiry leave a keyed operation InDoubt until a deciding answer arrives.
-    -- premises: LogSegment.PrefixDurable, LogSegment.LostEndCertified, LossDeclaration.LossAttestationSound, StablePrincipal.
+    -- premises: LogSegment.PrefixDurable, LogSegment.LostEndCertified, LossDeclaration.QuorumGoneAfterDeclaration, StablePrincipal.
     -- class: safety.
     -- law: C5; transaction, control-plane, writer, session.
     -- Session standing (02, M17): InDoubt is absorbing for a call; session/src/txn.rs on_not_decided keeps it, and every undecided end from doubt is marked prior_use_unknown (pgwire 40003, Flight SQL and the C ABI by the typed effect).

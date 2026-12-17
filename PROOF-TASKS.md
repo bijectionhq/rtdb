@@ -2320,7 +2320,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - negative controls:
   - `retryingLog` (a reseal that re-sends under the same epoch after a definite fence) is not the image of any reachable `Sys`.
   - Cert without NextOk: a `sealTo` whose `E` is below a committed position, with `hnext` kept and `hcert` dropped, breaks `cover_bounds_earlier`.
-  - Replication dropped: a `sealTo` with `hrep` removed, `E` held by one keeper that then takes `Step.wipe`, breaks successor continuity at `E`.
+  - Replication dropped: a `sealTo` with `hrep` removed, `E` held by one keeper that then takes `Step.wipe`, breaks readability at `E` (`P5-01-sealed-prefix-readable`). It does not break successor continuity: the agreement theorems never read `hrep`.
   - NextOk without Cert: a `sealTo (.hot S')` with `g'.base = E + 2`, or `g'.base = E`, with `hcert` kept and `hnext` dropped, breaks successor continuity (`t1a_acked_in_history`) or `t1b_acked_positions_unique`.
   - A `Quorum` of exactly half the members breaks `cover_bounds_earlier` (the refinement map's Quorum line).
   - An `accept` admitted at a fenced keeper breaks `definite_fence` (LK-3).
@@ -2383,7 +2383,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - status: todo
 - files: `verification/rtdb/RTDB/Serve/Lease.lean` (`declared_successor_closes_acks`), `verification/rtdb/RTDB/System/Assumptions/DeclaredLoss.lean` (`no_quorum_after_declared_loss`, `a_partition_can_lose_then_recover_a_majority`), Logkeeper `loss_rpo`, `loss_freezes_appends`, `loss_no_commit_after`; a new composition module under `verification/rtdb/RTDB/Recovery/` with its inventory row in the same commit.
 - obligation: Compose one statement: after a declared loss with successor cut `k`, the successor is a new database whose history is the lost history's prefix through `k`; no position of the lost segment above `k` commits after the declaration; and every lease-confirmed read of the lost database precedes the successor's publication.
-  Make LossAttestationSound an explicit hypothesis (confirmed termination of at least two named members implies they never answer again, the `permanentlySilent` premise of `no_quorum_after_declared_loss`); it is an environment premise no RTDB proof discharges.
+  Make LossAttestationSound an explicit hypothesis (confirmed termination of at least two named members implies they admit nothing from the attestation on); it is an environment premise no RTDB proof discharges.
+  It does not imply the second clause. Take that clause from `P5-01-loss-freezes-effective`, not from `no_quorum_after_declared_loss`.
   State that `declared_successor_closes_acks` protects lease-confirmed reads only: no acknowledgement path consults the head lease (callers of `has_head_lease` are read confirmation and scope shortcuts), so acknowledged writes above `k` are lost by design and `DurableAcknowledgement` holds until a declared loss ends the database.
 - maps-to: `spec/log.allium` `DeclaredLossRestsOnAttestedSilence`, `RecordDeclaredLoss`, `DeclaredLossCoversSuffix`; source `rust/crates/cell/src/decide.rs` (`LossEvidence::is_complete`, `QuietWindow`, `loss`, `sealed_by_quorum`), `rust/crates/cell/src/lifecycle/seats/loss.rs` (`declare_lost`).
 - negative controls: skipping the quiet wait must break the read clause; accepting evidence that names one keeper must break the attestation premise's use; accepting a partition as loss must reproduce `a_partition_can_lose_then_recover_a_majority`, showing the attestation is necessary.
@@ -3000,4 +3001,39 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - negative controls: write the birth object before the recheck (safety must fail); open the edge on `F`'s fork parent (no leak must fail: family hold capture is fenced and the parent's disposal never ends).
 - known counterexamples to (2), not repaired: a crash in `fork_lost` between the pin and the birth of a successor never retried; `restore_to` with a kept fork when the restore fails after `root_edge` and is never retried.
 - regression source (unrun): `writer` `seated::{a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_and_is_born_of_the_loss, fork_birth_open_and_unflushed_loss_require_the_registered_birth}`.
+- Verify: none yet.
+
+## P5-01-loss-freezes-effective No append of a lost segment becomes effective after the declaration
+
+- status: todo
+- note: Phase 5 lane 01. Source reading only; nothing was proved, run or checked. Proof implementation belongs to the RTDB proof owner.
+- files: `verification/rtdb/RTDB/System/Assumptions/DeclaredLoss.lean` (`no_quorum_after_declared_loss`), Logkeeper `loss_freezes_appends`, `loss_no_commit_after`.
+- defect: `no_quorum_after_declared_loss` bounds the members that respond at one instant. A commit counts admissions over time, so its conclusion does not exclude the adverse history below.
+- obligation: Replace it with a statement over admissions. Let `admits k p t` say that member `k` admits position `p` at step `t`, and `effectiveAt p t` that a quorum has admitted `p` by `t`. Assume that after `declared` no named member admits (`LossAttestationSound`) and that every other member was fenced at or before `declared` (LK-10 `hev`). Then `∀ p t, effectiveAt p t → effectiveAt p declared`.
+  This is `spec/rtdb.allium` `QuorumGoneAfterDeclaration`, and the image of Logkeeper `loss_no_commit_after`. Prefer to derive it from that theorem under the loss image of `P4-11-loss-image`.
+- not a conclusion: that the writer learns nothing after the declaration. An acknowledgement of a position effective before it may still arrive, and the position may lie above the lost end.
+- separating histories, members `a`, `b`, `c`:
+  - adverse: `a` admits 9; `a` and `b` stop for good; the evidence names both; `c` is neither named nor fenced; End is declared; `c` admits 9. At every instant at most one member responds, yet 9 becomes effective after End.
+  - control: the same run with `c` fenced before End. `c` refuses 9.
+- mutation-controls: drop the fenced hypothesis (the adverse history must satisfy the rest); state the conclusion over responders at one instant (the adverse history must satisfy it).
+- maps-to: `spec/rtdb.allium` `LossDeclaration`, `DeclaredLoss`, `RetentionSafety`, `DefiniteOutcome`, Provider contract LK-10 and X-4.
+- Verify: `lake build RTDB.System.Assumptions.DeclaredLoss` from `verification/rtdb`.
+
+## P5-01-effective-appends The log premises range over effective appends
+
+- status: todo
+- note: Phase 5 lane 01. Source reading only; nothing was proved, run or checked.
+- obligation: `LogSegment.PrefixDurable` and `FencedAppendExclusive` are images of `FencedLog` (`effective`, `acknowledged`, `appended_effective`, `cover_bounds_earlier`, `epochs_unique`, `definite_fence`) and of `P5-01-sealed-prefix-readable`. Show that a reachable `Ideal.Sys` satisfies both.
+- mutation-control: quantify either premise over every append sent. The lawful run in which epoch 1 stores 5 at one keeper, is fenced, and epoch 2 commits 5 must refute it. A premise that run refutes makes every guarantee above it vacuous.
+- deleted: `LogSegment.WitnessedTimeMonotonic`. No guarantee took it, and two keepers' witnessed times are not ordered. `InstantsStrictlyIncrease` is the writer's own clamp (`pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_clock_regression`, unexecuted here).
+- maps-to: `spec/rtdb.allium` `LogAppend`, `LogSegment`, Provider contract refinement map and LK-8.
+- Verify: with "FencedLog and TerminalLog from Logkeeper `Ideal.Sys`".
+
+## P5-01-sealed-prefix-readable Replication, not certification, keeps a sealed prefix readable
+
+- status: todo
+- note: Phase 5 lane 01. Source reading only; nothing was proved, run or checked. The theorem belongs in Logkeeper `Ideal` (`RTDB-EXPORT` item 1); this task is its RTDB consumer.
+- obligation: For a reachable `s` with `s.sealed S = some sr`, if fewer than a quorum of `S`'s members became `gone` since the seal and `S` is not dropped, some member that is not gone holds every position at or below `sr.E` with the writer's record. The hypothesis it needs is `Step.sealTo.hrep`.
+- separating histories: certified and not replicated, `E` held by one fenced member that is then wiped (all agreement theorems hold, the position is unreadable); replicated and not certified, a quorum holds through `E'` while a committed position lies above `E'` (readable, and an acknowledged record is lost).
+- maps-to: `spec/rtdb.allium` LK-6r, `PrefixDurable`; consumers `ExactRecovery`, `DurableAcknowledgement`.
 - Verify: none yet.
