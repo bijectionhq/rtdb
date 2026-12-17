@@ -6734,6 +6734,7 @@ mod structural_epochs {
             branch: Branch::Primary,
             writes: vec![Write::Delete {
                 table: binding::table(), key: rtdb_value::place::row_key(b"one", &[1]), valid: rtdb_typed::submit::DeleteValidTime::All,
+                units: BTreeSet::new(),
             }],
             bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(),
             erasures: Vec::new(), fit_denials: Vec::new(),
