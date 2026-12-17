@@ -512,7 +512,7 @@ impl<'a> Reader<'a> {
             }
             let mut pages = Vec::new();
             for (trie, opened) in keyed.iter().enumerate() {
-                for page in &opened.pages {
+                for page in opened.pages.iter() {
                     if !seek.meets(page.keys.as_ref()) { continue; }
                     if let Some(compiled) = compiled_nomination[trie].as_ref() {
                         let decision = opened.evaluate_compiled_zone_map_query(page.page, compiled);
@@ -615,7 +615,7 @@ impl<'a> Reader<'a> {
                         if let Some(s) = stats.as_deref_mut() {
                             s.record_decoded();
                         }
-                        let (events, _charge) = events_res?;
+                        let (events, _, _charge) = events_res?;
                         decoded.insert((trie, page), events.len() as u64);
                         for row in 0..events.len() {
                             let Some(event) = tries[trie].clip_event(events.read_event(row)?) else { continue; };
@@ -860,7 +860,7 @@ impl<'a> Reader<'a> {
         }
         let mut pages = Vec::new();
         for (index, trie) in keyed.iter().enumerate() {
-            for page in &trie.pages {
+            for page in trie.pages.iter() {
                 let (first, last) = page.iids.unwrap_or((Iid::MIN, Iid::MAX));
                 if first <= hi && lo <= last {
                     pages.push((first, index, page.page));
@@ -987,18 +987,12 @@ impl<'a> Reader<'a> {
                 }
                 if !keyed.admits_points(page, iids, &self.memory).await? { continue; }
                 let window = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(trie, page)));
-                let (events, _charge) = keyed.event_page(page, &self.memory, None, window).await?;
+                let (events, iids_sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None, window).await?;
                 if let Some(s) = stats.as_deref_mut() {
                     s.record_decoded();
                 }
                 decoded.insert((trie, page), events.len() as u64);
-                let mut held = Vec::new();
-                for row in 0..events.len() {
-                    let Some(header) = tries[trie].clip_header(events.header(row)?) else { continue; };
-                    if !admitted(header) { continue; }
-                    let Ok(index) = iids.binary_search(&header.iid) else { continue };
-                    held.push((index, row, header));
-                }
+                let mut held = collect_matching_page_rows(tries[trie], &events, iids_sorted, iids, bounds, &admitted)?;
                 held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
                 let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
                 for (index, row, header) in held {
@@ -1068,6 +1062,13 @@ impl<'a> Reader<'a> {
             }
         }
         let lookahead = self.prefetch.normalized_lookahead();
+        let page_cols = if A::ENABLED { None } else { put_columns };
+        let prepared_proj = crate::persisted::page_reader::PreparedProjection::new(
+            page_cols.map_or(
+                crate::persisted::page_reader::DataProjection::Full,
+                crate::persisted::page_reader::DataProjection::PutColumns,
+            ),
+        );
         for (trie, keyed_trie) in keyed.iter().enumerate() {
             let compiled = history_zone_map.and_then(|q| keyed_trie.compile_zone_map_query(q));
             let mut pages = keyed_trie.pages.iter()
@@ -1107,32 +1108,25 @@ impl<'a> Reader<'a> {
                     }
                     in_flight_bytes = in_flight_bytes.saturating_add(est_bytes);
                     let memory_ref = &self.memory;
-                    let page_cols = if A::ENABLED { None } else { put_columns };
                     if !in_flight.is_empty() { self.storage.record_lookahead(); }
                     in_flight.push_back(async move {
                         if !keyed_trie.admits_points(page, iids, memory_ref).await? {
                             return Ok::<_, Anomaly>((page, bounds, newest, est_bytes, None));
                         }
-                        let (events, charge_res) = keyed_trie.opened_event_batch(page, memory_ref, page_cols).await?;
-                        Ok((page, bounds, newest, est_bytes, Some((events, charge_res))))
+                        let (events, iids_sorted, charge_res) = keyed_trie.opened_event_batch_prepared(page, memory_ref, prepared_proj).await?;
+                        Ok((page, bounds, newest, est_bytes, Some((events, iids_sorted, charge_res))))
                     });
                 }
                 let Some(outcome) = next_prefetched(&self.cancellation, &mut in_flight).await? else { break };
                 let (page, bounds, newest, est_bytes, maybe_events) = outcome?;
                 in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
-                let Some((events, _charge)) = maybe_events else { continue };
+                let Some((events, iids_sorted, _charge)) = maybe_events else { continue };
                 if !needs_history_page(iids, &histories, bounds, newest) { continue; }
                 if let Some(s) = stats.as_deref_mut() {
                     s.record_decoded();
                 }
                 decoded.insert((trie, page), events.len() as u64);
-                let mut held = Vec::new();
-                for row in 0..events.len() {
-                    let Some(header) = tries[trie].clip_header(events.header(row)?) else { continue; };
-                    if !admitted(header) { continue; }
-                    let Ok(index) = iids.binary_search(&header.iid) else { continue };
-                    held.push((index, row, header));
-                }
+                let mut held = collect_matching_page_rows(tries[trie], &events, iids_sorted, iids, bounds, &admitted)?;
                 held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
                 let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
                 for (index, row, header) in held {
@@ -1328,6 +1322,71 @@ pub(super) enum SeekVersions {
 pub(super) enum SoughtHistory<E> {
     Retained(Vec<E>),
     Visible(visible::VisibleHistory<E>),
+}
+
+/// Locates only rows in `events` matching sorted `iids`, using O(K log N) binary search over
+/// the raw 16-byte IID column when `iids_sorted` holds and decoding full `EventHeader`s only for matches.
+fn collect_matching_page_rows(
+    trie: &CatalogTrie,
+    events: &EventBatch,
+    iids_sorted: bool,
+    iids: &[Iid],
+    bounds: Option<(Iid, Iid)>,
+    admitted: &impl Fn(EventHeader) -> bool,
+) -> Result<Vec<(usize, usize, EventHeader)>> {
+    use arrow_array::Array as _;
+
+    let (start, end) = match bounds {
+        Some((first, last)) => (
+            iids.partition_point(|iid| *iid < first),
+            iids.partition_point(|iid| *iid <= last),
+        ),
+        None => (0, iids.len()),
+    };
+    let targets = &iids[start..end];
+    if targets.is_empty() || events.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut held = Vec::with_capacity(targets.len());
+    let page_iids = events.iids()?;
+    if iids_sorted
+        && let rtdb_columnar::IidView::Plain(values) = page_iids
+    {
+        let offset = values.offset();
+        let len = values.len();
+        let raw = &values.value_data()[offset * 16..(offset + len) * 16];
+        let (keys, tail) = raw.as_chunks::<16>();
+        if tail.is_empty() {
+            let mut cursor = 0usize;
+            for (rel_idx, &target) in targets.iter().enumerate() {
+                let rel = keys[cursor..].partition_point(|key| *key < target.0);
+                let mut row = cursor + rel;
+                while row < keys.len() && keys[row] == target.0 {
+                    if let Some(header) = trie.clip_header(events.header(row)?)
+                        && admitted(header)
+                    {
+                        held.push((start + rel_idx, row, header));
+                    }
+                    row += 1;
+                }
+                cursor = row;
+                if cursor >= keys.len() {
+                    break;
+                }
+            }
+            return Ok(held);
+        }
+    }
+
+    for row in 0..events.len() {
+        let iid = page_iids.get(row)?;
+        let Ok(rel_idx) = targets.binary_search(&iid) else { continue; };
+        let Some(header) = trie.clip_header(events.header(row)?) else { continue; };
+        if !admitted(header) { continue; }
+        held.push((start + rel_idx, row, header));
+    }
+    Ok(held)
 }
 
 pub(super) fn needs_history_page(

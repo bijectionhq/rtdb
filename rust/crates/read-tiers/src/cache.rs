@@ -34,6 +34,8 @@ pub struct CacheBudget {
     record_batch_requests: AtomicU64,
     /// Actual persisted page decompressions / Arrow IPC decodes performed on cache misses.
     page_decodes: AtomicU64,
+    /// Actual persisted index section decodes performed on cache misses.
+    section_decodes: AtomicU64,
 }
 
 impl CacheBudget {
@@ -61,6 +63,7 @@ impl CacheBudget {
             misses: AtomicU64::new(0),
             record_batch_requests: AtomicU64::new(0),
             page_decodes: AtomicU64::new(0),
+            section_decodes: AtomicU64::new(0),
         })
     }
 
@@ -109,6 +112,15 @@ impl CacheBudget {
 
     pub fn record_page_decode(&self) {
         self.page_decodes.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Number of cold persisted index section decodes executed on decoded-cache misses.
+    pub fn section_decodes(&self) -> u64 {
+        self.section_decodes.load(Ordering::Relaxed)
+    }
+
+    pub fn record_section_decode(&self) {
+        self.section_decodes.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn decoded_cache(&self) -> &DecodedBatchCache<dyn Any + Send + Sync> {

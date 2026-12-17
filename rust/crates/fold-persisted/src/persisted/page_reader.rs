@@ -81,6 +81,77 @@ impl PrefetchConfig {
 struct CachedEventPage {
     batch: Arc<arrow_array::RecordBatch>,
     events: Option<Arc<EventBatch>>,
+    iids_sorted: bool,
+}
+
+fn event_batch_iids_sorted(events: &EventBatch) -> bool {
+    use arrow_array::Array as _;
+    let Ok(iids) = events.iids() else {
+        return false;
+    };
+    match iids {
+        rtdb_columnar::IidView::Plain(values) => {
+            let offset = values.offset();
+            let len = values.len();
+            let raw = &values.value_data()[offset * 16..(offset + len) * 16];
+            let (keys, tail) = raw.as_chunks::<16>();
+            tail.is_empty() && keys.is_sorted()
+        }
+        _ => false,
+    }
+}
+
+/// Immutable decoded trie metadata + page bounds cached inside `DecodedBatchCache`.
+struct ResidentKeyedMetadata {
+    file: Arc<MetadataFile>,
+    point: Option<Arc<PointDirectory>>,
+    pages: Arc<[KeyedPage]>,
+    length: u64,
+    lease: rtdb_unit_store::cache::DecodedLease,
+    object_digest: [u8; 32],
+    charge_bytes: usize,
+}
+
+/// Immutable verified IID membership block cached inside `DecodedBatchCache`.
+struct ResidentMembershipBlock {
+    keys: Arc<[[u8; 16]]>,
+    range: std::ops::Range<u64>,
+    lease: rtdb_unit_store::cache::DecodedLease,
+    object_digest: [u8; 32],
+}
+
+impl ResidentMembershipBlock {
+    fn intersects(&self, keys: &[Iid]) -> bool {
+        let Some((first, last)) = self.keys.first().zip(self.keys.last()) else {
+            return false;
+        };
+        let start = keys.partition_point(|iid| iid.0 < *first);
+        keys[start..]
+            .iter()
+            .take_while(|iid| iid.0 <= *last)
+            .any(|iid| self.keys.binary_search(&iid.0).is_ok())
+    }
+}
+
+fn metadata_cache_fingerprint(object_digest: &[u8; 32], length: u64) -> u64 {
+    // Domain tag 0x04 distinguishes decoded trie metadata from data pages (0x01/0x02) and index sections (0x03).
+    // Exact collision resistance is enforced by full 32-byte `object_digest` + `length` checks in `get_decoded`.
+    let a = u64::from_le_bytes(object_digest[..8].try_into().expect("digest prefix"));
+    let b = u64::from_le_bytes(object_digest[8..16].try_into().expect("digest prefix"));
+    a.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ b.rotate_left(17) ^ length.wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ 0x0404_0404_0404_0404
+}
+
+fn membership_cache_fingerprint(object_digest: &[u8; 32], page: usize, range: &std::ops::Range<u64>) -> u64 {
+    // Domain tag 0x05 distinguishes verified IID membership blocks.
+    // Exact collision resistance is enforced by full 32-byte `object_digest` + `range` checks in `get_decoded`.
+    let a = u64::from_le_bytes(object_digest[..8].try_into().expect("digest prefix"));
+    let b = u64::from_le_bytes(object_digest[8..16].try_into().expect("digest prefix"));
+    a.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ b.rotate_left(23)
+        ^ (page as u64).wrapping_mul(0x94d0_49bb_1331_11eb)
+        ^ range.start.rotate_left(7)
+        ^ range.end.rotate_right(13)
+        ^ 0x0505_0505_0505_0505
 }
 
 struct ResidentPage {
@@ -136,6 +207,22 @@ pub struct OpenedLayout {
 pub enum DataProjection<'a> {
     Full,
     PutColumns(&'a [String]),
+}
+
+/// Precomputed projection identity avoiding repeated SHA-256 hashing across pages of one scan.
+#[derive(Clone, Copy)]
+pub(crate) struct PreparedProjection<'a> {
+    projection: DataProjection<'a>,
+    identity: [u8; 32],
+    fp: u64,
+}
+
+impl<'a> PreparedProjection<'a> {
+    pub(crate) fn new(projection: DataProjection<'a>) -> Self {
+        let identity = data_projection_fingerprint(projection);
+        let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
+        Self { projection, identity, fp }
+    }
 }
 
 /// Counters tracking O(1) zone-map page pruning before page fetches/decodes.
@@ -399,15 +486,21 @@ impl PageReader {
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
         include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
+        self.decode_entry_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, wire, allowance).await
+    }
+
+    async fn decode_entry_prepared(
+        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+        include_builder_bound: bool, wire: Option<CacheLease>, allowance: Option<&mut RowWindowAllowance>,
+    ) -> Result<(Arc<CachedEventPage>, Arc<MemoryReservation>)> {
         let opened = self.opened.as_ref().expect("the data file is open");
         let layout = &opened.layout;
         let reader = &layout.decoder;
-        let identity = data_projection_fingerprint(projection);
+        let PreparedProjection { projection, identity, fp } = prepared;
         let digest = layout.directory.as_ref().map(|directory| directory.digest(page)).transpose()?;
         if let Some(bytes) = &wire { layout.verify_page(page, bytes)?; }
         // The small fingerprint selects a candidate only. Bind the complete projection,
         // published object and page commitment before considering it a hit.
-        let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
         let reusable = digest.is_some() && self.published_digest.is_some();
         if reusable && let Some(cached) = self.storage.budget().get_decoded::<ResidentPage>(
             &self.key, page, fp, |cached| {
@@ -451,9 +544,11 @@ impl PageReader {
             .saturating_add(std::mem::size_of::<ResidentPage>())
             .saturating_add(std::mem::size_of::<EventBatch>());
         let events = EventBatch::new(batch.clone()).ok().map(Arc::new);
+        let iids_sorted = events.as_deref().is_some_and(event_batch_iids_sorted);
         let entry = Arc::new(CachedEventPage {
             batch: Arc::new(batch),
             events,
+            iids_sorted,
         });
         if reusable && let Some(lease) = lease {
             lease.publish(&self.storage, &self.key, || {
@@ -485,12 +580,33 @@ impl PageReader {
         &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
         include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        let (entry, charged) = self.decode_entry(page, memory, projection, include_builder_bound, None, allowance).await?;
-        let events = match &entry.events {
-            Some(events) => Arc::clone(events),
-            None => Arc::new(EventBatch::new(entry.batch.as_ref().clone())?),
-        };
+        let (events, _, charged) = self
+            .admit_event_batch_with_order(page, memory, projection, include_builder_bound, allowance)
+            .await?;
         Ok((events, charged))
+    }
+
+    async fn admit_event_batch_with_order(
+        &self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>,
+        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+        self.admit_event_batch_prepared(page, memory, PreparedProjection::new(projection), include_builder_bound, allowance).await
+    }
+
+    async fn admit_event_batch_prepared(
+        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+        include_builder_bound: bool, allowance: Option<&mut RowWindowAllowance>,
+    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+        let (entry, charged) = self.decode_entry_prepared(page, memory, prepared, include_builder_bound, None, allowance).await?;
+        let (events, iids_sorted) = match &entry.events {
+            Some(events) => (Arc::clone(events), entry.iids_sorted),
+            None => {
+                let built = Arc::new(EventBatch::new(entry.batch.as_ref().clone())?);
+                let sorted = event_batch_iids_sorted(&built);
+                (built, sorted)
+            }
+        };
+        Ok((events, iids_sorted, charged))
     }
 
     /// Decodes an event page bypassing the decoded hot-batch cache so erasure audits verify live keys.
@@ -824,11 +940,12 @@ struct MembershipReader {
     key: ObjectKey,
     length: u64,
     point: Arc<PointDirectory>,
+    meta_digest: Option<[u8; 32]>,
 }
 
 impl MembershipReader {
-    fn new(key: ObjectKey, length: u64, point: &Arc<PointDirectory>) -> Option<Self> {
-        point.has_membership().then(|| Self { key, length, point: Arc::clone(point) })
+    fn new(key: ObjectKey, length: u64, point: &Arc<PointDirectory>, meta_digest: Option<[u8; 32]>) -> Option<Self> {
+        point.has_membership().then(|| Self { key, length, point: Arc::clone(point), meta_digest })
     }
 
     async fn admits(
@@ -840,6 +957,68 @@ impl MembershipReader {
         if range.is_empty() { return Ok(matches(&block.verify(&[])?)); }
         let lease = storage.scan_known_range(&self.key, self.length, range, memory).await?;
         Ok(matches(&block.verify(lease.as_slice())?))
+    }
+
+    async fn admits_points(
+        &self, storage: &BufferPool, memory: &Arc<MemoryBudget>, page: usize, keys: &[Iid],
+    ) -> Result<bool> {
+        let block = self.point.iid_block(page)?.expect("v2 has a block for every leaf");
+        let range = block.range();
+        if range.is_empty() {
+            return Ok(block.verify(&[])?.intersects(keys));
+        }
+        if let Some(digest) = self.meta_digest {
+            let fp = membership_cache_fingerprint(&digest, page, &range);
+            if let Some(cached) = storage.budget().get_decoded::<ResidentMembershipBlock>(
+                &self.key,
+                page,
+                fp,
+                |cached| {
+                    cached.lease.admits(storage, &self.key)
+                        && cached.object_digest == digest
+                        && cached.range == range
+                },
+            ) {
+                storage.record_decoded_hit();
+                let _charge = memory.reserve(cached.keys.len().saturating_mul(16))?;
+                return Ok(cached.intersects(keys));
+            }
+            let lease = match storage.scan_known_range(&self.key, self.length, range.clone(), memory).await {
+                Ok(lease) => lease,
+                Err(error) => {
+                    let anomaly: Anomaly = error.into();
+                    if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
+                        storage.budget().invalidate_decoded_unit(&self.key);
+                    }
+                    return Err(anomaly);
+                }
+            };
+            let decoded_lease = lease.decoded_lease().cloned();
+            let hit = block.verify(lease.as_slice())?.intersects(keys);
+            if let Some(decoded_lease) = decoded_lease {
+                let (chunks, tail) = lease.as_slice().as_chunks::<16>();
+                if tail.is_empty() {
+                    let owned: Arc<[[u8; 16]]> = Arc::from(chunks);
+                    let size_bytes = owned
+                        .len()
+                        .saturating_mul(16)
+                        .max(1)
+                        .saturating_add(std::mem::size_of::<ResidentMembershipBlock>());
+                    drop(lease);
+                    decoded_lease.publish(storage, &self.key, || {
+                        let resident = Arc::new(ResidentMembershipBlock {
+                            keys: Arc::clone(&owned),
+                            range: range.clone(),
+                            lease: decoded_lease.clone(),
+                            object_digest: digest,
+                        });
+                        storage.budget().insert_decoded(self.key.clone(), page, fp, resident, size_bytes);
+                    });
+                }
+            }
+            return Ok(hit);
+        }
+        self.admits(storage, memory, page, |membership| membership.intersects(keys)).await
     }
 }
 
@@ -977,7 +1156,8 @@ pub async fn route_pages(
     }
     let membership = point.and_then(|point| {
         let length = trie.metadata_file_size.or_else(|| full.as_ref().map(|metadata| metadata.length))?;
-        MembershipReader::new(metadata_key, length, point)
+        let digest = trie.metadata_file.expected.as_ref().map(|expected| expected.sha256);
+        MembershipReader::new(metadata_key, length, point, digest)
     });
     Ok(RoutedPages { membership, file, pages, branch_depth, indexed: root.is_some(), _compact: compact, _full: full })
 }
@@ -1285,7 +1465,7 @@ pub(crate) async fn trie_events_admitted(
 pub(crate) struct KeyedTrie {
     membership: Option<MembershipReader>,
     file: PageReader,
-    pub(crate) pages: Vec<KeyedPage>,
+    pub(crate) pages: Arc<[KeyedPage]>,
     _metadata: OpenedTrieMetadata,
 }
 
@@ -1308,34 +1488,145 @@ impl KeyedPage {
         self.max_system_from = self.max_system_from.zip(other.max_system_from)
             .map(|(left, right)| left.max(right));
     }
+
+    fn memory_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.keys.as_ref().map_or(0, |(min, max)| min.capacity() + max.capacity())
+    }
+}
+
+fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
+    let mut pages = BTreeMap::<usize, KeyedPage>::new();
+    for node in metadata.nodes() {
+        let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
+        let statistics = columns.statistics()?;
+        let keys = statistics.root_column("_id").and_then(|column| column.byte_bounds())
+            .map(|(min, max)| (min.to_vec(), max.to_vec()));
+        let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
+            .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
+        let max_system_from = statistics.root_column("_system_from").and_then(|column| column.max_timestamp());
+        let leaf = KeyedPage { page: *data_page_index, keys, iids, max_system_from };
+        pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
+    }
+    Ok(pages.into_values().collect())
 }
 
 impl KeyedTrie {
     pub(crate) async fn open(
         storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
     ) -> Result<Self> {
-        let metadata = read_metadata(storage, trie.metadata_key(), Some(trie), memory).await?;
-        let mut pages = BTreeMap::<usize, KeyedPage>::new();
-        for node in metadata.file.nodes() {
-            let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
-            let statistics = columns.statistics()?;
-            let keys = statistics.root_column("_id").and_then(|column| column.byte_bounds())
-                .map(|(min, max)| (min.to_vec(), max.to_vec()));
-            let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
-                .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
-            let max_system_from = statistics.root_column("_system_from").and_then(|column| column.max_timestamp());
-            let leaf = KeyedPage { page: *data_page_index, keys, iids, max_system_from };
-            pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
+        let meta_key = trie.metadata_key();
+        let meta_digest = trie.metadata_file.expected.as_ref().map(|expected| expected.sha256);
+
+        if let (Some(digest), Some(length)) = (meta_digest, trie.metadata_file_size) {
+            let fp = metadata_cache_fingerprint(&digest, length);
+            if let Some(cached) = storage.budget().get_decoded::<ResidentKeyedMetadata>(
+                &meta_key,
+                0,
+                fp,
+                |cached| {
+                    cached.lease.admits(storage, &meta_key)
+                        && cached.object_digest == digest
+                        && cached.length == length
+                },
+            ) {
+                storage.record_decoded_hit();
+                let caller_charge = memory.reserve(cached.charge_bytes)?;
+                let opened_point = cached.point.as_ref().map(|dir| OpenedPointDirectory {
+                    directory: Arc::clone(dir),
+                    reservation: Arc::clone(&caller_charge),
+                });
+                let metadata = OpenedTrieMetadata {
+                    length: cached.length,
+                    file: Arc::clone(&cached.file),
+                    point: opened_point,
+                    _reservation: caller_charge,
+                };
+                let file = PageReader::for_trie(storage, trie)?.with_metadata(&metadata, true, memory)?;
+                let membership = cached.point.as_ref()
+                    .and_then(|point| MembershipReader::new(meta_key, cached.length, point, Some(digest)));
+                return Ok(Self { membership, file, pages: Arc::clone(&cached.pages), _metadata: metadata });
+            }
+
+            let cache_limit = storage.budget().decoded_cache().max_bytes();
+            if cache_limit > 0 && (length as usize) <= cache_limit {
+                let lease = match storage.scan_known_range(&meta_key, length, 0..length, memory).await {
+                    Ok(lease) => lease,
+                    Err(error) => {
+                        let anomaly: Anomaly = error.into();
+                        if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
+                            storage.budget().invalidate_decoded_unit(&meta_key);
+                        }
+                        return Err(anomaly);
+                    }
+                };
+                let decoded_lease = lease.decoded_lease().cloned();
+                let index = trie.run_index.as_ref();
+                let decode_budget = MemoryBudget::new(memory.limit_bytes().max(length as usize));
+                let mut cursor = Cursor::new(lease);
+                let (file_meta, point_dir) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
+                    let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(Some(length)), &decode_budget, |_| None)?;
+                    (Arc::new(opened.file), opened.point.map(|p| p.directory))
+                } else {
+                    let layout = inspect_file_reserved(&mut cursor, |bytes| decode_budget.reserve(bytes))?;
+                    let _res = decode_budget.reserve(layout.full_allocation_bound()?)?;
+                    let arrow_file = rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?;
+                    (Arc::new(MetadataFile::read_file(arrow_file)?), None)
+                };
+                let pages = extract_keyed_pages(&file_meta)?;
+                let pages_bytes: usize = pages.iter().map(KeyedPage::memory_bytes).sum();
+                let charge_bytes = decode_budget
+                    .used_bytes()
+                    .max(usize::try_from(length).unwrap_or(usize::MAX))
+                    .saturating_add(pages_bytes);
+                let caller_charge = memory.reserve(charge_bytes)?;
+                if let Some(decoded_lease) = decoded_lease {
+                    let cache_bytes = charge_bytes
+                        .max(1)
+                        .saturating_add(std::mem::size_of::<ResidentKeyedMetadata>());
+                    if cache_bytes <= cache_limit {
+                        decoded_lease.publish(storage, &meta_key, || {
+                            let resident = Arc::new(ResidentKeyedMetadata {
+                                file: Arc::clone(&file_meta),
+                                point: point_dir.as_ref().map(Arc::clone),
+                                pages: Arc::clone(&pages),
+                                length,
+                                lease: decoded_lease.clone(),
+                                object_digest: digest,
+                                charge_bytes,
+                            });
+                            storage.budget().insert_decoded(meta_key.clone(), 0, fp, resident, cache_bytes);
+                        });
+                    }
+                }
+                let opened_point = point_dir.as_ref().map(|dir| OpenedPointDirectory {
+                    directory: Arc::clone(dir),
+                    reservation: Arc::clone(&caller_charge),
+                });
+                let metadata = OpenedTrieMetadata {
+                    length,
+                    file: file_meta,
+                    point: opened_point,
+                    _reservation: caller_charge,
+                };
+                let file = PageReader::for_trie(storage, trie)?.with_metadata(&metadata, true, memory)?;
+                let membership = point_dir.as_ref()
+                    .and_then(|point| MembershipReader::new(meta_key, length, point, Some(digest)));
+                return Ok(Self { membership, file, pages, _metadata: metadata });
+            }
         }
+
+        let metadata = read_metadata(storage, meta_key.clone(), Some(trie), memory).await?;
+        let pages = extract_keyed_pages(&metadata.file)?;
         let file = PageReader::for_trie(storage, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
         let membership = metadata.point.as_ref()
-            .and_then(|point| MembershipReader::new(trie.metadata_key(), metadata.length, &point.directory));
-        Ok(Self { membership, file, pages: pages.into_values().collect(), _metadata: metadata })
+            .and_then(|point| MembershipReader::new(meta_key, metadata.length, &point.directory, meta_digest));
+        Ok(Self { membership, file, pages, _metadata: metadata })
     }
 
     pub(super) async fn admits_points(&self, page: usize, keys: &[Iid], memory: &Arc<MemoryBudget>) -> Result<bool> {
         let Some(reader) = &self.membership else { return Ok(true); };
-        reader.admits(self.file.storage(), memory, page, |block| block.intersects(keys)).await
+        reader.admits_points(self.file.storage(), memory, page, keys).await
     }
 
     pub(crate) async fn ensure_open(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
@@ -1351,19 +1642,33 @@ impl KeyedTrie {
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
         allowance: Option<&mut RowWindowAllowance>,
     ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
+        let (events, _, charge) = self.event_page_with_order(page, memory, put_columns, allowance).await?;
+        Ok((events, charge))
+    }
+
+    pub(crate) async fn event_page_with_order(
+        &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
+        allowance: Option<&mut RowWindowAllowance>,
+    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
         self.ensure_open(memory).await?;
         self.file.storage().record_batch_requested();
-        self.file.admit_event_batch(page, memory, projection, true, allowance).await
+        self.file.admit_event_batch_with_order(page, memory, projection, true, allowance).await
     }
 
     /// Shared-reference variant of [`Self::event_page`] over an already-opened [`KeyedTrie`] for concurrent prefetching.
     pub(crate) async fn opened_event_batch(
         &self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,
-    ) -> Result<(Arc<EventBatch>, Arc<MemoryReservation>)> {
-        self.file.storage().record_batch_requested();
+    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
-        self.file.decode_opened_event_batch(page, memory, projection, true).await
+        self.opened_event_batch_prepared(page, memory, PreparedProjection::new(projection)).await
+    }
+
+    pub(crate) async fn opened_event_batch_prepared(
+        &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
+    ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+        self.file.storage().record_batch_requested();
+        self.file.admit_event_batch_prepared(page, memory, prepared, true, None).await
     }
 
     pub(crate) fn directory(&self) -> Option<&Arc<PageDirectory>> {
@@ -1408,17 +1713,17 @@ impl KeyedTrie {
         };
         let before = self.pages.len();
         let mut kept = Vec::with_capacity(before);
-        for page in std::mem::take(&mut self.pages) {
+        for page in self.pages.iter() {
             let decision = self.file.evaluate_compiled_zone_map_query(page.page, &compiled);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
             }
             if decision.may_match() {
-                kept.push(page);
+                kept.push(page.clone());
             }
         }
         let skipped = before - kept.len();
-        self.pages = kept;
+        self.pages = kept.into();
         skipped
     }
 
@@ -1429,17 +1734,17 @@ impl KeyedTrie {
     ) -> usize {
         let before = self.pages.len();
         let mut kept = Vec::with_capacity(before);
-        for page in std::mem::take(&mut self.pages) {
+        for page in self.pages.iter() {
             let decision = self.file.evaluate_zone_map(page.page, filter);
             if let Some(s) = stats.as_deref_mut() {
                 s.record_decision(decision);
             }
             if decision.may_match() {
-                kept.push(page);
+                kept.push(page.clone());
             }
         }
         let skipped = before - kept.len();
-        self.pages = kept;
+        self.pages = kept.into();
         skipped
     }
 }
@@ -2635,10 +2940,10 @@ pub(in crate::persisted) mod audit_sink_tests {
         keyed.ensure_open(&memory).await.unwrap();
 
         for p in 0..NUM_PAGES {
-            let (_batch, _res) = keyed.opened_event_batch(p, &memory, None).await.unwrap();
+            let (_batch, _, _res) = keyed.opened_event_batch(p, &memory, None).await.unwrap();
         }
         let stats = pool.budget().decoded_cache_stats();
-        assert_eq!(stats.entry_count, NUM_PAGES, "all {NUM_PAGES} wide pages must remain resident without eviction");
+        assert_eq!(stats.entry_count, NUM_PAGES + 1, "all {NUM_PAGES} wide pages plus trie metadata must remain resident without eviction");
         assert_eq!(stats.evictions, 0, "modest budget must not LRU-thrash 16 wide pages");
         assert!(
             stats.resident_bytes <= raw_data_len * 2,
@@ -2649,7 +2954,7 @@ pub(in crate::persisted) mod audit_sink_tests {
 
         let decodes_after_warm = PageReader::page_decodes(&pool);
         for p in 0..NUM_PAGES {
-            let (_batch, _res) = keyed.opened_event_batch(p, &memory, None).await.unwrap();
+            let (_batch, _, _res) = keyed.opened_event_batch(p, &memory, None).await.unwrap();
         }
         assert_eq!(
             PageReader::page_decodes(&pool),
@@ -2657,6 +2962,33 @@ pub(in crate::persisted) mod audit_sink_tests {
             "repeat pass over all 16 pages must hit DecodedBatchCache with 0 re-decodes",
         );
         assert_eq!(pool.budget().decoded_cache_stats().hits, NUM_PAGES as u64);
+
+        // Repeat KeyedTrie::open + membership probes must hit DecodedBatchCache with 0 blob misses and purge on erasure.
+        let sample_iid = {
+            let mut b = [0u8; 16];
+            b[0] = 0;
+            b[1] = 0;
+            Iid(b)
+        };
+        let absent_iid = Iid([0xff; 16]);
+        assert!(keyed.admits_points(0, &[sample_iid], &memory).await.unwrap());
+        assert!(!keyed.admits_points(0, &[absent_iid], &memory).await.unwrap());
+
+        let misses_before_warm_meta = pool.budget().misses();
+        let hits_before_warm_meta = pool.budget().decoded_cache_stats().hits;
+        let reopened = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
+        assert!(reopened.admits_points(0, &[sample_iid], &memory).await.unwrap());
+        assert!(!reopened.admits_points(0, &[absent_iid], &memory).await.unwrap());
+        assert_eq!(pool.budget().misses(), misses_before_warm_meta, "warm metadata + membership hits must incur 0 blob misses");
+        assert!(pool.budget().decoded_cache_stats().hits > hits_before_warm_meta);
+
+        let meta_key = trie.metadata_key();
+        let data_key = trie.data_key();
+        assert!(pool.budget().invalidate_decoded_unit(&meta_key) >= 1);
+        assert_eq!(pool.budget().invalidate_decoded_unit(&data_key), NUM_PAGES);
+        let after_purge = pool.budget().decoded_cache_stats();
+        assert_eq!(after_purge.entry_count, 0);
+        assert_eq!(after_purge.resident_bytes, 0);
     }
 }
 

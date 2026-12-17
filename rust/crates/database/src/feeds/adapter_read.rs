@@ -803,6 +803,15 @@ fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTre
     predicates.flat_map(Predicate::selected_tables).collect()
 }
 
+/// Snapshot-scoped passive memo of decoded `sys.definitions` keyed by `(database_id, position, system_time)`.
+///
+/// Bound to an immutable [`rtdb_fold_persisted::Snapshot`] via `Snapshot::memo`, so any commit,
+/// schema change, overlay, or erasure update starts with a fresh memo automatically.
+#[derive(Default)]
+struct TypedDefinitionsMemo {
+    by_cut: parking_lot::Mutex<BTreeMap<([u8; 16], u64, i64), (Arc<BTreeMap<TableName, Defined>>, u64)>>,
+}
+
 async fn open_typed_sections<'a>(
     head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, scope: &'a ReaderScope,
     names: &BTreeSet<TableName>, admission: &mut ReadBudget,
@@ -811,9 +820,38 @@ async fn open_typed_sections<'a>(
         scope.for_table(visibility_at_cut(head, &name.table_ref(), cut.basis).is_some()) != RowAccess::Hidden
     };
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
-    opened.insert(cells::definitions());
-    let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
-    let definitions = registered(&captured, admission).await?;
+    let defs_table = cells::definitions();
+    let snap = head.fold().snapshot();
+    let cut_key = (cut.basis.database_id(), cut.basis.position(), cut.system_time.0);
+    // Memoize live-resident definitions per immutable snapshot and cut (zero storage key-loss risk).
+    let live_only_defs = snap.trie_entries(&defs_table).is_empty() && head.fold().unresident([&defs_table]).is_empty();
+    let cached_defs = if live_only_defs {
+        let memo = snap.memo(TypedDefinitionsMemo::default);
+        let hit = memo.by_cut.lock().get(&cut_key).cloned();
+        hit
+    } else {
+        None
+    };
+
+    let (captured, definitions) = if let Some((defs, charge_bytes)) = cached_defs {
+        admission.charge(charge_bytes)?;
+        let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
+        (captured, (*defs).clone())
+    } else {
+        opened.insert(defs_table);
+        let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
+        let charged_before = rtdb_typed::read::Admission::charged(admission);
+        let definitions = registered(&captured, admission).await?;
+        if live_only_defs {
+            let charged_delta = rtdb_typed::read::Admission::charged(admission).saturating_sub(charged_before);
+            let memo = snap.memo(TypedDefinitionsMemo::default);
+            let mut map = memo.by_cut.lock();
+            if map.len() < 8 {
+                map.insert(cut_key, (Arc::new(definitions.clone()), charged_delta));
+            }
+        }
+        (captured, definitions)
+    };
     let source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
@@ -1469,6 +1507,29 @@ async fn visit_row_versions(
     events: Vec<ProjectedEvent<TypedPut>>, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
 ) -> Result<()> {
     let own = cut.basis.database_id();
+    if events.len() == 1 {
+        let ProjectedEvent { header, put } = events.into_iter().next().expect("single event");
+        if header.op == EventOp::Erase {
+            return Ok(());
+        }
+        if let Some((mut row, written)) = put
+            && live_at.is_none_or(|at| row.live_at(at.0))
+        {
+            let lo = header.valid_time.lower().0;
+            let hi = header.valid_time.upper().0;
+            if lo < hi {
+                let origin = match recorded_origin(own, written, header) {
+                    Some(origin) => origin,
+                    None => AdapterOrigin::Committed { database: None, position: captured.written_at(header.system_from).await? },
+                };
+                if valid_time {
+                    row.valid = ValidTime { from: lo, to: (hi < i64::MAX).then_some(hi) };
+                }
+                visit(header.version().into(), (row, origin))?;
+            }
+        }
+        return Ok(());
+    }
     let erase = events.iter().filter(|event| event.header.op == EventOp::Erase)
         .map(|event| event.header.precedence()).max();
     let mut covered = Vec::new();
@@ -3112,6 +3173,122 @@ fn ordered_field_to_typed_value(field: rtdb_value::index_key::OrderedField) -> r
     }
 }
 
+/// Direct projected typed-row decoder for late materialization: decodes ONLY `needed_cols`
+/// directly from an `EventRef` without Arrow 1-row slicing, `concat`, or intermediate `RecordBatch` roundtrips.
+fn projected_typed_put<'a>(
+    defined: &'a Defined,
+    visibility: Option<&'a Visibility>,
+    access: RowAccess<'a>,
+    needed_cols: &'a [bool],
+) -> impl Fn(&EventRef<'_>) -> Result<Option<TypedPut>> + Send + Sync + 'a {
+    let needed_columns: Vec<(_, bool)> = defined
+        .def
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|(idx, _)| needed_cols[*idx])
+        .map(|(_, col)| (col, defined.added.contains_key(&col.name)))
+        .collect();
+    move |event| {
+        if !access.admits(visibility.and_then(|held| cells::event_visibility_label(event, &held.column))) {
+            return Ok(None);
+        }
+        let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
+        let (keyed_place, id) = split_key(key)
+            .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("A row of {} has no place in its key", defined.def.table)))?;
+        if cells::event_binary(event, rtdb_typed::model::PLACE) != Some(keyed_place) {
+            return Err(Anomaly::from_code(
+                rtdb_tx::errors::STORED_ROW,
+                format!("A row of {} has no place, or another than its key's", defined.def.table),
+            ));
+        }
+        let units: BTreeSet<Vec<u8>> = extract_columnar_units(event, &defined.def.table)?.into_iter().collect();
+        let expires = if defined.def.expires {
+            match event.put_column(rtdb_typed::model::EXPIRES) {
+                Some((field, array, row)) => {
+                    let cell = rtdb_columnar::ArrowCell { field, array, row };
+                    if cell.is_null()? {
+                        None
+                    } else {
+                        Some(columnar_timestamp_micros(cell).ok_or_else(|| {
+                            Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "A stored expiry is not a timestamp")
+                        })?)
+                    }
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+        let written = cells::event_written_basis(event);
+        let written_pos = written.map(|b| b.position());
+        let mut columns = BTreeMap::new();
+        for &(column, has_backfill) in &needed_columns {
+            let value = if has_backfill && defined.predates(&column.name, written_pos) {
+                column.backfill.clone().unwrap_or(rtdb_typed::model::Value::Null)
+            } else if let Some((field, array, row)) = event.put_column(&column.name) {
+                cell_to_typed_value(&column.ty, rtdb_columnar::ArrowCell { field, array, row })?
+            } else {
+                rtdb_typed::model::Value::Null
+            };
+            if !value.is_null() {
+                columns.insert(column.name.clone(), value);
+            }
+        }
+        Ok(Some((
+            Row {
+                id: id.to_vec(),
+                place: keyed_place.to_vec(),
+                units,
+                valid: ValidTime::ALWAYS,
+                expires,
+                columns,
+            },
+            written,
+        )))
+    }
+}
+
+fn decoded_entry_into_row(
+    defined: &Defined,
+    planned: &TypedCoveringPlan,
+    decoded: rtdb_index::encoding::DecodedOrderedEntry,
+) -> (VersionId, Row) {
+    let valid = if defined.def.valid_time {
+        match decoded.valid {
+            Some(slice) => ValidTime {
+                from: slice.from,
+                to: (slice.to < i64::MAX).then_some(slice.to),
+            },
+            None => ValidTime::ALWAYS,
+        }
+    } else {
+        ValidTime::ALWAYS
+    };
+    let expires = if defined.def.expires { decoded.expires } else { None };
+    let mut columns = BTreeMap::new();
+    let measures = planned.descriptor.filter_columns.iter().map(|column| &column.name);
+    for (name, field) in planned.index_columns.iter().zip(decoded.key_values)
+        .chain(measures.zip(decoded.filter_values))
+    {
+        let val = ordered_field_to_typed_value(field);
+        if !val.is_null() {
+            columns.insert(name.clone(), val);
+        }
+    }
+    (
+        decoded.version,
+        Row {
+            id: decoded.id,
+            place: decoded.place,
+            units: BTreeSet::new(),
+            valid,
+            expires,
+            columns,
+        },
+    )
+}
+
 fn decoded_entry_to_row(
     defined: &Defined,
     planned: &TypedCoveringPlan,
@@ -3431,10 +3608,12 @@ fn plan_typed_covering_query(
 fn build_wire_batch_from_rows(
     def: &rtdb_typed::model::TableDef,
     rows: &[AdapterRow],
+    project: Option<&rtdb_typed::query::Projection>,
 ) -> Result<arrow_array::RecordBatch> {
     use arrow_array::{
         ArrayRef, BinaryArray, FixedSizeBinaryArray, RecordBatch, TimestampMicrosecondArray, UInt64Array,
         builder::{BinaryBuilder, ListBuilder},
+        new_null_array,
     };
     use arrow_schema::{DataType, Field};
     use rtdb_typed::model::Value as TV;
@@ -3468,6 +3647,10 @@ fn build_wire_batch_from_rows(
     ));
     let null = TV::Null;
     for col in &def.columns {
+        if project.is_some_and(|p| !p.keeps(&col.name)) {
+            columns.push(new_null_array(&read::arrow_data_type(&col.ty), rows.len()));
+            continue;
+        }
         let vals: Vec<&TV> = rows
             .iter()
             .map(|(r, _)| r.columns.get(&col.name).unwrap_or(&null))
@@ -3870,41 +4053,39 @@ async fn eval_late_materialize_exists(
             &mut budget.0,
             zm_ref,
             Some(&mut local_stats),
-            columnar_put(defined, visibility, access, &needed_cols),
-            columnar_put_bytes,
+            projected_typed_put(defined, visibility, access, &needed_cols),
+            put_bytes,
         )
         .await?;
         source.record_zone_map_stats(local_stats);
 
-        let mut all_slices = Vec::new();
+        let mut fetched = 0u64;
+        let mut found = false;
         for events in histories {
-            visit_columnar_versions(
+            visit_row_versions(
                 &source.range,
                 source.cut,
-                source.cut.system_time,
+                Some(source.cut.system_time),
                 defined.def.valid_time,
                 events,
-                |version, put, valid, origin| {
-                    budget.charge(put.charged as u64)?;
-                    all_slices.push(ColumnarSlice { key: put.key.clone(), version, put, valid, origin });
+                |_version, (row, _origin)| {
+                    budget.charge(row.charged_bytes() as u64)?;
+                    fetched += 1;
+                    if !found && query.predicate.valid.admits(&row.valid) && query.predicate.matches(&row) {
+                        found = true;
+                    }
                     Ok(())
                 },
             )
             .await?;
-        }
-        let fetched = all_slices.len() as u64;
-        source.record_base_table_access(local_stats.pages_decoded, fetched, fetched > 0);
-
-        if !all_slices.is_empty() {
-            let slice_batch = build_wire_batch_from_slices(defined, &all_slices, &needed_cols)?;
-            let decoded_rows = decode_wire_batch_to_rows(&defined.def, &slice_batch)?;
-            if decoded_rows
-                .iter()
-                .any(|(row, _)| query.predicate.valid.admits(&row.valid) && query.predicate.matches(row))
-            {
-                source.record_index_scan(sections_considered, sections_pruned, entries_scanned);
-                return Ok(true);
+            if found {
+                break;
             }
+        }
+        source.record_base_table_access(local_stats.pages_decoded, fetched, fetched > 0);
+        if found {
+            source.record_index_scan(sections_considered, sections_pruned, entries_scanned);
+            return Ok(true);
         }
         batch_cap = (batch_cap.saturating_mul(16)).min(MAX_LATE_MATERIALIZE_BATCH);
     }
@@ -4042,38 +4223,36 @@ async fn eval_late_materialize_count(
                 &mut budget.0,
                 zm_ref,
                 Some(&mut local_stats),
-                columnar_put(defined, visibility, access, &needed_cols),
-                columnar_put_bytes,
+                projected_typed_put(defined, visibility, access, &needed_cols),
+                put_bytes,
             )
             .await?;
             source.record_zone_map_stats(local_stats);
 
-            let mut all_slices = Vec::new();
+            let mut decoded_rows: Vec<AdapterRow> = Vec::with_capacity(chunk.len());
             let mut iid_ranges = Vec::with_capacity(chunk.len());
             for events in histories {
-                let start = all_slices.len();
-                visit_columnar_versions(
+                let start = decoded_rows.len();
+                visit_row_versions(
                     &source.range,
                     source.cut,
-                    source.cut.system_time,
+                    Some(source.cut.system_time),
                     defined.def.valid_time,
                     events,
-                    |version, put, valid, origin| {
-                        budget.charge(put.charged as u64)?;
-                        all_slices.push(ColumnarSlice { key: put.key.clone(), version, put, valid, origin });
+                    |_version, (row, origin)| {
+                        budget.charge(row.charged_bytes() as u64)?;
+                        decoded_rows.push((row, origin));
                         Ok(())
                     },
                 )
                 .await?;
-                iid_ranges.push(start..all_slices.len());
+                iid_ranges.push(start..decoded_rows.len());
             }
-            let fetched = all_slices.len() as u64;
+            let fetched = decoded_rows.len() as u64;
             source.record_base_table_access(local_stats.pages_decoded, fetched, fetched > 0);
-            if all_slices.is_empty() {
+            if decoded_rows.is_empty() {
                 continue;
             }
-            let slice_batch = build_wire_batch_from_slices(defined, &all_slices, &needed_cols)?;
-            let decoded_rows = decode_wire_batch_to_rows(&defined.def, &slice_batch)?;
 
             for (&iid, range) in chunk.iter().zip(iid_ranges) {
                 let mut matched_valid = Vec::new();
@@ -4372,14 +4551,24 @@ async fn eval_index_only_rows(
     })
     .peekable();
 
-    let mut rows: Vec<AdapterRow> = Vec::new();
+    let mut probe_count = query.clone();
+    probe_count.shape = rtdb_typed::query::Shape::Count;
+    let ranges_enforce_filter = query.predicate.row_filter().is_none()
+        || rtdb_typed::seek::aggregate_index(&defined.def, &probe_count, None)
+            .is_some_and(|agg| agg.name == planned.index_name && agg.predicate_in_ranges);
+    let project_keeps_all_index_cols = planned
+        .index_columns
+        .iter()
+        .chain(planned.descriptor.filter_columns.iter().map(|c| &c.name))
+        .all(|name| project.keeps(name));
+    let mut rows: Vec<AdapterRow> = Vec::with_capacity(limit.min(1024));
     let mut last_keyset: Option<Keyset> = None;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
     let mut rows_examined = 0u64;
     let mut entries_scanned = 0usize;
     let mut candidates_examined = 0usize;
-    let mut last_suffix_place: Option<(Vec<u8>, Vec<u8>)> = None;
-    let mut hit_lookahead: Option<(Vec<u8>, Vec<u8>)> = None;
+    let mut last_suffix_place: Option<(&[u8], &[u8])> = None;
+    let mut hit_lookahead: Option<(&[u8], &[u8])> = None;
     let mut hit_work_cap = false;
 
     while let Some(first) = ordered.next() {
@@ -4389,15 +4578,13 @@ async fn eval_index_only_rows(
         }
         let group_suffix = first.suffix;
         let group_place = first.place;
-        let mut group = vec![first.entry];
+        let mut extra_group: Option<Vec<&rtdb_index::section::SignedEntry>> = None;
         while let Some(next) = ordered.next_if(|n| n.suffix == group_suffix && n.place == group_place) {
-            group.push(next.entry);
+            extra_group.get_or_insert_with(|| vec![first.entry]).push(next.entry);
         }
         candidates_examined += 1;
 
-        let mut decoded_group = Vec::with_capacity(group.len());
-        for entry in group {
-            entries_scanned += 1;
+        let decode_one = |entry: &rtdb_index::section::SignedEntry| -> Result<(VersionId, Row)> {
             let decoded = decode_ordered_entry(
                 entry,
                 planned.descriptor.partitions.len(),
@@ -4411,14 +4598,32 @@ async fn eval_index_only_rows(
                     "Ordered index entry could not be decoded for index-only projection",
                 )
             })?;
-            let row = decoded_entry_to_row(defined, planned, &decoded);
-            decoded_group.push((decoded, row));
-        }
-        if defined.def.valid_time && decoded_group.len() > 1 {
-            decoded_group.sort_by_key(|(_, row)| row.valid.from);
-        }
+            Ok(decoded_entry_into_row(defined, planned, decoded))
+        };
 
-        for (decoded, row) in decoded_group {
+        let mut single_row;
+        let mut multi_rows;
+        let decoded_iter: &mut dyn Iterator<Item = (VersionId, Row)> = match extra_group {
+            None => {
+                entries_scanned += 1;
+                single_row = Some(decode_one(first.entry)?).into_iter();
+                &mut single_row
+            }
+            Some(group) => {
+                let mut decoded_group = Vec::with_capacity(group.len());
+                for entry in group {
+                    entries_scanned += 1;
+                    decoded_group.push(decode_one(entry)?);
+                }
+                if defined.def.valid_time && decoded_group.len() > 1 {
+                    decoded_group.sort_by_key(|(_, row)| row.valid.from);
+                }
+                multi_rows = decoded_group.into_iter();
+                &mut multi_rows
+            }
+        };
+
+        for (version, row) in decoded_iter {
             if !entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access) {
                 continue;
             }
@@ -4427,32 +4632,34 @@ async fn eval_index_only_rows(
             }
             rows_examined += 1;
             if can_record {
-                read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, decoded.version, &[], budget)?;
+                read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, version, &[], budget)?;
             }
-            if query.predicate.matches(&row)
+            if (ranges_enforce_filter || query.predicate.matches(&row))
                 && after.as_ref().is_none_or(|after| after.precedes_row(order, &row))
             {
                 if rows.len() == limit {
-                    hit_lookahead = Some((group_suffix.to_vec(), group_place.to_vec()));
+                    hit_lookahead = Some((group_suffix, group_place));
                     break;
                 }
-                let position = if decoded.version.version != 0 {
-                    decoded.version.version
+                let position = if version.version != 0 {
+                    version.version
                 } else {
-                    source.range.written_at(Timestamp(decoded.version.system_from)).await?
+                    source.range.written_at(Timestamp(version.system_from)).await?
                 };
                 let origin = AdapterOrigin::Committed { database: None, position };
-                last_keyset = Some(if planned.use_primary_resume {
-                    primary_keyset_for_row(&row, defined.def.valid_time)
-                } else {
-                    Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time)
-                });
-                let projected_row = project.apply(row);
+                if rows.len() + 1 == limit {
+                    last_keyset = Some(if planned.use_primary_resume {
+                        primary_keyset_for_row(&row, defined.def.valid_time)
+                    } else {
+                        Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time)
+                    });
+                }
+                let projected_row = if project_keeps_all_index_cols { row } else { project.apply(row) };
                 budget.charge(projected_row.charged_bytes() as u64)?;
                 rows.push((projected_row, origin));
             }
         }
-        last_suffix_place = Some((group_suffix.to_vec(), group_place.to_vec()));
+        last_suffix_place = Some((group_suffix, group_place));
         if hit_lookahead.is_some() {
             break;
         }
@@ -4460,20 +4667,26 @@ async fn eval_index_only_rows(
 
     source.record_index_scan(total_considered, total_pruned, entries_scanned);
 
-    let (answer, footprint, resume_for_col) = if let Some((suffix, place)) = hit_lookahead {
+    let returned = rows.len() as u64;
+    let is_section_rows = hit_lookahead.is_none() && hit_work_cap && last_suffix_place.is_some();
+    let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
+    let columnar = if prefer_columnar && !is_section_rows {
+        let batch = build_wire_batch_from_rows(&defined.def, &rows, Some(project))?;
+        Some(read::ColumnarRows { batch, resume: resume_for_col })
+    } else {
+        None
+    };
+
+    let (answer, footprint) = if let Some((suffix, place)) = hit_lookahead {
         let ranges = bounds
             .iter()
-            .filter_map(|bound| bound.through(&suffix, &place, page_plan.reverse))
+            .filter_map(|bound| bound.through(suffix, place, page_plan.reverse))
             .collect();
         let footprint = ReadFootprint {
             derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
             ..(&query.predicate).into()
         };
-        (
-            Answer::Rows { rows: rows.clone(), resume: last_keyset.clone() },
-            footprint,
-            last_keyset,
-        )
+        (Answer::Rows { rows, resume: last_keyset }, footprint)
     } else if hit_work_cap && let Some((suffix, place)) = last_suffix_place {
         let ranges = bounds.iter().map(|b| b.range.clone()).collect();
         let footprint = ReadFootprint {
@@ -4484,26 +4697,17 @@ async fn eval_index_only_rows(
         let cursor = SectionCursor {
             cut: source.cut.basis,
             context,
-            position: SectionPosition::Rows { suffix, place },
+            position: SectionPosition::Rows { suffix: suffix.to_vec(), place: place.to_vec() },
         };
-        (Answer::SectionRows { rows: rows.clone(), resume: cursor }, footprint, None)
+        (Answer::SectionRows { rows, resume: cursor }, footprint)
     } else {
         let ranges = bounds.iter().map(|b| b.range.clone()).collect();
         let footprint = ReadFootprint {
             derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
             ..(&query.predicate).into()
         };
-        (Answer::Rows { rows: rows.clone(), resume: None }, footprint, None)
+        (Answer::Rows { rows, resume: None }, footprint)
     };
-
-    let columnar = if prefer_columnar && matches!(answer, Answer::Rows { .. }) {
-        let batch = build_wire_batch_from_rows(&defined.def, &rows)?;
-        Some(read::ColumnarRows { batch, resume: resume_for_col })
-    } else {
-        None
-    };
-
-    let returned = rows.len() as u64;
     let qwork = started.map(|started| QueryWork {
         choice: None,
         join: None,
@@ -4665,15 +4869,31 @@ async fn eval_late_materialize_rows(
     let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
     let covered_cols = planned.descriptor.lossless_column_names();
-    // Classify once per request. A mixed OR or NOT stays intact for the base row.
-    let index_terms: Vec<_> = query.predicate.row_filter().filter(|_| !can_record).into_iter()
-        .flat_map(seek::conjuncts)
-        .filter(|term| {
-            let mut refs = BTreeSet::new();
-            filter_all_referenced_columns(term, &mut refs);
-            refs.is_subset(&covered_cols)
-        })
-        .collect();
+    let mut probe_count = query.clone();
+    probe_count.shape = rtdb_typed::query::Shape::Count;
+    let ranges_enforce_filter = query.predicate.row_filter().is_none()
+        || seek::aggregate_index(&defined.def, &probe_count, None)
+            .is_some_and(|agg| agg.name == planned.index_name && agg.predicate_in_ranges);
+    // Classify once per request. Skip index-entry re-decoding when the sought key ranges already
+    // enforce the entire filter (and no valid-time narrowing requires decoding each entry).
+    let index_terms: Vec<_> = if ranges_enforce_filter && (!defined.def.valid_time || matches!(query.predicate.valid, rtdb_typed::filter::ValidSelect::All)) {
+        Vec::new()
+    } else {
+        query.predicate.row_filter().filter(|_| !can_record).into_iter()
+            .flat_map(seek::conjuncts)
+            .filter(|term| {
+                let mut refs = BTreeSet::new();
+                filter_all_referenced_columns(term, &mut refs);
+                refs.is_subset(&covered_cols)
+            })
+            .collect()
+    };
+    let project_keeps_all_needed = defined
+        .def
+        .columns
+        .iter()
+        .enumerate()
+        .all(|(i, col)| !needed_cols[i] || project.keeps(&col.name));
 
     let zone_maps: Vec<Vec<rtdb_index::zone_map::SectionZoneMap>> = held
         .iter()
@@ -4730,14 +4950,45 @@ async fn eval_late_materialize_rows(
     })
     .peekable();
 
-    let mut rows: Vec<AdapterRow> = Vec::new();
+    enum GroupIids {
+        One(Iid),
+        Many(Vec<Iid>),
+    }
+    impl GroupIids {
+        fn as_slice(&self) -> &[Iid] {
+            match self {
+                Self::One(iid) => std::slice::from_ref(iid),
+                Self::Many(v) => v.as_slice(),
+            }
+        }
+    }
+    enum GroupKeys<'a> {
+        One(&'a [u8]),
+        Many(Vec<&'a [u8]>),
+    }
+    impl<'a> GroupKeys<'a> {
+        fn first(&self) -> &'a [u8] {
+            match self {
+                Self::One(k) => k,
+                Self::Many(v) => v[0],
+            }
+        }
+        fn as_slice(&self) -> &[&'a [u8]] {
+            match self {
+                Self::One(k) => std::slice::from_ref(k),
+                Self::Many(v) => v.as_slice(),
+            }
+        }
+    }
+
+    let mut rows: Vec<AdapterRow> = Vec::with_capacity(limit.min(1024));
     let mut last_keyset: Option<Keyset> = None;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
     let mut entries_scanned = 0usize;
     let mut candidates_examined = 0usize;
     let mut rows_examined = 0u64;
-    let mut last_suffix_place: Option<(Vec<u8>, Vec<u8>)> = None;
-    let mut hit_lookahead: Option<(Vec<u8>, Vec<u8>)> = None;
+    let mut last_suffix_place: Option<(&[u8], &[u8])> = None;
+    let mut hit_lookahead: Option<(&[u8], &[u8])> = None;
     let mut hit_work_cap = false;
 
     let zm_query = build_zone_map_query(source.head, &table, defined, &query.predicate, visibility, access, source.cut);
@@ -4757,27 +5008,37 @@ async fn eval_late_materialize_rows(
             .max(min_batch)
             .min(MAX_LATE_MATERIALIZE_BATCH)
             .min(read::SECTION_PAGE_WORK - candidates_examined);
-        let mut batch: Vec<(Vec<u8>, Vec<u8>, Vec<Iid>, Vec<Vec<u8>>)> = Vec::new();
+        let mut batch: Vec<(&[u8], &[u8], GroupIids, GroupKeys<'_>)> = Vec::with_capacity(wanted.min(1024));
 
         while batch.len() < wanted {
             let Some(first) = ordered.next() else { break; };
-            let group_suffix = first.suffix.to_vec();
-            let group_place = first.place.to_vec();
-            let mut group_entries = vec![first.entry];
-            let mut group_keys = vec![first.logical_key.to_vec()];
-            while let Some(next) = ordered.next_if(|n| n.suffix == group_suffix.as_slice() && n.place == group_place.as_slice()) {
-                group_entries.push(next.entry);
-                if group_keys.last().map(Vec::as_slice) != Some(next.logical_key) {
-                    group_keys.push(next.logical_key.to_vec());
+            let group_suffix = first.suffix;
+            let group_place = first.place;
+            let mut extra_entries: Option<Vec<&rtdb_index::section::SignedEntry>> = None;
+            let mut group_keys = GroupKeys::One(first.logical_key);
+            while let Some(next) = ordered.next_if(|n| n.suffix == group_suffix && n.place == group_place) {
+                extra_entries.get_or_insert_with(|| vec![first.entry]).push(next.entry);
+                match &mut group_keys {
+                    GroupKeys::One(k) if *k != next.logical_key => {
+                        group_keys = GroupKeys::Many(vec![*k, next.logical_key]);
+                    }
+                    GroupKeys::Many(v) if v.last().copied() != Some(next.logical_key) => {
+                        v.push(next.logical_key);
+                    }
+                    _ => {}
                 }
             }
             candidates_examined += 1;
-            last_suffix_place = Some((group_suffix.clone(), group_place.clone()));
+            last_suffix_place = Some((group_suffix, group_place));
 
             // Recorded reads owe version and unit dependencies even for a rejected
             // candidate. Get them from the base row before checking the residual.
-            entries_scanned += group_entries.len();
-            let any_entry_passes_index_filter = index_terms.is_empty() || group_entries.iter().any(|entry| {
+            let group_slice: &[&rtdb_index::section::SignedEntry] = match &extra_entries {
+                Some(v) => v.as_slice(),
+                None => std::slice::from_ref(&first.entry),
+            };
+            entries_scanned += group_slice.len();
+            let any_entry_passes_index_filter = index_terms.is_empty() || group_slice.iter().any(|entry| {
                 let Some(decoded) = decode_ordered_entry(
                     entry,
                     planned.descriptor.partitions.len(),
@@ -4785,7 +5046,7 @@ async fn eval_late_materialize_rows(
                     planned.descriptor.filter_columns.len(),
                     planned.descriptor.carries_valid_slices,
                 ) else { return true; };
-                let probe_row = decoded_entry_to_row(defined, planned, &decoded);
+                let (_, probe_row) = decoded_entry_into_row(defined, planned, decoded);
                 query.predicate.valid.admits(&probe_row.valid)
                     && index_terms.iter().all(|term| term.matches(&probe_row))
             });
@@ -4795,15 +5056,21 @@ async fn eval_late_materialize_rows(
                 }
                 continue;
             }
-            let _row_storage_key = entry_row(&group_keys[0], page_plan.arity()).ok_or_else(|| {
+            let _row_storage_key = entry_row(group_keys.first(), page_plan.arity()).ok_or_else(|| {
                 Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An ordered entry names no row")
             })?;
-            let mut group_iids: Vec<Iid> = group_entries
-                .iter()
-                .map(|entry| Iid(entry.version.iid))
-                .collect();
-            group_iids.sort_unstable();
-            group_iids.dedup();
+            let group_iids = if group_slice.len() == 1 {
+                GroupIids::One(Iid(group_slice[0].version.iid))
+            } else {
+                let mut iids: Vec<Iid> = group_slice.iter().map(|entry| Iid(entry.version.iid)).collect();
+                iids.sort_unstable();
+                iids.dedup();
+                if iids.len() == 1 {
+                    GroupIids::One(iids[0])
+                } else {
+                    GroupIids::Many(iids)
+                }
+            };
             batch.push((group_suffix, group_place, group_iids, group_keys));
             if candidates_examined == read::SECTION_PAGE_WORK {
                 break;
@@ -4819,10 +5086,10 @@ async fn eval_late_materialize_rows(
 
         // Fetch ONLY surviving physical IIDs directly with ONLY minimal `put_columns`, loading each
         // overlapping persisted leaf page at most once (zero Pass-1 `_id` nomination scans).
-        let mut batch_iids: Vec<Iid> = batch
-            .iter()
-            .flat_map(|(_, _, iids, _)| iids.iter().copied())
-            .collect();
+        let mut batch_iids: Vec<Iid> = Vec::with_capacity(batch.len());
+        for (_, _, iids, _) in &batch {
+            batch_iids.extend_from_slice(iids.as_slice());
+        }
         batch_iids.sort_unstable();
         batch_iids.dedup();
 
@@ -4837,78 +5104,103 @@ async fn eval_late_materialize_rows(
             &mut budget.0,
             zm_ref,
             Some(&mut local_stats),
-            columnar_put(defined, visibility, access, &needed_cols),
-            columnar_put_bytes,
+            projected_typed_put(defined, visibility, access, &needed_cols),
+            put_bytes,
         )
         .await?;
         source.record_zone_map_stats(local_stats);
 
-        let mut all_slices = Vec::new();
+        let mut decoded_rows: Vec<(VersionId, Option<AdapterRow>)> = Vec::with_capacity(batch_iids.len());
         let mut iid_ranges = Vec::with_capacity(batch_iids.len());
         for events in found_histories {
-            let start = all_slices.len();
-            visit_columnar_versions(
+            let start = decoded_rows.len();
+            visit_row_versions(
                 &source.range,
                 source.cut,
-                source.cut.system_time,
+                Some(source.cut.system_time),
                 defined.def.valid_time,
                 events,
-                |version, put, valid, origin| {
-                    budget.charge(put.charged as u64)?;
-                    all_slices.push(ColumnarSlice { key: put.key.clone(), version, put, valid, origin });
+                |version, (row, origin)| {
+                    budget.charge(row.charged_bytes() as u64)?;
+                    decoded_rows.push((version, Some((row, origin))));
                     Ok(())
                 },
             )
             .await?;
             if defined.def.valid_time {
-                all_slices[start..].sort_by_key(|s| s.valid.from);
+                decoded_rows[start..].sort_by_key(|(_, entry)| entry.as_ref().expect("present").0.valid.from);
             }
-            iid_ranges.push(start..all_slices.len());
+            iid_ranges.push(start..decoded_rows.len());
         }
-        let batch_fetched_rows = all_slices.len() as u64;
-        let decoded_rows = if all_slices.is_empty() {
-            Vec::new()
-        } else {
-            let slice_batch = build_wire_batch_from_slices(defined, &all_slices, &needed_cols)?;
-            decode_wire_batch_to_rows(&defined.def, &slice_batch)?
-        };
+        let batch_fetched_rows = decoded_rows.len() as u64;
+
+        // Track remaining references per batch IID so single-use rows move without deep cloning.
+        let mut iid_remaining_uses = vec![0u32; batch_iids.len()];
+        for (_, _, group_iids, _) in &batch {
+            for iid in group_iids.as_slice() {
+                if let Ok(idx) = batch_iids.binary_search(iid) {
+                    iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_add(1);
+                }
+            }
+        }
 
         for (suffix, place, group_iids, keys) in batch {
-            for iid in group_iids {
+            for &iid in group_iids.as_slice() {
                 let idx = batch_iids
                     .binary_search(&iid)
                     .expect("every batch IID was fetched");
+                iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_sub(1);
+                let can_move = iid_remaining_uses[idx] == 0;
                 for pos in iid_ranges[idx].clone() {
-                    let slice = &all_slices[pos];
-                    let (ref row, origin) = decoded_rows[pos];
-                    if !keys.iter().any(|k| page_plan.matches_entry(k, row)) {
+                    let version = decoded_rows[pos].0;
+                    let (matches_key, valid_admitted, matches_pred) = {
+                        let (row, _) = decoded_rows[pos].1.as_ref().expect("row live while referenced");
+                        let matches_key = keys.as_slice().iter().any(|k| page_plan.matches_entry(k, row));
+                        if !matches_key {
+                            (false, false, false)
+                        } else {
+                            let valid_admitted = query.predicate.valid.admits(&row.valid);
+                            let matches_pred = (ranges_enforce_filter || query.predicate.matches(row))
+                                && after.as_ref().is_none_or(|after| after.precedes_row(order, row));
+                            (true, valid_admitted, matches_pred)
+                        }
+                    };
+                    if !matches_key {
                         continue;
                     }
-                    if query.predicate.valid.admits(&row.valid) {
+                    if valid_admitted {
                         rows_examined += 1;
                         if can_record {
+                            let (row, _) = decoded_rows[pos].1.as_ref().expect("row live");
+                            let units: Vec<Vec<u8>> = row.units.iter().cloned().collect();
                             read::PrimaryColumnarPlan::record_erasure(
                                 &mut erasure,
                                 &table,
-                                slice.version,
-                                &slice.put.units,
+                                version,
+                                &units,
                                 budget,
                             )?;
                         }
                     }
-                    if query.predicate.matches(row)
-                        && after.as_ref().is_none_or(|after| after.precedes_row(order, row))
-                    {
+                    if matches_pred {
                         if rows.len() == limit {
-                            hit_lookahead = Some((suffix.clone(), place.clone()));
+                            hit_lookahead = Some((suffix, place));
                             break;
                         }
-                        last_keyset = Some(if planned.use_primary_resume {
-                            primary_keyset_for_row(row, defined.def.valid_time)
+                        let (row, origin) = if can_move {
+                            decoded_rows[pos].1.take().expect("single-use row available")
                         } else {
-                            Keyset::of_page(order, row, query.predicate.spans_places(), defined.def.valid_time)
-                        });
-                        rows.push((project.apply(row.clone()), origin));
+                            decoded_rows[pos].1.as_ref().expect("shared row available").clone()
+                        };
+                        if rows.len() + 1 == limit {
+                            last_keyset = Some(if planned.use_primary_resume {
+                                primary_keyset_for_row(&row, defined.def.valid_time)
+                            } else {
+                                Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time)
+                            });
+                        }
+                        let projected = if project_keeps_all_needed { row } else { project.apply(row) };
+                        rows.push((projected, origin));
                     }
                 }
                 if hit_lookahead.is_some() {
@@ -4930,20 +5222,26 @@ async fn eval_late_materialize_rows(
 
     source.record_index_scan(total_considered, total_pruned, entries_scanned);
 
-    let (answer, footprint, resume_for_col) = if let Some((suffix, place)) = hit_lookahead {
+    let returned = rows.len() as u64;
+    let is_section_rows = hit_lookahead.is_none() && hit_work_cap && last_suffix_place.is_some();
+    let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
+    let columnar = if prefer_columnar && !is_section_rows {
+        let batch = build_wire_batch_from_rows(&defined.def, &rows, Some(project))?;
+        Some(read::ColumnarRows { batch, resume: resume_for_col })
+    } else {
+        None
+    };
+
+    let (answer, footprint) = if let Some((suffix, place)) = hit_lookahead {
         let ranges = bounds
             .iter()
-            .filter_map(|bound| bound.through(&suffix, &place, page_plan.reverse))
+            .filter_map(|bound| bound.through(suffix, place, page_plan.reverse))
             .collect();
         let footprint = ReadFootprint {
             derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
             ..(&query.predicate).into()
         };
-        (
-            Answer::Rows { rows: rows.clone(), resume: last_keyset.clone() },
-            footprint,
-            last_keyset,
-        )
+        (Answer::Rows { rows, resume: last_keyset }, footprint)
     } else if hit_work_cap && let Some((suffix, place)) = last_suffix_place {
         let ranges = bounds.iter().map(|b| b.range.clone()).collect();
         let footprint = ReadFootprint {
@@ -4954,26 +5252,17 @@ async fn eval_late_materialize_rows(
         let cursor = SectionCursor {
             cut: source.cut.basis,
             context,
-            position: SectionPosition::Rows { suffix, place },
+            position: SectionPosition::Rows { suffix: suffix.to_vec(), place: place.to_vec() },
         };
-        (Answer::SectionRows { rows: rows.clone(), resume: cursor }, footprint, None)
+        (Answer::SectionRows { rows, resume: cursor }, footprint)
     } else {
         let ranges = bounds.iter().map(|b| b.range.clone()).collect();
         let footprint = ReadFootprint {
             derived: Some(DerivedFootprint::ranges(planned.section_key.clone(), ranges)),
             ..(&query.predicate).into()
         };
-        (Answer::Rows { rows: rows.clone(), resume: None }, footprint, None)
+        (Answer::Rows { rows, resume: None }, footprint)
     };
-
-    let columnar = if prefer_columnar && matches!(answer, Answer::Rows { .. }) {
-        let batch = build_wire_batch_from_rows(&defined.def, &rows)?;
-        Some(read::ColumnarRows { batch, resume: resume_for_col })
-    } else {
-        None
-    };
-
-    let returned = rows.len() as u64;
     let qwork = started.map(|started| QueryWork {
         choice: None,
         join: None,
@@ -6742,5 +7031,359 @@ mod covering_scan_tests {
             audit_count_stats.base_table_page_reads,
             TOTAL_PAGES,
         );
+    }
+
+    #[tokio::test]
+    async fn cached_covering_and_late_materialize_match_uncached_and_audit_and_purge_on_erasure() {
+        const TOTAL_PAGES: usize = 4;
+        const ROWS_PER_PAGE: usize = 16;
+        const TOTAL_ROWS: usize = TOTAL_PAGES * ROWS_PER_PAGE;
+
+        let db_id = [0x78u8; 16];
+        let def = TableDef {
+            table: TableName::new("app", "orders_cached_parity").unwrap(),
+            columns: vec![
+                ColumnDef { name: "status".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+                ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+                ColumnDef { name: "notes".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
+                ColumnDef { name: "fat_blob".into(), ty: ColumnType::Binary, nullable: true, backfill: None },
+            ],
+            indexes: vec![IndexDef {
+                name: "by_status_amount".into(),
+                kind: IndexKind::Ordered { columns: vec!["status".into(), "amount".into()] },
+            }],
+            valid_time: false,
+            expires: false,
+            place_by: None,
+        };
+        let defined = Defined::fresh(def.clone());
+        let table = def.table.table_ref();
+        let defs_table = cells::definitions();
+
+        let store_backend = rtdb_unit_store::memory::writer();
+        let storage_pool = Arc::new(BufferPool::new(
+            Arc::clone(&store_backend),
+            64 << 20,
+            rtdb_effects::system::monotonic(),
+        ));
+        let files = DatabaseFiles::from(Arc::clone(&storage_pool));
+        let memory = MemoryBudget::new(64 << 20);
+        let lineage = rtdb_keys::memory::lineage_keys();
+
+        let proj = typed_projection(&def, &def.indexes[0], &[]).unwrap();
+        let sec_key = typed_section_key(&def, "by_status_amount", 0).unwrap();
+        let target = IndexTarget::new(table.clone(), 0, proj, &[]);
+
+        let def_key = cells::definition_id(&def.table);
+        let def_value = cells::encode_definition(&defined).unwrap();
+        let def_value_ty = def_value.logical_type();
+        let def_event = StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: lineage.table(&defs_table).of(&EntityId::Binary(def_key.clone())),
+            system_from: Timestamp(10),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(def_key)),
+                (cells::DEFINITION_CELL.into(), def_value),
+            ])),
+            recency: None,
+        };
+        let def_fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            (cells::DEFINITION_CELL.into(), def_value_ty),
+        ]);
+        let def_batch = IndexBatch::copy_events(&[def_event], &def_fields, &memory).unwrap();
+        let live = LiveIndex::new(None, TrieConfig::default())
+            .apply(
+                &StagedWrite::new(
+                    TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) },
+                    None,
+                    BTreeMap::from([(defs_table.clone(), TableWrite::new(def_fields, Some(def_batch)))]),
+                )
+                .unwrap(),
+            )
+            .unwrap()
+            .apply(
+                &StagedWrite::new(
+                    TransactionKey { tx_id: TxId(3), system_time: Timestamp(30) },
+                    Some(TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) }),
+                    BTreeMap::new(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+
+        let mut all_events = Vec::with_capacity(TOTAL_ROWS);
+        let mut section_entries = Vec::with_capacity(TOTAL_ROWS);
+        let mut persisted_fields = StructFields::new();
+        for i in 0..TOTAL_ROWS {
+            let status = if i % 4 == 0 { "open" } else { "closed" };
+            let row = Row {
+                id: format!("ord-{i:04}").into_bytes(),
+                place: b"us".to_vec(),
+                units: BTreeSet::new(),
+                valid: ValidTime::ALWAYS,
+                expires: None,
+                columns: BTreeMap::from([
+                    ("status".into(), TV::Utf8(status.into())),
+                    ("amount".into(), TV::Int64(i as i64)),
+                    ("notes".into(), TV::Utf8(format!("note-{i:04}"))),
+                    ("fat_blob".into(), TV::Binary(vec![(i % 251) as u8; 64])),
+                ]),
+            };
+            let key = row.key();
+            let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
+            let mut doc = cells::cells(&row).unwrap();
+            doc.insert(ID.to_owned(), Value::Binary(key));
+            doc.insert(
+                rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+                Value::Binary(Basis::new(db_id, 2).to_bytes().to_vec()),
+            );
+            if i == 0 {
+                for (k, v) in &doc {
+                    persisted_fields.insert(k.clone(), v.logical_type());
+                }
+            }
+            let ev = StoredEvent {
+                admission: None,
+                position: Some(EventPosition { transaction: TxId(2), ordinal: i as u64 }),
+                origin: None,
+                commit_position: 2,
+                entity_key: None,
+                iid,
+                system_from: Timestamp(20),
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(doc),
+                recency: None,
+            };
+            let ver = VersionId { iid: iid.0, system_from: 20, version: 2, ordinal: i as u64 };
+            let img = Image { row, version: ver };
+            signed(&target, (2, 20), &img, Sign::Plus, &[(i64::MIN, i64::MAX)], true, &mut section_entries);
+            all_events.push(ev);
+        }
+        all_events.sort_by_key(|e| e.iid);
+
+        let mut page_batches = Vec::with_capacity(TOTAL_PAGES);
+        for chunk in all_events.chunks(ROWS_PER_PAGE) {
+            page_batches.push(build_event_batch(chunk, Some(persisted_fields.clone()), None).unwrap());
+        }
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
+        meta_builder
+            .write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), Some(leaves[3])])
+            .unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x92; 32], None, &memory).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+        let section_bytes = Section::new(section_entries).encode();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000034/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 10, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 11, ..producer };
+        let sec_name = PhysicalObjectName { sequence: 12, ..producer };
+        let data_key = ObjectKey::new(data_name.to_string()).unwrap();
+        let meta_key = ObjectKey::new(meta_name.to_string()).unwrap();
+        let sec_obj_key = ObjectKey::new(sec_name.to_string()).unwrap();
+        let stored_data = store_backend
+            .put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data_bytes.into())
+            .await
+            .unwrap();
+        let stored_meta = store_backend
+            .put_unit(&UnitName::new(meta_key.clone()).unwrap(), &rtdb_layout::FIXED, meta_bytes.into())
+            .await
+            .unwrap();
+        let stored_sec = store_backend
+            .put_unit(&UnitName::new(sec_obj_key.clone()).unwrap(), &rtdb_layout::FIXED, section_bytes.into())
+            .await
+            .unwrap();
+
+        let empty = HeadState::empty(
+            SpaceId([9; 32]),
+            DbHead::genesis(db_id),
+            &store_backend,
+            PageCache::new(MemoryBudget::new(8 << 20)),
+            TrieConfig::default(),
+            lineage.clone(),
+        );
+        let table_catalog = empty.catalog().table_catalog().with_entries_for([defs_table, table.clone()]).unwrap();
+        let registered_cat = empty.catalog().with_allocations_of(&table_catalog).unwrap();
+        let cut3 = Cut { basis: Basis::new(db_id, 3), system_time: Timestamp(30) };
+        let meta = Arc::new(empty.meta.advance(cut3).unwrap());
+        let state = HeadState::from_parts(registered_cat, meta, live, lineage).unwrap();
+        let oid = table_catalog.entry(&table).unwrap().oid;
+
+        let descriptor = publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                version: None,
+                sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                version: None,
+                sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(2)).unwrap().to_string()),
+            run_index: Some(run_index.into()),
+            sections: vec![publication::IndexSection {
+                identity: Some(sec_key.identity.to_vec()),
+                generation: Some(sec_key.generation),
+                object: Some(publication::PhysicalObject {
+                    name: Some(sec_name.history_name().into()),
+                    sha256: Some(stored_sec.sha256.to_vec()),
+                    length: Some(stored_sec.length),
+                    version: None,
+                    sealed: sealed_under(stored_sec.sealed.map(|s| (s.seal, s.pages))),
+                }),
+            }],
+            ..Default::default()
+        };
+        let publication = Publication {
+            table_oid: oid,
+            base: Lsn(0),
+            inputs: Vec::new(),
+            tail: Some((Version(0), Version(2))),
+            outputs: vec![ObjectRef { name: data_name.history_name(), digest: stored_data.sha256 }],
+            drop_markers_below: None,
+            absorbs_erase: None,
+            horizon: None,
+        };
+        let head = CapturedHead::from(
+            state.step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())).unwrap(),
+        );
+
+        let us = BTreeSet::from([b"us".to_vec()]);
+        let open_filter = Filter::Compare {
+            column: Column::Field("status".into()),
+            op: Compare::Eq,
+            value: TV::Utf8("open".into()),
+        };
+        let count_q = Query {
+            predicate: Predicate {
+                table: def.table.clone(),
+                places: us.clone(),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: Some(open_filter),
+            },
+            shape: Shape::Count,
+            staged: Staged::default(),
+            section_after: None,
+        };
+        let project_q = Query {
+            predicate: count_q.predicate.clone(),
+            shape: Shape::Rows {
+                project: Projection::Columns(BTreeSet::from(["status".into(), "amount".into()])),
+                order: vec![OrderKey { column: Column::Field("amount".into()), descending: false }],
+                limit: 10,
+                after: None,
+            },
+            staged: Staged::default(),
+            section_after: None,
+        };
+        let late_q = Query {
+            predicate: count_q.predicate.clone(),
+            shape: Shape::Rows {
+                project: Projection::Columns(BTreeSet::from(["status".into(), "amount".into(), "notes".into()])),
+                order: vec![OrderKey { column: Column::Field("amount".into()), descending: false }],
+                limit: 10,
+                after: None,
+            },
+            staged: Staged::default(),
+            section_after: None,
+        };
+
+        let (ex_warm, st_ex) = AdapterRows::index_exists(&head, &files, &count_q, None, &ReaderScope::Unrestricted, false).await.unwrap();
+        assert!(ex_warm);
+        assert_eq!(st_ex.base_table_page_reads, 0);
+        assert_eq!(storage_pool.budget().section_decodes(), 1);
+
+        let (cnt_warm, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: false },
+            ReadReport::default(),
+        ).await.unwrap();
+        let (proj_warm, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&project_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            ReadReport::default(),
+        ).await.unwrap();
+        let (late_warm, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            ReadReport::default(),
+        ).await.unwrap();
+
+        let misses_after_warm = storage_pool.budget().misses();
+        let sec_decodes_after_warm = storage_pool.budget().section_decodes();
+        let page_decodes_after_warm = storage_pool.budget().page_decodes();
+        assert_eq!(sec_decodes_after_warm, 1);
+
+        let (ex_repeat, _) = AdapterRows::index_exists(&head, &files, &count_q, None, &ReaderScope::Unrestricted, false).await.unwrap();
+        assert_eq!(ex_repeat, ex_warm);
+        let (cnt_repeat, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: false, record_answers: true, prefer_columnar: false },
+            ReadReport::default(),
+        ).await.unwrap();
+        let (proj_repeat, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&project_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            ReadReport::default(),
+        ).await.unwrap();
+        let (late_repeat, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: false, record_answers: false, prefer_columnar: true },
+            ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(storage_pool.budget().section_decodes(), sec_decodes_after_warm);
+        assert_eq!(storage_pool.budget().page_decodes(), page_decodes_after_warm);
+        assert_eq!(storage_pool.budget().misses(), misses_after_warm);
+        assert_eq!(cnt_repeat.answers[0].answer, cnt_warm.answers[0].answer);
+        assert_eq!(cnt_repeat.answers[0].section_footprint, cnt_warm.answers[0].section_footprint);
+        assert_eq!(cnt_repeat.answers[0].row_erasure, cnt_warm.answers[0].row_erasure);
+        assert_eq!(proj_repeat.answers[0].answer, proj_warm.answers[0].answer);
+        assert_eq!(proj_repeat.columnar_answers[&0], proj_warm.columnar_answers[&0]);
+        assert_eq!(late_repeat.answers[0].answer, late_warm.answers[0].answer);
+        assert_eq!(late_repeat.columnar_answers[&0], late_warm.columnar_answers[&0]);
+
+        storage_pool.budget().clear_decoded_cache();
+        assert_eq!(storage_pool.budget().decoded_cache_stats().entry_count, 0);
+        assert_eq!(storage_pool.budget().decoded_cache_stats().resident_bytes, 0);
+
+        let (cnt_audit, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&count_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: true, record_answers: true, prefer_columnar: false },
+            ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(cnt_audit.answers[0].answer, cnt_warm.answers[0].answer);
+        assert_eq!(
+            cnt_audit.answers[0].section_footprint.as_ref().and_then(|f| f.count_contributor_digest),
+            cnt_warm.answers[0].section_footprint.as_ref().and_then(|f| f.count_contributor_digest),
+        );
+
+        let (late_audit, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&late_q), None, &ReaderScope::Unrestricted,
+            TypedReadOptions { require_audit_proof: true, record_answers: false, prefer_columnar: true },
+            ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(late_audit.answers[0].answer, late_warm.answers[0].answer);
+        assert_eq!(late_audit.columnar_answers[&0], late_warm.columnar_answers[&0]);
+
+        storage_pool.budget().invalidate_decoded_unit(&sec_obj_key);
+        storage_pool.budget().invalidate_decoded_unit(&meta_key);
+        storage_pool.budget().invalidate_decoded_unit(&data_key);
+        let after_erasure = storage_pool.budget().decoded_cache_stats();
+        assert_eq!(after_erasure.entry_count, 0);
+        assert_eq!(after_erasure.resident_bytes, 0);
     }
 }

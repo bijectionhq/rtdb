@@ -12,7 +12,7 @@ use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet, BinaryHeap},
     ops::Range,
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
 };
 
 use arrow_buffer::i256;
@@ -249,11 +249,36 @@ impl EraseMask {
 
 fn within((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice()) }
 
-/// An immutable sorted run of signed entries: one segment's section, or a snapshot materialized from a [`HeadSection`].
-#[derive(Clone, Debug, Default)]
-pub struct Section {
+#[derive(Debug)]
+struct SectionData {
     entries: Vec<SignedEntry>,
     blocks: Vec<OnceLock<SummaryBlock>>,
+    zone_map: OnceLock<([u8; 32], crate::zone_map::SectionZoneMap)>,
+    read_bytes: u64,
+}
+
+/// An immutable sorted run of signed entries: one segment's section, or a snapshot materialized from a [`HeadSection`].
+///
+/// Backed by an immutable [`Arc`] so cloning shares entries, lazy [`SummaryBlock`]s, and cached [`crate::zone_map::SectionZoneMap`]s in O(1).
+#[derive(Clone, Debug)]
+pub struct Section {
+    data: Arc<SectionData>,
+}
+
+impl Default for Section {
+    fn default() -> Self {
+        static EMPTY: OnceLock<Arc<SectionData>> = OnceLock::new();
+        Self {
+            data: Arc::clone(EMPTY.get_or_init(|| {
+                Arc::new(SectionData {
+                    entries: Vec::new(),
+                    blocks: Vec::new(),
+                    zone_map: OnceLock::new(),
+                    read_bytes: 0,
+                })
+            })),
+        }
+    }
 }
 
 type EntryOrder = (Vec<u8>, VersionId, u64, Sign);
@@ -319,10 +344,28 @@ impl HeadSection {
 }
 
 impl PartialEq for Section {
-    fn eq(&self, other: &Self) -> bool { self.entries == other.entries }
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.data, &other.data) || self.data.entries == other.data.entries
+    }
 }
 
 impl Eq for Section {}
+
+fn entry_read_bytes(entry: &SignedEntry) -> usize {
+    let sums = entry.summary.sums.capacity().saturating_mul(std::mem::size_of::<i128>() + 2 * std::mem::size_of::<i256>());
+    let prefixes = 2 * std::mem::size_of::<(u64, SectionSummary)>() + std::mem::size_of::<(ValidSlice, i64, CutSummary)>();
+    entry.key.capacity()
+        .saturating_add(entry.payload.capacity())
+        .saturating_add(sums)
+        .saturating_add(prefixes)
+        .saturating_add(4 * std::mem::size_of::<VersionId>())
+}
+
+fn entries_read_bytes(entries: &[SignedEntry], entries_cap: usize, blocks_cap: usize) -> u64 {
+    let structures = entries_cap.saturating_mul(std::mem::size_of::<SignedEntry>())
+        .saturating_add(blocks_cap.saturating_mul(std::mem::size_of::<OnceLock<SummaryBlock>>()));
+    entries.iter().fold(structures, |bytes, entry| bytes.saturating_add(entry_read_bytes(entry))) as u64
+}
 
 impl Section {
     pub fn new(mut entries: Vec<SignedEntry>) -> Self {
@@ -331,52 +374,90 @@ impl Section {
     }
 
     fn sorted(entries: Vec<SignedEntry>) -> Self {
-        let blocks = std::iter::repeat_with(OnceLock::new).take(entries.len().div_ceil(SUMMARY_BLOCK_ENTRIES)).collect();
-        Self { entries, blocks }
+        if entries.is_empty() {
+            return Self::default();
+        }
+        let blocks: Vec<OnceLock<SummaryBlock>> =
+            std::iter::repeat_with(OnceLock::new).take(entries.len().div_ceil(SUMMARY_BLOCK_ENTRIES)).collect();
+        let read_bytes = entries_read_bytes(&entries, entries.capacity(), blocks.capacity());
+        Self {
+            data: Arc::new(SectionData {
+                entries,
+                blocks,
+                zone_map: OnceLock::new(),
+                read_bytes,
+            }),
+        }
     }
 
-    pub fn entries(&self) -> &[SignedEntry] { &self.entries }
+    pub fn entries(&self) -> &[SignedEntry] { &self.data.entries }
 
-    pub fn into_entries(self) -> Vec<SignedEntry> { self.entries }
+    pub fn into_entries(self) -> Vec<SignedEntry> {
+        match Arc::try_unwrap(self.data) {
+            Ok(data) => data.entries,
+            Err(shared) => shared.entries.clone(),
+        }
+    }
 
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+    pub fn is_empty(&self) -> bool { self.data.entries.is_empty() }
 
     /// Compact salted place/label bitset and valid-time zone map for O(1) section pruning.
+    ///
+    /// Lazily computed once per immutable section and reused across reads with the same salt.
     pub fn zone_map(&self, zone_map_salt: &[u8; 32]) -> crate::zone_map::SectionZoneMap {
-        crate::zone_map::SectionZoneMap::from_section(self, zone_map_salt)
+        let (cached_salt, cached) = self.data.zone_map.get_or_init(|| {
+            (*zone_map_salt, crate::zone_map::SectionZoneMap::from_section(self, zone_map_salt))
+        });
+        if cached_salt == zone_map_salt {
+            *cached
+        } else {
+            crate::zone_map::SectionZoneMap::from_section(self, zone_map_salt)
+        }
     }
 
     /// The entry allocation and space for its lazy summaries when the section is held by a reader.
-    pub fn read_bytes(&self) -> u64 {
-        let structures = self.entries.capacity().saturating_mul(std::mem::size_of::<SignedEntry>())
-            .saturating_add(self.blocks.capacity().saturating_mul(std::mem::size_of::<OnceLock<SummaryBlock>>()));
-        self.entries.iter().fold(structures, |bytes, entry| {
-            let sums = entry.summary.sums.capacity().saturating_mul(std::mem::size_of::<i128>() + 2 * std::mem::size_of::<i256>());
-            let prefixes = 2 * std::mem::size_of::<(u64, SectionSummary)>() + std::mem::size_of::<(ValidSlice, i64, CutSummary)>();
-            bytes.saturating_add(entry.key.capacity()).saturating_add(entry.payload.capacity())
-                .saturating_add(sums).saturating_add(prefixes)
-                .saturating_add(4 * std::mem::size_of::<VersionId>())
-        }) as u64
+    pub fn read_bytes(&self) -> u64 { self.data.read_bytes }
+
+    /// The entry allocation and lazy-summary bound for the sub-slice of this section inside `range`.
+    pub fn range_read_bytes(&self, range: &KeyRange) -> u64 {
+        if range.0.is_empty() && range.1.is_empty() {
+            return self.data.read_bytes;
+        }
+        let slice = self.indexes_in_range(range);
+        if slice.is_empty() {
+            return 0;
+        }
+        if slice.start == 0 && slice.end == self.data.entries.len() {
+            return self.data.read_bytes;
+        }
+        let selected = &self.data.entries[slice];
+        entries_read_bytes(selected, selected.len(), selected.len().div_ceil(SUMMARY_BLOCK_ENTRIES))
     }
 
     /// The entries whose keys lie in `range`, as a section of their own.
-    pub fn within(&self, range: &KeyRange) -> Section { Self::sorted(self.in_range(range).to_vec()) }
+    pub fn within(&self, range: &KeyRange) -> Section {
+        let slice = self.indexes_in_range(range);
+        if slice.start == 0 && slice.end == self.data.entries.len() {
+            return self.clone();
+        }
+        Self::sorted(self.data.entries[slice].to_vec())
+    }
 
     /// This section without the entries `keep` refuses, as an erase rewrites a segment's section.
     pub fn retaining(&self, mut keep: impl FnMut(&SignedEntry) -> bool) -> Section {
-        Self::sorted(self.entries.iter().filter(|entry| keep(entry)).cloned().collect())
+        Self::sorted(self.data.entries.iter().filter(|entry| keep(entry)).cloned().collect())
     }
 
     /// The stored form of this section, which [`Section::decode`] reads back: a format tag, the entry count, each entry
     /// in order, then the restart directory.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = SECTION_FORMAT.to_vec();
-        out.extend_from_slice(&(self.entries.len() as u64).to_be_bytes());
+        out.extend_from_slice(&(self.data.entries.len() as u64).to_be_bytes());
         let mut previous: &[u8] = &[];
         let mut block = BlockWriter::default();
         let mut restarts = RestartPlan::default();
         let mut directory = Vec::new();
-        for (index, entry) in self.entries.iter().enumerate() {
+        for (index, entry) in self.data.entries.iter().enumerate() {
             let continuing = block.frame.continuing(&entry.key);
             let restart = restarts.restarts(index, continuing);
             if restart { directory.push((index as u64, out.len() as u64)); }
@@ -494,11 +575,11 @@ impl Section {
     }
 
     /// The entries whose keys lie in `range`: entries are sorted by key, so they are one run.
-    pub fn in_range(&self, range: &KeyRange) -> &[SignedEntry] { &self.entries[self.indexes_in_range(range)] }
+    pub fn in_range(&self, range: &KeyRange) -> &[SignedEntry] { &self.data.entries[self.indexes_in_range(range)] }
 
     fn indexes_in_range(&self, range: &KeyRange) -> Range<usize> {
-        let start = self.entries.partition_point(|entry| entry.key.as_slice() < range.0.as_slice());
-        let length = self.entries[start..].partition_point(|entry| within(range, &entry.key));
+        let start = self.data.entries.partition_point(|entry| entry.key.as_slice() < range.0.as_slice());
+        let length = self.data.entries[start..].partition_point(|entry| within(range, &entry.key));
         start..start + length
     }
 
@@ -507,16 +588,16 @@ impl Section {
         if range.is_empty() { return; }
         for index in range.start / SUMMARY_BLOCK_ENTRIES..=(range.end - 1) / SUMMARY_BLOCK_ENTRIES {
             let start = index * SUMMARY_BLOCK_ENTRIES;
-            let end = (start + SUMMARY_BLOCK_ENTRIES).min(self.entries.len());
+            let end = (start + SUMMARY_BLOCK_ENTRIES).min(self.data.entries.len());
             if range.start <= start && end <= range.end {
-                let block = self.blocks[index].get_or_init(|| SummaryBlock::new(&self.entries[start..end]));
+                let block = self.data.blocks[index].get_or_init(|| SummaryBlock::new(&self.data.entries[start..end]));
                 if read.mask.erased.is_disjoint(&block.versions)
                     && read.admitted.is_none_or(|admitted| block.versions.is_subset(admitted)) {
                     block.add_at(read.cut, window, total);
                     continue;
                 }
             }
-            for entry in &self.entries[start.max(range.start)..end.min(range.end)] {
+            for entry in &self.data.entries[start.max(range.start)..end.min(range.end)] {
                 if read.counted(entry) && window.is_none_or(|(window, now)| valid_weight(entry, window, now) > 0) {
                     *total = total.add(&SectionSummary::signed(entry));
                 }
@@ -528,7 +609,7 @@ impl Section {
     /// at or before `horizon`, the system time below which no reader takes a cut; above it both stay, so every retained
     /// cut reads as before. A version asserted or retracted twice is a fault.
     pub fn merge(sections: impl IntoIterator<Item = Section>, horizon: i64) -> Result<Section> {
-        let mut entries = MergedRuns::new(sections.into_iter().map(|section| section.entries.into_iter()), ScanDirection::Forward)
+        let mut entries = MergedRuns::new(sections.into_iter().map(|section| section.into_entries().into_iter()), ScanDirection::Forward)
             .peekable();
         let mut kept = Vec::new();
         while let Some(first) = entries.next() {
@@ -1649,7 +1730,7 @@ mod tests {
         entries.extend([retracted, corrected]);
         entries.extend((0..5).map(|slot| sample(2, slot, 0)));
         // Unframed keys repeat one key across restarts.
-        entries.extend((0..70).map(|version| {
+        entries.extend((0..70u32).map(|version| {
             let mut item = entry(b"zz", 3, u64::from(version) + 1, Sign::Plus, 0);
             item.version.version = u64::from(version);
             item
@@ -1815,5 +1896,55 @@ mod tests {
         assert_eq!(Section::merge([older.clone(), newer.clone()], 80).unwrap().entries().len(), 2);
         assert!(Section::merge([older.clone(), newer], 90).unwrap().is_empty());
         assert!(Section::merge([older.clone(), older], 90).is_err());
+    }
+
+    #[test]
+    fn cloned_section_shares_warm_zone_map_and_summary_blocks_and_range_read_bytes_matches_slice() {
+        use rtdb_value::index_key::ordered_place;
+
+        let make_temporal = |place: &[u8], suffix: u8, id: u8, from: i64, to: i64| {
+            let mut key = ordered_place(place);
+            key.push(suffix);
+            let mut item = entry(&key, id, 2, Sign::Plus, i128::from(id));
+            item.version.encode(&mut item.key);
+            ValidSlice { from, to }.append(&mut item.key);
+            item.payload = i64::MAX.to_be_bytes().to_vec();
+            item
+        };
+        let mut items = Vec::new();
+        for i in 0..80u8 {
+            let place: &[u8] = if i < 40 { b"us" } else { b"eu" };
+            items.push(make_temporal(place, i, i, 100 + i64::from(i), 200 + i64::from(i)));
+        }
+        let section = Section::decode(&Section::new(items).encode()).unwrap();
+        let cloned = section.clone();
+
+        let salt_a = [0x11u8; 32];
+        let salt_b = [0x22u8; 32];
+        let expected_a = crate::zone_map::SectionZoneMap::from_section(&section, &salt_a);
+        let expected_b = crate::zone_map::SectionZoneMap::from_section(&section, &salt_b);
+        assert_eq!(section.zone_map(&salt_a), expected_a);
+        assert_eq!(cloned.zone_map(&salt_a), expected_a);
+        assert_eq!(cloned.zone_map(&salt_b), expected_b);
+        assert_eq!(expected_a.min_valid_from, 100);
+        assert_eq!(expected_a.max_valid_to, 279);
+        assert!(expected_a.may_match(
+            Some(crate::zone_map::section_label_mask(&salt_a, &[b"us".to_vec()])),
+            Some(ValidSlice { from: 120, to: 130 }),
+        ));
+        assert!(!expected_a.may_match(
+            Some(crate::zone_map::section_label_mask(&salt_a, &[b"us".to_vec()])),
+            Some(ValidSlice { from: 300, to: 400 }),
+        ));
+
+        let mask = EraseMask::default();
+        let whole = (Vec::new(), Vec::new());
+        let us_range = prefix_range(ordered_place(b"us"));
+        let empty_range = prefix_range(ordered_place(b"ap"));
+        assert_eq!(read(&[section.clone()], 5, &mask).count(&us_range, None), read(&[cloned.clone()], 5, &mask).count(&us_range, None));
+        assert_eq!(section.range_read_bytes(&whole), section.read_bytes());
+        assert_eq!(section.range_read_bytes(&empty_range), 0);
+        assert!(section.range_read_bytes(&us_range) >= section.within(&us_range).read_bytes());
+        assert!(section.range_read_bytes(&us_range) < section.read_bytes());
     }
 }

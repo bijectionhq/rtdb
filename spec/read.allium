@@ -39,6 +39,8 @@
 -- A queued nomination keeps its decoded page reservation until consumption or drop.
 -- Reuse of decoded persisted pages never substitutes for the current cut, fork, mask, admission or erasure decisions.
 -- Every reader reserves its page bound including any required builder charge even on a hit.
+-- Reuse of decoded persisted index sections, trie metadata and physical IID membership blocks is bound to their sealed digests and unit keyring leases, accounted under the shared cache memory budget and purged immediately on unit erasure.
+-- A cached persisted index section charges the caller's read admission for its selected range and applies the current cut and lineage erasure mask on every read.
 -- A persisted point lookup may omit a trie route when complete physical IID evidence rules the point out.
 -- A new sealed run records one sorted physical IID per row in each leaf, including repeated versions, deletes and erases.
 -- The authenticated prefix binds each block digest, page and row count and determines every block extent in leaf order before the statistics suffix.

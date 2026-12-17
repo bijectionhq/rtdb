@@ -74,7 +74,7 @@ pub async fn materialize_total_clearance(
             FileSection::Predates => {}
             FileSection::Missing => return Err(section_missing(&key.table)),
             FileSection::Advertised(runs) => for run in runs {
-                admit(read_section(storage.object_store(), run, key, trie.fork_cap, trie.owned.as_deref(), budget).await?
+                admit(read_section_cached(storage, run, key, trie.fork_cap, trie.owned.as_deref(), budget, None).await?
                     .ok_or_else(|| section_missing(&key.table))?)?;
             },
         }
@@ -316,6 +316,182 @@ pub fn file_section<'a>(
     }
 }
 
+/// Immutable decoded persisted index section cached inside [`BufferPool`]'s sharded `DecodedBatchCache`.
+struct ResidentSection {
+    section: Section,
+    lease: rtdb_unit_store::cache::DecodedLease,
+    fingerprint: [u8; 32],
+    object_digest: [u8; 32],
+}
+
+fn section_cache_fingerprint(
+    key: &SectionKey,
+    expected_sha256: &[u8; 32],
+    cap: Option<ForkCap>,
+    owned: Option<&rtdb_domain::cell::CellMask>,
+) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+
+    let mut hasher = Sha256::new();
+    // Domain tag 0x03 distinguishes persisted index sections from data pages (0x01/0x02),
+    // metadata (0x04), and IID membership blocks (0x05).
+    hasher.update([0x03]);
+    hasher.update(expected_sha256);
+    hasher.update(key.identity);
+    hasher.update(key.generation.to_le_bytes());
+    hasher.update((key.table.schema.len() as u64).to_le_bytes());
+    hasher.update(key.table.schema.as_bytes());
+    hasher.update((key.table.table.len() as u64).to_le_bytes());
+    hasher.update(key.table.table.as_bytes());
+    match cap {
+        Some(cap) => {
+            hasher.update([1]);
+            hasher.update(cap.at.to_le_bytes());
+            hasher.update(cap.position.to_le_bytes());
+            hasher.update(cap.system_time.0.to_le_bytes());
+            match cap.valid_time {
+                Some(ts) => {
+                    hasher.update([1]);
+                    hasher.update(ts.0.to_le_bytes());
+                }
+                None => hasher.update([0]),
+            }
+        }
+        None => hasher.update([0]),
+    }
+    match owned {
+        Some(mask) => {
+            hasher.update([1]);
+            hasher.update((mask.runs().len() as u64).to_le_bytes());
+            for run in mask.runs() {
+                hasher.update(run.start.to_le_bytes());
+                hasher.update(run.end_wide().to_le_bytes());
+            }
+        }
+        None => hasher.update([0]),
+    }
+    hasher.finalize().into()
+}
+
+/// Opens a run through `storage`'s `DecodedBatchCache`, verifying the sealed object digest on cold miss,
+/// binding the cached immutable [`Section`] to the unit's cryptographic keyring [`rtdb_unit_store::cache::DecodedLease`],
+/// and falling back to ranged decoding when the full section exceeds the cache or caller budget.
+async fn read_section_cached(
+    storage: &BufferPool,
+    object: &PublishedObject,
+    key: &SectionKey,
+    cap: Option<ForkCap>,
+    owned: Option<&rtdb_domain::cell::CellMask>,
+    memory: &Arc<MemoryBudget>,
+    range: Option<&KeyRange>,
+) -> Result<Option<Section>> {
+    let Some(expected) = object.expected.as_ref() else {
+        return read_section_range(storage.object_store(), object, key, cap, owned, memory, range).await;
+    };
+    let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
+    let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
+
+    if let Some(cached) = storage.budget().get_decoded::<ResidentSection>(
+        &object.key,
+        0,
+        fp,
+        |cached| {
+            cached.lease.admits(storage, &object.key)
+                && cached.fingerprint == identity
+                && cached.object_digest == expected.sha256
+        },
+    ) {
+        storage.record_decoded_hit();
+        return Ok(Some(cached.section.clone()));
+    }
+
+    let size = match expected.length {
+        Some(size) => size,
+        None => match storage.object_store().head(&object.key).await {
+            Ok(head) => head.size,
+            Err(error) if repairable(&error) => return Ok(None),
+            Err(error) => {
+                let anomaly: Anomaly = error.into();
+                if anomaly.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) {
+                    storage.budget().invalidate_decoded_unit(&object.key);
+                }
+                return Err(anomaly);
+            }
+        },
+    };
+    let mut admission = Admission::read(memory)?;
+    admission.charge(size)?;
+    let bytes = match storage.object_store().read_object(&object.key, ObjectRead::Sealed(expected)).await {
+        Ok(bytes) => bytes,
+        Err(error) if repairable(&error) => return Ok(None),
+        Err(error) => {
+            let anomaly: Anomaly = error.into();
+            if anomaly.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) {
+                storage.budget().invalidate_decoded_unit(&object.key);
+            }
+            return Err(anomaly);
+        }
+    };
+
+    let cache_limit = storage.budget().decoded_cache().max_bytes();
+    let try_full_cache = cache_limit > 0 && bytes.len() <= cache_limit;
+    if try_full_cache {
+        let mut full_admission = Admission::read(memory)?;
+        let full_decoded = match full_admission.charge(size) {
+            Ok(()) => Section::decode_range(&bytes, None, |extra| full_admission.charge(extra)),
+            Err(err) => Err(err),
+        };
+        match full_decoded {
+            Ok(raw_section) => {
+                let section = cap_run(owned_only(raw_section, owned), key, cap)?;
+                storage.budget().record_section_decode();
+                let size_bytes = usize::try_from(section.read_bytes())
+                    .unwrap_or(usize::MAX)
+                    .max(1)
+                    .saturating_add(std::mem::size_of::<ResidentSection>());
+                if size_bytes <= cache_limit && !bytes.is_empty() {
+                    let probe_len = bytes.len() as u64;
+                    if let Ok(probe) = storage.scan_known_range(&object.key, probe_len, 0..1, memory).await {
+                        if let Some(lease) = probe.decoded_lease().cloned() {
+                            drop(probe);
+                            lease.publish(storage, &object.key, || {
+                                let resident = Arc::new(ResidentSection {
+                                    section: section.clone(),
+                                    lease: lease.clone(),
+                                    fingerprint: identity,
+                                    object_digest: expected.sha256,
+                                });
+                                storage.budget().insert_decoded(object.key.clone(), 0, fp, resident, size_bytes);
+                            });
+                        }
+                    }
+                }
+                return Ok(Some(section));
+            }
+            Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => return Ok(None),
+            Err(error)
+                if range.is_some()
+                    && error.is(&rtdb_value::error::Kind::Busy(
+                        rtdb_value::error::BusyKind::ResourceExhausted,
+                    )) =>
+            {
+                // Tight per-read budget: fall back to ranged decode below.
+            }
+            Err(error) => return Err(error),
+        }
+    }
+
+    let decode_range = range.filter(|_| cap.is_none());
+    match Section::decode_range(&bytes, decode_range, |extra| admission.charge(extra)) {
+        Ok(section) => {
+            storage.budget().record_section_decode();
+            cap_run(owned_only(section, owned), key, cap).map(Some)
+        }
+        Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Opens a run after the unit store verifies its catalog digest over the sealed object.
 /// A masked file's section answers only for the rows at its owned cells (SHARD-v2 R60 P1 §5): every entry of another
 /// cell is dropped as it is read, as every read of the file's rows drops them.
@@ -522,7 +698,21 @@ async fn section_mask(
     budget: &Arc<MemoryBudget>, memory: &mut Admission,
 ) -> Result<EraseMask> {
     let erased = snapshot.lineage_erasures();
-    let mut mask = EraseMask::for_sections(sections, |version| hidden(erased, table, version));
+    let mut mask = if let Some(table_erased) = erased.table(table).filter(|entries| !entries.is_empty()) {
+        EraseMask::new(
+            sections
+                .iter()
+                .flat_map(Section::entries)
+                .map(|entry| entry.version)
+                .filter(|version| {
+                    table_erased
+                        .slot(Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal)
+                        .is_some()
+                }),
+        )
+    } else {
+        EraseMask::default()
+    };
     let columns = unit_mask_columns(erased, table);
     if columns.is_empty() { return Ok(mask); }
     let mut scratch = Admission::read(budget)?;
@@ -583,20 +773,19 @@ async fn file_sections(
             let mut stored = Admission::read(repair.memory)?;
             let mut intact = true;
             for object in objects {
-                let section = read_section_range(
-                    storage.object_store(), object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(range),
+                let section = read_section_cached(
+                    storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(range),
                 ).await?;
                 let Some(section) = section else {
                     intact = false;
                     break;
                 };
-                let selected = if trie.fork_cap.is_some() { section.within(range) } else { section };
-                stored.charge(selected.read_bytes())?;
-                runs.push(selected);
+                stored.charge(section.range_read_bytes(range))?;
+                runs.push(section);
             }
             if intact {
                 drop(stored);
-                for run in &runs { memory.charge(run.read_bytes())?; }
+                for run in &runs { memory.charge(run.range_read_bytes(range))?; }
                 return Ok(runs);
             }
             runs.clear();
@@ -896,5 +1085,73 @@ mod tests {
         assert_eq!(total::finish(combined.clone(), Overflow::Clamp).unwrap(), total::Total { count: 2, sums: vec![i128::MAX] });
         let union = IndexSections::union([giver, receiver]).unwrap().read().summary(&whole, 1);
         assert_eq!((union.rows, union.sums), (combined.rows, combined.sums));
+    }
+
+    #[tokio::test]
+    async fn cached_persisted_section_reuses_decoded_run_accounts_budget_and_purges_on_erasure() {
+        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
+        use rtdb_catalog::PublishedObject;
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::object::PhysicalObjectName;
+
+        let memory = MemoryBudget::new(16 << 20);
+        let store = rtdb_unit_store::memory::writer();
+        let storage = Arc::new(BufferPool::new(Arc::clone(&store), 16 << 20, rtdb_effects::system::monotonic()));
+        let key = SectionKey { table: TableRef::new("app", "orders"), identity: [0x55; 32], generation: 1 };
+        let entries: Vec<_> = (0..64u8)
+            .map(|i| entry(&place_key(b"us", &[i]), i, 2, Sign::Plus))
+            .collect();
+        let expected_section = Section::new(entries);
+        let encoded = expected_section.encode();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000042/00".parse().unwrap();
+        let sec_name = PhysicalObjectName { sequence: 1, ..producer };
+        let sec_key = ObjectKey::new(sec_name.to_string()).unwrap();
+        let stored = store
+            .put_unit(&UnitName::new(sec_key.clone()).unwrap(), &rtdb_layout::FIXED, encoded.into())
+            .await
+            .unwrap();
+        let object = PublishedObject {
+            name: sec_name.history_name(),
+            key: sec_key.clone(),
+            view: None,
+            expected: Some(ExpectedObject {
+                sha256: stored.sha256,
+                length: Some(stored.length),
+            }),
+        };
+
+        let cold = read_section_cached(&storage, &object, &key, None, None, &memory, None)
+            .await
+            .unwrap()
+            .expect("section decodes on cold miss");
+        assert_eq!(cold, expected_section);
+        assert_eq!(storage.budget().section_decodes(), 1);
+        let stats_cold = storage.budget().decoded_cache_stats();
+        assert_eq!(stats_cold.entry_count, 1);
+        assert!(stats_cold.resident_bytes > 0);
+        let misses_after_cold = storage.budget().misses();
+
+        let warm = read_section_cached(&storage, &object, &key, None, None, &memory, None)
+            .await
+            .unwrap()
+            .expect("section serves from decoded cache");
+        assert_eq!(warm, expected_section);
+        assert_eq!(storage.budget().section_decodes(), 1, "warm hit must not re-decode");
+        assert_eq!(storage.budget().misses(), misses_after_cold, "warm hit must not read blob");
+        assert_eq!(storage.budget().decoded_cache_stats().hits, 1);
+
+        let purged = storage.budget().invalidate_decoded_unit(&sec_key);
+        assert_eq!(purged, 1);
+        let stats_purged = storage.budget().decoded_cache_stats();
+        assert_eq!(stats_purged.entry_count, 0);
+        assert_eq!(stats_purged.resident_bytes, 0);
+
+        let reloaded = read_section_cached(&storage, &object, &key, None, None, &memory, None)
+            .await
+            .unwrap()
+            .expect("section reloads cleanly after invalidation");
+        assert_eq!(reloaded, expected_section);
+        assert_eq!(storage.budget().section_decodes(), 2);
     }
 }

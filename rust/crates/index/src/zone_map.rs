@@ -59,24 +59,33 @@ impl SectionZoneMap {
         let mut min_valid_from = i64::MAX;
         let mut max_valid_to = i64::MIN;
         let mut has_unplaced_entry = false;
+        // Entries are sorted by key (which begins with a prefix-free encoded place).
+        // Avoid re-decoding and re-hashing the same place on consecutive entries.
+        let mut last_place_prefix: Option<&[u8]> = None;
 
         for entry in section.entries() {
-            match split_ordered_place(&entry.key) {
-                Some((place, _)) if !place.is_empty() => {
-                    place_bits |= section_label_bit(zone_map_salt, &place);
-                }
-                _ => {
-                    has_unplaced_entry = true;
+            if !last_place_prefix.is_some_and(|prefix| entry.key.starts_with(prefix)) {
+                match split_ordered_place(&entry.key) {
+                    Some((place, rest)) if !place.is_empty() => {
+                        place_bits |= section_label_bit(zone_map_salt, &place);
+                        last_place_prefix = Some(&entry.key[..entry.key.len() - rest.len()]);
+                    }
+                    _ => {
+                        has_unplaced_entry = true;
+                        last_place_prefix = None;
+                    }
                 }
             }
-            match entry.temporal_bounds() {
-                Some((slice, _)) => {
-                    min_valid_from = min_valid_from.min(slice.from);
-                    max_valid_to = max_valid_to.max(slice.to);
-                }
-                None => {
-                    min_valid_from = i64::MIN;
-                    max_valid_to = i64::MAX;
+            if min_valid_from != i64::MIN || max_valid_to != i64::MAX {
+                match entry.temporal_bounds() {
+                    Some((slice, _)) => {
+                        min_valid_from = min_valid_from.min(slice.from);
+                        max_valid_to = max_valid_to.max(slice.to);
+                    }
+                    None => {
+                        min_valid_from = i64::MIN;
+                        max_valid_to = i64::MAX;
+                    }
                 }
             }
         }
