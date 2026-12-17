@@ -2747,7 +2747,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo (implementation only, Phase 4 lane 04; nothing proved, model-checked or run)
 - files: Logkeeper `src/writer/lanes.rs` (`WriterCore::deliver_commits`), `keeper/src/store/commit_core.rs` (`CommitterCore::decide`, `Stamp` drain), `src/log/reads.rs` (`combine_states`), `law/src/segment.rs` (`answer`); RTDB `rust/crates/log/src/segment_log/scan.rs` (`records_from`), `rust/crates/tx/src/follower.rs` (fresh head), `spec/log.allium` `DurablePrefixCuts`.
-- obligation: (1) refinement map, per database log: `writer_applied ↦` RTDB installed group end; `committed ↦` Logkeeper writer `commit` (a quorum of `Accepted` replies, each signed after its WAL sync); `evidence ↦ law::answer(summary).commit`; `follower_applied ↦` the follower's replayed end; `recovered_end ↦ FenceCertificate::end` or the same writer's roll end. The four inequalities of `DurablePrefixCuts` follow from: `Accepted` signed after sync (Logkeeper WAL-DURABLE-RESTART (1)), quorum intersection with the fence quorum (Logkeeper T1c), and the reader rule (T2). (2) Visibility before acknowledgement (13 C04-2): if a reader served `n` from a quorum answer, every later `recovered_end ≥ n` until a declared loss; the guard is `Query::answerable` (`commit ≥ target`, with `commit = max(held, seen)`) on the read side and `FenceCertificate::check` on the recovery side. (3) Commit notes are excluded from Cert, `committed` and every trim gate (13 C04-1). (4) Liveness, by Logkeeper COMMIT-DURABLE (2)–(3) under its premises P-reach, P-sync, P-life: once the writer's publication exits, every reachable all-unfenced quorum lets a fresh RTDB read serve at or above the writer's commit, across any keeper restarts (13 C04-3).
+- obligation: (1) refinement map, per database log: `writer_applied ↦` RTDB installed group end; `committed ↦` Logkeeper writer `commit` (a quorum of `Accepted` replies, each released after its WAL sync); `evidence ↦ law::answer(summary).commit`; `follower_applied ↦` the follower's replayed end; `recovered_end ↦ FenceCertificate::end` or the same writer's roll end. The four inequalities of `DurablePrefixCuts` follow from: `Accepted` released after sync (Logkeeper WAL-DURABLE-RESTART (1); the position and its time are signed before the sync, so no inequality here may read the signed time), quorum intersection with the fence quorum (Logkeeper T1c), and the reader rule (T2). (2) Visibility before acknowledgement (13 C04-2): if a reader served `n` from a quorum answer, every later `recovered_end ≥ n` until a declared loss; the guard is `Query::answerable` (`commit ≥ target`, with `commit = max(held, seen)`) on the read side and `FenceCertificate::check` on the recovery side. (3) Commit notes are excluded from Cert, `committed` and every trim gate (13 C04-1). (4) Liveness, by Logkeeper COMMIT-DURABLE (2)–(3) under its premises P-reach, P-sync, P-life: once the writer's publication exits, every reachable all-unfenced quorum lets a fresh RTDB read serve at or above the writer's commit, across any keeper restarts (13 C04-3).
 - maps-to: `spec/log.allium` `DurablePrefixCuts`; `spec/rtdb.allium` Provider contract LK-4 (WAL sector premise) and the export premises; Logkeeper PROOF-TASKS `COMMIT-DURABLE`, `WAL-DURABLE-RESTART`.
 - negative controls (to write, not run): (a) count a `Beacon` reply toward `commit_durable`: Logkeeper `an_idle_writers_commit_survives_two_keeper_crashes` then answers `Unreachable` from `fresh`; (b) let `combine_states` use the max `accepted` of the responders as `commit`: Logkeeper `t2_a_reader_never_answers_an_uncommitted_target` serves an uncommitted target; (c) let the recovery bound take the min `accepted` of the fence quorum: Logkeeper `a_position_served_before_a_delayed_ack_survives_recovery` records end 0 under a served position 1.
 - regression source (unrun): Logkeeper `tests/log/reads_and_feeds.rs` `an_idle_writers_commit_survives_two_keeper_crashes` (H-2R), `a_position_served_before_a_delayed_ack_survives_recovery` (H-DA); Logkeeper `keeper/src/store/tests/group_commit.rs` `a_stamp_syncs_deferred_commit_notes_before_it_answers`; RTDB `segment_log/scan.rs` `record_scan_reads_lower_commit_evidence_as_a_gap_not_a_regression`.
@@ -3131,3 +3131,50 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/history.allium` `UndoneReceiptReadsAsRedacted`, `RecordInPlaceRestore`; `spec/transaction.allium` restored-receipt lines; `spec/rtdb.allium` `KeyedRetryOnce`, `UndoneRecordsAnswerMayHaveApplied`.
 - regression source (unrun): `fold-persisted` `history::restore` `a_chain_of_restores_judges_every_receipt_it_undid`, `an_evicted_restore_still_judges_its_receipts_undone`, `a_restore_caps_no_receipt_file_and_a_fork_still_does`; `history::fork_child` `every_birth_inherits_the_undone_intervals_of_its_history`; `history::snapshots` `lineage_round_trips_its_edge_caps_pins_restores_and_kept_names`; `writer` `pipeline::tests::adapter` `an_undone_key_stays_used_through_nested_restores_and_compaction`; `pipeline::fork::import` `a_replacement_of_a_restored_source_keeps_undone_rows_gone_and_undone_keys_used`; `typed-memory` `an_undone_receipt_answers_as_a_redacted_one`.
 - Verify: none yet (Lean home a new `RTDB.Core.RestoreReceipts`).
+
+## P6-11-commit-time-after-intake A commit's recorded time is at or after a keeper clock read since its request arrived
+
+- status: todo
+- note: Phase 6 lane 11. Source reading only; nothing was proved, run or checked. Consumer: Bijection B3, `Bijection.Laws.Adapter.effected_authorization_was_in_time` (`verification/lean/Bijection/Laws/Adapter/Cutoff.lean`), which takes obligations 1 and 2 as premises.
+- why: a keeper signs a position and its time before the sync that makes it durable. No stamp of a commit bounds when that commit became durable. The time of a second commit, sent after the first was acknowledged, does.
+- files: `rust/crates/log/src/time.rs` (`WitnessRounds::{enter, collect}`, `stamp_round`, `prepare_cohort`, `KeeperTime::consume`); `rust/crates/writer/src/pipeline/writer.rs` (`can_prepare_time`, `can_prepare_open_time`, `can_use_append_witness`); `rust/crates/writer/src/pipeline/writer/decisions.rs` (`GroupTime::acquire`, the `fits_before` branch); `rust/crates/writer/src/pipeline.rs` (`grant_at_floor`); `rust/crates/tx/src/system_time.rs` (`assign`, `TimeReq::Observed`); `rust/crates/log/src/segment_log.rs` (`valid_append`). Model beside `verification/rtdb/RTDB/Writer/AppendWitness.lean`.
+- definitions:
+  ```lean
+  /-- One member's answer to a stamp round: the instant it read its clock and the value it signed. -/
+  structure Reading where
+    member : Nat
+    at_ : Int
+    value : Int
+
+  /-- What production supplies for one commit. `arrived` is the request's intake, `sent` the round's. -/
+  structure StampedCommit where
+    arrived : Int
+    sent : Int
+    readings : List Reading
+    time : Int
+  ```
+- obligation:
+  1. **Round after intake.** For a request whose window has a `not_before`, `arrived <= sent` and `forall r in readings, sent <= r.at_`. The first holds because a waiting room closes to new members before its round is sent, a lone leader sends after it enters, and the ordered sample is taken for a group already closed. The second holds because each answer signs the round's nonce.
+  2. **Time covers the round.** `forall r in readings, r.value <= time`. `grant_at_floor` observes the round's greatest value and only raises it: the predecessor step, the census floor and the retained lower bound are all maxima.
+  3. **Quorum.** The members of `readings` are distinct, belong to the segment and number at least the quorum of its replication policy.
+  4. **Conclusion.**
+     ```lean
+     theorem commit_time_after_intake (c : StampedCommit) (honest : Nat → Prop) (error : Int)
+         (round : c.arrived ≤ c.sent ∧ ∀ r ∈ c.readings, c.sent ≤ r.at_)
+         (covers : ∀ r ∈ c.readings, r.value ≤ c.time)
+         (clock : ∀ r ∈ c.readings, honest r.member → r.at_ ≤ r.value + error)
+         (oneHonest : ∃ r ∈ c.readings, honest r.member) :
+         c.arrived ≤ c.time + error
+     ```
+  5. **Selection.** A window with a `not_before` never takes the append ceiling: `can_use_append_witness` and the `fits_before` branch both refuse it. Name this branch in the proof, since B3 fails without it.
+  6. **Survival.** The time is in the frame before the append, and replay, a successor's recovery, a restore and a fork keep it. The conclusion therefore holds of the recovered commit with the same readings.
+- the ceiling mode is weaker, and must be stated apart: for an acknowledged append, `valid_append` gives a quorum of readings at or below the ceiling. For a frame recovered from fewer members, only a member that accepted the append checked the ceiling, and `Repair` carries none. `oneHonest` is then about that member alone.
+- negative controls, each must fail:
+  - (a) ceiling mode with a quorum claimed after recovery. `a` runs 7 behind and stores the frame under ceiling 98 at real time 105; `b` and `c` refuse `WallAhead`; the writer stops; a successor fences `{a, b}` and repairs the frame from `a`. The commit has time 98, and no second clock read at or below 98.
+  - (b) admit a member to a round after it was sent: a request that arrives at 105 joins a round answered at 99. Breaks 1.
+  - (c) take the least reading in place of the greatest. Breaks 2 when the least is the slow member.
+  - (d) use the time signed for the commit being dated: recorded 98, signed 99, synced 105. The signed time says 99 and the commit was durable at 105.
+  - (e) drop `clock`: every reader runs 6 behind, arrived 105, time 99.
+- remaining trusted: signatures and nonces do not repeat or forge; at least one answering keeper's clock is at most `error` behind real time. Nothing in either repository bounds `error`, so a consumer that subtracts nothing gets its result in keeper time.
+- maps-to: `spec/writer.allium` `ClosedIntakeGrant` (`FreshStampAfterIntake`, `GrantCoversCurrentFloors`), `AppendWitnessGrant` (`AppendProvesGrant`); `spec/log.allium` bounded appends; Logkeeper `DURABLE-TIME` (`round_after_durable`).
+- Verify: none yet.
