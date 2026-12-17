@@ -963,6 +963,8 @@ entity CensusFencedAppend {
 -- An observe-only entry naming a domain they do not hold answers explicitly that no epoch is observed.
 -- Only an independent root has a complete local erasure epoch: on a database with ancestors an erasure expectation is refused Unsupported and no erasure epoch is observed.
 -- The epochs count committed writes; a reader whose answer depends on the passage of time (valid time, expiry) binds that time itself.
+-- MemoryDatabase in rtdb-typed-memory advances and checks the same epochs under the same declarations, and each state it retains carries the epochs at its own cut, so a cut it answers reads at always answers its epochs.
+-- It refuses a definition that breaks a domain's shape or the 64-name limit as IncompatibleDefinition.
 -- The head keeps a bounded history of its last 128 epoch advances, so the epochs in force at an earlier applied version are known until that history no longer reaches back to it, which is refused CutRetired.
 
 value StructuralEpochs {

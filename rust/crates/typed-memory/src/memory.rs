@@ -49,6 +49,7 @@ use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, kept_total:
 use rtdb_index_witness::{footprint::{Effect, Use}, witness::{KeptCount, SummaryClock, WitnessEvidence}};
 
 mod deadlines;
+mod epochs;
 mod place_census;
 mod purge;
 mod reads;
@@ -164,6 +165,8 @@ struct State {
     reaction_progress: imbl::OrdMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,
     expiries: imbl::OrdSet<(i64, TableName, Vec<u8>)>,
     carries: Arc<CarryBook>,
+    /// The structural epochs in force at this cut ([`epochs`]).
+    epochs: Arc<rtdb_value::epochs::StructuralEpochs>,
 }
 
 impl State {
@@ -614,6 +617,8 @@ impl MemoryDatabase {
         let retained = basis.into_coverage();
         let mut family = self.erasures.lock().expect("memory erase ledger");
         let mut state = Arc::clone(retained);
+        // No epoch the parent published is reused, at the inherited cut or any later one.
+        Arc::make_mut(&mut state).epochs = Arc::new(self.state.epochs.advanced_all());
         if state.generation_floors != self.state.generation_floors {
             Arc::make_mut(&mut state).generation_floors = self.state.generation_floors.clone();
         }
@@ -667,6 +672,8 @@ impl MemoryDatabase {
         self.restore_deadlines(&mut state, cap, marker, &erased)?;
         state.time = Some(time);
         state.incarnation = self.state.incarnation.saturating_add(1);
+        // The epochs never rewind with the state: every one advances from the head's, so none a client observed recurs.
+        state.epochs = Arc::new(self.state.epochs.advanced_all());
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();

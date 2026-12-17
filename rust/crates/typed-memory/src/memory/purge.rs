@@ -122,6 +122,9 @@ impl Family {
         std::iter::successors(Some(id), |id| self.members[id].parent.map(|(parent, _)| parent)).map(|id| (id, &self.members[&id]))
     }
 
+    /// Whether `id` has no ancestor whose erase could mask it without a commit of its own.
+    pub(super) fn independent(&self, id: DatabaseId) -> bool { self.members[&id].parent.is_none() }
+
     pub(super) fn adoption_birth(&self, parent: DatabaseId, descendant: DatabaseId) -> Option<AdoptionBirth> {
         let (_, through) = self.members.get(&descendant)?.parent?;
         if parent == descendant { return None; }

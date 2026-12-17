@@ -791,6 +791,19 @@ impl Row {
     /// The row's storage key, from its place and id.
     pub fn key(&self) -> Vec<u8> { row_key(&self.place, &self.id) }
 
+    /// The value this row holds in the partition column `column` of a dependency domain, as its stored cell reads: the
+    /// place, or a UTF-8, binary, id or integer column; `None` for null.
+    pub fn partition_value(&self, column: &str) -> Option<rtdb_value::domain::PartitionValue<'_>> {
+        use rtdb_value::domain::PartitionValue;
+        if column == PLACE { return Some(PartitionValue::Binary(&self.place)); }
+        match self.columns.get(column)? {
+            Value::Utf8(text) => Some(PartitionValue::Utf8(text)),
+            Value::Binary(bytes) | Value::Id(bytes) => Some(PartitionValue::Binary(bytes)),
+            Value::Int64(value) => Some(PartitionValue::Int64(*value)),
+            _ => None,
+        }
+    }
+
     /// The logical label of this row under a checked visibility declaration.
     pub fn visibility_label(&self, column: &str) -> Option<&[u8]> {
         if column == PLACE { return Some(&self.place); }

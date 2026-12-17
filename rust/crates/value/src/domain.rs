@@ -128,8 +128,11 @@ impl DomainBucket {
     /// `0x01 ‖ len(column) as u32 BE ‖ column ‖ tag ‖ bytes`, modulo [`DOMAIN_BUCKETS`], where `tag ‖ bytes` is
     /// [`PartitionValue::encoding`]. `None` for a value no partition column takes (null, or a type other than UTF-8,
     /// binary or a 64-bit integer).
-    pub fn of_value(column: &str, value: &Value) -> Option<Self> {
-        let (tag, bytes) = PartitionValue::of(value)?.encoding();
+    pub fn of_value(column: &str, value: &Value) -> Option<Self> { Self::of_partition(column, PartitionValue::of(value)?) }
+
+    /// [`DomainBucket::of_value`] over an already admitted partition value.
+    pub fn of_partition(column: &str, value: PartitionValue<'_>) -> Option<Self> {
+        let (tag, bytes) = value.encoding();
         let length = u32::try_from(column.len()).ok()?.to_be_bytes();
         Some(Self::hash([&[1u8][..], &length, column.as_bytes(), &[tag], &bytes]))
     }

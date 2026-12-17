@@ -59,6 +59,8 @@ impl State {
         effects: &mut Effects,
     ) -> Result<Evidence, Refusal> {
         let Effects { delta, expiry_transfers, changes, erased: erasures, feed, named_globals, closed, held, kept_totals } = effects;
+        let advance = self.structural_change(request, batch.outcome())?;
+        if !advance.is_empty() { Arc::make_mut(&mut self.epochs).advance(&advance); }
         let at = batch.position().0;
         let time = batch.time().0;
         let (writes, evidence) = match batch.outcome() {
