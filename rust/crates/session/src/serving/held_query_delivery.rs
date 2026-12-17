@@ -17,8 +17,8 @@ pub struct HeldQueryDelivery<A: ServingAttachment> {
     attachment: Weak<A>,
     /// The placement the producing attachment continued.
     token: Arc<AttachmentGeneration>,
-    /// What the read delivers under, where it holds a snapshot of rows.
-    inflight: Option<InflightBasis>,
+    /// The position and family closure the read was captured under, judged before every delivery.
+    inflight: InflightBasis,
 }
 
 impl<A: ServingAttachment> HeldQueryDelivery<A> {
@@ -28,7 +28,7 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
         name: String,
         attachment: Weak<A>,
         token: Arc<AttachmentGeneration>,
-        inflight: Option<InflightBasis>,
+        inflight: InflightBasis,
     ) -> Self {
         Self { monotonic, catalog, name, attachment, token, inflight }
     }
@@ -62,7 +62,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let placed = attachment.placed();
         placed.check_read_delivery(None, cancellation).await?;
-        if let Some(basis) = &self.inflight { placed.check_erased_since(basis, cancellation).await?; }
+        placed.check_erased_since(&self.inflight, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
@@ -71,7 +71,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let placed = attachment.placed();
         let permit = placed.release_read(None, cancellation).await?;
-        if let Some(basis) = &self.inflight { placed.check_erased_since(basis, cancellation).await?; }
+        placed.check_erased_since(&self.inflight, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok(permit))
     }
 }

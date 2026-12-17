@@ -161,12 +161,16 @@ pub struct SpeculativeGeneration {
 }
 
 /// The coordinates of a verified query continuation.
+/// A continuation re-executes its statement at `basis` and skips `offset` rows, so it answers the same rows only under
+/// the erasure state its first page was read under: `erasure` commits to that state (the admitted family closure and
+/// the head's own folded erases), and a resume under any other refuses `rtdb/erased-since-basis`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PageToken {
     pub basis: Cut,
     pub clock: Timestamp,
     pub offset: u64,
     pub request: [u8; 32],
+    pub erasure: [u8; 32],
 }
 
 /// The basis token names a history version on a database.

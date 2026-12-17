@@ -778,7 +778,9 @@ async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
 
     let opened = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
-    let page = rtdb_value::coord::PageToken { basis: opened.cut().basis, clock: first.system_time, offset: 1, request: [7; 32] };
+    let page = rtdb_value::coord::PageToken {
+        basis: opened.cut().basis, clock: first.system_time, offset: 1, request: [7; 32], erasure: opened.erasure_fingerprint(),
+    };
     clock.advance_to(20);
     writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
     seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
@@ -967,6 +969,28 @@ async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_ho
     let unread = fixtures::lineage::without_lineage_erasures(seat.maintenance().applied_head().await.unwrap());
     assert_eq!(unread.read(below, &notes).await.unwrap_err().code.name, "rtdb/erased-since-basis");
     unread.read(unread.cut(), &notes).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_continuation_resumed_after_an_erase_is_refused_before_it_reads_a_row() {
+    let (_cell, clock, writer, _seat) = clocked_writer().await;
+    let now = || clock.now();
+    let cancellation = CancellationToken::new();
+    writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
+    let first = writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
+    let opened = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
+    let sealed = opened.erasure_fingerprint();
+
+    writer.write().transact(note(3, 3, "later").into(), &cancellation).await.unwrap();
+    let unerased = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
+    unerased.require_erasure(sealed).expect("a write that erases nothing leaves the continuation's basis intact");
+
+    writer.write().transact(erase_note(4, 1).into(), &cancellation).await.unwrap();
+    let resumed = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
+    assert_ne!(resumed.erasure_fingerprint(), sealed);
+    let refused = resumed.require_erasure(sealed).unwrap_err();
+    assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
+    resumed.require_erasure(resumed.erasure_fingerprint()).expect("a query re-opened after the erase pages under it");
 }
 
 #[tokio::test]

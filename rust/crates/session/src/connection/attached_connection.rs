@@ -220,7 +220,7 @@ impl Node {
         let delivery = |attachment, inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
                 self.monotonic(), Arc::clone(self.catalog()), database.to_owned(), attachment,
-                Arc::clone(held.attachment_generation()), Some(inflight),
+                Arc::clone(held.attachment_generation()), inflight,
             )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
         crate::open_captured_context(

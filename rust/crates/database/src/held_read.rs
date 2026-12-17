@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_fold_core::{erasure::{EraseBasis, LineageErasures}, temporal::time_map::batches_table};
 use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead, DatabaseCapture, ReadCut};
-use rtdb_value::{error::Result, id::TableRef};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use super::{
     DatabaseHandle,
@@ -31,6 +31,23 @@ impl HeldRead {
         let cut = self.cut().basis;
         if floor.database_id() != cut.database_id() || floor.position() > cut.position() {
             return Err(rtdb_fold_persisted::persisted::basis_ahead());
+        }
+        Ok(())
+    }
+
+    /// Commits to the erasure state this read answers under: the admitted family closure and the head's own folded
+    /// erases, as every sealed continuation context stamps it.
+    pub fn erasure_fingerprint(&self) -> [u8; 32] {
+        self.0.catalog().head().erasure_fingerprint()
+    }
+
+    /// Refuses `rtdb/erased-since-basis` unless this read answers under the erasure state `sealed` committed to when an
+    /// earlier page of the same continuation was read: a page re-executed under another mask would shift the rows its
+    /// offset skips, so it never answers. Checked before any row of the continuation is read.
+    pub fn require_erasure(&self, sealed: [u8; 32]) -> Result<()> {
+        if self.erasure_fingerprint() != sealed {
+            return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                "An erasure committed since this continuation's first page; re-open the query"));
         }
         Ok(())
     }

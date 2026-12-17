@@ -319,6 +319,45 @@
       "require": {
         "header-only point acceleration declines when closure matching requires attachments": "if !rtdb_fold_persisted::erasure::unit_mask_columns\\(request\\.snapshot\\.lineage_erasures\\(\\), table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let read_ahead"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/native-api/src/grpc/query.rs"
+      ],
+      "require": {
+        "a native query continuation refuses an erasure state other than the one its first page sealed before reading a row": "fn continued_erasure\\(continuation: Option<&PageToken>, read: &HeldRead\\) -> Result<\\[u8; 32\\], Status> \\{\\s*if let Some\\(page\\) = continuation \\{\\s*read\\.require_erasure\\(page\\.erasure\\)\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*\\}\\s*Ok\\(read\\.erasure_fingerprint\\(\\)\\)",
+        "both native query openers seal the admitted erasure state into the continuation": "(?s)let erasure = continued_erasure\\(continuation\\.as_ref\\(\\), &read\\)\\?;.*?request: request_hash,\\s*erasure,.*?let erasure = continued_erasure\\(continuation\\.as_ref\\(\\), &read\\)\\?;.*?request: request_hash,\\s*erasure,"
+      },
+      "forbid": {
+        "a native query page delivered without its captured basis": "inflight: Option<&?InflightBasis>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/held_read.rs"
+      ],
+      "require": {
+        "a held read refuses a continuation sealed under another erasure fingerprint": "pub fn require_erasure\\(&self, sealed: \\[u8; 32\\]\\) -> Result<\\(\\)> \\{\\s*if self\\.erasure_fingerprint\\(\\) != sealed \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/delivery.rs"
+      ],
+      "require": {
+        "a protected answer's delivery window is strictly shorter than the least in-flight bound": "const _: \\(\\) = assert!\\(PLAINTEXT_DELIVERY_WINDOW\\.as_micros\\(\\) < rtdb_fold_core::erasure::EraseInflight::MIN\\.as_micros\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/serving/held_query_delivery.rs"
+      ],
+      "require": {
+        "every held query delivery judges the basis it was captured under": "async fn check\\(&self, cancellation: &CancellationToken\\) -> Result<\\(\\)> \\{[\\s\\S]*?placed\\.check_erased_since\\(&self\\.inflight, cancellation\\)\\.await\\?;"
+      },
+      "forbid": {
+        "a held query delivery without a captured basis": "inflight: Option<InflightBasis>"
+      }
     }
   ]
 }

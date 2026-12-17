@@ -158,6 +158,8 @@ value QueryContinuation {
     statement_instant_micros: Integer
     query_digest: Bytes
     params_digest: Bytes
+    -- Commits to the erasure state the first page was read under: the admitted family closure and the head's own folded erases.
+    erasure_digest: Bytes
     next_offset: Integer
     token_generation: Integer
     expires_at_micros: Integer
@@ -170,6 +172,8 @@ value Snapshot {
     restorable_floor: history/Version
     restores: List<history/RestoreLink>
     erased_iids: Set<Bytes>
+    -- The admitted head's erasure fingerprint: the committed family closure and every erase the head has folded.
+    erasure_digest: Bytes
     complete_shards: Boolean
 }
 
@@ -181,6 +185,8 @@ entity ReadSession {
     readiness: Readiness
     current_read: CapturedRead?
     shard_epoch_current: Boolean
+    -- The last continuation redeemed here was refused ErasedSinceBasis before reading a row.
+    continuation_refused_erased: Boolean
 
     invariant TrackedReadAlwaysCarriesClaim {
         -- Empty-window claim law: every successful tracked read returns a QueryClaim whose footprint depends on query and cut, never on returned rows.
@@ -1357,15 +1363,30 @@ rule EvaluateReadiness {
 
 rule RedeemContinuation {
     -- A continuation reopens the exact same basis and statement interpretation before its expiry while its key generation is readable.
+    -- It re-executes the statement and skips next_offset rows, so it answers only under the erasure state its first page was read under.
     when: ContinuationRedeemed(session, cont, now_micros, query_digest, params_digest)
     requires: not cont.final_page
         and now_micros < cont.expires_at_micros
         and cont.basis == session.snapshot.basis
         and cont.query_digest == query_digest
         and cont.params_digest == params_digest
+        and cont.erasure_digest == session.snapshot.erasure_digest
 
     ensures:
         session.snapshot.basis = cont.basis
+}
+
+rule RefuseContinuationAcrossErase {
+    -- An erase committed or admitted into the family closure since the first page would shift the rows the offset skips, so a survivor could go undelivered.
+    -- The resume refuses ErasedSinceBasis after admitting the selector and before the statement reads a row, so the refusal carries no row content.
+    -- The refusal is the one any held read already gives on a family advance; it discloses nothing a fresh read at the same basis would not.
+    -- An unrelated commit that erases nothing leaves the digest, and the continuation, intact.
+    -- Any advance of the closure refuses, including one that hides no row of this statement: a sound widening of the masked outcome set.
+    when: ContinuationRedeemed(session, cont, now_micros, query_digest, params_digest)
+    requires: cont.erasure_digest != session.snapshot.erasure_digest
+
+    ensures:
+        session.continuation_refused_erased = true
 }
 
 rule CandidatesNarrowResolution {
@@ -1475,7 +1496,7 @@ surface ReadSurface {
     }
 
     guarantee QueryContinuation {
-        -- Every non-final continuation preserves the original basis, query digest, parameter digest, statement instant and token generation across pages.
+        -- Every non-final continuation preserves the original basis, query digest, parameter digest, erasure digest, statement instant and token generation across pages.
         for c in QueryContinuation:
             not c.final_page implies c.next_offset > 0
     }

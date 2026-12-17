@@ -33,9 +33,10 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     let db_id = Uuid::from_u128(7);
     cell.create(db_id).await;
     let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
+    let captured = rtdb_database::read_progress::InflightBasis::of(&produced.serving().placed().current_head().await.unwrap());
     let delivery = |attachment: &Arc<Database>| HeldQueryDelivery::new(
         node.monotonic(), Arc::clone(node.catalog()), "tenant".into(), Arc::downgrade(attachment),
-        Arc::clone(LocalAttachment::attachment_generation(attachment.as_ref())), None,
+        Arc::clone(LocalAttachment::attachment_generation(attachment.as_ref())), captured.clone(),
     );
     let under_a = delivery(&produced);
     assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");

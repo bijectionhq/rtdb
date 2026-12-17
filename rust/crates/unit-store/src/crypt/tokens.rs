@@ -201,7 +201,7 @@ struct QueryPage;
 
 token_payload!(ExportTicket, "rtdb.read/export", EXPORT_BYTES,
     Anomaly::from_code(crate::errors::INVALID_EXPORT, "Invalid checkpoint export ticket"));
-token_payload!(QueryPage, "rtdb.read/page", Basis::WIDTH + 8 + 8 + 32 + 8,
+token_payload!(QueryPage, "rtdb.read/page", Basis::WIDTH + 8 + 8 + 32 + 32 + 8,
     Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "Resume from a fresh query"));
 token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVIDENCE_BYTES,
     Anomaly::from_code(crate::errors::INVALID_DEPLOYMENT_ERASURE, "Invalid deployment erasure evidence"));
@@ -308,7 +308,8 @@ pub async fn resume_page_in(
         .ok_or_else(invalid)?;
     let (clock, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
     let (offset, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-    let (request, expires_at) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
+    let (request, bytes) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
+    let (erasure, expires_at) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
     let expires_at = Timestamp(i64::from_be_bytes(expires_at.try_into().map_err(|_| invalid())?));
     if now >= expires_at {
         return Err(page_token_expired());
@@ -323,6 +324,7 @@ pub async fn resume_page_in(
         clock: Timestamp(i64::from_be_bytes(*clock)),
         offset: u64::from_be_bytes(*offset),
         request: *request,
+        erasure: *erasure,
     };
     Ok((page, TokenIssuer { database_id, keys, material }))
 }
@@ -393,6 +395,7 @@ impl TokenIssuer {
         bytes.extend_from_slice(&page.clock.0.to_be_bytes());
         bytes.extend_from_slice(&page.offset.to_be_bytes());
         bytes.extend_from_slice(&page.request);
+        bytes.extend_from_slice(&page.erasure);
         bytes.extend_from_slice(&expires_at.0.to_be_bytes());
         seal_token::<QueryPage>(self.database_id, &self.material, &bytes)
     }
@@ -548,7 +551,7 @@ mod tests {
         assert!(open_claim(database, ring.as_ref(), &first).await.is_err());
 
         let page = PageToken { basis: Basis::new(read.main_read_database_id(database_id), 1),
-            clock: Timestamp(13), offset: 2, request: [4; 32] };
+            clock: Timestamp(13), offset: 2, request: [4; 32], erasure: [5; 32] };
         let token = token_issuer.seal_page_in(&page, Some(&read), Timestamp(100)).await.unwrap();
         assert_eq!(resume_page_in(database, Arc::clone(&ring), &token, Some(&read), Timestamp(99)).await.unwrap().0, page);
         assert!(resume_page_in(database, Arc::clone(&ring), &token, Some(&other), Timestamp(99)).await.is_err());
@@ -561,7 +564,7 @@ mod tests {
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
         let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
-        let page = PageToken { basis: Basis::new(*database.as_bytes(), 3), clock: Timestamp(13), offset: 2, request: [4; 32] };
+        let page = PageToken { basis: Basis::new(*database.as_bytes(), 3), clock: Timestamp(13), offset: 2, request: [4; 32], erasure: [5; 32] };
         let token = seal_page(database, Arc::clone(&ring), &page, Timestamp(1_000)).await.unwrap();
         assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(999)).await.unwrap(), page);
         assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(1_000)).await.unwrap_err().code.name, "rtdb/page-token-expired");
@@ -581,7 +584,24 @@ mod tests {
         legacy.extend_from_slice(&13_i64.to_be_bytes());
         legacy.extend_from_slice(&2_u64.to_be_bytes());
         legacy.extend_from_slice(&[4; 32]);
+        legacy.extend_from_slice(&[5; 32]);
         let token = seal_token::<QueryPage>(database, &token_issuer.material, &legacy).unwrap();
+        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
+    }
+
+    #[tokio::test]
+    async fn page_tokens_without_a_sealed_erasure_basis_do_not_open() {
+        let database = Uuid::from_u128(42);
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
+        let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
+        let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
+        let mut unbound = Basis::new(*database.as_bytes(), 3).to_bytes().to_vec();
+        unbound.extend_from_slice(&13_i64.to_be_bytes());
+        unbound.extend_from_slice(&2_u64.to_be_bytes());
+        unbound.extend_from_slice(&[4; 32]);
+        unbound.extend_from_slice(&1_000_i64.to_be_bytes());
+        let token = seal_token::<QueryPage>(database, &token_issuer.material, &unbound).unwrap();
         assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
     }
 

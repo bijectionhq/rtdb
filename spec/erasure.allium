@@ -347,6 +347,24 @@ rule FamilyReadAdmitsCommittedErase {
         read.committed_family_mask_applied = true
 }
 
+---- Read-time family admission
+
+-- Every answer capture admits the committed family closure through one admission (DatabaseHandle::admit_replica_read, or admit_speculative_read for the speculative suffix) and masks the captured head with it.
+-- Each path that hands on an answer captured under one closure judges the closure again before the answer leaves, in exactly one of five ways.
+-- A single protected answer rechecks the closure at release (FamilyReadRelease, or SpeculativeReadRelease comparing the whole admission fingerprint).
+-- A change page rechecks the closure after the page is read and before it returns (require_current_family).
+-- Work that may outlive one delivery window rechecks the closure and judges the recorded in-flight deadline of every erase it missed on fresh keeper time (check_erased_since).
+-- A live feed takes the closure when it opens and ends IncompleteHistory once an inherited unit mask advances, since an inherited mask has no position on its line.
+-- A sealed continuation stamps the admitted head's erasure fingerprint and refuses a resume under any other before reading a row: section, scan, census, ranked and native query continuations alike.
+-- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) is strictly shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.
+-- The constants are compared at compile time; that the host monotonic clock runs no more than twice as slow as keeper time over one window is a Clock rate premise of LogicalErasure, not discharged by the comparison.
+-- Every held query delivery carries the basis it was captured under: there is no delivery that skips the judgment.
+-- A refusal on a family advance carries no row content; its reported custody cover is the admitted closure's greatest custody dependency, the same for every reader of the database, so it discloses only that the closure advanced.
+-- The refusal fires on any advance of the closure, including an erase on a table the read never touched; the client re-opens from its first page, which is the availability cost of the refusal form.
+-- Premise, not enforced by the release check: an erase admitted at t_e is acknowledged before t_e + T_INFLIGHT less one delivery window, so an answer captured before its acknowledgement is released by its in-flight deadline.
+-- A Flight SQL run ticket fixes the database and cut but not the closure; it carries no offset and re-executes whole under the closure admitted at redemption, which hides only erased rows.
+-- Completeness of this inventory over every answer path is a written proof obligation (PROOF-TASKS.md, read-time family admission completeness), not a proved law.
+
 -- A captured unit closure masks a put by its attachments even when the ledger has no matching row coordinates.
 -- The masked version keeps its valid-time slice as a payload-free tombstone that shadows earlier versions.
 -- A flush removes signed assertions and retractions for each matching attachment it found in its rows.
