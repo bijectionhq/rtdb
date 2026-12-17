@@ -1291,6 +1291,7 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- ReplayTerminal reads the committed head and verifies the selected TerminalSealEvidenceRecord by content digest without mutating state or writing a receipt.
     -- A terminal receipt retains the End version so that rendering reads the same evidence.
     -- Activation requires the inventory to have no database-only evidence or unexpired terminal receipts without an End version.
+    -- A repeated continuation in either inventory prevents activation, even across empty pages.
     -- An offline re-key opens the verified committed End before moving any retained evidence and receipts.
     when: TerminalSealed(db)
     requires: db.standing != ended and db.standing != suspended

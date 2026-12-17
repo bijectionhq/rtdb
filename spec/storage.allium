@@ -149,6 +149,7 @@ value KeyGeneration {
 -- Activation of the typed fork staging namespace requires stopping old workers and accounting for all attempts in the previous namespace.
 -- A typed register permits tagged replacement and deletion only when its write discipline authorizes that operation.
 -- Register inventories forward provider continuation tokens and refuse an empty or non-advancing continuation.
+-- A register listing that collects keys in order refuses a repeated token even after intervening pages.
 -- Cloud deployments mount registers and Logkeeper media at their respective bucket-root namespaces.
 
 entity UnitStore {

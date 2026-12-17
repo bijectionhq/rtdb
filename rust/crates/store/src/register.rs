@@ -610,6 +610,7 @@ impl RegisterStore {
     async fn collect_keys(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
         let directory = prefix.rsplit_once('/').map(|(directory, _)| register_object_key(directory)).transpose()?;
         let mut keys = BTreeSet::new();
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
         let context = self.context.current();
         loop {
@@ -627,7 +628,8 @@ impl RegisterStore {
                 }
             }
             let Some(next) = page.next else { break };
-            check_continuation(continuation.as_ref(), &next)?;
+            cursors.observe(Some(&next), directory.as_ref())
+                .map_err(|error| Anomaly::from_code(crate::errors::STORE, error.to_string()))?;
             continuation = Some(next);
         }
         Ok(keys.into_iter().collect())
