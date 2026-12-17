@@ -279,11 +279,12 @@ impl SubmittingMachine {
     }
 
     /// Admits the next send at `now`: refused once the call is cancelled or its budget has lapsed.
-    pub fn admit(&self, now: Timestamp, cancelled: bool) -> Result<()> {
+    pub fn admit(&mut self, now: Timestamp, cancelled: bool) -> Result<()> {
         if cancelled {
             return Err(self.finish_cancelled());
         }
-        if now.max(self.retry_floor) >= self.budget_end {
+        self.retry_floor = self.retry_floor.max(now);
+        if self.retry_floor >= self.budget_end {
             return Err(self.finish_budget_lapsed());
         }
         Ok(())
@@ -410,7 +411,7 @@ impl Submitting {
     }
 
     /// Admits the next send: refused once the call is cancelled or its budget has lapsed.
-    pub fn admit(&self, wall: &dyn WallClock, cancellation: &CancellationToken) -> Result<()> {
+    pub fn admit(&mut self, wall: &dyn WallClock, cancellation: &CancellationToken) -> Result<()> {
         self.machine.admit(Timestamp(wall.now().as_micros()), cancellation.is_cancelled())
     }
 
@@ -542,6 +543,20 @@ mod tests {
     }
 
     #[test]
+    fn wall_regression_during_a_send_cannot_reopen_the_retry_budget() {
+        let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(60_000) };
+        let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
+        machine.admit(Timestamp(50_000), false).unwrap();
+        let reply = overloaded(Duration::from_millis(10));
+        let RetryAction::Stop(error) = machine.on_in_doubt(Timestamp(5_000), &reply) else {
+            panic!("the wait would reach the deadline measured from send admission");
+        };
+        assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(error.effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(error.retry_after(), Some(Duration::from_millis(10)));
+    }
+
+    #[test]
     fn a_late_retry_wakeup_exhausts_the_budget_without_counting_elapsed_wall_time_twice() {
         let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(60_000) };
         let mut machine = SubmittingMachine::new(key, Timestamp(0), None);
@@ -622,7 +637,7 @@ mod tests {
     async fn submitting_returns_cancelled_when_cancelled_before_send() {
         let clock = SteppingClock::new(0);
         let key = SubmissionKey::Session { nonce: [1u8; 16], not_after: Timestamp(1_000_000) };
-        let sub = Submitting::new(key, Timestamp(0), None);
+        let mut sub = Submitting::new(key, Timestamp(0), None);
         let cancel = CancellationToken::new();
         cancel.cancel();
         let ended = sub.admit(&clock, &cancel).unwrap_err();
