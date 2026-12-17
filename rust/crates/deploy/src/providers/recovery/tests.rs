@@ -30,12 +30,26 @@ fn the_reader_session_policy_grants_only_the_admitted_prefix_before_its_expiry()
 fn only_no_such_key_or_an_exact_listing_without_the_key_reads_as_missing() {
     assert_eq!(unread(Some(404), true), Unread::Missing);
     assert_eq!(unread(Some(403), false), Unread::Denied);
+    assert_eq!(unread(Some(403), true), Unread::Denied);
+    for status in [Some(500), Some(503), None] {
+        assert_eq!(unread(status, true), Unread::Unavailable, "{status:?}");
+    }
     for status in [Some(500), Some(503), Some(404), None] {
         assert_eq!(unread(status, false), Unread::Unavailable, "{status:?}");
     }
     let locator = "recovery/source/cut/database/image";
-    assert!(listed_exactly([locator].into_iter(), locator));
-    assert!(!listed_exactly(std::iter::empty(), locator));
-    assert!(!listed_exactly(["recovery/source/cut/database/image-2"].into_iter(), locator));
+    let page = |names: &[&str], more: bool| logkeeper_net::Page {
+        keys_with_metadata: names.iter().map(|name| logkeeper_net::ListedObject {
+            key: (*name).into(), size: None, e_tag: None,
+        }).collect(),
+        next: more.then(|| logkeeper_net::Continuation::new("next").unwrap()),
+    };
+    let sibling = "recovery/source/cut/database/image-2";
+    assert!(listed_exactly(&page(&[locator], true), locator).unwrap());
+    assert!(!listed_exactly(&page(&[], false), locator).unwrap());
+    assert!(!listed_exactly(&page(&[sibling], true), locator).unwrap());
+    for invalid in [page(&[], true), page(&["unrelated"], false), page(&[locator, sibling], false)] {
+        assert_eq!(listed_exactly(&invalid, locator).unwrap_err().code, crate::errors::RECOVERY_READER);
+    }
     assert_eq!(missing(locator).code, crate::errors::RECOVERY_OBJECT_MISSING);
 }

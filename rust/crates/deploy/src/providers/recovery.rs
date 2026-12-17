@@ -321,22 +321,26 @@ enum Unread {
 
 fn unread(status: Option<u16>, no_such_key: bool) -> Unread {
     match (status, no_such_key) {
-        (_, true) => Unread::Missing,
-        (Some(403), false) => Unread::Denied,
+        (Some(404), true) => Unread::Missing,
+        (Some(403), _) => Unread::Denied,
         _ => Unread::Unavailable,
     }
 }
 
 /// A listing under `locator` returns keys in order, so the exact key, if present, is the first one listed.
-fn listed_exactly<'a>(mut keys: impl Iterator<Item = &'a str>, locator: &str) -> bool {
-    keys.next() == Some(locator)
+fn listed_exactly(page: &logkeeper_net::Page, locator: &str) -> Result<bool> {
+    match page.keys_with_metadata.as_slice() {
+        [first] if first.key.starts_with(locator) => Ok(first.key == locator),
+        [] if page.next.is_none() => Ok(false),
+        _ => Err(reader_unavailable("Declared-loss history listing did not establish the first key".into())),
+    }
 }
 
 impl HistoryReader {
     async fn listed(&self, locator: &str) -> Result<bool> {
-        let output = self.client.list_objects_v2().bucket(&self.bucket).prefix(locator).max_keys(1).send().await
+        let page = logkeeper_net::list_page(&self.client, &self.bucket, locator, None, 1).await
             .map_err(|error| reader_unavailable(format!("Declared-loss history listing failed: {error}")))?;
-        Ok(listed_exactly(output.contents().iter().filter_map(|object| object.key()), locator))
+        listed_exactly(&page, locator)
     }
 }
 
