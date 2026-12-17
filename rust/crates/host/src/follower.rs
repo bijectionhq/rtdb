@@ -20,9 +20,7 @@ use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
-use rtdb_cell::followers::FollowerPushHub;
 use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
-use rtdb_database::replica::{DEFAULT_PUSH_FEED_CAPACITY, PublishOutcome, PushBatchNotification};
 use rtdb_cell_records::records::{ControlRecords, MemberRole};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::zone_peers;
@@ -43,9 +41,6 @@ use crate::{HostedOptions, ServerDriver};
 /// How long a follower's drain may take: inside its task's 30-second stop timeout (`rtdb-pool`), with time to stop after.
 pub(crate) const FOLLOWER_DRAIN_WITHIN: Duration = Duration::from_secs(20);
 
-/// Default bounded per-database ring capacity for push-tailing follower replicas.
-pub(crate) const FOLLOWER_PUSH_CAPACITY: usize = DEFAULT_PUSH_FEED_CAPACITY;
-
 /// A follower's drain, on `SIGTERM` (its service scaling in): it takes no new relayed read, advertises itself draining
 /// so its pool's nodes place no read on it, and waits for the relayed reads in flight to finish. Its driver bounds it
 /// by [`FOLLOWER_DRAIN_WITHIN`]; its member record is withdrawn when its membership agent stops.
@@ -61,27 +56,13 @@ struct FollowerAdapter {
     node: NodeId,
     pool: String,
     memory: Arc<MemoryBudget>,
-    /// Non-blocking per-database push-tail hub waking subscribed follower replicas on quorum-authenticated commits.
-    push_hub: Arc<FollowerPushHub>,
     /// Set once the storage domain is open, after the serving engine that routes reads here.
     reads: OnceLock<PoolReads>,
 }
 
 impl FollowerAdapter {
-    fn new(node: NodeId, pool: String, memory: Arc<MemoryBudget>, push_hub: Arc<FollowerPushHub>) -> Self {
-        Self { node, pool, memory, push_hub, reads: OnceLock::new() }
-    }
-
-    /// The local non-blocking push-tail hub for subscribed follower replicas.
-    #[allow(dead_code)]
-    fn push_hub(&self) -> &Arc<FollowerPushHub> {
-        &self.push_hub
-    }
-
-    /// Delivers a quorum-authenticated batch notification without blocking or stalling the caller.
-    #[allow(dead_code)]
-    fn notify_committed(&self, notification: PushBatchNotification) -> PublishOutcome {
-        self.push_hub.publish(notification)
+    fn new(node: NodeId, pool: String, memory: Arc<MemoryBudget>) -> Self {
+        Self { node, pool, memory, reads: OnceLock::new() }
     }
 }
 
@@ -194,8 +175,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     configuration.compactor.threads = 0;
     configuration.node_options(allocation_limit_bytes)?;
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
-    let push_hub = Arc::new(FollowerPushHub::new(FOLLOWER_PUSH_CAPACITY));
-    let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory), Arc::clone(&push_hub)));
+    let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory)));
     let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
     let placed = HostedOptions { pool_data: Some(pool_data), key_home: Some(Arc::clone(&storage.key_home)), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
@@ -338,33 +318,11 @@ mod tests {
             NodeId::new("follower".to_owned()),
             "app".into(),
             MemoryBudget::new(1 << 22),
-            Arc::new(FollowerPushHub::new(FOLLOWER_PUSH_CAPACITY)),
         );
         let principal = principal().await;
         for purpose in [rtdb_adapter_server::data::adapter::WriterPurpose::Serving, rtdb_adapter_server::data::adapter::WriterPurpose::Erasure] {
             assert!(adapter.writer("db", &principal, relayed(), purpose).await.is_err());
         }
-    }
-
-    #[tokio::test]
-    async fn follower_adapter_push_hub_dispatches_non_blockingly_with_lag_fallback() {
-        use logkeeper_contract::{Lsn, SegmentId};
-        use rtdb_database::replica::{PushRecv, QuorumProofRef};
-        use rtdb_value::coord::{Cut, DatabaseId, WriterEpoch};
-
-        let hub = Arc::new(FollowerPushHub::new(2));
-        let adapter = FollowerAdapter::new(NodeId::new("follower".to_owned()), "app".into(), MemoryBudget::new(1 << 22), Arc::clone(&hub));
-        let db_id = DatabaseId::from_log_number(55);
-        let mut live = adapter.push_hub().subscribe(db_id);
-        let mut stalled = adapter.push_hub().subscribe(db_id);
-
-        for lsn in 1..=6u64 {
-            let proof = QuorumProofRef::verified(SegmentId(10), WriterEpoch(3), [lsn as u8; 32], 3).unwrap();
-            let notif = PushBatchNotification::new(db_id, Lsn(lsn), Cut::new(db_id.0, lsn), proof).unwrap();
-            assert_eq!(adapter.notify_committed(notif), PublishOutcome::Delivered(2));
-        }
-        assert!(matches!(live.recv().await, PushRecv::Lagged { skipped } if skipped >= 4));
-        assert!(matches!(stalled.recv().await, PushRecv::Lagged { skipped } if skipped >= 4));
     }
 
     #[tokio::test]

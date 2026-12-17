@@ -619,6 +619,17 @@ It reads no seat: a followed reader's scope check (`ReaderScope`) holds the pool
 A pool may run read followers (`rtdb run` with a `follower` process section, `rtdb-host::follower`): processes that advertise `MemberRole::Follower`, open the storage domain read-only (`rtdb-cell::ReadOnlyReclaim`, a shared key service, no retirement) and serve only followed reads.
 A node's `PoolAdapter::reader` counts a caller-bounded read as its pool's read demand (`rtdb-host::read_demand`) and asks `Mover::read_follower` for the database's followers, ranked by `PoolView::followers`, and relays the read to the first that accepts the peer adapter exchange (`ReaderTarget::Peer`, `rtdb-adapter-server` `relay_read`); a relayed read is served where it lands, and a node with no accepting follower serves the read from its own replica (`ReaderTarget::Replica`).
 For a local replica, the adapter transfers the node's request lease into the reply stream so completion or cancellation releases the charge.
+For certified reads the demand ticket rotates the primary within the placed prefix.
+Only a failed peer connection permits another dial, up to two sequential dials total.
+With width one the second rendezvous rank is a standby.
+After dispatch a lag, retention, access or fencing refusal stays with that exchange.
+A writer-certified position pushed over this relay wakes the same followed handle that serves the read when its applied basis is behind.
+For example, a certified exact 40 with writer tip 42 wakes a replica at 39 and still selects 40 even if log catch-up reaches 43.
+One watch value coalesces increasing positions per replica, with no second log reader, per-request queue or extra writer RPC.
+Only Logkeeper catch-up advances the replica.
+The position supplies neither a segment LSN nor quorum evidence.
+Polling continues between reads and after transient failures with the existing backoff.
+A replacement handle starts with no pending hint.
 A follower's role is its certificate's, never its configuration's: the issuance function certifies the task role `rtdb.<cell>.<pool>.follower` as `PoolRole::Follower`, the one role a certificate names (`urn:rtdb:role:follower`), `rtdb-host::assemble` refuses `rtdb.host/certificate-role` to start a follower under a member's certificate or a node, worker or control process under a follower's, `Mover::read_follower` relays only to a peer certified as a follower, and `rtdb-cell::peer::admits` refuses every peer request from one.
 Its AWS deploy is the `rtdb-pool` `<pool>-follower` service, sized by the read demand its pool's nodes publish, from zero to its pool class's ceiling (`control-plane.md`, "Follower count"), under a role granted a node's reads and no write but its own member record; it opens its pool's session-state key and never stages it.
 A follower's `FollowerAdapter` refuses writes, change feeds and linearizable reads `FOLLOWER_READS_ONLY`; its peer `FollowerHandler` (`rtdb-edge::relay`) accepts relays only from its pool's current nodes, and none once it drains.

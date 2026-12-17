@@ -914,10 +914,10 @@ impl HostedDatabase {
             ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
             ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),
             ReplicaCut::Certified(basis) => {
-                self.handle.require_follows()?;
                 if basis.database_id() != self.database_id() {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The read index belongs to another database"));
                 }
+                self.handle.push_certified(basis.position())?;
                 TypedCut::ExactApplied(min_cut)
             }
         };

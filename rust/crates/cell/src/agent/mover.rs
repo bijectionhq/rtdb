@@ -19,6 +19,16 @@ const FOLLOWER_DIAL_WITHIN: Duration = Duration::from_secs(2);
 /// How many of a database's placed followers a read tries before this node serves it itself.
 const FOLLOWER_TRIES: usize = 2;
 
+fn follower_candidates(width: usize, ticket: u64) -> (usize, u64) {
+    if width == 1 { (FOLLOWER_TRIES, 0) } else { (width, ticket) }
+}
+
+#[test]
+fn a_single_placement_keeps_its_primary_and_has_one_dial_backup() {
+    assert_eq!(follower_candidates(1, 7), (2, 0));
+    assert_eq!(follower_candidates(4, 7), (4, 7));
+}
+
 pub enum AdapterOrigin {
     Client { proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr> },
     Relay,
@@ -132,7 +142,13 @@ impl Mover {
         let scope = self.followers.identity().scope();
         let key = Db(db_id.uuid()).to_string();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        for follower in self.presence.membership().resolve_followers(&scope, &key, now, width, ticket) {
+        // Keep the demand-selected primary. For a single placement only,
+        // reserve the next ranked peer for a failed connection. Never issue
+        // a second read once a peer has accepted the relay.
+        let (prefix, rotation) = follower_candidates(width, ticket);
+        let peers = self.presence.membership().resolve_followers(&scope, &key, now, prefix, rotation);
+        tracing::debug!(width, eligible_prefix = peers.len(), "Resolved read follower candidates");
+        for follower in peers.into_iter().take(FOLLOWER_TRIES) {
             match self.followers.open_follower_adapter(&follower, proof, remote).await {
                 Ok(stream) => return Some(stream),
                 Err(error) => tracing::warn!(%db_id, follower = %follower.node(), code = %error.code.name, "A follower did not accept a relayed read"),

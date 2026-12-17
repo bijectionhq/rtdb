@@ -184,6 +184,11 @@ impl DatabaseHandle {
         self.followed_handle().map(drop)
     }
 
+    pub(crate) fn push_certified(&self, position: u64) -> Result<()> {
+        self.followed_handle()?.replica.push_certified(position);
+        Ok(())
+    }
+
     /// Whether the followed database's replica follows no further: it latched a log regression, a successor writer
     /// fenced its segment, or it was opened on a parked database. Its holder follows the database afresh.
     pub fn follower_ended(&self) -> bool {

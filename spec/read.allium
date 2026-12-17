@@ -1055,7 +1055,11 @@ entity PoolRead {
     -- Otherwise a read naming a min cut is bounded at least by it, and else one naming an exact position by that.
     -- A head read through node pool ingress obtains one certificate from the database writer after the call began.
     -- A writer-only Describe read refuses a peer certificate because it cannot serve through the certified follower path.
-    -- The ingress sends the read directly to a follower in the database's demand-sized placement.
+    -- The demand-sized placement selects the primary.
+    -- Before dispatch the ingress may dial one alternate live follower, including the next rank for a width of one.
+    -- Only one accepted peer receives the read from this ingress.
+    -- A certified basis may wake the followed replica to fold its own log.
+    -- It cannot advance the applied position or replace a log proof.
     -- A head read with an exact or covering seal still follows the same protocol.
     -- A certified typed read with queries binds the original wire queries, including their logical place and membership selections, to the cut and to one ordered query binding list.
     -- Each binding names the selected table and every membership registry with its catalog OID, and the keyed windows that cover the query.

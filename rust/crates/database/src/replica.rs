@@ -402,6 +402,7 @@ struct Replica {
     applied: watch::Sender<AppliedHead>,
     positions: watch::Sender<Lsn>,
     commands: mpsc::Receiver<ReplicaCommand>,
+    certified: watch::Receiver<u64>,
     push: Option<PushSubscription>,
     ended: bool,
 }
@@ -457,6 +458,15 @@ impl Replica {
                         self.push = Some(subscription);
                     }
                 },
+                changed = self.certified.changed(), if following && retry_at.is_none() => {
+                    if changed.is_err() { return; }
+                    let position = *self.certified.borrow_and_update();
+                    // A read index is a basis, not a segment LSN. Only the normal
+                    // authenticated log fold can advance the published prefix.
+                    if !self.applied.borrow().admits(position) {
+                        self.catch_up_and_publish(None, &mut retry_at).await;
+                    }
+                }
                 push_event = recv_push(&mut self.push), if following && self.push.is_some() => {
                     retry_at = None;
                     match push_event {
@@ -554,10 +564,19 @@ impl Replica {
     }
 }
 
+fn advance_hint(hints: &watch::Sender<u64>, position: u64) {
+    hints.send_if_modified(|highest| {
+        if position <= *highest { return false; }
+        *highest = position;
+        true
+    });
+}
+
 /// Passive handle to a running replica Active Object; the replica ends when its last handle drops.
 #[derive(Clone)]
 pub struct ReplicaHandle {
     commands: mpsc::Sender<ReplicaCommand>,
+    certified: watch::Sender<u64>,
     applied: watch::Receiver<AppliedHead>,
     positions: watch::Receiver<Lsn>,
     db_log: SegmentLog,
@@ -588,6 +607,7 @@ impl ReplicaHandle {
         let (positions_tx, positions_rx) = watch::channel(initial.position);
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);
+        let (certified, hints) = watch::channel(0);
         let replica = Replica {
             follower,
             services: Arc::clone(&services),
@@ -595,18 +615,28 @@ impl ReplicaHandle {
             applied: applied_tx,
             positions: positions_tx,
             commands: commands_rx,
+            certified: hints,
             push,
             ended,
         };
         let task = tokio::spawn(replica.run());
         Self {
             commands: commands_tx,
+            certified,
             applied: applied_rx,
             positions: positions_rx,
             db_log,
             services,
             monotonic,
             _task: Arc::new(AbortOnDropHandle::new(task)),
+        }
+    }
+
+    /// Coalesce writer pushes on this handle only. A replacement after a fence
+    /// starts with an empty high-water mark. Polling still repairs missed hints.
+    pub(crate) fn push_certified(&self, position: u64) {
+        if !self.applied.borrow().admits(position) {
+            advance_hint(&self.certified, position);
         }
     }
 
@@ -724,6 +754,17 @@ mod tests {
 
     use super::*;
     use crate::read_progress::{READ_CUT_WAIT, ReadCutProgress};
+
+    #[test]
+    fn concurrent_certificates_coalesce_without_replaying_an_older_prefix() {
+        let (hints, mut receiver) = watch::channel(0);
+        for position in [40, 42, 41] { advance_hint(&hints, position); }
+        assert_eq!(*receiver.borrow_and_update(), 42);
+        advance_hint(&hints, 42);
+        assert!(!receiver.has_changed().unwrap());
+        advance_hint(&hints, 43);
+        assert!(receiver.has_changed().unwrap());
+    }
 
     fn applied(position: u64, ended: bool) -> AppliedHead {
         AppliedHead {
