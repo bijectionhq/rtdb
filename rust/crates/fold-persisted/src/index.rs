@@ -349,20 +349,30 @@ fn owned_only(section: Section, owned: Option<&rtdb_domain::cell::CellMask>) -> 
 }
 
 fn capped(section: Section, cap: Option<ForkCap>) -> Section {
-    match cap {
-        Some(cap) => section.retaining(|entry| {
-            if !cap.includes(Timestamp(entry.time), Some(entry.at)) {
-                return false;
-            }
-            if let Some((slice, _)) = entry.temporal_bounds()
-                && let Ok(valid) = rtdb_value::time::Interval::from_micros(slice.from, slice.to)
-            {
-                return cap.includes_valid(valid);
-            }
-            true
-        }),
-        None => section,
-    }
+    use rtdb_index::section::ValidSlice;
+
+    let Some(cap) = cap else { return section; };
+    let window = cap.valid_cap_interval();
+    let mut entries = section.into_entries();
+    entries.retain_mut(|entry| {
+        if !cap.includes(Timestamp(entry.time), Some(entry.at)) {
+            return false;
+        }
+        let Some(window) = window else { return true; };
+        let Some((mut slice, _)) = entry.temporal_bounds() else { return true; };
+        if slice.from >= window.upper().0 {
+            return false;
+        }
+        if slice.to > window.upper().0 {
+            let (prefix, _) = ValidSlice::split(&entry.key).expect("temporal bounds include a valid slice");
+            entry.key.truncate(prefix.len());
+            slice.to = window.upper().0;
+            slice.append(&mut entry.key);
+        }
+        true
+    });
+    // Clipped slices may now share a key. Restore version and sign order before merging them.
+    Section::new(entries)
 }
 
 /// What derives a file's section again where its stored one is missing or damaged: the projections' owner and the memory
@@ -683,6 +693,22 @@ mod tests {
         let section = Section::new(vec![kept.clone(), past_valid, past_sys]);
         let cap = ForkCap { at: 5, position: 3, system_time: Timestamp(20), valid_time: Some(Timestamp(100)) };
         assert_eq!(capped(section, Some(cap)).entries(), &[kept]);
+
+        let inherited = temporal(4, 1, 10, 70, 130);
+        let retraction = SignedEntry { at: 2, time: 20, sign: Sign::Minus, ..inherited.clone() };
+        let section = capped(Section::new(vec![inherited, retraction]), Some(cap));
+        let sections = [section];
+        let mask = rtdb_index::section::EraseMask::default();
+        let range = (Vec::new(), Vec::new());
+        let at = |from| ValidSlice { from, to: from + 1 };
+        let read = |cut| rtdb_index::section::IndexRead::new(&sections, cut, &mask);
+        assert_eq!(read(1).scan_valid(&range, at(100), -1).count(), 1);
+        assert_eq!(read(1).scan_valid(&range, at(101), -1).count(), 0);
+        assert_eq!(read(2).scan_valid(&range, at(100), -1).count(), 0);
+        assert_eq!(read(2).summary_valid(&range, at(101), -1).rows, 0);
+        for entry in sections[0].entries() {
+            assert_eq!(entry.temporal_bounds(), Some((ValidSlice { from: 70, to: 101 }, 0)));
+        }
     }
 
     #[test]

@@ -31,6 +31,8 @@ entity OrderedSection {
 rule AcceptCoveredOrderedSection {
     -- The signed section belongs to the projection and table incarnation resolved at the admitted cut.
     -- The pinned owner's file supplies the section reference and its fork cap.
+    -- An inherited temporal entry and its retraction each obey their own system cut and carry only the valid slice through the fork's inclusive valid-time bound.
+    -- Clipping precedes key ordering, range selection and signed totals.
     when: OrderedSectionChecked(section, definition, generation, projection)
     requires: section.definition = definition
         and section.table_generation = generation

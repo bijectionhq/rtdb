@@ -157,7 +157,7 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "a fork caps signed section edits at their own commit version": "Some\\(cap\\) => section\\.retaining\\(\\|entry\\| \\{\\s*if !cap\\.includes\\(Timestamp\\(entry\\.time\\), Some\\(entry\\.at\\)\\)"
+        "a fork caps signed section edits at their own commit version": "let Some\\(cap\\) = cap else \\{ return section; \\};\\s*let window = cap\\.valid_cap_interval\\(\\);\\s*let mut entries = section\\.into_entries\\(\\);\\s*entries\\.retain_mut\\(\\|entry\\| \\{\\s*if !cap\\.includes\\(Timestamp\\(entry\\.time\\), Some\\(entry\\.at\\)\\)"
       }
     },
     {
