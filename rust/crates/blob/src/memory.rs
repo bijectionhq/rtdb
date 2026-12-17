@@ -22,8 +22,10 @@ use crate::{
     key::{ObjectKey, StorageRoot},
     namespace::NamespaceId,
     object::{
-        BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
-        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, StagePayload, UploadToken, sha256,
+        AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
+        DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation, ForkUploadId,
+        ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken,
+        sha256,
     },
     profile::{
         Durability, Holds, Locality, ProviderProfile, RetentionHolds, StageExpiry, VersionEntry,
@@ -72,12 +74,22 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Tagging {
+    /// Distinct monotonic tag per write (models GCS generation / Azure server ETag / local FS).
+    Monotonic,
+    /// Deterministic strong quoted digest of the stored bytes (models S3 single-PUT MD5 ETag,
+    /// reproducing `A -> B -> A` and `A -> delete -> A` tag aliasing).
+    ContentSha256,
+}
+
 /// Passive in-memory [`BlobStore`] + [`BlobRetirement`] implementation for deterministic tests.
 pub struct MemoryBlobStore {
     namespace: NamespaceId,
     state: Mutex<State>,
     next_tag: AtomicU64,
     report_sha256: bool,
+    tagging: Tagging,
 }
 
 impl MemoryBlobStore {
@@ -87,6 +99,7 @@ impl MemoryBlobStore {
             state: Mutex::default(),
             next_tag: AtomicU64::new(1),
             report_sha256: true,
+            tagging: Tagging::Monotonic,
         })
     }
 
@@ -96,6 +109,20 @@ impl MemoryBlobStore {
             state: Mutex::default(),
             next_tag: AtomicU64::new(1),
             report_sha256: false,
+            tagging: Tagging::Monotonic,
+        })
+    }
+
+    /// An in-memory store whose conditional-write tags are deterministic content digests of the
+    /// stored bytes (modeling S3 single-PUT ETags, where `A -> B -> A` and `A -> delete -> A`
+    /// reproduce the exact same `Tag` while still minting distinct physical version IDs).
+    pub fn content_tagged(namespace: impl Into<String>) -> Arc<Self> {
+        Arc::new(Self {
+            namespace: NamespaceId::from_probe(namespace),
+            state: Mutex::default(),
+            next_tag: AtomicU64::new(1),
+            report_sha256: true,
+            tagging: Tagging::ContentSha256,
         })
     }
 
@@ -152,9 +179,23 @@ impl MemoryBlobStore {
         }
     }
 
-    fn mint_tag(&self) -> (Tag, String) {
+    fn mint_tag(&self, bytes: &[u8]) -> (Tag, String) {
         let seq = self.next_tag.fetch_add(1, Ordering::Relaxed);
-        (Tag(format!("etag-{seq}")), format!("v-{seq}"))
+        let tag = match self.tagging {
+            Tagging::Monotonic => Tag(format!("etag-{seq}")),
+            Tagging::ContentSha256 => {
+                let digest = sha256(bytes);
+                let mut hex = String::with_capacity(66);
+                hex.push('"');
+                for byte in digest {
+                    use std::fmt::Write as _;
+                    let _ = write!(&mut hex, "{byte:02x}");
+                }
+                hex.push('"');
+                Tag(hex)
+            }
+        };
+        (tag, format!("v-{seq}"))
     }
 
     fn meta_of(&self, key: &ObjectKey, entry: &StoredEntry) -> BlobMeta {
@@ -188,7 +229,7 @@ impl BlobStore for MemoryBlobStore {
         if state.objects.contains_key(key) {
             return Ok(CreateOutcome::Occupied);
         }
-        let (tag, version_id) = self.mint_tag();
+        let (tag, version_id) = self.mint_tag(&bytes);
         state.objects.insert(
             key.clone(),
             StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None },
@@ -204,22 +245,22 @@ impl BlobStore for MemoryBlobStore {
         if &existing.tag != tag {
             return Ok(ReplaceOutcome::Conflict);
         }
-        let (next_tag, version_id) = self.mint_tag();
+        let (next_tag, version_id) = self.mint_tag(&bytes);
         existing.bytes = bytes;
         existing.tag = next_tag.clone();
         existing.version_id = version_id;
         Ok(ReplaceOutcome::Replaced(next_tag))
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let mut state = self.state.lock();
         match state.objects.get(key) {
-            None => Ok(true),
+            None => Ok(DeleteOutcome::Missing),
             Some(existing) if &existing.tag == tag => {
                 state.objects.remove(key);
-                Ok(true)
+                Ok(DeleteOutcome::Deleted)
             }
-            Some(_) => Ok(false),
+            Some(_) => Ok(DeleteOutcome::Conflict),
         }
     }
 
@@ -390,7 +431,7 @@ impl BlobStore for MemoryBlobStore {
             return Ok(CreateOutcome::Occupied);
         }
         staged.completed = true;
-        let (tag, version_id) = self.mint_tag();
+        let (tag, version_id) = self.mint_tag(&bytes);
         objects.insert(
             key,
             StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None },
@@ -398,12 +439,16 @@ impl BlobStore for MemoryBlobStore {
         Ok(CreateOutcome::Created(tag))
     }
 
-    async fn abort(&self, token: &UploadToken) -> Result<()> {
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let id = self.parse_token(token)?;
-        if let Some(staged) = self.state.lock().staged.get_mut(&id) {
-            staged.aborted = true;
+        let mut state = self.state.lock();
+        match state.staged.get_mut(&id) {
+            Some(staged) if !staged.aborted && !staged.completed => {
+                staged.aborted = true;
+                Ok(AbortOutcome::Revoked)
+            }
+            _ => Ok(AbortOutcome::AlreadyEnded),
         }
-        Ok(())
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
@@ -440,7 +485,7 @@ impl BlobStore for MemoryBlobStore {
         if state.objects.contains_key(key) {
             return Ok(CreateOutcome::Occupied);
         }
-        let (tag, version_id) = self.mint_tag();
+        let (tag, version_id) = self.mint_tag(&bytes);
         state.objects.insert(key.clone(), StoredEntry { bytes, tag: tag.clone(), version_id, hold_until: None });
         Ok(CreateOutcome::Created(tag))
     }
@@ -477,7 +522,7 @@ impl BlobRetirement for MemoryBlobStore {
         Ok(EraseOutcome::Settled)
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         BlobStore::delete_tagged(self, key, tag).await
     }
 }

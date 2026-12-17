@@ -2302,7 +2302,7 @@ pub(in crate::persisted) mod audit_sink_tests {
             self.inner.replace(key, tag, bytes).await
         }
 
-        async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<bool> {
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> {
             self.inner.delete_tagged(key, tag).await
         }
 
@@ -2375,7 +2375,7 @@ pub(in crate::persisted) mod audit_sink_tests {
             self.inner.complete(token).await
         }
 
-        async fn abort(&self, token: &rtdb_blob::object::UploadToken) -> rtdb_blob::error::Result<()> {
+        async fn abort(&self, token: &rtdb_blob::object::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> {
             self.inner.abort(token).await
         }
 

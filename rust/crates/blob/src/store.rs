@@ -10,8 +10,9 @@ use crate::{
     key::ObjectKey,
     namespace::NamespaceId,
     object::{
-        BlobMeta, ChildPage, ChildRequest, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
-        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, StagePayload, UploadToken,
+        AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome,
+        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
+        ReplaceOutcome, StagePayload, UploadToken,
     },
 };
 
@@ -34,10 +35,15 @@ pub trait BlobStore: Send + Sync {
     /// answer as for [`Self::create`].
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome>;
 
-    /// Conditional delete: deletes `key` iff its current tag equals `tag`, or confirms absence. `false` proves that this
-    /// call removed nothing, so an adapter sends the delete at most once, and errors answer as for [`Self::create`]. A tag
-    /// names content on S3, not a write: a delete of unknown outcome can still remove a later object with the same bytes.
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool>;
+    /// Conditional delete: deletes `key` iff its current tag equals `tag`. Returns
+    /// [`DeleteOutcome::Deleted`] only when this call matched `tag` and removed the object,
+    /// [`DeleteOutcome::Missing`] when the key was already absent (`404` / `NotFound`), and
+    /// [`DeleteOutcome::Conflict`] when another version occupies the key (`412`). `Conflict` and
+    /// `Missing` prove that this call removed nothing, so an adapter sends the delete at most once,
+    /// and errors answer as for [`Self::create`]. A tag names content on S3, not a write: a delete
+    /// of unknown outcome can still remove a later object with the same bytes unless the register
+    /// carries fresh per-write identity.
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome>;
 
     /// Reads the whole object (`range == None`) or the requested byte range (`range == Some(r)`).
     async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes>;
@@ -78,13 +84,18 @@ pub trait BlobStore: Send + Sync {
     /// Stages bytes invisibly until [`Self::complete`] and returns an opaque, namespace-bound fence token.
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken>;
 
-    /// Publishes a staged upload create-only, returning `Created(tag)` or `Occupied`. An upload completes at most once, so
-    /// an adapter may resend this. `Occupied` and every error then prove nothing about this upload: the object may be its
-    /// own, and [`crate::publish_staged`] compares the content.
+    /// Publishes a staged upload create-only, returning `Created(tag)` or `Occupied`. Sent once so
+    /// a lost reply stays an unknown error (`Error::Remote`) rather than turning into a retried
+    /// `Occupied` or `NoSuchUpload`. [`crate::publish_staged`] settles `Occupied` and unknown
+    /// errors by comparing stored content, while propagating definite refusals (`PermissionDenied`,
+    /// `Closed`, `IoLaneFull`, etc.).
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome>;
 
-    /// Revokes a staged upload so it can never complete. Idempotent on already-aborted tokens.
-    async fn abort(&self, token: &UploadToken) -> Result<()>;
+    /// Revokes a staged upload so no future [`Self::complete`] can publish it. Returns
+    /// [`AbortOutcome::Revoked`] when this call cancelled an active upload, or
+    /// [`AbortOutcome::AlreadyEnded`] when the upload was already cancelled, expired, or consumed
+    /// by completion. Interrupted cancellations (`5xx` / timeout) return `Error::Remote`.
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome>;
 
     /// Checks whether the staged attempt identified by `token` completed, returning the stored metadata if so.
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>>;
@@ -125,7 +136,7 @@ impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
         (**self).replace(key, tag, bytes).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         (**self).delete_tagged(key, tag).await
     }
 
@@ -169,7 +180,7 @@ impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
         (**self).complete(token).await
     }
 
-    async fn abort(&self, token: &UploadToken) -> Result<()> {
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         (**self).abort(token).await
     }
 
@@ -204,7 +215,7 @@ pub trait BlobRetirement: Send + Sync {
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome>;
 
     /// Tagged removal of a single record (e.g. an `UploadIntent` or conclusion record).
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool>;
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome>;
 }
 
 /// Collects every entry under `prefix` using `list_page`, guarding against non-advancing continuation tokens

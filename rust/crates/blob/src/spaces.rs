@@ -9,8 +9,9 @@ use crate::{
     key::{ObjectKey, StorageRoot},
     namespace::NamespaceId,
     object::{
-        BlobMeta, ChildPage, ChildRequest, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
-        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, StagePayload, UploadToken,
+        AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, EraseOutcome,
+        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
+        ReplaceOutcome, StagePayload, UploadToken,
     },
     profile::ProviderProfile,
     publish::{Published, publish, publish_file, publish_staged, verify_occupied},
@@ -99,7 +100,7 @@ impl MountedSpace {
         publish_staged(self.store.as_ref(), token, expected_digest, expected_size).await
     }
 
-    async fn abort(&self, token: &UploadToken) -> Result<()> {
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         self.check_upload_token(token)?;
         self.store.abort(token).await
     }
@@ -213,7 +214,7 @@ impl UnitSpace {
         self.0.complete_staged(token, expected_digest, expected_size).await
     }
 
-    pub async fn abort(&self, token: &UploadToken) -> Result<()> {
+    pub async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         self.0.abort(token).await
     }
 
@@ -238,7 +239,7 @@ impl UnitSpace {
             CreateOutcome::Created(tag) => Ok(Published { digest, size, tag, version: None }),
             CreateOutcome::Occupied => {
                 if self.0.store.cancel_fork(token).await? != ForkCancellation::Fenced {
-                    return Err(Error::Closed("fork upload remains pending after a create conflict".into()));
+                    return Err(Error::Closed("fork upload could not be fenced after a concurrent write".into()));
                 }
                 verify_occupied(self.0.store.as_ref(), token.key(), digest, size).await
             }
@@ -343,7 +344,7 @@ impl ImmutableSpace {
         self.0.complete_staged(token, expected_digest, expected_size).await
     }
 
-    pub async fn abort(&self, token: &UploadToken) -> Result<()> {
+    pub async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         self.0.abort(token).await
     }
 
@@ -441,7 +442,7 @@ impl RegisterSpace {
         self.0.store.replace(&full, tag, bytes).await
     }
 
-    pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let full = self.qualify(key)?;
         self.0.store.delete_tagged(&full, tag).await
     }
@@ -532,13 +533,13 @@ impl RetirementHandle {
     }
 
     /// Tagged removal of an immutable record (such as a settled `UploadIntent` or conclusion entry).
-    pub async fn remove_immutable_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    pub async fn remove_immutable_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let full = self.immutable_prefix.join(key)?;
         self.retirement.delete_tagged(&full, tag).await
     }
 
     /// Tagged removal of a register entry.
-    pub async fn remove_register_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    pub async fn remove_register_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let full = self.registers_prefix.join(key)?;
         self.retirement.delete_tagged(&full, tag).await
     }
@@ -640,12 +641,12 @@ mod tests {
         let size = bytes.len() as u64;
         for result in [
             unit.complete_staged(&immutable_token, digest, size).await.map(|_| ()),
-            unit.abort(&immutable_token).await,
+            unit.abort(&immutable_token).await.map(|_| ()),
             unit.completed(&immutable_token).await.map(|_| ()),
             immutable.complete_staged(&unit_token, digest, size).await.map(|_| ()),
-            immutable.abort(&unit_token).await,
+            immutable.abort(&unit_token).await.map(|_| ()),
             immutable.completed(&unit_token).await.map(|_| ()),
-            other.immutable.abort(&immutable_token).await,
+            other.immutable.abort(&immutable_token).await.map(|_| ()),
         ] {
             assert!(matches!(result, Err(Error::InvalidKey(_))));
         }

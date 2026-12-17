@@ -72,7 +72,11 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
         assert!(first.contains("maxresults=1&prefix=contract%2f "));
         let second = respond(&listener, "200 OK", "", r#"{"kind":"storage#objects","items":[{"name":"contract/beta","size":"9","generation":"3"}]}"#).await;
         assert!(second.contains("maxresults=1&prefix=contract%2f&pagetoken=next "));
-        for (tag, status) in [("1", "412 Precondition Failed"), ("2", "204 No Content")] {
+        for (tag, status) in [
+            ("1", "412 Precondition Failed"),
+            ("2", "204 No Content"),
+            ("2", "404 Not Found"),
+        ] {
             let delete = respond(&listener, status, "", "").await;
             assert!(delete.starts_with(&format!("delete {base}/contract%2falpha?ifgenerationmatch={tag} ")));
             if tag == "1" {
@@ -238,7 +242,7 @@ async fn gcs_a_server_error_leaves_a_conditional_write_unknown() {
         assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Remote { .. })));
         assert_eq!(store.create(&key, body()).await.unwrap(), CreateOutcome::Occupied);
         assert_eq!(store.replace(&key, &tag, body()).await.unwrap(), ReplaceOutcome::Conflict);
-        assert!(!store.delete_tagged(&key, &tag).await.unwrap());
+        assert_eq!(store.delete_tagged(&key, &tag).await.unwrap(), DeleteOutcome::Conflict);
         assert!(matches!(store.create(&key, body()).await, Err(Error::IoLaneFull)));
         assert!(matches!(store.replace(&key, &tag, body()).await, Err(Error::IoLaneFull)));
         assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::IoLaneFull)));
@@ -338,6 +342,98 @@ async fn gcs_erasure_checks_the_whole_listing_before_deleting_a_generation() {
         assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
         assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
         assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[tokio::test]
+async fn gcs_complete_resumable_settles_lost_reply_via_status_probe_and_keeps_open_session_unknown() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", r#"{"location":"US"}"#).await;
+        // 1. Finalize -> 503, probe bytes */* -> 200 OK (settled as Created).
+        let loc1 = format!("Location: {endpoint}/upload/session/s1\r\n");
+        respond(&listener, "200 OK", &loc1, "").await;
+        let final1 = fixture_request(&listener).await;
+        assert_eq!(final1.header("content-range"), Some("bytes 0-4/5"));
+        final1.reply("503 Service Unavailable", "", "").await;
+        let probe1 = fixture_request(&listener).await;
+        assert_eq!(probe1.header("content-range"), Some("bytes */*"));
+        probe1.reply("200 OK", "", r#"{"generation":"9","size":"5"}"#).await;
+
+        // 2. Finalize -> 503, probe bytes */* -> 308 (still open -> stays Remote).
+        let loc2 = format!("Location: {endpoint}/upload/session/s2\r\n");
+        respond(&listener, "200 OK", &loc2, "").await;
+        respond(&listener, "503 Service Unavailable", "", "").await;
+        let probe2 = fixture_request(&listener).await;
+        assert_eq!(probe2.header("content-range"), Some("bytes */*"));
+        probe2.reply("308 Resume Incomplete", "", "").await;
+
+        // 3. Finalize -> 503, probe bytes */* -> 412 (settled as Occupied).
+        let loc3 = format!("Location: {endpoint}/upload/session/s3\r\n");
+        respond(&listener, "200 OK", &loc3, "").await;
+        respond(&listener, "503 Service Unavailable", "", "").await;
+        let probe3 = fixture_request(&listener).await;
+        assert_eq!(probe3.header("content-range"), Some("bytes */*"));
+        probe3.reply("412 Precondition Failed", "", "").await;
+
+        // 4. Finalize on an already-ended session -> 410 Gone (definite Closed, no probe).
+        let loc4 = format!("Location: {endpoint}/upload/session/s4\r\n");
+        respond(&listener, "200 OK", &loc4, "").await;
+        respond(&listener, "410 Gone", "", "").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("resumable").unwrap();
+        let t1 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert_eq!(store.complete(&t1).await.unwrap(), CreateOutcome::Created(Tag("9".into())));
+
+        let t2 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert!(matches!(store.complete(&t2).await, Err(Error::Remote { .. })));
+
+        let t3 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert_eq!(store.complete(&t3).await.unwrap(), CreateOutcome::Occupied);
+
+        let t4 = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let err = store.complete(&t4).await.unwrap_err();
+        assert!(matches!(err, Error::Closed(_)) && !err.is_unknown_write(), "{err:?}");
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[tokio::test]
+async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let missing_bucket = r#"{"error":{"code":404,"message":"The specified bucket does not exist."}}"#;
+    let serve = async {
+        respond(&listener, "200 OK", "", r#"{"location":"US"}"#).await;
+        respond(&listener, "404 Not Found", "", missing_bucket).await;
+        respond(&listener, "404 Not Found", "", missing_bucket).await;
+        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", "", missing_bucket).await;
+        let loc = format!("Location: {endpoint}/upload/session/cancel\r\n");
+        respond(&listener, "200 OK", &loc, "").await;
+        respond(&listener, "499 Client Closed Request", "", "").await;
+        respond(&listener, "410 Gone", "", "").await;
+        respond(&listener, "503 Service Unavailable", "", "").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("cond").unwrap();
+        let tag = Tag("7".into());
+        assert!(matches!(store.replace(&key, &tag, Bytes::from_static(b"v")).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Remote { .. })));
+        assert_eq!(store.delete_tagged(&key, &tag).await.unwrap(), DeleteOutcome::Missing);
+        assert!(matches!(
+            store.read(&key, None, &ReadContext::foreground()).await,
+            Err(Error::Remote { .. })
+        ));
+        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Revoked);
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded);
+        assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

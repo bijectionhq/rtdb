@@ -460,13 +460,13 @@ mod tests {
             }
             async fn create(&self, _: &ObjectKey, _: Bytes) -> BlobResult<CreateOutcome> { unreachable!() }
             async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> BlobResult<ReplaceOutcome> { unreachable!() }
-            async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> BlobResult<bool> { unreachable!() }
+            async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> BlobResult<rtdb_blob::DeleteOutcome> { unreachable!() }
             async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> BlobResult<ListPage> {
                 unreachable!()
             }
             async fn stage(&self, _: &ObjectKey, _: StagePayload) -> BlobResult<UploadToken> { unreachable!() }
             async fn complete(&self, _: &UploadToken) -> BlobResult<CreateOutcome> { unreachable!() }
-            async fn abort(&self, _: &UploadToken) -> BlobResult<()> { unreachable!() }
+            async fn abort(&self, _: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { unreachable!() }
             async fn completed(&self, _: &UploadToken) -> BlobResult<Option<BlobMeta>> { unreachable!() }
         }
 

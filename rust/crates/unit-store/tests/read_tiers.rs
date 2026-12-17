@@ -62,7 +62,7 @@ impl BlobStore for Provider {
     fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> { self.inner.create(key, bytes).await }
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> { self.inner.delete_tagged(key, tag).await }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
     async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
         self.count();
         self.inner.read(key, range, ctx).await
@@ -80,7 +80,7 @@ impl BlobStore for Provider {
     }
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
-    async fn abort(&self, token: &UploadToken) -> Result<()> { self.inner.abort(token).await }
+    async fn abort(&self, token: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
 }
 

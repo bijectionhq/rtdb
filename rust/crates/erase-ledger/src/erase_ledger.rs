@@ -1294,7 +1294,7 @@ mod tests {
             use rtdb_blob::BlobStore as _;
             let at = Self::at(key);
             let (_, tag) = self.0.get_tagged(&at, &rtdb_blob::ReadContext::foreground()).await.unwrap().expect("the unit is stored");
-            assert!(self.0.delete_tagged(&at, &tag).await.unwrap());
+            assert!(self.0.delete_tagged(&at, &tag).await.unwrap().is_deleted());
         }
     }
 

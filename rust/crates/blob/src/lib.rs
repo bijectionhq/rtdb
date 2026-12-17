@@ -28,9 +28,10 @@ pub use key::{KEY_HOME_PREFIX, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
 pub use logkeeper_proto::{Tag, TaggedObject};
 pub use object::{
-    BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome, ExpectedObject, ListContinuation, ListPage,
-    ForkCancellation, ForkUploadId, ForkUploadToken, ReplaceOutcome, StagePayload, UploadToken, digest_mismatch, file_sha256, reader_sha256,
-    sha256, strong_entity_tag, wrong_size,
+    AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome,
+    DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken,
+    ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken, digest_mismatch,
+    file_sha256, reader_sha256, sha256, strong_entity_tag, wrong_size,
 };
 pub use profile::{
     Durability, Holds, LocalFile, LocalFileReader, LocalFiles, Locality, ProviderProfile,
@@ -108,10 +109,10 @@ mod tests {
         assert_eq!(reg.replace(&key, &t1, Bytes::from_static(b"stale")).await.unwrap(), ReplaceOutcome::Conflict);
         assert_eq!(reg.get_tagged(&key, &ctx).await.unwrap(), Some((Bytes::from_static(b"v2"), t2.clone())));
 
-        assert!(!reg.delete_tagged(&key, &t1).await.unwrap());
-        assert!(reg.delete_tagged(&key, &t2).await.unwrap());
+        assert_eq!(reg.delete_tagged(&key, &t1).await.unwrap(), DeleteOutcome::Conflict);
+        assert_eq!(reg.delete_tagged(&key, &t2).await.unwrap(), DeleteOutcome::Deleted);
         assert_eq!(reg.get_tagged(&key, &ctx).await.unwrap(), None);
-        assert!(reg.delete_tagged(&key, &t2).await.unwrap());
+        assert_eq!(reg.delete_tagged(&key, &t2).await.unwrap(), DeleteOutcome::Missing);
     }
 
     #[tokio::test]
@@ -156,7 +157,8 @@ mod tests {
         assert!(matches!(s1.read(&key, None, &ctx).await, Err(Error::MissingObject(_))));
         assert!(matches!(s2.complete(&token).await, Err(Error::ForeignUploadToken { .. })));
 
-        s1.abort(&token).await.unwrap();
+        assert_eq!(s1.abort(&token).await.unwrap(), AbortOutcome::Revoked);
+        assert_eq!(s1.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded);
         assert!(s1.complete(&token).await.is_err());
         assert_eq!(s1.completed(&token).await.unwrap(), None);
 
@@ -164,6 +166,7 @@ mod tests {
         let published = publish_staged(s1.as_ref(), &token2, sha256(b"abc"), 3).await.unwrap();
         assert_eq!(published.size, 3);
         assert!(s1.completed(&token2).await.unwrap().is_some());
+        assert_eq!(s1.abort(&token2).await.unwrap(), AbortOutcome::AlreadyEnded);
     }
 
     /// The memory store with one scripted [`Fate`] for each create or completion. Past the script it answers honestly.
@@ -212,7 +215,7 @@ mod tests {
             self.answer(token.key(), self.inner.complete(token)).await
         }
         async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> Result<ReplaceOutcome> { unreachable!() }
-        async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> Result<bool> { unreachable!() }
+        async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> Result<DeleteOutcome> { unreachable!() }
         async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
             self.inner.read(key, range, ctx).await
         }
@@ -222,8 +225,20 @@ mod tests {
             unreachable!()
         }
         async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
-        async fn abort(&self, token: &UploadToken) -> Result<()> { self.inner.abort(token).await }
+        async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> { self.inner.abort(token).await }
         async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+        async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
+            self.inner.allocate_fork(key, id, size).await
+        }
+        async fn transfer_fork(
+            &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
+        ) -> Result<CreateOutcome> {
+            self.answer(token.key(), self.inner.transfer_fork(token, payload, expected)).await
+        }
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
+            let _ = self.inner.cancel_fork(token).await?;
+            Ok(ForkCancellation::Unconfirmed)
+        }
     }
 
     /// An unknown create is sent again and settled by content, whether or not an earlier send landed. Controls: another
@@ -250,23 +265,97 @@ mod tests {
         assert_eq!(store.sends(), 3);
     }
 
-    /// A completion whose reply is lost is settled by the content it left. Controls: a completion that did not land, and
-    /// another object at the key, both keep the completion's own unknown error.
+    /// A completion whose reply is lost is settled by the content it left. Controls: a completion that did not land keeps
+    /// its unknown error, another object at the key surfaces `ConflictingObject`, and definite refusals (denial or aborted
+    /// token) never succeed even when matching bytes already occupy the key.
     #[tokio::test]
     async fn an_unknown_completion_is_settled_by_its_content() {
         let key = ObjectKey::new("staged/item").unwrap();
         let digest = sha256(b"hello");
-        for (fate, landed) in [(Fate::Lands, true), (Fate::Vanishes, false), (Fate::Rival, false)] {
-            let store = LostReplies::new(&[fate]);
-            let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
-            let published = publish_staged(&store, &token, digest, 5).await;
-            assert_eq!(store.sends(), 1);
-            if landed {
-                assert_eq!(published.unwrap().digest, digest);
-            } else {
-                assert!(matches!(published, Err(Error::Remote { .. })), "{fate:?}");
-            }
-        }
+        let store = LostReplies::new(&[Fate::Lands]);
+        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        let published = publish_staged(&store, &token, digest, 5).await.unwrap();
+        assert_eq!(store.sends(), 1);
+        assert_eq!(published.digest, digest);
+
+        let store = LostReplies::new(&[Fate::Vanishes]);
+        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert!(matches!(publish_staged(&store, &token, digest, 5).await, Err(Error::Remote { .. })));
+
+        let store = LostReplies::new(&[Fate::Rival]);
+        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert!(matches!(publish_staged(&store, &token, digest, 5).await, Err(Error::ConflictingObject(_))));
+
+        // Definite refusal or aborted token must NOT settle to Published even if matching bytes exist.
+        let store = LostReplies::new(&[Fate::Refused]);
+        store.inner.create(&key, Bytes::from_static(b"hello")).await.unwrap();
+        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert!(matches!(publish_staged(&store, &token, digest, 5).await, Err(Error::PermissionDenied { .. })));
+
+        let mem = MemoryBlobStore::new("ns-aborted-occupied");
+        let aborted = mem.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+        assert_eq!(mem.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
+        mem.create(&key, Bytes::from_static(b"hello")).await.unwrap();
+        assert!(matches!(publish_staged(mem.as_ref(), &aborted, digest, 5).await, Err(Error::Closed(_))));
+    }
+
+    /// Fork transfers keep unknown replies unresolved (so fork-staging drain settles them only after
+    /// fencing) and refuse `Occupied` when cancellation is `Unconfirmed`, while settling `Occupied`
+    /// when cancellation is `Fenced`.
+    #[tokio::test]
+    async fn fork_transfer_requires_fenced_cancel_and_preserves_unknown_replies() {
+        let key = ObjectKey::new("fork/unit").unwrap();
+        let bytes = Bytes::from_static(b"hello");
+        let digest = sha256(&bytes);
+        let id = ForkUploadId(uuid::Uuid::from_u128(1));
+
+        // 1. On a fenced store, Occupied after a concurrent identical write fences and settles.
+        let fenced = MemoryBlobStore::new("fork-fenced");
+        let (opened, _) = fenced.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        units.publish(&key, bytes.clone()).await.unwrap();
+        let token = units.allocate_fork(&key, id, 5).await.unwrap();
+        let published = units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes.clone()), digest, 5).await.unwrap();
+        assert_eq!((published.digest, published.size), (digest, 5));
+
+        // 2. On an unconfirmed-cancel provider (S3/Azure), Occupied refuses with Error::Closed so
+        //    fork staging retains the unfenced upload, and a lost reply stays Error::Remote.
+        let inner = Arc::new(LostReplies::new(&[]));
+        let (opened, _) = inner.inner.open_with_retirement(&StorageRoot::root()).unwrap();
+        let opened = OpenedProvider::from_probed(opened.profile, inner.clone() as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
+        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        units.publish(&key, bytes.clone()).await.unwrap();
+        let token = units.allocate_fork(&key, id, 5).await.unwrap();
+        assert!(matches!(
+            units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes.clone()), digest, 5).await,
+            Err(Error::Closed(_))
+        ));
+
+        let inner = Arc::new(LostReplies::new(&[Fate::Lands]));
+        let (opened, _) = inner.inner.open_with_retirement(&StorageRoot::root()).unwrap();
+        let opened = OpenedProvider::from_probed(opened.profile, inner as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
+        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let token = units.allocate_fork(&key, id, 5).await.unwrap();
+        assert!(matches!(
+            units.transfer_fork(&key, id, &token, StagePayload::Bytes(bytes), digest, 5).await,
+            Err(Error::Remote { .. })
+        ));
+    }
+
+    /// `MemoryBlobStore::content_tagged` reproduces S3's content-hash ETag aliasing on `A -> B -> A` and
+    /// `A -> delete -> A`, while distinct bytes produce distinct tags.
+    #[tokio::test]
+    async fn content_tagged_memory_store_reproduces_s3_aba_tag_aliasing() {
+        let store = MemoryBlobStore::content_tagged("s3-sim");
+        let key = ObjectKey::new("reg/k").unwrap();
+        let CreateOutcome::Created(t1) = store.create(&key, Bytes::from_static(b"A")).await.unwrap() else { panic!() };
+        let ReplaceOutcome::Replaced(t2) = store.replace(&key, &t1, Bytes::from_static(b"B")).await.unwrap() else { panic!() };
+        assert_ne!(t1, t2);
+        let ReplaceOutcome::Replaced(t3) = store.replace(&key, &t2, Bytes::from_static(b"A")).await.unwrap() else { panic!() };
+        assert_eq!(t1, t3);
+        assert_eq!(store.delete_tagged(&key, &t3).await.unwrap(), DeleteOutcome::Deleted);
+        let CreateOutcome::Created(t4) = store.create(&key, Bytes::from_static(b"A")).await.unwrap() else { panic!() };
+        assert_eq!(t1, t4);
     }
 
     struct StuckListStore {
@@ -279,7 +368,7 @@ mod tests {
         fn namespace(&self) -> &NamespaceId { &self.ns }
         async fn create(&self, _: &ObjectKey, _: Bytes) -> Result<CreateOutcome> { unreachable!() }
         async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> Result<ReplaceOutcome> { unreachable!() }
-        async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> Result<bool> { unreachable!() }
+        async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> Result<DeleteOutcome> { unreachable!() }
         async fn read(&self, _: &ObjectKey, _: Option<std::ops::Range<u64>>, _: &ReadContext) -> Result<Bytes> { unreachable!() }
         async fn head(&self, _: &ObjectKey, _: &ReadContext) -> Result<BlobMeta> { unreachable!() }
         async fn get_tagged(&self, _: &ObjectKey, _: &ReadContext) -> Result<Option<(Bytes, Tag)>> { unreachable!() }
@@ -289,7 +378,7 @@ mod tests {
         }
         async fn stage(&self, _: &ObjectKey, _: StagePayload) -> Result<UploadToken> { unreachable!() }
         async fn complete(&self, _: &UploadToken) -> Result<CreateOutcome> { unreachable!() }
-        async fn abort(&self, _: &UploadToken) -> Result<()> { unreachable!() }
+        async fn abort(&self, _: &UploadToken) -> Result<AbortOutcome> { unreachable!() }
         async fn completed(&self, _: &UploadToken) -> Result<Option<BlobMeta>> { unreachable!() }
     }
 
@@ -354,7 +443,7 @@ mod tests {
                 Err(Error::Remote { key: key.to_string(), message: "refused".into() })
             }
             async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> { self.0.replace(key, tag, bytes).await }
-            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> { self.0.delete_tagged(key, tag).await }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> { self.0.delete_tagged(key, tag).await }
             async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> Result<Bytes> { self.0.read(key, range, ctx).await }
             async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.0.head(key, ctx).await }
             async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.0.get_tagged(key, ctx).await }
@@ -363,7 +452,7 @@ mod tests {
             }
             async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.0.stage(key, payload).await }
             async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.0.complete(token).await }
-            async fn abort(&self, token: &UploadToken) -> Result<()> { self.0.abort(token).await }
+            async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> { self.0.abort(token).await }
             async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.0.completed(token).await }
         }
 

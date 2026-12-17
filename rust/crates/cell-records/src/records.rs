@@ -1035,7 +1035,7 @@ impl ControlRecords {
 
     pub async fn forget_name(&self, pool: &Pool, name: &str, observed: &Tagged<NameRecord>) -> Result<bool> {
         let key = self.name_key(pool, name)?;
-        self.names().delete_tagged(&key, &observed.tag).await
+        Ok(self.names().delete_tagged(&key, &observed.tag).await?.is_absent())
     }
 
     pub fn census_fence_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {

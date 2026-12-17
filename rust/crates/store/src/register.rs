@@ -18,6 +18,7 @@ use bytes::Bytes;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+pub use rtdb_blob::DeleteOutcome;
 use rtdb_blob::{
     ChildPage, ChildRequest, CreateOutcome, ListContinuation, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, TaggedObject, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
@@ -808,7 +809,7 @@ impl RegisterStore {
         Ok(())
     }
 
-    pub async fn delete_tagged(&self, key: &str, tag: &Tag) -> Result<bool> {
+    pub async fn delete_tagged(&self, key: &str, tag: &Tag) -> Result<DeleteOutcome> {
         self.space.delete_tagged(&register_object_key(key)?, tag).await.map_err(|error| match error {
             Error::Unsupported(message) => Anomaly::from_code(crate::errors::DELETE_VERSION, message),
             error => write_error(error),
@@ -925,7 +926,7 @@ impl<T> Register<T> {
         self.store.delete(key.as_str()).await
     }
 
-    pub async fn delete_tagged(&self, key: &RegisterKey, tag: &Tag) -> Result<bool> {
+    pub async fn delete_tagged(&self, key: &RegisterKey, tag: &Tag) -> Result<DeleteOutcome> {
         self.check_family(key.1)?;
         self.require_delete()?;
         self.store.delete_tagged(key.as_str(), tag).await
@@ -1357,8 +1358,9 @@ mod tests {
             other => panic!("expected applied, got {other:?}"),
         };
 
-        assert!(!reg.delete_tagged(&key, &tag1).await.unwrap(), "stale tag refuses delete");
-        assert!(reg.delete_tagged(&key, &tag2).await.unwrap());
+        assert_eq!(reg.delete_tagged(&key, &tag1).await.unwrap(), DeleteOutcome::Conflict, "stale tag refuses delete");
+        assert_eq!(reg.delete_tagged(&key, &tag2).await.unwrap(), DeleteOutcome::Deleted);
+        assert_eq!(reg.delete_tagged(&key, &tag2).await.unwrap(), DeleteOutcome::Missing);
         assert_eq!(reg.read(&key).await.unwrap(), None);
     }
 
@@ -1376,8 +1378,9 @@ mod tests {
         assert_eq!(store.cas(key, Some(&first), &b"c"[..]).await.unwrap(), CasOutcome::Conflict);
         assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedObject::Unchanged);
         assert!(matches!(store.read_tagged(key, &first).await.unwrap(), TaggedObject::Changed(bytes, tag) if bytes == b"b"[..] && tag == second));
-        assert!(!store.delete_tagged(key, &first).await.unwrap(), "a stale tag removes nothing");
-        assert!(store.delete_tagged(key, &second).await.unwrap());
+        assert_eq!(store.delete_tagged(key, &first).await.unwrap(), DeleteOutcome::Conflict, "a stale tag removes nothing");
+        assert_eq!(store.delete_tagged(key, &second).await.unwrap(), DeleteOutcome::Deleted);
+        assert_eq!(store.delete_tagged(key, &second).await.unwrap(), DeleteOutcome::Missing);
         assert_eq!(store.get_tagged(key).await.unwrap(), None);
         assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedObject::Missing);
     }

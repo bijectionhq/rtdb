@@ -58,7 +58,7 @@ impl BlobStore for AdvanceWatermark {
         Ok(outcome)
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> { self.inner.delete_tagged(key, tag).await }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
     async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> Result<Bytes> { self.inner.read(key, range, ctx).await }
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
@@ -67,6 +67,6 @@ impl BlobStore for AdvanceWatermark {
     }
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> { self.inner.complete(token).await }
-    async fn abort(&self, token: &UploadToken) -> Result<()> { self.inner.abort(token).await }
+    async fn abort(&self, token: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
 }

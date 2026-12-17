@@ -17,8 +17,9 @@ use crate::{
     key::ObjectKey,
     namespace::NamespaceId,
     object::{
-        BlobMeta, ChildPage, ChildRequest, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
-        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, UploadToken,
+        AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome,
+        ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage,
+        ReplaceOutcome, StagePayload, UploadToken,
     },
     store::BlobStore,
 };
@@ -77,7 +78,7 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         Ok(out)
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let lose_ack = self.before("delete_tagged", key.to_string()).await?;
         let out = self.inner.delete_tagged(key, tag).await?;
         if lose_ack {
@@ -168,13 +169,13 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         Ok(out)
     }
 
-    async fn abort(&self, token: &UploadToken) -> Result<()> {
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let lose_ack = self.before("abort", token.key().to_string()).await?;
-        self.inner.abort(token).await?;
+        let out = self.inner.abort(token).await?;
         if lose_ack {
             return Err(Self::lost_ack("abort", token.key().to_string()));
         }
-        Ok(())
+        Ok(out)
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {

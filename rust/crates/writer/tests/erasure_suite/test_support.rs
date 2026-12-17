@@ -188,7 +188,7 @@ impl rtdb_blob::BlobStore for Marks {
         self.write(key)?;
         self.inner.replace(key, tag, bytes).await
     }
-    async fn delete_tagged(&self, key: &rtdb_blob::key::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<bool> { self.inner.delete_tagged(key, tag).await }
+    async fn delete_tagged(&self, key: &rtdb_blob::key::ObjectKey, tag: &rtdb_blob::Tag) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
     async fn read(&self, key: &rtdb_blob::key::ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<bytes::Bytes> {
         self.inner.read(key, range, ctx).await
     }
@@ -207,7 +207,7 @@ impl rtdb_blob::BlobStore for Marks {
         self.inner.stage(key, payload).await
     }
     async fn complete(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { self.inner.complete(token).await }
-    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<()> { self.inner.abort(token).await }
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> { self.inner.completed(token).await }
 }
 
@@ -298,7 +298,7 @@ impl Cell {
     pub async fn lose(&self, key: &rtdb_blob::key::ObjectKey) {
         let stored = rtdb_unit_store::unit_name::stored_key(key).unwrap();
         if let Ok(current) = self.leaf.head(&stored, &rtdb_blob::ReadContext::foreground()).await {
-            assert!(self.leaf.delete_tagged(&stored, &current.tag).await.unwrap(), "{key} is lost");
+            assert!(self.leaf.delete_tagged(&stored, &current.tag).await.unwrap().is_deleted(), "{key} is lost");
         }
     }
 

@@ -7,7 +7,7 @@ use crate::{
     error::Error,
     io_region::ReadContext,
     key::ObjectKey,
-    object::{CreateOutcome, ReplaceOutcome, StagePayload},
+    object::{AbortOutcome, CreateOutcome, DeleteOutcome, ReplaceOutcome, StagePayload},
     store::{BlobStore, list_all},
 };
 
@@ -49,7 +49,7 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
     // Staged upload: invisible until complete; aborted stage cannot complete.
     let aborted = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"aborted"))).await.unwrap();
     assert!(matches!(store.read(&k2, None, &ctx).await, Err(Error::MissingObject(_))));
-    store.abort(&aborted).await.unwrap();
+    assert_eq!(store.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
     assert!(store.complete(&aborted).await.is_err());
 
     let staged = store.stage(&k2, StagePayload::Bytes(Bytes::from_static(b"staged-ok"))).await.unwrap();
@@ -63,10 +63,11 @@ pub async fn exercise(store: &dyn BlobStore, prefix: &str) {
     let retained = store.get_tagged(&k1, &ctx).await.unwrap();
     assert_eq!(
         (deleted, retained),
-        (false, Some((Bytes::from_static(b"updated"), t2.clone()))),
+        (DeleteOutcome::Conflict, Some((Bytes::from_static(b"updated"), t2.clone()))),
         "a stale delete must report a conflict and preserve the replacement and its tag",
     );
-    assert!(store.delete_tagged(&k1, &t2).await.unwrap());
+    assert_eq!(store.delete_tagged(&k1, &t2).await.unwrap(), DeleteOutcome::Deleted);
+    assert_eq!(store.delete_tagged(&k1, &t2).await.unwrap(), DeleteOutcome::Missing);
     assert!(matches!(store.read(&k1, None, &ctx).await, Err(Error::MissingObject(_))));
 }
 

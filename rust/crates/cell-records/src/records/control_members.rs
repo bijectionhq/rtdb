@@ -208,7 +208,7 @@ impl MemberStanding<'_> {
     pub async fn withdraw(&self, expected: &Tag, now: Millis) -> Result<bool> {
         if self.pool.as_str() != CONTROL_POOL {
             let key = self.records.member_key(self.pool, self.node)?;
-            return self.records.members().delete_tagged(&key, expected).await;
+            return Ok(self.records.members().delete_tagged(&key, expected).await?.is_absent());
         }
         self.update_control(Some(expected), None, now).await
     }

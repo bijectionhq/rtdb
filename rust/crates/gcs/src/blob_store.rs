@@ -16,11 +16,12 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use http::{Method, Request};
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
-    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
-    ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
-    ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
-    StorageRoot, Tag, TaggedObject, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
+    ChildTail, CreateOutcome, DeleteOutcome, Durability, EraseOutcome, ExpectedObject,
+    ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage,
+    Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
+    RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, TaggedObject,
+    UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
     sha256,
@@ -152,7 +153,7 @@ impl GcsBlobStore {
             let status = response.status().as_u16();
             if !response.status().is_success() {
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_read_status(key, status, &text));
             }
             let ranges = response.headers().get_all("content-range");
             if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes())) {
@@ -207,7 +208,7 @@ impl GcsBlobStore {
             }
             if !response.status().is_success() {
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_read_status(key, status, &text));
             }
             let ranges = response.headers().get_all("content-range");
             if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes())) {
@@ -260,7 +261,7 @@ impl GcsBlobStore {
         let status = response.status().as_u16();
         if status != 200 {
             let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
+            return Err(map_read_status(key, status, &text));
         }
         let JsonObject(page): JsonObject<GcsListResponse> = response.json().await.map_err(|error| Error::Remote {
             key: key.to_string(),
@@ -705,6 +706,11 @@ fn conditional_generation(tag: &Tag) -> Result<&str> {
     Ok(&tag.0)
 }
 
+fn is_missing_bucket(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("bucket does not exist") || lower.contains("no such bucket")
+}
+
 fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     match status {
         404 => Error::MissingObject(key.to_string()),
@@ -715,10 +721,19 @@ fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     }
 }
 
-/// The error of a failed write. A `503` may follow the write it answers, so unlike a throttled read it proves nothing.
+fn map_read_status(key: &ObjectKey, status: u16, body: &str) -> Error {
+    if status == 404 && is_missing_bucket(body) {
+        return Error::Remote { key: key.to_string(), message: format!("HTTP 404 (missing bucket): {body}") };
+    }
+    map_status(key, status, body)
+}
+
+/// The error of a failed write or cancellation. A `503` or `408` may follow the write it answers,
+/// so unlike a throttled read it proves nothing. A `404` on an upload/replace/session call names
+/// a missing bucket or ended session rather than a conditional conflict.
 fn map_write_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     match status {
-        503 => Error::Remote { key: key.to_string(), message: format!("HTTP {status}: {body}") },
+        404 | 408 | 503 => Error::Remote { key: key.to_string(), message: format!("HTTP {status}: {body}") },
         _ => map_status(key, status, body),
     }
 }
@@ -777,7 +792,7 @@ impl BlobStore for GcsBlobStore {
                 .send_authed(key, Method::POST, &url, bytes, &[("content-type", "application/octet-stream")])
                 .await?;
             let status = response.status().as_u16();
-            if status == 412 || status == 404 {
+            if status == 412 {
                 return Ok(ReplaceOutcome::Conflict);
             }
             if !response.status().is_success() {
@@ -792,7 +807,7 @@ impl BlobStore for GcsBlobStore {
         }).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let key = key.clone();
         let tag = tag.clone();
         let store = self.clone();
@@ -805,8 +820,16 @@ impl BlobStore for GcsBlobStore {
             url.query_pairs_mut().append_pair("ifGenerationMatch", generation);
             let response = store.send_authed(key, Method::DELETE, &url, Bytes::new(), &[]).await?;
             match response.status().as_u16() {
-                200 | 204 | 404 => Ok(true),
-                412 => Ok(false),
+                200 | 204 => Ok(DeleteOutcome::Deleted),
+                412 => Ok(DeleteOutcome::Conflict),
+                404 => {
+                    let text = response.text().await.unwrap_or_default();
+                    if is_missing_bucket(&text) {
+                        Err(map_write_status(key, 404, &text))
+                    } else {
+                        Ok(DeleteOutcome::Missing)
+                    }
+                }
                 status => {
                     let text = response.text().await.unwrap_or_default();
                     Err(map_write_status(key, status, &text))
@@ -832,7 +855,7 @@ impl BlobStore for GcsBlobStore {
             let status = response.status().as_u16();
             if !response.status().is_success() {
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_read_status(key, status, &text));
             }
             let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
                 key: key.to_string(),
@@ -916,7 +939,7 @@ impl BlobStore for GcsBlobStore {
             let status = response.status().as_u16();
             if status != 200 {
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(prefix, status, &text));
+                return Err(map_read_status(prefix, status, &text));
             }
             let page: GcsChildResponse = response.json().await.map_err(|error| Error::Remote {
                 key: prefix.to_string(), message: error.to_string(),
@@ -941,7 +964,7 @@ impl BlobStore for GcsBlobStore {
             let (digest, offset, tail) = match store.upload_chunks(key, &session_url, payload).await {
                 Ok(uploaded) => uploaded,
                 Err(upload) => return match store.cancel_resumable(key, &session_url).await {
-                    Ok(()) => Err(upload),
+                    Ok(_) => Err(upload),
                     Err(abort) => Err(Error::MultipartAbort { upload: Box::new(upload), abort: Box::new(abort) }),
                 },
             };
@@ -968,7 +991,7 @@ impl BlobStore for GcsBlobStore {
     }
 
     /// Cancels or confirms the end of the exact GCS resumable session via DELETE.
-    async fn abort(&self, token: &UploadToken) -> Result<()> {
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let token = token.clone();
         let store = self.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
@@ -1051,7 +1074,7 @@ impl GcsBlobStore {
         let status = response.status().as_u16();
         if !response.status().is_success() {
             let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
+            return Err(map_write_status(key, status, &text));
         }
         let location = response.headers().get("location").and_then(|value| value.to_str().ok())
             .ok_or_else(|| session_error(key, "GCS resumable initiation returned no Location header"))?;
@@ -1110,7 +1133,7 @@ impl GcsBlobStore {
             let status = response.status().as_u16();
             if status != 308 {
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_write_status(key, status, &text));
             }
             let acknowledged = response.headers().get("range")
                 .and_then(|value| value.to_str().ok())
@@ -1133,36 +1156,96 @@ impl GcsBlobStore {
             format!("bytes {offset}-{}/{size}", size - 1)
         };
         let length = tail.len().to_string();
-        let response = self.send_authed(
+        let response = match self.send_authed(
             key, Method::PUT, url, tail,
             &[("content-length", &length), ("content-range", &range)],
-        ).await?;
+        ).await {
+            Ok(response) => response,
+            Err(error) => {
+                if error.is_unknown_write() {
+                    if let Some(outcome) = self.probe_resumable(key, url, size).await {
+                        return Ok(outcome);
+                    }
+                }
+                return Err(error);
+            }
+        };
         let status = response.status().as_u16();
         if status == 412 {
             return Ok(CreateOutcome::Occupied);
         }
+        if matches!(status, 404 | 410) {
+            let text = response.text().await.unwrap_or_default();
+            return Err(Error::Closed(format!(
+                "GCS resumable upload session ended for {key}: HTTP {status}: {text}"
+            )));
+        }
         if !response.status().is_success() {
             let text = response.text().await.unwrap_or_default();
-            return Err(map_write_status(key, status, &text));
+            let error = map_write_status(key, status, &text);
+            if error.is_unknown_write() {
+                if let Some(outcome) = self.probe_resumable(key, url, size).await {
+                    return Ok(outcome);
+                }
+            }
+            return Err(error);
         }
-        let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
+        let meta: GcsObjectMeta = match response.json().await {
+            Ok(meta) => meta,
+            Err(error) => {
+                if let Some(outcome) = self.probe_resumable(key, url, size).await {
+                    return Ok(outcome);
+                }
+                return Err(Error::Remote {
+                    key: key.to_string(),
+                    message: error.to_string(),
+                });
+            }
+        };
         if gcs_size(meta.size.as_deref(), key)? != size {
             return Err(session_error(key, "GCS finalized a different size from the staged object"));
         }
         Ok(CreateOutcome::Created(gcs_tag(&meta, key)?))
     }
 
-    async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<()> {
+    /// Queries the status of a GCS resumable session via `Content-Range: bytes */*` after an
+    /// ambiguous finalization reply. Settles only on an unambiguous `200`/`201` (with matching
+    /// size and live generation) or `412 Precondition Failed`; `308`, `404`/`410`, or transport
+    /// errors return `None` so the caller preserves the unknown-write outcome.
+    async fn probe_resumable(&self, key: &ObjectKey, url: &Url, expected_size: u64) -> Option<CreateOutcome> {
+        let response = self
+            .send_authed(
+                key,
+                Method::PUT,
+                url,
+                Bytes::new(),
+                &[("content-length", "0"), ("content-range", "bytes */*")],
+            )
+            .await
+            .ok()?;
+        let status = response.status().as_u16();
+        if status == 412 {
+            return Some(CreateOutcome::Occupied);
+        }
+        if !matches!(status, 200 | 201) {
+            return None;
+        }
+        let meta: GcsObjectMeta = response.json().await.ok()?;
+        if gcs_size(meta.size.as_deref(), key).ok()? != expected_size {
+            return None;
+        }
+        Some(CreateOutcome::Created(gcs_tag(&meta, key).ok()?))
+    }
+
+    async fn cancel_resumable(&self, key: &ObjectKey, url: &Url) -> Result<AbortOutcome> {
         let response = self.send_authed(key, Method::DELETE, url, Bytes::new(), &[]).await?;
         match response.status().as_u16() {
-            499 | 404 | 410 => Ok(()),
-            _ if response.status().is_success() => Ok(()),
+            499 => Ok(AbortOutcome::Revoked),
+            404 | 410 | 412 => Ok(AbortOutcome::AlreadyEnded),
+            _ if response.status().is_success() => Ok(AbortOutcome::AlreadyEnded),
             status => {
                 let text = response.text().await.unwrap_or_default();
-                Err(map_status(key, status, &text))
+                Err(map_write_status(key, status, &text))
             }
         }
     }
@@ -1263,7 +1346,10 @@ impl RetentionHolds for GcsBlobStore {
             let status = response.status().as_u16();
             if !response.status().is_success() {
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                if status == 404 && !is_missing_bucket(&text) {
+                    return Err(Error::MissingObject(key.to_string()));
+                }
+                return Err(map_write_status(key, status, &text));
             }
             Ok(())
         }).await
@@ -1332,7 +1418,7 @@ impl BlobRetirement for GcsBlobStore {
         }).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         BlobStore::delete_tagged(self, key, tag).await
     }
 }
@@ -1498,7 +1584,7 @@ mod tests {
         assert!(matches!(opened.profile.versioning, Versioning::Versioned(_)));
         let key = ObjectKey::new("staged/item").unwrap();
         let token = opened.immutable.stage(&key, StagePayload::Bytes(Bytes::from_static(b"abc"))).await.unwrap();
-        opened.immutable.abort(&token).await.unwrap();
+        assert_eq!(opened.immutable.abort(&token).await.unwrap(), AbortOutcome::Revoked);
         server.await.unwrap();
     }
 

@@ -2,7 +2,7 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
-use rtdb_blob::{CreateOutcome, Error, Holds, IoRegion, ObjectKey, ReadContext, ReplaceOutcome, StorageRoot, Versioning};
+use rtdb_blob::{CreateOutcome, DeleteOutcome, Error, Holds, IoRegion, ObjectKey, ReadContext, ReplaceOutcome, StorageRoot, Versioning};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
@@ -193,7 +193,7 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         assert_eq!(provider.registers.get_if_changed(&key, &tag, &ReadContext::foreground()).await.unwrap(),
             rtdb_blob::TaggedObject::Unchanged);
         assert_eq!(provider.registers.replace(&key, &tag, Bytes::from_static(b"rtdb")).await.unwrap(), ReplaceOutcome::Conflict);
-        assert!(!provider.registers.delete_tagged(&key, &tag).await.unwrap());
+        assert_eq!(provider.registers.delete_tagged(&key, &tag).await.unwrap(), DeleteOutcome::Conflict);
         let (body, current) = provider.registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap();
         assert_eq!(body, "next");
         assert_ne!(tag, current);
@@ -202,8 +202,8 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         assert!(matches!(provider.registers.get_tagged(&key, &ReadContext::foreground()).await, Err(Error::Remote { .. })));
         assert!(matches!(provider.registers.create(&key, Bytes::from_static(b"rtdb")).await, Err(Error::PermissionDenied { .. })));
         assert!(matches!(provider.registers.replace(&key, &current, Bytes::from_static(b"rtdb")).await, Err(Error::PermissionDenied { .. })));
-        assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
-        assert!(provider.registers.delete_tagged(&key, &current).await.unwrap());
+        assert_eq!(provider.registers.delete_tagged(&key, &current).await.unwrap(), DeleteOutcome::Deleted);
+        assert_eq!(provider.registers.delete_tagged(&key, &current).await.unwrap(), DeleteOutcome::Missing);
         let ctx = ReadContext::foreground();
         assert!(matches!(provider.registers.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));
         assert!(matches!(provider.registers.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));

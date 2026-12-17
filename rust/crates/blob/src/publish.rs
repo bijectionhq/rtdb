@@ -75,9 +75,13 @@ pub async fn publish_file(
     create_content(store, key, Bytes::from(bytes), digest).await
 }
 
-/// Completes a staged upload and verifies stored content identity on `Occupied`. A failed completion may have landed: a
-/// lost reply, or a resend that finds its upload already consumed. The stored content decides it too. Where that does
-/// not hold the expected bytes, the completion's own error stands, because the upload may still complete.
+/// Completes a staged upload and verifies stored content identity on `Occupied` or an unknown
+/// completion outcome (`Error::Remote`, `Error::Io`, or `OutcomeUnknown`). Definite refusals
+/// (`PermissionDenied`, `Closed`, `ForeignUploadToken`, `IoLaneFull`, `MissingObject`, etc.) are
+/// returned immediately without reading back, so an aborted or unauthorized token never succeeds
+/// merely because matching bytes exist. When an unknown completion finds different bytes at the
+/// key, `Error::ConflictingObject` is surfaced directly; if the object is absent or unreadable,
+/// the completion's own unknown error stands because the upload may still finish in flight.
 pub async fn publish_staged(
     store: &dyn BlobStore,
     token: &UploadToken,
@@ -90,7 +94,14 @@ pub async fn publish_staged(
             Ok(Published { digest: expected_digest, size: expected_size, tag, version: None })
         }
         Ok(CreateOutcome::Occupied) => verify_occupied(store, token.key(), expected_digest, expected_size).await,
-        Err(error) => verify_occupied(store, token.key(), expected_digest, expected_size).await.map_err(|_| error),
+        Err(error) if error.is_unknown_write() => {
+            match verify_occupied(store, token.key(), expected_digest, expected_size).await {
+                Ok(published) => Ok(published),
+                Err(conflict @ Error::ConflictingObject(_)) => Err(conflict),
+                Err(_) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
     }
 }
 

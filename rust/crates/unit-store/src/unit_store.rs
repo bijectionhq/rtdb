@@ -984,8 +984,9 @@ impl UnitStore {
         self.inner.replace(key, tag, bytes).await
     }
 
-    /// Deletes the register `key` iff its tag is still `tag`, or confirms it is already absent.
-    pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    /// Deletes the register `key` iff its tag is still `tag`, reporting whether it was deleted,
+    /// already absent, or conflicted with another tag.
+    pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
         raw_family(key)?;
         self.inner.delete_tagged(key, tag).await
     }
@@ -1451,7 +1452,7 @@ impl ProviderBackend {
         Ok(UploadOutcome::Written)
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
         match KeyFamily::of(key)?.space() {
             FamilySpace::Register => self.registers.delete_tagged(key, tag).await,
             FamilySpace::Unit | FamilySpace::Immutable => Err(Error::InvalidKey(key.to_string())),
@@ -1510,7 +1511,7 @@ impl ProviderBackend {
             FamilySpace::Register => {
                 let ctx = ReadContext::foreground();
                 if let Some((_, tag)) = self.registers.get_tagged(key, &ctx).await? {
-                    if !self.registers.delete_tagged(key, &tag).await? {
+                    if !self.registers.delete_tagged(key, &tag).await?.is_absent() {
                         return Err(Error::Remote { key: key.to_string(), message: "The register changed during deletion".into() });
                     }
                 }
@@ -1542,7 +1543,7 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
         Err(Error::Unsupported("read-tiers adapter is read-only".into()))
     }
 
-    async fn delete_tagged(&self, _key: &ObjectKey, _tag: &rtdb_blob::Tag) -> Result<bool> {
+    async fn delete_tagged(&self, _key: &ObjectKey, _tag: &rtdb_blob::Tag) -> Result<rtdb_blob::DeleteOutcome> {
         Err(Error::Unsupported("read-tiers adapter is read-only".into()))
     }
 
@@ -1586,7 +1587,7 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
         Err(Error::Unsupported("read-tiers adapter is read-only".into()))
     }
 
-    async fn abort(&self, _token: &rtdb_blob::UploadToken) -> Result<()> {
+    async fn abort(&self, _token: &rtdb_blob::UploadToken) -> Result<rtdb_blob::AbortOutcome> {
         Err(Error::Unsupported("read-tiers adapter is read-only".into()))
     }
 

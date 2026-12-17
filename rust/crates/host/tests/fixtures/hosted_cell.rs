@@ -233,7 +233,7 @@ impl HostedCell {
         for unit in units {
             let key = space.join(unit).unwrap();
             let meta = self.leaf.head(&key, &ctx).await.unwrap();
-            assert!(self.leaf.delete_tagged(&key, &meta.tag).await.unwrap(), "{unit} is lost");
+            assert!(self.leaf.delete_tagged(&key, &meta.tag).await.unwrap().is_deleted(), "{unit} is lost");
         }
     }
 

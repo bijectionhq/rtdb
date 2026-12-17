@@ -73,7 +73,11 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
             assert!(list.contains("maxresults=1&prefix=contract%2f"));
             assert_eq!(list.contains("&marker=next "), name == "beta");
         }
-        for (tag, status) in [("e1", "412 Precondition Failed"), ("e2", "202 Accepted")] {
+        for (tag, status) in [
+            ("e1", "412 Precondition Failed"),
+            ("e2", "202 Accepted"),
+            ("e2", "404 Not Found"),
+        ] {
             let delete = fixture_request(&listener).await;
             assert!(delete.request.starts_with("delete /cont/contract/alpha "));
             assert_eq!(delete.header("if-match"), Some(format!("\"{tag}\"").as_str()));
@@ -263,7 +267,7 @@ async fn azure_a_server_error_leaves_a_conditional_write_unknown() {
         assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Remote { .. })));
         assert_eq!(store.create(&key, body()).await.unwrap(), CreateOutcome::Occupied);
         assert_eq!(store.replace(&key, &tag, body()).await.unwrap(), ReplaceOutcome::Conflict);
-        assert!(!store.delete_tagged(&key, &tag).await.unwrap());
+        assert_eq!(store.delete_tagged(&key, &tag).await.unwrap(), DeleteOutcome::Conflict);
         assert!(matches!(store.create(&key, body()).await, Err(Error::IoLaneFull)));
         assert!(matches!(store.replace(&key, &tag, body()).await, Err(Error::IoLaneFull)));
         assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::IoLaneFull)));
@@ -428,4 +432,73 @@ fn azure_inventory_enforces_both_returned_and_requested_limits() {
     assert!(matches!(read(1, 2), Err(Error::Remote { .. })));
     assert!(matches!(read(2, 1), Err(Error::Remote { .. })));
     assert_eq!(read(2, 2).unwrap().0.len(), 2);
+}
+
+#[tokio::test]
+async fn azure_discriminates_409_and_404_error_codes_on_conditional_lifecycle() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", "").await;
+        respond(&listener, "409 Conflict", "x-ms-error-code: BlobAlreadyExists\r\n", "").await;
+        respond(&listener, "409 Conflict", "x-ms-error-code: BlobImmutableDueToPolicy\r\n", "").await;
+        respond(&listener, "409 Conflict", "x-ms-error-code: ContainerBeingDeleted\r\n", "").await;
+        respond(&listener, "409 Conflict", "x-ms-error-code: BlobImmutableDueToPolicy\r\n", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: ContainerNotFound\r\n", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: ContainerNotFound\r\n", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: ContainerNotFound\r\n", "").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("cond").unwrap();
+        let tag = Tag("\"e1\"".into());
+        let body = || Bytes::from_static(b"v");
+        assert_eq!(store.create(&key, body()).await.unwrap(), CreateOutcome::Occupied);
+        assert!(matches!(store.create(&key, body()).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.replace(&key, &tag, body()).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Remote { .. })));
+        assert_eq!(store.replace(&key, &tag, body()).await.unwrap(), ReplaceOutcome::Conflict);
+        assert!(matches!(store.replace(&key, &tag, body()).await, Err(Error::Remote { .. })));
+        assert_eq!(store.delete_tagged(&key, &tag).await.unwrap(), DeleteOutcome::Missing);
+        assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Remote { .. })));
+        assert!(matches!(
+            store.read(&key, None, &ReadContext::foreground()).await,
+            Err(Error::Remote { .. })
+        ));
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[tokio::test]
+async fn azure_abort_outcomes_and_stage_partial_failure_cleanup() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", "").await;
+        // 1. Stage a single block, then abort when already gone (AlreadyEnded) and on 503 (Remote).
+        let block = fixture_request(&listener).await;
+        let id = block.block_id();
+        block.reply("201 Created", "", "").await;
+        respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
+        respond(&listener, "200 OK", "", &uncommitted_xml(&id)).await;
+        respond(&listener, "503 Server Busy", "", "").await;
+        // 2. Stage 1 block that fails with 503 -> cleanup runs and fails with 503 -> MultipartAbort.
+        let failed_block = fixture_request(&listener).await;
+        failed_block.reply("503 Server Busy", "", "").await;
+        respond(&listener, "503 Server Busy", "", "").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("staged").unwrap();
+        let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"data"))).await.unwrap();
+        assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded);
+        assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
+        let empty = store.stage(&key, StagePayload::Bytes(Bytes::new())).await.unwrap();
+        assert!(matches!(store.abort(&empty).await, Err(Error::Remote { .. })));
+        let err = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"fail"))).await.unwrap_err();
+        assert!(matches!(err, Error::MultipartAbort { .. }), "{err:?}");
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

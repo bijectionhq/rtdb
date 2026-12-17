@@ -548,7 +548,7 @@ mod tests {
         // agent still holds its old tag.
         let key = records.member_key(&pool, &node).unwrap();
         let current = records.members().read(&key).await.unwrap().unwrap();
-        assert!(records.members().delete_tagged(&key, &current.tag).await.unwrap());
+        assert!(records.members().delete_tagged(&key, &current.tag).await.unwrap().is_deleted());
         assert!(records.members().read(&key).await.unwrap().is_none());
 
         // Next renewal sees Conflict against an ABSENT record and rejoins via Absent-CAS without
@@ -638,7 +638,7 @@ mod tests {
                 if matches!(outcome, ReplaceOutcome::Replaced(_)) { self.lose(key)?; }
                 Ok(outcome)
             }
-            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<bool> { self.inner.delete_tagged(key, tag).await }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
             async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
             async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
             async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
@@ -647,7 +647,7 @@ mod tests {
             }
             async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
             async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
-            async fn abort(&self, token: &UploadToken) -> BlobResult<()> { self.inner.abort(token).await }
+            async fn abort(&self, token: &UploadToken) -> BlobResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
             async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
         }
 

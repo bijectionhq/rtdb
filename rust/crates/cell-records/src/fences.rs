@@ -401,7 +401,7 @@ impl FenceLineages {
                 return Ok(());
             }
             if current.issuer().store_epoch >= rebuilt.issuer().store_epoch
-                || !self.store.delete_tagged(&key, &existing.tag).await.map_err(register_error)?
+                || !self.store.delete_tagged(&key, &existing.tag).await.map_err(register_error)?.is_absent()
             {
                 return Err(registers_unavailable());
             }

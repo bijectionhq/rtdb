@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_store::register::{CasOutcome, RegisterStore};
+use rtdb_store::register::{CasOutcome, DeleteOutcome, RegisterStore};
 
 #[tokio::test]
 async fn create_and_compare_and_swap_follow_the_observed_tag() {
@@ -22,9 +22,10 @@ async fn create_and_compare_and_swap_follow_the_observed_tag() {
         rtdb_blob::TaggedObject::Changed(value, tag) if value == second && tag == current));
 
     let latest = store.cas(key, Some(&current), third.clone()).await.unwrap().applied().unwrap();
-    assert!(!store.delete_tagged(key, &current).await.unwrap());
+    assert_eq!(store.delete_tagged(key, &current).await.unwrap(), DeleteOutcome::Conflict);
     assert_eq!(store.get_tagged(key).await.unwrap(), Some((third, latest.clone())));
-    assert!(store.delete_tagged(key, &latest).await.unwrap());
+    assert_eq!(store.delete_tagged(key, &latest).await.unwrap(), DeleteOutcome::Deleted);
+    assert_eq!(store.delete_tagged(key, &latest).await.unwrap(), DeleteOutcome::Missing);
     assert_eq!(store.get_tagged(key).await.unwrap(), None);
 }
 
@@ -193,7 +194,7 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
         &self,
         key: &rtdb_blob::ObjectKey,
         tag: &rtdb_blob::Tag,
-    ) -> rtdb_blob::error::Result<bool> {
+    ) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> {
         let fault = self.faults.lock().pop_front();
         match fault {
             Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
@@ -202,15 +203,15 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
         }
         let mut objects = self.objects.lock();
         match objects.get(key) {
-            None => Ok(true),
+            None => Ok(rtdb_blob::DeleteOutcome::Missing),
             Some(current) if Self::tag(current) == *tag => {
                 objects.remove(key);
                 if matches!(fault, Some(WriteFault::LandedThenUnknown)) {
                     return Err(Self::remote_unknown(key));
                 }
-                Ok(true)
+                Ok(rtdb_blob::DeleteOutcome::Deleted)
             }
-            Some(_) => Ok(false),
+            Some(_) => Ok(rtdb_blob::DeleteOutcome::Conflict),
         }
     }
 
@@ -264,7 +265,7 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
         self.inner.complete(token).await
     }
 
-    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<()> {
+    async fn abort(&self, token: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> {
         self.inner.abort(token).await
     }
 
@@ -308,8 +309,9 @@ async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_
         CasOutcome::Conflict,
         "delayed replace under pre-ABA tag cannot clobber A2",
     );
-    assert!(
-        !reg.delete_tagged(&key, &tag_a1).await.unwrap(),
+    assert_eq!(
+        reg.delete_tagged(&key, &tag_a1).await.unwrap(),
+        DeleteOutcome::Conflict,
         "delayed delete under pre-ABA tag cannot remove A2",
     );
     assert!(matches!(
@@ -322,13 +324,13 @@ async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_
     ));
 
     // Delete A2 and recreate A3 with identical value "A".
-    assert!(reg.delete_tagged(&key, &tag_a2).await.unwrap());
+    assert_eq!(reg.delete_tagged(&key, &tag_a2).await.unwrap(), DeleteOutcome::Deleted);
     let tag_a3 = reg.create(&key, &"A".to_owned()).await.unwrap().applied().unwrap();
     let obs_a3 = reg.read_identified(&key).await.unwrap().unwrap();
     assert_ne!(obs_a2.write, obs_a3.write);
     assert_ne!(tag_a2, tag_a3);
     assert_eq!(reg.cas(&key, Some(&tag_a2), &"D".to_owned()).await.unwrap(), CasOutcome::Conflict);
-    assert!(!reg.delete_tagged(&key, &tag_a2).await.unwrap());
+    assert_eq!(reg.delete_tagged(&key, &tag_a2).await.unwrap(), DeleteOutcome::Conflict);
     assert!(matches!(
         reg.read_if_changed(&key, &tag_a2).await.unwrap(),
         RegisterRead::Changed(tagged) if tagged.value == "A" && tagged.tag == tag_a3,

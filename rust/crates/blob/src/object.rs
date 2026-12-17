@@ -38,6 +38,41 @@ pub enum ReplaceOutcome {
     Conflict,
 }
 
+/// Outcome of a single-send conditional tagged delete (`BlobStore::delete_tagged`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeleteOutcome {
+    /// The object matched `tag` and was removed by this call.
+    Deleted,
+    /// The object was already absent (`404` / `NotFound`); this call removed nothing and cannot
+    /// rule out an intervening `tag -> B -> deleted` transition.
+    Missing,
+    /// Another version occupies the key (`412`); this call removed nothing.
+    Conflict,
+}
+
+impl DeleteOutcome {
+    /// Whether this call itself matched `tag` and removed the object.
+    pub fn is_deleted(self) -> bool {
+        matches!(self, Self::Deleted)
+    }
+
+    /// Whether the key is absent after the call (either deleted by this call or already missing).
+    pub fn is_absent(self) -> bool {
+        matches!(self, Self::Deleted | Self::Missing)
+    }
+}
+
+/// Evidence returned by revoking a staged upload (`BlobStore::abort`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AbortOutcome {
+    /// This call revoked the active staged upload; no future `complete` of this token can publish.
+    Revoked,
+    /// The staged upload had already ended (aborted, expired, or consumed by completion).
+    /// Callers settling an upload intent must still inspect the target key to determine whether
+    /// completion won before cancellation.
+    AlreadyEnded,
+}
+
 /// Opaque continuation token for unordered paged listing.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ListContinuation(String);

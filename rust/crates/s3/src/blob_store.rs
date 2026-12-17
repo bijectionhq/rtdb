@@ -36,11 +36,12 @@ use sha2::{Digest, Sha256};
 use logkeeper_net::{CompleteS3Read, Continuation, ListError, list_page};
 use logkeeper_proto::TaggedObject;
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
-    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
-    ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
-    ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
-    StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
+    ChildTail, CreateOutcome, DeleteOutcome, Durability, EraseOutcome, ExpectedObject,
+    ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage,
+    Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
+    RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, UploadToken,
+    VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
     sha256, strong_entity_tag,
@@ -595,14 +596,42 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
     }
 }
 
-/// The error of a failed write. Only `409 ConditionalRequestConflict`, `429` and a denial prove that it was not applied.
-/// S3 may answer a `503` after it applied the write, so a throttled write is as unknown as any other `5xx`.
+fn is_conditional_conflict<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
+    condition_status(error) == Some(409)
+        && error.as_service_error().is_none_or(|service| {
+            matches!(
+                service.code(),
+                None | Some("ConditionalRequestConflict" | "OperationAborted")
+            )
+        })
+}
+
+/// The error of a failed single-send write or abort. Only `409 ConditionalRequestConflict`
+/// (`OperationAborted`), `429` and a denial prove that it was not applied. S3 may answer a `503`
+/// or `408` after it applied the write, so those stay `Error::Remote` (unknown).
 fn map_write_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
-    let refused = matches!(condition_status(&error), Some(409 | 429));
+    let refused = condition_status(&error) == Some(429) || is_conditional_conflict(&error);
     let message = describe_sdk_error(&error);
     match map_sdk_error(key, error) {
         Error::IoLaneFull | Error::Remote { .. } if refused => Error::IoLaneFull,
         Error::IoLaneFull => Error::Remote { key: key.to_string(), message },
+        error => error,
+    }
+}
+
+/// The error of a single-send `CompleteMultipartUpload`. Unlike single-PUT conditional writes, S3
+/// documents `409` on `CompleteMultipartUpload` as ambiguous under concurrent completion, so only
+/// `429` and denials prove non-application; `409`, `NoSuchUpload`, `408`, `5xx` and HTTP 200 XML
+/// errors all leave the completion outcome unknown (`Error::Remote`).
+fn map_multipart_complete_error<E: ProvideErrorMetadata + StdError + 'static>(
+    key: &ObjectKey,
+    error: SdkError<E>,
+) -> Error {
+    let refused = condition_status(&error) == Some(429);
+    let message = describe_sdk_error(&error);
+    match map_sdk_error(key, error) {
+        Error::IoLaneFull | Error::Remote { .. } if refused => Error::IoLaneFull,
+        Error::IoLaneFull | Error::MissingObject(_) => Error::Remote { key: key.to_string(), message },
         error => error,
     }
 }
@@ -842,7 +871,7 @@ impl BlobStore for S3BlobStore {
         }).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let physical = self.physical_key(key)?;
         let tag = require_strong_etag(key, Some(&tag.0))?;
         let key = key.clone();
@@ -853,9 +882,9 @@ impl BlobStore for S3BlobStore {
                 .if_match(tag.0)
                 .customize().config_override(single_send()).send().await
             {
-                Ok(_) => Ok(true),
-                Err(error) if condition_status(&error) == Some(404) => Ok(true),
-                Err(error) if condition_status(&error) == Some(412) => Ok(false),
+                Ok(_) => Ok(DeleteOutcome::Deleted),
+                Err(error) if condition_status(&error) == Some(404) => Ok(DeleteOutcome::Missing),
+                Err(error) if condition_status(&error) == Some(412) => Ok(DeleteOutcome::Conflict),
                 Err(error) => Err(map_write_error(&key, error)),
             }
         }).await
@@ -1021,7 +1050,7 @@ impl BlobStore for S3BlobStore {
                     }
                     Err(upload_err) => {
                         match abort_multipart(&client, &bucket, &physical, &key_owned, &upload_id).await {
-                            Ok(()) => Err(upload_err),
+                            Ok(_) => Err(upload_err),
                             Err(abort_err) => Err(Error::MultipartAbort {
                                 upload: Box::new(upload_err),
                                 abort: Box::new(abort_err),
@@ -1047,7 +1076,7 @@ impl BlobStore for S3BlobStore {
             .await
     }
 
-    async fn abort(&self, token: &UploadToken) -> Result<()> {
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let payload = self.decode_token::<IgnoredAny>(token)?;
         let physical = self.physical_key(token.key())?;
         let client = self.client.clone();
@@ -1123,11 +1152,12 @@ impl BlobStore for S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let ctx = ReadContext::foreground();
-        self.io.run_async(&ctx, async move {
+        let _ = self.io.run_async(&ctx, async move {
             abort_multipart(&client, &bucket, &physical, &key, &upload_id)
                 .await
         }).await?;
-        // An abort reply alone cannot rule out in-flight parts or completion.
+        // An abort reply (even after ListParts confirms NoSuchUpload) cannot rule out an
+        // already-executing CompleteMultipartUpload finishing concurrently on S3.
         Ok(ForkCancellation::Unconfirmed)
     }
 }
@@ -1198,9 +1228,10 @@ async fn upload_parts(
     Ok((parts, digest, total_size))
 }
 
-/// Completes the upload create-only. The client may resend it: an upload ID completes at most once, so a resend writes
-/// nothing more. Its refusal then proves nothing, because `412` may name this upload's own object and `NoSuchUpload`
-/// this upload's own completion. The caller compares the stored content.
+/// Completes the upload create-only in a single send (`single_send()`). Disabling SDK retries
+/// ensures a lost reply or HTTP 200 XML error stays `Error::Remote` (unknown) rather than turning
+/// an internal resend into `412` (`Occupied`) or `NoSuchUpload`. Callers settle `Occupied` and
+/// `Error::Remote` by comparing stored content.
 async fn complete_multipart(
     client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, parts: Vec<UploadedPart>,
 ) -> Result<CreateOutcome> {
@@ -1224,12 +1255,14 @@ async fn complete_multipart(
         .upload_id(upload_id)
         .if_none_match("*")
         .multipart_upload(multipart)
+        .customize()
+        .config_override(single_send())
         .send()
         .await
     {
         Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(key, out.e_tag())?)),
         Err(error) if condition_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
-        Err(error) => Err(map_write_error(key, error)),
+        Err(error) => Err(map_multipart_complete_error(key, error)),
     }
 }
 
@@ -1254,7 +1287,7 @@ async fn upload_one_part(
         .body(ByteStream::from(bytes))
         .send()
         .await
-        .map_err(|error| map_sdk_error(key, error))?;
+        .map_err(|error| map_write_error(key, error))?;
     let etag = strong_entity_tag(out.e_tag()).ok_or_else(|| Error::Remote {
         key: key.to_string(),
         message: "UploadPart returned no strong ETag".into(),
@@ -1268,18 +1301,41 @@ async fn abort_multipart(
     physical: &ObjectKey,
     key: &ObjectKey,
     upload_id: &str,
-) -> Result<()> {
+) -> Result<AbortOutcome> {
     match client
         .abort_multipart_upload()
         .bucket(bucket)
         .key(physical.as_str())
         .upload_id(upload_id)
+        .customize()
+        .config_override(single_send())
         .send()
         .await
     {
-        Ok(_) => Ok(()),
-        Err(error) if missing_response(&error, &["NoSuchUpload"]) => Ok(()),
-        Err(error) => Err(map_sdk_error(key, error)),
+        Ok(_) => {}
+        Err(error) if missing_response(&error, &["NoSuchUpload"]) => {
+            return Ok(AbortOutcome::AlreadyEnded);
+        }
+        Err(error) => return Err(map_write_error(key, error)),
+    }
+    // Verify via ListParts that no concurrent UploadPart kept the upload alive on S3.
+    match client
+        .list_parts()
+        .bucket(bucket)
+        .key(physical.as_str())
+        .upload_id(upload_id)
+        .max_parts(1)
+        .customize()
+        .config_override(single_send())
+        .send()
+        .await
+    {
+        Err(error) if missing_response(&error, &["NoSuchUpload"]) => Ok(AbortOutcome::Revoked),
+        Ok(_) => Err(Error::Remote {
+            key: key.to_string(),
+            message: "S3 multipart upload remained active after AbortMultipartUpload".into(),
+        }),
+        Err(error) => Err(map_write_error(key, error)),
     }
 }
 
@@ -1490,7 +1546,7 @@ impl BlobRetirement for S3BlobStore {
             .await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         BlobStore::delete_tagged(self, key, tag).await
     }
 }
@@ -1655,7 +1711,7 @@ mod tests {
             match write {
                 Conditional::Create => store.create(&key, next).await.map(|outcome| matches!(outcome, CreateOutcome::Created(_))),
                 Conditional::Replace => store.replace(&key, &held, next).await.map(|outcome| outcome != ReplaceOutcome::Conflict),
-                Conditional::Delete => store.delete_tagged(&key, &held).await,
+                Conditional::Delete => store.delete_tagged(&key, &held).await.map(DeleteOutcome::is_deleted),
             }
         };
         tokio::time::timeout(Duration::from_secs(10), async {
@@ -2143,5 +2199,149 @@ mod tests {
         assert!(!s3_child_return_count_matches(&response.clone().key_count(3).build()));
         assert!(!s3_child_return_count_matches(&response.clone().key_count(-1).build()));
         assert!(!s3_child_return_count_matches(&response.build()));
+    }
+
+    /// `complete_multipart` sends once (`single_send`), so a `500`, `503`, `409`, `NoSuchUpload`, or
+    /// HTTP 200 XML `<Error>` stays `Error::Remote` (unknown) rather than retrying into a false `412`.
+    #[tokio::test]
+    async fn s3_complete_multipart_is_sent_once_and_preserves_unknown_outcomes() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let error = |code: &str| format!("<Error><Code>{code}</Code><Message>{code}</Message></Error>");
+        for (status, body, expected_occupied, expected_lane_full) in [
+            ("500 Internal Server Error", error("InternalError"), false, false),
+            ("503 Slow Down", error("SlowDown"), false, false),
+            ("409 Conflict", error("ConditionalRequestConflict"), false, false),
+            ("404 Not Found", error("NoSuchUpload"), false, false),
+            ("200 OK", error("InternalError"), false, false),
+            ("412 Precondition Failed", error("PreconditionFailed"), true, false),
+            ("429 Too Many Requests", error("TooManyRequests"), false, true),
+        ] {
+            let (mut listener, acceptance, http, origin) = fixture_origin().await;
+            let serve = async {
+                let mut connection = listener.accept().await.unwrap()
+                    .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
+                let replies = PROBES.into_iter().map(|(_, _, b)| ("200 OK", b.to_owned())).chain([
+                    (status, body.clone()),
+                    ("412 Precondition Failed", error("PreconditionFailed")),
+                ]);
+                for (reply_status, reply_body) in replies {
+                    let mut head = Vec::new();
+                    while !head.ends_with(b"\r\n\r\n") {
+                        let Ok(byte) = connection.read_u8().await else { return std::future::pending().await };
+                        head.push(byte);
+                    }
+                    let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                    let size = head.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()).unwrap_or(0);
+                    connection.read_exact(&mut vec![0; size]).await.unwrap();
+                    let response = format!(
+                        "HTTP/1.1 {reply_status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\n\r\n{reply_body}",
+                        reply_body.len()
+                    );
+                    connection.write_all(response.as_bytes()).await.unwrap();
+                }
+            };
+            let exercise = async {
+                let mut config = S3Config::new("test-bucket");
+                config.region = Some("us-east-1".into());
+                config.endpoint = Some(origin);
+                let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+                let key = ObjectKey::new("staged/item").unwrap();
+                let payload = S3UploadTokenPayload {
+                    upload_id: "u1".into(),
+                    parts: vec![UploadedPart { number: 1, etag: "\"p1\"".into(), sha256: sha256_b64(b"data") }],
+                    digest: sha256(b"data"),
+                    size: 4,
+                };
+                let token = UploadToken::mint(store.namespace().clone(), key, serde_json::to_vec(&payload).unwrap());
+                store.complete(&token).await
+            };
+            let outcome = tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::select! {
+                    _ = serve => panic!("complete_multipart resent after {status}"),
+                    outcome = exercise => outcome,
+                }
+            }).await.unwrap();
+            if expected_occupied {
+                assert_eq!(outcome.unwrap(), CreateOutcome::Occupied, "{status}");
+            } else if expected_lane_full {
+                assert!(matches!(outcome, Err(Error::IoLaneFull)), "{status}: {outcome:?}");
+            } else {
+                assert!(matches!(outcome, Err(Error::Remote { .. })), "{status}: {outcome:?}");
+            }
+        }
+    }
+
+    /// `abort_multipart` distinguishes active revocation (`204` + `ListParts NoSuchUpload`) from
+    /// already-ended uploads (`NoSuchUpload`), refuses still-active uploads (`ListParts 200`), and
+    /// maps interrupted cancellation (`503`) to `Error::Remote`.
+    #[tokio::test]
+    async fn s3_abort_verifies_upload_absence_and_surfaces_interrupted_cancellation() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let error = |code: &str| format!("<Error><Code>{code}</Code><Message>{code}</Message></Error>");
+        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let serve = async {
+            let mut connection = listener.accept().await.unwrap()
+                .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
+            let replies = PROBES.into_iter().map(|(_, _, b)| ("200 OK", b.to_owned())).chain([
+                // 1. Clean revoke: DELETE 204 + ListParts 404 NoSuchUpload -> Revoked
+                ("204 No Content", String::new()),
+                ("404 Not Found", error("NoSuchUpload")),
+                // 2. Already ended (completed or aborted): DELETE 404 NoSuchUpload -> AlreadyEnded
+                ("404 Not Found", error("NoSuchUpload")),
+                // 3. Still active after abort (in-flight part race): DELETE 204 + ListParts 200 -> Remote
+                ("204 No Content", String::new()),
+                ("200 OK", "<ListPartsResult><UploadId>u1</UploadId></ListPartsResult>".to_owned()),
+                // 4. Interrupted cancellation: DELETE 503 -> Remote (not IoLaneFull)
+                ("503 Slow Down", error("SlowDown")),
+            ]);
+            for (status, body) in replies {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { head.push(connection.read_u8().await.unwrap()); }
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                let size = head.lines().find_map(|line| line.strip_prefix("content-length:")?.trim().parse::<usize>().ok()).unwrap_or(0);
+                connection.read_exact(&mut vec![0; size]).await.unwrap();
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                connection.write_all(response.as_bytes()).await.unwrap();
+            }
+        };
+        let exercise = async {
+            let mut config = S3Config::new("test-bucket");
+            config.region = Some("us-east-1".into());
+            config.endpoint = Some(origin);
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            let key = ObjectKey::new("staged/item").unwrap();
+            let payload = S3UploadTokenPayload {
+                upload_id: "u1".into(),
+                parts: vec![UploadedPart { number: 1, etag: "\"p1\"".into(), sha256: sha256_b64(b"data") }],
+                digest: sha256(b"data"),
+                size: 4,
+            };
+            let token = UploadToken::mint(store.namespace().clone(), key, serde_json::to_vec(&payload).unwrap());
+            assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::Revoked);
+            assert_eq!(store.abort(&token).await.unwrap(), AbortOutcome::AlreadyEnded);
+            assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
+            assert!(matches!(store.abort(&token).await, Err(Error::Remote { .. })));
+        };
+        tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    #[test]
+    fn non_conflict_409_on_s3_write_is_not_classified_as_definite_busy() {
+        use aws_sdk_s3::{config::http::HttpResponse, error::ErrorMetadata, operation::put_object::PutObjectError, primitives::SdkBody};
+
+        let key = ObjectKey::new("key").unwrap();
+        let reply = |code: &str| {
+            let response = HttpResponse::new(409u16.try_into().unwrap(), SdkBody::empty());
+            let metadata = ErrorMetadata::builder().code(code).build();
+            SdkError::service_error(PutObjectError::generic(metadata), response)
+        };
+        assert!(matches!(map_write_error(&key, reply("ConditionalRequestConflict")), Error::IoLaneFull));
+        assert!(matches!(map_write_error(&key, reply("OperationAborted")), Error::IoLaneFull));
+        assert!(matches!(map_write_error(&key, reply("InvalidBucketState")), Error::Remote { .. }));
     }
 }

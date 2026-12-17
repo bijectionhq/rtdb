@@ -1049,7 +1049,7 @@ impl rtdb_blob::BlobStore for Listings {
     fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> StoreResult<CreateOutcome> { self.inner.create(key, bytes).await }
     async fn replace(&self, key: &ObjectKey, tag: &BlobTag, bytes: Bytes) -> StoreResult<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &BlobTag) -> StoreResult<bool> { self.inner.delete_tagged(key, tag).await }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &BlobTag) -> StoreResult<rtdb_blob::DeleteOutcome> { self.inner.delete_tagged(key, tag).await }
     async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> StoreResult<Bytes> { self.inner.read(key, range, ctx).await }
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> StoreResult<BlobMeta> { self.inner.head(key, ctx).await }
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> StoreResult<Option<(Bytes, BlobTag)>> { self.inner.get_tagged(key, ctx).await }
@@ -1061,7 +1061,7 @@ impl rtdb_blob::BlobStore for Listings {
     }
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> StoreResult<UploadToken> { self.inner.stage(key, payload).await }
     async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.inner.complete(token).await }
-    async fn abort(&self, token: &UploadToken) -> StoreResult<()> { self.inner.abort(token).await }
+    async fn abort(&self, token: &UploadToken) -> StoreResult<rtdb_blob::AbortOutcome> { self.inner.abort(token).await }
     async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.inner.completed(token).await }
 }
 

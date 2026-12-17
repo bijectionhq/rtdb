@@ -262,7 +262,7 @@ impl ForkStaging {
     /// Cancel an unstarted attempt or acknowledge an observed completion after collection.
     pub async fn settle(&self, attempt: Uuid, observed: &Tagged<ForkStagingPhase>) -> Result<()> {
         if observed.value.has_writers() { return Err(staging_pending()); }
-        if !self.register.delete_tagged(&self.key(attempt)?, &observed.tag).await? {
+        if !self.register.delete_tagged(&self.key(attempt)?, &observed.tag).await?.is_absent() {
             return Err(staging_pending());
         }
         Ok(())

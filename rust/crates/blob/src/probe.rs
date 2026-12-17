@@ -18,7 +18,7 @@ use crate::{
     io_region::ReadContext,
     key::ObjectKey,
     namespace::NamespaceId,
-    object::{BlobMeta, ChildPage, ChildRequest, CreateOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
+    object::{AbortOutcome, BlobMeta, ChildPage, ChildRequest, CreateOutcome, DeleteOutcome, ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
     store::BlobStore,
 };
 
@@ -106,7 +106,7 @@ impl BlobStore for Probed {
         self.inner.replace(key, tag, bytes).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         self.probe.write(key)?;
         self.inner.delete_tagged(key, tag).await
     }
@@ -157,7 +157,7 @@ impl BlobStore for Probed {
         self.inner.complete(token).await
     }
 
-    async fn abort(&self, token: &UploadToken) -> Result<()> { self.inner.abort(token).await }
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> { self.inner.abort(token).await }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
 
@@ -199,7 +199,7 @@ mod tests {
         probe.fail_next_write("objects/");
         assert!(store.delete_tagged(&key, &tag).await.is_err());
         assert!(store.get_tagged(&key, &ReadContext::foreground()).await.unwrap().is_some());
-        assert!(store.delete_tagged(&key, &tag).await.unwrap());
+        assert_eq!(store.delete_tagged(&key, &tag).await.unwrap(), DeleteOutcome::Deleted);
         assert_eq!(probe.failures(), 2);
     }
 

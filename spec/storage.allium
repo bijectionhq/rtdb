@@ -78,14 +78,20 @@
 -- Nonempty byte ranges require HTTP 206 and one Content-Range naming exactly the requested bytes.
 -- A known total size must cover the interval and the response body must have the requested length.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
--- A create, a tag replacement and a tagged delete are sent once, so an answer that the condition failed proves that the call changed nothing.
--- A lost reply or any 5xx leaves the write unknown, 503 included. Only a failed condition, a conflicting concurrent request (409), throttling before admission (429) and a denial prove that it was not applied.
--- An upload completes at most once, so its completion may be resent. No refusal of a completion proves that the upload did not complete.
--- An S3 denial by status or service code takes precedence over unchanged, occupied, conflict and retry outcomes.
+-- A create, a tag replacement, a tagged delete, an S3 multipart completion and an S3 multipart abort are each sent once, so an answer that the condition failed proves that the call changed nothing.
+-- A lost reply, a timeout (408) or any 5xx leaves a write or cancellation unknown, 503 included. Only a failed condition (412, or Azure 409 BlobAlreadyExists on create), an S3 conditional-write conflict (409 ConditionalRequestConflict or OperationAborted), throttling before admission (429) and a denial (401/403 or denial service code) prove that it was not applied.
+-- Non-conflict 409 responses (such as Azure BlobImmutableDueToPolicy, ContainerBeingDeleted or InvalidBlobType, or non-conditional S3 409 codes) never report Busy, Occupied or Conflict.
+-- Tagged deletion distinguishes Deleted, Missing (404 missing object) and Conflict (412 precondition failed); a missing bucket or container 404 (S3 NoSuchBucket, Azure ContainerNotFound, GCS missing bucket) never establishes Missing, Conflict or absence on reads, writes or deletions.
+-- On GCS conditional replace (`ifGenerationMatch`), 412 reports Conflict while 404 names a missing bucket and stays Remote.
+-- An S3 multipart completion is sent once; a lost reply, timeout, 409, NoSuchUpload, 5xx or HTTP 200 XML Error leaves the completion unknown and settles by verified content read-back in publish_staged, while definite refusals (denials, aborted/closed tokens, IoLaneFull) fail immediately without read-back.
+-- A GCS resumable finalization settles an ambiguous reply via one `Content-Range: bytes */*` status probe when GCS unambiguously answers 200/201 (matching size and live generation) or 412 (Occupied), keeps 308/404/410/transport failures unknown for content read-back, and treats an initial 404/410 as a definite ended-session refusal.
+-- An Azure staged upload whose block upload fails cleans up its own uncommitted blocks and reports MultipartAbort if cleanup fails; an Azure block-list refusal (`400 InvalidBlockList` / `InvalidBlockId`) is a definite refusal.
+-- Upload cancellation distinguishes Revoked from AlreadyEnded; S3 abort verifies upload absence via single-send ListParts (`NoSuchUpload`), Azure abort refuses zero-byte unrevocable tokens and verifies uncommitted block absence after `DELETE If-None-Match: *`, and GCS abort maps 499 to Revoked, 404/410/412/2xx to AlreadyEnded, and 503/408/5xx to Remote.
+-- Fork uploads whose provider cancellation is Unconfirmed (S3 and Azure) are never marked resolved on Occupied or abandoned while absent; late-upload and physical-erasure handling remains outside ordinary publication.
+-- An S3 denial by status (401/403) or service code takes precedence over unchanged, occupied, conflict and retry outcomes, and Logkeeper S3Objects refuses weak ETags (`W/`) and `"*"` in preconditions and replies.
 -- A denied response never establishes a missing lock configuration, an aborted upload or a settled deletion.
--- A bare S3 404 can establish absence, but a specific service code must identify the requested resource.
--- A missing bucket never proves an object, upload or lock configuration absent.
--- Logkeeper reads of directory heads, annexes and hints also refuse a missing bucket or version as evidence of key absence.
+-- A bare S3 404 can establish absence on object reads and deletes, but a specific service code must identify the requested resource; a missing bucket never proves an object, upload or lock configuration absent.
+-- Logkeeper reads of directory heads, annexes and hints also refuse a missing bucket or version as evidence of key absence, and Logkeeper `put_if(Matches)` and `delete_if_match` treat `404 NoSuchKey`/`NotFound` as Lost while keeping `404 NoSuchBucket` as Failed.
 -- S3 multipart completion sends each part's number, ETag and the base64 SHA-256 sent with that part.
 -- S3 staged uploads with tokens that lack part checksums can be aborted or checked for prior completion, and must be restaged to complete.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.

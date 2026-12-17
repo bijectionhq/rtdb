@@ -1609,7 +1609,7 @@ async fn install_verifies_each_sketch_page_it_fetches_concurrently_against_the_r
     let (stored, tag) = leaf.get_tagged(&tampered, &ctx).await.unwrap().expect("the sketch page is stored");
     let mut forged = stored.to_vec();
     *forged.last_mut().unwrap() ^= 1;
-    assert!(leaf.delete_tagged(&tampered, &tag).await.unwrap());
+    assert!(leaf.delete_tagged(&tampered, &tag).await.unwrap().is_deleted());
     assert!(matches!(leaf.create(&tampered, Bytes::from(forged)).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));
     assert!(install(3).await.is_err(), "a page whose stored bytes differ from the root's digest is refused, however it was fetched");
 }

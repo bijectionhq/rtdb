@@ -20,11 +20,12 @@ use chrono::Utc;
 use http::{Method, Request, header::HeaderMap};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome,
-    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
-    ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
-    ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
-    StorageRoot, Tag, TaggedObject, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
+    ChildTail, CreateOutcome, DeleteOutcome, Durability, EraseOutcome, ExpectedObject,
+    ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage,
+    Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome,
+    RetentionHolds, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, TaggedObject,
+    UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
     sha256, strong_entity_tag,
@@ -160,8 +161,9 @@ impl AzureBlobStore {
             let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &headers).await?;
             let status = response.status().as_u16();
             if !response.status().is_success() {
+                let headers = response.headers().clone();
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_read_status(key, status, &headers, &text));
             }
             let ranges = response.headers().get_all("content-range");
             if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes())) {
@@ -206,8 +208,9 @@ impl AzureBlobStore {
                 return Ok(TaggedObject::Unchanged);
             }
             if !response.status().is_success() {
+                let headers = response.headers().clone();
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_read_status(key, status, &headers, &text));
             }
             let ranges = response.headers().get_all("content-range");
             if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes())) {
@@ -525,6 +528,32 @@ async fn open_probed(
     Ok((store, profile))
 }
 
+fn azure_error_code<'a>(headers: &'a HeaderMap, body: &'a str) -> Option<&'a str> {
+    if let Some(code) = headers
+        .get("x-ms-error-code")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|code| !code.is_empty())
+    {
+        return Some(code);
+    }
+    let start = body.find("<Code>")? + "<Code>".len();
+    let end = body[start..].find("</Code>")?;
+    let code = body[start..start + end].trim();
+    (!code.is_empty()).then_some(code)
+}
+
+fn is_missing_blob(headers: &HeaderMap, body: &str) -> bool {
+    matches!(
+        azure_error_code(headers, body),
+        None | Some("BlobNotFound" | "BlockNotFound" | "BlobArchived")
+    )
+}
+
+fn is_blob_already_exists(headers: &HeaderMap, body: &str) -> bool {
+    azure_error_code(headers, body) == Some("BlobAlreadyExists")
+}
+
 fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     match status {
         404 => Error::MissingObject(key.to_string()),
@@ -535,10 +564,26 @@ fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     }
 }
 
-/// The error of a failed write. A `503` may follow the write it answers, so unlike a throttled read it proves nothing.
-fn map_write_status(key: &ObjectKey, status: u16, body: &str) -> Error {
+fn map_read_status(key: &ObjectKey, status: u16, headers: &HeaderMap, body: &str) -> Error {
+    if status == 404 && !is_missing_blob(headers, body) {
+        return Error::Remote {
+            key: key.to_string(),
+            message: format!("HTTP 404 ({:?}): {body}", azure_error_code(headers, body)),
+        };
+    }
+    map_status(key, status, body)
+}
+
+/// The error of a failed write or cancellation. A `503` or `408` may follow the write it answers,
+/// so unlike a throttled read it proves nothing. A `404` on a create/block/cancel write that does
+/// not name a missing blob (e.g. `ContainerNotFound`) stays `Error::Remote`.
+fn map_write_status(key: &ObjectKey, status: u16, headers: &HeaderMap, body: &str) -> Error {
     match status {
-        503 => Error::Remote { key: key.to_string(), message: format!("HTTP {status}: {body}") },
+        408 | 503 => Error::Remote { key: key.to_string(), message: format!("HTTP {status}: {body}") },
+        404 => Error::Remote {
+            key: key.to_string(),
+            message: format!("HTTP 404 ({:?}): {body}", azure_error_code(headers, body)),
+        },
         _ => map_status(key, status, body),
     }
 }
@@ -839,12 +884,16 @@ impl BlobStore for AzureBlobStore {
                 )
                 .await?;
             let status = response.status().as_u16();
-            if status == 409 || status == 412 {
+            if status == 412 {
                 return Ok(CreateOutcome::Occupied);
             }
             if !response.status().is_success() {
+                let headers = response.headers().clone();
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_write_status(key, status, &text));
+                if status == 409 && is_blob_already_exists(&headers, &text) {
+                    return Ok(CreateOutcome::Occupied);
+                }
+                return Err(map_write_status(key, status, &headers, &text));
             }
             Ok(CreateOutcome::Created(require_etag(key, response.headers())?))
         }).await
@@ -870,18 +919,22 @@ impl BlobStore for AzureBlobStore {
                 )
                 .await?;
             let status = response.status().as_u16();
-            if status == 404 || status == 409 || status == 412 {
+            if status == 412 {
                 return Ok(ReplaceOutcome::Conflict);
             }
             if !response.status().is_success() {
+                let headers = response.headers().clone();
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_write_status(key, status, &text));
+                if status == 404 && is_missing_blob(&headers, &text) {
+                    return Ok(ReplaceOutcome::Conflict);
+                }
+                return Err(map_write_status(key, status, &headers, &text));
             }
             Ok(ReplaceOutcome::Replaced(require_etag(key, response.headers())?))
         }).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let key = key.clone();
         let tag = tag.clone();
         let store = self.clone();
@@ -894,12 +947,23 @@ impl BlobStore for AzureBlobStore {
             let response = store
                 .send_authed(key, Method::DELETE, &url, Bytes::new(), &[("if-match", etag)])
                 .await?;
-            match response.status().as_u16() {
-                200 | 202 | 204 | 404 => Ok(true),
-                409 | 412 => Ok(false),
-                status => {
+            let status = response.status().as_u16();
+            match status {
+                200 | 202 | 204 => Ok(DeleteOutcome::Deleted),
+                412 => Ok(DeleteOutcome::Conflict),
+                404 => {
+                    let headers = response.headers().clone();
                     let text = response.text().await.unwrap_or_default();
-                    Err(map_write_status(key, status, &text))
+                    if is_missing_blob(&headers, &text) {
+                        Ok(DeleteOutcome::Missing)
+                    } else {
+                        Err(map_write_status(key, status, &headers, &text))
+                    }
+                }
+                _ => {
+                    let headers = response.headers().clone();
+                    let text = response.text().await.unwrap_or_default();
+                    Err(map_write_status(key, status, &headers, &text))
                 }
             }
         }).await
@@ -921,8 +985,9 @@ impl BlobStore for AzureBlobStore {
             let response = store.send_authed(key, Method::HEAD, &url, Bytes::new(), &[]).await?;
             let status = response.status().as_u16();
             if !response.status().is_success() {
+                let headers = response.headers().clone();
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_read_status(key, status, &headers, &text));
             }
             let size = response
                 .headers()
@@ -1021,7 +1086,27 @@ impl BlobStore for AzureBlobStore {
         self.io.run_async(&ReadContext::foreground(), async move {
             let key = &key;
             let physical = store.physical_key(key)?;
-            let (block_ids, digest, size) = store.put_blocks(key, &physical, Uuid::new_v4(), payload).await?;
+            let run_id = Uuid::new_v4();
+            let (block_ids, digest, size) = match store.put_blocks(key, &physical, run_id, payload).await {
+                Ok(staged) => staged,
+                Err((upload_err, uploaded_any)) => {
+                    if !uploaded_any {
+                        return Err(upload_err);
+                    }
+                    let run = run_id.simple().to_string();
+                    return match store.discard_uncommitted(key, |id| {
+                        base64::engine::general_purpose::STANDARD
+                            .decode(id)
+                            .is_ok_and(|bytes| bytes.starts_with(run.as_bytes()))
+                    }).await {
+                        Ok(_) => Err(upload_err),
+                        Err(abort_err) => Err(Error::MultipartAbort {
+                            upload: Box::new(upload_err),
+                            abort: Box::new(abort_err),
+                        }),
+                    };
+                }
+            };
 
             let opaque = serde_json::to_vec(&AzureUploadTokenPayload { block_ids, digest, size })
                 .map_err(|error| Error::Task(error.to_string()))?;
@@ -1040,20 +1125,22 @@ impl BlobStore for AzureBlobStore {
         }).await
     }
 
-    async fn abort(&self, token: &UploadToken) -> Result<()> {
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let token = token.clone();
         let store = self.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             let token = &token;
             let payload = store.decode_token(token)?;
-            let ids: HashSet<_> = payload.block_ids.iter().map(String::as_str).collect();
-            if store.discard_uncommitted(token.key(), |id| ids.contains(id)).await? {
-                return Ok(());
+            if payload.block_ids.is_empty() {
+                // Azure accepts `<BlockList/>` with no uncommitted blocks, so abort cannot revoke a
+                // zero-byte staged token while the blob is absent.
+                return Err(Error::Remote {
+                    key: token.key().to_string(),
+                    message: "Azure cannot revoke a zero-byte staged upload without uncommitted blocks".into(),
+                });
             }
-            Err(Error::Remote {
-                key: token.key().to_string(),
-                message: format!("Azure still reports uncommitted blocks for {}", token.key()),
-            })
+            let ids: HashSet<_> = payload.block_ids.iter().map(String::as_str).collect();
+            store.discard_uncommitted(token.key(), |id| ids.contains(id)).await
         }).await
     }
 
@@ -1091,7 +1178,10 @@ impl BlobStore for AzureBlobStore {
             let run_id = store.fork_block_run(token)?;
             let key = token.key();
             let physical = store.physical_key(key)?;
-            let (block_ids, digest, size) = store.put_blocks(key, &physical, run_id, payload).await?;
+            let (block_ids, digest, size) = store
+                .put_blocks(key, &physical, run_id, payload)
+                .await
+                .map_err(|(error, _)| error)?;
             expected.check(key, digest, size)?;
             store.commit_blocks(key, &block_ids).await
         }).await
@@ -1103,7 +1193,7 @@ impl BlobStore for AzureBlobStore {
         self.io.run_async(&ReadContext::foreground(), async move {
             let token = &token;
             let run = store.fork_block_run(token)?.simple().to_string();
-            store.discard_uncommitted(token.key(), |id| {
+            let _ = store.discard_uncommitted(token.key(), |id| {
                 base64::engine::general_purpose::STANDARD.decode(id).is_ok_and(|bytes| bytes.starts_with(run.as_bytes()))
             }).await?;
             // A delayed Put Block can recreate the same uncommitted ID after the block-list check.
@@ -1121,32 +1211,44 @@ impl AzureBlobStore {
 
     async fn put_blocks(
         &self, key: &ObjectKey, physical: &ObjectKey, run_id: Uuid, payload: StagePayload,
-    ) -> Result<(Vec<String>, [u8; 32], u64)> {
-        let url = self.blob_url(physical)?;
+    ) -> std::result::Result<(Vec<String>, [u8; 32], u64), (Error, bool)> {
+        let url = self.blob_url(physical).map_err(|error| (error, false))?;
         let mut ids = Vec::new();
         let mut digest = Sha256::new();
         let mut size = 0;
+        let mut attempted = false;
         match payload {
             StagePayload::Bytes(bytes) => {
                 for chunk in bytes.chunks(AZURE_BLOCK_BYTES) {
-                    ids.push(self.put_block(key, &url, run_id, ids.len(), bytes.slice_ref(chunk)).await?);
+                    attempted = true;
+                    let id = self
+                        .put_block(key, &url, run_id, ids.len(), bytes.slice_ref(chunk))
+                        .await
+                        .map_err(|error| (error, attempted))?;
+                    ids.push(id);
                     digest.update(chunk);
                     size += chunk.len() as u64;
                 }
             }
             StagePayload::File(path) => {
-                let mut file = File::open(&path).await.map_err(|error| Error::io(&path, error))?;
+                let mut file = File::open(&path).await.map_err(|error| (Error::io(&path, error), false))?;
                 let mut buffer = vec![0; AZURE_BLOCK_BYTES];
                 loop {
                     let mut filled = 0;
                     while filled < buffer.len() {
-                        let count = file.read(&mut buffer[filled..]).await.map_err(|error| Error::io(&path, error))?;
+                        let count = file.read(&mut buffer[filled..]).await
+                            .map_err(|error| (Error::io(&path, error), attempted))?;
                         if count == 0 { break; }
                         filled += count;
                     }
                     if filled == 0 { break; }
                     let chunk = &buffer[..filled];
-                    ids.push(self.put_block(key, &url, run_id, ids.len(), Bytes::copy_from_slice(chunk)).await?);
+                    attempted = true;
+                    let id = self
+                        .put_block(key, &url, run_id, ids.len(), Bytes::copy_from_slice(chunk))
+                        .await
+                        .map_err(|error| (error, attempted))?;
+                    ids.push(id);
                     digest.update(chunk);
                     size += filled as u64;
                 }
@@ -1165,8 +1267,9 @@ impl AzureBlobStore {
         let response = self.send_authed(key, Method::PUT, &url, bytes, &[]).await?;
         if !response.status().is_success() {
             let status = response.status().as_u16();
+            let headers = response.headers().clone();
             let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
+            return Err(map_write_status(key, status, &headers, &text));
         }
         Ok(block_id)
     }
@@ -1192,37 +1295,72 @@ impl AzureBlobStore {
             )
             .await?;
         let status = response.status().as_u16();
-        if status == 409 || status == 412 {
+        if status == 412 {
             return Ok(CreateOutcome::Occupied);
         }
         if !response.status().is_success() {
+            let headers = response.headers().clone();
             let text = response.text().await.unwrap_or_default();
-            return Err(map_write_status(key, status, &text));
+            if status == 409 && is_blob_already_exists(&headers, &text) {
+                return Ok(CreateOutcome::Occupied);
+            }
+            if status == 400
+                && matches!(
+                    azure_error_code(&headers, &text),
+                    None | Some("InvalidBlockList" | "InvalidBlockId")
+                )
+            {
+                return Err(Error::Closed(format!("Azure rejected staged block list for {key}: {text}")));
+            }
+            return Err(map_write_status(key, status, &headers, &text));
         }
         Ok(CreateOutcome::Created(require_etag(key, response.headers())?))
     }
 
-    async fn discard_uncommitted(&self, key: &ObjectKey, belongs_to_upload: impl Fn(&str) -> bool) -> Result<bool> {
+    async fn discard_uncommitted(&self, key: &ObjectKey, belongs_to_upload: impl Fn(&str) -> bool) -> Result<AbortOutcome> {
         let physical = self.physical_key(key)?;
         let url = self.blob_url(&physical)?;
         let blocks = self.uncommitted_blocks(key, &url).await?;
         if !blocks.iter().any(|block| belongs_to_upload(&block.name)) {
-            return Ok(true);
+            return Ok(AbortOutcome::AlreadyEnded);
         }
         if blocks.iter().any(|block| !belongs_to_upload(&block.name)) {
-            return Ok(false);
+            return Err(Error::Remote {
+                key: key.to_string(),
+                message: format!("Azure uncommitted blocks for {key} include another upload"),
+            });
         }
 
         // Azure can delete an uncommitted-only blob as a whole. The precondition protects
         // a committed blob that wins the race. Only the block inventory proves absence.
         let response = self.send_authed(key, Method::DELETE, &url, Bytes::new(), &[("if-none-match", "*")]).await?;
         let status = response.status().as_u16();
-        if !matches!(status, 200 | 202 | 204 | 404 | 412) {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
+        let deleted_uncommitted = match status {
+            200 | 202 | 204 => true,
+            412 => false,
+            404 => {
+                let headers = response.headers().clone();
+                let text = response.text().await.unwrap_or_default();
+                if is_missing_blob(&headers, &text) {
+                    false
+                } else {
+                    return Err(map_write_status(key, status, &headers, &text));
+                }
+            }
+            _ => {
+                let headers = response.headers().clone();
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_write_status(key, status, &headers, &text));
+            }
+        };
         let blocks = self.uncommitted_blocks(key, &url).await?;
-        Ok(!blocks.iter().any(|block| belongs_to_upload(&block.name)))
+        if blocks.iter().any(|block| belongs_to_upload(&block.name)) {
+            return Err(Error::Remote {
+                key: key.to_string(),
+                message: format!("Azure still reports uncommitted blocks for {key}"),
+            });
+        }
+        Ok(if deleted_uncommitted { AbortOutcome::Revoked } else { AbortOutcome::AlreadyEnded })
     }
 
     async fn uncommitted_blocks(&self, key: &ObjectKey, url: &Url) -> Result<Vec<UncommittedBlock>> {
@@ -1230,8 +1368,13 @@ impl AzureBlobStore {
         url.query_pairs_mut().append_pair("comp", "blocklist").append_pair("blocklisttype", "uncommitted");
         let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
         let status = response.status().as_u16();
+        let headers = response.headers().clone();
         if status == 404 {
-            return Ok(Vec::new());
+            let text = response.text().await.unwrap_or_default();
+            if is_missing_blob(&headers, &text) {
+                return Ok(Vec::new());
+            }
+            return Err(map_read_status(key, status, &headers, &text));
         }
         let text = response.text().await.map_err(|error| Error::Remote {
             key: key.to_string(), message: error.to_string(),
@@ -1363,8 +1506,12 @@ impl RetentionHolds for AzureBlobStore {
                 .await?;
             let status = response.status().as_u16();
             if !response.status().is_success() {
+                let headers = response.headers().clone();
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                if status == 404 && is_missing_blob(&headers, &text) {
+                    return Err(Error::MissingObject(key.to_string()));
+                }
+                return Err(map_write_status(key, status, &headers, &text));
             }
             Ok(())
         }).await
@@ -1461,7 +1608,7 @@ impl BlobRetirement for AzureBlobStore {
         }).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         BlobStore::delete_tagged(self, key, tag).await
     }
 }

@@ -1790,7 +1790,7 @@ mod tests {
         assert_eq!(view.by_writer_key([0; 32], now), MemberStatus::Unknown);
         assert!(matches!(membership.placement_capacity(&pool, now), crate::pool_envelope::PlacementCapacity::Available(_)));
 
-        assert!(records.members().delete_tagged(&key, &tag).await.unwrap());
+        assert!(records.members().delete_tagged(&key, &tag).await.unwrap().is_deleted());
         publish(&membership, &registers, &pool, wall.as_ref()).await;
         let view = membership.pool(&pool).unwrap();
         assert_eq!(view.by_node(&unreadable, now), MemberStatus::Absent);
@@ -1806,7 +1806,7 @@ mod tests {
         assert_eq!(view.by_node(&unreadable, now), MemberStatus::Unknown);
         assert!(view.adverts.get(&unreadable).is_some());
 
-        assert!(records.members().delete_tagged(&key, &tag).await.unwrap());
+        assert!(records.members().delete_tagged(&key, &tag).await.unwrap().is_deleted());
         publish(&membership, &registers, &pool, wall.as_ref()).await;
         let view = membership.pool(&pool).unwrap();
         assert_eq!(view.by_node(&unreadable, now), MemberStatus::Absent);

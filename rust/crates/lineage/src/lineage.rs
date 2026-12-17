@@ -236,7 +236,7 @@ impl Manifest {
                 if self.swap(store, &observed, encode(&tombstone)?).await? { return Ok(()); }
                 continue;
             }
-            if store.delete_tagged(&key, tag).await? { return Ok(()); }
+            if store.delete_tagged(&key, tag).await?.is_absent() { return Ok(()); }
         }
     }
 }

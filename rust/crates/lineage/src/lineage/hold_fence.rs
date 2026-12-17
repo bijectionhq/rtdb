@@ -761,7 +761,7 @@ pub(crate) async fn retire_slot(
         after = Some(next);
     }
     destroy.await?;
-    if let Some((_, tag)) = slot && !store.delete_tagged(&slot_key(family)?, &tag).await? {
+    if let Some((_, tag)) = slot && !store.delete_tagged(&slot_key(family)?, &tag).await?.is_absent() {
         return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED,
             "The family fence changed during retirement"));
     }

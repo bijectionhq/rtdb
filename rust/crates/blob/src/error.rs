@@ -141,6 +141,19 @@ impl Error {
     pub fn probe_refused(provider: impl Into<String>, reason: impl Into<String>) -> Self {
         Self::ProbeRefused { provider: provider.into(), reason: reason.into() }
     }
+
+    /// Whether this error leaves a write or cancellation outcome unknown (the provider may have
+    /// applied it or may still apply it), as opposed to a definite non-application refusal.
+    pub fn is_unknown_write(&self) -> bool {
+        match self {
+            Self::Remote { .. } | Self::Io { .. } => true,
+            Self::Anomaly(anomaly) => matches!(
+                anomaly.kind,
+                Kind::Unavailable(UnavailableKind::OutcomeUnknown)
+            ),
+            _ => false,
+        }
+    }
 }
 
 impl From<Error> for rtdb_value::error::Anomaly {

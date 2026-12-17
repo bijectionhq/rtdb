@@ -19,11 +19,12 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome,
-    ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
-    ListContinuation, ListPage, LocalFile, LocalFiles, Locality, NamespaceId, ObjectKey,
-    OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome, RetirementHandle, StageExpiry,
-    StagePayload, StorageRoot, Tag, UploadToken, Versioning,
+    AbortOutcome, BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest,
+    ChildTail, CreateOutcome, DeleteOutcome, EraseOutcome, ExpectedObject, ForkCancellation,
+    ForkUploadId, ForkUploadToken, Holds, IoRegion, ListContinuation, ListPage, LocalFile,
+    LocalFiles, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile, ReadContext,
+    ReplaceOutcome, RetirementHandle, StageExpiry, StagePayload, StorageRoot, Tag, UploadToken,
+    Versioning,
     error::{Error, Result},
     reader_sha256, sha256,
 };
@@ -218,12 +219,15 @@ fn link_create_only(root: &Path, staged: &Path, dest: &Path, apple_sync: AppleSy
     }
 }
 
-fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<()> {
+fn abort_stage(root: &Path, stage_id: Uuid, apple_sync: AppleSync) -> Result<AbortOutcome> {
     let stage_dir = root.join(STAGE_DIR);
     let stage_path = stage_dir.join(stage_id.simple().to_string());
     match fs::remove_file(&stage_path) {
-        Ok(()) => sync_directory(&stage_dir, apple_sync).map_err(|error| Error::io(&stage_dir, error)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Ok(()) => {
+            sync_directory(&stage_dir, apple_sync).map_err(|error| Error::io(&stage_dir, error))?;
+            Ok(AbortOutcome::Revoked)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(AbortOutcome::AlreadyEnded),
         Err(error) => Err(Error::io(&stage_path, error)),
     }
 }
@@ -424,7 +428,7 @@ impl BlobStore for FsBlobStore {
         }).await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let root = Arc::clone(&self.root);
         let key = key.clone();
         let tag = tag.clone();
@@ -438,18 +442,20 @@ impl BlobStore for FsBlobStore {
                 let caller = Arc::new(());
                 let current = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
                     Ok(meta) => meta,
-                    Err(Error::MissingObject(_)) => return Ok(true),
+                    Err(Error::MissingObject(_)) => return Ok(DeleteOutcome::Missing),
                     Err(error) => return Err(error),
                 };
                 if current.tag != tag {
-                    return Ok(false);
+                    return Ok(DeleteOutcome::Conflict);
                 }
                 match fs::remove_file(&dest) {
                     Ok(()) => {
                         sync_publication_parents(&dest, &root, apple_sync)?;
-                        Ok(true)
+                        Ok(DeleteOutcome::Deleted)
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        Ok(DeleteOutcome::Missing)
+                    }
                     Err(error) => Err(Error::io(&dest, error)),
                 }
             })
@@ -711,7 +717,7 @@ impl BlobStore for FsBlobStore {
         }).await
     }
 
-    async fn abort(&self, token: &UploadToken) -> Result<()> {
+    async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> {
         let generation = decode_token(token, &self.namespace)?;
         let root = self.root.clone();
         let apple_sync = self.apple_sync;
@@ -778,7 +784,13 @@ impl BlobStore for FsBlobStore {
             expected.check(&key, digest, size)?;
             let _guard = lock.lock();
             let marker = stage_path(&root, stage_id);
-            fs::metadata(&marker).map_err(|error| Error::io(&marker, error))?;
+            fs::metadata(&marker).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    Error::Closed(format!("fork upload for {key} was cancelled"))
+                } else {
+                    Error::io(&marker, error)
+                }
+            })?;
             let created = link_create_only(&root, staged.path(), &root.join(key.as_str()), apple_sync)?;
             abort_stage(&root, stage_id, apple_sync)?;
             Ok(if created { CreateOutcome::Created(object_metadata::tag(stage_id)) } else { CreateOutcome::Occupied })
@@ -790,7 +802,7 @@ impl BlobStore for FsBlobStore {
         let root = self.root.clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
-        self.io.run(&ReadContext::foreground(), move || {
+        let _ = self.io.run(&ReadContext::foreground(), move || {
             let _guard = lock.lock();
             abort_stage(&root, stage_id, apple_sync)
         }).await?;
@@ -828,7 +840,7 @@ impl BlobRetirement for FsBlobStore {
             .await
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         BlobStore::delete_tagged(self, key, tag).await
     }
 }
@@ -1046,8 +1058,9 @@ mod tests {
         let CreateOutcome::Created(old) = one.create(&key, bytes.clone()).await.unwrap() else { panic!() };
         let ReplaceOutcome::Replaced(next) = two.replace(&key, &old, bytes.clone()).await.unwrap() else { panic!() };
         assert_ne!(old, next);
-        assert!(!BlobRetirement::delete_tagged(two.as_ref(), &key, &old).await.unwrap());
-        assert!(BlobRetirement::delete_tagged(two.as_ref(), &key, &next).await.unwrap());
+        assert_eq!(BlobRetirement::delete_tagged(two.as_ref(), &key, &old).await.unwrap(), DeleteOutcome::Conflict);
+        assert_eq!(BlobRetirement::delete_tagged(two.as_ref(), &key, &next).await.unwrap(), DeleteOutcome::Deleted);
+        assert_eq!(BlobRetirement::delete_tagged(two.as_ref(), &key, &next).await.unwrap(), DeleteOutcome::Missing);
         let CreateOutcome::Created(current) = one.create(&key, bytes).await.unwrap() else { panic!() };
         assert_ne!(current, old);
         drop((one, two));
@@ -1064,7 +1077,8 @@ mod tests {
         let key = ObjectKey::new("upload").unwrap();
         let bytes = Bytes::from_static(b"same");
         let aborted = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
-        opened.immutable.abort(&aborted).await.unwrap();
+        assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
+        assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::AlreadyEnded);
         let active = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
         let _retirement = config.open_retirement(IoRegion::new(), &storage_root).await.unwrap();
         let other_writer = config.open(IoRegion::new(), &storage_root).await.unwrap();

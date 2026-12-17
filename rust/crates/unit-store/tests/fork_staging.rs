@@ -208,7 +208,7 @@ impl BlobStore for RecordingProvider {
         Ok(out)
     }
 
-    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
         self.inner.delete_tagged(key, tag).await
     }
 
@@ -234,7 +234,7 @@ impl BlobStore for RecordingProvider {
     }
 
     async fn complete(&self, _: &UploadToken) -> Result<CreateOutcome> { unreachable!() }
-    async fn abort(&self, _: &UploadToken) -> Result<()> { unreachable!() }
+    async fn abort(&self, _: &UploadToken) -> Result<rtdb_blob::AbortOutcome> { unreachable!() }
     async fn completed(&self, _: &UploadToken) -> Result<Option<BlobMeta>> { unreachable!() }
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {

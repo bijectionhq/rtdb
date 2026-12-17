@@ -962,7 +962,7 @@ impl DueRegisters<'_> {
                     DueSelection::Ready(ready) => work.push(ready),
                     DueSelection::Retired { .. } => {
                         if let Some((_, tag)) = self.store.get_tagged(key).await?
-                            && self.store.delete_tagged(key, &tag).await?
+                            && self.store.delete_tagged(key, &tag).await?.is_deleted()
                         {
                             tracing::warn!(code = %rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, %key, "Removed a retired due time-index entry");
                         }
@@ -1441,7 +1441,7 @@ impl DueRegisters<'_> {
                 self.remove_invitation(&work).await?;
             }
             let cleared = if index.value.is_empty() {
-                self.store.delete_tagged(&key, &index.tag).await?
+                self.store.delete_tagged(&key, &index.tag).await?.is_absent()
             } else {
                 cas_env(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
             };
@@ -1586,7 +1586,7 @@ mod tests {
         fn namespace(&self) -> &NamespaceId { self.0.namespace() }
         async fn create(&self, key: &ObjectKey, bytes: Bytes) -> StoreResult<CreateOutcome> { self.0.create(key, bytes).await }
         async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> StoreResult<ReplaceOutcome> { self.0.replace(key, tag, bytes).await }
-        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> StoreResult<bool> { self.0.delete_tagged(key, tag).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> StoreResult<rtdb_blob::DeleteOutcome> { self.0.delete_tagged(key, tag).await }
         async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> StoreResult<Bytes> { self.0.read(key, range, ctx).await }
         async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> StoreResult<BlobMeta> { self.0.head(key, ctx).await }
         async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> StoreResult<Option<(Bytes, Tag)>> { self.0.get_tagged(key, ctx).await }
@@ -1595,7 +1595,7 @@ mod tests {
         }
         async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> StoreResult<UploadToken> { self.0.stage(key, payload).await }
         async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.0.complete(token).await }
-        async fn abort(&self, token: &UploadToken) -> StoreResult<()> { self.0.abort(token).await }
+        async fn abort(&self, token: &UploadToken) -> StoreResult<rtdb_blob::AbortOutcome> { self.0.abort(token).await }
         async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.0.completed(token).await }
     }
 
