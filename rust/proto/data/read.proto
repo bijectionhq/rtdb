@@ -251,6 +251,8 @@ message Query {
       ValidSelect valid = 8;
       Staged staged = 9;
     }
+    // Each component ranks its own top 128 whatever the limit, so every page cuts one ranking.
+    // A component's ranking leaves its limit, projection and cursor unset.
     repeated Component components = 1;
     Projection project = 2;
     uint32 limit = 3;

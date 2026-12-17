@@ -1754,7 +1754,7 @@ mod tests {
                 table: Some(proto::Table { schema: "app".into(), name: name.into() }),
                 places: vec![bytes::Bytes::from_static(b"public")],
                 weight: 1.0,
-                rank: Some(Rank::Text(Text { index: "words".into(), query: "fox".into(), limit: 1, ..Default::default() })),
+                rank: Some(Rank::Text(Text { index: "words".into(), query: "fox".into(), ..Default::default() })),
                 ..Default::default()
             };
             let fusion = |second: &str| proto::Query {

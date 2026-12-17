@@ -168,7 +168,8 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFo
     /// Rows with their scores, best first.
     Ranked(RankedPage<R, D>),
     Nearest { page: RankedPage<R, D>, served: VectorServed },
-    Fused { page: RankedPage<FusedHit<R>, D>, served: Vec<Option<VectorServed>>, footprints: Vec<ReadFootprint<D>> },
+    /// `truncated` holds one flag per component: its ranking continued past the fusion depth.
+    Fused { page: RankedPage<FusedHit<R>, D>, served: Vec<Option<VectorServed>>, truncated: Vec<bool>, footprints: Vec<ReadFootprint<D>> },
     Described(crate::read::Described),
     EmptyRange { first_occupied: Option<rtdb_value::coord::Version> },
 }

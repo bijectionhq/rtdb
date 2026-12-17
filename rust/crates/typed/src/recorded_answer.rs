@@ -158,7 +158,7 @@ enum AnswerValue<'a> {
     AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
     ApproximateVector { rows: Vec<(Row, F64)>, resume: Option<LogicalPosition<'a>>, mode: Nearness, bound: F64, examined: u64 },
     Fused { rows: Vec<(&'a TableName, Row, F64, &'a [Option<u32>])>,
-        resume: Option<&'a crate::query::RankedPosition>, served: Vec<Option<(Nearness, bool, F64, u64)>> },
+        resume: Option<&'a crate::query::RankedPosition>, served: Vec<Option<(Nearness, bool, F64, u64)>>, truncated: &'a [bool] },
 }
 
 impl RecordedAnswer {
@@ -743,10 +743,11 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
             rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
             resume: logical_rank_resume(page), mode: served.mode, bound: served.bound, examined: served.examined,
         },
-        Answer::Fused { page, served, .. } => AnswerValue::Fused {
+        Answer::Fused { page, served, truncated, .. } => AnswerValue::Fused {
             rows: page.rows.iter().map(|(hit, score)| (&hit.table, projected(&hit.row.0), *score, hit.ranks.as_slice())).collect(),
             resume: page.resume.as_ref().map(|cursor| &cursor.position),
             served: served.iter().map(|served| served.map(|report| (report.mode, report.exact, report.bound, report.examined))).collect(),
+            truncated,
         },
         _ => return Ok(None),
     };
@@ -831,7 +832,7 @@ mod tests {
         }], Vec::new()).unwrap();
         let component = FuseComponent {
             predicate: predicate.clone(), rank: FuseRank::Text { index: "words".into(), query: "fox".into() },
-            weight: F64(1.0), window: 4, staged,
+            weight: F64(1.0), staged,
         };
         let query = Query {
             predicate,

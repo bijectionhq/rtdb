@@ -9,6 +9,7 @@ use super::{Answer, Nearness, Projection, Query, RankOrder, RankedPage, RankedWi
 use crate::{filter::Predicate, model::{F32, F64, Row, TableName}};
 
 pub const MAX_FUSE_COMPONENTS: usize = 32;
+/// The depth of every component's ranking, whatever the fused limit or page.
 pub const MAX_FUSE_WINDOW: u32 = 128;
 const RANK_OFFSET: f64 = 60.0;
 
@@ -31,14 +32,13 @@ pub struct FuseComponent {
     pub predicate: Predicate,
     pub rank: FuseRank,
     pub weight: F64,
-    pub window: u32,
     pub staged: Staged,
 }
 
 impl FuseComponent {
     fn query(&self) -> Query {
         let project = Projection::All;
-        let limit = self.window;
+        let limit = MAX_FUSE_WINDOW;
         let shape = match &self.rank {
             FuseRank::Text { index, query } => Shape::Text {
                 index: index.clone(), query: query.clone(), project, limit, after: None,
@@ -81,8 +81,8 @@ impl Query {
         if !(2..=MAX_FUSE_COMPONENTS).contains(&components.len()) {
             return Err("Fusion requires 2 to 32 components".into());
         }
-        if *limit > MAX_FUSE_WINDOW || components.iter().any(|component| component.window > MAX_FUSE_WINDOW) {
-            return Err("Fusion windows are bounded by 128".into());
+        if *limit > MAX_FUSE_WINDOW {
+            return Err("A fused page holds at most 128 hits".into());
         }
         if components.iter().any(|component| !component.weight.0.is_finite() || component.weight.0 < 0.0)
             || components.iter().all(|component| component.weight.0 == 0.0)
@@ -114,6 +114,7 @@ impl Query {
         let mut candidates = BTreeMap::new();
         let mut footprints = Vec::with_capacity(components.len());
         let mut served = Vec::with_capacity(components.len());
+        let mut truncated = Vec::with_capacity(components.len());
         for (index, (component, answer)) in components.iter().zip(answers).enumerate() {
             let (page, vector) = match answer {
                 Answer::Ranked(page) => (page, None),
@@ -121,6 +122,7 @@ impl Query {
                 _ => unreachable!("a fusion component answers a ranked window"),
             };
             served.push(vector);
+            truncated.push(page.resume.is_some());
             footprints.push(page.footprint);
             let table = &component.predicate.table;
             for (position, ((row, extra), _)) in page.rows.into_iter().enumerate() {
@@ -155,7 +157,7 @@ impl Query {
         let mut window = match generation {
             Some(generation) => {
                 let ranks: Vec<_> = candidates.iter().map(|(key, _, score, ranks)| (key, score, ranks)).collect();
-                let ranking = self.ranked_digest(cut, project, *limit, (3u8, components, ranks));
+                let ranking = self.ranked_digest(cut, project, *limit, (3u8, components, &truncated, ranks));
                 RankedWindow::new(RankOrder::Fused, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
             }
             None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
@@ -173,14 +175,14 @@ impl Query {
         let rows = rows.into_iter().map(|((row, (table, extra, ranks)), score)| {
             (FusedHit { table, row: (row, extra), ranks }, score)
         }).collect();
-        Ok(Answer::Fused { page: RankedPage { rows, resume, footprint }, served, footprints })
+        Ok(Answer::Fused { page: RankedPage { rows, resume, footprint }, served, truncated, footprints })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::query::ReadFootprint;
+    use crate::query::{RankedCursor, RankedPosition, ReadFootprint};
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
@@ -196,7 +198,6 @@ mod tests {
             predicate: predicate.clone(),
             rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
             weight: F64(weight),
-            window: 4,
             staged: Staged::default(),
         }).collect();
         let mut query = Query {
@@ -243,7 +244,7 @@ mod tests {
         FuseComponent {
             predicate: predicate.clone(),
             rank: FuseRank::Text { index: "search".into(), query: "fox".into() },
-            weight: F64(weight), window: 4, staged: Staged::default(),
+            weight: F64(weight), staged: Staged::default(),
         }
     }
 
@@ -320,6 +321,29 @@ mod tests {
     }
 
     #[test]
+    fn each_component_ranks_to_the_fusion_depth_and_reports_a_cut_ranking() {
+        let docs = predicate("docs");
+        let query = fused(vec![component(&docs, 1.0), component(&docs, 1.0)], 1);
+        for component in query.fuse_queries().unwrap() {
+            let Shape::Text { limit, .. } = component.shape else { unreachable!() };
+            assert_eq!(limit, MAX_FUSE_WINDOW);
+        }
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let mut continued = window(&docs, &["x"]);
+        let Answer::Ranked(page) = &mut continued else { unreachable!() };
+        page.resume = Some(RankedCursor {
+            cut: cut.basis, generation: [1; 32], ranking: [2; 32],
+            position: RankedPosition {
+                table: None, score: F64(1.0), cell: 0, id: b"x".to_vec(), place: b"one".to_vec(),
+                version: rtdb_value::coord::Version(0), ordinal: 0, valid_from: 0,
+            },
+        });
+        let Answer::Fused { truncated, .. } = query.fuse_rank(cut, None, [window(&docs, &["x"]), continued]).unwrap()
+            else { unreachable!() };
+        assert_eq!(truncated, [false, true]);
+    }
+
+    #[test]
     fn fusion_keeps_every_component_footprint_and_only_combines_shared_selections() {
         let table = TableName::new("app", "docs").unwrap();
         let predicate = Predicate {
@@ -330,7 +354,6 @@ mod tests {
             predicate: predicate.clone(),
             rank: FuseRank::Text { index: format!("index{number}"), query: "fox".into() },
             weight: F64(if number == 3 { 0.0 } else { 1.0 }),
-            window: 4,
             staged: Staged::default(),
         }).collect();
         let mut query = Query {

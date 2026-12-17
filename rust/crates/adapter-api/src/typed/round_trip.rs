@@ -366,13 +366,13 @@ fn codec_round_trips_every_typed_query_shape() {
                 FuseComponent {
                     predicate: selection_predicate(),
                     rank: FuseRank::Text { index: "terms".into(), query: "raven".into() },
-                    weight: F64(1.0), window: 3, staged: Default::default(),
+                    weight: F64(1.0), staged: Default::default(),
                 },
                 FuseComponent {
                     predicate: Predicate { table: TableName::new("app", "embeddings").unwrap(), ..selection_predicate() },
                     rank: FuseRank::Vector { index: "embeddings".into(), vector: vec![F32(1.0)],
                         near: Some(Nearness::Approximate { recall: F64(0.75) }) },
-                    weight: F64(0.75), window: 4, staged: Default::default(),
+                    weight: F64(0.75), staged: Default::default(),
                 },
             ],
             project,
@@ -704,6 +704,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
             Answer::Fused {
                 page: fused,
                 served: vec![None, Some(served)],
+                truncated: vec![true, false],
                 footprints: component_footprints,
             },
             None,
@@ -914,6 +915,7 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
                 footprint: footprint_a.clone(),
             },
             served: vec![None, None],
+            truncated: vec![false, true],
             footprints: vec![footprint_a, footprint_b],
         },
         section_footprint: None,

@@ -1518,12 +1518,12 @@ fn notes_query(shape: rtdb_typed::query::Shape) -> rtdb_typed::query::Query {
 
 fn notes_fusion(
     text_index: &str, vector_index: &str, vector: Vec<rtdb_typed::model::F32>,
-    near: Option<rtdb_typed::query::Nearness>, window: u32,
+    near: Option<rtdb_typed::query::Nearness>,
 ) -> rtdb_typed::query::Shape {
     use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank, Projection, Shape}};
     let predicate = notes_rows(1, false, None).predicate;
     let component = |rank| FuseComponent {
-        predicate: predicate.clone(), rank, weight: F64(1.0), window, staged: Default::default(),
+        predicate: predicate.clone(), rank, weight: F64(1.0), staged: Default::default(),
     };
     Shape::Fuse {
         components: vec![
@@ -2066,7 +2066,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let scope = ReaderScope::Unrestricted;
-    let mut query = notes_query(notes_fusion("by_text", "by_v", vec![F32(1.0), F32(0.0)], Some(Nearness::Exact), 2));
+    let mut query = notes_query(notes_fusion("by_text", "by_v", vec![F32(1.0), F32(0.0)], Some(Nearness::Exact)));
     query.predicate.places = BTreeSet::from([b"east".to_vec(), b"west".to_vec()]);
     let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
     for component in components { component.predicate = query.predicate.clone(); }
@@ -2078,6 +2078,8 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     assert_eq!(page.rows.len(), 1);
     assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"b");
     assert_eq!(page.rows[0].0.ranks, vec![Some(2), Some(1)]);
+    let Answer::Fused { truncated, .. } = &read.answers[0].answer else { unreachable!() };
+    assert_eq!(truncated, &[false, false], "both rows fit within every component's depth");
     let score = page.rows[0].1;
     assert_eq!(score.0.to_be_bytes(), (1.0_f64 / 61.0 + 1.0 / 62.0).to_be_bytes());
 
@@ -2143,7 +2145,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
     }]);
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
-    let mut query = notes_query(notes_fusion("words", "vectors", vec![F32(1.0), F32(0.0)], Some(Nearness::Exact), 8));
+    let mut query = notes_query(notes_fusion("words", "vectors", vec![F32(1.0), F32(0.0)], Some(Nearness::Exact)));
     let Shape::Fuse { components, limit, .. } = &mut query.shape else { unreachable!() };
     *limit = 8;
     components[0].predicate.filter = Some(Filter::Compare {
@@ -3603,7 +3605,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
     let mut observations = Vec::new();
     for shape in [
         Shape::Vector { index: "vectors".into(), vector: vector.clone(), near, project: Projection::All, limit: 1, after: None },
-        notes_fusion("words", "vectors", vector, near, 3),
+        notes_fusion("words", "vectors", vector, near),
     ] {
         let mut query = notes_query(shape);
         let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
@@ -3685,7 +3687,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
     for shape in [
         Shape::Text { index: "words".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None },
         Shape::Vector { index: "vectors".into(), vector: vector.clone(), near, project: Projection::All, limit: 1, after: None },
-        notes_fusion("words", "vectors", vector, near, 3),
+        notes_fusion("words", "vectors", vector, near),
     ] {
         let mut query = notes_query(shape);
         query.predicate.places.clear();

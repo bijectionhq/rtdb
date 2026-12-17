@@ -705,7 +705,7 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
     };
     let component = |predicate, weight| FuseComponent {
         predicate, rank: FuseRank::Text { index: "search".into(), query: "term".into() },
-        weight: F64(weight), window: 4, staged: Default::default(),
+        weight: F64(weight), staged: Default::default(),
     };
     let queries = [Query {
         predicate: unindexed.clone(),

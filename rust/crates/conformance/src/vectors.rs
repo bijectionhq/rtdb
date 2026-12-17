@@ -1285,12 +1285,12 @@ impl Fixture {
                                 FuseComponent {
                                     predicate: predicate(&def, HERE),
                                     rank: FuseRank::Text { index: "by_body".into(), query: "fox".into() },
-                                    weight: F64(1.0), window: 32, staged: Default::default(),
+                                    weight: F64(1.0), staged: Default::default(),
                                 },
                                 FuseComponent {
                                     predicate: predicate(&def, HERE),
                                     rank: FuseRank::Vector { index: "by_embedding".into(), vector, near: None },
-                                    weight: F64(1.0), window: 32, staged: Default::default(),
+                                    weight: F64(1.0), staged: Default::default(),
                                 },
                             ],
                             project,

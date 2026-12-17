@@ -838,15 +838,13 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                 return Err(invalid("a fuse names 2 to 32 components, each with its own selection"));
             }
             let components = fuse.components.iter().map(|component| {
-                let (rank, window) = match component.rank.as_ref().ok_or_else(|| invalid("missing fusion ranking"))? {
-                    Rank::Text(probe) if probe.after.is_none() && probe.project.is_none() => (
-                        FuseRank::Text { index: probe.index.clone(), query: probe.query.clone() }, probe.limit,
-                    ),
-                    Rank::Vector(probe) if probe.after.is_none() && probe.project.is_none() => (
+                let rank = match component.rank.as_ref().ok_or_else(|| invalid("missing fusion ranking"))? {
+                    Rank::Text(probe) if probe.after.is_none() && probe.project.is_none() && probe.limit == 0 =>
+                        FuseRank::Text { index: probe.index.clone(), query: probe.query.clone() },
+                    Rank::Vector(probe) if probe.after.is_none() && probe.project.is_none() && probe.limit == 0 =>
                         FuseRank::Vector { index: probe.index.clone(), vector: probe.vector.iter().copied().map(F32).collect(),
-                            near: nearness(probe.nearness.as_ref())? }, probe.limit,
-                    ),
-                    _ => return Err(invalid("fusion components use the fusion projection and cut")),
+                            near: nearness(probe.nearness.as_ref())? },
+                    _ => return Err(invalid("fusion components use the fusion projection, cut and depth")),
                 };
                 Ok(FuseComponent {
                     predicate: Predicate {
@@ -856,7 +854,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                         valid: valid_select(component.valid.as_ref())?,
                         filter: component.filter.as_ref().map(filter).transpose()?,
                     },
-                    rank, weight: F64(component.weight), window,
+                    rank, weight: F64(component.weight),
                     staged: component.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
                 })
             }).collect::<Result<Vec<_>, Status>>()?;

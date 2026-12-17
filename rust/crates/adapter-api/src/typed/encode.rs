@@ -425,11 +425,11 @@ pub fn query_to_wire(
                 let p = predicate_to_wire(&component.predicate);
                 let rank = match &component.rank {
                     FuseRank::Text { index, query } => Rank::Text(q::Text {
-                        index: index.clone(), query: query.clone(), limit: component.window, project: None, after: None,
+                        index: index.clone(), query: query.clone(), limit: 0, project: None, after: None,
                     }),
                     FuseRank::Vector { index, vector, near } => Rank::Vector(q::Vector {
                         index: index.clone(), vector: vector.iter().map(|value| value.0).collect(),
-                        limit: component.window, nearness: near.map(nearness_to_wire), project: None, after: None,
+                        limit: 0, nearness: near.map(nearness_to_wire), project: None, after: None,
                     }),
                 };
                 Ok(Component { table: p.table, places: p.places, families: p.families, valid: p.valid, filter: p.filter,

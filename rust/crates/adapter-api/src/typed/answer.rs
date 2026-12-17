@@ -222,14 +222,15 @@ fn encode_answer<C, D>(
             served: Some(typed_wire::vector_served_to_wire(served)),
         }),
         Answer::Described(answer) => Wire::Described(typed_wire::described_to_wire(answer)),
-        Answer::Fused { page, served, footprints } => Wire::Fused(proto::answer::Fused {
+        Answer::Fused { page, served, truncated, footprints } => Wire::Fused(proto::answer::Fused {
             hits: Vec::new(),
             arrow_ipc: super::wire_ipc::encode_fused_hits(&page.rows)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
-            components: footprints.iter().zip(served).map(|(dependency, served)| proto::answer::fused::Component {
+            components: footprints.iter().zip(served).zip(truncated).map(|((dependency, served), truncated)| proto::answer::fused::Component {
                 footprint: Some(component_footprint(dependency)),
                 served: served.as_ref().map(typed_wire::vector_served_to_wire),
+                truncated: *truncated,
                 ..Default::default()
             }).collect(),
         }),
@@ -439,7 +440,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
             }
             Answer::Fused {
                 page: RankedPage { rows, resume, footprint: ranked_footprint(fused.footprint.as_ref())? },
-                served, footprints,
+                served, truncated: fused.components.iter().map(|component| component.truncated).collect(), footprints,
             }
         }
 

@@ -413,6 +413,8 @@ rule RankLearnedVectorsAtCut {
 
 rule FuseRankedSections {
     -- Each of 2 to 32 text or vector projection windows supplies one component's ranks.
+    -- Every window holds its ranking's best 128 rows, whatever the fused limit or page, so each page and limit cuts one ranking.
+    -- The answer reports, for each component, whether its ranking continued past its window.
     -- Every window uses the same pinned cut, and each window its own table's selected places.
     -- Every window uses the read admission's erasure masks.
     -- Fusion adds the weighted reciprocal ranks of shared row versions and returns the vector serving evidence for that cut.

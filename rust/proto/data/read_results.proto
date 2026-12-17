@@ -323,6 +323,8 @@ message Answer {
       VectorServed served = 2;
       bytes recorded_answer = 3;
       bytes answer_recipe = 4;
+      // The component ranked more hits than its 128, so a hit it would rank lower is absent from the fusion.
+      bool truncated = 5;
     }
     repeated Hit hits = 1;
     RankedCursor resume = 2;

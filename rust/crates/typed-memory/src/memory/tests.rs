@@ -927,7 +927,6 @@ fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
         predicate: query.predicate.clone(),
         rank: FuseRank::Text { index: "body".into(), query: "fox".into() },
         weight: F64(1.0),
-        window: 4,
         staged: Default::default(),
     };
     query.shape = Shape::Fuse { components: vec![component.clone(), component], project: Projection::All, limit: 4, after: None };
