@@ -1518,6 +1518,10 @@ entity CertifiedOwnerPage {
 -- A loss successor verifies its authenticated aligned birth before opening the inherited history.
 -- A registered read pin retains its cut until expiry or release and constrains trimming.
 -- Eligible primary row queries may project directly from storage Arrow batches and evaluate vectorized predicates into the wire Arrow IPC stream while preserving identical schema and semantics.
+-- Primary Arrow unit containment compares the binary attachments of the admitted version, including at a sliced list offset.
+-- Legal holds retain their derived unit semantics and required unit seeks retain their postings path.
+-- A filtered primary page examines through its first extra match for custody and progress but emits only the preceding matches.
+-- Binary prefixes on ids compare bytes, while equality and membership retain the logical id type.
 -- An opt-in audited read (`require_audit_proof`) implies Exact cut evidence, forbids speculative reads and staged overlays, and attaches keyless offline audit proofs for every returned row.
 -- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.
 -- Submitted Arrow IPC table batches may be validated, charged against the append envelope, and converted into storage event batches directly over Arrow column arrays without materializing per-row maps while preserving identical validation and byte-charging semantics.

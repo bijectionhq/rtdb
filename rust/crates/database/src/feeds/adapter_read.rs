@@ -2657,39 +2657,31 @@ async fn eval_primary_columnar(
         None => None,
     };
 
-    // Determine exact examined prefix (stopping as soon as `plan.limit + 1` matches are found, matching primary::answer).
-    let mut matched_count = 0usize;
-    let mut examined_end = prefiltered.len();
-    let mut truncated_at_limit = false;
+    // The first extra match belongs to the evidence prefix, never to the output.
+    let successor = match &mask {
+        Some(bits) => bits.set_indices().nth(plan.limit),
+        None => (prefiltered.len() > plan.limit).then_some(plan.limit),
+    };
+    let truncated_at_limit = successor.is_some();
+    let output_end = successor.unwrap_or(prefiltered.len());
+    let examined_end = output_end + usize::from(truncated_at_limit);
+    let examined = examined_end as u64;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
-    for (idx, slice) in prefiltered.iter().enumerate() {
-        if track_erasure {
+    if track_erasure {
+        for slice in &prefiltered[..examined_end] {
             read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, slice.version, &slice.put.units, budget)?;
         }
-        let passes = mask.as_ref().is_none_or(|m| m.value(idx));
-        if passes {
-            if matched_count == plan.limit {
-                examined_end = idx + 1;
-                truncated_at_limit = true;
-                break;
-            }
-            matched_count += 1;
-        }
     }
-    let examined = examined_end as u64;
 
-    // Apply vectorized Arrow filter_record_batch over the examined slice + zero-copy limit slice.
-    let filtered = match &mask {
-        Some(mask_buf) => {
-            let sliced_batch = batch.slice(0, examined_end);
-            let filter_arr = arrow_array::BooleanArray::new(mask_buf.slice(0, examined_end), None);
-            arrow_select::filter::filter_record_batch(&sliced_batch, &filter_arr)
+    let prefix = batch.slice(0, output_end);
+    let limited = match mask.map(|bits| bits.slice(0, output_end)) {
+        Some(bits) if bits.count_set_bits() != output_end => {
+            let filter = arrow_array::BooleanArray::new(bits, None);
+            arrow_select::filter::filter_record_batch(&prefix, &filter)
                 .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar filter error: {e}")))?
         }
-        None => batch.slice(0, examined_end),
+        _ => prefix,
     };
-    let final_len = filtered.num_rows().min(plan.limit);
-    let limited = filtered.slice(0, final_len);
     let projected = mask_unprojected_columns(limited, &defined.def, &plan.project)?;
     let last = (projected.num_rows() > 0)
         .then(|| plan.resume_keyset(&projected, projected.num_rows() - 1))
@@ -2906,9 +2898,8 @@ pub fn project_event_batch_columnar(
     let mut result = RecordBatch::try_new(schema, columns)
         .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Projected batch mismatch: {e}")))?;
     if let Some(filter) = filter {
-        if let Some(filtered) = read::filter_columnar_batch(&result, &defined.def, filter) {
-            result = filtered?;
-        }
+        result = read::filter_columnar_batch(&result, &defined.def, filter)
+            .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Unsupported columnar filter"))??;
     }
     if let Some(limit) = limit
         && result.num_rows() > limit
@@ -4632,6 +4623,7 @@ mod columnar_read_tests {
 
         let filters: Vec<Option<Filter>> = vec![
             None,
+            Some(Filter::Not(Box::new(Filter::Contains { column: Column::Units, value: TV::Binary(b"u2".to_vec()) }))),
             Some(Filter::Compare { column: Column::Field("amount".into()), op: Compare::Gt, value: TV::Int64(100) }),
             Some(Filter::And(vec![
                 Filter::Prefix { column: Column::Field("label".into()), prefix: TV::Utf8("vip-".into()) },
@@ -4977,6 +4969,25 @@ mod columnar_read_tests {
         ).await.unwrap();
         assert!(col_stats_b.pages_skipped_label >= 3, "expected >=3 columnar label/place skips, got {col_stats_b:?}");
         assert_eq!(col_b.columnar_answers[&0].num_rows(), 3);
+
+        // A passing exclusion still needs the extra candidate for resume and erasure.
+        let mut bounded = make_query(BTreeSet::from([b"place-b".to_vec()]), ValidSelect::All);
+        bounded.predicate.filter = Some(Filter::Not(Box::new(Filter::Contains {
+            column: Column::Units, value: TV::Binary(b"absent".to_vec()),
+        })));
+        let Shape::Rows { limit, .. } = &mut bounded.shape else { unreachable!() };
+        *limit = 1;
+        let requests = [bounded];
+        let reference = read_typed(
+            &head_v3, &files, &requests, None, &ReaderScope::Unrestricted, ReadReport::default(),
+        ).await.unwrap();
+        let direct = AdapterRows::read_typed_columnar(
+            &head_v3, &files, &requests, None, &ReaderScope::Unrestricted, true, ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(direct.columnar_answers[&0].num_rows(), 1);
+        assert!(direct.columnar_answers[&0].resume.is_some());
+        assert_eq!(direct.answers[0].answer, reference.answers[0].answer);
+        assert_eq!(direct.answers[0].row_erasure, reference.answers[0].row_erasure);
 
         // 2. Narrow valid-time query across ALL places prunes 3/4 out-of-window pages!
         let q_valid_c = make_query(BTreeSet::new(), ValidSelect::At(550));

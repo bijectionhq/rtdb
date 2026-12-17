@@ -150,6 +150,7 @@ pub fn filter_supports_vectorized(filter: &Filter, def: &TableDef) -> bool {
         },
         Filter::And(terms) | Filter::Or(terms) => terms.iter().all(|t| filter_supports_vectorized(t, def)),
         Filter::Not(inner) => filter_supports_vectorized(inner, def),
+        Filter::Contains { column: Column::Units, value: Value::Binary(_) } => !def.table.is_legal_hold(),
         Filter::Contains { .. } | Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => false,
     }
 }
@@ -176,7 +177,7 @@ fn column_supports_scalar_vectorized(column: &Column, def: &TableDef) -> bool {
 
 fn value_matches_vectorized_column(column: &Column, value: &Value, def: &TableDef) -> bool {
     match column {
-        Column::Id => matches!(value, Value::Id(_) | Value::Binary(_)),
+        Column::Id => matches!(value, Value::Id(_)),
         Column::ValidFrom | Column::ValidTo | Column::Expires => matches!(value, Value::Timestamp(_)),
         Column::Units => false,
         Column::Field(name) => def.column(name).is_some_and(|c| c.ty.admits(value)),
@@ -239,6 +240,18 @@ fn eval_filter_buf(batch: &RecordBatch, def: &TableDef, filter: &Filter) -> Resu
                 acc = &acc | &next;
             }
             Ok(acc)
+        }
+        Filter::Contains { column: Column::Units, value: Value::Binary(unit) } => {
+            // List offsets reference the original child even for a sliced page.
+            let invalid = || Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Expected binary unit lists");
+            let lists = column_array(batch, &Column::Units)?.as_any()
+                .downcast_ref::<arrow_array::ListArray>().ok_or_else(invalid)?;
+            let units = lists.values().as_any().downcast_ref::<BinaryArray>().ok_or_else(invalid)?;
+            let offsets = lists.value_offsets();
+            Ok(BooleanBuffer::collect_bool(len, |row| {
+                lists.is_valid(row) && (offsets[row] as usize..offsets[row + 1] as usize)
+                    .any(|i| units.is_valid(i) && units.value(i) == unit.as_slice())
+            }))
         }
         Filter::Prefix { column, prefix } => eval_prefix(batch, column, prefix),
         Filter::IsNull(column) => Ok(eval_is_null(batch, column)),
@@ -861,7 +874,11 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let schema = arrow_read_schema(&def);
     let mut units_builder = ListBuilder::new(BinaryBuilder::new())
         .with_field(Arc::new(Field::new("item", DataType::Binary, false)));
-    for _ in 0..4 {
+    for row in 0..4 {
+        if row == 0 || row == 2 {
+            units_builder.values().append_value(b"another");
+            units_builder.values().append_value(b"u");
+        }
         units_builder.append(true);
     }
     let batch = RecordBatch::try_new(
@@ -915,8 +932,17 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     assert_eq!(r_vf.num_rows(), 1);
     assert_eq!(r_vf.column(0).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), b"a");
 
-    // Unvectorized filter (Contains) returns None cleanly for fallback.
-    let f_fallback = Filter::Contains { column: Column::Units, value: Value::Binary(b"u".to_vec()) };
+    let exclude = Filter::Not(Box::new(Filter::Contains {
+        column: Column::Units, value: Value::Binary(b"u".to_vec()),
+    }));
+    let page = batch.slice(1, 3);
+    let mask = evaluate_filter_mask(&page, &def, &exclude).unwrap().unwrap();
+    assert_eq!(mask.set_indices().collect::<Vec<_>>(), vec![0, 2]);
+
+    // Identical physical bytes do not make a binary literal a typed id.
+    let binary = Filter::In { column: Column::Id, values: vec![Value::Binary(b"a".to_vec())] };
+    assert!(evaluate_filter_mask(&batch, &def, &binary).is_none());
+    let f_fallback = Filter::Contains { column: Column::Units, value: Value::Id(b"u".to_vec()) };
     assert!(!filter_supports_vectorized(&f_fallback, &def));
     assert!(filter_columnar_batch(&batch, &def, &f_fallback).is_none());
 }
