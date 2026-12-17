@@ -260,9 +260,11 @@ struct SectionData {
 /// An immutable sorted run of signed entries: one segment's section, or a snapshot materialized from a [`HeadSection`].
 ///
 /// Backed by an immutable [`Arc`] so cloning shares entries, lazy [`SummaryBlock`]s, and cached [`crate::zone_map::SectionZoneMap`]s in O(1).
+/// A section opened as a [`Section::view`] holds only its window of the shared run, and no reader of it sees an entry outside.
 #[derive(Clone, Debug)]
 pub struct Section {
     data: Arc<SectionData>,
+    window: Range<usize>,
 }
 
 impl Default for Section {
@@ -277,6 +279,7 @@ impl Default for Section {
                     read_bytes: 0,
                 })
             })),
+            window: 0..0,
         }
     }
 }
@@ -345,7 +348,7 @@ impl HeadSection {
 
 impl PartialEq for Section {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.data, &other.data) || self.data.entries == other.data.entries
+        (Arc::ptr_eq(&self.data, &other.data) && self.window == other.window) || self.entries() == other.entries()
     }
 }
 
@@ -380,6 +383,7 @@ impl Section {
         let blocks: Vec<OnceLock<SummaryBlock>> =
             std::iter::repeat_with(OnceLock::new).take(entries.len().div_ceil(SUMMARY_BLOCK_ENTRIES)).collect();
         let read_bytes = entries_read_bytes(&entries, entries.capacity(), blocks.capacity());
+        let window = 0..entries.len();
         Self {
             data: Arc::new(SectionData {
                 entries,
@@ -387,77 +391,73 @@ impl Section {
                 zone_map: OnceLock::new(),
                 read_bytes,
             }),
+            window,
         }
     }
 
-    pub fn entries(&self) -> &[SignedEntry] { &self.data.entries }
+    fn holds_whole_run(&self) -> bool { self.window == (0..self.data.entries.len()) }
+
+    pub fn entries(&self) -> &[SignedEntry] { &self.data.entries[self.window.clone()] }
 
     pub fn into_entries(self) -> Vec<SignedEntry> {
+        if !self.holds_whole_run() { return self.entries().to_vec(); }
         match Arc::try_unwrap(self.data) {
             Ok(data) => data.entries,
             Err(shared) => shared.entries.clone(),
         }
     }
 
-    pub fn is_empty(&self) -> bool { self.data.entries.is_empty() }
+    pub fn is_empty(&self) -> bool { self.window.is_empty() }
 
     /// Compact salted place/label bitset and valid-time zone map for O(1) section pruning.
     ///
-    /// Lazily computed once per immutable section and reused across reads with the same salt.
+    /// Lazily computed once per immutable run and reused across reads with the same salt.
+    /// A view answers with its whole run's map, which covers every entry of the view and so prunes it only soundly.
     pub fn zone_map(&self, zone_map_salt: &[u8; 32]) -> crate::zone_map::SectionZoneMap {
-        let (cached_salt, cached) = self.data.zone_map.get_or_init(|| {
-            (*zone_map_salt, crate::zone_map::SectionZoneMap::from_section(self, zone_map_salt))
-        });
-        if cached_salt == zone_map_salt {
-            *cached
-        } else {
-            crate::zone_map::SectionZoneMap::from_section(self, zone_map_salt)
-        }
+        let compute = || crate::zone_map::SectionZoneMap::from_entries(&self.data.entries, zone_map_salt);
+        let (cached_salt, cached) = self.data.zone_map.get_or_init(|| (*zone_map_salt, compute()));
+        if cached_salt == zone_map_salt { *cached } else { compute() }
     }
 
     /// The entry allocation and space for its lazy summaries when the section is held by a reader.
-    pub fn read_bytes(&self) -> u64 { self.data.read_bytes }
-
-    /// The entry allocation and lazy-summary bound for the sub-slice of this section inside `range`.
-    pub fn range_read_bytes(&self, range: &KeyRange) -> u64 {
-        if range.0.is_empty() && range.1.is_empty() {
-            return self.data.read_bytes;
-        }
-        let slice = self.indexes_in_range(range);
-        if slice.is_empty() {
-            return 0;
-        }
-        if slice.start == 0 && slice.end == self.data.entries.len() {
-            return self.data.read_bytes;
-        }
-        let selected = &self.data.entries[slice];
-        entries_read_bytes(selected, selected.len(), selected.len().div_ceil(SUMMARY_BLOCK_ENTRIES))
+    /// A view counts its own entries; the owner of the shared run holds the charge for the rest.
+    pub fn read_bytes(&self) -> u64 {
+        if self.holds_whole_run() { return self.data.read_bytes; }
+        let entries = self.entries();
+        if entries.is_empty() { return 0; }
+        entries_read_bytes(entries, entries.len(), entries.len().div_ceil(SUMMARY_BLOCK_ENTRIES))
     }
 
-    /// The entries whose keys lie in `range`, as a section of their own.
+    /// The entries whose keys lie in `range`, as a section of their own that retains no other entry.
     pub fn within(&self, range: &KeyRange) -> Section {
         let slice = self.indexes_in_range(range);
-        if slice.start == 0 && slice.end == self.data.entries.len() {
+        if slice == (0..self.data.entries.len()) {
             return self.clone();
         }
         Self::sorted(self.data.entries[slice].to_vec())
     }
 
+    /// The entries whose keys lie in `range`, sharing this run's storage, summaries and zone map.
+    /// The view keeps the whole run allocated, so its holder must also hold the run's own charge.
+    pub fn view(&self, range: &KeyRange) -> Section {
+        Self { data: Arc::clone(&self.data), window: self.indexes_in_range(range) }
+    }
+
     /// This section without the entries `keep` refuses, as an erase rewrites a segment's section.
     pub fn retaining(&self, mut keep: impl FnMut(&SignedEntry) -> bool) -> Section {
-        Self::sorted(self.data.entries.iter().filter(|entry| keep(entry)).cloned().collect())
+        Self::sorted(self.entries().iter().filter(|entry| keep(entry)).cloned().collect())
     }
 
     /// The stored form of this section, which [`Section::decode`] reads back: a format tag, the entry count, each entry
     /// in order, then the restart directory.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = SECTION_FORMAT.to_vec();
-        out.extend_from_slice(&(self.data.entries.len() as u64).to_be_bytes());
+        out.extend_from_slice(&(self.entries().len() as u64).to_be_bytes());
         let mut previous: &[u8] = &[];
         let mut block = BlockWriter::default();
         let mut restarts = RestartPlan::default();
         let mut directory = Vec::new();
-        for (index, entry) in self.data.entries.iter().enumerate() {
+        for (index, entry) in self.entries().iter().enumerate() {
             let continuing = block.frame.continuing(&entry.key);
             let restart = restarts.restarts(index, continuing);
             if restart { directory.push((index as u64, out.len() as u64)); }
@@ -577,9 +577,12 @@ impl Section {
     /// The entries whose keys lie in `range`: entries are sorted by key, so they are one run.
     pub fn in_range(&self, range: &KeyRange) -> &[SignedEntry] { &self.data.entries[self.indexes_in_range(range)] }
 
+    /// Positions in the shared run, confined to this section's window.
     fn indexes_in_range(&self, range: &KeyRange) -> Range<usize> {
-        let start = self.data.entries.partition_point(|entry| entry.key.as_slice() < range.0.as_slice());
-        let length = self.data.entries[start..].partition_point(|entry| within(range, &entry.key));
+        let held = self.entries();
+        let first = held.partition_point(|entry| entry.key.as_slice() < range.0.as_slice());
+        let length = held[first..].partition_point(|entry| within(range, &entry.key));
+        let start = self.window.start + first;
         start..start + length
     }
 
@@ -1899,7 +1902,7 @@ mod tests {
     }
 
     #[test]
-    fn cloned_section_shares_warm_zone_map_and_summary_blocks_and_range_read_bytes_matches_slice() {
+    fn cloned_section_shares_warm_zone_map_and_summary_blocks_and_a_view_holds_only_its_range() {
         use rtdb_value::index_key::ordered_place;
 
         let make_temporal = |place: &[u8], suffix: u8, id: u8, from: i64, to: i64| {
@@ -1921,8 +1924,8 @@ mod tests {
 
         let salt_a = [0x11u8; 32];
         let salt_b = [0x22u8; 32];
-        let expected_a = crate::zone_map::SectionZoneMap::from_section(&section, &salt_a);
-        let expected_b = crate::zone_map::SectionZoneMap::from_section(&section, &salt_b);
+        let expected_a = crate::zone_map::SectionZoneMap::from_entries(section.entries(), &salt_a);
+        let expected_b = crate::zone_map::SectionZoneMap::from_entries(section.entries(), &salt_b);
         assert_eq!(section.zone_map(&salt_a), expected_a);
         assert_eq!(cloned.zone_map(&salt_a), expected_a);
         assert_eq!(cloned.zone_map(&salt_b), expected_b);
@@ -1942,9 +1945,27 @@ mod tests {
         let us_range = prefix_range(ordered_place(b"us"));
         let empty_range = prefix_range(ordered_place(b"ap"));
         assert_eq!(read(&[section.clone()], 5, &mask).count(&us_range, None), read(&[cloned.clone()], 5, &mask).count(&us_range, None));
-        assert_eq!(section.range_read_bytes(&whole), section.read_bytes());
-        assert_eq!(section.range_read_bytes(&empty_range), 0);
-        assert!(section.range_read_bytes(&us_range) >= section.within(&us_range).read_bytes());
-        assert!(section.range_read_bytes(&us_range) < section.read_bytes());
+        assert_eq!(section.view(&whole).read_bytes(), section.read_bytes());
+        assert_eq!(section.view(&empty_range).read_bytes(), 0);
+        assert!(section.view(&empty_range).is_empty());
+
+        let copied = section.within(&us_range);
+        let view = section.view(&us_range);
+        assert_eq!(view, copied);
+        assert_ne!(view, section);
+        assert!(view.read_bytes() >= copied.read_bytes());
+        assert!(view.read_bytes() < section.read_bytes());
+        // Every way of reading a view stops at its window, whatever range the reader asks for.
+        assert_eq!(view.in_range(&whole), copied.entries());
+        assert_eq!(view.view(&whole), copied);
+        assert_eq!(view.clone().into_entries(), copied.entries());
+        assert_eq!(view.encode(), copied.encode());
+        assert_eq!(view.retaining(|_| true), copied);
+        let eu_range = prefix_range(ordered_place(b"eu"));
+        assert!(view.view(&eu_range).is_empty());
+        assert_eq!(read(&[view.clone()], 5, &mask).count(&whole, None), read(&[copied.clone()], 5, &mask).count(&whole, None));
+        // The shared map is the run's: it may keep a view it could have pruned, and never prunes one that matches.
+        assert_eq!(view.zone_map(&salt_a), expected_a);
+        assert_eq!(view.zone_map(&salt_b), expected_b);
     }
 }

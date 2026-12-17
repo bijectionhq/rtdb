@@ -1562,24 +1562,27 @@ impl KeyedTrie {
                 };
                 let decoded_lease = lease.decoded_lease().cloned();
                 let index = trie.run_index.as_ref();
-                let decode_budget = MemoryBudget::new(memory.limit_bytes().max(length as usize));
+                // The decode spends the caller's memory, and the scope measures what the decoded file retains of it.
+                let decode_budget = memory.scope();
                 let mut cursor = Cursor::new(lease);
-                let (file_meta, point_dir) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
+                let (file_meta, point_dir, decoded) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
                     let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(Some(length)), &decode_budget, |_| None)?;
-                    (Arc::new(opened.file), opened.point.map(|p| p.directory))
+                    let (point, point_charge) = opened.point.map(|point| (point.directory, point.reservation)).unzip();
+                    (Arc::new(opened.file), point, [Some(opened.reservation), point_charge])
                 } else {
                     let layout = inspect_file_reserved(&mut cursor, |bytes| decode_budget.reserve(bytes))?;
-                    let _res = decode_budget.reserve(layout.full_allocation_bound()?)?;
+                    let reservation = decode_budget.reserve(layout.full_allocation_bound()?)?;
                     let arrow_file = rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?;
-                    (Arc::new(MetadataFile::read_file(arrow_file)?), None)
+                    (Arc::new(MetadataFile::read_file(arrow_file)?), None, [Some(reservation), None])
                 };
+                let decoded_bytes = decode_budget.used_bytes();
                 let pages = extract_keyed_pages(&file_meta)?;
                 let pages_bytes: usize = pages.iter().map(KeyedPage::memory_bytes).sum();
-                let charge_bytes = decode_budget
-                    .used_bytes()
+                let charge_bytes = decoded_bytes
                     .max(usize::try_from(length).unwrap_or(usize::MAX))
                     .saturating_add(pages_bytes);
-                let caller_charge = memory.reserve(charge_bytes)?;
+                let decoded: Vec<_> = decoded.into_iter().flatten().collect();
+                let caller_charge = memory.reserve_with_backing(charge_bytes - decoded_bytes, decoded.into_iter())?;
                 if let Some(decoded_lease) = decoded_lease {
                     let cache_bytes = charge_bytes
                         .max(1)
@@ -2935,6 +2938,11 @@ pub(in crate::persisted) mod audit_sink_tests {
         }).unwrap();
 
         let slug = rtdb_format::table_keys::TableSlug::recorded("wide_cache_test").unwrap();
+        // The caller's budget funds the decode: one with room for the stored bytes alone refuses, and caches nothing.
+        let tight = MemoryBudget::new(usize::try_from(stored_meta.length).unwrap());
+        assert!(KeyedTrie::open(&pool, &tight, &slug, &trie).await.is_err());
+        assert_eq!(tight.used_bytes(), 0);
+        assert_eq!(pool.budget().decoded_cache_stats().entry_count, 0);
         let keyed = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
         let mut keyed = keyed;
         keyed.ensure_open(&memory).await.unwrap();

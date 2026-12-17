@@ -81,7 +81,7 @@ struct Node<V: ?Sized> {
     key: DecodedCacheKey,
     value: Arc<V>,
     size_bytes: usize,
-    _reservation: Arc<MemoryReservation>,
+    reservation: Arc<MemoryReservation>,
     prev: Option<usize>,
     next: Option<usize>,
 }
@@ -152,10 +152,11 @@ impl<V: ?Sized> Shard<V> {
         self.link_front(idx);
     }
 
-    fn get(&mut self, key: &DecodedCacheKey) -> Option<Arc<V>> {
+    fn get(&mut self, key: &DecodedCacheKey) -> Option<(Arc<V>, Arc<MemoryReservation>)> {
         let idx = *self.entries.get(key)?;
         self.move_to_front(idx);
-        Some(Arc::clone(&self.nodes[idx].as_ref().expect("indexed node exists").value))
+        let node = self.nodes[idx].as_ref().expect("indexed node exists");
+        Some((Arc::clone(&node.value), Arc::clone(&node.reservation)))
     }
 
     fn push_front(
@@ -182,7 +183,7 @@ impl<V: ?Sized> Shard<V> {
             key,
             value,
             size_bytes,
-            _reservation: reservation,
+            reservation,
             prev: None,
             next: None,
         });
@@ -337,10 +338,10 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
 
     /// O(1) lookup: promotes the entry to MRU in its shard and returns an `Arc::clone` on hit.
     pub fn get(&self, key: &DecodedCacheKey) -> Option<Arc<V>> {
-        self.get_if(key, |_| true)
+        self.get_if(key, |_| true).map(|(value, _)| value)
     }
 
-    pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<Arc<V>> {
+    pub(crate) fn get_if(&self, key: &DecodedCacheKey, accepts: impl FnOnce(&V) -> bool) -> Option<(Arc<V>, Arc<MemoryReservation>)> {
         let shard_idx = key.shard_index();
         if self.max_bytes == 0 {
             self.shards[shard_idx].misses.fetch_add(1, Ordering::Relaxed);
@@ -348,7 +349,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         }
         let shard = &self.shards[shard_idx];
         let candidate = shard.inner.lock().get(key);
-        let hit = candidate.filter(|value| accepts(value.as_ref()));
+        let hit = candidate.filter(|(value, _)| accepts(value.as_ref()));
         if hit.is_some() {
             shard.hits.fetch_add(1, Ordering::Relaxed);
         } else {
@@ -362,8 +363,13 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
     /// Evicts LRU entries as needed to stay within `max_bytes` and parent `MemoryBudget`.
     /// Returns `true` if cached, or `false` if the entry cannot fit within the available budget.
     pub fn insert(&self, key: DecodedCacheKey, value: Arc<V>, size_bytes: usize) -> bool {
+        self.insert_held(key, value, size_bytes).is_some()
+    }
+
+    /// As [`Self::insert`], answering with the entry's reservation for a caller that also reads the value it cached.
+    pub fn insert_held(&self, key: DecodedCacheKey, value: Arc<V>, size_bytes: usize) -> Option<Arc<MemoryReservation>> {
         if self.max_bytes == 0 || size_bytes > self.max_bytes {
-            return false;
+            return None;
         }
         let shard_idx = key.shard_index();
 
@@ -379,9 +385,9 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
             dropped_nodes.clear();
 
             if let Some(reservation) = self.memory.try_reserve(size_bytes) {
-                shard.push_front(key, value, size_bytes, reservation);
+                shard.push_front(key, value, size_bytes, Arc::clone(&reservation));
                 self.account_added(size_bytes);
-                return true;
+                return Some(reservation);
             }
 
             // Try evicting LRU entries from the target shard first (O(1) per eviction, zero cross-shard lock traffic).
@@ -390,9 +396,9 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
                 self.evictions.fetch_add(1, Ordering::Relaxed);
                 drop(evicted);
                 if let Some(reservation) = self.memory.try_reserve(size_bytes) {
-                    shard.push_front(key, value, size_bytes, reservation);
+                    shard.push_front(key, value, size_bytes, Arc::clone(&reservation));
                     self.account_added(size_bytes);
-                    return true;
+                    return Some(reservation);
                 }
             }
         }
@@ -414,7 +420,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
                     drop(node);
                     if let Some(res) = self.memory.try_reserve(size_bytes) {
                         // Break out of both loops via return-style assignment.
-                        return self.finish_insert(shard_idx, key, value, size_bytes, res);
+                        return Some(self.finish_insert(shard_idx, key, value, size_bytes, res));
                     }
                 }
             }
@@ -423,10 +429,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
             }
         };
 
-        match reservation {
-            Some(res) => self.finish_insert(shard_idx, key, value, size_bytes, res),
-            None => false,
-        }
+        reservation.map(|res| self.finish_insert(shard_idx, key, value, size_bytes, res))
     }
 
     fn finish_insert(
@@ -436,15 +439,15 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
         value: Arc<V>,
         size_bytes: usize,
         reservation: Arc<MemoryReservation>,
-    ) -> bool {
+    ) -> Arc<MemoryReservation> {
         let mut shard = self.shards[shard_idx].inner.lock();
         if let Some(old) = shard.remove_key(&key) {
             self.account_removed(old.size_bytes, 1);
             drop(old);
         }
-        shard.push_front(key, value, size_bytes, reservation);
+        shard.push_front(key, value, size_bytes, Arc::clone(&reservation));
         self.account_added(size_bytes);
-        true
+        reservation
     }
 
     /// Cryptographic erasure invalidation: immediately purges EVERY cached decoded page belonging
@@ -472,6 +475,7 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
 
     /// Evicts LRU entries across shards until at least `target_bytes` have been released back
     /// to [`MemoryBudget`] or the cache is empty. Returns the total bytes freed.
+    /// An entry a reader still holds leaves the cache but frees nothing until that reader drops it.
     pub fn evict_for_pressure(&self, target_bytes: usize) -> usize {
         if target_bytes == 0 || self.resident_bytes() == 0 {
             return 0;
@@ -486,9 +490,11 @@ impl<V: ?Sized + Send + Sync + 'static> DecodedBatchCache<V> {
                 if let Some(node) = evicted {
                     evicted_any = true;
                     let bytes = node.size_bytes;
+                    let held = Arc::strong_count(&node.reservation) > 1;
                     self.account_removed(bytes, 1);
                     drop(node);
                     self.evictions.fetch_add(1, Ordering::Relaxed);
+                    if held { continue; }
                     freed = freed.saturating_add(bytes);
                     if freed >= target_bytes {
                         return freed;

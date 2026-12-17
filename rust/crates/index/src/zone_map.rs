@@ -6,7 +6,7 @@
 use rtdb_value::index_key::split_ordered_place;
 use sha2::{Digest, Sha256};
 
-use crate::section::{Section, ValidSlice};
+use crate::section::{SignedEntry, ValidSlice};
 
 /// Maps a place/label identifier to its salted bit in a 64-bit bloom/bitset.
 pub fn section_label_bit(zone_map_salt: &[u8; 32], label: &[u8]) -> u64 {
@@ -29,7 +29,7 @@ where
         .fold(0u64, |acc, label| acc | section_label_bit(zone_map_salt, label.as_ref()))
 }
 
-/// Compact per-[`Section`] summary enabling O(1) skipping of unreadable or out-of-window index sections.
+/// Compact per-[`Section`](crate::section::Section) summary enabling O(1) skipping of unreadable or out-of-window index sections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SectionZoneMap {
     pub place_bloom_or_bitset: u64,
@@ -50,9 +50,9 @@ impl SectionZoneMap {
         }
     }
 
-    /// Summarizes every [`crate::section::SignedEntry`] in `section` under `zone_map_salt`.
-    pub fn from_section(section: &Section, zone_map_salt: &[u8; 32]) -> Self {
-        if section.is_empty() {
+    /// Summarizes every one of `entries`, which are in key order, under `zone_map_salt`.
+    pub fn from_entries(entries: &[SignedEntry], zone_map_salt: &[u8; 32]) -> Self {
+        if entries.is_empty() {
             return Self::empty();
         }
         let mut place_bits = 0u64;
@@ -63,7 +63,7 @@ impl SectionZoneMap {
         // Avoid re-decoding and re-hashing the same place on consecutive entries.
         let mut last_place_prefix: Option<&[u8]> = None;
 
-        for entry in section.entries() {
+        for entry in entries {
             if !last_place_prefix.is_some_and(|prefix| entry.key.starts_with(prefix)) {
                 match split_ordered_place(&entry.key) {
                     Some((place, rest)) if !place.is_empty() => {
@@ -126,7 +126,7 @@ mod tests {
 
     use crate::{
         projection::VersionId,
-        section::{Section, Sign, SignedEntry, Summary, ValidSlice},
+        section::{Section, Sign, Summary},
     };
 
     use super::*;

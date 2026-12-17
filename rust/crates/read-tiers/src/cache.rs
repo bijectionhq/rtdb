@@ -139,10 +139,22 @@ impl CacheBudget {
         projection_fingerprint: u64,
         accepts: impl FnOnce(&T) -> bool,
     ) -> Option<Arc<T>> {
+        self.get_decoded_held(unit, page, projection_fingerprint, accepts).map(|(value, _)| value)
+    }
+
+    /// As [`Self::get_decoded`], with the reservation that funds the entry.
+    /// A reader that does not charge the whole value to its own budget holds this for as long as it holds the value.
+    pub fn get_decoded_held<T: Send + Sync + 'static>(
+        &self,
+        unit: &ObjectKey,
+        page: usize,
+        projection_fingerprint: u64,
+        accepts: impl FnOnce(&T) -> bool,
+    ) -> Option<(Arc<T>, Arc<MemoryReservation>)> {
         let key = DecodedCacheKey::new(unit.clone(), page, projection_fingerprint);
-        self.decoded_batches
-            .get_if(&key, |value| value.downcast_ref::<T>().is_some_and(accepts))
-            .and_then(|value| value.downcast::<T>().ok())
+        let (value, reservation) = self.decoded_batches
+            .get_if(&key, |value| value.downcast_ref::<T>().is_some_and(accepts))?;
+        Some((value.downcast::<T>().ok()?, reservation))
     }
 
     /// Inserts a typed immutable decoded page into the sharded hot-batch cache under [`MemoryBudget`].
@@ -154,9 +166,21 @@ impl CacheBudget {
         value: Arc<T>,
         size_bytes: usize,
     ) -> bool {
+        self.insert_decoded_held(unit, page, projection_fingerprint, value, size_bytes).is_some()
+    }
+
+    /// As [`Self::insert_decoded`], answering with the entry's reservation, or `None` where it was not cached.
+    pub fn insert_decoded_held<T: Send + Sync + 'static>(
+        &self,
+        unit: ObjectKey,
+        page: usize,
+        projection_fingerprint: u64,
+        value: Arc<T>,
+        size_bytes: usize,
+    ) -> Option<Arc<MemoryReservation>> {
         let key = DecodedCacheKey::new(unit, page, projection_fingerprint);
         let erased: Arc<dyn Any + Send + Sync> = value;
-        self.decoded_batches.insert(key, erased, size_bytes)
+        self.decoded_batches.insert_held(key, erased, size_bytes)
     }
 
     pub fn fill_generation(&self) -> u64 { *self.fills.read() }
@@ -240,5 +264,33 @@ mod tests {
         assert_eq!(budget.invalidate_decoded_unit(&key), 1);
         assert_eq!(budget.retained_bytes(), 0);
         assert_eq!(budget.decoded_cache_stats().erasure_invalidations, 1);
+    }
+
+    #[test]
+    fn a_held_entry_keeps_its_credit_through_eviction_and_invalidation_until_its_reader_drops() {
+        let budget = CacheBudget::new(1024, rtdb_effects::system::monotonic());
+        let key = ObjectKey::new("unit/hot").unwrap();
+        let inserted = budget.insert_decoded_held(key.clone(), 0, 1, Arc::new(vec![1u8; 400]), 400).unwrap();
+        drop(inserted);
+        let (value, held) = budget.get_decoded_held::<Vec<u8>>(&key, 0, 1, |_| true).unwrap();
+
+        // Pressure sheds the entry, but its storage is still in use, so the read past the ceiling is refused.
+        assert!(budget.reserve_in(budget.memory(), 800).is_err());
+        assert_eq!(budget.decoded_cache_stats().entry_count, 0);
+        assert_eq!(budget.retained_bytes(), 400);
+        drop((value, held));
+        assert_eq!(budget.retained_bytes(), 0);
+        assert!(budget.reserve_in(budget.memory(), 800).is_ok());
+
+        let (value, held) = {
+            let value = Arc::new(vec![2u8; 300]);
+            let held = budget.insert_decoded_held(key.clone(), 0, 1, Arc::clone(&value), 300).unwrap();
+            (value, held)
+        };
+        assert_eq!(budget.invalidate_decoded_unit(&key), 1);
+        assert!(budget.get_decoded::<Vec<u8>>(&key, 0, 1, |_| true).is_none(), "no new reader finds an invalidated entry");
+        assert_eq!(budget.retained_bytes(), 300);
+        drop((value, held));
+        assert_eq!(budget.retained_bytes(), 0);
     }
 }

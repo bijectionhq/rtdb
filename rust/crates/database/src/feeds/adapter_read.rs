@@ -821,6 +821,9 @@ async fn open_typed_sections<'a>(
     };
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
     let defs_table = cells::definitions();
+    // Every read opens the definitions, so a memoized answer passes the same pending-erasure check as a decoded one.
+    opened.insert(defs_table.clone());
+    let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let snap = head.fold().snapshot();
     let cut_key = (cut.basis.database_id(), cut.basis.position(), cut.system_time.0);
     // Memoize live-resident definitions per immutable snapshot and cut (zero storage key-loss risk).
@@ -833,13 +836,10 @@ async fn open_typed_sections<'a>(
         None
     };
 
-    let (captured, definitions) = if let Some((defs, charge_bytes)) = cached_defs {
+    let definitions = if let Some((defs, charge_bytes)) = cached_defs {
         admission.charge(charge_bytes)?;
-        let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
-        (captured, (*defs).clone())
+        (*defs).clone()
     } else {
-        opened.insert(defs_table);
-        let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
         let charged_before = rtdb_typed::read::Admission::charged(admission);
         let definitions = registered(&captured, admission).await?;
         if live_only_defs {
@@ -850,7 +850,7 @@ async fn open_typed_sections<'a>(
                 map.insert(cut_key, (Arc::new(definitions.clone()), charged_delta));
             }
         }
-        (captured, definitions)
+        definitions
     };
     let source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
@@ -5160,7 +5160,10 @@ async fn eval_late_materialize_rows(
                             (false, false, false)
                         } else {
                             let valid_admitted = query.predicate.valid.admits(&row.valid);
-                            let matches_pred = (ranges_enforce_filter || query.predicate.matches(row))
+                            // The fetch returns every slice of the row, and an index key names no slice, so the ranges
+                            // enforce at most the filter.
+                            let matches_pred = valid_admitted
+                                && (ranges_enforce_filter || query.predicate.matches(row))
                                 && after.as_ref().is_none_or(|after| after.precedes_row(order, row));
                             (true, valid_admitted, matches_pred)
                         }
@@ -5940,6 +5943,8 @@ mod covering_scan_tests {
     ///   - Erase `ord-4`
     ///   - Insert `ord-7` (us, status="open", amount=150, notes="live-inserted", valid=[100,1000), expires=5000)
     ///   - Insert `ord-8` (us, status="closed", amount=50, notes="live-closed", valid=[100,1000))
+    ///   - Insert `ord-9` (ap, status="open", amount=700) as two slices with one index key:
+    ///     notes="early" on [100,400) and notes="late" on [400,1000)
     async fn build_live_and_persisted_indexed_db() -> (CapturedHead, DatabaseFiles, TableDef) {
         let def = TableDef {
             table: TableName::new("app", "orders").unwrap(),
@@ -6118,6 +6123,11 @@ mod covering_scan_tests {
         let (ev_ord7, img_ord7) = make_put_event(&ord7_live, 3, 1, 30, false);
         let (ev_ord8, img_ord8) = make_put_event(&ord8_closed, 3, 2, 30, false);
 
+        let ord9_early = make_row(b"ap", b"ord-9", "open", 700, "early", (100, 400), None);
+        let ord9_late = make_row(b"ap", b"ord-9", "open", 700, "late", (400, 1000), None);
+        let (ev_ord9_early, img_ord9_early) = make_put_event(&ord9_early, 3, 5, 30, false);
+        let (ev_ord9_late, img_ord9_late) = make_put_event(&ord9_late, 3, 6, 30, false);
+
         let ev_ord3_del = StoredEvent {
             admission: None,
             position: Some(EventPosition { transaction: TxId(3), ordinal: 3 }),
@@ -6154,11 +6164,13 @@ mod covering_scan_tests {
         // Assert new ord-7 and ord-8
         signed(&target, (3, 30), &img_ord7, Sign::Plus, &[(100, 1000)], true, &mut live_entries);
         signed(&target, (3, 30), &img_ord8, Sign::Plus, &[(100, 1000)], true, &mut live_entries);
+        signed(&target, (3, 30), &img_ord9_early, Sign::Plus, &[(100, 400)], true, &mut live_entries);
+        signed(&target, (3, 30), &img_ord9_late, Sign::Plus, &[(400, 1000)], true, &mut live_entries);
 
         let mut delta = IndexDelta::new();
         delta.insert(sec_key.clone(), live_entries);
 
-        let mut live_events = vec![ev_ord2_new, ev_ord7, ev_ord8, ev_ord3_del, ev_ord4_erase];
+        let mut live_events = vec![ev_ord2_new, ev_ord7, ev_ord8, ev_ord3_del, ev_ord4_erase, ev_ord9_early, ev_ord9_late];
         let mut live_fields = StructFields::new();
         for ev in &live_events {
             if let StoredOperation::Put(doc) = &ev.operation {
@@ -6635,6 +6647,60 @@ mod covering_scan_tests {
         assert_eq!(staged_res.answers[0].answer, Answer::Count(4), "staged row must be included");
     }
 
+    /// An index key names no valid slice, so one nominated slice fetches its siblings. (Unrun.)
+    #[tokio::test]
+    async fn late_materialize_returns_only_the_slice_valid_at_the_requested_instant() {
+        let (head, files, def) = build_live_and_persisted_indexed_db().await;
+        let rows_at = |valid: ValidSelect, columns: &[&str], limit: u32| Query {
+            predicate: Predicate {
+                table: def.table.clone(),
+                places: BTreeSet::from([b"ap".to_vec()]),
+                families: BTreeSet::new(),
+                valid,
+                filter: Some(Filter::Compare {
+                    column: Column::Field("status".into()), op: Compare::Eq, value: TV::Utf8("open".into()),
+                }),
+            },
+            shape: Shape::Rows {
+                project: Projection::Columns(columns.iter().map(|column| (*column).to_owned()).collect()),
+                order: vec![OrderKey { column: Column::Field("amount".into()), descending: false }],
+                limit,
+                after: None,
+            },
+            staged: Staged::default(),
+            section_after: None,
+        };
+        for (at, from, to, note) in [(200, 100, 400, "early"), (399, 100, 400, "early"), (400, 400, 1000, "late")] {
+            // A page of one also proves the sibling takes no place in the page and leaves no resume position.
+            for limit in [1, 10] {
+                for (columns, audit) in [
+                    (&["status", "notes"][..], false), (&["status", "notes"][..], true), (&["status", "amount"][..], false),
+                ] {
+                    let covered = !columns.contains(&"notes");
+                    let query = rows_at(ValidSelect::At(at), columns, limit);
+                    let (answer, stats) = AdapterRows::read_typed_with_index_stats(
+                        &head, &files, std::slice::from_ref(&query), None, &ReaderScope::Unrestricted,
+                        TypedReadOptions { require_audit_proof: audit, record_answers: true, prefer_columnar: false },
+                        ReadReport::default(),
+                    ).await.unwrap();
+                    assert_eq!(stats.plans[0].as_ref().unwrap().is_index_only(), covered);
+                    let Answer::Rows { rows, resume } = &answer.answers[0].answer else { panic!("expected Rows") };
+                    assert_eq!(rows.len(), 1, "at={at} limit={limit} columns={columns:?} audit={audit}");
+                    assert_eq!(rows[0].0.valid, ValidTime { from, to: Some(to) });
+                    if !covered { assert_eq!(rows[0].0.columns.get("notes"), Some(&TV::Utf8(note.into()))); }
+                    assert!(resume.is_none());
+                }
+            }
+        }
+        let all = rows_at(ValidSelect::All, &["status", "notes"], 10);
+        let (answer, _) = AdapterRows::read_typed_with_index_stats(
+            &head, &files, std::slice::from_ref(&all), None, &ReaderScope::Unrestricted,
+            TypedReadOptions::default(), ReadReport::default(),
+        ).await.unwrap();
+        let Answer::Rows { rows, .. } = &answer.answers[0].answer else { panic!("expected Rows") };
+        assert_eq!(rows.len(), 2, "a read of all valid time keeps both slices");
+    }
+
     #[tokio::test]
     async fn late_materialize_multi_page_iid_batching_and_audit_exists_count_on_large_table() {
         const TOTAL_PAGES: usize = 16;
@@ -7055,6 +7121,7 @@ mod covering_scan_tests {
             valid_time: false,
             expires: false,
             place_by: None,
+            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();

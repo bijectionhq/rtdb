@@ -17,7 +17,7 @@ pub mod sql;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_blob::error::Error as StorageError;
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::derived::IndexDeclaration;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
@@ -74,8 +74,9 @@ pub async fn materialize_total_clearance(
             FileSection::Predates => {}
             FileSection::Missing => return Err(section_missing(&key.table)),
             FileSection::Advertised(runs) => for run in runs {
-                admit(read_section_cached(storage, run, key, trie.fork_cap, trie.owned.as_deref(), budget, None).await?
-                    .ok_or_else(|| section_missing(&key.table))?)?;
+                let run = read_section_cached(storage, run, key, trie.fork_cap, trie.owned.as_deref(), budget, None).await?
+                    .ok_or_else(|| section_missing(&key.table))?;
+                admit(run.section)?;
             },
         }
     }
@@ -96,6 +97,8 @@ pub struct IndexSections {
     mask: Arc<EraseMask>,
     cut: u64,
     _memory: Vec<Arc<Admission>>,
+    /// The credit of each cached run these sections view, which outlives the run's eviction or purge.
+    _resident: Vec<Arc<MemoryReservation>>,
 }
 
 impl IndexSections {
@@ -115,7 +118,8 @@ impl IndexSections {
     /// the entries of the places the owner held at the cut (SHARD-v2, R30: filtered before any merge).
     pub fn retaining(&self, mut keep: impl FnMut(&SignedEntry) -> bool) -> Self {
         let sections: Vec<Section> = self.sections.iter().map(|section| section.retaining(&mut keep)).collect();
-        Self { sections: sections.into(), mask: Arc::clone(&self.mask), cut: self.cut, _memory: self._memory.clone() }
+        // The kept entries are copies, so no cached run stays in use.
+        Self { sections: sections.into(), mask: Arc::clone(&self.mask), cut: self.cut, _memory: self._memory.clone(), _resident: Vec::new() }
     }
 
     /// Applies a cut's place authority to every signed entry before any owner runs are merged.
@@ -147,7 +151,8 @@ impl IndexSections {
         let mask = EraseMask::union(parts.iter().map(|part| part.mask.as_ref()));
         let sections: Vec<Section> = parts.iter().flat_map(|part| part.sections.iter().cloned()).collect();
         let memory = parts.iter().flat_map(|part| part._memory.iter().cloned()).collect();
-        Some(Self { sections: sections.into(), mask: Arc::new(mask), cut, _memory: memory })
+        let resident = parts.iter().flat_map(|part| part._resident.iter().cloned()).collect();
+        Some(Self { sections: sections.into(), mask: Arc::new(mask), cut, _memory: memory, _resident: resident })
     }
 }
 
@@ -373,7 +378,25 @@ fn section_cache_fingerprint(
     hasher.finalize().into()
 }
 
-/// Opens a run through `storage`'s `DecodedBatchCache`, verifying the sealed object digest on cold miss,
+/// One run as a read holds it: the entries of the read's range, and no others.
+/// The caller charges the section's own bytes; `resident` is the credit of the cached run it views, where it views one.
+struct OpenedRun {
+    section: Section,
+    resident: Option<Arc<MemoryReservation>>,
+}
+
+impl OpenedRun {
+    fn viewing(cached: &Section, range: Option<&KeyRange>, resident: Arc<MemoryReservation>) -> Self {
+        Self { section: range.map_or_else(|| cached.clone(), |range| cached.view(range)), resident: Some(resident) }
+    }
+
+    /// A run the cache does not hold keeps only the selected entries.
+    fn owning(section: Section, range: Option<&KeyRange>) -> Self {
+        Self { section: range.map_or_else(|| section.clone(), |range| section.within(range)), resident: None }
+    }
+}
+
+/// Opens a run's entries in `range` through `storage`'s `DecodedBatchCache`, verifying the sealed object digest on cold miss,
 /// binding the cached immutable [`Section`] to the unit's cryptographic keyring [`rtdb_unit_store::cache::DecodedLease`],
 /// and falling back to ranged decoding when the full section exceeds the cache or caller budget.
 async fn read_section_cached(
@@ -384,14 +407,15 @@ async fn read_section_cached(
     owned: Option<&rtdb_domain::cell::CellMask>,
     memory: &Arc<MemoryBudget>,
     range: Option<&KeyRange>,
-) -> Result<Option<Section>> {
+) -> Result<Option<OpenedRun>> {
     let Some(expected) = object.expected.as_ref() else {
-        return read_section_range(storage.object_store(), object, key, cap, owned, memory, range).await;
+        let section = read_section_range(storage.object_store(), object, key, cap, owned, memory, range).await?;
+        return Ok(section.map(|section| OpenedRun::owning(section, range)));
     };
     let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
     let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
 
-    if let Some(cached) = storage.budget().get_decoded::<ResidentSection>(
+    if let Some((cached, resident)) = storage.budget().get_decoded_held::<ResidentSection>(
         &object.key,
         0,
         fp,
@@ -402,7 +426,7 @@ async fn read_section_cached(
         },
     ) {
         storage.record_decoded_hit();
-        return Ok(Some(cached.section.clone()));
+        return Ok(Some(OpenedRun::viewing(&cached.section, range, resident)));
     }
 
     let size = match expected.length {
@@ -449,33 +473,36 @@ async fn read_section_cached(
                     .unwrap_or(usize::MAX)
                     .max(1)
                     .saturating_add(std::mem::size_of::<ResidentSection>());
+                let mut resident = None;
                 if size_bytes <= cache_limit && !bytes.is_empty() {
                     let probe_len = bytes.len() as u64;
                     if let Ok(probe) = storage.scan_known_range(&object.key, probe_len, 0..1, memory).await {
                         if let Some(lease) = probe.decoded_lease().cloned() {
                             drop(probe);
                             lease.publish(storage, &object.key, || {
-                                let resident = Arc::new(ResidentSection {
+                                let cached = Arc::new(ResidentSection {
                                     section: section.clone(),
                                     lease: lease.clone(),
                                     fingerprint: identity,
                                     object_digest: expected.sha256,
                                 });
-                                storage.budget().insert_decoded(object.key.clone(), 0, fp, resident, size_bytes);
+                                resident = storage.budget().insert_decoded_held(object.key.clone(), 0, fp, cached, size_bytes);
                             });
                         }
                     }
                 }
-                return Ok(Some(section));
+                return Ok(Some(match resident {
+                    Some(resident) => OpenedRun::viewing(&section, range, resident),
+                    None => OpenedRun::owning(section, range),
+                }));
             }
             Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => return Ok(None),
             Err(error)
-                if range.is_some()
-                    && error.is(&rtdb_value::error::Kind::Busy(
-                        rtdb_value::error::BusyKind::ResourceExhausted,
-                    )) =>
+                if error.is(&rtdb_value::error::Kind::Busy(
+                    rtdb_value::error::BusyKind::ResourceExhausted,
+                )) =>
             {
-                // Tight per-read budget: fall back to ranged decode below.
+                // The budget cannot hold the stored run and a whole decoded copy: decode below for this read alone.
             }
             Err(error) => return Err(error),
         }
@@ -485,7 +512,8 @@ async fn read_section_cached(
     match Section::decode_range(&bytes, decode_range, |extra| admission.charge(extra)) {
         Ok(section) => {
             storage.budget().record_section_decode();
-            cap_run(owned_only(section, owned), key, cap).map(Some)
+            let section = cap_run(owned_only(section, owned), key, cap)?;
+            Ok(Some(OpenedRun::owning(section, range)))
         }
         Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => Ok(None),
         Err(error) => Err(error),
@@ -605,7 +633,9 @@ pub async fn occupancy_sections_at(
         sections.push(section);
         Ok(())
     }).await?;
-    Ok(IndexSections { sections: sections.into(), mask: Arc::new(EraseMask::default()), cut, _memory: vec![Arc::new(admission)] })
+    Ok(IndexSections {
+        sections: sections.into(), mask: Arc::new(EraseMask::default()), cut, _memory: vec![Arc::new(admission)], _resident: Vec::new(),
+    })
 }
 
 /// Visits admitted postings in sorted runs, opening at most one persisted run at a time.
@@ -671,6 +701,7 @@ pub async fn repaired_sections_at(
     }
     let mut memory = Admission::read(repair.memory)?;
     let mut sections = Vec::new();
+    let mut resident = Vec::new();
     let overlays = snapshot.overlay_segments(&key.table).map(LiveSectionRead::Missing);
     for source in snapshot.live().sections_at(key, cut).chain(overlays) {
         let section = match source {
@@ -684,11 +715,13 @@ pub async fn repaired_sections_at(
         sections.push(section);
     }
     for trie in snapshot.trie_entries(&key.table) {
-        let runs = file_sections(snapshot, storage, trie, key, repair, range, &mut memory).await?;
-        sections.extend(runs);
+        for run in file_sections(snapshot, storage, trie, key, repair, range, &mut memory).await? {
+            sections.push(run.section);
+            resident.extend(run.resident);
+        }
     }
     let mask = section_mask(snapshot, storage, &key.table, &sections, cut, repair.memory, &mut memory).await?;
-    Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: vec![Arc::new(memory)] })
+    Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: vec![Arc::new(memory)], _resident: resident })
 }
 
 /// A retraction can name a put from a different segment. Check the original version's
@@ -765,7 +798,7 @@ async fn section_mask(
 async fn file_sections(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, trie: &CatalogTrie, key: &SectionKey, repair: Repair<'_>,
     range: &KeyRange, memory: &mut Admission,
-) -> Result<Vec<Section>> {
+) -> Result<Vec<OpenedRun>> {
     let mut runs = Vec::new();
     match file_section(trie, key) {
         FileSection::Predates => return Ok(runs),
@@ -773,19 +806,19 @@ async fn file_sections(
             let mut stored = Admission::read(repair.memory)?;
             let mut intact = true;
             for object in objects {
-                let section = read_section_cached(
+                let run = read_section_cached(
                     storage, object, key, trie.fork_cap, trie.owned.as_deref(), repair.memory, Some(range),
                 ).await?;
-                let Some(section) = section else {
+                let Some(run) = run else {
                     intact = false;
                     break;
                 };
-                stored.charge(section.range_read_bytes(range))?;
-                runs.push(section);
+                stored.charge(run.section.read_bytes())?;
+                runs.push(run);
             }
             if intact {
                 drop(stored);
-                for run in &runs { memory.charge(run.range_read_bytes(range))?; }
+                for run in &runs { memory.charge(run.section.read_bytes())?; }
                 return Ok(runs);
             }
             runs.clear();
@@ -798,7 +831,7 @@ async fn file_sections(
     while let Some(section) = derived.try_next().await? {
         let selected = section.within(range);
         memory.charge(selected.read_bytes())?;
-        runs.push(selected);
+        runs.push(OpenedRun { section: selected, resident: None });
     }
     Ok(runs)
 }
@@ -1037,7 +1070,7 @@ mod tests {
         let node = MemoryBudget::new(1 << 20);
         IndexSections {
             sections: vec![Section::new(entries)].into(), mask: Arc::new(EraseMask::default()), cut: 9,
-            _memory: vec![Arc::new(Admission::read(&node).unwrap())],
+            _memory: vec![Arc::new(Admission::read(&node).unwrap())], _resident: Vec::new(),
         }
     }
 
@@ -1125,7 +1158,7 @@ mod tests {
             .await
             .unwrap()
             .expect("section decodes on cold miss");
-        assert_eq!(cold, expected_section);
+        assert_eq!(cold.section, expected_section);
         assert_eq!(storage.budget().section_decodes(), 1);
         let stats_cold = storage.budget().decoded_cache_stats();
         assert_eq!(stats_cold.entry_count, 1);
@@ -1136,7 +1169,7 @@ mod tests {
             .await
             .unwrap()
             .expect("section serves from decoded cache");
-        assert_eq!(warm, expected_section);
+        assert_eq!(warm.section, expected_section);
         assert_eq!(storage.budget().section_decodes(), 1, "warm hit must not re-decode");
         assert_eq!(storage.budget().misses(), misses_after_cold, "warm hit must not read blob");
         assert_eq!(storage.budget().decoded_cache_stats().hits, 1);
@@ -1151,7 +1184,76 @@ mod tests {
             .await
             .unwrap()
             .expect("section reloads cleanly after invalidation");
-        assert_eq!(reloaded, expected_section);
+        assert_eq!(reloaded.section, expected_section);
         assert_eq!(storage.budget().section_decodes(), 2);
+    }
+
+    /// A narrow read holds its range whether or not the cache kept the run, and a run in use stays charged. (Unrun.)
+    #[tokio::test]
+    async fn a_ranged_read_never_exposes_the_rest_of_its_run_and_holds_the_credit_of_a_cached_one() {
+        use rtdb_blob::{key::ObjectKey, object::ExpectedObject};
+        use rtdb_catalog::PublishedObject;
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::object::PhysicalObjectName;
+
+        let store = rtdb_unit_store::memory::writer();
+        let key = SectionKey { table: TableRef::new("app", "orders"), identity: [0x56; 32], generation: 1 };
+        let entries: Vec<_> = [b"eu", b"us"].into_iter().flat_map(|place| (0..64u8).map(move |i| (place, i)))
+            .map(|(place, i)| entry(&place_key(place, &[i]), i, 2, Sign::Plus))
+            .collect();
+        let whole = Section::new(entries);
+        let encoded = whole.encode();
+        let mut expansion = 0;
+        Section::decode_charging(&encoded, |extra| { expansion += extra; Ok(()) }).unwrap();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000043/00".parse().unwrap();
+        let name = PhysicalObjectName { sequence: 1, ..producer };
+        let object_key = ObjectKey::new(name.to_string()).unwrap();
+        let stored = store
+            .put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_layout::FIXED, encoded.into())
+            .await
+            .unwrap();
+        let object = PublishedObject {
+            name: name.history_name(), key: object_key.clone(), view: None,
+            expected: Some(ExpectedObject { sha256: stored.sha256, length: Some(stored.length) }),
+        };
+        let range = prefix_range(rtdb_value::index_key::ordered_place(b"us"));
+        let selected = whole.within(&range);
+        // The decoded cache may hold half of a pool's bytes.
+        let pool = |decoded_limit: usize| Arc::new(BufferPool::new(
+            Arc::clone(&store), 2 * decoded_limit, rtdb_effects::system::monotonic(),
+        ));
+        let memory = MemoryBudget::new(16 << 20);
+
+        // Cached: the cold read and the warm read both view the range, and each holds the run's credit.
+        let storage = pool(8 << 20);
+        for _ in 0..2 {
+            let run = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&range)).await.unwrap().unwrap();
+            assert_eq!(run.section, selected);
+            assert!(run.resident.is_some());
+            assert_eq!(storage.budget().section_decodes(), 1);
+        }
+        let held = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&range)).await.unwrap().unwrap();
+        let credit = held.resident.as_ref().unwrap().bytes();
+        assert!(credit as u64 >= whole.read_bytes());
+        assert_eq!(storage.budget().invalidate_decoded_unit(&object_key), 1);
+        let while_held = storage.budget().retained_bytes();
+        drop(held);
+        assert_eq!(while_held - storage.budget().retained_bytes(), credit, "an erased unit's run stays charged while a read holds it");
+
+        // Decoded whole but too large to cache: the read keeps a copy of its range alone.
+        let storage = pool(usize::try_from(stored.length).unwrap());
+        let run = read_section_cached(&storage, &object, &key, None, None, &memory, Some(&range)).await.unwrap().unwrap();
+        assert_eq!(run.section, selected);
+        assert!(run.resident.is_none());
+        assert_eq!(storage.budget().decoded_cache_stats().entry_count, 0);
+
+        // A budget for the stored run and its expansion alone admits a whole read, which cannot also fund a cacheable copy.
+        let storage = pool(8 << 20);
+        let tight = MemoryBudget::new(usize::try_from(stored.length + expansion).unwrap());
+        let run = read_section_cached(&storage, &object, &key, None, None, &tight, None).await.unwrap().unwrap();
+        assert_eq!(run.section, whole);
+        assert!(run.resident.is_none());
+        assert_eq!(tight.used_bytes(), 0);
     }
 }

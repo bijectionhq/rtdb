@@ -45,6 +45,11 @@
 -- Every reader reserves its page bound including any required builder charge even on a hit.
 -- Reuse of decoded persisted index sections, trie metadata and physical IID membership blocks is bound to their sealed digests and unit keyring leases, accounted under the shared cache memory budget and purged immediately on unit erasure.
 -- A cached persisted index section charges the caller's read admission for its selected range and applies the current cut and lineage erasure mask on every read.
+-- Whether or not the cache holds a section's run, a ranged read holds, masks and filters only the entries of its range.
+-- A read that shares a cached run keeps the run's cache credit until it finishes, so eviction or an erase purge never releases credit for storage still in use.
+-- A read whose budget cannot fund a whole cacheable run decodes for itself under that budget alone.
+-- Decoding persisted trie metadata spends the caller's read admission, whether or not the result is cached.
+-- Reusing decoded table definitions at a cut keeps the definitions table's pending-erasure check.
 -- A persisted point lookup may omit a trie route when complete physical IID evidence rules the point out.
 -- A new sealed run records one sorted physical IID per row in each leaf, including repeated versions, deletes and erases.
 -- The authenticated prefix binds each block digest, page and row count and determines every block extent in leaf order before the statistics suffix.
@@ -310,6 +315,7 @@ entity TypedRead {
     -- Index-only existence short-circuits at the first live non-erased matching ordered index entry with zero base-table page reads.
     -- Index-only projection reconstructs requested identity, place, valid-time, and losslessly encoded index-key columns directly from ordered index entries with zero base-table page reads.
     -- Late materialization evaluates ordered index predicates and section zone-map bounds first, retains only surviving row handles, and fetches only the required projected base-table columns for those handles.
+    -- An index key names no valid slice, so late materialization tests every fetched slice against the requested valid time, even where the sought ranges enforce the whole filter.
     -- Index-only plans never activate when a residual predicate references a non-indexed column, when any projected or filtered index column uses a lossy encoding, when audit proofs are required, when staged edits, unindexed live overlays, fork ancestry, erasure units, or unresolved bitemporal overlaps can shadow an index entry, or when visibility requires a column absent from the index.
     -- Covering and late-materialized reads preserve the exact read footprint and answer guard witnesses of the equivalent base-table scan.
     -- For a label-scoped read, the ordered prefix must pin the stored visibility column to admitted nonempty labels before scanning.
