@@ -2505,3 +2505,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - Let `has_head_lease` ignore `unknown_seen`: P10.3 breaks when the cell write fence turns an acknowledged group into `Unknown(Append)` after the keepers committed it.
   - Report `Definite` in `classify` when some member answered `Accepted` without a quorum: definite absence breaks once a fence quorum containing that member recovers it.
 - Verify: none yet; a model needs the writer actor's queue and `drive` flight as state. RTDB proof implementation is Codex-only.
+
+## P3-08-erased-address-malformed-key
+
+- status: todo
+- files: `rust/crates/typed/src/filter.rs` (`ErasedAddresses::admits`), `rust/crates/typed-memory/src/memory/predecessor.rs` (`read_guards`, `inherited_erase_touches`).
+- obligation (N13): for every predicate `p` and erased address `(k, v)`, `¬admits(p, k, v) ⇒ (k parses to a place p excludes ∨ (p pins keys ∧ k ∉ pinned(p)) ∨ ¬p.valid.admits(v))`: an unparsable key never proves an `Unchanged` guard unchanged. Both hosts use the one rule.
+- maps-to: `spec/transaction.allium` Unchanged erase evidence; `spec/erasure.allium` Logical erasure cover.
+- mutation-controls: `split_key(k).is_some_and(..)` (the pre-fix rule: an unparsable key is ignored and a guard passes over an erase); admitting a malformed key against a pinned set (no false positive is required there, so it costs only precision).

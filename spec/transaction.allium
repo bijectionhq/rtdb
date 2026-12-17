@@ -1016,7 +1016,8 @@ rule JudgeTypedGuards {
     -- requires an earlier known conflict or refuses unavailable evidence.
     -- Both typed hosts decide whether a redacted address falls in a guard's selection by one rule: its place, its key
     -- where the predicate pins ids, and its valid slice. An erase at an address outside that selection never changes the
-    -- guard's verdict.
+    -- guard's verdict. A key that names no place is evidence of nothing, so it falls in every selection that pins no key
+    -- (N13, typed filter ErasedAddresses::admits).
     -- An erase another family member issued, not ordered on this history, refuses unavailable evidence for a guard
     -- whose places it touches.
     -- MemoryDatabase purges an issued erase's payloads at its commit, so its verdicts are the persisted host's after the

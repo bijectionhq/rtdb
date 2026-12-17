@@ -664,8 +664,12 @@ pub struct ErasedAddresses<'p> {
 }
 
 impl ErasedAddresses<'_> {
+    /// Whether an erased address may lie in the guard's selection. A key that names no place is evidence of nothing, so
+    /// it is admitted wherever the predicate does not pin keys (N13): an `Unchanged` guard then sees the erase, as
+    /// `inherited_erase_touches` treats such a key, rather than reading the selection as unchanged. A pinned key is
+    /// always well formed, so the pinned set still excludes it.
     pub fn admits(&self, key: &[u8], valid: &ValidTime) -> bool {
-        rtdb_value::place::split_key(key).is_some_and(|(place, _)| self.predicate.admits_place(place))
+        rtdb_value::place::split_key(key).is_none_or(|(place, _)| self.predicate.admits_place(place))
             && self.pinned.as_ref().is_none_or(|keys| keys.contains(key))
             && self.predicate.valid.admits(valid)
     }
@@ -693,6 +697,21 @@ mod tests {
         assert!(!n(Compare::Ne, 5).matches(&absent));
         assert!(!Filter::Not(Box::new(Filter::IsNull(Column::Field("n".into())))).matches(&absent));
         assert!(Filter::IsNull(Column::Field("n".into())).matches(&absent));
+    }
+
+    #[test]
+    fn an_erased_address_whose_key_names_no_place_is_admitted_unless_keys_are_pinned() {
+        let mut predicate = Predicate {
+            table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(n(Compare::Ge, 2)),
+        };
+        let malformed = [0xff, 0xff, b'p'];
+        assert!(rtdb_value::place::split_key(&malformed).is_none());
+        assert!(predicate.erased_addresses().admits(&malformed, &ValidTime::ALWAYS), "an unparsable key is never evidence of no change");
+        assert!(!predicate.erased_addresses().admits(&row_key(b"q", b"a"), &ValidTime::ALWAYS), "another place");
+        predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"a".to_vec()) });
+        assert!(!predicate.erased_addresses().admits(&malformed, &ValidTime::ALWAYS), "a pinned key set holds only well-formed keys");
+        assert!(predicate.erased_addresses().admits(&row_key(b"p", b"a"), &ValidTime::ALWAYS));
     }
 
     #[test]
