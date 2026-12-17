@@ -1003,8 +1003,8 @@ guarantee KeyedRetryOnce {
     -- premises: LogSegment.PrefixDurable, StablePrincipal, WitnessedInstant.WitnessIsALowerBound (key horizon).
     -- class: safety.
     -- law: C4 + C5 + C6; transaction, writer, control-plane.
-    -- Open: the SQL session's retry identity is (principal user id, nonce, kind) at the attached name's current birth, so a client key that outlives a name rebinding re-executes at the new birth; Native Transact binds births (host key_births) (02).
-    -- Open: the session client key hashes an absent user as the empty principal (SubmissionKey wire_key), so the namespace is stable only where every path reaching it binds a non-anonymous principal (02, 13 X-A5).
+    -- Open: a SQL client key is not bound to its original birth, so a key that outlives a name rebinding re-executes at the new birth; Native Transact binds births (host key_births) (02; transaction.allium).
+    -- The SQL session's client key hashes the principal's receipt namespace (session/src/admission.rs receipt_namespace: credential identity, or the birth-bound namespace under a label scope), never a user name.
     for l in Line:
         for a in l.records: for b in l.records:
             (a.retry != null and a.retry == b.retry and not a.undone and not b.undone) implies a.position == b.position
