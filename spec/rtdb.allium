@@ -26,7 +26,7 @@
 ---- Environment premises (elaborate to RTDB.Env)
 
 -- Log provider (LogContract), e.g. Logkeeper.
--- Discharged for Logkeeper by refining Writer/Port.FencedLog and TerminalLog from Logkeeper's Ideal.Sys, a PROOF-TASKS task owned with the log contract (log.allium); until then the port is assumed.
+-- Discharged for Logkeeper by refining Writer/Port.FencedLog and TerminalLog from Logkeeper's Ideal.Sys under the premises of the Provider contract section below (PROOF-TASKS "FencedLog and TerminalLog from Logkeeper Ideal.Sys"); until then the port is assumed.
 
 entity LogAppend {
     -- One append the log provider acknowledged or refused, on one segment.
@@ -185,7 +185,7 @@ invariant GenerationStatesDisjoint {
 -- | Guarantee | Site | Premise |
 -- | PhysicalErasure | keyhome L_KEY over LeaseClock: keys/src/keyrings/leases.rs Leases and unit-store plaintext_cache never hold a key or plaintext past the lease | host Clock rate, or the keepers' signed clock bound if keyhome's production LeaseClock is keeper-witnessed (keyhome lives in the Logkeeper repository; unresolved) |
 -- | DeclaredLoss | cell/src/decide.rs QuietWindow: the successor takes its turn one quiet window after the loss evidence | host Clock rate |
--- | SerialHistory, ExactCut | log/src/seat.rs has_head_lease with CLOCK_RATE_DRIFT_PPM; read confirmation in writer/src/pipeline/fresh.rs confirm_leased | host Clock rate, with LogSegment.FenceRequiresQuiet |
+-- | SerialHistory, ExactCut | log/src/seat.rs has_head_lease with CLOCK_RATE_DRIFT_PPM; read confirmation in writer/src/pipeline/fresh.rs confirm_leased | host Clock rate and each keeper's local clock rate over one quiet window (Logkeeper law::fence_wait measures silence on the keeper's clock), with LogSegment.FenceRequiresQuiet; Provider contract LK-12 to LK-15 |
 -- | LogicalErasure | delivery/src/delivery.rs GRANT_WINDOW (host monotonic) shorter than fold-core EraseInflight::MIN (keeper time): plaintext delivered under a grant cannot outlive an erase's in-flight bound | host Clock rate against Keeper |
 -- | RetentionSafety | value lapse (lapsed, deadline): every leased claim lapses only when a keeper-witnessed lower bound passes its deadline | Keeper only |
 -- | SerializableDecision | log/src/time.rs WitnessedDeadline judge: row expiry and time-window questions, Verdict::Undetermined refusing | Keeper only |
@@ -195,7 +195,7 @@ invariant GenerationStatesDisjoint {
 -- Deadlines and progress (ServiceProgress, ReclamationProgress) take host Clock as liveness.
 
 entity ClockInterval {
-    -- One interval measured on a host clock against true elapsed time, in microseconds.
+    -- One interval measured on a local monotonic clock, the RTDB host's or a keeper's, against true elapsed time, in microseconds.
     measured: Integer
     real: Integer
     rate_bound_ppm: Integer
@@ -320,6 +320,84 @@ entity ReplayingBinary {
 invariant EncoderIdentity {
     for a in ReplayingBinary: for b in ReplayingBinary: a.log == b.log implies a.fold_encoder == b.fold_encoder
 }
+
+---- Provider contract (Logkeeper Ideal.Sys to RTDB.Env)
+
+-- The log premises above are discharged for Logkeeper by one export theorem over a reachable Logkeeper Ideal.Sys (verification/lean/Logkeeper/Ideal/System.lean, Step and Reachable).
+-- The export yields Writer/Port.FencedLog and TerminalLog; RTDB/Log/Logkeeper already yields Log/Port.Port and Head from the same reachable state.
+-- Its parameters are exactly LK-0 to LK-11 below; LK-12 to LK-15 are not premises of FencedLog and enter only the head-lease reading.
+-- No other premise enters: in particular the export takes no LossAttestationSound (LK-10 states where it enters), no key-home premise (LK-11 states where it enters) and no clock.
+-- Each premise names its carrier in Logkeeper and the paired history that breaks a conclusion when it is dropped.
+--
+-- Refinement map, for a reachable state with ChainInjective H.
+-- A tenure is a maximal chain of consecutive installed segments of one owner, since an in-place roll keeps the epoch; it is numbered by the head version whose CAS installed its first segment.
+-- The owner is the RTDB writer the genesis writer_binding names (Logkeeper SignKind::WriterBinding); Ideal.Genesis carries only the segment key, so the owner function is a parameter of the export.
+-- claimed(owner, epoch, cover): a sealTo to Hot or a wake installed the tenure's first segment at base cover + 1.
+-- opened: claimed and installed.
+-- effective(owner, epoch, index): Committed at index on a segment of the tenure, with base <= index.
+-- acknowledged: effective and Acked (a writer fact of Step.commit).
+-- appended(attempt, index): Committed on the attempt's segment at an index at or above its first position.
+-- fenced(attempt): a quorum of the segment's members is fenced before any member admitted the attempt's first position.
+-- headLin(invoked, head): a fresh read invoked at that instant answered at that cut (answerQuorum, answerBeacon or answerCold).
+-- quietHead(claim, z): the head the claim's first segment was installed over is Cold with through = z, or the predecessor's seal record holds E = z.
+-- ended(z): the head is done and its hot or cold terminal request names z.
+--
+-- Certificates are not NextOk, and neither implies the other; the certificate's replication is a third, separate premise.
+-- Cert (fence certificate) bounds what the predecessor committed: a quorum of fenced members, each signed reply's accepted at most E, and one member at exactly E (Step.sealTo hcert, Ideal Cert; Rust FenceCertificate::end, law::transition input Recovered::Fenced).
+-- NextOk binds the successor to that bound: Hot at base E + 1 with an equal chain at E and never installed, Cold with an equal root chain at E, End with expected_end = E (Step.sealTo hnext, Step.wake, EndColdOk; Rust law::transition NextShape, EndMismatch).
+-- FencedLog.cover_bounds_earlier needs Cert, LK-2 and LK-3, and neither NextOk nor replication (quorum_fence_bounds_commits, t1c_committed_le_end, t1a_acked_le_end).
+-- Successor continuity (an acknowledged record is the successor's history at its position), used by Writer/Safety.acks_survive_takeover, needs NextOk and LK-1 on top of Cert: Cert places the record at or below E, and NextOk with ChainInjective makes the successor's history agree there (t1a_acked_in_history, t1b_acked_positions_unique).
+-- TerminalLog.seal_exact needs both: Cert fixes E and NextOk binds the installed head or End to it.
+-- Replication (Step.sealTo hrep: a quorum of members not gone holds at least E) is checked by neither: without it a certificate whose E sits on one keeper installs a successor over a prefix no quorum holds.
+-- RTDB checks none of the three on its seal path; it consumes Logkeeper Log::seal, where fence_recover yields Cert and re-replicates E to a quorum, and successor_with_replication applies law::transition (NextOk).
+-- RTDB re-verifies a certificate only where it imports one (control-plane.allium AwakeQuorumRecovery).
+-- TerminalLog.end_terminal: done_has_no_successor_step, terminal_irrevocable_run, loss_no_commit_after.
+--
+-- LK-0 Signature unforgeability (Signature.Unforgeable), implicit in Ideal.Sys, where a signed fact is created only by its signer's step.
+--   It is a premise of relating Logkeeper's Rust to Ideal.Sys, not of Ideal.Sys's theorems; the export names it because certificates, positions and batches are signed (CONTRACT section 6).
+--   Dropped: a forged fenced reply with a high accepted inflates E, and NextOk installs a successor over positions no member holds.
+-- LK-1 ChainInjective (Digested.CollisionResistant), the only cryptographic premise of Ideal.Sys's theorems (p1_proof_walk_sound included).
+--   Dropped: two writer logs agree on the chain digest at E but differ below it, NextOk admits a forked successor, and an acknowledged record is not history after the seal (PrefixDurable fails).
+-- LK-2 Quorum intersection: a quorum is more than half of a genesis's members (Ideal/Quorum).
+--   Dropped: with four members, commit quorum {a, b} holds p while certificate {c, d} reports E < p; the successor at E + 1 overwrites an acknowledged record (OneEpochPerPosition fails).
+-- LK-3 Fence permanence and frozen admission: fenced is permanent, accept requires an unfenced keeper, repair raises accepted but never the admitted count (Step.accept, t1c_no_count_after_fence; Rust law::fenced_after).
+--   Dropped: a keeper fenced at 5 later admits 6 from the old writer, which counts 6 committed; the seal at E = 5 drops acknowledged 6.
+-- LK-4 Durable keeper state and silent empty restart: a restart keeps accepted, admitted and fenced; a keeper that lost its disk answers nothing for the segment again (Step.restart, Step.wipe, empty_restart_silent).
+--   Dropped: an emptied keeper answers accepted 0 unfenced; a read quorum including it answers below an earlier acknowledgement.
+-- LK-5 Head CAS atomicity (ConditionalRegister.ConditionalCasAtomic): every head change is one CAS at version + 1 of one register per database.
+--   Dropped: two sealers both install a Hot successor at E + 1 over one version; two owners hold one position.
+-- LK-6 Cert, as above, with its replication premise LK-6r (hrep).
+--   Dropped with NextOk kept: a seal at E' below the highest committed position passes NextOk, since chains agree at any E' at or below accepted, and acknowledged (E', E] is lost.
+--   LK-6r dropped with Cert and NextOk kept: E is held by one fenced keeper only; that keeper restarts empty and the successor's history through E has a position no member can serve (PrefixDurable fails).
+-- LK-7 NextOk, as above.
+--   Dropped with Cert kept: a successor at base E + 2 leaves a hole that no page can cross as a prefix, one at base E overwrites acknowledged E, or an End at expected_end other than E makes seal_exact false.
+-- LK-8 A writer appends only after its segment is installed, and counts committed only on a quorum of admitted positions (Step.write hinst, Step.commit hacc).
+--   Dropped: a writer acknowledges before install while a racing wake installs another segment at the same base; the acknowledged record is not history.
+-- LK-9 One reader rule: an answer comes from an all-unfenced quorum of responses produced after invocation on an installed segment, or from a strongly consistent Cold read (answerQuorum, answerBeacon, answerCold; Rust Log::fresh).
+--   Dropped: a read answered from a cached Cold or from a quorum with a fenced member returns a cut below an acknowledgement completed before it was invoked (Head.covers fails).
+-- LK-10 Loss evidence: every member gone or fenced, no live quorum, a verified checkpoint at or above the frontier (Step.declareLoss, loss_no_commit_after, loss_rpo); the operator's attestation stays the external LossDeclaration.LossAttestationSound.
+--   Dropped: a loss declared while a quorum is alive lets the old writer commit after End; a recovered child misses an acknowledged record its parent still serves (DeclaredLossEndsTheId fails).
+-- LK-11 Drop order: the segment key is deleted before the bytes, both under a verified checkpoint that covers E (Step.dropKey, Step.drop, drop_requires_cover, drop_safe).
+--   It enters RetentionSafety and PhysicalErasure, never FencedLog; with it the key home's create-only, never-deleted tombstone (Step.createKey requires absent; keyhome Held::Retired) enters as KeyGeneration.UnversionedKeyHome.
+--   Dropped: bytes dropped before a checkpoint covers E leave a Cold reroot reading a dropped position (ReadableUntilRetired fails).
+--
+-- Head-lease premises, outside Ideal.Sys.
+-- Ideal.Sys has no time: Step.fence carries no quiet guard, so no reachable Ideal.Sys state yields a round-free head-lease read.
+-- The head-lease reading of SerialHistory and the freshness reading of ExactCut are a separate refinement over Logkeeper's Rust fence law and RTDB's seat (log.allium HeadLeaseExcludesASuccessorFence, log/src/seat.rs has_head_lease).
+-- LK-12 L-quiet (LogSegment.FenceRequiresQuiet): a fence by any caller other than the segment's writer lands only after quiet_ms of silence from the writer on the keeper's clock (Rust law::fence_wait, keeper core/fence.rs Refusal::NotSilent).
+--   Dropped: a successor fences right after the old writer's acknowledgement, and the old writer's lease read serves a cut the successor has already extended.
+-- LK-13 Rate bound between the RTDB host's lease clock and each keeper's clock over one quiet period (ClockInterval.RateBounded, log/src/seat.rs CLOCK_RATE_DRIFT_PPM).
+--   A rate bound says nothing about a clock that stops: the lease clock must count host suspension, and the same clock must read both the send instant and the elapsed time (10 owns the clock source).
+--   Dropped: a host clock slow by more than the margin, or stopped across a suspension while the keepers' clocks run, keeps the lease after the keepers' quiet window has expired and a successor fenced.
+-- LK-14 Send-instant causality: the writer's acknowledged_send instant is taken before the append leaves the host, so every keeper's last-heard instant for it is no earlier.
+--   This is an RTDB obligation on the seat, not a provider premise: log/src/seat.rs takes sent before append_with_ceiling and records it only for a nonempty acknowledged append.
+--   Dropped, the lease outlives the keeper's quiet window by the send latency.
+-- The lease bound reaches every possible successor fence through LK-2: a fence quorum intersects the acknowledging quorum, and the shared keeper heard the writer no earlier than sent.
+-- The writer's own fence is exempt from L-quiet (law::fence_wait with writer = true); it ends its own lease (needs_reseal, fence_seen) only in the process that sent it.
+-- LK-15 One lease holder per writer identity: the segment's writer key is the node identity (cell/src/agent.rs), so a second live process of the same node fences with no quiet wait.
+--   Dropped: process P1 holds the lease and stalls; P2 starts with the node's identity, wakes the database, self-fences P1's segment at once and commits x; P1 resumes inside its lease and answers a cut without x.
+--   LK-15 is discharged by one of: an operator premise that a node's process is confirmed dead before another starts, a quiet window on a suspend-counting clock before a new process's first self-seal, or a per-process writer key bound by the genesis writer_binding; 02 owns the choice and the Open line below stays until one lands.
+-- Key uniqueness per segment gives epochs_unique for FencedLog; it never implies one live process per writer.
 
 ---- Shared semantic state
 
@@ -884,10 +962,11 @@ invariant ObserverEquivalence {
 
 guarantee SerialHistory {
     -- At most one writer epoch appends at any order point and every committed record stands in one total order on its line; round-free linearizable reads under the head lease observe that order.
-    -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
+    -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet and ClockInterval.RateBounded on the host clock and on each keeper's local clock (no keeper-witnessed instant enters the lease).
     -- class: safety; host Clock (head lease) for the linearizable reading only.
     -- law: C1 (OneEpochPerPosition, InstantsStrictlyIncrease, VersionsNeverReused); log, writer, history; refined by the head register, one fenceable quorum segment per tenure and one seal rule (log.allium HeadSealIsTheOnlyAuthorityChange, UnknownSealSettledByTheHead, HeadLeaseExcludesASuccessorFence).
-    -- Open: Writer/Port.FencedLog and TerminalLog are assumed ports with no instance from Logkeeper Ideal.Sys (log contract owner, with its negative control retryingLog).
+    -- Open: Writer/Port.FencedLog and TerminalLog are assumed ports; the refinement map and its premises LK-0 to LK-11 are stated in the Provider contract section, and no export theorem from Logkeeper Ideal.Sys exists yet (PROOF-TASKS "FencedLog and TerminalLog from Logkeeper Ideal.Sys", with its negative control retryingLog).
+    -- Open: the head-lease reading is not an image of any Ideal.Sys step; it rests on LK-12 to LK-15 over Rust law::fence_wait and log/src/seat.rs has_head_lease, with no model (PROOF-TASKS "Head lease outside Ideal.Sys"; 02 owns the lease and LK-15, 10 the suspend-counting clock of LK-13).
     (for l in Line:
         (for a in l.records: for b in l.records:
             a.position == b.position implies (a.epoch == b.epoch and a.content == b.content))
@@ -900,7 +979,8 @@ guarantee SerializableDecision {
     -- premises: LogSegment.FencedAppendExclusive, WitnessedInstant.WitnessIsALowerBound (clock questions).
     -- class: safety.
     -- law: C1 + C4 (Mediation per resolver; touch kinds point, successor, sum, box, schema, mask, scope, clock); transaction, writer, read; 04 owns the touch relation.
-    -- Open: decision disclosure (C7 label_scope on the refusal channel): a range or predicate guard over a hidden row outside the write set refuses content-dependently (typed/src/judge.rs require_visible, tx/src/transact/decide.rs claim_unchanged; 03, owner decision M26).
+    -- Decision disclosure (C7 label_scope on the refusal channel) is closed by trust.allium DecisionClearance: a guard, claim or condition over a governed table is cleared from the request, the scope and the catalog before any row is read (typed/src/judge.rs, tx/src/transact/decide.rs DecisionSupport), and uncleared support refuses whatever the table holds.
+    -- Residual, authorised: inside Written support a refusal discloses that an unreadable version exists at a key the caller names and may write, never its content (CapabilityIsolation).
     for d in Decision:
         d.outcome == committed implies
             (d.record_content == d.decided_at_predecessor
@@ -1136,7 +1216,9 @@ guarantee CapabilityIsolation {
     -- premises: StablePrincipal, Signature.Unforgeable.
     -- class: safety.
     -- law: C7 label_scope + admission; trust, transaction.
-    -- Open: range or predicate guards over hidden rows outside the write set refuse content-dependently (typed/src/judge.rs require_visible; 03, owner decision M26).
+    -- Decision observations are cleared before any row is read (trust.allium DecisionClearance; typed/src/judge.rs and tx/src/transact/decide.rs DecisionSupport), so a guard over hidden rows outside cleared support refuses as a function of the request, scope and catalog alone.
+    -- Written support is authorised disclosure: a caller that may write a key it names may learn through a decision refusal that an unreadable version exists there, and never its content; write authority, not a blind write's behaviour, is the reason.
+    -- Residual, accepted: that existence disclosure (G and W) reaches write-only scopes, which read nothing else.
     for p in ObserverPair:
         (p.instance == label_scope and p.left_public == p.right_public) implies
             (p.left_replies == p.right_replies and p.left_refusals == p.right_refusals
