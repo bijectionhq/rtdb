@@ -183,7 +183,7 @@ invariant GenerationStatesDisjoint {
 -- Every safety use of either is listed here; anything else that lets a time reading end uncertainty, end a claim, release plaintext or admit a read is a new safety use and must be added here with its premise.
 --
 -- | Guarantee | Site | Premise |
--- | PhysicalErasure | keyhome L_KEY over LeaseClock: keys/src/keyrings/leases.rs Leases and unit-store plaintext_cache never hold a key or plaintext past the lease | host Clock rate |
+-- | PhysicalErasure | keyhome L_KEY over LeaseClock: keys/src/keyrings/leases.rs Leases and unit-store plaintext_cache never hold a key or plaintext past the lease | host Clock rate, or the keepers' signed clock bound if keyhome's production LeaseClock is keeper-witnessed (keyhome lives in the Logkeeper repository; unresolved) |
 -- | DeclaredLoss | cell/src/decide.rs QuietWindow: the successor takes its turn one quiet window after the loss evidence | host Clock rate |
 -- | SerialHistory, ExactCut | log/src/seat.rs has_head_lease with CLOCK_RATE_DRIFT_PPM; read confirmation in writer/src/pipeline/fresh.rs confirm_leased | host Clock rate, with LogSegment.FenceRequiresQuiet |
 -- | LogicalErasure | delivery/src/delivery.rs GRANT_WINDOW (host monotonic) shorter than fold-core EraseInflight::MIN (keeper time): plaintext delivered under a grant cannot outlive an erase's in-flight bound | host Clock rate against Keeper |
@@ -886,7 +886,7 @@ guarantee SerialHistory {
     -- At most one writer epoch appends at any order point and every committed record stands in one total order on its line; round-free linearizable reads under the head lease observe that order.
     -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded, WitnessedInstant.WitnessIsALowerBound.
     -- class: safety; host Clock (head lease) for the linearizable reading only.
-    -- law: C1 (OneEpochPerPosition, InstantsStrictlyIncrease, VersionsNeverReused); log, writer, history; refined by the head register, one fenceable quorum segment per tenure and one seal rule (log.allium HeadSealIsTheOnlyAuthorityChange, HeadLeaseExcludesASuccessorFence).
+    -- law: C1 (OneEpochPerPosition, InstantsStrictlyIncrease, VersionsNeverReused); log, writer, history; refined by the head register, one fenceable quorum segment per tenure and one seal rule (log.allium HeadSealIsTheOnlyAuthorityChange, UnknownSealSettledByTheHead, HeadLeaseExcludesASuccessorFence).
     -- Open: Writer/Port.FencedLog and TerminalLog are assumed ports with no instance from Logkeeper Ideal.Sys (log contract owner, with its negative control retryingLog).
     (for l in Line:
         (for a in l.records: for b in l.records:
