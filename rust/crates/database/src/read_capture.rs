@@ -171,7 +171,7 @@ impl CapturedHead {
     /// The put of one row's newest-first history visible at `at` under this head's masks.
     /// A masked version still covers every earlier version over its own valid-time slice.
     pub fn visible_event<'e>(
-        &self, table: &TableRef, events: &'e [rtdb_format::event::StoredEvent], at: Timestamp,
+        &self, table: &TableRef, events: &'e [rtdb_format::event::StoredEvent], at: rtdb_value::timestamp::Timestamp,
     ) -> Option<&'e rtdb_format::event::StoredEvent> {
         crate::ordered_reads::visible(events, at, |_| true, |event| {
             rtdb_fold_persisted::erasure::stored_event_slot(self.0.snapshot().lineage_erasures(), table, event)
