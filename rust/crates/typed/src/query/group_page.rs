@@ -1,0 +1,128 @@
+//! Order and page complete groups. Every input group is the whole fold of
+//! its key over one admitted input, so a page is a window of one total order
+//! and never a sample. The full group key, ascending, breaks every tie.
+//! The position is the last emitted key. The caller seals it with the input
+//! identity, so a resumed page sees the same groups in the same order.
+use super::Group;
+use crate::{errors::INVALID_PREDICATE, model::{MAX_ANSWER_ROWS, Value}};
+use rtdb_value::error::{Anomaly, Result};
+use std::cmp::Ordering;
+
+/// One output term of a group: a key column or a measure, by position.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GroupTerm {
+    Key(usize),
+    Measure(usize),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GroupOrder {
+    pub term: GroupTerm,
+    pub descending: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct GroupPage {
+    pub groups: Vec<Group>,
+    /// The last emitted key while later groups remain.
+    pub resume: Option<Vec<Value>>,
+}
+
+fn invalid(detail: &'static str) -> Anomaly {
+    Anomaly::from_code(INVALID_PREDICATE, detail)
+}
+
+fn term(group: &Group, term: GroupTerm) -> &Value {
+    match term {
+        GroupTerm::Key(at) => &group.key[at],
+        GroupTerm::Measure(at) => &group.measures[at],
+    }
+}
+
+fn compare(order: &[GroupOrder], a: &Group, b: &Group) -> Ordering {
+    order.iter()
+        .map(|order| {
+            let ordering = term(a, order.term).cmp(term(b, order.term));
+            if order.descending { ordering.reverse() } else { ordering }
+        })
+        .find(|ordering| ordering.is_ne())
+        .unwrap_or_else(|| a.key.cmp(&b.key))
+}
+
+/// `width` is the key and measure arity every group shares. Duplicate keys
+/// mean the input is not one complete fold and refuse. An `after` key absent
+/// from the groups refuses: the caller restarts at an admitted snapshot.
+pub fn order_groups(
+    mut groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder], after: Option<&[Value]>, size: usize,
+) -> Result<GroupPage> {
+    let (keys, measures) = width;
+    if !(1..=MAX_ANSWER_ROWS as usize).contains(&size) {
+        return Err(invalid("A group page holds 1 to 4096 groups"));
+    }
+    if order.iter().any(|order| match order.term {
+        GroupTerm::Key(at) => at >= keys,
+        GroupTerm::Measure(at) => at >= measures,
+    }) {
+        return Err(invalid("A group order names a key or measure of the group"));
+    }
+    if groups.iter().any(|group| group.key.len() != keys || group.measures.len() != measures) {
+        return Err(invalid("Every group shares the declared key and measure arity"));
+    }
+    groups.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+    if groups.windows(2).any(|pair| pair[0].key == pair[1].key) {
+        return Err(invalid("A group page orders complete groups, one per key"));
+    }
+    groups.sort_by(|a, b| compare(order, a, b));
+    let start = match after {
+        None => 0,
+        Some(after) => 1 + groups.iter().position(|group| group.key == after)
+            .ok_or_else(|| invalid("Stale group continuation"))?,
+    };
+    let end = groups.len().min(start + size);
+    let resume = (end < groups.len()).then(|| groups[end - 1].key.clone());
+    groups.truncate(end);
+    groups.drain(..start);
+    Ok(GroupPage { groups, resume })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GroupOrder, GroupTerm, order_groups};
+    use crate::{model::Value, query::Group};
+
+    fn group(region: &str, spend: Option<i64>) -> Group {
+        Group { key: vec![Value::Utf8(region.into())], measures: vec![spend.map_or(Value::Null, Value::Int64)] }
+    }
+
+    fn keys(groups: &[Group]) -> Vec<Value> {
+        groups.iter().map(|group| group.key[0].clone()).collect()
+    }
+
+    #[test]
+    fn pages_concatenate_to_the_complete_order_with_key_tie_break() {
+        let groups = vec![group("west", Some(5)), group("east", Some(9)), group("north", Some(5)), group("south", None)];
+        let order = [GroupOrder { term: GroupTerm::Measure(0), descending: true }];
+        let whole = order_groups(groups.clone(), (1, 1), &order, None, 64).unwrap();
+        assert_eq!(whole.resume, None);
+        let mut paged = Vec::new();
+        let mut after = None;
+        loop {
+            let page = order_groups(groups.clone(), (1, 1), &order, after.as_deref(), 1).unwrap();
+            paged.extend(page.groups);
+            match page.resume { Some(key) => after = Some(key), None => break }
+        }
+        assert_eq!(keys(&paged), keys(&whole.groups));
+        assert_eq!(keys(&whole.groups)[1..3], [Value::Utf8("north".into()), Value::Utf8("west".into())]);
+    }
+
+    #[test]
+    fn duplicate_keys_out_of_range_terms_and_unknown_positions_refuse() {
+        let order = [GroupOrder { term: GroupTerm::Key(0), descending: false }];
+        assert!(order_groups(vec![group("a", None), group("a", Some(1))], (1, 1), &order, None, 4).is_err());
+        assert!(order_groups(vec![group("a", None)], (1, 1), &[GroupOrder { term: GroupTerm::Measure(1), descending: false }], None, 4).is_err());
+        assert!(order_groups(vec![group("a", None)], (1, 1), &order, Some(&[Value::Utf8("gone".into())]), 4).is_err());
+        assert!(order_groups(vec![group("a", None)], (1, 1), &order, None, 0).is_err());
+        let last = order_groups(vec![group("a", None)], (1, 1), &order, Some(&[Value::Utf8("a".into())]), 4).unwrap();
+        assert_eq!(last, super::GroupPage { groups: Vec::new(), resume: None });
+    }
+}

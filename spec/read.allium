@@ -10,6 +10,11 @@
 -- Inner and left enumerate left then right ordinals, with a single absent partner for unmatched left rows in left mode.
 -- Semi and anti select one left occurrence on visible existence or nonexistence respectively.
 -- Within-window offsets count emitted pairs across strategies and require authentication against both inputs by the caller.
+-- A grouped equality join folds every pair of both complete admitted windows, so a group never reflects a sample of either side.
+-- Its count measure counts pairs, a left or anti row without a partner included, and right fields of an absent partner are null.
+-- Semi and anti joins group and measure left fields only, and a joined sum refuses any non-integer value.
+-- A group page orders complete groups by the declared terms and then by the full group key ascending, so every order is total.
+-- Its position is the last emitted group key, and a key absent from the groups refuses rather than restarting.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
 -- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.

@@ -1,8 +1,10 @@
 //! Passive equality join over two ordered vectors from admitted reads.
 //! The caller retains both reads (including misses), binds their cut and
 //! order to the continuation and projects only the selected row ordinals.
-use crate::{errors::INVALID_PREDICATE, planning::{JoinMatches, JoinStrategy}};
+use super::{AggregateFold, Group, Measure};
+use crate::{errors::INVALID_PREDICATE, model::Value, planning::{JoinMatches, JoinStrategy}};
 use rtdb_value::error::{Anomaly, Result};
+use std::collections::BTreeMap;
 
 pub const SIDE_LIMIT: usize = 64;
 
@@ -101,10 +103,105 @@ pub fn page(
     Ok(Page { pairs, resume: None, receipt: receipt(seen) })
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// A field of one side's disclosed row.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Column {
+    pub side: Side,
+    pub name: String,
+}
+
+/// A measure over joined pairs. `Count` counts pairs, including a left or
+/// anti row without a partner. Sums take integer fields only.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum JoinedMeasure {
+    Count,
+    Sum(Column),
+    Min(Column),
+    Max(Column),
+}
+
+impl JoinedMeasure {
+    fn column(&self) -> Option<&Column> {
+        match self {
+            Self::Count => None,
+            Self::Sum(column) | Self::Min(column) | Self::Max(column) => Some(column),
+        }
+    }
+}
+
+/// The grouped terminal of a join: dimensions and measures over its pairs.
+#[derive(Clone, Copy, Debug)]
+pub struct JoinedGroup<'a> {
+    pub by: &'a [Column],
+    pub measures: &'a [JoinedMeasure],
+}
+
+/// Fold every pair of one complete join into its groups, in key order.
+/// Each side's `rows` are the disclosed images of its admitted window, in
+/// the same order as its `keys`. A missing field is null. A right column
+/// in a semi or anti join refuses: neither emits a partner. The empty key
+/// yields exactly one group, even over no pairs. Integer sums keep the
+/// group rule: exact intermediate arithmetic, null when unrepresentable.
+pub fn fold(
+    mode: Mode, left: (&[Option<&str>], &[BTreeMap<String, Value>]),
+    right: (&[Option<&str>], &[BTreeMap<String, Value>]), group: JoinedGroup<'_>, scratch_bytes: usize,
+) -> Result<Vec<Group>> {
+    let ((left_keys, left_rows), (right_keys, right_rows)) = (left, right);
+    if left_keys.len() > SIDE_LIMIT || right_keys.len() > SIDE_LIMIT
+        || left_keys.len() != left_rows.len() || right_keys.len() != right_rows.len()
+    {
+        return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
+    }
+    let columns: Vec<&Column> = group.by.iter().chain(group.measures.iter().filter_map(JoinedMeasure::column)).collect();
+    if matches!(mode, Mode::Semi | Mode::Anti) && columns.iter().any(|column| column.side == Side::Right) {
+        return Err(Anomaly::from_code(INVALID_PREDICATE, "Semi and anti joins group and measure left fields only"));
+    }
+    // Positional names keep both sides' equal field names apart.
+    let keys: Vec<String> = (0..group.by.len()).map(|at| format!("k{at}")).collect();
+    let measures: Vec<Measure> = group.measures.iter().enumerate().map(|(at, measure)| match measure {
+        JoinedMeasure::Count => Measure::Count,
+        JoinedMeasure::Sum(_) => Measure::Sum(format!("m{at}")),
+        JoinedMeasure::Min(_) => Measure::Min(format!("m{at}")),
+        JoinedMeasure::Max(_) => Measure::Max(format!("m{at}")),
+    }).collect();
+    let mut aggregate = AggregateFold::covered(&keys, &measures);
+    let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
+    let value = |column: &Column, pair: Pair| -> Value {
+        let row = match column.side {
+            Side::Left => Some(&left_rows[pair.left]),
+            Side::Right => pair.right.map(|ordinal| &right_rows[ordinal]),
+        };
+        row.and_then(|row| row.get(&column.name)).cloned().unwrap_or(Value::Null)
+    };
+    for pair in pairs(mode, &index, left_keys.len()) {
+        let mut fields = BTreeMap::new();
+        for (name, column) in keys.iter().zip(group.by) {
+            fields.insert(name.clone(), value(column, pair));
+        }
+        for ((at, measure), folded) in group.measures.iter().enumerate().zip(&measures) {
+            let Some(column) = measure.column() else { continue };
+            let observed = value(column, pair);
+            if matches!(folded, Measure::Sum(_)) && !matches!(observed, Value::Null | Value::Int64(_)) {
+                return Err(Anomaly::from_code(INVALID_PREDICATE, "A joined sum takes an integer field"));
+            }
+            fields.insert(format!("m{at}"), observed);
+        }
+        aggregate.push_repeated(&fields, 1);
+    }
+    Ok(aggregate.finish())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Mode, Pair, page, probes};
-    use crate::planning::JoinStrategy;
+    use super::{Column, JoinedGroup, JoinedMeasure, Mode, Pair, Side, fold, page, probes};
+    use crate::{model::Value, planning::JoinStrategy};
+    use std::collections::BTreeMap;
 
     #[test]
     fn duplicate_product_preserves_left_and_right_order() {
@@ -146,5 +243,57 @@ mod tests {
         assert_eq!(page(Mode::Anti, &left, &[], 0, 1, 0).unwrap().pairs.len(), 1);
         assert!(page(Mode::Inner, &left, &[], 1, 1, 0).is_err());
         assert!(page(Mode::Left, &left, &[None; 65], 0, 1, 0).is_err());
+    }
+
+    fn rows(values: &[(&str, Value)]) -> Vec<BTreeMap<String, Value>> {
+        values.iter().map(|(name, value)| BTreeMap::from([(name.to_string(), value.clone())])).collect()
+    }
+
+    #[test]
+    fn grouped_join_counts_pairs_and_skips_absent_partners() {
+        let left_keys = [Some("c1"), Some("c2"), Some("c3"), None];
+        let left = vec![
+            BTreeMap::from([("region".to_string(), Value::Utf8("east".into()))]),
+            BTreeMap::from([("region".to_string(), Value::Utf8("east".into()))]),
+            BTreeMap::from([("region".to_string(), Value::Utf8("west".into()))]),
+            BTreeMap::from([("region".to_string(), Value::Utf8("west".into()))]),
+        ];
+        let right_keys = [Some("c1"), Some("c1"), Some("c3"), Some("gone")];
+        let right = rows(&[("spend", Value::Int64(4)), ("spend", Value::Int64(6)), ("spend", Value::Null), ("spend", Value::Int64(100))]);
+        let by = [Column { side: Side::Left, name: "region".into() }];
+        let measures = [JoinedMeasure::Count, JoinedMeasure::Sum(Column { side: Side::Right, name: "spend".into() })];
+        let group = JoinedGroup { by: &by, measures: &measures };
+        let east = Value::Utf8("east".into());
+        let west = Value::Utf8("west".into());
+        let inner = fold(Mode::Inner, (&left_keys, &left), (&right_keys, &right), group, 0).unwrap();
+        assert_eq!(inner.iter().map(|group| (group.key.clone(), group.measures.clone())).collect::<Vec<_>>(), [
+            (vec![east.clone()], vec![Value::Int64(2), Value::Int64(10)]),
+            (vec![west.clone()], vec![Value::Int64(1), Value::Null]),
+        ]);
+        let outer = fold(Mode::Left, (&left_keys, &left), (&right_keys, &right), group, 65536).unwrap();
+        assert_eq!(outer.iter().map(|group| group.measures.clone()).collect::<Vec<_>>(), [
+            vec![Value::Int64(3), Value::Int64(10)],
+            vec![Value::Int64(2), Value::Null],
+        ]);
+        assert!(fold(Mode::Semi, (&left_keys, &left), (&right_keys, &right), group, 0).is_err());
+        let anti = fold(Mode::Anti, (&left_keys, &left), (&right_keys, &right),
+            JoinedGroup { by: &by, measures: &[JoinedMeasure::Count] }, 0).unwrap();
+        assert_eq!(anti.iter().map(|group| (group.key.clone(), group.measures.clone())).collect::<Vec<_>>(), [
+            (vec![east], vec![Value::Int64(1)]),
+            (vec![west], vec![Value::Int64(1)]),
+        ]);
+    }
+
+    #[test]
+    fn grouped_join_refuses_float_sums_and_keeps_the_empty_group() {
+        let keys = [Some("k")];
+        let left = rows(&[("n", Value::Null)]);
+        let right = rows(&[("x", Value::Float64(crate::model::F64(1.5)))]);
+        let sum = [JoinedMeasure::Sum(Column { side: Side::Right, name: "x".into() })];
+        assert!(fold(Mode::Inner, (&keys, &left), (&keys, &right), JoinedGroup { by: &[], measures: &sum }, 0).is_err());
+        let none: [Option<&str>; 0] = [];
+        let empty = fold(Mode::Inner, (&keys, &left), (&none, &[]), JoinedGroup { by: &[], measures: &[JoinedMeasure::Count] }, 0).unwrap();
+        assert_eq!(empty.len(), 1);
+        assert_eq!(empty[0].measures, [Value::Int64(0)]);
     }
 }
