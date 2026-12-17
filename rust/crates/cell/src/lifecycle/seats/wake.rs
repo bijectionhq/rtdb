@@ -142,9 +142,11 @@ impl Seats {
     }
 
     /// The `Hot` seal of `db` from `expected`. A seal Logkeeper could not settle is never answered as a refusal
-    /// (API-v1 §5.3): the head is read again; a head still at `expected` is sealed again, any other move answers
-    /// `HeadMoved`, and the next wake seals onward from the observed version, fencing a segment this seal may
-    /// have installed with no capability returned.
+    /// (API-v1 §5.3): the head is read again and settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC
+    /// §9.4). A head still at `expected` is sealed again, and so is one only annex writes moved when the sender is a
+    /// wake, whose seal re-prepares over them. A `Hot` that landed returned no writer: like any other move it answers
+    /// `HeadMoved`, and the next wake seals onward from the observed version, fencing that orphan segment. A handoff
+    /// seal is exact at the handed-off version, so an annex write there answers `HeadMoved` too.
     pub(super) async fn seal_hot(
         &self, db: Db, predecessor: SeatPredecessor, loss_predecessor: Option<DatabaseId>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
@@ -162,17 +164,16 @@ impl Seats {
                 Err(WriteError::Unknown(unknown)) => {
                     let observed = log.observe_head().await.map_err(log_error)?;
                     rtdb_log::checked_head(&log, &observed.head.value)?;
-                    let attempted = match predecessor {
-                        SeatPredecessor::Wake(_) if observed.last_seal <= expected => observed.head.version,
-                        _ => expected,
-                    };
-                    match decide::after_unknown_seal(&next, attempted, &observed.head) {
-                        AfterUnknown::Retry => {
+                    // No selection identifies a lost `Hot`: its segment is unknown, and a landed one holds no writer
+                    // here, so `Landed` and `Moved` answer alike.
+                    match (next.settle_unknown(expected, &observed.head, observed.last_seal, true), predecessor) {
+                        (SealSettlement::Resend, _) | (SealSettlement::Reprepare, SeatPredecessor::Wake(_)) => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
-                                "A hot seal's outcome was unknown and the head did not move; sealing again");
+                                "A hot seal's outcome was unknown and no seal moved the head; sealing again");
                         }
-                        AfterUnknown::Landed => return Ok(Ok(Sealed::Settled(observed.head))),
-                        AfterUnknown::Moved => return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) })),
+                        (SealSettlement::Reprepare | SealSettlement::Landed | SealSettlement::Moved, _) => {
+                            return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
+                        }
                     }
                 }
             }

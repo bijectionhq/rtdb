@@ -183,20 +183,26 @@ fn a_drop_is_terminal_with_no_memo() {
     assert!(!dropped(&EndCause::Lost { successor: None }));
 }
 
-/// API-v1 §5.3: a seal whose outcome is unknown is retried only from a head still at its expected version, an ending
-/// is settled only by the head at the seal's successor version that records it, and any other move is read again,
-/// never reported refused.
+/// SPEC §9.4 as RTDB's seal senders consume it (Logkeeper `Next::settle_unknown`): a lost seal is sent again only from
+/// a head still at its expected version, lands only as the seal at exactly the next version that records it with the
+/// sender's selection, and is otherwise read again, never reported refused by its caller.
 #[test]
-fn an_unknown_seal_is_settled_by_the_head_read_after_it() {
+fn an_unknown_seal_is_settled_by_its_exact_successor_version() {
+    use logkeeper_contract::SealSettlement;
     let drop = end(Lsn(3));
-    assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &cold(4)), AfterUnknown::Retry);
-    assert_eq!(after_unknown_seal(&drop, HeadVersion(8), &ended(None, false)), AfterUnknown::Landed);
-    assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &ended(None, false)), AfterUnknown::Moved,
-        "an ending recorded past the seal's successor version is not this seal's");
-    assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &cold(5)), AfterUnknown::Moved, "another act moved the head");
+    assert_eq!(drop.settle_unknown(HeadVersion(4), &cold(4), HeadVersion(4), true), SealSettlement::Resend);
+    // An End is final, so it is its own seal whatever `sealed_at` the sender read.
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &ended(None, false), HeadVersion(1), true), SealSettlement::Landed);
+    assert_eq!(drop.settle_unknown(HeadVersion(8), &ended(None, false), HeadVersion(9), false), SealSettlement::Moved,
+        "the same ending under another sender's selected Terminal control is not this seal's");
+    assert_eq!(drop.settle_unknown(HeadVersion(4), &ended(None, false), HeadVersion(9), true), SealSettlement::Moved,
+        "an ending recorded past the seal's successor version is not this seal's, and this End never landed");
+    assert_eq!(drop.settle_unknown(HeadVersion(4), &cold(6), HeadVersion(4), true), SealSettlement::Reprepare,
+        "only annex writes moved the predecessor");
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
-    assert_eq!(after_unknown_seal(&wake, HeadVersion(4), &cold(4)), AfterUnknown::Retry);
-    assert_eq!(after_unknown_seal(&wake, HeadVersion(4), &cold(5)), AfterUnknown::Moved);
+    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(4), HeadVersion(4), true), SealSettlement::Resend);
+    assert_eq!(wake.settle_unknown(HeadVersion(4), &cold(5), HeadVersion(5), true), SealSettlement::Moved,
+        "another act parked the head");
 }
 
 #[test]

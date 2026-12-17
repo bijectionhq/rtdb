@@ -6,7 +6,7 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, Ending, FeedKey,
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, QuorumFenceOutcome, ReadResult, Refusal,
-    RootBasis, Scope, SealEnvelope, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
+    RootBasis, Scope, SealEnvelope, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
@@ -490,15 +490,18 @@ impl DatabaseLog {
             return Err(Refusal::InvalidBasis.into());
         }
         let next = Next::Hot { checkpoint: None, last_allowed: None };
-        let envelope = self.seal_envelope(predecessor.version, next).with_annex(predecessor.annex.clone());
+        let envelope = self.seal_envelope(predecessor.version, next.clone()).with_annex(predecessor.annex.clone());
         let installed = HeadVersion(predecessor.version.0.checked_add(1).ok_or(Refusal::Exhausted)?);
         match self.heads.seal(envelope.clone()).await {
             Ok(Sealed::Hot { head, writer }) => Ok(ResumeSeat::Installed { head, writer }),
             Ok(Sealed::Settled(_)) => Err(Refusal::Corrupted.into()),
+            // Settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC §9.4). The selection is RTDB's: the
+            // seal at `installed` opened that writer epoch in this pool from this prepared Resume. A replay holds no
+            // writer; the caller answers the committed head.
             Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
                 if let Ok(mut current) = self.observe_head().await
-                    && current.last_seal == installed && current.writer_epoch == installed.0
-                    && current.head.pool == self.db.pool && matches!(&current.head.value, Head::Hot { .. })
+                    && current.writer_epoch == installed.0 && current.head.pool == self.db.pool
+                    && next.settle_unknown(predecessor.version, &current.head, current.last_seal, true) == SealSettlement::Landed
                     && registers.prepared_resume(&envelope, control).await.unwrap_or(false)
                 {
                     current.head.version = installed;
@@ -585,11 +588,10 @@ impl DatabaseLog {
     }
 
     async fn seal_over_annex_changes(&self, version: HeadVersion, next: Next, roll: Option<SegmentId>) -> WriteResult<Sealed> {
-        if self.scoped_heads.is_some() {
-            if matches!(&next, Next::End(_)) {
-                return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
-            }
-            if matches!(&next, Next::Move { .. } | Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        // A scoped End, Move or Park selects a control in the same CAS and has its own sender (`seal_terminal_at`,
+        // `adopt_move_at`, `seal_park`). Nothing was sent, so this is definite, never an unknown outcome.
+        if self.scoped_heads.is_some() && matches!(&next, Next::End(_) | Next::Move { .. } | Next::Park { .. }) {
+            return Err(Refusal::InvalidBasis.into());
         }
         let mut observed = self.observe_head().await?;
         for _ in 0..MAX_ANNEX_RETRY {

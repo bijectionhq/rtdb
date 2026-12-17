@@ -193,7 +193,7 @@ pub enum WakeRefused {
 }
 
 /// After the seal of the head at `place` was refused `error`, definitely, by the node `me`. A seal whose outcome is
-/// unknown is no refusal: the act re-reads the head first ([`after_unknown_seal`]).
+/// unknown is no refusal: the act re-reads the head and settles it by Logkeeper's `Next::settle_unknown`.
 pub fn wake_refused(error: &Refusal, place: &Place, me: KeyDigest) -> WakeRefused {
     match error {
         Refusal::HeadMoved { .. } | Refusal::Ended { .. } => WakeRefused::Again,
@@ -209,34 +209,6 @@ pub fn wake_refused(error: &Refusal, place: &Place, me: KeyDigest) -> WakeRefuse
 /// Whether `current` is still the Hot predecessor pinned by the source writer.
 pub fn handed_off(current: &Versioned<Head>, handed: HeadVersion, last_writer: KeyDigest) -> bool {
     current.version == handed && matches!(&current.value, Head::Hot { writer, .. } if *writer == last_writer)
-}
-
-/// What a seal whose outcome Logkeeper could not settle (`WriteError::Unknown`) leaves, by the head read after it
-/// (API-v1 §5.3). Never a refusal: the seal may have landed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AfterUnknown {
-    /// The head is still at the version the seal expected: nothing landed, so the same seal is safe to send again.
-    Retry,
-    /// The head moved exactly one version and records the seal's ending: it may have landed. An End seal that carries
-    /// a prepared envelope landed only if the head's selected control is that envelope; the caller compares it.
-    Landed,
-    /// The head moved otherwise: a `Hot` seal's head is `Hot` on a segment this node's seal may have installed but
-    /// holds no capability for, or another act won. The act reads the head again and decides from it; a wake seals
-    /// `Hot` again from the observed version, which fences that orphan.
-    Moved,
-}
-
-/// [`AfterUnknown`] for a seal of `next` from `expected`, by the head `current` read after it.
-pub fn after_unknown_seal(next: &Next, expected: HeadVersion, current: &Versioned<Head>) -> AfterUnknown {
-    if current.version == expected {
-        return AfterUnknown::Retry;
-    }
-    match next {
-        Next::End(ending) if expected.0.checked_add(1) == Some(current.version.0) && ending.settled_by(&current.value) => {
-            AfterUnknown::Landed
-        }
-        _ => AfterUnknown::Moved,
-    }
 }
 
 /// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.

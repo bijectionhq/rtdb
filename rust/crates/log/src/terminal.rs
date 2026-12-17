@@ -1,13 +1,13 @@
-//! TERM-v1: how RTDB's `seal_terminal` decision and its database drop are written to Logkeeper's head, and how what the
-//! head then records is read back.
+//! TERM-v1: how RTDB's `seal_terminal` decision and its database drop are written to Logkeeper's head. A seal of
+//! unknown outcome is settled by Logkeeper's `Next::settle_unknown` and the selected Terminal control
+//! (`cell::lifecycle::pool_heads::seal_end`), never by reading an identical memo back.
 //!
 //! Both end the head with `Ending::Terminal`. A drop carries an empty memo; a `seal_terminal` decision carries a
-//! [`TerminalMemo`], whose encoding is never empty, so no decision ever reads as a drop.
+//! [`TerminalMemo`](crate::terminal_memo::TerminalMemo), whose encoding is never empty, so no decision ever reads as a drop.
 
 use bytes::Bytes;
-use logkeeper_contract::{EndCause, Ending, Head, Lsn, Next, Refusal, Versioned};
-use crate::terminal_memo::{NonEmptyMemo, TerminalMemo};
-use uuid::Uuid;
+use logkeeper_contract::{Ending, Lsn, Next};
+use crate::terminal_memo::NonEmptyMemo;
 
 /// The seal of a `seal_terminal` decision at the database's observed end.
 pub fn decision(expected_end: Lsn, memo: NonEmptyMemo) -> Ending {
@@ -19,93 +19,17 @@ pub fn drop_seal(through: Lsn) -> Next {
     Next::End(Ending::Terminal { expected_end: through, memo: Bytes::new() })
 }
 
-/// What a head records about the database's terminal end.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Recorded {
-    /// Not ended.
-    Open,
-    /// Dropped: a terminal end with an empty memo.
-    Dropped { end: Lsn },
-    /// A `seal_terminal` decision this build reads.
-    Decided { memo: TerminalMemo, end: Lsn },
-    /// Ended by a pool move or a declared loss, or by a decision whose memo this build does not read.
-    OtherEnd,
-}
-
-pub fn recorded(head: &Head) -> Recorded {
-    match head {
-        Head::Hot { .. } | Head::Cold(..) => Recorded::Open,
-        Head::End { end, cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty() => Recorded::Dropped { end: *end },
-        Head::End { end, cause: EndCause::Terminal { memo, .. }, .. } => match TerminalMemo::decode(memo) {
-            Some(memo) => Recorded::Decided { memo, end: *end },
-            None => Recorded::OtherEnd,
-        },
-        Head::End { .. } => Recorded::OtherEnd,
-    }
-}
-
-/// How a `seal_terminal` refused by Logkeeper answers, before any retry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Answer {
-    /// The head records this decision: it was ours, or an identical one stands.
-    Sealed { end: Lsn },
-    /// The database's head is not the expected cut: `position` is where it is.
-    HeadMoved { position: Lsn },
-    /// Another decision stands.
-    Terminal { successor: Uuid, end: Lsn },
-    /// The database was dropped, moved or lost: no decision can be taken.
-    Gone,
-    /// A split permanently ended the database.
-    Ended,
-    /// The head moved to a version the seal did not expect and is still open: re-read and decide again.
-    Redecide { current: Box<Versioned<Head>> },
-}
-
-/// The answer to a decision whose seal Logkeeper refused with `refusal`.
-pub fn refused(memo: &TerminalMemo, refusal: Refusal) -> Option<Answer> {
-    match refusal {
-        Refusal::EndMismatch { actual } => Some(Answer::HeadMoved { position: actual }),
-        Refusal::HeadMoved { current } | Refusal::Ended { current } => Some(match recorded(&current.value) {
-            Recorded::Decided { memo: stands, end } if stands == *memo => Answer::Sealed { end },
-            Recorded::Decided { memo: stands, end } => Answer::Terminal { successor: stands.successor, end },
-            Recorded::Dropped { .. } | Recorded::OtherEnd => Answer::Gone,
-            Recorded::Open => Answer::Redecide { current },
-        }),
-        _ => None,
-    }
-}
-
-/// What a head read after a seal of unknown outcome says about this decision: settled ([`Ending::settled_by`]), another
-/// decision, or nothing yet.
-pub fn replayed(memo: &TerminalMemo, expected_end: Lsn, head: &Head) -> Option<Answer> {
-    if decision(expected_end, memo.encode()).settled_by(head) {
-        return Some(Answer::Sealed { end: expected_end });
-    }
-    match recorded(head) {
-        Recorded::Decided { memo: stands, end } if stands == *memo => Some(Answer::Sealed { end }),
-        Recorded::Decided { memo: stands, end } => Some(Answer::Terminal { successor: stands.successor, end }),
-        Recorded::Dropped { .. } | Recorded::OtherEnd => Some(Answer::Gone),
-        Recorded::Open => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{EMPTY_CHAIN, HeadVersion, MAX_TERMINAL_MEMO, RootBasis};
+    use logkeeper_contract::MAX_TERMINAL_MEMO;
+    use uuid::Uuid;
 
-    use crate::terminal_memo::MEMO_VERSION;
+    use crate::terminal_memo::{MEMO_VERSION, TerminalMemo};
 
     use super::*;
 
     fn memo() -> TerminalMemo {
         TerminalMemo { successor: Uuid::from_u128(9), capture_digest: [7; 32] }
-    }
-
-    fn ended(memo: Bytes, end: u64) -> Head {
-        Head::End {
-            end: Lsn(end), root: None, chain: EMPTY_CHAIN, basis: RootBasis::Empty,
-            cause: EndCause::Terminal { last: None, memo }, last_masking: Lsn(0),
-        }
     }
 
     #[test]
@@ -118,10 +42,8 @@ mod tests {
                 assert!(bytes.bytes().len() <= MAX_TERMINAL_MEMO);
                 assert_eq!(bytes.bytes()[0], MEMO_VERSION);
                 assert_eq!(TerminalMemo::decode(bytes.bytes()), Some(memo));
-                assert_eq!(recorded(&ended(bytes.bytes().clone(), 4)), Recorded::Decided { memo, end: Lsn(4) });
             }
         }
-        assert_eq!(recorded(&ended(Bytes::new(), 4)), Recorded::Dropped { end: Lsn(4) });
         let Next::End(Ending::Terminal { memo, .. }) = drop_seal(Lsn(4)) else { panic!("a drop is a terminal end") };
         assert!(memo.is_empty());
     }
@@ -133,29 +55,5 @@ mod tests {
         other[0] = MEMO_VERSION + 1;
         assert_eq!(TerminalMemo::decode(&other), None);
         assert_eq!(TerminalMemo::decode(&bytes.bytes()[..bytes.bytes().len() - 1]), None);
-        assert_eq!(recorded(&ended(Bytes::from(other), 4)), Recorded::OtherEnd);
-    }
-
-    #[test]
-    fn an_end_mismatch_is_head_moved_and_another_decision_is_terminal() {
-        assert_eq!(refused(&memo(), Refusal::EndMismatch { actual: Lsn(5) }), Some(Answer::HeadMoved { position: Lsn(5) }));
-        let other = TerminalMemo { successor: Uuid::from_u128(10), ..memo() };
-        let current = Box::new(Versioned { pool: logkeeper_testkit::test_pool("pool"), value: ended(other.encode().bytes().clone(), 4), version: HeadVersion(3), annex: Bytes::new() });
-        assert_eq!(refused(&memo(), Refusal::Ended { current: current.clone() }),
-            Some(Answer::Terminal { successor: other.successor, end: Lsn(4) }));
-        assert_eq!(refused(&memo(), Refusal::HeadMoved { current }), Some(Answer::Terminal { successor: other.successor, end: Lsn(4) }));
-        let same = Box::new(Versioned { pool: logkeeper_testkit::test_pool("pool"), value: ended(memo().encode().bytes().clone(), 4), version: HeadVersion(3), annex: Bytes::new() });
-        assert_eq!(refused(&memo(), Refusal::Ended { current: same }), Some(Answer::Sealed { end: Lsn(4) }));
-        let dropped = Box::new(Versioned { pool: logkeeper_testkit::test_pool("pool"), value: ended(Bytes::new(), 4), version: HeadVersion(3), annex: Bytes::new() });
-        assert_eq!(refused(&memo(), Refusal::Ended { current: dropped }), Some(Answer::Gone));
-        assert_eq!(refused(&memo(), Refusal::Busy), None);
-    }
-
-    #[test]
-    fn a_replay_after_an_unknown_seal_settles_only_on_this_decision() {
-        assert_eq!(replayed(&memo(), Lsn(4), &ended(memo().encode().bytes().clone(), 4)), Some(Answer::Sealed { end: Lsn(4) }));
-        let cold = Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(4), chain: EMPTY_CHAIN, last_masking: Lsn(0) }, root: Bytes::from_static(b"r"), basis: RootBasis::Empty });
-        assert_eq!(replayed(&memo(), Lsn(4), &cold), None);
-        assert_eq!(replayed(&memo(), Lsn(4), &ended(Bytes::new(), 4)), Some(Answer::Gone));
     }
 }

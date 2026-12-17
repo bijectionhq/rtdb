@@ -382,10 +382,11 @@ rule UnknownAppendResealsInPlace {
 rule HeadSealIsTheOnlyAuthorityChange {
     -- One seal law (M29): a database's writer, segment, image, pool or ending changes only by one compare-and-set of its head register over the exact predecessor version, sent through Logkeeper's sole seal entry with a digest-bound SealEnvelope.
     -- A seal from Hot to anything but a declared-loss End certifies the predecessor segment's end, by a quorum fence or, for an in-place roll, by the same writer sealing its own segment, and the next genesis or Cold image binds that end and chain.
+    -- Two separate Logkeeper obligations carry it, never one: Cert, the fence certificate (FenceCertificate::end over a quorum of fenced members, Recovered::Fenced(E) into law::transition), bounds what the predecessor committed; NextOk (law::transition's NextShape: Install at E + 1, EndMismatch, the Cold root chain) binds the successor to that E. A same-writer in-place roll replaces Cert by the writer sealing its own segment (law::roll_admits over the exact predecessor's Hot segment); a declared loss replaces it by LossAttestationSound.
     -- Annex-only edits advance the version without changing authority and are not seals.
     -- A seal from Cold to Hot binds the image's end and chain in the new genesis.
     -- End is absorbing.
-    -- Wake, failover, handoff, in-place roll, park, Resume, Move, drop, terminal decision, split and declared loss are its instances: cell/src/decide.rs decides each from the head it read, and log/src/database_scope.rs sends each.
+    -- Wake, failover, handoff, in-place roll, park, Resume, Move, drop, terminal decision, split and declared loss are its instances: cell/src/decide.rs decides each from the head it read, log/src/database_scope.rs sends each, and a lost reply is settled by UnknownSealSettledByTheHead.
     -- Premises: ObjectStore.conditional_cas_atomic for the register; LogContract.fenced_append_exclusive and prefix_durable for the fence; neither uses a clock.
     -- A Cold predecessor has no writer to fence: its image already bounds every committed position.
     when: HeadSealed(log, predecessor_version, sealed_version, from_hot, fenced, declared_loss, fenced_end)
@@ -399,16 +400,21 @@ rule HeadSealIsTheOnlyAuthorityChange {
 }
 
 rule UnknownSealSettledByTheHead {
-    -- Logkeeper API-v1 §5.3: a seal whose reply was lost may or may not have landed, so it is never answered as a refusal.
-    -- The act reads the head again: at the expected version nothing landed and the same seal is sent again, at most three times.
-    -- An End landed only if the head is at the expected version plus one, records the seal's ending, and selects the sent envelope as its Terminal control; an unreadable selection leaves the outcome unsettled and retryable.
-    -- Any other head answers HeadMoved with the observed head.
-    -- A Hot seal is never settled as landed: its capability was lost with the reply, and the next wake seals Hot again from the observed version, which fences the orphan segment.
-    -- cell/src/decide.rs after_unknown_seal decides; cell/src/lifecycle/pool_heads.rs seal_end is the one End settlement for drops, terminal decisions, splits and declared losses.
-    when: SealOutcomeUnknown(expected_version, observed_version, ends, records_ending, selects_envelope, retried, landed)
+    -- Logkeeper SPEC §9.4: a seal whose reply was lost may or may not have landed, so it is never answered as a refusal.
+    -- One judgment settles every seal sender: Logkeeper law::settle_unknown_seal, through contract Next::settle_unknown, over the expected predecessor version, the version read back, the version of the seal that wrote the head read back (sealed_at: the scoped register's last_seal, which annex writes keep; an End's own version, since no write follows an End), and whether that head records the envelope's transition and the sender's selection.
+    -- Resend: the head still stands at the expected version; the same seal is sent again, at most three times.
+    -- Reprepare: only annex writes moved the head past the expected version; nothing landed and the envelope never can. A wake's sender re-prepares over them; every other sender answers HeadMoved.
+    -- Landed: the seal at exactly the expected version plus one wrote the head, which records the transition and the selection.
+    -- Moved: anything else answers HeadMoved with the observed head.
+    -- The selection is RTDB's meaning and must identify the sender's envelope among every envelope over the same version: for an End, its Terminal control selected in the annex (cell/src/lifecycle/pool_heads.rs seal_end, the one End settlement for drops, terminal decisions, splits and declared losses); for a Resume, the writer epoch it opened in this pool from the prepared Resume (log/src/database_scope.rs resume_seat_at); for a Move, its selected Move control in this pool (cell/src/lifecycle/seats/movement.rs).
+    -- Terminal immutability: an End admits no later write, so an End seal answered HeadMoved never landed; for any other transition a later seal may have superseded one that landed, so HeadMoved is no proof of non-application.
+    -- A Hot seal holds no selection and is never settled as landed with a capability: its writer was lost with the reply, Landed and Moved answer alike, and the next wake seals Hot again from the observed version, which fences the orphan segment (cell/src/lifecycle/seats/wake.rs seal_hot).
+    -- Cert and NextOk are not premises of the settlement: it reads only register versions and what the head records.
+    when: SealOutcomeUnknown(expected_version, observed_version, sealed_at, records_transition, selects_envelope, resent, reprepared, landed)
     ensures:
-        retried == (observed_version == expected_version)
-        landed == (ends and observed_version == expected_version + 1 and records_ending and selects_envelope)
+        resent == (observed_version == expected_version)
+        reprepared == (observed_version > expected_version and sealed_at <= expected_version)
+        landed == (observed_version != expected_version and sealed_at == expected_version + 1 and records_transition and selects_envelope)
 }
 
 rule HeadLeaseExcludesASuccessorFence {

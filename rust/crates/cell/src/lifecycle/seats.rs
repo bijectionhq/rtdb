@@ -22,7 +22,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use logkeeper_contract::{
     CheckpointEvidence, DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal, RootBasis,
-    SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
+    SealSettlement, SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
@@ -58,7 +58,7 @@ use super::move_fence::{MoveFence, MoveStep};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::{Seat, SeatKind};
 use crate::databases::WriterDatabases;
-use crate::decide::{self, AfterUnknown, Continued, Loss, Place, Reseal};
+use crate::decide::{self, Continued, Loss, Place, Reseal};
 use rtdb_cell_due::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDisposition, ReportPosition};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;

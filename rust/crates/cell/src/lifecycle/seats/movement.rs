@@ -34,7 +34,7 @@ impl Seats {
         if fence.cut.head_version != expected_version {
             return Err(head_moved(db, "the move's source head changed"));
         }
-        let adopted_version = expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
         if step == MoveStep::Adopted {
             return Ok(SealOutcome::Sealed {
                 version: old.head.version.0,
@@ -75,12 +75,17 @@ impl Seats {
         {
             return Err(write_error(error));
         }
+        // Whether it answered or not, the seal is settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC
+        // §9.4) over the head read back: the Move landed only as the seal at exactly `expected_version + 1`, into this
+        // pool, and only with this Move's control selected, RTDB's meaning of the selection.
         let adopted = log.observe_head().await.map_err(log_error)?;
         guard.check().await?;
         let selected = MoveFence::open(&log, &adopted).await?;
-        if !matches!(selected, Some((ref opened, MoveStep::Adopted)) if opened.same_selection(&fence)
+        let landed = Next::Move { to: log.db.pool.clone() }
+            .settle_unknown(HeadVersion(expected_version), &adopted.head, adopted.last_seal, true)
+            == SealSettlement::Landed;
+        if !landed || !matches!(selected, Some((ref opened, MoveStep::Adopted)) if opened.same_selection(&fence)
             && opened.selected_digest(&adopted.head)? == fence.selected_digest(&old.head)?)
-            || adopted.last_seal.0 != adopted_version
         {
             return Err(head_moved(db, "this move's destination seal could not be opened"));
         }
