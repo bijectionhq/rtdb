@@ -825,6 +825,8 @@ entity TypedSubmit {
 -- This includes effect-free success and recorded capacity, window and fence refusals.
 -- A retained row without comparable intent still occupies its key.
 -- When no authenticated original intent can be opened, a retained retry without comparable intent returns RetryUnverifiable.
+-- Every retained-receipt answer (Native and adapter retry, publication retry, family erase resolution, router retry and TxStatus) applies the one receipt rule: a lapsed retention refuses KeyExpired (a TxStatus answers unknown), a row without comparable body answers RetryUnverifiable at its position, a matching commitment answers the first recorded outcome and another conflicts.
+-- A TxStatus by key alone never discloses the recorded outcome of a row without comparable body: erasure that removed the body also removed what the outcome disclosed.
 -- An exact comparable retry returns the original receipt and cut after the staged bodies are released, including after Abandon releases a refused manifest.
 -- A changed terminal request under that key conflicts.
 -- Data.AdmitPublicationPart takes one typed append envelope under an authenticated publication target.

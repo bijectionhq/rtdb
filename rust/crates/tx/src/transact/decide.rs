@@ -62,8 +62,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         return Err(invalid_record());
     }
     if let Some(stored) = &stored {
-        stored.require_comparable_body()?;
-        if stored.fingerprint != request.retained_retry_fingerprint(stored.receipt.not_after)? {
+        if !stored.compare(request.retained_retry_fingerprint(stored.receipt.not_after)?)? {
             return Err(super::receipts::conflicting_key());
         }
         return Ok(Decision::Answer(replay(&stored.receipt)));

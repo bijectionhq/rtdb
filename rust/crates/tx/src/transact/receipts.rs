@@ -6,6 +6,8 @@ use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
 
+use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
+
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;
 
@@ -114,6 +116,28 @@ impl StoredReceipt {
             return Err(crate::ledger::retry_unverifiable(self.receipt.basis.position()));
         }
         Ok(())
+    }
+
+    /// The one receipt rule ([`decide_receipt`]) over this row: once its retention `expired` the key refuses, a row
+    /// without the `retained` commitment a retry compares is unverifiable at its position and still occupies its key, and
+    /// only a matching commitment answers the first recorded outcome. No row here is absent, so it never proceeds.
+    pub(super) fn decide(&self, expired: bool, retained: Option<[u8; 32]>, wanted: [u8; 32]) -> ReceiptStep<()> {
+        decide_receipt(match (expired, retained) {
+            (true, _) => ReceiptState::Expired,
+            (false, None) => ReceiptState::Redacted { position: self.receipt.basis.position() },
+            (false, Some(original)) => ReceiptState::Comparable { fingerprint_matches: original == wanted, recorded: () },
+        })
+    }
+
+    /// Whether a retry's fingerprint `wanted` names this row's request, under [`Self::decide`] with no retention lapse:
+    /// a redacted body refuses `RetryUnverifiable` rather than answering either way.
+    pub(super) fn compare(&self, wanted: [u8; 32]) -> Result<bool> {
+        match self.decide(false, self.fingerprint.digest(), wanted) {
+            ReceiptStep::Replay(()) => Ok(true),
+            ReceiptStep::KeyConflict => Ok(false),
+            ReceiptStep::RetryUnverifiable { position } => Err(crate::ledger::retry_unverifiable(position)),
+            ReceiptStep::Proceed | ReceiptStep::KeyExpired => Err(invalid_record()),
+        }
     }
 }
 
@@ -225,15 +249,14 @@ impl TransactState {
             let Some(stored) = find_receipt(reads, key, None)? else { return Ok(None); };
             let meta = &self.head().meta;
             let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            let refusal = if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {
-                Refusal::KeyExpired
-            } else {
-                // A legacy or redacted checkpoint row still occupies the key when its authenticated intent is unavailable.
-                match stored.publication_intent {
-                    Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),
-                    Some(_) => Refusal::KeyConflict,
-                    None => Refusal::RetryUnverifiable { position: stored.receipt.basis.version() },
-                }
+            let expired = receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo());
+            // A redacted row still occupies the key when its authenticated intent is unavailable.
+            let refusal = match stored.decide(expired, stored.publication_intent, intent) {
+                ReceiptStep::Replay(()) => return Ok(Some(replay(&stored.receipt))),
+                ReceiptStep::KeyConflict => Refusal::KeyConflict,
+                ReceiptStep::KeyExpired => Refusal::KeyExpired,
+                ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(position) },
+                ReceiptStep::Proceed => return Err(invalid_record()),
             };
             Ok(Some(answer(key, self.head().cut(), Evidence::Unrecorded(refusal))))
         })
@@ -277,20 +300,21 @@ impl TransactState {
     ) -> Result<Lookup<Receipt>> {
         lookup(set, self.head(), self.record_facts(), |reads| {
             let stored = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
-            if let ReceiptMatch::AdapterFingerprint(fingerprint) = wanted {
-                use super::adapter_resolve::{adapter_receipt_retention, receipt_expired};
-                let meta = &self.head().meta;
-                let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-                if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {
-                    return Err(unknown_receipt());
+            match wanted {
+                ReceiptMatch::AdapterFingerprint(fingerprint) => {
+                    use super::adapter_resolve::{adapter_receipt_retention, receipt_expired};
+                    let meta = &self.head().meta;
+                    let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
+                    match stored.decide(receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()), stored.fingerprint.digest(), fingerprint) {
+                        ReceiptStep::Replay(()) if stored.receipt.adapter.is_some() => {}
+                        ReceiptStep::Replay(()) | ReceiptStep::KeyExpired => return Err(unknown_receipt()),
+                        ReceiptStep::KeyConflict => return Err(conflicting_key()),
+                        ReceiptStep::RetryUnverifiable { position } => return Err(crate::ledger::retry_unverifiable(position)),
+                        ReceiptStep::Proceed => return Err(invalid_record()),
+                    }
                 }
-                stored.require_comparable_body()?;
-                if stored.fingerprint != fingerprint {
-                    return Err(conflicting_key());
-                }
-                if stored.receipt.adapter.is_none() {
-                    return Err(unknown_receipt());
-                }
+                // A status names the key alone, yet a redacted body answers its position only: never the outcome erasure covered.
+                ReceiptMatch::Key => stored.require_comparable_body()?,
             }
             Ok(replay(&stored.receipt))
         })
@@ -378,8 +402,7 @@ impl TransactState {
                     self.head().cut(), &self.head().meta, request, &stored, self.adapter_receipt_retention(),
                 ).map(|receipt| Some(RetryVerdict::Replay(receipt)));
             }
-            stored.require_comparable_body()?;
-            if stored.fingerprint != request.retained_retry_fingerprint(stored.receipt.not_after)? {
+            if !stored.compare(request.retained_retry_fingerprint(stored.receipt.not_after)?)? {
                 return Ok(Some(RetryVerdict::KeyConflict(stored.receipt)));
             }
             Ok(Some(RetryVerdict::Replay(replay(&stored.receipt))))

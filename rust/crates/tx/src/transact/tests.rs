@@ -126,9 +126,25 @@ fn frozen_stored_receipt_bytes_preserve_an_occupied_redacted_key() -> Result<()>
     assert_eq!(decoded.receipt, original.receipt);
     assert_eq!(decoded.fingerprint.digest(), None);
     assert_eq!(decoded.encode()?, redacted);
+    assert_eq!(decoded.compare([9; 32]).unwrap_err().code, crate::ledger::retry_unverifiable(decoded.receipt.basis.position()).code,
+        "a redacted body still occupies its key and answers neither a replay nor a conflict");
     redacted.extend_from_slice(&[0x22, 32]);
     redacted.extend_from_slice(&[5; 32]);
     assert_eq!(StoredReceipt::decode(&redacted, original.anchor, &AlignedRecordFacts).unwrap_err().code, invalid_record().code);
+    Ok(())
+}
+
+/// M6: every stored-receipt answer is the one receipt rule of `judge_step::decide_receipt` (unrun).
+#[test]
+fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
+    use rtdb_typed::judge::judge_step::ReceiptStep;
+
+    let stored = stored(&[4; 16]);
+    let digest = stored.fingerprint.digest().expect("a written receipt keeps its fingerprint");
+    assert!(stored.compare(digest)?, "the first recorded outcome answers a matching retry");
+    assert!(!stored.compare([0; 32])?, "another request under the key conflicts");
+    assert_eq!(stored.decide(true, Some(digest), digest), ReceiptStep::KeyExpired, "a lapsed retention refuses before comparing");
+    assert_eq!(stored.decide(false, None, digest), ReceiptStep::RetryUnverifiable { position: stored.receipt.basis.position() });
     Ok(())
 }
 

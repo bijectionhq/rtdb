@@ -99,8 +99,7 @@ impl ResolvedTransact {
 pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyResolution) -> Result<Option<Receipt>> {
     let (key, fingerprint) = resolution.retry();
     let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None) };
-    stored.require_comparable_body()?;
-    if stored.fingerprint != fingerprint {
+    if !stored.compare(fingerprint)? {
         return Err(crate::transact::receipts::conflicting_key());
     }
     Ok(Some(replay(&stored.receipt)))

@@ -2331,3 +2331,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: one statement of 09 R2's lease source, `lapsed(d, w) ⇔ ∃ lo, w = some lo ∧ d ≤ lo`, of which each production lapse is an instance: a pin holds iff `¬lapsed(expires, w)`; an adapter receipt or publication key expires iff `lapsed(time + retention, w)` (saturating); an ended parent's terminal retention stops admitting forks iff `lapsed(until, lower)`; and the kernel's `hold_until` lapse clause equals `lapsed` on the integer projection. State it once beside `RTDB.Reclaim.Kernel.an_upper_bound_never_lapses_a_hold` and instantiate it for `Reclaim/ReaderRetention` pins.
 - maps-to: `spec/reclamation.allium` claim ends, `spec/history.allium` pin expiry, `spec/rtdb.allium` `ClaimEnd.witnessed_lease_lapse` (lane 01 vocabulary).
 - mutation-controls: lapse with no witness (`w = none` lapses, must fail); lapse on the upper bound of a keeper sample; lapse strictly after the deadline only (`d < lo`), which keeps a receipt past its retention and diverges from the kernel step.
+
+## Redacted receipt status discloses no outcome
+
+- status: todo
+- files: `rust/crates/tx/src/transact/receipts.rs` (`StoredReceipt::{decide, compare}`, `anchored_tx_status`, `retry_publication`), `rust/crates/tx/src/transact/decide.rs`, `decide/{resolve,router}.rs`; `rust/crates/typed/src/judge/judge_step.rs` (`decide_receipt`, unchanged).
+- obligation: every retained-receipt answer is `decide_receipt` over the stored row (M6), and a `TxStatus` by key of a row without comparable body answers `RetryUnverifiable { position }`, never the recorded outcome. This retires `RTDB.Core.Resolve.erased_receipt_status_retains_outcome` as a production statement: restate it so `lookup` after `erase_redacts_receipt` yields position and unverifiability only, and instantiate `Cell/Receipts.a_repeated_request_answers_the_first_outcome` for the tx publication, resolution and router retries through `decide_receipt`.
+- maps-to: `spec/transaction.allium` one receipt rule and redacted TxStatus; 12-matrix M6 and M23 (answer half).
+- mutation-controls: a status that replays a redacted body (today's Lean `erased_receipt_status_retains_outcome`); a publication retry that treats a missing intent as absent (re-executes); a router retry that compares before checking the body.
