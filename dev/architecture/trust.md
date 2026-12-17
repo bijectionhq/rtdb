@@ -291,11 +291,21 @@ Label coverage can further restrict that right to specific nonempty binary label
 The absence of a valid label in a governed row leaves it protected.
 Ungoverned tables require ordinary Read.
 A query filters rows outside the caller's effective visibility.
-A guard, OCC basis or conflict check, or read used to compute a write refuses with `ProtectedRowUnreadable` if it encounters an unreadable version.
-The refusal can reveal that an unreadable version exists at a key the caller is authorized to write, where a blind write would conflict anyway.
+A guard, OCC basis or conflict check, count condition, or read used to compute a write is a decision observation and never filters an unreadable version away.
+`DecisionVisibility::clear` (`rtdb-value` `labels.rs`) is its one clearance, taken before any row is read.
+A table the decision scope admits wholesale is always cleared.
+A restricted governed table is cleared only for `DecisionSupport::Labels`, a closed set of places of a `_place`-labelled table that the scope reads, or `DecisionSupport::Written`, keys the same request writes in some arm with a label its own terms fix and the caller may write.
+`DecisionSupport::Open` refuses `ProtectedRowUnreadable` there, whatever the table holds, so the reply cannot depend on hidden content.
+The typed judge clears each `Absent` and `Unchanged` predicate and an indexed place set's registry (`AtCommit::clear`, `WrittenKeys`).
+The native decision clears `Version` conditions, count conditions and `Unchanged` claim regions against the rows the request puts (`WrittenRows`).
+SQL clears every partition read through `ReadVisibility::clear_table` in `bind_partition` and text-statistics admission, so a SQL decision read of a restricted governed table refuses at open.
+Readable support is closed by construction: a typed row's storage key is `(place, id)` (`Predicate::pinned_keys`, `rtdb_value::place::row_key`), its `_place` label is its place (`Row::visibility_label`), and `TableDef::evolution` refuses a change of placement.
+Inside cleared support only a version the predicate matches is required readable, and an unreadable one still refuses, revealing only that it exists at a key the caller may write and names in its request.
+Clearance reads only the request, the scope and the catalog: the uncleared refusal carries no row-derived context and its work is proportional to the request.
+This is a customer-visible capability loss for label-scoped callers: SQL `UPDATE`, `DELETE`, assertions and tracked reads in a read-write transaction over a governed table refuse at open; native table, range and database claims, count conditions and point conditions on rows the request does not put refuse; and typed range, family, membership and every-place guards outside readable places refuse.
 The refusal carries no row data.
 Native guards and conditional puts bind the admitted visibility at the ordered writer.
-An OCC claim checks visibility over the versions it inspects in its signed footprint, including footprints coarsened to a table or database.
+Witnessed and answer guards compare the caller's own projected answer and are unaffected: a sealed witness is minted by a scope-admitted read and `WitnessEvidence::check_context` (`rtdb-index-witness` `witness.rs`) requires the submitting scope's read fingerprint to equal the minting one.
 A capability's effective rights come exclusively from its admitted leaf, including the assignment access narrowing.
 A grant with ReadProtected cannot lend that right to a chain presented beside the grant's account credentials.
 An application using its own labels in ungoverned tables must declare RTDB visibility before the database enforces ReadProtected for those tables.

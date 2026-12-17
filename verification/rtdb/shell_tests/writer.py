@@ -1720,7 +1720,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_placed_claim_cannot_skip_exact_validation(self):
-        check = "Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility),"
+        check = "Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),"
         self.check_rejected_replacements(
             "funded-clock-range", "the placed writer validates a session read at its exact claim",
             check, ("Self::Unchanged(_) => Ok(true),",),

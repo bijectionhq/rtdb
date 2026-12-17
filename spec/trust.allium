@@ -476,11 +476,40 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- It binds the installation and replica instance and confirms the same enrollment and live authority before handing off an answer frame.
 -- Raw replica openings require both all-label coverage and unrestricted reader scope.
 -- A labelled authority, including empty label coverage, or an effective public-only authority receives Unsupported(row-visibility) with NotApplied before any selector or token opens.
--- A guard, OCC basis or conflict check, or read used to compute a write refuses the whole request with ProtectedRowUnreadable when it encounters such a version.
--- The refusal can disclose that an unreadable version exists at a key the caller is authorized to write.
--- That disclosure is allowed because a blind write there would conflict anyway.
--- A reader may acquire an OCC claim from a filtered query, but a write using it must admit the versions its footprint reads at the ordered conflict check.
--- A footprint broader than the returned rows is checked at its declared scope.
+-- A guard, OCC basis or conflict check, count condition, or read used to compute a write is a decision observation.
+-- A decision observation never filters an unreadable version away, so an invisible conflict never authorizes a write.
+-- Over a governed table its decision scope does not admit wholesale, it is cleared before any row is read (DecisionClearance).
+-- Cleared support is either readable by construction or written by the same request with a label the request itself carries.
+-- Uncleared support refuses the whole request with ProtectedRowUnreadable before any row is read, whatever the table holds.
+-- Inside cleared support, an unreadable version it encounters refuses the request with ProtectedRowUnreadable.
+-- That refusal can disclose only that an unreadable version exists at a key the caller is authorized to write and names in the request.
+-- That disclosure is allowed because the caller may name that key in the arm the observation selects.
+-- A reader may acquire an OCC claim from a filtered query, but a write using it is cleared at the ordered conflict check like any decision observation.
+-- A claim footprint broader than the rows the request writes is uncleared for a restricted governed table.
+-- Under a restricted scope this refuses typed range, family, membership and every-place guards outside readable places, native table, range and database claims, count conditions, point conditions on rows the request does not put, and every SQL decision read of the table.
+-- A label-scoped SQL caller therefore cannot run UPDATE, DELETE, assertions or tracked reads of a read-write transaction over a governed table; this is a capability loss for such callers, not only a compatibility effect.
+-- Unrestricted scopes and ungoverned tables are unaffected.
+-- Witnessed and answer guards are judged in the caller's projected view and are not decision observations over rows.
+-- Their sealed witness is minted only by a scope-admitted read and binds that read scope's fingerprint, which the judge checks against the submitting scope before comparing.
+
+rule DecisionClearance {
+    -- Readable support: the table is labelled by _place and the observation names a closed set of places, each admitted by the read scope.
+    -- That support is closed by construction: a typed row's storage key is (place, id), its _place label is its place, and a table cannot change how it is placed, so no version can enter or leave a named place's label.
+    -- Written support: the observation names a closed set of keys, and the same request writes each of them in some arm with a label its own terms fix and the caller may write.
+    -- A place label is fixed by the key; a column label is fixed only by a put's literal nonempty binary cell.
+    -- Either arm suffices, since a caller that may write a key can always name it in the arm the observation selects.
+    -- Two states equal under the caller's projection that differ only outside cleared support give the same decision reply.
+    -- Clearance reads only the request, the scope and the catalog, so the uncleared refusal carries no row-derived context and costs work proportional to the request, never to the rows.
+    -- Inside cleared support only a version the observation's predicate matches is required readable; a candidate it does not match never refuses.
+    when: DecisionObserved(observation, scope)
+    requires: not observation.table.governed
+        or scope.reads_wholesale(observation.table)
+        or observation.places_closed_and_readable(scope)
+        or observation.keys_written_with_authority(scope)
+
+    ensures:
+        observation.cleared = true
+}
 
 rule FeedKeyIntervalBindsItsDatabase {
     -- A capability whose coverage is feed-key intervals admits a database request only when the named database's immutable birth feed key lies inside one of the intervals.

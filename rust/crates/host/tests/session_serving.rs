@@ -381,13 +381,15 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     };
     let mut transaction = labelled(4, 1, 3);
     transaction.require.push(TRANSACT_REQUIRES.into());
-    for guard in [Guard::Unchanged(claim), version(2, Version::Absent)] {
+    // trust.allium DecisionClearance: a condition on a row the request does not put refuses alike whether that row is
+    // hidden (2), visible (1) or absent (7), before any version is read.
+    for guard in [Guard::Unchanged(claim), version(2, Version::Absent), version(1, Version::Present), version(7, Version::Absent)] {
         let mut protected = transaction.clone();
         protected.requires = vec![guard];
         let error = driver.write().transact_scoped(protected.into(), scope.clone(), &cancel).await.unwrap_err();
         assert_eq!(error.kind, Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable));
     }
-    transaction.requires = vec![version(1, Version::Present), version(6, Version::Present)];
+    transaction.requires = vec![version(4, Version::Absent), version(3, Version::Present)];
     transaction.guards = vec![version(3, Version::Present)];
     transaction.otherwise = labelled(5, 1, 4).then;
 

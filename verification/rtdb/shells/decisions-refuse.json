@@ -34,10 +34,28 @@
     },
     {
       "paths": [
-        "rust/crates/query-scan/src/partition.rs"
+        "rust/crates/value/src/labels.rs"
       ],
       "require": {
-        "a restricted decision inspects winners before content pruning": "if self\\.visibility\\.requires_inspection\\(\\) \\|\\| columns\\.has_redacted_assertions\\(\\) \\{ return Ok\\(true\\); \\}"
+        "a restricted decision clears only readable or written support": "_ if access == RowAccess::All => true,\\s*DecisionSupport::Labels\\(labels\\) => labels\\.iter\\(\\)\\.all\\(\\|label\\| access\\.admits\\(Some\\(label\\.as_slice\\(\\)\\)\\)\\),\\s*DecisionSupport::Written => true,\\s*DecisionSupport::Open => false,",
+        "a SQL decision read clears its whole table": "Self::Decision\\(visibility\\) => visibility\\.clear\\(governed, DecisionSupport::Open\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan.rs"
+      ],
+      "require": {
+        "every SQL partition read clears its table before any row is read": "let visibility = context\\.visibility\\(\\)\\.clone\\(\\);\\s*visibility\\.clear_table\\(snapshot\\.label_column\\(&scan\\.table\\.name\\.table\\)\\.is_some\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "a typed guard predicate is cleared before its rows are read": "\\.map_err\\(\\|_\\| Refusal::InvalidMutation \\{ mutation: index \\}\\)\\?;\\s*view\\.clear\\(predicate, written\\)\\?;\\s*\\}",
+        "a typed guard discloses only readable places or authorized written keys": "Some\\(places\\) if column == Some\\(crate::model::PLACE\\) => DecisionSupport::Labels\\(places\\),\\s*_ if predicate\\.pinned_keys\\(\\)\\.is_some_and\\(\\|keys\\| written\\.covers\\(&predicate\\.table, &keys\\)\\) => DecisionSupport::Written,\\s*_ => DecisionSupport::Open,"
       }
     },
     {
@@ -54,6 +72,9 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
+        "a native point guard is cleared before its row is read": "let support = if written\\.names\\(table, id\\) \\{ DecisionSupport::Written \\} else \\{ DecisionSupport::Open \\};\\s*visibility\\.clear\\(rows\\.meta\\(\\)\\.visibility\\(table\\)\\.is_some\\(\\), support\\)\\?;\\s*let row = rows\\.row",
+        "a native count is cleared before it counts": "visibility\\.clear\\(rows\\.meta\\(\\)\\.visibility\\(&range\\.table\\)\\.is_some\\(\\), DecisionSupport::Open\\)\\?;\\s*rows\\.count_at_most\\(range, time\\)",
+        "a native claim is cleared before any version is read": "visibility\\.clear\\(governed\\(table\\), support\\)\\?;\\s*\\},\\s*\\}\\s*let basis = claim\\.basis;",
         "a native point guard checks version visibility before deciding": "let row = rows\\.row\\(table, id, valid_at\\.unwrap_or\\(time\\)\\)\\?;\\s*if let Some\\(version\\) = &row \\{\\s*require_version\\(visibility, rows\\.meta\\(\\), table, version\\)\\?;\\s*\\}\\s*Ok\\(match expect",
         "an OCC conflict checks visibility before judging changes in the history": "let changed = \\|table, history: &\\[db_writer::Version\\]\\| -> Result<bool> \\{\\s*for version in history \\{\\s*require_version\\(visibility, rows\\.meta\\(\\), table, version\\)\\?;\\s*\\}\\s*Ok\\(history\\.iter\\(\\)\\.any\\("
       }

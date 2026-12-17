@@ -1363,6 +1363,37 @@ fn an_uncleared_constraint_domain_is_refused_from_the_definitions_alone() {
 }
 
 
+/// trust.allium `DecisionClearance`: a restricted condition may inspect only the rows the request puts, in either arm, with a
+/// label of its own cells the caller may write; every other row it names is refused before any version is read. (Unrun.)
+#[test]
+fn a_restricted_condition_is_cleared_only_at_rows_put_with_a_writable_label() {
+    use rtdb_fold_persisted::meta::BranchTable;
+    use rtdb_value::labels::{LabelScope, ReaderScope, Visibility};
+    let docs = TableRef::new("public", "docs");
+    let cut = rtdb_value::coord::TimedCut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1) };
+    let definition = BranchTable { visibility: Some(Visibility { column: "label".into() }), ..BranchTable::default() };
+    let meta = DbHead::genesis([7; 16]).advance(cut).unwrap().define(docs.clone(), definition, Timestamp::MIN).unwrap();
+    let write_only = ReaderScope::scoped(LabelScope { read: [b"elsewhere".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
+    let putting = |otherwise: bool, label: &[u8]| {
+        let mut request = request_value(vec![7; 16]);
+        let rows = vec![RowEffect::Put { table: docs.clone(), rows: vec![Row {
+            id: EntityId::String("a".into()), valid: None,
+            cells: StructFields::from([("label".to_owned(), Cell::Value(Value::Binary(label.to_vec())))]),
+        }], if_absent: false }];
+        request.then.rows = if otherwise { Vec::new() } else { rows.clone() };
+        request.otherwise.rows = if otherwise { rows } else { Vec::new() };
+        request
+    };
+    let a = EntityId::String("a".into());
+    for otherwise in [false, true] {
+        let written = super::decide::WrittenRows::of(&putting(otherwise, b"low"), &meta, &write_only);
+        assert!(written.names(&docs, &a));
+        assert!(!written.names(&docs, &EntityId::String("b".into())));
+    }
+    assert!(!super::decide::WrittenRows::of(&putting(false, b"high"), &meta, &write_only).names(&docs, &a));
+    assert!(!super::decide::WrittenRows::of(&putting(false, b""), &meta, &write_only).names(&docs, &a));
+}
+
 #[test]
 fn a_disabled_reservation_authority_refuses_with_a_definite_typed_kind() {
     use rtdb_typed::reservation::Refusal;

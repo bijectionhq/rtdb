@@ -22,10 +22,6 @@ impl RowVisibility {
         self.visibility.filters_table(self.column.is_some())
     }
 
-    pub fn requires_inspection(&self) -> bool {
-        self.visibility.requires_inspection(self.column.is_some())
-    }
-
     pub(crate) fn project_operation(&self, op: EventOp) -> EventOp {
         project_read_op(op, self.visibility.row_access(self.column.is_some()))
     }

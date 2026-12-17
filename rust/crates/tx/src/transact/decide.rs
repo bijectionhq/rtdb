@@ -2,7 +2,7 @@
 
 use super::candidate::{Candidate, Decided};
 
-use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, labels::DecisionVisibility};
+use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, labels::{DecisionSupport, DecisionVisibility}};
 use crate::record_effect::Effect;
 use super::state::{Input, Rows, View};
 use super::*;
@@ -190,7 +190,8 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         return Err(crate::time_window::window_pending(retry_after));
     }
 
-    let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims, visibility);
+    let written = WrittenRows::of(request, view.meta(), visibility);
+    let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims, visibility, &written);
     for (i, requirement) in request.requires.iter().enumerate() {
         if requirement.after() {
             return Err(Anomaly::from_code(crate::errors::INVALID_REQUIREMENT, "A count requirement must use the Before phase"));
@@ -204,7 +205,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| !guard.after()) {
         let holds = if let Guard::Unchanged(token) = guard && session_resolution(request) {
             let claim = claims.verify(token)?;
-            match claim_unchanged(view, &claim, time, visibility) {
+            match claim_unchanged(view, &claim, time, visibility, &written) {
                 // A verified resolution without a usable local cut cannot establish that its inputs still hold.
                 Err(error) if error.code == rtdb_fold_persisted::errors::UNKNOWN_BASIS
                     && claim.basis.database_id() == view.cut.basis.database_id() => false,
@@ -237,11 +238,15 @@ impl Guard {
         matches!(self, Self::CountAtMost { when: When::After, .. })
     }
 
-    pub(super) fn evaluate(&self, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier, visibility: &DecisionVisibility) -> Result<bool> {
+    pub(super) fn evaluate(
+        &self, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier, visibility: &DecisionVisibility, written: &WrittenRows,
+    ) -> Result<bool> {
         match self {
-            Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility),
+            Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),
             Self::Version { table, id, valid_at, expect } => {
                 if let Version::Written(basis) = expect { validate_written_basis(rows.head(), *basis)?; }
+                let support = if written.names(table, id) { DecisionSupport::Written } else { DecisionSupport::Open };
+                visibility.clear(rows.meta().visibility(table).is_some(), support)?;
                 let row = rows.row(table, id, valid_at.unwrap_or(time))?;
                 if let Some(version) = &row {
                     require_version(visibility, rows.meta(), table, version)?;
@@ -274,26 +279,64 @@ pub(super) fn require_version(
     Ok(())
 }
 
+/// A count over a range names no closed set of rows, so a restricted caller is refused before it counts.
 fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
-    if !visibility.restricts_table(rows.meta().visibility(&range.table).is_some()) {
-        return rows.count_at_most(range, time);
-    }
-    let index = state::checked_count_index(rows.meta(), range)?;
-    let at = range.valid_at.unwrap_or(time);
-    let mut count = 0;
-    for (_, history) in rows.entities(&range.table)? {
-        let Some(version) = db_writer::visible(&history, at) else { continue; };
-        if version.cells.as_ref().is_some_and(|cells| range.counts(index, cells)) {
-            require_version(visibility, rows.meta(), &range.table, version)?;
-            count += 1;
+    visibility.clear(rows.meta().visibility(&range.table).is_some(), DecisionSupport::Open)?;
+    rows.count_at_most(range, time)
+}
+
+/// The rows the request puts in either arm with a label its own cells carry and the caller may write, by table: the one
+/// support beyond the caller's readable rows that a condition may disclose (trust.allium `DecisionClearance`).
+/// Either arm suffices: a caller that may write a row can always name it in the arm a condition selects.
+pub(super) struct WrittenRows(BTreeMap<TableRef, BTreeSet<EntityId>>);
+
+impl WrittenRows {
+    pub(super) fn of(request: &GuardedWrite, meta: &DbHead, visibility: &DecisionVisibility) -> Self {
+        let mut written: BTreeMap<TableRef, BTreeSet<EntityId>> = BTreeMap::new();
+        for effect in request.then.rows.iter().chain(&request.otherwise.rows) {
+            let RowEffect::Put { table, rows, .. } = effect else { continue };
+            let declaration = meta.visibility(table);
+            for row in rows {
+                let authorized = declaration.is_none_or(|declaration| matches!(row.cells.get(declaration.column.as_str()),
+                    Some(Cell::Value(Value::Binary(label) | Value::FixedSizeBinary(label)))
+                        if !label.is_empty() && visibility.admits_write_label(label)));
+                if authorized { written.entry(table.clone()).or_default().insert(row.id.clone()); }
+            }
         }
+        Self(written)
     }
-    Ok(count <= range.n)
+
+    pub(super) fn names(&self, table: &TableRef, id: &EntityId) -> bool {
+        self.0.get(table).is_some_and(|ids| ids.contains(id))
+    }
+
+    /// Whether the request writes the row `table` keys at `iid`.
+    fn names_iid(&self, rows: &dyn Rows, table: &TableRef, iid: rtdb_value::id::Iid) -> bool {
+        self.0.get(table).is_some_and(|ids| ids.iter().any(|id| rows.reads().entity_iid(table, id).is_ok_and(|keyed| keyed == iid)))
+    }
 }
 
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
 /// redeclaration, and no valid-time boundary crossed the reader's clock.
-pub(super) fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
+/// A restricted caller's claim is judged only over rows it writes; a footprint over a table, an index range or the whole
+/// database names no closed set of rows and refuses before any version is read.
+pub(super) fn claim_unchanged(
+    rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionVisibility, written: &WrittenRows,
+) -> Result<bool> {
+    let governed = |table: &TableRef| rows.meta().visibility(table).is_some();
+    match claim.footprint.regions() {
+        None => for (table, _) in rows.meta().tables(rows.meta().head().basis) {
+            visibility.clear(governed(table), DecisionSupport::Open)?;
+        },
+        Some(regions) => for region in regions {
+            let table = region.table();
+            let support = match region {
+                ClaimRegion::Row { iid, .. } if written.names_iid(rows, table, *iid) => DecisionSupport::Written,
+                _ => DecisionSupport::Open,
+            };
+            visibility.clear(governed(table), support)?;
+        },
+    }
     let basis = claim.basis;
     let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
     let meta = rows.meta();

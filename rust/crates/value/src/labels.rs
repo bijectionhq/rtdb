@@ -71,6 +71,24 @@ impl From<ProtectedRowUnreadable> for Anomaly {
     }
 }
 
+/// What a transaction decision names about the rows of one table before it reads any of them (trust.allium
+/// `DecisionClearance`).
+///
+/// A decision may inspect a restricted table's rows only where that inspection discloses nothing beyond what the
+/// caller may already learn: rows it can read, or keys it writes. Elsewhere it refuses before reading, so its reply
+/// depends on the request, the scope and the catalog alone, never on hidden content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecisionSupport<'a> {
+    /// Every row the observation can match carries one of these labels, by construction of the request: the table is
+    /// labelled by its place and the observation names a closed set of places.
+    Labels(&'a BTreeSet<Vec<u8>>),
+    /// Every row the observation can match is at a key the same request is authorized to write, where a blind write
+    /// discloses an existing version anyway.
+    Written,
+    /// Support that depends on stored content or that no closed set of labels or written keys bounds.
+    Open,
+}
+
 /// How the reader sees a table under the visibility declaration at the read cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowAccess<'a> {
@@ -157,8 +175,14 @@ impl ReadVisibility {
         matches!(self.row_access(governed), RowAccess::Labels(_))
     }
 
-    pub fn requires_inspection(&self, governed: bool) -> bool {
-        matches!(self, Self::Decision(_)) && self.restricts_table(governed)
+    /// Clears a read of a whole table before any of its rows is read (trust.allium `DecisionClearance`). A query
+    /// filters what it cannot see. A decision read at this layer names no closed support, so over a table its scope
+    /// restricts it refuses here, whatever the table holds; it never filters an unreadable version away.
+    pub fn clear_table(&self, governed: bool) -> Result<(), ProtectedRowUnreadable> {
+        match self {
+            Self::Query(_) => Ok(()),
+            Self::Decision(visibility) => visibility.clear(governed, DecisionSupport::Open),
+        }
     }
 
     pub fn admits_winner(&self, governed: bool, label: Option<&[u8]>) -> Result<bool, ProtectedRowUnreadable> {
@@ -197,6 +221,21 @@ impl DecisionVisibility {
 
     pub fn require(&self, governed: bool, label: Option<&[u8]>) -> Result<(), ProtectedRowUnreadable> {
         self.rows.for_table(governed).admits(label).then_some(()).ok_or(ProtectedRowUnreadable)
+    }
+
+    /// Clears a decision observation over a table before any of its rows is read (trust.allium `DecisionClearance`).
+    /// A table this scope admits wholesale is always cleared. A restricted one is cleared only for support the caller
+    /// can read by construction or that it writes; any other support refuses here, whatever the table holds.
+    /// A cleared observation still requires each version it inspects.
+    pub fn clear(&self, governed: bool, support: DecisionSupport<'_>) -> Result<(), ProtectedRowUnreadable> {
+        let access = self.rows.for_table(governed);
+        let cleared = match support {
+            _ if access == RowAccess::All => true,
+            DecisionSupport::Labels(labels) => labels.iter().all(|label| access.admits(Some(label.as_slice()))),
+            DecisionSupport::Written => true,
+            DecisionSupport::Open => false,
+        };
+        cleared.then_some(()).ok_or(ProtectedRowUnreadable)
     }
 
     pub fn is_unrestricted(&self) -> bool {
@@ -253,6 +292,22 @@ mod tests {
         assert!(decision.admits_write_label(label));
         assert!(!decision.admits_write_label(b"another"));
         assert!(decision.require(true, Some(label)).is_err());
+    }
+
+    #[test]
+    fn a_restricted_decision_clears_only_readable_or_written_support() {
+        let team = BTreeSet::from([b"team".to_vec()]);
+        let other = BTreeSet::from([b"team".to_vec(), b"other".to_vec()]);
+        let scoped = ReaderScope::scoped(LabelScope { read: team.clone(), write: BTreeSet::new() }).for_decision();
+        assert_eq!(scoped.clear(true, DecisionSupport::Labels(&team)), Ok(()));
+        assert_eq!(scoped.clear(true, DecisionSupport::Labels(&other)), Err(ProtectedRowUnreadable));
+        assert_eq!(scoped.clear(true, DecisionSupport::Written), Ok(()));
+        assert_eq!(scoped.clear(true, DecisionSupport::Open), Err(ProtectedRowUnreadable));
+        assert_eq!(scoped.clear(false, DecisionSupport::Open), Ok(()));
+        let public = ReaderScope::PublicOnly.for_decision();
+        assert_eq!(public.clear(true, DecisionSupport::Labels(&team)), Err(ProtectedRowUnreadable));
+        assert_eq!(public.clear(true, DecisionSupport::Labels(&BTreeSet::new())), Ok(()));
+        assert_eq!(DecisionVisibility::unrestricted().clear(true, DecisionSupport::Open), Ok(()));
     }
 
     #[test]

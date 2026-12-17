@@ -1352,6 +1352,109 @@ fn ordered_binding_refuses_a_stale_proposal_before_reading_and_checks_every_date
         Refusal::InvalidMutation { mutation: 0 });
 }
 
+fn scoped(read: &[u8], write: &[u8]) -> DecisionVisibility {
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    ReaderScope::scoped(LabelScope { read: [read.to_vec()].into(), write: [write.to_vec()].into() }).for_decision()
+}
+
+fn judge_scoped(view: &View, visibility: &DecisionVisibility, request: &Submit) -> Result<Resolution, Refusal> {
+    SubmitJudge::judge_at(view, visibility, PRINCIPAL, request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
+}
+
+fn id_is(id: &[u8]) -> Predicate {
+    Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) }), ..owner_is("ada") }
+}
+
+#[test]
+fn a_restricted_guard_beyond_readable_or_written_support_refuses_whatever_the_table_holds() {
+    // X12: the caller writes k9 only, so whether a hidden row matches its guard is never disclosed.
+    let view = |hidden: bool| {
+        let mut view = defined();
+        view.label_columns.insert(table(), "label".to_owned());
+        let mut row = row(b"a", "ada", &[]);
+        row.columns.insert("label".into(), Value::Binary(b"private".to_vec()));
+        if hidden { view.rows.insert((table(), row.key()), vec![row.clone()]); }
+        view.changes.insert(table(), TableChanges {
+            images: if hidden { vec![(Version(4), row)] } else { Vec::new() },
+            ..TableChanges::default()
+        });
+        view
+    };
+    let mut absent = submit(vec![put(b"k9", "bob")]);
+    absent.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
+    let mut unchanged = absent.clone();
+    unchanged.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
+    let mut pinned_elsewhere = absent.clone();
+    pinned_elsewhere.guards = vec![Guard::Unchanged { predicate: id_is(b"a"), since: 3 }];
+    let visibility = scoped(b"team", b"team");
+    for request in [&absent, &unchanged, &pinned_elsewhere] {
+        for hidden in [false, true] {
+            assert_eq!(judge_scoped(&view(hidden), &visibility, request).unwrap_err(), Refusal::ProtectedRowUnreadable);
+        }
+    }
+}
+
+#[test]
+fn a_guard_at_readable_places_is_judged_on_content() {
+    let mut view = defined();
+    view.label_columns.insert(table(), "_place".to_owned());
+    view.rows.insert((table(), row(b"a", "ada", &[]).key()), vec![row(b"a", "ada", &[])]);
+    let mut absent = submit(vec![put(b"b", "bob")]);
+    absent.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
+    assert_eq!(judge_scoped(&view, &scoped(b"home", b"home"), &absent).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(judge_scoped(&view, &scoped(b"elsewhere", b"home"), &absent).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    view.rows.clear();
+    assert!(matches!(judge_scoped(&view, &scoped(b"home", b"home"), &absent), Ok(Resolution::Append(_))));
+}
+
+#[test]
+fn a_guard_pinned_to_keys_the_request_writes_with_admitted_labels_may_disclose_them() {
+    let view = |present: bool| {
+        let mut view = defined();
+        view.label_columns.insert(table(), "_place".to_owned());
+        if present { view.rows.insert((table(), row(b"a", "ada", &[]).key()), vec![row(b"a", "ada", &[])]); }
+        view
+    };
+    let mut written = submit(vec![put(b"a", "bob")]);
+    written.guards = vec![Guard::Absent { predicate: id_is(b"a") }];
+    let write_only = scoped(b"elsewhere", b"home");
+    assert_eq!(judge_scoped(&view(true), &write_only, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    assert!(matches!(judge_scoped(&view(false), &write_only, &written), Ok(Resolution::Append(_))));
+
+    let mut other_arm = submit(vec![put(b"b", "bob")]);
+    other_arm.guards = written.guards.clone();
+    other_arm.alternative = Some(Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()),
+        on_false: vec![put(b"a", "bob")],
+    });
+    assert_eq!(judge_scoped(&view(true), &write_only, &other_arm).unwrap_err(), Refusal::ProtectedRowUnreadable);
+
+    let unauthorized = scoped(b"elsewhere", b"elsewhere");
+    for present in [false, true] {
+        assert_eq!(judge_scoped(&view(present), &unauthorized, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    }
+}
+
+#[test]
+fn a_written_key_guard_is_not_refused_by_a_hidden_image_it_does_not_match() {
+    // X-B4: another row's hidden image at the guarded place neither conflicts with nor refuses the guard.
+    let view = |other: bool| {
+        let mut view = defined();
+        view.label_columns.insert(table(), "_place".to_owned());
+        view.changes.insert(table(), TableChanges {
+            images: if other { vec![(Version(4), row(b"b", "bob", &[]))] } else { Vec::new() },
+            ..TableChanges::default()
+        });
+        view
+    };
+    let mut written = submit(vec![put(b"a", "ada")]);
+    written.guards = vec![Guard::Unchanged { predicate: id_is(b"a"), since: 3 }];
+    for other in [false, true] {
+        assert!(matches!(judge_scoped(&view(other), &scoped(b"elsewhere", b"home"), &written), Ok(Resolution::Append(_))));
+    }
+}
+
 #[test]
 fn ordered_binding_checks_all_selected_write_labels_before_disclosing_expiry() {
     use std::time::Duration;

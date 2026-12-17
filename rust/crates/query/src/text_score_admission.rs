@@ -132,6 +132,7 @@ async fn bind(
     let query = Query::analyzed(analyzer, probe)?;
     let visibility = context.visibility();
     let label_column = first.snapshot().label_column(table);
+    visibility.clear_table(label_column.is_some())?;
     let access = visibility.row_access(label_column.is_some());
     let hidden = access == RowAccess::Hidden && visibility.filters_table(true);
     let corpus_error = |error| text_corpus_admission_error(access, error);

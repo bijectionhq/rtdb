@@ -629,7 +629,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
     /// A redacted candidate needs temporal resolution even when no put can satisfy the predicates.
     fn leaf_matches(&self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &PageTest) -> Result<bool> {
-        if self.visibility.requires_inspection() || columns.has_redacted_assertions() { return Ok(true); }
+        if columns.has_redacted_assertions() { return Ok(true); }
         Ok(self.read.pushdowns.as_ref().map(|filters| filters.page_matches(&self.read.scan.columns, columns, self.read.snapshot.stats_seed(), self.read.evaluator.memory())).transpose()?.unwrap_or(true)
             && may_satisfy_not_null(&self.read.scan, columns) && page_test.matches(columns)?)
     }

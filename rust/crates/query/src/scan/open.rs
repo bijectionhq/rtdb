@@ -65,10 +65,9 @@ impl ScanCursor {
         )?;
         let visibility = execution.context.visibility();
         let governed = |snapshot: &Snapshot| snapshot.label_column(&scan.table.name.table).is_some();
+        // A decision read refuses a table its scope restricts before any row is read, in every partition alike.
+        for snapshot in database.snapshots() { visibility.clear_table(governed(snapshot))?; }
         let restricted = database.snapshots().any(|snapshot| visibility.restricts_table(governed(snapshot)));
-        let decision = database.snapshots().any(|snapshot| visibility.requires_inspection(governed(snapshot)));
-        // A restricted decision must see the stored winners before content or join filters can affect its answer.
-        let pushdowns = if decision { None } else { pushdowns };
         // A read across shards keeps each partition's scan to the rows its shard owns.
         let accelerate = scan.nullness.is_empty() && !database.is_shared() && !restricted;
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::SCAN_SIZE, "Scan labels exceed allocation range"))?;

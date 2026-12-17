@@ -630,12 +630,13 @@ entity SealedSnapshotRead {
 -- A query without ReadProtected filters the rows of governed tables.
 -- A read used for a transaction decision over a governed row outside the caller's visibility refuses the whole request with ProtectedRowUnreadable.
 -- A decision may not substitute absence for an unreadable row.
+-- A SQL decision read names no support narrower than its table, so over a governed table its scope restricts it refuses before any partition reads a row (trust.allium DecisionClearance).
+-- Text statistics for a SQL decision read are cleared the same way before the corpus is read.
 -- SQL mutation inputs, assertions, and tracked reads of a read-write transaction are decision reads.
 -- Native transactions, SQL decision reads and typed mutations derive decision visibility from the admitted principal's authority.
 -- The effective reader scope governs decision reads and the Write right and raw write-label coverage govern write labels independently.
 -- Every query context uses the reader or decision scope supplied by its admission, including detached contexts and empty-partition delivery.
 -- A held wire read's database identifier equals the session admission's identifier before the catalog opens.
--- SQL examines a restricted decision's winning version before applying data predicates or joins.
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.

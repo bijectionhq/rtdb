@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
-use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
+use rtdb_value::{labels::{DecisionSupport, DecisionVisibility}, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, StageLease, stage_live_at}, total::Overflow};
@@ -160,35 +160,110 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         Ok(self.view.versions(table, key)?.iter().find(|row| row.valid.contains(self.time)).cloned())
     }
 
-    /// The versions a guard's predicate may match that are live at the commit's time.
+    /// The versions a guard's predicate matches that are live at the commit's time. Only a matching version can decide
+    /// the guard, so only a matching version is required visible: a candidate outside the predicate's support never
+    /// refuses it (trust.allium `DecisionClearance`).
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'v, Row>>, Refusal> {
         let rows: Vec<_> = self.view.visible(table, predicate)?.into_iter()
-            .filter(|row| row.live_at(self.time)).collect();
+            .filter(|row| row.live_at(self.time) && predicate.matches(row)).collect();
         for row in &rows { self.require_visible(table, row)?; }
         Ok(rows)
+    }
+
+    /// Clears a guard's predicate before any row it names is read (trust.allium `DecisionClearance`): a restricted
+    /// table's rows are inspected only at places the caller reads by construction or at keys the submission writes
+    /// with admitted labels. Any other support refuses here, whatever the table holds, and so does an indexed
+    /// place set whose registry the caller cannot read wholesale.
+    fn clear(&self, predicate: &Predicate, written: &WrittenKeys) -> Result<(), Refusal> {
+        let refused = |_| Refusal::ProtectedRowUnreadable;
+        let column = self.view.label_column(&predicate.table);
+        let support = match predicate.closed_places() {
+            Some(places) if column == Some(crate::model::PLACE) => DecisionSupport::Labels(places),
+            _ if predicate.pinned_keys().is_some_and(|keys| written.covers(&predicate.table, &keys)) => DecisionSupport::Written,
+            _ => DecisionSupport::Open,
+        };
+        self.visibility.clear(column.is_some(), support).map_err(refused)?;
+        for (_, membership) in predicate.memberships() {
+            let registry = membership.registry;
+            let column = self.view.label_column(&registry.table);
+            let place = BTreeSet::from([registry.place.clone()]);
+            let support = if column == Some(crate::model::PLACE) { DecisionSupport::Labels(&place) } else { DecisionSupport::Open };
+            self.visibility.clear(column.is_some(), support).map_err(refused)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the request itself establishes write authority at `place` of `table`: the label a put there carries, or
+    /// the place of a table labelled by its place, is one the caller may write.
+    fn authorizes_write(&self, table: &TableName, place: &[u8], put: Option<&PutRow>) -> bool {
+        let label = match self.view.label_column(table) {
+            None => return true,
+            Some(crate::model::PLACE) => Some(place),
+            Some(column) => put.and_then(|row| match row.columns.get(column) {
+                Some(Term::Value(Value::Binary(label))) => Some(label.as_slice()),
+                _ => None,
+            }),
+        };
+        label.is_some_and(|label| !label.is_empty() && self.visibility.admits_write_label(label))
     }
 
     /// Whether a version that was live at a guard's basis and that `predicate` matches has expired by the commit's
     /// time: the predicate's answer changed without a write.
     fn expired_since(&self, changes: &TableChanges, predicate: &Predicate) -> Result<bool, Refusal> {
         let mut expired = false;
-        for row in changes.expiring.iter().filter(|row| !row.live_at(self.time)) {
+        for row in changes.expiring.iter().filter(|row| !row.live_at(self.time) && predicate.matches(row)) {
             self.require_visible(&predicate.table, row)?;
-            expired |= predicate.matches(row);
+            expired = true;
         }
         Ok(expired)
+    }
+}
+
+/// The keys the submission writes in any arm with a label the request itself admits, by table: the one support beyond
+/// the caller's readable labels that a guard may disclose (trust.allium `DecisionClearance`).
+/// Any arm suffices: a caller that may write a key can always name it in the arm a guard selects, so requiring every
+/// arm would withhold nothing.
+struct WrittenKeys(BTreeMap<TableName, BTreeSet<Vec<u8>>>);
+
+impl WrittenKeys {
+    fn of<V: Predecessor>(view: &AtCommit<'_, V>, submit: &Submit) -> Self {
+        let mut keys = Self(BTreeMap::new());
+        let mut write = |table: &TableName, place: &[u8], id: &[u8], put: Option<&PutRow>| {
+            if view.authorizes_write(table, place, put) {
+                keys.0.entry(table.clone()).or_default().insert(row_key(place, id));
+            }
+        };
+        for op in submit.all_ops() {
+            match op {
+                Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => write(table, row.place.as_slice(), row.id.as_slice(), Some(row)),
+                Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice(), None),
+                Mutation::Add(add) => write(&add.table, add.place.as_slice(), add.id.as_slice(), None),
+                _ => {}
+            }
+        }
+        for add in submit.selected_adds(Branch::Primary) {
+            write(&add.table, add.place.as_slice(), add.id.as_slice(), None);
+        }
+        keys
+    }
+
+    fn covers(&self, table: &TableName, keys: &BTreeSet<Vec<u8>>) -> bool {
+        self.0.get(table).is_some_and(|written| keys.is_subset(written))
     }
 }
 
 /// The first position in `(since, head]` that conflicts with `guard`, or `None` when it holds.
 /// A row expired at the commit's time is absent to an `absent` guard, and one that expired since an `unchanged`
 /// guard's basis conflicts with it at the head.
-fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize) -> Result<Option<Version>, Refusal> {
+fn guard_conflict<V: Predecessor>(
+    view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize, written: &WrittenKeys,
+) -> Result<Option<Version>, Refusal> {
     if let Some(work) = view.work { work.guard_checked(); }
     if let Some(predicate) = guard.predicate() {
         let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
         if predicate.has_membership() { predicate.check_read(def) } else { predicate.check(def) }
             .map_err(|_| Refusal::InvalidMutation { mutation: index })?;
+        view.clear(predicate, written)?;
     }
     let indexed = |predicate: &Predicate, since| view.view.indexed_guard_selection(predicate, since).map_err(|error| match error {
         crate::submit::IndexedGuardError::InvalidPredicate => Refusal::InvalidMutation { mutation: index },
@@ -223,7 +298,8 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
             {
                 return Err(Refusal::EvidenceUnavailable);
             }
-            for (_, row) in changes.images.iter().filter(|(at, _)| since < *at) {
+            // Only an image the predicate matches can conflict, so only such an image is required visible.
+            for (_, row) in changes.images.iter().filter(|(at, row)| since < *at && predicate.matches(row)) {
                 view.require_visible(&predicate.table, row)?;
             }
             let known = changes
@@ -360,21 +436,24 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
     Ok(Some(writes))
 }
 
-fn conditional_assertions<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, assertions: &[Guard], first_index: usize) -> Result<Option<Vec<Write>>, Refusal> {
+fn conditional_assertions<V: Predecessor>(
+    view: &AtCommit<'_, V>, head: Head, assertions: &[Guard], first_index: usize, written: &WrittenKeys,
+) -> Result<Option<Vec<Write>>, Refusal> {
     let mut passed = true;
     for (offset, assertion) in assertions.iter().enumerate() {
-        passed &= guard_conflict(view, head, assertion, first_index + offset)?.is_none();
+        passed &= guard_conflict(view, head, assertion, first_index + offset, written)?.is_none();
     }
     Ok(passed.then(Vec::new))
 }
 
 fn require_guards<'guard, V: Predecessor>(
     view: &AtCommit<'_, V>, head: Head, first_index: usize, guards: impl IntoIterator<Item = &'guard Guard>,
+    written: &WrittenKeys,
 ) -> Result<(), Refusal> {
     let guards = guards.into_iter();
     let mut checks = Vec::with_capacity(guards.size_hint().0);
     for (index, guard) in guards.enumerate() {
-        match guard_conflict(view, head, guard, first_index + index) {
+        match guard_conflict(view, head, guard, first_index + index, written) {
             Ok(None) => checks.push(judge_step::GuardCheck::Passed),
             Ok(Some(at)) => checks.push(judge_step::GuardCheck::Conflict { at: at.0 }),
             Err(Refusal::BasisAfterPredecessor { predecessor, .. }) => {
@@ -424,13 +503,15 @@ fn require_observed_arm<V: Predecessor>(
         if !judged.view.arm_observations_loaded(selected) {
             return Err(Refusal::ArmObservationsUnread(selected));
         }
-        require_guards(judged, head, submit.observation_offset(selected), observations)?;
+        let written = WrittenKeys::of(judged, submit);
+        require_guards(judged, head, submit.observation_offset(selected), observations, &written)?;
     }
     Ok(())
 }
 
 fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Mutation]), Refusal> {
-    require_guards(view, head, 0, &submit.guards)?;
+    let written = WrittenKeys::of(view, submit);
+    require_guards(view, head, 0, &submit.guards, &written)?;
     if let Some(entries) = submit.sweep_entries() {
         return Ok((Branch::Primary, sweep_expired(view, entries)?, &[]));
     }
@@ -438,7 +519,7 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
         return Ok((Branch::Primary, Vec::new(), &submit.ops));
     };
     let conditional_writes = match &alternative.condition {
-        Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len())?,
+        Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len(), &written)?,
         Condition::Adds(group) => conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?,
         Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => Some(Vec::new()),
     };

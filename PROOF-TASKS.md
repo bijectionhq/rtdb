@@ -2426,3 +2426,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: research 05-final L5.1 and counterexamples (a) and (b); Lean home `RTDB.Query.Eval` setoid `≈`.
 - mutation-controls: an irreflexive `≈` breaks `δ(B ⊎ B) = δ(B)` (`SELECT DISTINCT x FROM (A UNION ALL A)` with `A = {NaN}`), must fail; a hash of raw bits under a `κ` that merges `−0` and `+0`, must fail coherence.
 - Verify: none yet.
+
+## Decision clearance noninterference
+
+- status: todo
+- files: `rust/crates/value/src/labels.rs` (`DecisionSupport`, `DecisionVisibility::clear`, `ReadVisibility::clear_table`), `rust/crates/typed/src/judge.rs` (`AtCommit::clear`, `AtCommit::authorizes_write`, `WrittenKeys`, `guard_conflict`), `rust/crates/tx/src/transact/decide.rs` (`WrittenRows`, `Guard::evaluate`, `count_at_most`, `claim_unchanged`), `rust/crates/query/src/scan.rs` (`bind_partition`), `rust/crates/query/src/scan/open.rs`, `rust/crates/query/src/text_score_admission.rs`.
+- obligation: For a writer scope σ, a request with decision support G and authorized written keys W, and two predecessor states equal under σ's projection that differ only outside (σ-readable support ∪ (G ∩ W)), the decision reply (outcome, refusal kind and selected arm) is equal. Clearance is a function of the request, σ and the catalog only, and precedes every row read. Inside cleared support no unreadable version is filtered: an invisible version never turns a refusal or conflict into a commit.
+- maps-to: `spec/trust.allium` `DecisionClearance` and protected-row prose; `spec/rtdb.allium` C7 label-scope instance (`CapabilityIsolation`); extend `verification/rtdb/RTDB/Read/Visibility.lean` (`label_noninterference`) from query reads to decision replies.
+- premises left open: the `_place` label equals the row's place bytes (`typed/src/model.rs` `Row::visibility_label`); typed put write-label authority is enforced at materialization for the label the put's literal fixes; native `Rows::entity_iid` is deterministic in `(table, id)`.
+- mutation-controls: `DecisionSupport::Open => true` (X12: a range guard over a hidden row outside the write set must then distinguish H1 from H2); drop `view.clear(predicate, written)` from `guard_conflict`; accept a written key whose put label the caller may not write; drop the clearance in `bind_partition`; clear a native claim's `Table` region as `Written`. Source mutation controls are in `verification/rtdb/shell_tests/system.py` (`decisions-refuse`).
+- Verify: `lake env lean RTDB/Read/Visibility.lean` from `verification/rtdb` after the model is extended.
