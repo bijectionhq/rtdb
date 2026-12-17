@@ -54,6 +54,25 @@ pub fn probes<'a>(left: &[Option<&'a str>]) -> Result<Vec<&'a str>> {
     Ok(keys)
 }
 
+/// Every pair of the join in left-major, right-ascending order, whatever the
+/// physical strategy. Unmatched left rows of left and anti joins, and each
+/// matched left row of a semi join, carry no right partner.
+fn pairs<'m>(mode: Mode, index: &'m JoinMatches<'m, &'m str>, left: usize) -> impl Iterator<Item = Pair> + 'm {
+    (0..left).flat_map(move |ordinal| {
+        let mut matches = index.matches(ordinal).peekable();
+        let found = matches.peek().is_some();
+        let emit_left_only = match mode {
+            Mode::Inner => false,
+            Mode::Left | Mode::Anti => !found,
+            Mode::Semi => found,
+        };
+        let emit_matches = matches!(mode, Mode::Inner | Mode::Left);
+        matches.take(if emit_matches { SIDE_LIMIT } else { 0 }).map(Some)
+            .chain(emit_left_only.then_some(None))
+            .map(move |right| Pair { left: ordinal, right })
+    })
+}
+
 pub fn page(
     mode: Mode, left: &[Option<&str>], right: &[Option<&str>],
     skip: usize, limit: usize, scratch_bytes: usize,
@@ -67,26 +86,14 @@ pub fn page(
     let receipt = |seen: usize| Receipt {
         strategy: index.strategy(), workspace_bytes: index.workspace_bytes(), enumerated: seen, replayed: seen.min(skip),
     };
-    for ordinal in 0..left.len() {
-        let mut matches = index.matches(ordinal).peekable();
-        let found = matches.peek().is_some();
-        let emit_left_only = match mode {
-            Mode::Inner => false,
-            Mode::Left | Mode::Anti => !found,
-            Mode::Semi => found,
-        };
-        let emit_matches = matches!(mode, Mode::Inner | Mode::Left);
-        for right in matches.take(if emit_matches { SIDE_LIMIT } else { 0 }).map(Some)
-            .chain(emit_left_only.then_some(None))
-        {
-            if pairs.len() == limit {
-                return Ok(Page { pairs, resume: Some(seen), receipt: receipt(seen + 1) });
-            }
-            if seen >= skip {
-                pairs.push(Pair { left: ordinal, right });
-            }
-            seen += 1;
+    for pair in self::pairs(mode, &index, left.len()) {
+        if pairs.len() == limit {
+            return Ok(Page { pairs, resume: Some(seen), receipt: receipt(seen + 1) });
         }
+        if seen >= skip {
+            pairs.push(pair);
+        }
+        seen += 1;
     }
     if skip != 0 && pairs.is_empty() {
         return Err(Anomaly::from_code(INVALID_PREDICATE, "Stale equality join offset"));
