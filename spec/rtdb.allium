@@ -58,7 +58,7 @@ entity LogSegment {
         -- Every effective append survives restart, unless a certified loss ended the segment below it.
         -- It says nothing of an append that was refused or that only a minority stored: a later epoch may commit another record at that position.
         -- It holds while fewer than a quorum of the segment's members were ever lost; the loss of more is a declared loss or an outage, never a survived one.
-        -- A trimmed position is read from the verified checkpoint that covers it.
+        -- Successor-readable history: each position in [g.base .. sr.E] is either directly openable from a created, live, untrimmed keeper holding it together with live K_S, or covered by a verified checkpoint after verified trim / dropKey / drop. Missing genesis, keeper outage, or an unavailable key on an active segment fails closed and never guesses Trimmed or dropped.
         for a in appends:
             (a.effective_step != null and (lost_end == null or a.position <= lost_end)) implies a.survives_restart
     }

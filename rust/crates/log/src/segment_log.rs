@@ -612,16 +612,19 @@ impl SegmentLog {
             }
             let page = match seat.log.segments.read(segment, from, limit).await {
                 Ok(page) => page,
-                // Dropped under a checkpoint through its end.
-                Err(Refusal::NotFound) if newer > 0 => {
+                // A fenced predecessor tail segment whose key `K_S` was tombstoned under a covering checkpoint
+                // advances to its successor's base; callers still require a verified published root covering it.
+                // Never guess `Trimmed` on the active segment (`newer == 0`) or on missing keeper state (`NotFound`).
+                Err(Refusal::Punctured) if newer > 0 && segments[newer - 1].genesis.base > from => {
                     return Err(SegmentLogError::Trimmed { base: segments[newer - 1].genesis.base });
                 }
-                // Its segment key went with a drop, so it is below a checkpoint's root: a reader falls back to that root.
-                Err(Refusal::Punctured) => {
-                    return Err(SegmentLogError::Trimmed { base: Lsn(from.0.saturating_add(1)) });
+                // Trimmed under a covering checkpoint: the keepers retain the segment from `base` (must exceed `from`).
+                Err(Refusal::Trimmed { base }) => {
+                    if base <= from {
+                        return Err(SegmentLogError::Corrupted);
+                    }
+                    return Err(SegmentLogError::Trimmed { base });
                 }
-                // Trimmed under a covering checkpoint: the keepers retain the segment from `base`.
-                Err(Refusal::Trimmed { base }) => return Err(SegmentLogError::Trimmed { base }),
                 Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, from, *sent).await),
                 Err(error) => return Err(log_error(error)),
             };
@@ -1949,5 +1952,74 @@ mod tests {
         assert_eq!(folded.iter().map(|witness| witness.interval().lo).collect::<Vec<_>>(), vec![500, 1_000]);
         let duplicate = encode_entry(7, &folded, b"record").unwrap();
         assert!(unframe_frame_payload(&duplicate, &decoded).is_err());
+    }
+
+    #[tokio::test]
+    async fn page_rejects_not_found_and_active_puncture_without_guessing_trimmed() {
+        use logkeeper_contract::{CellId, Next, NodeId, NoRoots, Scope, Sealed};
+        use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
+        use std::time::Duration;
+
+        let db = Uuid::from_u128(901);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let inner = MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let faults = Arc::new(FaultLog::new(inner));
+        let db_log = crate::PoolLog::over(
+            Arc::clone(&faults), world.lock().unwrap().segment_keys(), verifier, crate::CellLimits::TEST_DEFAULT, scope,
+        ).database(db);
+
+        let cold = db_log.heads.birth(
+            &db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head: first, writer: w1 } = db_log.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s1 = first.value.segment().unwrap();
+        w1.send(Lsn(1), vec![logkeeper_contract::Record::plain(Bytes::from_static(b"r1"), [0; 32])])
+            .unwrap().await.unwrap();
+        let Sealed::Hot { head: second, writer: w2 } = db_log.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let s2 = second.value.segment().unwrap();
+        assert_eq!(s2.genesis.base, Lsn(2));
+
+        let log = SegmentLog::new(db).seated(SeatedLog {
+            log: db_log,
+            writer: Arc::new(crate::seat::Seat::new(w2, vec![s1], std::time::Instant::now)),
+            epoch: crate::WriterEpoch(second.version.0),
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        });
+
+        // Missing keeper history on fenced tail segment s1 MUST return NotFound, never Trimmed.
+        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
+        assert_eq!(
+            log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
+            Err(SegmentLogError::NotFound)
+        );
+
+        // Punctured active segment s2 (newer == 0) MUST return Unavailable, never Trimmed { base: from + 1 }.
+        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            log.page(Lsn(2), 16, commitment::OpeningPurpose::Read).await,
+            Err(SegmentLogError::Unavailable)
+        );
+
+        // Punctured fenced tail segment s1 (newer > 0) advances to its successor's base (Lsn(2)), not from + 1.
+        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
+            Err(SegmentLogError::Trimmed { base: Lsn(2) })
+        );
+
+        // A non-advancing Trimmed { base <= from } is rejected as Corrupted.
+        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Trimmed { base: Lsn(1) }));
+        assert_eq!(
+            log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
+            Err(SegmentLogError::Corrupted)
+        );
     }
 }

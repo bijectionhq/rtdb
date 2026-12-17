@@ -5,7 +5,7 @@ use logkeeper::KeeperPort;
 use logkeeper_contract::{
     DbRef, Digest32, IdentityVerifier, Lsn, Predecessor, Refusal, SegmentId, SegmentRef, chain_base, chain_step,
 };
-use logkeeper_proto::{SegReply, SegRequest};
+use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
 
@@ -33,12 +33,15 @@ impl SegmentShipper {
     ) -> Result<()> {
         let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &successor.genesis.predecessor
         else { return Err(crate::log_error(Refusal::InvalidBasis)); };
-        if !segment.consistent() || !segment.genesis.well_formed() || !successor.consistent()
-            || !successor.genesis.well_formed() || !segment.db().same_database(successor.db())
+        let replication = verifier.replication();
+        if !segment.consistent() || !segment.genesis.well_formed_with_replication(replication)
+            || !successor.consistent() || !successor.genesis.well_formed_with_replication(replication)
+            || !segment.db().same_database(successor.db())
             || *id != segment.id || *base != segment.genesis.base || members.as_slice() != segment.members()
         {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
+        let quorum = replication.quorum(segment.members().len());
         let (fenced, fenced_chain) = crate::fenced_end(verifier, segment, fence.clone())?;
         if (fenced, fenced_chain) != (*end, *chain) {
             return Err(crate::log_error(Refusal::InvalidBasis));
@@ -64,7 +67,7 @@ impl SegmentShipper {
         let mut chain = chain_base(segment.id);
         let mut boundaries = Vec::new();
         for (first, last) in chunks(*base, *end)? {
-            let (_, next) = self.read_chunk(segment, first, last, chain).await?;
+            let (_, next) = self.read_chunk(segment, quorum, first, last, chain).await?;
             boundaries.push((first, last, chain, next));
             chain = next;
         }
@@ -72,7 +75,7 @@ impl SegmentShipper {
             return Err(crate::log_error(Refusal::Corrupted));
         }
         for (first, last, previous, expected) in boundaries {
-            let (bytes, next) = self.read_chunk(segment, first, last, previous).await?;
+            let (bytes, next) = self.read_chunk(segment, quorum, first, last, previous).await?;
             if next != expected {
                 return Err(crate::log_error(Refusal::Corrupted));
             }
@@ -95,25 +98,54 @@ impl SegmentShipper {
     }
 
     async fn read_chunk(
-        &self, segment: &SegmentRef, first: Lsn, last: Lsn, mut chain: Digest32,
+        &self, segment: &SegmentRef, quorum: usize, first: Lsn, last: Lsn, mut chain: Digest32,
     ) -> Result<(Bytes, Digest32)> {
         let mut bytes = BytesMut::new();
         let mut next = first;
         while next <= last {
             let mut page = None;
+            let mut out_of_scope = 0usize;
+            let mut punctured = 0usize;
+            let mut not_found = 0usize;
+            let mut min_trimmed: Option<Lsn> = None;
             let max = (last.0 - next.0 + 1) as u32;
             for member in segment.members() {
                 let request = SegRequest::Read { segment: segment.id, from: next, max };
-                let Ok(SegReply::Records { chain: previous, records, .. }) = self.port.call_member(member, request).await else { continue; };
-                if previous == chain && !records.is_empty() && records.len() <= max as usize
-                    && records.iter().enumerate().all(|(offset, (position, record))|
-                        position.0 == next.0 + offset as u64 && record.masking_matches_sealed())
-                {
-                    page = Some(records);
-                    break;
+                match self.port.call_member(member, request).await {
+                    Ok(SegReply::Records { chain: previous, records, .. })
+                        if previous == chain && !records.is_empty() && records.len() <= max as usize
+                            && records.iter().enumerate().all(|(offset, (position, record))|
+                                position.0 == next.0 + offset as u64 && record.masking_matches_sealed()) =>
+                    {
+                        page = Some(records);
+                        break;
+                    }
+                    Ok(SegReply::Refused(SegRefusal::PlainRootMismatch { .. })) => {
+                        return Err(crate::log_error(Refusal::Corrupted));
+                    }
+                    Ok(SegReply::Refused(SegRefusal::NotInScope)) => out_of_scope += 1,
+                    Ok(SegReply::Refused(SegRefusal::Fenced | SegRefusal::Expired)) => punctured += 1,
+                    Ok(SegReply::Refused(SegRefusal::Trimmed { base })) => {
+                        min_trimmed = Some(min_trimmed.map_or(base, |prev| prev.min(base)));
+                    }
+                    Ok(SegReply::Refused(SegRefusal::NotFound)) => not_found += 1,
+                    _ => {}
                 }
             }
-            let records = page.ok_or_else(|| crate::log_error(Refusal::Unreachable))?;
+            let Some(records) = page else {
+                let refusal = if out_of_scope >= quorum {
+                    Refusal::NotInScope
+                } else if punctured >= quorum {
+                    Refusal::Punctured
+                } else if let Some(base) = min_trimmed {
+                    Refusal::Trimmed { base }
+                } else if not_found >= quorum {
+                    Refusal::NotFound
+                } else {
+                    Refusal::Unreachable
+                };
+                return Err(crate::log_error(refusal));
+            };
             for (_, record) in records {
                 chain = chain_step(&chain, &record);
                 let length = u32::try_from(record.bytes.len()).map_err(|_| crate::log_error(Refusal::Corrupted))?;

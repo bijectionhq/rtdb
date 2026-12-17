@@ -74,25 +74,40 @@ pub async fn walk_through(
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
                 }
                 // The segments below the one this walk stops at are covered by the root but still in the head
-                // chain. Each an earlier writer has not dropped (its K_S live, so its genesis and records still read)
-                // joins the tail, so this writer's drop sweep deletes its K_S under the next covering checkpoint.
-                // Both `Punctured` (K_S tombstone) and `NotFound` (keepers dropped the segment or K_S is absent)
-                // mean the verified predecessor is already dropped; transient errors such as `Unreachable` keep it
-                // in the tail so the next sweep still retries the drop.
+                // chain. Each an earlier writer has not dropped (`K_S` not yet tombstoned) joins the tail, so this
+                // writer's drop sweep deletes its `K_S` under the next covering checkpoint. Only a positive `K_S`
+                // tombstone (`SegmentKeyError::Punctured`) proves a predecessor is already dropped; transient
+                // keeper/key-home failures fail closed so an undropped segment is never forgotten.
                 let mut above = segment.clone();
-                while let Predecessor::Segment { .. } = &above.genesis.predecessor
-                    && let Ok(Some(older)) = reads.predecessor(&above).await
-                    && above.genesis.continuation_of(&older.genesis, None, Some(verifier)).is_ok()
-                    && !matches!(reads.read(&older, older.genesis.base, 1).await, Err(Refusal::Punctured | Refusal::NotFound))
-                {
+                while let Predecessor::Segment { id, .. } = &above.genesis.predecessor {
+                    if log.segment_key_punctured(*id).await.map_err(log_anomaly)? {
+                        break;
+                    }
+                    let older = match reads.predecessor(&above).await {
+                        Ok(Some(older)) => older,
+                        Ok(None) | Err(Refusal::NotFound | Refusal::Punctured) => break,
+                        Err(error) => return Err(log_anomaly(error)),
+                    };
+                    above.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
+                        Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
+                            .with_context("reason", format!("{reason:?}").into())
+                    })?;
                     tail.push(older.clone());
                     above = older;
                 }
                 break image.clone();
             }
             (Predecessor::Segment { .. }, None) => {
-                let older = reads.predecessor(&segment).await.map_err(log_anomaly)?
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::GENESIS_MISSING, "A segment's predecessor has no genesis"))?;
+                let older = match reads.predecessor(&segment).await {
+                    Ok(Some(older)) => older,
+                    Ok(None) | Err(Refusal::NotFound | Refusal::Punctured) => {
+                        return Err(Anomaly::from_code(
+                            crate::errors::GENESIS_MISSING,
+                            "A segment's predecessor has no readable genesis",
+                        ));
+                    }
+                    Err(error) => return Err(log_anomaly(error)),
+                };
                 segment.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
                     Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
                         .with_context("reason", format!("{reason:?}").into())
@@ -210,5 +225,45 @@ mod tests {
         assert_eq!(fence.check(&prior, log.verifier.as_ref()), Ok((*end, *chain, false)));
         let refused = walk(&log, store.as_ref(), &SegmentRef::new(genesis)).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb/predecessor-unsigned");
+    }
+
+    #[tokio::test]
+    async fn fold_recovery_reports_missing_predecessor_as_genesis_missing_and_propagates_outage() {
+        use logkeeper_testkit::{FaultLog, LogCall};
+
+        let db = Uuid::from_u128(2);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let inner = MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let faults = Arc::new(FaultLog::new(inner));
+        let log = PoolLog::over(
+            Arc::clone(&faults), world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope,
+        ).database(db);
+        let store = rtdb_unit_store::memory::writer();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
+        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let (previous, writer) = wake_as(&log, created.version).await;
+        writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
+        let (next, _writer) = wake_as(&log, previous.version).await;
+        let successor = next.value.segment().unwrap();
+
+        // Missing required predecessor genesis -> GENESIS_MISSING (never UNKNOWN_DATABASE).
+        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::NotFound));
+        let missing = walk(&log, store.as_ref(), &successor).await.unwrap_err();
+        assert_eq!(missing.code, crate::errors::GENESIS_MISSING);
+
+        // Punctured required predecessor genesis -> GENESIS_MISSING.
+        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        let punctured = walk(&log, store.as_ref(), &successor).await.unwrap_err();
+        assert_eq!(punctured.code, crate::errors::GENESIS_MISSING);
+
+        // Unreachable required predecessor -> LOG_UNAVAILABLE (retryable).
+        faults.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Unreachable));
+        let unreachable = walk(&log, store.as_ref(), &successor).await.unwrap_err();
+        assert_eq!(unreachable.code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
 }

@@ -917,7 +917,24 @@ impl DatabaseLog {
         }
     }
 
-    /// A failed read cannot establish whether the parked segment still holds its key.
+    /// Whether `segment`'s wrapping key `K_S` is positively tombstoned (`Punctured`) in the key home.
+    /// Returns `Ok(true)` only on `SegmentKeyError::Punctured`; `Ok(false)` when `K_S` is still live or
+    /// absent; and maps storage/key-home failures fail-closed.
+    pub async fn segment_key_punctured(&self, segment: SegmentId) -> ReadResult<bool> {
+        use logkeeper_contract::SegmentKeyError;
+        match self.segment_keys.get(&self.db, segment).await {
+            Ok(_) | Err(SegmentKeyError::NotFound) => Ok(false),
+            Err(SegmentKeyError::Punctured) => Ok(true),
+            Err(SegmentKeyError::Busy(_)) => Err(Refusal::Busy),
+            Err(SegmentKeyError::Denied { operation, object }) => Err(Refusal::StorageDenied { operation, object }),
+            Err(SegmentKeyError::Corrupt(_)) => Err(Refusal::Corrupted),
+            Err(SegmentKeyError::Invalid(_)) => Err(Refusal::InvalidSegmentKey),
+            Err(SegmentKeyError::Conflict | SegmentKeyError::Unavailable(_)) => Err(Refusal::Unreachable),
+        }
+    }
+
+    /// A failed read or missing keeper genesis cannot establish that the parked segment dropped its key:
+    /// returns `Ok(None)` only once `K_S` is positively tombstoned (`SegmentKeyError::Punctured`).
     pub async fn parked_undropped(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
         let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
         if !genesis.db.same_database(&self.db) {
@@ -925,13 +942,25 @@ impl DatabaseLog {
         }
         let segment = match self.segments.genesis(genesis.id(), &genesis.members).await {
             Ok(segment) => segment,
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Refusal::NotFound | Refusal::Punctured) => {
+                return if self.segment_key_punctured(genesis.id()).await? {
+                    Ok(None)
+                } else {
+                    Err(Refusal::Unreachable)
+                };
+            }
             Err(error) => return Err(error),
         };
         let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
         match self.segments.read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
             Ok(_) => Ok(Some(segment)),
-            Err(Refusal::Punctured) => Ok(None),
+            Err(Refusal::Punctured) => {
+                if self.segment_key_punctured(segment.id).await? {
+                    Ok(None)
+                } else {
+                    Ok(Some(segment))
+                }
+            }
             Err(error) => Err(error),
         }
     }

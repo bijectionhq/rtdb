@@ -3415,6 +3415,37 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/control-plane.allium` `ReportArmsInvitationsBeforeRecord`; `P5-03-due-rank`.
 - Verify: none yet.
 
+## P7-09-successor-readable-history Refine replication and sealed prefix into successor-readable history
+
+- status: todo (Codex-only proof implementation under `verification/rtdb/**`; Phase 7 lane 09 authored production, spec, and Logkeeper Lean source only; nothing was compiled, tested, proved, or checked)
+- files: `rust/crates/log/src/segment_log.rs` (`SegmentLog::page`), `rust/crates/log/src/database_scope.rs` (`DatabaseLog::{segment_key_punctured, parked_undropped}`), `rust/crates/log/src/recovery_history/segments.rs` (`SegmentShipper::{ship_predecessor, read_chunk}`), `rust/crates/writer/src/recovery.rs` (`walk_through`); Logkeeper `verification/lean/Logkeeper/Ideal/{System,Invariant,Theorems,DeclaredLoss,Example,Readable}.lean`, `src/log/reads.rs`, `contract/src/roles.rs`.
+- obligation:
+  1. **Logkeeper export consumption (`SuccessorReadable`).** Lift Logkeeper's refined `Logkeeper.Ideal.Readable.{HistoryInv, MemberHolds, KeyOpenable, SegmentOpenable, CheckpointCovers, SuccessorReadable, sealed_prefix_successor_readable, hot_committed_successor_readable, uncreated_member_blocks_loss}` into `RTDB.Log.Logkeeper` / `RTDB.System.Multi.Logkeeper` once the Logkeeper pin advances: every effective position `p` in `[g.base .. sr.E]` of a sealed (or hot) unlost segment with `< quorum` member losses since the recovery round began is either directly openable (`SegmentOpenable`: undropped, live `K_S`, created & live & untrimmed member holding `p`) or covered by a verified checkpoint (`CheckpointCovers`) whose root agrees with history through `p`.
+  2. **No destructive `Trimmed` guesses (`SegmentLog::page`).** Prove over `SegmentLog::page` and `Committed::{open, read_prefix}`:
+     - `Refusal::NotFound` on any segment (tail or active) NEVER maps to `SegmentLogError::Trimmed` (returns `SegmentLogError::NotFound`).
+     - `Refusal::Punctured` on the active segment (`newer == 0`) NEVER maps to `SegmentLogError::Trimmed` (returns `SegmentLogError::Unavailable`).
+     - `Refusal::Punctured` on a fenced tail segment (`newer > 0`) advances only to `segments[newer - 1].genesis.base` (strictly `> from`), and `Committed::open` still refuses unless a verified published root covers `base - 1`.
+     - `Refusal::Trimmed { base }` with `base <= from` is refused as `SegmentLogError::Corrupted`.
+  3. **No destructive "already dropped" guesses (`parked_undropped` & `walk_through`).** Prove that `parked_undropped` returns `Ok(None)` and `walk_through`'s below-root drop-sweep stops for an already-dropped segment ONLY when `segment_key_punctured` observes `SegmentKeyError::Punctured` (key tombstone). Missing keeper genesis (`NotFound` / `Punctured`) while `K_S` is still live never claims drop completion (`parked_undropped` returns `Err(Refusal::Unreachable)`), and an expired keeper slot with live `K_S` keeps the segment in the drop set (`Ok(Some(segment))`).
+  4. **Required-history refusal classification (`walk_through` & `SegmentShipper`).** Prove that `walk_through` maps missing/punctured required predecessor genesis above the newest root to `GENESIS_MISSING` (never `UNKNOWN_DATABASE`) and propagates `Unreachable` fail-closed; `SegmentShipper::ship_predecessor` validates both geneses under `verifier.replication()` and `read_chunk` classifies `PlainRootMismatch` (`Corrupted`), quorum `NotInScope`, quorum `Punctured`, minimum `Trimmed { base }`, and quorum `NotFound` without collapsing them to `Unreachable`.
+- refinement map:
+  - Logkeeper `Sys.created k S` / `Sys.trimBase k S` -> keeper slot presence (`Slot::Live`) and retained `base` (`keeper/src/core/{genesis,trim,read}.rs`).
+  - Logkeeper `SegmentReader::genesis` quorum classification (`NotInScope` / `Punctured` / `NotFound` / `Unreachable`) -> `DatabaseLog::parked_undropped` and `recovery::walk_through`.
+  - Logkeeper minimum `Trimmed { base }` across `verified_records` / `seals_after` / `seal_holding` / `plain_batch_through` -> `SegmentLog::page` and `SegmentShipper::read_chunk`.
+  - Logkeeper `KeyOpenable` (`keys S = .live x`) / `erased_covered` -> `DatabaseLog::segment_key_punctured`.
+- paired histories & negative controls:
+  - (a) Missing keeper slot (`NotFound`) on fenced tail segment `s1` vs. punctured `s1` under covering published root: `NotFound` fails closed (`SegmentLogError::NotFound`); punctured `s1` advances to `s2.base` and opens only if a verified root covers `s2.base - 1`.
+  - (b) Punctured active hot segment `s2` (`newer == 0`): mutant returning `Trimmed { base: from + 1 }` skips every active record in `read_retained_prefix` and spins `committed_after`; fixed code returns `SegmentLogError::Unavailable`.
+  - (c) Missing keeper genesis (`NotFound`) with live `K_S` on a parked segment: mutant `parked_undropped` returns `Ok(None)` and leaks `K_S` / falsely certifies physical erasure; fixed code checks `segment_key_punctured` and returns `Err(Refusal::Unreachable)`.
+  - (d) Uneven keeper trim floors (`base = 2` on keeper 0, `base = 3` on keeper 1): mutant returning last/max `Trimmed { base: 3 }` hides retained LSN 2; fixed Logkeeper `verified_records`/`seals_after`/`seal_holding`/`plain_batch_through` and RTDB `SegmentShipper::read_chunk` return minimum `base = 2`.
+  - (e) Delayed per-member genesis after loss (`created k S = false`, `gone k S = false`): `uncreated_member_blocks_loss` proves `declareLoss` cannot fire without naming or fencing `k`.
+- regression sources (authored, not run):
+  - Logkeeper `tests/log/reads_and_feeds.rs::{genesis_classifies_outage_tombstone_and_surviving_holder_without_guessing, uneven_trim_reports_minimum_base_and_feed_never_returns_contradictory_history}`;
+  - RTDB `log` `segment_log::tests::page_rejects_not_found_and_active_puncture_without_guessing_trimmed`, `recovery_history::segments::tests::segment_shipping_classifies_trimmed_corrupted_and_missing_replies_without_masking`;
+  - RTDB `writer` `recovery::tests::fold_recovery_reports_missing_predecessor_as_genesis_missing_and_propagates_outage`, `pipeline::tests::seated::a_parked_probe_propagates_failed_sealed_reads`.
+- maps-to: `spec/rtdb.allium` `PrefixDurable`; `spec/log.allium` successor-readable history rules; Logkeeper `READABLE-PREFIX` (`Logkeeper.Ideal.Readable`).
+- Verify: none yet.
+
 ## P6-04-unanswered-fence-read An unanswered fence read changes neither the tenure nor the capability
 
 - status: todo

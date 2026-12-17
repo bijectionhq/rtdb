@@ -205,3 +205,67 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     }
     assert!(archive.get(unrelated.as_str()).await.unwrap().is_none());
 }
+
+struct RefusingKeeperPort {
+    replies: std::collections::HashMap<KeeperId, logkeeper_proto::SegRefusal>,
+}
+
+impl KeeperPort for RefusingKeeperPort {
+    fn key(&self) -> KeyDigest { [2; 32] }
+    fn node(&self) -> NodeId { NodeId(2) }
+
+    fn sign(&self, _: logkeeper_contract::SignKind, _: &[u8])
+        -> std::io::Result<logkeeper_contract::IdentitySignature>
+    {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "This read-only port does not sign"))
+    }
+
+    fn call(&self, keeper: KeeperId, _: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+        let reply = self.replies.get(&keeper).cloned();
+        Box::pin(async move {
+            match reply {
+                Some(refusal) => Ok(SegReply::Refused(refusal)),
+                None => Err(PortError::Unreachable),
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn segment_shipping_classifies_trimmed_corrupted_and_missing_replies_without_masking() {
+    use logkeeper_proto::SegRefusal;
+
+    let fixture = ClosedFixture::new();
+    let archive = Arc::new(Archive(MemoryRegisters::new()));
+
+    // Uneven trim replies report Trimmed (mapped to REFUSED_NOT_FOUND / refusal) rather than Unreachable.
+    let trimmed_port = Arc::new(RefusingKeeperPort {
+        replies: [
+            (KeeperId(1), SegRefusal::Trimmed { base: Lsn(5) }),
+            (KeeperId(2), SegRefusal::Trimmed { base: Lsn(3) }),
+        ].into_iter().collect(),
+    });
+    let trimmed = SegmentShipper::new(trimmed_port, RecoveryHistory::new(archive.clone()));
+    let error = trimmed.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
+    assert_eq!(error.code, crate::log_error(Refusal::Trimmed { base: Lsn(3) }).code);
+
+    // PlainRootMismatch maps immediately to Corrupted, never Unreachable.
+    let Predecessor::Segment { seal: Some(batch_seal), .. } = &fixture.successor.genesis.predecessor else { unreachable!() };
+    let mismatch_port = Arc::new(RefusingKeeperPort {
+        replies: [(KeeperId(1), SegRefusal::PlainRootMismatch { seal: *batch_seal })].into_iter().collect(),
+    });
+    let mismatch = SegmentShipper::new(mismatch_port, RecoveryHistory::new(archive.clone()));
+    let error = mismatch.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
+    assert_eq!(error.code, crate::log_error(Refusal::Corrupted).code);
+
+    // Quorum NotInScope maps to NotInScope rather than Unreachable.
+    let scope_port = Arc::new(RefusingKeeperPort {
+        replies: [
+            (KeeperId(1), SegRefusal::NotInScope),
+            (KeeperId(2), SegRefusal::NotInScope),
+        ].into_iter().collect(),
+    });
+    let out_of_scope = SegmentShipper::new(scope_port, RecoveryHistory::new(archive));
+    let error = out_of_scope.ship_predecessor(&fixture.segment, &fixture.successor, &fixture.identities).await.unwrap_err();
+    assert_eq!(error.code, crate::log_error(Refusal::NotInScope).code);
+}

@@ -613,6 +613,9 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
         faults.inject(LogCall::Read, WriteError::Definite(refusal.clone()));
         assert_eq!(handle.parked_undropped(checkpoint).await.unwrap_err(), refusal);
     }
+    // Missing genesis while K_S is still live must NOT guess Ok(None) ("already dropped").
+    faults.inject(LogCall::Genesis, WriteError::Definite(Refusal::NotFound));
+    assert_eq!(handle.parked_undropped(checkpoint).await.unwrap_err(), Refusal::Unreachable);
 }
 
 #[tokio::test]
@@ -1172,7 +1175,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     let reopened = world.log(&cell, KEY, DATABASE);
     reopened.maintenance.drop_segment(&segment, coverage).await.unwrap();
     assert!(!world.holds_key(segment.id));
-    assert!(matches!(reopened.segments.genesis(segment.id, &segment.genesis.members).await, Err(Refusal::NotFound)));
+    assert!(matches!(reopened.segments.genesis(segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&reopened).await.unwrap();
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
@@ -1200,7 +1203,7 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
     let (keys, verifier) = world.roles();
     keys.plant(&reading.db, hidden, HeadVersion(1), &Key32::new([7; 32])).unwrap();
     reading.maintenance.drop_segment(&last, cold.value.checkpoint().unwrap()).await.unwrap();
-    assert!(matches!(reading.segments.genesis(last.id, &last.genesis.members).await, Err(Refusal::NotFound)));
+    assert!(matches!(reading.segments.genesis(last.id, &last.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     reading.heads.seal(SealEnvelope::new(&reading.db, cold.version, rtdb_log::terminal::drop_seal(end))).await.unwrap();
 
     let records = CollectionRecords::new(cell.store.as_ref());
@@ -1304,7 +1307,7 @@ async fn a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_cov
     let roots = cell.storage.parent_roots();
     records.resume_segment_drops(&log, Some((coverage, roots.as_ref())), |dropped| assert_eq!(dropped, &[segment.id])).await.unwrap();
     assert!(!world.holds_key(segment.id));
-    assert!(matches!(log.segments.genesis(segment.id, &segment.genesis.members).await, Err(Refusal::NotFound)));
+    assert!(matches!(log.segments.genesis(segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
 }
