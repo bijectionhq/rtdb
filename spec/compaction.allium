@@ -6,6 +6,8 @@
 -- The writer gets worker identities through the job port and tries them in affinity order.
 -- A remote worker must be live in the writer's pool and verified over mutual TLS after resolving its advertised address.
 -- Unavailable workers are skipped, other errors are returned, and a domain with no workers builds locally.
+-- Each input trie carries the same table-specific inheritance cut for primary merging, section reads and repair.
+-- The typed registry inherits by system time and position alone.
 -- Compaction subsystem: job selection over Rust available_jobs and answer-preserving bitemporal merge.
 -- The rewrite identifies a legacy redaction without a position or origin by the authenticated input data digest and the original zero-based page and row ordinals.
 -- A mixed-position merge derives the same identity for every retained legacy event without a position or origin.

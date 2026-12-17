@@ -1131,6 +1131,72 @@ fn counted(page: &proto::ReadPage) -> u64 {
 
 
 #[tokio::test]
+async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_future_puts() {
+    use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
+    use rtdb_typed::place_census::{Next, Request, Start};
+    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
+    use std::num::NonZeroUsize;
+    use tokio_util::sync::CancellationToken;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let parent_id = Uuid::from_u128(77);
+    let child_id = Uuid::from_u128(78);
+    cell.create(parent_id).await;
+    let parent = cell.writer(parent_id, 1).await;
+    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
+    let batch = |database, retry, ops| adapter::Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: vec![retry; 16],
+        guards: vec![], ops, alternative: None, within: None,
+    };
+    let temporal = |place: &[u8], from, to| {
+        let adapter::Mutation::Put { table, mut row } = put(place, b"value", &[b"unit-", place].concat()) else { unreachable!() };
+        row.place = place.to_vec();
+        row.valid_from = Some(adapter::Instant::At(from));
+        row.valid_to = Some(adapter::Instant::At(to));
+        adapter::Mutation::Put { table, row }
+    };
+    let adapter::Mutation::Define(mut definition) = define() else { unreachable!() };
+    definition.valid_time = true;
+    let ops = vec![
+        adapter::Mutation::Define(definition),
+        temporal(b"ended", 1, 10),
+        temporal(b"boundary", 200, 300),
+        temporal(b"future", 201, 300),
+    ];
+    let (receipt, _) = parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, ops),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", receipt.adapter);
+    assert!(receipt.system_time > Timestamp(200));
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
+    let cut = ForkCut::Exact {
+        position: receipt.basis.position(), time: receipt.system_time, cap: None, valid_time: Some(Timestamp(200)),
+    };
+    cell.logs().bear_fork(child_id, parent_id, at, root, cut, DEFAULT_HISTORY_WINDOW).await.unwrap();
+    clock.store(120, Ordering::SeqCst);
+    let child = Arc::new(cell.writer(child_id, 2).await);
+    let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory))
+        .with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
+    let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
+    let report = rtdb_typed::read::ReadReport::default();
+    let (answer, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
+    assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec()], "root {at}, receipt {:?} at {:?}", receipt.basis, receipt.system_time);
+    let epoch = child.adapter_writer().await.unwrap().epoch;
+    let (own, _) = child.adapter_submit(epoch, [4; 32], batch(child_id, 2, vec![temporal(b"own", 201, 300)]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(own.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}, parent {:?} at {:?}, root {at}", own.adapter, receipt.basis, receipt.system_time);
+    let report = rtdb_typed::read::ReadReport::default();
+    let (answer, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
+    assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec(), b"own".to_vec()]);
+    assert!(matches!(answer.page.next, Next::Witness(_)));
+}
+
+#[tokio::test]
 async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_typed::place_census::{Next, Request, Start};

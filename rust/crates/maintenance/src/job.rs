@@ -27,18 +27,16 @@ pub struct CompactionInput {
     /// The digest of the data object `trie` names: a replacement's where an erase replaced the catalog's file, whose
     /// own digest is in `edges`.
     data_digest: [u8; 32],
-    /// For a file of a fork ancestor's, read under the fork's cap: the cut above which its events are dropped
-    /// as they are read, before any other merge rule.
-    cap: Option<ForkCap>,
 }
 
 impl CompactionInput {
-    fn from_file(file: &CatalogFile, fold: Option<&DbHead>) -> Result<Self> {
-        Self::from_descriptor(&file.meta, &file.descriptor, (file.admitted, file.capped_at), fold)
+    fn from_file(file: &CatalogFile, table: &TableRef, fold: Option<&DbHead>) -> Result<Self> {
+        let cap = fold.and_then(|fold| fold.inherited_file_cap(table, file.capped_at));
+        Self::from_descriptor(&file.meta, &file.descriptor, file.admitted, cap)
             .map(|input| input.with_owned(file.serving_cells.clone()))
     }
 
-    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, (admitted, capped_at): (Version, Version), fold: Option<&DbHead>) -> Result<Self> {
+    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, admitted: Version, cap: Option<ForkCap>) -> Result<Self> {
         let metadata = descriptor.metadata.as_ref()
             .ok_or_else(|| crate::invalid("A compaction input must name its metadata object"))?;
         let metadata_name: ObjectName = metadata.name.clone()
@@ -54,12 +52,11 @@ impl CompactionInput {
         Ok(Self {
             meta: meta.clone(),
             admitted,
-            trie: CatalogTrie::published(descriptor)?,
+            trie: CatalogTrie::published(descriptor)?.with_fork_cap(cap),
             edges: [
                 ObjectRef { name: meta.object.name, digest: meta.object.digest },
                 ObjectRef { name: metadata_name, digest },
             ],
-            cap: fold.and_then(|fold| fold.inherited_cap(capped_at)),
             data_digest,
         })
     }
@@ -91,7 +88,7 @@ impl CompactionInput {
 
     /// The fork cap the merge reads this input under, if it is an ancestor's.
     pub fn cap(&self) -> Option<ForkCap> {
-        self.cap
+        self.trie.fork_cap
     }
 }
 
@@ -143,7 +140,7 @@ impl CompactionJob {
 
     /// Whether this job rewrites one file a fork ancestor's cap still covers, which materializes the fork's image.
     pub fn is_cap_rewrite(&self) -> bool {
-        self.absorbs_erase.is_none() && matches!(self.inputs.as_slice(), [input] if input.cap.is_some())
+        self.absorbs_erase.is_none() && matches!(self.inputs.as_slice(), [input] if input.cap().is_some())
     }
 
     /// Whether this job rewrites one masked file alone (SHARD-v2 R60 P1 §5): its output holds only the rows of the cells the
@@ -326,7 +323,7 @@ pub fn plan_purge_jobs(
         .filter_map(|file| hits.get(&file.meta.object.name).map(|hit| (file, hit)))
         .map(|(file, hit)| {
             let meta = &file.meta;
-            let input = CompactionInput::from_file(file, fold)?;
+            let input = CompactionInput::from_file(file, tries.table(), fold)?;
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -355,7 +352,7 @@ fn plan_pruning_job(
     if tries.files().is_empty() || (tainted && witness.is_none()) {
         return Ok(None);
     }
-    let mut inputs = tries.files().iter().map(|file| CompactionInput::from_file(file, fold))
+    let mut inputs = tries.files().iter().map(|file| CompactionInput::from_file(file, tries.table(), fold))
         .collect::<Result<Vec<_>>>()?;
     inputs.sort_by_key(|file| file.meta.object.name);
     let epoch = inputs.iter().map(|input| input.trie.key.epoch()).max().unwrap_or(0)
@@ -435,7 +432,7 @@ pub fn plan_fork_cap_jobs(
         .take(FORK_CAP_REWRITES_PER_PLAN)
         .map(|file| {
             let meta = &file.meta;
-            let input = CompactionInput::from_file(file, Some(fold))?;
+            let input = CompactionInput::from_file(file, tries.table(), Some(fold))?;
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -462,7 +459,7 @@ pub fn plan_mask_jobs(
         .take(MASK_REWRITES_PER_PLAN)
         .map(|file| {
             let meta = &file.meta;
-            let input = CompactionInput::from_file(file, fold)?;
+            let input = CompactionInput::from_file(file, tries.table(), fold)?;
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -484,7 +481,7 @@ fn oldest_tainted(tries: &TableTries) -> Option<Version> {
 pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
     let mut files = tries.files().iter().filter(|file| masked || !file.tainted)
-        .map(|file| CompactionInput::from_file(file, fold))
+        .map(|file| CompactionInput::from_file(file, tries.table(), fold))
         .collect::<Result<Vec<_>>>()?;
     files.sort_by_key(|file| file.meta.object.name);
     let mut jobs = Vec::new();
@@ -540,9 +537,8 @@ pub(crate) mod tests {
         CompactionInput {
             meta: FileMeta { object: ObjectRef { name, digest: [0; 32] }, level: 1, part: Vec::new(), class },
             admitted: Version(1),
-            trie,
+            trie: trie.with_fork_cap(cap),
             edges: [ObjectRef { name, digest: [0; 32] }, ObjectRef { name: metadata, digest: [0; 32] }],
-            cap,
             data_digest: [0; 32],
         }
     }

@@ -606,6 +606,16 @@ impl DbHead {
 
     pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { self.index.lineage.inherited_cap(capped_at) }
 
+    /// The typed registry describes the schema at the system cut. Its rows start at the
+    /// defining commit, even for tables whose data describes an earlier valid period.
+    pub fn inherited_file_cap(&self, table: &TableRef, capped_at: Version) -> Option<ForkCap> {
+        let mut cap = self.inherited_cap(capped_at)?;
+        if cap.valid_time.is_some() && table == &crate::typed_definition::definitions() {
+            cap.valid_time = None;
+        }
+        Some(cap)
+    }
+
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.index.lineage.kept_name(child) }
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.index.lineage.restore_coverage(floor) }

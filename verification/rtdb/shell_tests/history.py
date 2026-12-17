@@ -1595,7 +1595,7 @@ class HistoryShellTests(ShellCase):
             ("every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)",
              ".with_owned(file.serving_cells.clone())", ".with_owned(None)"),
             ("every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)",
-             "meta.lineage().inherited_cap(file.capped_at)", "meta.lineage().inherited_cap(file.admitted)"),
+             "meta.inherited_file_cap(tries.table(), file.capped_at)", "meta.inherited_file_cap(tries.table(), file.admitted)"),
             ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
              "cap_run(owned_only(section, owned), key, cap)", "cap_run(section, key, cap)"),
             ("a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)",
@@ -1609,6 +1609,7 @@ class HistoryShellTests(ShellCase):
         planned = "materialization rewrites each masked file above level 0 alone, read at its mask, at most MASK_REWRITES_PER_PLAN per plan (SHARD-v2 R60 P1 §5)"
         for law, original, replacement in (
             (planned, ".take(MASK_REWRITES_PER_PLAN)", ""),
+            (planned, "fold.inherited_file_cap(table, file.capped_at)", "fold.inherited_file_cap(table, file.admitted)"),
             (planned, "input.with_owned(file.serving_cells.clone())", "input.with_owned(None)"),
             (planned, "file.serving_cells.is_some() && file.meta.level >= 1 && !taken.contains(&file.meta.object.name)",
              "file.meta.level >= 1 && !taken.contains(&file.meta.object.name)"),
