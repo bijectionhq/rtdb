@@ -572,7 +572,9 @@ rule RecordDeclaredLoss {
     -- The birth and the seal each read the durable point. The cell seals only when the successor's birth basis is the point the End declares (rtdb_log seat::matches_loss_basis), the rule the successor's first seat applies.
     -- A point below a sealed predecessor's end is first recovered without a writer (RecoverWriterlessBoundary); LOSS_UNCOVERED is refused only when no sealed segment backs the gap.
     -- The loss evidence names only the hot segment's members, so a sealed predecessor's records, held by keepers no evidence names, are never discarded.
-    -- The durable point is the newest checkpoint over the listed root objects and every root the database owns by record: its root register's published roots and each root a live fork edge pins (fold-persisted durable_roots::durable_point, newest_owned_checkpoint).
+    -- The durable point is the newest checkpoint over the roots the database owns by record: its root register's published roots and each root a live fork edge pins (fold-persisted durable_roots::durable_point, newest_owned_checkpoint). At one position a published root precedes a copy only an edge keeps.
+    -- A certified root object the register holds pending, or not at all, is never the point: an erase may have overtaken it before its RootPublish, and its files may hold what the erase hides (13 F13-13). The successor's birth refuses it too (RegisteredRetainedRoot::require_published).
+    -- A hot segment that continues a parked root names that root's checkpoint in its genesis. A park and a wake that both stopped before their register write leave it pending, and the loss registers it from that evidence (register_woken_root).
     -- A fork child is born only from such a root (RegisteredRetainedRoot::pin_fork), so the point never falls below a checkpoint a child inherits, whatever the listing misses (13 N-R, C05-1, C05-2).
     -- An owned root whose object cannot be read refuses rtdb/basis-unretained instead of placing the point below it; a root retired between the two reads no longer constrains the point (C05-3).
     -- A fork that pins after the point is read pins only a root owned then: only the lost database's writer adds to its register, fenced by epoch, and DeclaredLossRestsOnAttestedSilence excludes that writer.
@@ -634,7 +636,8 @@ rule RecoverWriterlessBoundary {
     -- It reads nothing above sealed_through, appends to no segment, and writes no root object on a refusal.
     -- The reader's open refuses first, with its own codes, when the predecessor's keepers do not answer or its genesis is not the one the hot genesis signed. LOSS_BOUNDARY_AMBIGUOUS then covers a head with no sealed predecessor and a fence that does not certify the cut, and LOSS_BOUNDARY_PENDING a record the masking fold cannot read.
     -- It publishes under the hot segment's own writer epoch, so a loss refused NotLost leaves a live writer unfenced in the root register. The root is registered pending before its object lands and published after.
-    -- A retry after the root object lands finds the point covering and derives nothing.
+    -- A retry after the root is published finds the point covering and derives nothing. One before that derives it again: a pending root is no durable point.
+    -- Recoveries that race publish one root at sealed_through: the first registered as published stays, and a later one's stays pending (CollectionRecords::add_root).
     when: LossDeclaredBelowBoundary(log, recovered)
     requires: not log.terminal_sealed and not log.quarantined and recovered.value = log.sealed_through.value
 

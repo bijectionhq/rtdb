@@ -676,7 +676,9 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            let registered = self.registered_root(root.root_publish.through, root.root_publish.root).await?;
+            let registered = RegisteredRetainedRoot::require_published(
+                self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,
+            ).await?;
             let (point, _) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.

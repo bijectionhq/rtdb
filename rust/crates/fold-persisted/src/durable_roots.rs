@@ -950,19 +950,16 @@ impl RootNamed {
 }
 
 /// What survives `db` whatever its keepers lose (IDEAL §0.2, Logkeeper's ruling 5), and the root bytes it names: its
-/// newest checkpoint and that root object, or, never flushed, its birth basis and birth root. `None` before its birth
+/// newest owned checkpoint and that root object, or, with none, its birth basis and birth root. `None` before its birth
 /// root is written.
 ///
-/// "Newest" is judged over the roots `db` owns by record, not only over a listing: a fork child is born only from a
-/// root its parent's root register publishes or a live fork edge pins ([`retained::RegisteredRetainedRoot::require`]),
-/// so the point is the newest checkpoint among the listed root objects and every such owned root
-/// ([`newest_owned_checkpoint`]). A listing that misses the root a child was born from cannot place a declared loss
-/// below it, where the child would keep history the successor lacks (13 N-R, C05-1, C05-2).
+/// Only a root `db` owns by record is eligible ([`owned_roots`]). A root object's presence, position and certificate
+/// prove that its cut committed, not that the root was published: an erase that overtakes a cut leaves a certified
+/// object behind, beside its replacement or above every published root, and its files may hold what the erase hides. The same set holds every root a fork child can be born from
+/// ([`retained::RegisteredRetainedRoot::pin_fork`]), so the point never falls below a child's birth, where the child
+/// would keep history the loss successor lacks.
 pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(DurablePoint, Bytes)>> {
-    let listed = newest_checkpoint(store, db).await?;
-    let owned = newest_owned_checkpoint(store, db, listed.as_ref().map(|checkpoint| checkpoint.through)).await?;
-    if let Some(checkpoint) = owned.or(listed) {
-        let root = object_at(store, db, checkpoint.through, RootNamed::Object(checkpoint.root)).await?.root;
+    if let Some((checkpoint, root)) = newest_owned_checkpoint(store, db).await? {
         return Ok(Some((DurablePoint::Checkpoint { stamps: logkeeper_contract::Stamps::empty(checkpoint.genesis().id()), checkpoint: Box::new(checkpoint) }, root)));
     }
     let Some(birth) = birth_object(store, db).await? else { return Ok(None); };
@@ -974,33 +971,44 @@ pub async fn durable_point(store: &UnitStore, db: Uuid) -> Result<Option<(Durabl
     Ok(Some((point, birth.root)))
 }
 
+/// A root a database owns by record. The order is the order a durable point tries them in, last first: the highest
+/// position, and at one position a root the register still publishes before one only a fork edge keeps, which a later
+/// publication there superseded.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct OwnedRoot {
+    through: u64,
+    registered: bool,
+    digest: [u8; 32],
+}
+
 /// The roots `db` owns by record: each one its root register publishes and each one a live fork edge of its lineage
-/// manifest pins, as position and catalog digest. Every root a fork of `db` can be born from is among them when it pins
-/// ([`retained::RegisteredRetainedRoot::pin_fork`]); only `db`'s writer, fenced by epoch, adds to the register.
-async fn owned_roots(store: &UnitStore, db: Uuid) -> Result<BTreeSet<(u64, [u8; 32])>> {
+/// manifest pins. A pending root is not owned. Every root a fork of `db` can be born from is among them when it pins
+/// ([`retained::RegisteredRetainedRoot::pin_fork`]); only a publisher under `db`'s writer epoch, which the register fences, adds to the register.
+async fn owned_roots(store: &UnitStore, db: Uuid) -> Result<BTreeSet<OwnedRoot>> {
     let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db).await?;
+    let published: BTreeSet<_> = register.iter().flat_map(|register| register.root_published()).collect();
     let edges = rtdb_lineage::lineage::lineage(store, db).await?.edges;
-    Ok(register.iter().flat_map(|register| register.root_published())
-        .chain(edges.values().flat_map(|edge| edge.pinned().copied()))
-        .collect())
+    Ok(rank_owned(&published, edges.values().flat_map(|edge| edge.pinned().copied())))
 }
 
-/// The owned roots strictly above `floor` (all of them without one), newest first: the candidates that can raise a
-/// listed durable point.
-fn owned_above(owned: &BTreeSet<(u64, [u8; 32])>, floor: Option<Lsn>) -> Vec<(u64, [u8; 32])> {
-    owned.iter().rev().copied().filter(|(through, _)| floor.is_none_or(|floor| *through > floor.0)).collect()
+fn rank_owned(
+    published: &BTreeSet<(u64, [u8; 32])>, pinned: impl IntoIterator<Item = (u64, [u8; 32])>,
+) -> BTreeSet<OwnedRoot> {
+    published.iter().copied().chain(pinned)
+        .map(|(through, digest)| OwnedRoot { through, registered: published.contains(&(through, digest)), digest })
+        .collect()
 }
 
-/// The newest checkpoint an owned root of `db` above `floor` carries ([`owned_roots`]), or `None` when no owned root
-/// above it carries one. A root no fork can be born from, one whose object carries no checkpoint, is passed over
+/// The newest checkpoint an owned root of `db` carries ([`owned_roots`]) with that root's bytes, or `None` when no
+/// owned root carries one. A root no fork can be born from, one whose object carries no checkpoint, is passed over
 /// (the fork refuses it, `FORK_UNCHECKED`). An owned root whose object cannot be found refuses `BASIS_UNRETAINED`
 /// while `db` still owns it: the point would otherwise fall below a root a child may have been born from. A root
 /// retired between the two reads no longer constrains the point (13 C05-3) and is passed over.
-pub async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid, floor: Option<Lsn>) -> Result<Option<Checkpoint>> {
-    for (through, digest) in owned_above(&owned_roots(store, db).await?, floor) {
+async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(Checkpoint, Bytes)>> {
+    for OwnedRoot { through, digest, .. } in owned_roots(store, db).await?.into_iter().rev() {
         let keys = object_keys_at(store, db, Lsn(through)).await?;
         let Some(image) = select_image(store, db, keys, Some(RootNamed::Catalog(digest))).await? else {
-            if owned_roots(store, db).await?.contains(&(through, digest)) {
+            if owned_roots(store, db).await?.iter().any(|root| (root.through, root.digest) == (through, digest)) {
                 return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, format!(
                     "{db} owns the root at {through} that a fork may be born from, but its root object cannot be read; \
                      its durable point cannot be placed below it",
@@ -1008,8 +1016,9 @@ pub async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid, floor: Option<
             }
             continue;
         };
+        let root = image.root.clone();
         if let Some(checkpoint) = carried_checkpoint(image, Lsn(through))? {
-            return Ok(Some(checkpoint));
+            return Ok(Some((checkpoint, root)));
         }
     }
     Ok(None)
@@ -1137,7 +1146,19 @@ pub async fn published_checkpoint(store: &UnitStore, db: Uuid, through: Lsn, roo
     }
 }
 
-/// The newest checkpoint any of `db`'s root objects carries, published or not.
+/// Registers, under `epoch`, the root a wake of `db` continued from `parked`, the checkpoint its hot segment's genesis
+/// names. The parked head published that root, and a park or a wake that stopped before its register write left it
+/// pending. A checkpoint whose root object names no root of `db`'s own is malformed.
+pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked: &Checkpoint) -> Result<()> {
+    let image = object_at(store, db, parked.through, RootNamed::Object(parked.root)).await?;
+    let ColdRoot::Root(root) = image.decode()? else { return Err(malformed("a parked checkpoint names no published root")) };
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
+        .add_root(db, epoch, (root.root_publish.through.0, root.root_publish.root), true).await?;
+    Ok(())
+}
+
+/// The newest checkpoint any of `db`'s root objects carries, published or not: evidence that its cut committed, never
+/// a root a loss, a fork or a drop may rest on ([`durable_point`], [`published_checkpoint`]).
 pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Checkpoint>> {
     let mut objects = root_images(store, db).await?;
     objects.reverse();
@@ -1420,12 +1441,15 @@ mod tests {
     }
 
     #[test]
-    fn owned_roots_above_a_listed_checkpoint_are_tried_newest_first() {
-        let owned = BTreeSet::from([(4, [1; 32]), (9, [2; 32]), (9, [3; 32]), (12, [4; 32])]);
-        assert_eq!(owned_above(&owned, Some(Lsn(9))), vec![(12, [4; 32])], "a root at the listed checkpoint cannot raise it");
-        assert_eq!(owned_above(&owned, Some(Lsn(3))), vec![(12, [4; 32]), (9, [3; 32]), (9, [2; 32]), (4, [1; 32])]);
-        assert_eq!(owned_above(&owned, None).len(), 4, "with nothing listed every owned root is a candidate");
-        assert!(owned_above(&owned, Some(Lsn(12))).is_empty());
+    fn owned_roots_are_tried_by_position_then_a_registered_root_before_one_only_an_edge_keeps() {
+        let published = BTreeSet::from([(4, [1; 32]), (9, [2; 32])]);
+        let tried = |pinned: &[(u64, [u8; 32])]| rank_owned(&published, pinned.iter().copied()).into_iter().rev()
+            .map(|root| (root.through, root.digest)).collect::<Vec<_>>();
+        assert_eq!(tried(&[]), [(9, [2; 32]), (4, [1; 32])]);
+        assert_eq!(tried(&[(9, [7; 32])]), [(9, [2; 32]), (9, [7; 32]), (4, [1; 32])],
+            "a superseded copy a fork still pins never outranks the published root at its position");
+        assert_eq!(tried(&[(12, [0; 32])]), [(12, [0; 32]), (9, [2; 32]), (4, [1; 32])], "a fork's root above every registered one is the point");
+        assert_eq!(tried(&[(9, [2; 32])]), [(9, [2; 32]), (4, [1; 32])], "a root both own is one candidate");
     }
 
     fn root_publish(through: u64) -> RootPublish {
@@ -1755,15 +1779,8 @@ mod tests {
             assert_eq!(put_birth_root(store.as_ref(), fresh, &head, None).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
         }
 
-        /// C10-1 (spec/reclamation.allium `DropRestsOnAPublishedRoot`): a root certified at 7 whose `RootPublish` never
-        /// landed is the newest checkpoint any object carries (the negative control), but a drop's coverage is the
-        /// published root's at 4, and a position naming no object covers nothing.
-        #[tokio::test]
-        async fn a_drop_rests_on_the_published_root_not_a_newer_unpublished_one() {
-            use crate::durable_roots::{ColdRoot, RootRef, newest_checkpoint, publication, published_checkpoint, put_birth_root};
-            use rtdb_value::{coord::Version, timestamp::Timestamp};
-
-            let db = Uuid::from_u128(1);
+        /// `db`, born empty and awake with seven committed records.
+        async fn seven_records(db: Uuid) -> (Arc<UnitStore>, DatabaseLog, Box<dyn LogWriter>) {
             let world = MemoryLog::world(Duration::from_millis(50));
             let verifier = world.lock().unwrap().identities();
             let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
@@ -1773,22 +1790,111 @@ mod tests {
             let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
             let store = rtdb_unit_store::memory::writer();
             let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-            put_birth_root(store.as_ref(), db, &empty, None).await.unwrap();
+            crate::durable_roots::put_birth_root(store.as_ref(), db, &empty, None).await.unwrap();
             let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
             let (_, writer) = wake_as(&log, created.version).await;
             writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
                 .unwrap().await.unwrap();
-            let root_at = |through: u64, digest: u8| RootRef {
+            (store, log, writer)
+        }
+
+        /// A root of `db`'s own at `through` over the catalog `digest`.
+        fn root_at(through: u64, digest: u8) -> RootRef {
+            RootRef {
                 root_publish: rtdb_catalog::publish::RootPublish {
-                    frontier: Version(through), through: rtdb_value::coord::Lsn(through), root: [digest; 32],
+                    frontier: rtdb_value::coord::Version(through), through: rtdb_value::coord::Lsn(through), root: [digest; 32],
                     codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                     reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
                 },
                 through: Lsn(through), last_masking: Lsn(0), depth: 0,
-            };
-            let certify = |root: &RootRef| writer.checkpoint(
-                root.through, logkeeper_contract::root_digest(&ColdRoot::Root(root.clone()).encode().unwrap()), Lsn(0),
-            ).unwrap();
+            }
+        }
+
+        fn certified(writer: &dyn LogWriter, root: &RootRef) -> Checkpoint {
+            let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
+            writer.checkpoint(root.through, logkeeper_contract::root_digest(&bytes), Lsn(0)).unwrap()
+        }
+
+        /// What `durable_point` answers for a database with a checkpoint: its position and catalog.
+        async fn point_of(store: &UnitStore, db: Uuid) -> Option<(u64, [u8; 32])> {
+            let (point, bytes) = crate::durable_roots::durable_point(store, db).await.unwrap().expect("a birth root was written");
+            let checkpoint = point.checkpoint()?;
+            assert!(checkpoint.names(&bytes), "the root bytes are the ones the checkpoint names");
+            let ColdRoot::Root(root) = ColdRoot::decode(&bytes).unwrap() else { panic!("a checkpoint names a root of the database's own") };
+            Some((checkpoint.through.0, root.root_publish.root))
+        }
+
+        /// 13 F13-13, C02-1, C02-2, C02-4, C02-6: an erase overtakes a root at 7 and its replacement publishes at 7. Both
+        /// copies are certified and listed, so one of the two arms below has the unpublished copy sorting last; the point
+        /// is the registered copy in both. With either copy only pending the point is the published root at 4, with
+        /// nothing registered it is the birth, and a fork edge keeps the root it pins.
+        #[tokio::test]
+        async fn a_durable_point_is_an_owned_root_whichever_certified_copy_sorts_last() {
+            use crate::durable_roots::publication;
+            use rtdb_lineage::lineage;
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = seven_records(db).await;
+            let store = store.as_ref();
+            for root in [root_at(4, 3), root_at(7, 8), root_at(7, 9)] {
+                publication::put_root(store, db, 1, &root, certified(writer.as_ref(), &root)).await.unwrap();
+            }
+            let records = CollectionRecords::new(store);
+            assert_eq!(point_of(store, db).await, None, "three certified objects and no registered root: the birth is the point");
+            for (published, overtaken) in [([8; 32], [9; 32]), ([9; 32], [8; 32])] {
+                records.write_root_register(db, 1, [(7, published)], None).await.unwrap();
+                assert_eq!(point_of(store, db).await, Some((7, published)));
+                records.write_root_register(db, 1, [(4, [3; 32])], Some((7, overtaken))).await.unwrap();
+                assert_eq!(point_of(store, db).await, Some((4, [3; 32])), "a pending root is no point, whatever its certificate says");
+            }
+
+            records.write_root_register(db, 1, [(7, [8; 32])], None).await.unwrap();
+            let pinned = crate::durable_roots::retained::RegisteredRetainedRoot::require(store, db, Lsn(7), [8; 32]).await.unwrap();
+            pinned.pin_fork(store, Uuid::from_u128(2), 10).await.unwrap();
+            records.write_root_register(db, 1, [(4, [3; 32])], None).await.unwrap();
+            assert_eq!(point_of(store, db).await, Some((7, [8; 32])), "the point never falls below a live fork's root");
+            records.write_root_register(db, 1, [(7, [9; 32])], None).await.unwrap();
+            assert_eq!(point_of(store, db).await, Some((7, [9; 32])), "the root published later at that position supersedes the pinned copy");
+            lineage::close_edge(store, db, Uuid::from_u128(2)).await.unwrap();
+            assert_eq!(point_of(store, db).await, Some((7, [9; 32])));
+        }
+
+        /// A park sealed its head and a wake continued it, and neither reached its register write: the root is pending,
+        /// and the checkpoint the hot genesis names is the evidence that publishes it.
+        #[tokio::test]
+        async fn a_woken_root_left_pending_is_registered_from_the_checkpoint_its_genesis_names() {
+            use crate::durable_roots::{publication, register_woken_root};
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = seven_records(db).await;
+            let store = store.as_ref();
+            let parked = root_at(7, 8);
+            let checkpoint = certified(writer.as_ref(), &parked);
+            publication::put_root(store, db, 1, &parked, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(store).write_root_register(db, 1, [], Some((7, [8; 32]))).await.unwrap();
+            assert_eq!(point_of(store, db).await, None);
+            for _ in 0..2 {
+                register_woken_root(store, db, 2, &checkpoint).await.unwrap();
+                assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
+            }
+            let mut absent = checkpoint;
+            absent.root = [1; 32];
+            assert!(register_woken_root(store, db, 2, &absent).await.is_err(), "a checkpoint whose root object is gone registers nothing");
+            assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
+        }
+
+        /// C10-1 (spec/reclamation.allium `DropRestsOnAPublishedRoot`): a root certified at 7 whose `RootPublish` never
+        /// landed is the newest checkpoint any object carries (the negative control), but a drop's coverage is the
+        /// published root's at 4, and a position naming no object covers nothing.
+        #[tokio::test]
+        async fn a_drop_rests_on_the_published_root_not_a_newer_unpublished_one() {
+            use crate::durable_roots::{RootRef, newest_checkpoint, publication, published_checkpoint};
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = seven_records(db).await;
+            let certify = |root: &RootRef| certified(writer.as_ref(), root);
             let (published, overtaken) = (root_at(4, 3), root_at(7, 9));
             let covering = certify(&published);
             publication::put_root(store.as_ref(), db, 1, &published, covering.clone()).await.unwrap();

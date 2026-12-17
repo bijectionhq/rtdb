@@ -71,22 +71,32 @@ impl Seats {
     /// judged by [`decide::loss_cover`] against the hot segment before any successor root or seal. When the point ends
     /// below that segment's frontier and the segment continues one a quorum sealed, its writer died before it
     /// published its boundary root. The point is then recovered from sealed evidence alone
-    /// ([`Self::recover_boundary`]) and read again, so the loss discards only the hot segment's records.
+    /// ([`Self::recover_boundary`]) and read again, so the loss discards only the hot segment's records. When the
+    /// segment continues a parked root instead, the park and the wake both stopped before they registered it: the
+    /// checkpoint the genesis names is the evidence that the head published it, and it is registered from that.
     async fn loss_durable(&self, db: Db, observed: &HeadObservation) -> Result<Option<(DurablePoint, Bytes)>> {
         let hot = match &observed.head.value {
-            Head::Hot { genesis, .. } => Some((genesis.base, matches!(genesis.predecessor, Predecessor::Segment { .. }))),
+            Head::Hot { genesis, .. } => Some(genesis),
             _ => None,
         };
         let mut point = self.durable(db).await?;
-        let below_sealed_end = hot.is_some_and(|(base, continues_sealed)| {
-            continues_sealed && point.as_ref().is_some_and(|(durable, _)| !durable.covers(base))
-        });
-        if below_sealed_end {
-            self.recover_boundary(db, observed).await?;
+        if let Some(genesis) = hot
+            && point.as_ref().is_some_and(|(durable, _)| !durable.covers(genesis.base))
+        {
+            match &genesis.predecessor {
+                Predecessor::Segment { .. } => self.recover_boundary(db, observed).await?,
+                Predecessor::Checkpoint(parked) => {
+                    let buffers = self.databases.opener().buffers();
+                    rtdb_fold_persisted::durable_roots::register_woken_root(
+                        buffers.object_store().as_ref(), db.0, observed.writer_epoch, parked,
+                    ).await?;
+                }
+                Predecessor::Empty | Predecessor::Root { .. } => {}
+            }
             point = self.durable(db).await?;
         }
         if let Some((durable, _)) = &point {
-            decide::loss_cover(&db.to_string(), db, durable, hot.map(|(base, _)| base))?;
+            decide::loss_cover(&db.to_string(), db, durable, hot.map(|genesis| genesis.base))?;
         }
         Ok(point)
     }

@@ -33,6 +33,20 @@ impl RegisteredRetainedRoot {
         Err(unregistered())
     }
 
+    /// [`Self::require`] for a caller with no log evidence that the root was published: a declared loss, whose database has
+    /// no writer left to say so. A pending root is refused, since an erase may have overtaken it before its
+    /// `RootPublish`, and its files may hold what the erase hides.
+    pub async fn require_published(store: &UnitStore, database: Uuid, through: Lsn, digest: [u8; 32]) -> Result<Self> {
+        let target = (through.0, digest);
+        let register = CollectionRecords::new(store).read_root_register(database).await?;
+        if register.is_some_and(|register| register.root_published().any(|root| root == target))
+            || lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target))
+        {
+            return Ok(Self { database, through, digest });
+        }
+        Err(unregistered())
+    }
+
     /// Converts the provisional edge pin to a source only after rechecking K11's walk.
     pub async fn pin_fork(self, store: &UnitStore, child: Uuid, now: i64) -> Result<()> {
         let target = (self.through.0, self.digest);
@@ -196,6 +210,17 @@ mod tests {
         let adjacent = ColdImage::of(&ColdRoot::Root(RootRef { through: Lsn(8), ..root }), RootBasis::Empty).unwrap();
         assert_eq!(registered.bind(&exact).unwrap().root_publish.frontier, Version(47));
         assert_eq!(registered.bind(&adjacent).unwrap_err().code, crate::errors::ROOT_MISMATCH);
+    }
+
+    #[tokio::test]
+    async fn a_pending_root_is_retained_but_no_loss_inherits_it() {
+        let store = rtdb_unit_store::memory::units();
+        let db = Uuid::from_u128(1);
+        let (published, pending) = ((4, [3; 32]), (7, [4; 32]));
+        CollectionRecords::new(&store).write_root_register(db, 1, [published], Some(pending)).await.unwrap();
+        assert!(RegisteredRetainedRoot::require(&store, db, Lsn(7), pending.1).await.is_ok(), "collection still protects it");
+        assert_eq!(RegisteredRetainedRoot::require_published(&store, db, Lsn(7), pending.1).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+        assert!(RegisteredRetainedRoot::require_published(&store, db, Lsn(4), published.1).await.is_ok());
     }
 
     #[tokio::test]

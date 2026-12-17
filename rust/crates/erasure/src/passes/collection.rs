@@ -1304,13 +1304,15 @@ impl Reclamation<'_> {
         })
     }
 
-    /// The coverage of the newest durable root that can discharge log-tail claims.
+    /// The coverage of the newest published root, the only one that discharges log-tail claims. A listed root object may
+    /// be one an erase overtook, and a loss or a recovery that refuses it replays the tail below it. Once a terminal
+    /// decision has removed the register, the newest root object stands for it.
     async fn rooted_through(&self, db: Uuid) -> Result<Option<u64>> {
         let store = self.storage.store().as_ref();
-        let registered = CollectionRecords::new(store).read_root_register(db).await?
-            .and_then(|register| register.root_published().map(|(through, _)| through).max());
-        let cut = rtdb_fold_persisted::durable_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
-        Ok(registered.max(cut))
+        Ok(match CollectionRecords::new(store).read_root_register(db).await? {
+            Some(register) => register.root_published().map(|(through, _)| through).max(),
+            None => rtdb_fold_persisted::durable_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0),
+        })
     }
 
     /// Collects the disposed `db_id`, for the node its `dispose` item fires on: carries out its retirement records, the

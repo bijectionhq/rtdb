@@ -3423,6 +3423,42 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     let mut lost = cell.storage.reader_state(DATABASE).await.unwrap();
     lost.forks().fork_lost(&handle, &recovered, CHILD, Timestamp(10), None).await
         .expect("the recovered root is registered, so a loss successor inherits it");
+
+    // C02-5: a recovery that judged the point before this one published runs to its end. The first published root stays.
+    cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+    let (again, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    assert_eq!(again, point, "the successor's birth and a later End name one root");
+}
+
+/// 13 F13-13, C02-2: a writer dies between a root's object and its `RootPublish`. The certified object is listed above
+/// the published root and pending in the register; the durable point is the published root, and no successor is born
+/// from the pending one.
+#[tokio::test]
+async fn a_root_whose_publication_never_landed_is_no_durable_point_and_no_loss_inherits_it() {
+    use rtdb_fold_persisted::durable_roots::{durable_point, newest_checkpoint};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "published")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let (published, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    let writer_epoch = writer.authority().unwrap();
+    writer.flush_writer().stage_root(writer_epoch, &flush::RootCut::Head).await.unwrap();
+    drop(writer);
+
+    let staged = newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().expect("the staged root's checkpoint");
+    assert!(staged.through > published.through(), "the unpublished root is the newest certified object");
+    let (point, _) = durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a durable point");
+    assert_eq!(point, published);
+
+    let mut lost = cell.storage.reader_state(DATABASE).await.unwrap();
+    let refused = lost.forks().fork_lost(&handle, &staged, CHILD, Timestamp(10), None).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_RETIRED, "{refused:?}");
+    assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty(), "a refused birth opens no edge");
+    let durable = point.checkpoint().expect("a flushed database's point is a checkpoint").clone();
+    lost.forks().fork_lost(&handle, &durable, CHILD, Timestamp(10), None).await.expect("the published root is inherited");
 }
 
 #[tokio::test]

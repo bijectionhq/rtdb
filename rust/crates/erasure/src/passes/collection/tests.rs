@@ -432,6 +432,36 @@ async fn pending_publication_cannot_discharge_a_retired_log_tail_after_restart()
     assert!(!cell.raw.holds(&key).await);
 }
 
+/// 13 C02-3: a root object an erase overtook stays listed above every published root. A loss refuses that root and
+/// replays the tail from the one below, so the listed object discharges no claim while the register stands.
+#[tokio::test]
+async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
+    use logkeeper_contract::{Lsn, RootBasis};
+    use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef, root_object};
+    use rtdb_value::{coord::{Lsn as CatalogLsn, Version}, timestamp::Timestamp};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let root = RootRef {
+        root_publish: rtdb_catalog::publish::RootPublish {
+            frontier: Version(7), through: CatalogLsn(7), root: [1; 32], codec: 1, chain: [0; 32], fold: [0; 32],
+            t_through: Timestamp(1), reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        },
+        through: Lsn(7), last_masking: Lsn(0), depth: 0,
+    };
+    let bytes = ColdImage::of(&ColdRoot::Root(root), RootBasis::Empty).unwrap().object().encode().unwrap();
+    root_object(CHILD, Lsn(7), 1, &bytes).unwrap().write(store.as_ref(), bytes).await.unwrap();
+    let records = CollectionRecords::new(store.as_ref());
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+
+    records.write_root_register(CHILD, 1, [(4, [2; 32])], Some((7, [1; 32]))).await.unwrap();
+    assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(4));
+    records.write_root_register(CHILD, 1, [(7, [1; 32])], None).await.unwrap();
+    assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(7));
+    records.delete_root_register(CHILD).await.unwrap();
+    assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(7), "a terminal decision leaves only the root object to read");
+}
+
 #[tokio::test]
 async fn ordinary_retirement_waits_for_expired_fork_writers_to_drain() {
     let (cell, store) = fixture();

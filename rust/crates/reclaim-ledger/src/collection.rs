@@ -333,20 +333,26 @@ impl RootRegister {
         self.live.iter().chain(self.first_split_scan.iter())
     }
 
-    /// This register at `epoch` with `root` added, pending unless `published` or already published.
-    fn with_root(&self, epoch: u64, root: RegisteredRoot, published: bool) -> Self {
+    /// This register at `epoch` with `root` added, pending unless `published` or already published, and the root it then
+    /// holds for `root`'s position. A position that already publishes another root keeps it: `root` stays pending, where
+    /// collection and the erase jobs still find its files, and the published one is answered.
+    fn with_root(&self, epoch: u64, root: RegisteredRoot, published: bool) -> (Self, RegisteredRoot) {
         let mut next = self.clone();
         next.epoch = epoch;
         if self.epoch != epoch {
             next.first_split_scan = None;
         }
+        let elsewhere = if self.root_published().any(|held| held == root) { None } else {
+            self.root_published().find(|held| held.0 == root.0)
+        };
+        let published = published && elsewhere.is_none();
         if !next.live.contains(&root) {
             next.live.push(root);
             if !published { next.pending.push(root); }
         } else if published {
             next.pending.retain(|pending| *pending != root);
         }
-        next
+        (next, elsewhere.unwrap_or(root))
     }
 
     fn encode(&self) -> Result<Bytes> {
@@ -829,23 +835,24 @@ impl<'a> CollectionRecords<'a> {
 
     /// Adds `root` to `database`'s root register under `epoch` in one tag compare-and-swap, keeping every root it
     /// holds: pending until its root object lands, then `published`. A published root is never returned to pending.
-    /// For a publisher with no writer state to replace the register from. Refuses `rtdb/writer-fenced` as
-    /// [`Self::write_root_register`] does.
-    pub async fn add_root(&self, database: Uuid, epoch: u64, root: RegisteredRoot, published: bool) -> Result<()> {
+    /// For a publisher with no writer state to replace the register from. Publishers that race to one position converge:
+    /// the first one published there stays, a later one's root stays pending, and each is answered the root the register
+    /// publishes there, or its own while there is none. Refuses `rtdb/writer-fenced` as [`Self::write_root_register`] does.
+    pub async fn add_root(&self, database: Uuid, epoch: u64, root: RegisteredRoot, published: bool) -> Result<RegisteredRoot> {
         let key = CollectionKey::RootRegister { database }.encode()?;
         let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
         loop {
             backoff.wait().await;
             let observed = self.store.get_tagged(&key).await?;
             let current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
-            let next = current.with_root(epoch, root, published);
-            if next == current { return Ok(()); }
+            let (next, held) = current.with_root(epoch, root, published);
+            if next == current { return Ok(held); }
             let encoded = next.encode()?;
             let applied = match &observed {
                 None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
                 Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
             };
-            if applied { return Ok(()); }
+            if applied { return Ok(held); }
         }
     }
 
@@ -1779,6 +1786,30 @@ mod tests {
 
         let fenced = records.add_root(db, 4, (12, [4; 32]), true).await.unwrap_err();
         assert_eq!(fenced.code.name, crate::errors::WRITER_FENCED.name);
+    }
+
+    /// C02-5: two recoveries derive different roots at one position. Whichever publishes first is the position's root for
+    /// both, across a retry of either, and a publication at another position is untouched.
+    #[tokio::test]
+    async fn racing_publications_at_one_position_converge_on_the_first_published() {
+        let db = Uuid::from_u128(1);
+        let (below, left, right) = ((6, [1; 32]), (10, [2; 32]), (10, [3; 32]));
+        for (first, second) in [(left, right), (right, left)] {
+            let store = rtdb_unit_store::memory::units();
+            let records = CollectionRecords::new(&store);
+            records.write_root_register(db, 5, [below], None).await.unwrap();
+            for root in [left, right] {
+                assert_eq!(records.add_root(db, 5, root, false).await.unwrap(), root);
+            }
+            assert_eq!(records.add_root(db, 5, first, true).await.unwrap(), first);
+            for _ in 0..2 {
+                assert_eq!(records.add_root(db, 5, second, true).await.unwrap(), first, "the loser continues the published root");
+                assert_eq!(records.add_root(db, 5, first, true).await.unwrap(), first);
+            }
+            let register = records.read_root_register(db).await.unwrap().unwrap();
+            assert_eq!(register.root_published().collect::<Vec<_>>(), vec![below, first]);
+            assert!(register.walked().any(|root| *root == second), "an erase job still finds the loser's files");
+        }
     }
 
     #[tokio::test]
