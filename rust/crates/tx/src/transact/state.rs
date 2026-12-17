@@ -789,7 +789,7 @@ impl RebindableAppend {
         meta.changed_catalog() == self.prepared.meta.changed_catalog()
             && meta.admitted_schemas() == self.prepared.meta.admitted_schemas()
             && meta.generation_floors() == self.prepared.meta.generation_floors()
-            && meta.restores().len() == self.prepared.meta.restores().len()
+            && meta.last_restore_marker() == self.prepared.meta.last_restore_marker()
             && meta.raised_floor() == self.prepared.meta.raised_floor()
             && meta.history_window() == self.prepared.meta.history_window()
             && meta.census_fold().aggregate().register() == self.prepared.meta.census_fold().aggregate().register()

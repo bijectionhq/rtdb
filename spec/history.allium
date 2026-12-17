@@ -583,6 +583,15 @@ rule RecordInPlaceRestore {
     -- RestoreChain admits a typed database and an optional positive starting marker.
     -- A page's signed entries, continuation and end are checked against that admitted chain start.
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
+    -- A restore's cap survives: the fold refuses a restore whose cap lies strictly inside an earlier link's undone interval, kept or evicted, with restore-chain, as History's exact opening refuses it for the writer's selection.
+    -- In-place restore is the succession of a line by itself; fork and declared loss are births of another line.
+    -- Each succession declares one carry class for every register of the head: an in-place restore rewinds the definitions, global generations, owner counters, custody dependencies, text epochs and row addresses to the cap, clears total clearance, the pending staging publication and fence confirmations, and keeps every other register.
+    -- The kept registers are forgetting state (erasure, grouped carries, generation floors, revocations), monotone evidence (the witness, admitted schemas, fence entries and seals), the claim registers (pins, scoped holds, fork pins) and configuration; the marker's census section replaces the live census.
+    -- Receipts are rows of rtdb$receipts with their occupancy postings, so they rewind with every row: a receipt recorded in (cap, marker) answers no retry after the restore.
+    -- A ticket at or below the newest marker with no surviving receipt is refused ReservationRestored with MAY_HAVE_APPLIED, and a ticketless keyed retry whose receipt was undone executes anew above the marker, so a key applies at most once over the surviving line.
+    -- The restore record is a durable end for each session and hold claim whose target lies in (cap, marker), and never for a fork or recovery claim: a linked fork child keeps its birth cut and its fork pin.
+    -- A feed cursor hold so ended ends with its feed at the marker and is never retargeted to the cap.
+    -- Open (06, M30): the fold keeps an ended hold's pin until release or witnessed expiry, so its floor stays (conservative), and its consumer cannot re-enroll the same name below the old cursor; removing it in the fold changes replayed fold digests and waits for a scoped reset.
     -- A restore's predecessor version resolves through the retained restore index to a signed opening at its home LSN or names the first version F′ of a loss successor's birth.
     -- When the oldest entry names F′, the chain ends at that database's authenticated Exact singleton birth.
     -- Only that birth holds F′, and it identifies the predecessor incarnation.

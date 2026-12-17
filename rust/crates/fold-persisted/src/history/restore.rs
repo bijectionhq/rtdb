@@ -22,7 +22,7 @@ use rtdb_value::coord::Cut as Basis;
 use crate::{history::DbHead, meta::{Defined, Map}};
 use rtdb_catalog::ForkCap;
 
-use super::{Definitions, Lineage};
+use super::{Definitions, Head, HostRegisters, IndexHead, Lineage};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -121,11 +121,13 @@ impl DbHead {
         self.restore_links().find_map(|link| link.marker_commit)
     }
 
-    /// This fold restored by `restore`, whose record lies above its head.
-    /// Each register folds the restore on its own: the lineage records it and caps what it undid
-    /// ([`Lineage::restore`]), and the definitions go back to those set through its version ([`Definitions::restore`]).
+    /// This fold restored by `restore`, whose record lies above its head: the in-place succession of the line.
+    /// Each register folds the restore under the class `restore_classes` declares for it: the lineage records it and caps
+    /// what it undid ([`Lineage::restore`]), and the definitions go back to those set through its version
+    /// ([`Definitions::restore`]).
     /// The revocations, custody transfers and condemned keys recorded after the restored cut stay in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
+        restore_classes(self);
         let head = self.index.cut;
         let (cap, position, at) = (restore.cap, restore.position, restore.at);
         if at <= head.basis.position() || position >= at || cap > head.system_time
@@ -166,6 +168,51 @@ impl DbHead {
 
 }
 
+/// The carry policy of an in-place restore, the succession of a line by itself: one class for every register of the head, as
+/// [`DbHead::fork_child_at_root_with_valid_time`] declares a fork birth's. The pattern names every register, so a register added
+/// to the head does not compile until both successions classify it; [`DbHead::restored`] applies the classes.
+/// - `rewind`: the register as it stood at the cap;
+/// - `keep`: the register as it stood before the marker, because it is forgetting state, monotone evidence, a claim register or
+///   configuration;
+/// - `clear`: emptied, because nothing at the cap can still own it.
+///
+/// Receipts are rows of `rtdb$receipts`, so they rewind with every row under the lineage's cap: a receipt recorded in the
+/// undone interval answers no retry. The claim registers are kept: a linked fork child keeps its fork pin and birth cut, and a
+/// history pin or scoped hold that targets the undone interval reads `CutUndone` or `feed-restored` at the marker while its
+/// floor stays until it is released or a keeper-witnessed bound lapses it (`spec/history.allium` `RecordInPlaceRestore`, M30).
+fn restore_classes(head: &DbHead) {
+    let Head {
+        index,
+        rest: HostRegisters(
+            _, // keep: the census declarations; the marker's census section installs the recount at the cap
+            _, // keep: the reservation journal; a ticket at or below the marker is refused `ReservationRestored`
+        ),
+    } = head;
+    let IndexHead {
+        cut: _, // keep: the head stays below the marker, which the catalog advances to (`HeadState::restored`)
+        witness: _, // keep: keeper-witnessed bounds on now are monotone
+        lineage: _, // keep, with the restore's link and a cap on every file admitted before its record
+        definitions: _, // rewind
+        retention: _, // keep: history pins, scoped holds, the window and the raised floor
+        admitted: _, // keep: schema admission is monotone
+        erasure: _, // keep: an erase between the cap and the marker stays applied
+        grouped_expiry_carries: _, // keep: payload-free summaries of applied erases
+        total_clearance: _, // clear: rebuilt from the surviving Total sections
+        text_epochs: _, // rewind
+        row_addresses: _, // rewind: positions in the undone interval answer no feed
+        staging: _, // clear the pending publication; keep the release ledger
+        catalog: _, // keep: the catalog head folds its own records
+        generation_floors: _, // keep: purge frontiers are monotone
+        global_generations: _, // rewind
+        owner_counters: _, // rewind
+        custody_edep: _, // rewind
+        revocations: _, // keep: terminal Control facts
+        fence_floors: _, // keep entries and seals; clear confirmations
+        live: _, // keep: the marker's census section replaces it
+        limits: _, // keep: configuration
+    } = &**index;
+}
+
 impl Definitions {
     /// The definitions home's restore to `cap` keeps, those set by `cap`, the catalog changed at the head `changed`.
     pub(crate) fn restore(&mut self, cap: u64, changed: Basis) {
@@ -187,8 +234,15 @@ impl Lineage {
     /// Home's restore folded into the lineage: it must name its predecessor restore marker, it pins the restored root
     /// for the fork that keeps the undone head, it is recorded among the restores, and it caps every file the catalog
     /// admitted before its record. The birth edge, depth, ancestors and earlier caps stay as they were.
+    /// Its cap must survive: a cap strictly inside an earlier restore's undone interval, kept or evicted, would reinstate what
+    /// that restore undid, and is refused `rtdb/restore-chain` as writer selection refuses it (`History::open_basis`).
     pub(crate) fn restore(&mut self, restore: RestoreRecord) -> Result<()> {
         let (position, cap, at) = (restore.position, restore.cap, restore.at);
+        if let Some(undone) = self.undone_restore(position) {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_CHAIN, "A restore's cap lies inside what an earlier restore undid")
+                .with_context("cap-position", position.into())
+                .with_context("restored-marker", undone.at.into()));
+        }
         if restore.previous_marker.is_some_and(|prev| prev == 0 || prev >= at)
             || self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))
             || restore.marker_commit.is_some_and(|time| {
@@ -513,6 +567,40 @@ mod tests {
         assert_eq!(meta.lineage().restore_coverage(u64::MAX), RestoreCoverage::Last(mark(MAX_RESTORES as u64)));
         let decoded = DbHead::restore(&meta.snapshots()?, &crate::catalog::roots::base_inventory())?;
         assert_eq!(decoded.lineage().restore_coverage(10), RestoreCoverage::Last(mark(0)), "a root carries the dropped restore");
+        Ok(())
+    }
+
+    #[test]
+    fn the_newest_marker_tells_restores_apart_once_the_fold_keeps_only_max_restores() -> Result<()> {
+        let mut meta = DbHead::genesis([1; 16]);
+        let mut folded = Vec::new();
+        for i in 0..=MAX_RESTORES as u64 + 1 {
+            let (position, at, cap) = (10 * i + 3, 10 * i + 10, Timestamp(1_000 * i as i64 + 300));
+            let previous_marker = meta.last_restore_marker().map(|marker| marker.0);
+            meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
+                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], kept: None, scope_change: None, previous_marker })?;
+            folded.push((meta.lineage().restores().len(), meta.last_restore_marker()));
+        }
+        let (before, after) = (&folded[folded.len() - 2], &folded[folded.len() - 1]);
+        assert_eq!(before.0, after.0, "the kept restores saturate, so their count names no restore");
+        assert_ne!(before.1, after.1, "the newest marker still tells the two heads apart");
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_cap_inside_an_earlier_undone_interval_is_refused() -> Result<()> {
+        let first = at(9, 900).restored(Restore {
+            position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        })?;
+        let head = first.advance(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(1_200) })?;
+        let again = |position: u64, cap: i64| head.restored(Restore {
+            position, cap: Timestamp(cap), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
+        });
+        for undone in 4..10 {
+            assert_eq!(again(undone, 400).unwrap_err().code, crate::errors::RESTORE_CHAIN, "cap {undone} lies inside (3, 10)");
+        }
+        assert!(again(3, 300).is_ok(), "the earlier cap survives");
+        assert!(again(10, 1_100).is_ok(), "the earlier marker survives");
         Ok(())
     }
 
