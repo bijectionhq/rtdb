@@ -90,7 +90,6 @@ pub const READ_SET_MISS: Code = Code::new("rtdb/read-set-miss", Kind::Fault(Faul
 pub const REGISTER_MISMATCH: Code = Code::new("rtdb.census/register-mismatch", Kind::Fault(FaultKind::Internal));
 pub const REGISTER_VERSION: Code = Code::new("rtdb.census/register-version", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RELATION_FRONTIER: Code = Code::new("rtdb.index/relation-frontier", Kind::Fault(FaultKind::Internal));
-pub const REROOT_ROOT: Code = Code::new("rtdb/reroot-root", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const RESERVED_FIELD: Code = Code::new("rtdb/reserved-field", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_CATALOG: Code = Code::new("rtdb/restore-catalog", Kind::Fault(FaultKind::Internal));
 pub const RESTORE_CHAIN: Code = Code::new("rtdb/restore-chain", Kind::Incorrect(IncorrectKind::Invalid));

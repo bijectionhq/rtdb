@@ -68,8 +68,6 @@ pub const ROOT_UNSETTLED: Code = Code::new("rtdb.multi/root-unsettled", Kind::Bu
 /// retry lands on the fresh segment.
 pub const SEGMENT_EXPIRED: Code = Code::new("rtdb/segment-expired", Kind::Unavailable(UnavailableKind::SegmentExpired));
 pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
-/// A one-stream reader refuses frames that require multiplexed placement.
-pub const STALE_ROOT: Code = Code::new("rtdb/stale-root", Kind::Fault(FaultKind::Internal));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));
 pub const UNKNOWN_DATABASE: Code = Code::new("rtdb/unknown-database", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNKNOWN_KEEPER: Code = Code::new("rtdb.log/unknown-keeper", Kind::Incorrect(IncorrectKind::Invalid));

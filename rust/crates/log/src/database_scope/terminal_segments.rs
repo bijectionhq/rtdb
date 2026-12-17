@@ -68,10 +68,7 @@ impl DatabaseLog {
                     };
                     (older, *end)
                 }
-                Predecessor::Checkpoint(checkpoint)
-                | Predecessor::Root { basis: RootBasis::Reroot { prev: checkpoint, .. }, .. }
-                    if checkpoint.db.same_database(&self.db) =>
-                {
+                Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) => {
                     (self.describe_terminal_segment(checkpoint.genesis()).await?, checkpoint.through)
                 }
                 _ => (None, through),

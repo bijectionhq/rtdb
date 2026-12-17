@@ -36,7 +36,7 @@ use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use logkeeper_contract::{
-    Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, chain_fold_leaves, root_digest,
+    Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, root_digest,
 };
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_value::schema::Schema as _;
@@ -448,7 +448,6 @@ pub fn basis_chain(basis: &RootBasis) -> Digest32 {
         RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => EMPTY_CHAIN,
         RootBasis::Checkpoint(checkpoint) | RootBasis::Lost { durable: DurablePoint::Checkpoint { checkpoint, .. }, .. } => checkpoint.chain,
         RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. } => fork_child(parent, *cap).chain,
-        RootBasis::Reroot { prev, leaves } => chain_fold_leaves(prev.chain, leaves),
     }
 }
 
@@ -484,7 +483,6 @@ impl ColdImage {
 
     /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
     pub fn of(root: &ColdRoot, basis: RootBasis) -> Result<Self> {
-        if matches!(basis, RootBasis::Reroot { .. }) { return Err(unwritten_root()); }
         let (through, last_masking) = match (root, &basis) {
             (ColdRoot::Root(root), _) => (root.through, root.last_masking),
             (ColdRoot::Empty { .. } | ColdRoot::Imported(_), RootBasis::Empty) => (Lsn(0), Lsn(0)),
@@ -510,7 +508,6 @@ impl ColdImage {
     /// The root a `Cold` head names. The register keeps the larger of a seal's `last_masking` and what recovery found,
     /// so the head's may pass the root's but never fall below it.
     pub fn decode(&self) -> Result<ColdRoot> {
-        if matches!(self.basis, RootBasis::Reroot { .. }) { return Err(unwritten_root()); }
         let root = ColdRoot::decode(&self.root)?;
         if let ColdRoot::Root(own) = &root {
             if own.through != self.through {
@@ -1223,10 +1220,6 @@ fn window_micros(window: Duration) -> Result<u64> {
 
 fn decoded_window(micros: u64) -> Result<Duration> {
     birth_window(Duration::from_micros(micros)).map_err(|_| malformed("a birth window is out of bounds"))
-}
-
-fn unwritten_root() -> Anomaly {
-    Anomaly::from_code(crate::errors::REROOT_ROOT, "A database root must cover committed frames")
 }
 
 pub fn malformed(detail: &str) -> Anomaly {

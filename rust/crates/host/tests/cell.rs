@@ -179,7 +179,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
 //   `End { end, root, chain, basis, cause, last_masking }`, `cause` one of `Moved { to }`, `Lost { successor }` and
 //   `Terminal { last, memo }` (a drop is `Terminal` with an empty memo).
 // - Root basis (IDEAL §0.2), only: `Empty`, `Checkpoint(c)`, `Fork { parent: Checkpoint, cap }`,
-//   `Reroot { prev: Checkpoint, leaves }`, `Lost { durable, evidence }`. Each checkpoint must pass `Checkpoint::verify`.
+//   `Lost { durable, evidence }`. Each checkpoint must pass `Checkpoint::verify`.
 // - K_S: the segment key at `keys/e2e/db/<D>/seg/<segment>` in the key home (IDEAL §0.1). It exists before its segment
 //   becomes head (the head CAS waits for it) and is deleted only by a drop covered by a checkpoint with
 //   `through >= E(S)`. After deletion the keepers' stored bytes for S are ciphertext no reader can open.

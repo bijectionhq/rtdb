@@ -1329,7 +1329,6 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         | Refusal::TailBeyondRoot { .. }
         | Refusal::RootBeyondTail { .. }
         | Refusal::UnprovenLoss
-        | Refusal::StaleRoot { .. }
         | Refusal::ChainMismatch { .. }
         | Refusal::InvalidFence
         | Refusal::InvalidBasis

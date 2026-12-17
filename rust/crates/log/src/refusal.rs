@@ -97,7 +97,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
             return Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries"));
         }
         Refusal::JudgeRefused { code, detail } => return judge_anomaly(code, detail.clone()),
-        Refusal::WallAhead { .. } | Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
+        Refusal::WallAhead { .. } | Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::NotFenced
         | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict => crate::errors::REFUSED_CONFLICT,
         Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
         Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
@@ -131,8 +131,7 @@ pub fn write_error(error: WriteError) -> Anomaly {
 /// CA's verifier. Refuses [`crate::errors::FENCE_CERTIFICATE`] when:
 /// - the basis does not admit the position and chain the head records: a fence certificate whose replies are not from
 ///   distinct members of the sealed segment under keeper identities the cell CA issued, a quorum's certificate on a
-///   declared loss or a minority's anywhere else, a re-root whose leaves do not fold the previous chain to this one, or
-///   an `Empty` basis off position zero. A head stripped of its basis has none of these to show;
+///   declared loss or a minority's anywhere else, or an `Empty` basis off position zero. A head stripped of its basis has none of these to show;
 /// - an `End`'s cause is `Lost` and its basis is not a declared loss's, or the other way round.
 ///
 /// A `Hot` value passes: keepers and the genesis walk check its genesis.
@@ -150,7 +149,6 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::HeadMoved { .. } => Anomaly::from_code(crate::errors::HEAD_MOVED, "The head moved since it was read"),
         Refusal::TailBeyondRoot { .. } => Anomaly::from_code(crate::errors::TAIL_BEYOND_ROOT, "The log recovered records past the root"),
         Refusal::RootBeyondTail { .. } => Anomaly::from_code(crate::errors::ROOT_BEYOND_TAIL, "A root claims positions the log does not hold"),
-        Refusal::StaleRoot { .. } => Anomaly::from_code(crate::errors::STALE_ROOT, "A re-root does not move past the parked root"),
         Refusal::ChainMismatch { .. } => Anomaly::from_code(crate::errors::CHAIN_MISMATCH, "A park names a log chain digest other than the one its fence recovered"),
         Refusal::WallAhead { .. } | Refusal::PastEnd { .. } => crate::log_error(error),
         Refusal::EndMismatch { .. } => Anomaly::from_code(crate::errors::END_MISMATCH, "The log recovered an end other than the one the terminal seal expected"),
