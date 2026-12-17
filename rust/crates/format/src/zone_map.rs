@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 use rtdb_value::{
     error::{Anomaly, Result},
+    time::EventOp,
     unit_digest::UnitDigest,
     value::Value,
 };
@@ -17,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     batch::EventBatch,
-    event::{StoredEvent, StoredOperation},
+    event::{EventRef, StoredEvent, StoredOperation},
 };
 
 /// Fixed serialized width of one [`PageZoneMap`] entry in `RTDBDIR3`.
@@ -37,13 +38,16 @@ pub const FLAG_EXACT_UNIT_BITSET: u8 = 0x08;
 pub const FLAG_EMPTY_PAGE: u8 = 0x10;
 /// Every row on the page shares a common erasure unit committed via `single_unit_salted_tag`.
 pub const FLAG_SINGLE_UNIT_TAG: u8 = 0x20;
+/// `label_bloom_or_bitset` hashes row `_place` bytes (`label_column == None`) rather than an IFC visibility column.
+pub const FLAG_PLACE_LABELS: u8 = 0x40;
 
 const KNOWN_FLAGS: u8 = FLAG_HAS_ALL_ERASED_BEFORE_EPOCH
     | FLAG_HAS_UNLABELED_OR_CONTROL
     | FLAG_ALL_ROWS_UNIT_BOUND
     | FLAG_EXACT_UNIT_BITSET
     | FLAG_EMPTY_PAGE
-    | FLAG_SINGLE_UNIT_TAG;
+    | FLAG_SINGLE_UNIT_TAG
+    | FLAG_PLACE_LABELS;
 
 /// Derives a domain-separated 32-byte zone-map salt from an erasure-puncturable run salt.
 pub fn derive_zone_map_salt(unit_salt: &[u8; 32]) -> [u8; 32] {
@@ -211,6 +215,238 @@ impl<'a> ZoneMapFilter<'a> {
     }
 }
 
+/// Which label namespace a [`ZoneMapQuery`]'s clearance labels belong to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelDomain {
+    /// Matches any [`PageZoneMap`] regardless of `FLAG_PLACE_LABELS` (used by direct callers & time-series blocks).
+    Any,
+    /// Matches only [`PageZoneMap`]s built over `_place` (`FLAG_PLACE_LABELS` set); others conservatively match.
+    Place,
+    /// Matches only [`PageZoneMap`]s built over an IFC visibility column (`FLAG_PLACE_LABELS` clear); others conservatively match.
+    VisibilityLabel,
+}
+
+impl LabelDomain {
+    #[inline]
+    pub const fn matches_flags(self, flags: u8) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Place => (flags & FLAG_PLACE_LABELS) != 0,
+            Self::VisibilityLabel => (flags & FLAG_PLACE_LABELS) == 0,
+        }
+    }
+}
+
+/// Salt-independent zone-map pruning query constructed from a read's place/clearance scope,
+/// bitemporal valid-time window, and active closed erasure units.
+///
+/// Materialized once per persisted directory against that directory's per-run `zone_map_salt`
+/// via [`ZoneMapQuery::compile`], so one query safely prunes across multiple independently salted runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZoneMapQuery {
+    /// Optional clearance labels (`None` = unrestricted).
+    pub labels: Option<(LabelDomain, Vec<Vec<u8>>)>,
+    /// Optional half-open valid-time query window `[from, to)`.
+    pub valid_range: Option<ValidTimeRange>,
+    /// Optional erasure epoch (`all_erased_before_epoch <= epoch`).
+    pub erasure_epoch: Option<u64>,
+    /// Closed erasure-unit 32-byte digests.
+    pub closed_unit_digests: Vec<[u8; 32]>,
+    /// Whether closed-unit pruning is enabled for this phase (safe for nomination/direct scans;
+    /// cleared by [`Self::for_history_resolution`] so redacted newer versions still cover older versions).
+    pub prune_closed_units: bool,
+}
+
+impl ZoneMapQuery {
+    pub fn unrestricted() -> Self {
+        Self::default()
+    }
+
+    pub fn is_unrestricted(&self) -> bool {
+        self.labels.is_none()
+            && self.valid_range.is_none()
+            && self.erasure_epoch.is_none()
+            && (!self.prune_closed_units || self.closed_unit_digests.is_empty())
+    }
+
+    pub fn with_places(mut self, places: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        self.labels = Some((LabelDomain::Place, places.into_iter().collect()));
+        self
+    }
+
+    pub fn with_visibility_labels(mut self, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        self.labels = Some((LabelDomain::VisibilityLabel, labels.into_iter().collect()));
+        self
+    }
+
+    pub fn with_labels(mut self, domain: LabelDomain, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        self.labels = Some((domain, labels.into_iter().collect()));
+        self
+    }
+
+    pub fn with_valid_range(mut self, range: ValidTimeRange) -> Self {
+        self.valid_range = Some(range);
+        self
+    }
+
+    pub fn with_erasure_epoch(mut self, epoch: u64) -> Self {
+        self.erasure_epoch = Some(epoch);
+        self
+    }
+
+    pub fn with_closed_units(mut self, digests: Vec<[u8; 32]>) -> Self {
+        self.prune_closed_units = !digests.is_empty();
+        self.closed_unit_digests = digests;
+        self
+    }
+
+    pub fn with_closed_unit_pruning(mut self, enabled: bool) -> Self {
+        self.prune_closed_units = enabled;
+        self
+    }
+
+    /// Derives the sound pruning query for history-coverage resolution (Pass 2):
+    /// - Retains `valid_range` (disjoint versions cannot cover any instant in `valid_range`, and `Erase` spans all valid time).
+    /// - Retains `LabelDomain::Place` (an entity's `_place` is immutable across all its versions).
+    /// - Drops `LabelDomain::VisibilityLabel` and `closed_unit_digests` so newer higher-label or unit-redacted puts still cover older puts.
+    pub fn for_history_resolution(&self) -> Self {
+        let labels = match &self.labels {
+            Some((LabelDomain::Place, places)) => Some((LabelDomain::Place, places.clone())),
+            _ => None,
+        };
+        Self {
+            labels,
+            valid_range: self.valid_range,
+            erasure_epoch: self.erasure_epoch,
+            closed_unit_digests: Vec::new(),
+            prune_closed_units: false,
+        }
+    }
+
+    /// Conservative union of two queries targeting the same table (zero false negatives for both).
+    pub fn union(&self, other: &Self) -> Self {
+        let labels = match (&self.labels, &other.labels) {
+            (Some((d1, l1)), Some((d2, l2))) if d1 == d2 => {
+                let mut merged: BTreeSet<Vec<u8>> = l1.iter().cloned().collect();
+                merged.extend(l2.iter().cloned());
+                Some((*d1, merged.into_iter().collect()))
+            }
+            _ => None,
+        };
+        let valid_range = match (self.valid_range, other.valid_range) {
+            (Some(a), Some(b)) => Some(ValidTimeRange {
+                from: a.from.min(b.from),
+                to: a.to.max(b.to),
+            }),
+            _ => None,
+        };
+        let erasure_epoch = match (self.erasure_epoch, other.erasure_epoch) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            _ => None,
+        };
+        let (prune_closed_units, closed_unit_digests) = if self.prune_closed_units && other.prune_closed_units {
+            let right: BTreeSet<[u8; 32]> = other.closed_unit_digests.iter().copied().collect();
+            let inter: Vec<[u8; 32]> = self
+                .closed_unit_digests
+                .iter()
+                .copied()
+                .filter(|d| right.contains(d))
+                .collect();
+            (!inter.is_empty(), inter)
+        } else {
+            (false, Vec::new())
+        };
+        Self {
+            labels,
+            valid_range,
+            erasure_epoch,
+            closed_unit_digests,
+            prune_closed_units,
+        }
+    }
+
+    /// Pre-hashes label and closed-unit masks once for a single directory's `zone_map_salt`.
+    pub fn compile(&self, zone_map_salt: &[u8; 32]) -> CompiledZoneMapQuery {
+        let clearance = self
+            .labels
+            .as_ref()
+            .map(|(domain, labels)| (*domain, label_mask(zone_map_salt, labels.iter().map(Vec::as_slice))));
+        let (closed_unit_bloom, closed_unit_tags) =
+            if self.prune_closed_units && !self.closed_unit_digests.is_empty() {
+                let bloom = unit_mask(zone_map_salt, self.closed_unit_digests.iter());
+                let tags = self
+                    .closed_unit_digests
+                    .iter()
+                    .map(|digest| salted_unit_tag(zone_map_salt, digest))
+                    .collect();
+                (bloom, tags)
+            } else {
+                (0, Vec::new())
+            };
+        CompiledZoneMapQuery {
+            clearance,
+            valid_range: self.valid_range,
+            erasure_epoch: self.erasure_epoch,
+            closed_unit_bloom,
+            closed_unit_tags,
+        }
+    }
+
+    /// Evaluates this query against one [`PageZoneMap`] under `zone_map_salt`.
+    pub fn evaluate_page(&self, zm: &PageZoneMap, zone_map_salt: &[u8; 32]) -> ZoneMapDecision {
+        self.compile(zone_map_salt).evaluate(zm)
+    }
+}
+
+/// Directory-scoped compiled [`ZoneMapQuery`] for O(1) bitwise page pruning across every page
+/// sharing one `zone_map_salt` without recomputing SHA-256 hashes per page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompiledZoneMapQuery {
+    clearance: Option<(LabelDomain, u64)>,
+    valid_range: Option<ValidTimeRange>,
+    erasure_epoch: Option<u64>,
+    closed_unit_bloom: u64,
+    closed_unit_tags: Vec<[u8; 16]>,
+}
+
+impl CompiledZoneMapQuery {
+    /// Evaluates one page in O(1) time with zero false negatives.
+    pub fn evaluate(&self, zm: &PageZoneMap) -> ZoneMapDecision {
+        if zm.is_empty() {
+            return ZoneMapDecision::SkipEmpty;
+        }
+        if let Some(valid_range) = self.valid_range {
+            if !valid_range.intersects(zm.min_valid_from, zm.max_valid_to) {
+                return ZoneMapDecision::SkipValidTime;
+            }
+        }
+        if let (Some(erased_before), Some(current_epoch)) = (zm.all_erased_before_epoch, self.erasure_epoch) {
+            if current_epoch >= erased_before {
+                return ZoneMapDecision::SkipAllErased;
+            }
+        }
+        if !self.closed_unit_tags.is_empty()
+            && (zm.flags & FLAG_ALL_ROWS_UNIT_BOUND) != 0
+            && let Some(tag) = zm.single_unit_salted_tag
+        {
+            let bloom_may_hit = (zm.flags & FLAG_EXACT_UNIT_BITSET) != 0
+                || (zm.erasure_unit_bloom & self.closed_unit_bloom) != 0;
+            if bloom_may_hit && self.closed_unit_tags.contains(&tag) {
+                return ZoneMapDecision::SkipAllErased;
+            }
+        }
+        if let Some((domain, clearance_mask)) = self.clearance {
+            if domain.matches_flags(zm.flags)
+                && (zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL) == 0
+                && (zm.label_bloom_or_bitset & clearance_mask) == 0
+            {
+                return ZoneMapDecision::SkipLabelClearance;
+            }
+        }
+        ZoneMapDecision::MayMatch
+    }
+}
+
 /// Exact outcome of evaluating a [`PageZoneMap`] against a [`ZoneMapFilter`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZoneMapDecision {
@@ -319,7 +555,7 @@ impl PageZoneMap {
     /// Builds a salted [`PageZoneMap`] directly from one decoded [`EventBatch`].
     ///
     /// When `label_column` is `Some(name)`, row labels are read from `Put` cell `name`;
-    /// otherwise the row's `_place` (or the place prefix of `_id`) is used.
+    /// otherwise the row's `_place` (or the place prefix of `_id`) is used and `FLAG_PLACE_LABELS` is set.
     pub fn from_event_batch(
         events: &EventBatch,
         zone_map_salt: &[u8; 32],
@@ -330,8 +566,8 @@ impl PageZoneMap {
         }
         let mut builder = PageZoneMapBuilder::new(zone_map_salt);
         for row in 0..events.len() {
-            let event = events.read_event(row)?;
-            builder.observe_event(&event, label_column);
+            let event = events.borrow_event(row)?;
+            builder.observe_event_ref(&event, label_column);
         }
         Ok(builder.finish())
     }
@@ -532,6 +768,8 @@ pub struct PageZoneMapBuilder {
     max_valid_to: i64,
     has_unlabeled_or_control: bool,
     all_rows_unit_bound: bool,
+    saw_place_label: bool,
+    saw_column_label: bool,
     common_units: Option<BTreeSet<[u8; 32]>>,
 }
 
@@ -546,14 +784,26 @@ impl PageZoneMapBuilder {
             max_valid_to: i64::MIN,
             has_unlabeled_or_control: false,
             all_rows_unit_bound: true,
+            saw_place_label: false,
+            saw_column_label: false,
             common_units: None,
         }
     }
 
     pub fn observe_event(&mut self, event: &StoredEvent, label_column: Option<&str>) {
         self.row_count += 1;
-        self.min_valid_from = self.min_valid_from.min(event.valid_time.lower().0);
-        self.max_valid_to = self.max_valid_to.max(event.valid_time.upper().0);
+        if label_column.is_some() {
+            self.saw_column_label = true;
+        } else {
+            self.saw_place_label = true;
+        }
+        if matches!(event.operation, StoredOperation::Erase) {
+            self.min_valid_from = i64::MIN;
+            self.max_valid_to = i64::MAX;
+        } else {
+            self.min_valid_from = self.min_valid_from.min(event.valid_time.lower().0);
+            self.max_valid_to = self.max_valid_to.max(event.valid_time.upper().0);
+        }
 
         let StoredOperation::Put(cells) = &event.operation else {
             self.has_unlabeled_or_control = true;
@@ -577,14 +827,7 @@ impl PageZoneMapBuilder {
             })
         };
 
-        match label_bytes {
-            Some(bytes) if !bytes.is_empty() => {
-                self.label_bloom_or_bitset |= label_bit(&self.zone_map_salt, bytes);
-            }
-            _ => {
-                self.has_unlabeled_or_control = true;
-            }
-        }
+        self.record_label(label_bytes);
 
         // 2. Extract erasure unit digests from `_units`.
         let mut row_units = BTreeSet::<[u8; 32]>::new();
@@ -597,7 +840,94 @@ impl PageZoneMapBuilder {
                 }
             }
         }
+        self.record_row_units(row_units);
+    }
 
+    /// Zero-copy observation of one borrowed [`EventRef`] directly from an [`EventBatch`].
+    pub fn observe_event_ref(&mut self, event: &EventRef<'_>, label_column: Option<&str>) {
+        let mut units = Vec::new();
+        if event.header().op == EventOp::Put
+            && let Some((field, array, row)) = event.put_column("_units")
+            && let Some(list) = (rtdb_columnar::ArrowCell { field, array, row }).sequence()
+        {
+            for item in list {
+                if let Some(bytes) = item.binary() {
+                    units.push(UnitDigest::of(bytes));
+                }
+            }
+        }
+        self.observe_event_ref_with_units(event, label_column, &units);
+    }
+
+    /// Zero-copy observation of one borrowed [`EventRef`] with caller-resolved erasure unit digests
+    /// (allowing compaction to include table-specific unit columns such as `sys.held`).
+    pub fn observe_event_ref_with_units(
+        &mut self,
+        event: &EventRef<'_>,
+        label_column: Option<&str>,
+        units: &[UnitDigest],
+    ) {
+        self.row_count += 1;
+        if label_column.is_some() {
+            self.saw_column_label = true;
+        } else {
+            self.saw_place_label = true;
+        }
+        let header = event.header();
+        if header.op == EventOp::Erase {
+            self.min_valid_from = i64::MIN;
+            self.max_valid_to = i64::MAX;
+        } else {
+            self.min_valid_from = self.min_valid_from.min(header.valid_time.lower().0);
+            self.max_valid_to = self.max_valid_to.max(header.valid_time.upper().0);
+        }
+
+        if header.op != EventOp::Put {
+            self.has_unlabeled_or_control = true;
+            self.all_rows_unit_bound = false;
+            self.common_units = Some(BTreeSet::new());
+            return;
+        }
+
+        let label_bytes: Option<&[u8]> = if let Some(col) = label_column {
+            event
+                .put_column(col)
+                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row }))
+        } else {
+            let explicit_place = event
+                .put_column("_place")
+                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row }));
+            explicit_place.or_else(|| {
+                let raw_key = event
+                    .put_column("_id")
+                    .and_then(|(field, array, row)| (rtdb_columnar::ArrowCell { field, array, row }).binary())
+                    .or_else(|| event.physical_entity_key())?;
+                let (place, _) = rtdb_value::place::split_key(raw_key)?;
+                (!place.is_empty()).then_some(place)
+            })
+        };
+        self.record_label(label_bytes);
+
+        let mut row_units = BTreeSet::<[u8; 32]>::new();
+        for unit in units {
+            self.erasure_unit_bloom |= unit_bit(&self.zone_map_salt, &unit.0);
+            row_units.insert(unit.0);
+        }
+        self.record_row_units(row_units);
+    }
+
+    fn record_label(&mut self, label_bytes: Option<&[u8]>) {
+        match label_bytes {
+            Some(bytes) if !bytes.is_empty() => {
+                self.label_bloom_or_bitset |= label_bit(&self.zone_map_salt, bytes);
+            }
+            _ => {
+                self.has_unlabeled_or_control = true;
+            }
+        }
+    }
+
+    fn record_row_units(&mut self, row_units: BTreeSet<[u8; 32]>) {
         if row_units.is_empty() {
             self.all_rows_unit_bound = false;
             self.common_units = Some(BTreeSet::new());
@@ -620,6 +950,9 @@ impl PageZoneMapBuilder {
         if self.all_rows_unit_bound {
             flags |= FLAG_ALL_ROWS_UNIT_BOUND;
         }
+        if self.saw_place_label && !self.saw_column_label {
+            flags |= FLAG_PLACE_LABELS;
+        }
         let single_unit_salted_tag = self
             .common_units
             .and_then(|common| common.into_iter().next())
@@ -636,6 +969,24 @@ impl PageZoneMapBuilder {
             flags,
             single_unit_salted_tag,
         }
+    }
+}
+
+fn arrow_cell_as_label_bytes<'a>(cell: rtdb_columnar::ArrowCell<'a>) -> Option<&'a [u8]> {
+    use arrow_array::cast::AsArray;
+    use arrow_schema::DataType;
+
+    let cell = cell.physical().ok()?;
+    if cell.is_null().unwrap_or(true) || cell.is_undefined().unwrap_or(true) {
+        return None;
+    }
+    match cell.field.data_type() {
+        DataType::Binary => Some(cell.array.as_binary::<i32>().value(cell.row)),
+        DataType::LargeBinary => Some(cell.array.as_binary::<i64>().value(cell.row)),
+        DataType::FixedSizeBinary(_) => Some(cell.array.as_fixed_size_binary().value(cell.row)),
+        DataType::Utf8 => Some(cell.array.as_string::<i32>().value(cell.row).as_bytes()),
+        DataType::LargeUtf8 => Some(cell.array.as_string::<i64>().value(cell.row).as_bytes()),
+        _ => None,
     }
 }
 
@@ -896,5 +1247,75 @@ mod tests {
             }
         }
         assert!(skipped_pages > 0 && skipped_pages < total_pages);
+    }
+
+    #[test]
+    fn zone_map_query_respects_label_domains_and_never_skips_erase_pages() {
+        let salt = derive_zone_map_salt(&[0x55; 32]);
+        let mut place_cells = StructFields::new();
+        place_cells.insert("_id".into(), Value::Binary(rtdb_value::place::row_key(b"place-a", b"k1")));
+        place_cells.insert("_place".into(), Value::Binary(b"place-a".to_vec()));
+        let place_event = StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([1; 16]),
+            system_from: Timestamp(10),
+            valid_time: Interval::new(Timestamp(100), Timestamp(200)).unwrap(),
+            operation: StoredOperation::Put(place_cells),
+            recency: None,
+        };
+        let zm_place = PageZoneMap::from_stored_events(&[place_event], &salt, None);
+        assert_ne!(zm_place.flags & FLAG_PLACE_LABELS, 0);
+
+        // Place query skips non-matching place on a place-indexed page.
+        let other_place = ZoneMapQuery::unrestricted().with_places([b"place-b".to_vec()]);
+        assert_eq!(other_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::SkipLabelClearance);
+        let same_place = ZoneMapQuery::unrestricted().with_places([b"place-a".to_vec()]);
+        assert_eq!(same_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
+
+        // Visibility-label query conservatively admits a place-indexed page (zero false negatives).
+        let vis_query = ZoneMapQuery::unrestricted().with_visibility_labels([b"secret".to_vec()]);
+        assert_eq!(vis_query.evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
+
+        // Conversely, a place query conservatively admits a visibility-label-indexed page.
+        let zm_vis = PageZoneMap::from_stored_events(&[put_event(1, (100, 200), Some(b"secret"), &[])], &salt, Some("label"));
+        assert_eq!(zm_vis.flags & FLAG_PLACE_LABELS, 0);
+        assert_eq!(other_place.evaluate_page(&zm_vis, &salt), ZoneMapDecision::MayMatch);
+        let other_vis = ZoneMapQuery::unrestricted().with_visibility_labels([b"public".to_vec()]);
+        assert_eq!(other_vis.evaluate_page(&zm_vis, &salt), ZoneMapDecision::SkipLabelClearance);
+
+        // History resolution keeps place & valid_range, drops visibility labels & closed units.
+        let hist_vis = other_vis
+            .with_valid_range(ValidTimeRange::half_open(150, 160).unwrap())
+            .with_closed_units(vec![UnitDigest::of(b"u1").0])
+            .for_history_resolution();
+        assert!(hist_vis.labels.is_none());
+        assert!(!hist_vis.prune_closed_units);
+        assert!(hist_vis.valid_range.is_some());
+
+        let hist_place = other_place
+            .with_valid_range(ValidTimeRange::half_open(150, 160).unwrap())
+            .for_history_resolution();
+        assert_eq!(hist_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::SkipLabelClearance);
+
+        // Erase event widens valid-time bounds to all valid time so narrow windows never skip it.
+        let erase_event = StoredEvent {
+            admission: None,
+            position: None,
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([2; 16]),
+            system_from: Timestamp(20),
+            valid_time: Interval::new(Timestamp(10), Timestamp(20)).unwrap(),
+            operation: StoredOperation::Erase,
+            recency: None,
+        };
+        let zm_erase = PageZoneMap::from_stored_events(&[erase_event], &salt, None);
+        let narrow = ZoneMapQuery::unrestricted().with_valid_range(ValidTimeRange::half_open(5000, 5001).unwrap());
+        assert_eq!(narrow.evaluate_page(&zm_erase, &salt), ZoneMapDecision::MayMatch);
     }
 }

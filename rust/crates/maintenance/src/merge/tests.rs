@@ -1561,3 +1561,125 @@ fn same_time_compaction_admits_the_ceiling_before_cloning_a_second_events_row() 
     assert_eq!(error.message.as_deref(), Some(expected.as_str()));
     assert_eq!(memory.used_bytes(), 0);
 }
+
+#[test]
+fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units() {
+    use rtdb_format::zone_map::{FLAG_PLACE_LABELS, ValidTimeRange, ZoneMapDecision, ZoneMapQuery};
+    use rtdb_value::unit_digest::UnitDigest;
+
+    let memory = MemoryBudget::new(32 << 20);
+    let cancellation = CancellationToken::new();
+    let config = MergeConfig { page_size: 2, ..Default::default() };
+
+    let fields = StructFields::from([
+        ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+        ("_place".into(), Value::Binary(Vec::new()).logical_type()),
+        ("label".into(), Value::Binary(Vec::new()).logical_type()),
+        ("_units".into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
+    ]);
+    let make_row = |iid_prefix: u8, place: &[u8], label: &[u8], unit: &[u8], valid: (i64, i64)| StoredEvent {
+        admission: None,
+        position: None,
+        origin: None,
+        commit_position: 0,
+        entity_key: None,
+        iid: Iid([iid_prefix; 16]),
+        system_from: Timestamp(100),
+        valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
+        operation: StoredOperation::Put(StructFields::from([
+            ("_id".into(), Value::Binary(rtdb_value::place::row_key(place, &[iid_prefix]))),
+            ("_place".into(), Value::Binary(place.to_vec())),
+            ("label".into(), Value::Binary(label.to_vec())),
+            ("_units".into(), Value::List(vec![Value::Binary(unit.to_vec())].into())),
+        ])),
+        recency: None,
+    };
+
+    // 4 rows split across 2 pages (`page_size = 2`) with distinct IID buckets, places, labels, units, and valid windows.
+    let rows = vec![
+        make_row(0x10, b"place-a", b"secret-a", b"unit-a", (100, 200)),
+        make_row(0x20, b"place-a", b"secret-a", b"unit-a", (150, 250)),
+        make_row(0x90, b"place-b", b"secret-b", b"unit-b", (500, 600)),
+        make_row(0xA0, b"place-b", b"secret-b", b"unit-b", (550, 650)),
+    ];
+    let output_schema = OutputSchema {
+        put: Some(Arc::new(fields.clone())),
+        iid_encoding: None,
+        recency: false,
+        include_origins: false,
+        include_admissions: false,
+        positions: EventPositionLayout::Unpositioned,
+        redacted_leg: false,
+    };
+    let page_events = EventBatch::new(build_event_batch(&rows, Some(fields), None).unwrap())
+        .unwrap()
+        .page_events()
+        .unwrap();
+
+    let run_normalize = |label_column: Option<&str>, salt: Option<[u8; 32]>| {
+        let mut out = spill(output_schema.clone(), &memory);
+        out.label_column = label_column.map(str::to_owned);
+        out.unit_salt = salt;
+        out.write(&page_events, vec![], &config, &memory, &cancellation).unwrap();
+        let out = out.finish(&memory, &cancellation).unwrap();
+        let normalized = out
+            .normalize(
+                &TableRef::new("app", "orders"),
+                &config,
+                &memory,
+                rtdb_keys::memory::stats_seed(),
+                &cancellation,
+            )
+            .unwrap();
+        let meta_bytes = normalized.metadata.read_all().unwrap();
+        let opened = MetadataFile::read_reserved(
+            Cursor::new(meta_bytes.clone()),
+            Some((&normalized.run_index, meta_bytes.len() as u64)),
+            &memory,
+        )
+        .unwrap();
+        let dir = Arc::clone(&opened.point.expect("compaction emits PointDirectory").directory.pages);
+        let mut encoded = Vec::new();
+        dir.encode_into(&mut encoded).unwrap();
+        assert!(encoded.starts_with(b"RTDBDIR3"), "compaction must emit RTDBDIR3 PageDirectory");
+        dir
+    };
+
+    // 1. Ungoverned table (`label_column = None`): zone maps index `_place` + `_units` + valid-time.
+    let dir_place_1 = run_normalize(None, Some([0x11; 32]));
+    let dir_place_2 = run_normalize(None, Some([0x22; 32]));
+    let zms_1 = dir_place_1.zone_maps().expect("RTDBDIR3 carries PageZoneMaps");
+    let zms_2 = dir_place_2.zone_maps().expect("RTDBDIR3 carries PageZoneMaps");
+    assert_eq!(zms_1.pages.len(), 2);
+    assert_ne!(zms_1.zone_map_salt, zms_2.zone_map_salt, "independent compaction runs use distinct salts");
+    for zm in &zms_1.pages {
+        assert_ne!(zm.flags & FLAG_PLACE_LABELS, 0);
+    }
+    assert_eq!((zms_1.pages[0].min_valid_from, zms_1.pages[0].max_valid_to), (100, 250));
+    assert_eq!((zms_1.pages[1].min_valid_from, zms_1.pages[1].max_valid_to), (500, 650));
+
+    let only_place_b = ZoneMapQuery::unrestricted().with_places([b"place-b".to_vec()]);
+    assert_eq!(dir_place_1.evaluate_zone_map_query(0, &only_place_b), ZoneMapDecision::SkipLabelClearance);
+    assert_eq!(dir_place_1.evaluate_zone_map_query(1, &only_place_b), ZoneMapDecision::MayMatch);
+
+    let narrow_window = ZoneMapQuery::unrestricted().with_valid_range(ValidTimeRange::half_open(520, 580).unwrap());
+    assert_eq!(dir_place_1.evaluate_zone_map_query(0, &narrow_window), ZoneMapDecision::SkipValidTime);
+    assert_eq!(dir_place_1.evaluate_zone_map_query(1, &narrow_window), ZoneMapDecision::MayMatch);
+
+    let closed_unit_a = ZoneMapQuery::unrestricted().with_closed_units(vec![UnitDigest::of(b"unit-a").0]);
+    assert_eq!(dir_place_1.evaluate_zone_map_query(0, &closed_unit_a), ZoneMapDecision::SkipAllErased);
+    assert_eq!(dir_place_1.evaluate_zone_map_query(1, &closed_unit_a), ZoneMapDecision::MayMatch);
+
+    // 2. Governed table (`label_column = Some("label")`): zone maps index IFC visibility labels.
+    let dir_vis = run_normalize(Some("label"), Some([0x33; 32]));
+    let zms_vis = dir_vis.zone_maps().expect("governed compaction emits PageZoneMaps");
+    assert_eq!(zms_vis.pages.len(), 2);
+    for zm in &zms_vis.pages {
+        assert_eq!(zm.flags & FLAG_PLACE_LABELS, 0);
+    }
+    let only_secret_a = ZoneMapQuery::unrestricted().with_visibility_labels([b"secret-a".to_vec()]);
+    assert_eq!(dir_vis.evaluate_zone_map_query(0, &only_secret_a), ZoneMapDecision::MayMatch);
+    assert_eq!(dir_vis.evaluate_zone_map_query(1, &only_secret_a), ZoneMapDecision::SkipLabelClearance);
+    // Cross-domain place query conservatively admits visibility-label pages (zero false negatives).
+    assert_eq!(dir_vis.evaluate_zone_map_query(0, &only_place_b), ZoneMapDecision::MayMatch);
+}

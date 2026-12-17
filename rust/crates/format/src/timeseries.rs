@@ -819,18 +819,32 @@ impl TimeSeriesBlock {
 
     /// Exports all live (non-retracted) rows of this block as an Arrow [`RecordBatch`].
     pub fn to_record_batch(&self, value_col_name: &str) -> Result<RecordBatch> {
-        let live = self.live_count();
-        let mut ts_vec = Vec::with_capacity(live);
-        for i in 0..self.len() {
+        self.to_record_batch_slice(0, self.len(), value_col_name)
+    }
+
+    /// Exports live (non-retracted) rows within inclusive timestamp interval `[t0, t1]` as an Arrow [`RecordBatch`].
+    pub fn to_record_batch_range(&self, t0: i64, t1: i64, value_col_name: &str) -> Result<RecordBatch> {
+        if t0 > t1 || self.timestamps.is_empty() {
+            return self.to_record_batch_slice(0, 0, value_col_name);
+        }
+        let lo = self.timestamps.partition_point(|&ts| ts < t0);
+        let hi = lo + self.timestamps[lo..].partition_point(|&ts| ts <= t1);
+        self.to_record_batch_slice(lo, hi, value_col_name)
+    }
+
+    fn to_record_batch_slice(&self, lo: usize, hi: usize, value_col_name: &str) -> Result<RecordBatch> {
+        let mut ts_vec = Vec::with_capacity(hi.saturating_sub(lo));
+        for i in lo..hi {
             if !self.retractions.is_retracted(i) {
                 ts_vec.push(self.timestamps[i]);
             }
         }
+        let live = ts_vec.len();
         let ts_array: ArrayRef = Arc::new(TimestampMicrosecondArray::from(ts_vec));
         let (value_type, value_array): (DataType, ArrayRef) = match &self.values {
             TimeSeriesColumn::Int64(vals) => {
                 let mut builder = Int64Builder::with_capacity(live);
-                for (i, &v) in vals.iter().enumerate() {
+                for (i, &v) in vals.iter().enumerate().take(hi).skip(lo) {
                     if self.retractions.is_retracted(i) { continue; }
                     if self.is_valid(i) { builder.append_value(v); } else { builder.append_null(); }
                 }
@@ -838,15 +852,15 @@ impl TimeSeriesBlock {
             }
             TimeSeriesColumn::Float64(vals) => {
                 let mut builder = Float64Builder::with_capacity(live);
-                for (i, &v) in vals.iter().enumerate() {
+                for (i, &v) in vals.iter().enumerate().take(hi).skip(lo) {
                     if self.retractions.is_retracted(i) { continue; }
                     if self.is_valid(i) { builder.append_value(v); } else { builder.append_null(); }
                 }
                 (DataType::Float64, Arc::new(builder.finish()))
             }
             TimeSeriesColumn::Bytes { offsets, data } => {
-                let mut builder = BinaryBuilder::with_capacity(live, data.len());
-                for i in 0..self.len() {
+                let mut builder = BinaryBuilder::with_capacity(live, live * 16);
+                for i in lo..hi {
                     if self.retractions.is_retracted(i) { continue; }
                     if self.is_valid(i) {
                         builder.append_value(&data[offsets[i] as usize..offsets[i + 1] as usize]);
@@ -857,8 +871,8 @@ impl TimeSeriesBlock {
                 (DataType::Binary, Arc::new(builder.finish()))
             }
             TimeSeriesColumn::Utf8 { offsets, data } => {
-                let mut builder = StringBuilder::with_capacity(live, data.len());
-                for i in 0..self.len() {
+                let mut builder = StringBuilder::with_capacity(live, live * 16);
+                for i in lo..hi {
                     if self.retractions.is_retracted(i) { continue; }
                     if self.is_valid(i) {
                         let s = std::str::from_utf8(&data[offsets[i] as usize..offsets[i + 1] as usize])
@@ -872,7 +886,7 @@ impl TimeSeriesBlock {
             }
             TimeSeriesColumn::Bool { words, .. } => {
                 let mut builder = BooleanBuilder::with_capacity(live);
-                for i in 0..self.len() {
+                for i in lo..hi {
                     if self.retractions.is_retracted(i) { continue; }
                     if self.is_valid(i) {
                         builder.append_value(((words[i >> 6] >> (i & 63)) & 1) != 0);

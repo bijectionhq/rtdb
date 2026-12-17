@@ -16,8 +16,8 @@ use crate::{
     event::{StoredEvent, StoredOperation, written_basis},
     ipc::PageDecoder,
     zone_map::{
-        PAGE_ZONE_MAP_LEN, PageDirectoryZoneMaps, PageZoneMap, ZoneMapDecision, ZoneMapFilter,
-        derive_zone_map_salt,
+        CompiledZoneMapQuery, PAGE_ZONE_MAP_LEN, PageDirectoryZoneMaps, PageZoneMap,
+        ZoneMapDecision, ZoneMapFilter, ZoneMapQuery, derive_zone_map_salt,
     },
 };
 
@@ -363,6 +363,32 @@ impl PageDirectory {
         Ok(directory)
     }
 
+    /// Captures the page directory with salted per-page zone maps from a seekable reader.
+    pub fn capture_with_zone_maps(
+        reader: &mut (impl Read + Seek),
+        unit_salt: &[u8; 32],
+        label_column: Option<&str>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let mut bytes = Vec::new();
+        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        reader.read_to_end(&mut bytes).map_err(invalid)?;
+        Self::capture_bytes_with_zone_maps(&bytes, unit_salt, label_column, memory)
+    }
+
+    /// Captures the page directory with both salted audit commitments and salted per-page zone maps from a seekable reader.
+    pub fn capture_with_audit_and_zone_maps(
+        reader: &mut (impl Read + Seek),
+        unit_salt: &[u8; 32],
+        label_column: Option<&str>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let mut bytes = Vec::new();
+        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        reader.read_to_end(&mut bytes).map_err(invalid)?;
+        Self::capture_bytes_with_audit_and_zone_maps(&bytes, unit_salt, label_column, memory)
+    }
+
     fn from_footer(
         footer_start: u64, footer: Vec<u8>, charge: Arc<MemoryReservation>,
         mut digest_frame: impl FnMut(std::ops::Range<u64>) -> Result<[u8; DIGEST_LEN]>,
@@ -424,6 +450,42 @@ impl PageDirectory {
     /// Returns true iff `page` may match `filter` (conservatively `true` when zone maps are absent).
     pub fn may_match_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> bool {
         self.evaluate_zone_map(page, filter).may_match()
+    }
+
+    /// Compiles a salt-independent [`ZoneMapQuery`] once against this directory's `zone_map_salt`.
+    /// Returns `None` for legacy `RTDBDIR1`/`RTDBDIR2` directories without zone maps.
+    pub fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
+        self.zone_maps.as_ref().map(|zms| query.compile(&zms.zone_map_salt))
+    }
+
+    /// Evaluates a pre-compiled [`CompiledZoneMapQuery`] against `page` in O(1) time.
+    /// Legacy directories without zone maps conservatively return [`ZoneMapDecision::MayMatch`].
+    pub fn evaluate_compiled_zone_map_query(
+        &self,
+        page: usize,
+        compiled: &CompiledZoneMapQuery,
+    ) -> ZoneMapDecision {
+        let Some(zm) = self.zone_map(page) else {
+            return ZoneMapDecision::MayMatch;
+        };
+        compiled.evaluate(zm)
+    }
+
+    /// Evaluates a salt-independent [`ZoneMapQuery`] against `page`.
+    /// Legacy directories (`RTDBDIR1`/`RTDBDIR2`) conservatively return [`ZoneMapDecision::MayMatch`].
+    pub fn evaluate_zone_map_query(&self, page: usize, query: &ZoneMapQuery) -> ZoneMapDecision {
+        let Some(zms) = &self.zone_maps else {
+            return ZoneMapDecision::MayMatch;
+        };
+        let Some(zm) = zms.pages.get(page) else {
+            return ZoneMapDecision::MayMatch;
+        };
+        query.evaluate_page(zm, &zms.zone_map_salt)
+    }
+
+    /// Returns true iff `page` may match `query` (conservatively `true` when zone maps are absent).
+    pub fn may_match_zone_map_query(&self, page: usize, query: &ZoneMapQuery) -> bool {
+        self.evaluate_zone_map_query(page, query).may_match()
     }
 
     /// The RFC 6962 Merkle tree over all page audit entries in this directory, if audit metadata is present.

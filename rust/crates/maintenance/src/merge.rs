@@ -71,6 +71,11 @@ pub(crate) struct MergeOutput {
     /// each entry goes with the output holding the event that wrote it ([`crate::key_tables`]).
     pub(crate) written: Option<crate::key_tables::Written>,
     pub(crate) pruned_sections: Option<crate::key_tables::PrunedSections>,
+    pub(crate) label_column: Option<String>,
+    /// Optional per-run erasure-puncturable salt for `RTDBDIR3` `PageZoneMap` derivation.
+    /// Real compaction jobs draw fresh OS-CSPRNG entropy per run; direct normalization tests
+    /// that leave this `None` derive deterministically from `(StatsSeed, table, recency)`.
+    pub(crate) unit_salt: Option<[u8; 32]>,
 }
 
 enum MergePages {
@@ -129,11 +134,12 @@ impl SegmentCompactor {
         if job.horizon.is_some() && job.carries_sections() && self.projections.is_none() {
             return Err(crate::invalid("A pruning merge must derive the index sections from the rows it keeps"));
         }
+        let label_column = snapshot.snapshot().label_column(&job.table).map(str::to_owned);
         let mut retained_data = primary_data_budget(&self.memory);
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
         let outputs = loop {
             let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
-            match self.merge_inputs(job, &spill, &retained_data, &retained_metadata, cancellation).await {
+            match self.merge_inputs(job, label_column.as_deref(), &spill, &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted))
                     && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -146,7 +152,7 @@ impl SegmentCompactor {
         self.publish_outputs(job, &entry, outputs, &snapshot.snapshot(), cancellation).await
     }
 
-    async fn merge_inputs(&self, job: &CompactionJob, spill: &Arc<SpillRegion>,
+    async fn merge_inputs(&self, job: &CompactionJob, label_column: Option<&str>, spill: &Arc<SpillRegion>,
         retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
@@ -224,6 +230,8 @@ impl SegmentCompactor {
         }).filter(|(_, keys)| !keys.is_empty());
         loop {
             let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
+            initial.label_column = label_column.map(str::to_owned);
+            initial.unit_salt = Some(fresh_unit_salt());
             if rebuild.is_some() {
                 initial.pruned_sections = Some(crate::key_tables::PrunedSections::new(&self.memory)?);
             }
@@ -346,6 +354,8 @@ impl SegmentCompactor {
                         let index = outputs.len();
                         let schema = outputs[0].schema.clone().with_recency_layout(Some(date));
                         let mut output = MergeOutput::pending(outputs[0].spill.clone(), Some(date), &job.part, schema);
+                        output.label_column = outputs[0].label_column.clone();
+                        output.unit_salt = outputs[0].unit_salt.map(|_| fresh_unit_salt());
                         if outputs[0].written.is_some() {
                             output.written = Some(crate::key_tables::Written::new(&self.memory)?);
                         }
@@ -451,7 +461,7 @@ impl MergeOutput {
     fn pending(spill: Arc<SpillRegion>, recency: Option<CivilDate>, part: &[u8], schema: OutputSchema) -> Self {
         Self {
             spill, part: part.to_vec(), recency, schema, pages: MergePages::Retained(RetainedPages::default()),
-            leaves: Vec::new(), written: None, pruned_sections: None,
+            leaves: Vec::new(), written: None, pruned_sections: None, label_column: None, unit_salt: None,
         }
     }
 
@@ -548,3 +558,10 @@ impl MergeOutput {
 
 #[cfg(test)]
 mod tests;
+
+fn fresh_unit_salt() -> [u8; 32] {
+    let mut salt = [0u8; 32];
+    salt[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    salt[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    salt
+}

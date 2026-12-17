@@ -12,10 +12,13 @@ use rtdb_format::{
     metadata::{MetadataFile, MetadataNode, OpenedPointDirectory},
     page_directory::PageDirectory,
     run_index::{Membership, PointDirectory, PointNode},
-    zone_map::{ClosedUnitsFilter, PageZoneMap, ValidTimeRange, ZoneMapDecision, ZoneMapFilter},
+    zone_map::{
+        ClosedUnitsFilter, CompiledZoneMapQuery, PageZoneMap, ValidTimeRange, ZoneMapDecision,
+        ZoneMapFilter, ZoneMapQuery,
+    },
 };
 use rtdb_format::table_keys::TableSlug;
-use rtdb_blob::key::ObjectKey;
+pub use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
@@ -126,6 +129,22 @@ impl PageReader {
     pub fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
         self.directory()
             .map_or(ZoneMapDecision::MayMatch, |dir| dir.evaluate_zone_map(page, filter))
+    }
+    pub fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
+        self.directory().and_then(|dir| dir.compile_zone_map_query(query))
+    }
+    pub fn evaluate_zone_map_query(&self, page: usize, query: &ZoneMapQuery) -> ZoneMapDecision {
+        self.directory()
+            .map_or(ZoneMapDecision::MayMatch, |dir| dir.evaluate_zone_map_query(page, query))
+    }
+    pub fn evaluate_compiled_zone_map_query(
+        &self,
+        page: usize,
+        compiled: &CompiledZoneMapQuery,
+    ) -> ZoneMapDecision {
+        self.directory().map_or(ZoneMapDecision::MayMatch, |dir| {
+            dir.evaluate_compiled_zone_map_query(page, compiled)
+        })
     }
     pub fn may_match_zone_map(
         &self,
@@ -551,6 +570,36 @@ impl RoutedPages {
         skipped
     }
 
+    /// Prunes routed pages in O(1) using a salt-independent [`ZoneMapQuery`] compiled once
+    /// against this run's `RTDBDIR3` `zone_map_salt`. Legacy runs without zone maps keep all pages.
+    pub fn prune_by_zone_map_query(
+        &mut self,
+        query: &ZoneMapQuery,
+        mut stats: Option<&mut ZoneMapPruningStats>,
+    ) -> usize {
+        let Some(compiled) = self.file.compile_zone_map_query(query) else {
+            if let Some(s) = stats.as_deref_mut() {
+                for _ in 0..self.pages.len() {
+                    s.record_decision(ZoneMapDecision::MayMatch);
+                }
+            }
+            return 0;
+        };
+        let mut skipped = 0usize;
+        for (page, bounds) in std::mem::take(&mut self.pages) {
+            let decision = self.file.evaluate_compiled_zone_map_query(page, &compiled);
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decision(decision);
+            }
+            if decision.may_match() {
+                self.pages.insert(page, bounds);
+            } else {
+                skipped += 1;
+            }
+        }
+        skipped
+    }
+
     /// With no page index, every page may hold a matching IID.
     pub fn is_indexed(&self) -> bool { self.indexed }
 }
@@ -751,12 +800,38 @@ pub async fn trie_events_in_with_zone_map(
     visit_routed_with_zone_map(routed, memory, cancellation, selected, put_columns, None, Some(filter), stats, visit).await
 }
 
+/// Zone-map-pruned variant of [`trie_events_in`] using a salt-independent [`ZoneMapQuery`].
+pub async fn trie_events_in_with_zone_map_query(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    query: &ZoneMapQuery, stats: Option<&mut ZoneMapPruningStats>,
+    visit: impl FnMut(super::StoredEvent) -> Result<()>,
+) -> Result<()> {
+    let routed = route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |first, last| selected.meets(first, last)).await?;
+    visit_routed_with_zone_map_query(routed, memory, cancellation, selected, put_columns, None, Some(query), stats, visit).await
+}
+
 pub(super) async fn visit_routed(
     routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
     learning: Option<&mut super::point_routes::Learning>, visit: impl FnMut(super::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     visit_routed_with_zone_map(routed, memory, cancellation, selected, put_columns, learning, None, None, visit).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn visit_routed_with_zone_map_query(
+    mut routed: RoutedPages, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
+    learning: Option<&mut super::point_routes::Learning>,
+    zone_map_query: Option<&ZoneMapQuery>,
+    mut stats: Option<&mut ZoneMapPruningStats>,
+    visit: impl FnMut(super::StoredEvent) -> Result<()>,
+) -> Result<()> {
+    if let Some(query) = zone_map_query {
+        routed.prune_by_zone_map_query(query, stats.as_deref_mut());
+    }
+    visit_routed_with_zone_map(routed, memory, cancellation, selected, put_columns, learning, None, stats, visit).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -920,8 +995,56 @@ impl KeyedTrie {
         self.file.opened().and_then(|opened| opened.layout.directory.as_ref())
     }
 
+    #[allow(dead_code)]
     pub(crate) fn evaluate_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
         self.file.evaluate_zone_map(page, filter)
+    }
+
+    pub(crate) fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
+        self.file.compile_zone_map_query(query)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn evaluate_zone_map_query(&self, page: usize, query: &ZoneMapQuery) -> ZoneMapDecision {
+        self.file.evaluate_zone_map_query(page, query)
+    }
+
+    pub(crate) fn evaluate_compiled_zone_map_query(
+        &self,
+        page: usize,
+        compiled: &CompiledZoneMapQuery,
+    ) -> ZoneMapDecision {
+        self.file.evaluate_compiled_zone_map_query(page, compiled)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn prune_by_zone_map_query(
+        &mut self,
+        query: &ZoneMapQuery,
+        mut stats: Option<&mut ZoneMapPruningStats>,
+    ) -> usize {
+        let Some(compiled) = self.file.compile_zone_map_query(query) else {
+            if let Some(s) = stats.as_deref_mut() {
+                for _ in 0..self.pages.len() {
+                    s.record_decision(ZoneMapDecision::MayMatch);
+                }
+            }
+            return 0;
+        };
+        let before = self.pages.len();
+        let mut kept = Vec::with_capacity(before);
+        for page in std::mem::take(&mut self.pages) {
+            let decision = self.file.evaluate_compiled_zone_map_query(page.page, &compiled);
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decision(decision);
+            }
+            if decision.may_match() {
+                kept.push(page);
+            }
+        }
+        let skipped = before - kept.len();
+        self.pages = kept;
+        skipped
     }
 
     pub(crate) fn prune_by_zone_map(

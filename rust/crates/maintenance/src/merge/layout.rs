@@ -1,5 +1,6 @@
 use rtdb_format::run_index::RunIndexRef;
 use rtdb_format::page_directory::PageDirectory;
+use rtdb_format::zone_map::{PageDirectoryZoneMaps, PageZoneMap, PageZoneMapBuilder, derive_zone_map_salt};
 use std::io::BufWriter;
 use std::ops::Range;
 use std::sync::Arc;
@@ -43,6 +44,10 @@ struct FinalWriter<'a> {
     data: ArrowFileWriter<SpillWriter>,
     metadata: MetadataBuilder,
     units: SegmentUnits,
+    table: &'a TableRef,
+    label_column: Option<&'a str>,
+    zone_map_salt: [u8; 32],
+    zone_maps: Vec<PageZoneMap>,
     schema: &'a OutputSchema,
     arrow_schema: arrow_schema::SchemaRef,
     memory: &'a Arc<MemoryBudget>,
@@ -60,6 +65,14 @@ impl FinalWriter<'_> {
     fn page(&mut self, batch: &arrow_array::RecordBatch) -> Result<usize> {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
         self.units.observe_page(batch, self.memory)?;
+        let events = EventBatch::new(batch.clone())?;
+        let mut zm_builder = PageZoneMapBuilder::new(&self.zone_map_salt);
+        for row in 0..events.len() {
+            let event = events.borrow_event(row)?;
+            let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
+            zm_builder.observe_event_ref_with_units(&event, self.label_column, &units);
+        }
+        self.zone_maps.push(zm_builder.finish());
         let (leaf, metadata_charge) = self.metadata.write_leaf_reserved(batch, self.memory)?;
         self.data.write_event_page(batch, self.memory)?;
         self.metadata_charges.push(metadata_charge);
@@ -300,15 +313,25 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<Memory
     let schema = &input.schema;
     let arrow_schema = schema.schema()?;
     let sink = input.spill.create().map_err(crate::invalid)?;
+    let unit_salt = input.unit_salt.unwrap_or_else(|| deterministic_unit_salt(seed, table, input.recency));
+    let zone_map_salt = derive_zone_map_salt(&unit_salt);
     let mut output = FinalWriter {
         data: ArrowFileWriter::new_reserved_sink(sink, &arrow_schema, memory)?,
         metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
         units: SegmentUnits::for_table(table),
+        table,
+        label_column: input.label_column.as_deref(),
+        zone_map_salt,
+        zone_maps: Vec::new(),
         schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
     };
     pages(&mut output)?;
     let data = output.data.finish()?.finish().map_err(crate::invalid)?;
-    let directory_pages = PageDirectory::capture(&mut data.open().map_err(crate::invalid)?, memory)?;
+    let directory_pages = PageDirectory::capture(&mut data.open().map_err(crate::invalid)?, memory)?
+        .with_zone_maps(PageDirectoryZoneMaps {
+            zone_map_salt: output.zone_map_salt,
+            pages: output.zone_maps,
+        })?;
     let serialization = output.metadata.serialization_bound()?.checked_add(directory_pages.serialization_bound()?)
         .ok_or_else(|| crate::invalid("Compaction metadata allocation exceeds addressable memory"))?;
     let _metadata_serialization = memory.reserve(serialization)?;
@@ -321,6 +344,27 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<Memory
     let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
     let evidence = output.units.finish()?;
     Ok(Normalized { data, metadata, summary, run_index, unit_filter: evidence.filter, unit_set: evidence.set })
+}
+
+fn deterministic_unit_salt(seed: StatsSeed, table: &TableRef, recency: Option<rtdb_value::calendar::CivilDate>) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+
+    let mut hash = Sha256::new_with_prefix(b"rtdb/compaction-zone-map-unit-salt/v1\0");
+    hash.update(seed.bloom.0.to_be_bytes());
+    hash.update(seed.bloom.1.to_be_bytes());
+    hash.update(seed.hll_hash(0).to_be_bytes());
+    hash.update(seed.hll_hash(1).to_be_bytes());
+    hash.update((table.schema.len() as u64).to_be_bytes());
+    hash.update(table.schema.as_bytes());
+    hash.update((table.table.len() as u64).to_be_bytes());
+    hash.update(table.table.as_bytes());
+    if let Some(date) = recency {
+        hash.update([1u8]);
+        hash.update(date.epoch_day().to_be_bytes());
+    } else {
+        hash.update([0u8]);
+    }
+    hash.finalize().into()
 }
 
 fn normalize_pages(

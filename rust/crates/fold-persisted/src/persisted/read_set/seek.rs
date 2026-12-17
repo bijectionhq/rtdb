@@ -166,12 +166,89 @@ pub async fn seek_projected<T: Send>(
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
 ) -> Result<RangeSeek<ProjectedEvent<T>>> {
+    seek_projected_with_zone_map(head, storage, table, at, seeks, counts, allowance, admission, None, None, project, retained_bytes).await
+}
+
+/// Seeks ordered histories with automatic O(1) `RTDBDIR3` [`rtdb_format::zone_map::ZoneMapQuery`]
+/// page pruning before fetching or decoding persisted Arrow IPC pages.
+///
+/// Cold tables absent from `head`'s resident view are made resident for this read automatically.
+#[allow(clippy::too_many_arguments)]
+pub async fn seek_projected_with_zone_map<T: Send>(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
+    allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<RangeSeek<ProjectedEvent<T>>> {
+    let missing = head.unresident([table]);
+    let resident;
+    let head = if missing.is_empty() {
+        head
+    } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
     let reader = seek_reader(head, storage, table, at, admission)?;
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
-    reader.seek_projecting(table, seeks, counts, SeekVersions::Visible, allowance, &open, &mut |event| {
-        charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes)))
-    }).await
+    reader.seek_projecting_with_zone_map(
+        table, seeks, counts, SeekVersions::Visible, allowance, &open, zone_map, stats,
+        &mut |event| charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes))),
+    ).await
+}
+
+/// Zone-map-pruned variant of [`seek_ranges`], skipping non-matching `RTDBDIR3` pages in O(1)
+/// before fetching or decompressing them.
+#[allow(clippy::too_many_arguments)]
+pub async fn seek_ranges_with_zone_map(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+) -> Result<RangeSeek> {
+    let missing = head.unresident([table]);
+    let resident;
+    let head = if missing.is_empty() {
+        head
+    } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let reader = seek_reader(head, storage, table, at, admission)?;
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.seek_with_zone_map(
+        table, seeks, counts, SeekVersions::Visible, None, zone_map, stats,
+        &mut |event| charge.event(event),
+    ).await
+}
+
+/// Visits selected events of `table` at `at` through `Reader::visit_selected_with_zone_map_query`,
+/// pruning persisted `RTDBDIR3` pages in O(1) before fetching or decompressing them.
+#[allow(clippy::too_many_arguments)]
+pub async fn visit_table_with_zone_map(
+    head: &impl ReadBasis,
+    storage: &Arc<BufferPool>,
+    memory: &Arc<MemoryBudget>,
+    table: &TableRef,
+    at: Cut,
+    selected: EventSelection<'_>,
+    put_columns: Option<&[String]>,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    visit: &mut (dyn FnMut(StoredEvent) -> Result<()> + Send),
+) -> Result<()> {
+    let missing = head.unresident([table]);
+    let resident;
+    let head = if missing.is_empty() {
+        head
+    } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let reader = Reader::new(head, storage, at, Arc::clone(memory))?;
+    reader.visit_selected_with_zone_map_query(table, selected, put_columns, zone_map, stats, visit).await
 }
 
 /// A prefix of one ownership run with complete histories for the examined IIDs.

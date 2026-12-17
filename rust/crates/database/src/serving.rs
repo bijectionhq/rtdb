@@ -262,6 +262,7 @@ pub struct HostedDatabase {
     memory: Arc<MemoryBudget>,
     storage: DatabaseFiles,
     writer_gate: Option<Arc<WriterWorkGate>>,
+    instant_series: Arc<rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesCatalog>,
 }
 
 impl HostedDatabase {
@@ -322,6 +323,7 @@ impl HostedDatabase {
             access: AttachmentAccess::default(),
             memory,
             writer_gate: None,
+            instant_series: Arc::new(rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesCatalog::new()),
         }
     }
 
@@ -485,6 +487,171 @@ impl HostedDatabase {
     pub fn lifecycle(&self) -> LifecyclePort<'_> { LifecyclePort(self) }
 
     pub fn health(&self) -> HealthPort<'_> { HealthPort(self) }
+
+    /// Native `RTDBTS01` instant-series (`valid: "instant"`) catalog backing this hosted database.
+    pub fn instant_series(&self) -> &rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesCatalog {
+        &self.instant_series
+    }
+
+    /// Persists one native columnar [`rtdb_format::timeseries::TimeSeriesBlock`] (`RTDBTS01`) for
+    /// a `valid: "instant"` series with salted [`rtdb_format::zone_map::PageZoneMap`] metadata.
+    pub async fn write_instant_series_block(
+        &self,
+        key: rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
+        block: &rtdb_format::timeseries::TimeSeriesBlock,
+        labels: &[&[u8]],
+        units: &[[u8; 32]],
+    ) -> Result<usize> {
+        self.serve(async {
+            self.instant_series
+                .write_block(self.storage.engine_files(), key, block, labels, units)
+                .await
+        })
+        .await
+    }
+
+    /// Persists an Arrow [`arrow_array::RecordBatch`] directly into a native `RTDBTS01` block.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn write_instant_series_batch(
+        &self,
+        key: rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
+        batch: &arrow_array::RecordBatch,
+        ts_col: &str,
+        value_col: &str,
+        labels: &[&[u8]],
+        units: &[[u8; 32]],
+    ) -> Result<usize> {
+        self.serve(async {
+            self.instant_series
+                .write_record_batch(self.storage.engine_files(), key, batch, ts_col, value_col, labels, units)
+                .await
+        })
+        .await
+    }
+
+    /// O(log N) point lookup on a `valid: "instant"` series with automatic O(1) zone-map pruning
+    /// constructed from `scope` and active lineage closed erasure units.
+    pub async fn point_instant_series(
+        &self,
+        key: &rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
+        t: i64,
+        scope: &ReaderScope,
+        stats: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
+    ) -> Result<Option<rtdb_format::timeseries::TimeSeriesValue>> {
+        self.serve(async {
+            let closed_units = self.active_closed_erasure_units().await?;
+            let query = crate::feeds::AdapterRows::instant_series_zone_map_query(
+                scope,
+                rtdb_typed::filter::ValidSelect::All,
+                closed_units,
+            );
+            self.instant_series
+                .point_at(self.storage.engine_files(), &self.memory, key, t, &query, stats)
+                .await
+        })
+        .await
+    }
+
+    /// Inclusive range scan `[t0, t1]` on a `valid: "instant"` series with automatic O(1) zone-map
+    /// pruning constructed from `scope`, `valid`, and active lineage closed erasure units.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn range_scan_instant_series(
+        &self,
+        key: &rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
+        t0: i64,
+        t1: i64,
+        valid: rtdb_typed::filter::ValidSelect,
+        scope: &ReaderScope,
+        stats: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
+    ) -> Result<Vec<(i64, Option<rtdb_format::timeseries::TimeSeriesValue>)>> {
+        self.serve(async {
+            let closed_units = self.active_closed_erasure_units().await?;
+            let query = crate::feeds::AdapterRows::instant_series_zone_map_query(
+                scope,
+                valid,
+                closed_units,
+            );
+            self.instant_series
+                .range_scan(self.storage.engine_files(), &self.memory, key, t0, t1, &query, stats)
+                .await
+        })
+        .await
+    }
+
+    /// Inclusive range scan `[t0, t1]` returning live Arrow [`arrow_array::RecordBatch`]es directly.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn range_scan_instant_series_batches(
+        &self,
+        key: &rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
+        t0: i64,
+        t1: i64,
+        value_col_name: &str,
+        valid: rtdb_typed::filter::ValidSelect,
+        scope: &ReaderScope,
+        stats: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
+    ) -> Result<Vec<arrow_array::RecordBatch>> {
+        self.serve(async {
+            let closed_units = self.active_closed_erasure_units().await?;
+            let query = crate::feeds::AdapterRows::instant_series_zone_map_query(
+                scope,
+                valid,
+                closed_units,
+            );
+            self.instant_series
+                .range_scan_record_batches(
+                    self.storage.engine_files(),
+                    &self.memory,
+                    key,
+                    t0,
+                    t1,
+                    value_col_name,
+                    &query,
+                    stats,
+                )
+                .await
+        })
+        .await
+    }
+
+    /// Batch-retracts `timestamps` across intersecting `RTDBTS01` blocks via O(W)
+    /// `RetractionBitmap::merge_or` overlays with zero per-point marker-row fan-out.
+    pub async fn retract_instant_series_batch(
+        &self,
+        key: &rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
+        timestamps: &[i64],
+    ) -> Result<usize> {
+        self.serve(async {
+            self.instant_series
+                .retract_batch(self.storage.engine_files(), &self.memory, key, timestamps)
+                .await
+        })
+        .await
+    }
+
+    /// Range-retracts all timestamps in inclusive `[t0, t1]` across intersecting `RTDBTS01` blocks.
+    pub async fn retract_instant_series_range(
+        &self,
+        key: &rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey,
+        t0: i64,
+        t1: i64,
+    ) -> Result<usize> {
+        self.serve(async {
+            self.instant_series
+                .retract_range(self.storage.engine_files(), &self.memory, key, t0, t1)
+                .await
+        })
+        .await
+    }
+
+    async fn active_closed_erasure_units(&self) -> Result<Vec<[u8; 32]>> {
+        let head = self.current_head().await?;
+        let erasures = head.fold().snapshot().lineage_erasures();
+        Ok(if erasures.has_closed_units() {
+            erasures.closed_units().collect()
+        } else {
+            Vec::new()
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -2394,5 +2561,149 @@ mod columnar_submit_tests {
             let decoded_row = rtdb_tx::typed::cells::event_row(&defined, &row_ev, key).unwrap();
             assert_eq!(decoded_col, decoded_row);
         }
+    }
+
+    #[tokio::test]
+    async fn database_instant_series_dispatch_round_trips_1000_point_batch_retraction() {
+        use std::collections::BTreeMap;
+        use rtdb_fold_persisted::persisted::{
+            ZoneMapPruningStats,
+            timeseries_store::{InstantSeriesCatalog, InstantSeriesKey},
+        };
+        use rtdb_format::timeseries::{TimeSeriesBlock, TimeSeriesValue};
+        use rtdb_typed::{filter::ValidSelect, model::ValidTime};
+        use rtdb_unit_store::cache::BufferPool;
+        use rtdb_value::labels::LabelScope;
+
+        let storage = DatabaseFiles::from(Arc::new(BufferPool::new(
+            rtdb_unit_store::memory::writer(),
+            16 << 20,
+            rtdb_effects::system::monotonic(),
+        )));
+        let memory = MemoryBudget::new(32 << 20);
+        let catalog = InstantSeriesCatalog::new();
+        let table = TableRef::new("metrics", "telemetry_instant");
+        let key = InstantSeriesKey::new(table.clone(), b"eu-west".to_vec(), b"node-7".to_vec());
+
+        let mut reference = BTreeMap::<i64, i64>::new();
+        let block_salts: [[u8; 32]; 4] = [[0x11; 32], [0x22; 32], [0x33; 32], [0x44; 32]];
+        for b in 0..4usize {
+            let mut ts = Vec::with_capacity(1_000);
+            let mut vals = Vec::with_capacity(1_000);
+            for i in 0..1_000usize {
+                let idx = b * 1_000 + i;
+                let t = 1_800_000_000_000_000i64 + (idx as i64) * 500;
+                let v = (idx as i64) * 7 + 13;
+                ts.push(t);
+                vals.push(v);
+                reference.insert(t, v);
+            }
+            let block = TimeSeriesBlock::from_i64(ts, vals).unwrap();
+            let label = format!("tier-{b}");
+            catalog
+                .write_block_with_salt(storage.engine_files(), key.clone(), &block, &block_salts[b], &[label.as_bytes()], &[])
+                .await
+                .unwrap();
+        }
+        // Also exercise default fresh-salt write_block on a companion series.
+        let aux_key = InstantSeriesKey::new(table.clone(), b"eu-west".to_vec(), b"node-8".to_vec());
+        let aux_block = TimeSeriesBlock::from_i64(vec![100, 200], vec![11, 22]).unwrap();
+        catalog
+            .write_block(storage.engine_files(), aux_key.clone(), &aux_block, &[b"aux"], &[])
+            .await
+            .unwrap();
+        assert_eq!(
+            catalog
+                .point_at(
+                    storage.engine_files(),
+                    &memory,
+                    &aux_key,
+                    100,
+                    &rtdb_format::zone_map::ZoneMapQuery::unrestricted(),
+                    None,
+                )
+                .await
+                .unwrap(),
+            Some(TimeSeriesValue::Int64(11))
+        );
+
+        let all_ts: Vec<i64> = reference.keys().copied().collect();
+
+        // Scoped read constructs ZoneMapQuery via AdapterRows::instant_series_zone_map_query and skips 3/4 blocks!
+        let scope_t1 = ReaderScope::scoped(LabelScope {
+            read: BTreeSet::from([b"tier-1".to_vec()]),
+            write: BTreeSet::new(),
+        });
+        let zm_q = crate::feeds::AdapterRows::instant_series_zone_map_query(
+            &scope_t1,
+            ValidSelect::All,
+            Vec::new(),
+        );
+        let mut stats = ZoneMapPruningStats::default();
+        let t1_rows = catalog
+            .range_scan(storage.engine_files(), &memory, &key, all_ts[0], *all_ts.last().unwrap(), &zm_q, Some(&mut stats))
+            .await
+            .unwrap();
+        assert_eq!(t1_rows.len(), 1_000);
+        assert_eq!(stats.pages_skipped_label, 3);
+        assert_eq!(stats.pages_decoded, 1);
+
+        // Valid-time window query via AdapterRows::instant_series_zone_map_query prunes non-overlapping blocks!
+        let valid_win = ValidSelect::Overlaps(ValidTime::new(all_ts[2_100], Some(all_ts[2_250])).unwrap());
+        let win_q = crate::feeds::AdapterRows::instant_series_zone_map_query(
+            &ReaderScope::Unrestricted,
+            valid_win,
+            Vec::new(),
+        );
+        let mut win_stats = ZoneMapPruningStats::default();
+        let win_batches = catalog
+            .range_scan_record_batches(
+                storage.engine_files(),
+                &memory,
+                &key,
+                all_ts[0],
+                *all_ts.last().unwrap(),
+                "reading",
+                &win_q,
+                Some(&mut win_stats),
+            )
+            .await
+            .unwrap();
+        assert_eq!(win_batches.iter().map(|b| b.num_rows()).sum::<usize>(), 150);
+        assert_eq!(win_stats.pages_skipped_valid_time, 3);
+        assert_eq!(win_stats.pages_decoded, 1);
+
+        // 1,000-point batch retraction via RetractionBitmap OR overlay (zero marker-row fan-out).
+        let retract_ts: Vec<i64> = (0..1_000).map(|i| all_ts[i * 4 + 1]).collect();
+        let removed = catalog
+            .retract_batch(storage.engine_files(), &memory, &key, &retract_ts)
+            .await
+            .unwrap();
+        assert_eq!(removed, 1_000);
+        for t in &retract_ts {
+            reference.remove(t);
+        }
+        let series_stats = catalog.series_stats(&key).unwrap();
+        assert_eq!(series_stats.blocks, 4);
+        assert_eq!(series_stats.retracted_rows, 1_000);
+        assert_eq!(series_stats.live_rows, 3_000);
+
+        let all_q = crate::feeds::AdapterRows::instant_series_zone_map_query(
+            &ReaderScope::Unrestricted,
+            ValidSelect::All,
+            Vec::new(),
+        );
+        let got: Vec<(i64, i64)> = catalog
+            .range_scan(storage.engine_files(), &memory, &key, all_ts[0], *all_ts.last().unwrap(), &all_q, None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(t, v)| match v {
+                Some(TimeSeriesValue::Int64(x)) => (t, x),
+                other => panic!("unexpected value {other:?}"),
+            })
+            .collect();
+        let expected: Vec<(i64, i64)> = reference.into_iter().collect();
+        assert_eq!(got, expected);
     }
 }

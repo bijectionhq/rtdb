@@ -41,7 +41,6 @@ use rtdb_value::{
 };
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_value::cell::{Cell};
-use sha2::Digest as _;
 use tokio_util::sync::CancellationToken;
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest};
@@ -110,6 +109,28 @@ impl AdapterRows {
     pub(crate) fn canonical_columnar_row_bytes(batch: &arrow_array::RecordBatch, row: usize) -> Result<(u64, Vec<u8>)> {
         canonical_columnar_row_bytes(batch, row)
     }
+
+    pub async fn read_typed_with_zone_map_stats(
+        head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
+        work: impl Into<read::ReadReport>,
+    ) -> Result<(Self, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
+        read_typed_with_zone_map_stats(head, storage, queries, at, scope, work).await
+    }
+
+    pub async fn read_typed_columnar_with_zone_map_stats(
+        head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
+        record_answers: bool, work: impl Into<read::ReadReport>,
+    ) -> Result<(Self, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
+        read_typed_columnar_with_zone_map_stats(head, storage, queries, at, scope, record_answers, work).await
+    }
+
+    pub(crate) fn instant_series_zone_map_query(
+        scope: &ReaderScope,
+        valid: rtdb_typed::filter::ValidSelect,
+        closed_units: Vec<[u8; 32]>,
+    ) -> rtdb_format::zone_map::ZoneMapQuery {
+        build_instant_series_zone_map_query(scope, valid, closed_units)
+    }
 }
 
 /// Answers `queries` at the head, or at the applied position `at` within the history window.
@@ -120,6 +141,23 @@ pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &
         None => head.census_register().clone(),
     };
     read_typed_at(head, storage, queries, cut, register, scope, true, None, &work.into()).await
+}
+
+/// Answers `queries` at the head or `at` and returns exact O(1) `RTDBDIR3` zone-map pruning counters.
+pub async fn read_typed_with_zone_map_stats(
+    head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
+    work: impl Into<read::ReadReport>,
+) -> Result<(AdapterRows, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
+    let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
+    let register = match at {
+        Some(position) => head.census_register_at(position).clone(),
+        None => head.census_register().clone(),
+    };
+    let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
+    let rows = read_typed_at_mode_with_stats(
+        head, storage, queries, cut, register, scope, true, None, &work.into(), false, Some(&mut stats),
+    ).await?;
+    Ok((rows, stats))
 }
 
 /// Answers `queries` for wire projection using the zero-copy columnar Arrow pipeline for eligible primary/scan queries.
@@ -133,6 +171,23 @@ pub async fn read_typed_columnar(
         None => head.census_register().clone(),
     };
     read_typed_at_mode(head, storage, queries, cut, register, scope, record_answers, None, &work.into(), true).await
+}
+
+/// Columnar variant of [`read_typed_with_zone_map_stats`].
+pub async fn read_typed_columnar_with_zone_map_stats(
+    head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
+    record_answers: bool, work: impl Into<read::ReadReport>,
+) -> Result<(AdapterRows, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
+    let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
+    let register = match at {
+        Some(position) => head.census_register_at(position).clone(),
+        None => head.census_register().clone(),
+    };
+    let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
+    let rows = read_typed_at_mode_with_stats(
+        head, storage, queries, cut, register, scope, record_answers, None, &work.into(), true, Some(&mut stats),
+    ).await?;
+    Ok((rows, stats))
 }
 
 fn whole() -> Result<TypedRange> {
@@ -167,6 +222,18 @@ pub(crate) async fn read_typed_at_mode(
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope, record_answers: bool,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport, prefer_columnar: bool,
 ) -> Result<AdapterRows> {
+    read_typed_at_mode_with_stats(
+        head, storage, queries, cut, register, scope, record_answers, tokens, work, prefer_columnar, None,
+    ).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn read_typed_at_mode_with_stats(
+    head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
+    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, record_answers: bool,
+    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport, prefer_columnar: bool,
+    stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
+) -> Result<AdapterRows> {
     for query in queries {
         if query.is_strict_scan() {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan requires the certified Data Read path"));
@@ -200,6 +267,10 @@ pub(crate) async fn read_typed_at_mode(
         .then(|| head.fold().meta.index().edep_at(version)).flatten();
     work.observe_cover(home)?;
     let (mut source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
+    let shared_zm_stats = stats_out.is_some().then(|| {
+        Arc::new(std::sync::Mutex::new(rtdb_fold_persisted::persisted::ZoneMapPruningStats::default()))
+    });
+    source.zone_map_stats = shared_zm_stats.clone();
     let cut = source.cut;
     let erasures = head.erasure_fingerprint();
     let now = || storage.engine_files().monotonic().now().into_std();
@@ -214,6 +285,8 @@ pub(crate) async fn read_typed_at_mode(
     // Partition eligible primary row queries onto the direct zero-copy Arrow columnar pipeline when requested.
     let mut columnar_answers = BTreeMap::new();
     let (mut result, merged_work) = if !prefer_columnar || redemption.is_some() {
+        source.populate_table_zone_maps(queries, &definitions);
+        #[allow(unused_mut)]
         let mut result = read::TypedPages::plan(queries).evaluate(
             &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, work,
         ).await?;
@@ -298,6 +371,7 @@ pub(crate) async fn read_typed_at_mode(
         let mut fallback = if fallback_queries.is_empty() {
             read::ReadResult { answers: Vec::new(), fuse_inputs: BTreeMap::new(), work: Vec::new() }
         } else {
+            source.populate_table_zone_maps(&fallback_queries, &definitions);
             read::TypedPages::plan(&fallback_queries).evaluate(
                 &mut source, &mut admission, &definitions, cut, scope, erasures, current_incarnation, clock, work,
             ).await?
@@ -360,6 +434,11 @@ pub(crate) async fn read_typed_at_mode(
     if queries.iter().any(Query::is_describe) {
         coverage_publications.push((rtdb_writer::cut_evidence::HOME_OWNER, head.state().catalog().at()));
     }
+    if let (Some(out), Some(collected)) = (stats_out, shared_zm_stats)
+        && let Ok(guard) = collected.lock()
+    {
+        *out = *guard;
+    }
     Ok(AdapterRows {
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
         register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, frame: None, audit: None, work: merged_work,
@@ -387,6 +466,8 @@ async fn open_typed_sections<'a>(
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
         owner_window: None,
+        table_zone_maps: BTreeMap::new(),
+        zone_map_stats: None,
     };
     Ok((source, definitions))
 }
@@ -525,6 +606,161 @@ struct DurableSections<'a> {
     /// The owners' heads at one pinned cut, for a read of placed tables that is not ranked.
     /// The physical window of a single certified family member owner page.
     owner_window: Option<CellRange>,
+    /// Per-table salt-independent `RTDBDIR3` zone-map pruning queries derived from the active read batch.
+    table_zone_maps: BTreeMap<TableRef, rtdb_format::zone_map::ZoneMapQuery>,
+    /// Optional zone-map pruning counter sink shared across persisted page reads in this request.
+    zone_map_stats: Option<Arc<std::sync::Mutex<rtdb_fold_persisted::persisted::ZoneMapPruningStats>>>,
+}
+
+impl DurableSections<'_> {
+    fn populate_table_zone_maps(&mut self, queries: &[Query], definitions: &BTreeMap<TableName, Defined>) {
+        self.table_zone_maps.clear();
+        for predicate in queries.iter().flat_map(Query::predicates) {
+            let Some(defined) = definitions.get(&predicate.table) else { continue; };
+            let table = defined.def.table.table_ref();
+            let visibility = visibility_at_cut(self.head, &table, self.cut.basis);
+            let access = self.scope.for_table(visibility.is_some());
+            let zm_query = build_zone_map_query(self.head, &table, defined, predicate, visibility, access, self.cut);
+            self.table_zone_maps
+                .entry(table)
+                .and_modify(|existing| *existing = existing.union(&zm_query))
+                .or_insert(zm_query);
+        }
+    }
+
+    fn record_zone_map_stats(&self, local: rtdb_fold_persisted::persisted::ZoneMapPruningStats) {
+        if local.pages_considered == 0 && local.pages_decoded == 0 {
+            return;
+        }
+        tracing::trace!(
+            target: "rtdb::operator::zone_map_prune",
+            pages_considered = local.pages_considered,
+            pages_skipped = local.pages_skipped,
+            pages_skipped_label = local.pages_skipped_label,
+            pages_skipped_valid_time = local.pages_skipped_valid_time,
+            pages_skipped_erased = local.pages_skipped_erased,
+            pages_decoded = local.pages_decoded,
+        );
+        if let Some(sink) = &self.zone_map_stats
+            && let Ok(mut guard) = sink.lock()
+        {
+            merge_zone_map_stats(&mut guard, local);
+        }
+    }
+}
+
+fn merge_zone_map_stats(
+    dst: &mut rtdb_fold_persisted::persisted::ZoneMapPruningStats,
+    src: rtdb_fold_persisted::persisted::ZoneMapPruningStats,
+) {
+    dst.pages_considered = dst.pages_considered.saturating_add(src.pages_considered);
+    dst.pages_skipped = dst.pages_skipped.saturating_add(src.pages_skipped);
+    dst.pages_skipped_empty = dst.pages_skipped_empty.saturating_add(src.pages_skipped_empty);
+    dst.pages_skipped_label = dst.pages_skipped_label.saturating_add(src.pages_skipped_label);
+    dst.pages_skipped_valid_time = dst.pages_skipped_valid_time.saturating_add(src.pages_skipped_valid_time);
+    dst.pages_skipped_erased = dst.pages_skipped_erased.saturating_add(src.pages_skipped_erased);
+    dst.pages_decoded = dst.pages_decoded.saturating_add(src.pages_decoded);
+}
+
+/// Constructs a sound, salt-independent [`rtdb_format::zone_map::ZoneMapQuery`] from a typed
+/// query's place restrictions, reader IFC clearance scope, valid-time window, and active closed erasure units.
+pub(crate) fn build_zone_map_query(
+    head: &CapturedHead,
+    table: &TableRef,
+    defined: &Defined,
+    predicate: &Predicate,
+    visibility: Option<&Visibility>,
+    access: RowAccess<'_>,
+    cut: Cut,
+) -> rtdb_format::zone_map::ZoneMapQuery {
+    use rtdb_format::zone_map::{LabelDomain, ValidTimeRange, ZoneMapQuery};
+    use rtdb_typed::filter::ValidSelect;
+
+    let mut query = ZoneMapQuery::unrestricted();
+
+    match (visibility, access) {
+        (Some(vis), RowAccess::Labels(read_labels)) => {
+            let stable_column = head.fold().snapshot().label_column(table) == Some(vis.column.as_str())
+                && head.fold().meta.visibility(table) == Some(vis)
+                && !head
+                    .fold()
+                    .meta
+                    .definition_changed_between(table, cut.basis.version(), head.cut().basis);
+            if stable_column {
+                query = query.with_labels(LabelDomain::VisibilityLabel, read_labels.iter().cloned());
+            }
+        }
+        (_, RowAccess::All) => {
+            if !predicate.places.is_empty() && predicate.families.is_empty() {
+                query = query.with_places(predicate.places.iter().cloned());
+            }
+        }
+        _ => {}
+    }
+
+    if defined.def.valid_time {
+        let valid_range = match predicate.valid {
+            ValidSelect::All => None,
+            ValidSelect::At(instant) => (instant < i64::MAX).then(|| ValidTimeRange::point(instant)),
+            ValidSelect::Overlaps(interval) => {
+                if interval.from == i64::MIN && interval.to.is_none() {
+                    None
+                } else {
+                    ValidTimeRange::half_open(interval.from, interval.to.unwrap_or(i64::MAX))
+                }
+            }
+        };
+        if let Some(range) = valid_range {
+            query = query.with_valid_range(range);
+        }
+    }
+
+    let erasures = head.fold().snapshot().lineage_erasures();
+    if erasures.has_closed_units() {
+        query = query.with_closed_units(erasures.closed_units().collect());
+    }
+
+    query
+}
+
+/// Constructs a [`rtdb_format::zone_map::ZoneMapQuery`] for `valid: "instant"` time-series reads
+/// from the reader's clearance scope, valid-time selector, and active closed erasure units.
+pub(crate) fn build_instant_series_zone_map_query(
+    scope: &ReaderScope,
+    valid: rtdb_typed::filter::ValidSelect,
+    closed_units: Vec<[u8; 32]>,
+) -> rtdb_format::zone_map::ZoneMapQuery {
+    use rtdb_format::zone_map::{LabelDomain, ValidTimeRange, ZoneMapQuery};
+    use rtdb_typed::filter::ValidSelect;
+
+    let mut query = ZoneMapQuery::unrestricted();
+    match scope {
+        ReaderScope::Scoped { labels } => {
+            query = query.with_labels(LabelDomain::Any, labels.read.iter().cloned());
+        }
+        ReaderScope::PublicOnly => {
+            query = query.with_labels(LabelDomain::Any, std::iter::empty());
+        }
+        ReaderScope::Unrestricted => {}
+    }
+    let valid_range = match valid {
+        ValidSelect::All => None,
+        ValidSelect::At(instant) => (instant < i64::MAX).then(|| ValidTimeRange::point(instant)),
+        ValidSelect::Overlaps(interval) => {
+            if interval.from == i64::MIN && interval.to.is_none() {
+                None
+            } else {
+                ValidTimeRange::half_open(interval.from, interval.to.unwrap_or(i64::MAX))
+            }
+        }
+    };
+    if let Some(range) = valid_range {
+        query = query.with_valid_range(range);
+    }
+    if !closed_units.is_empty() {
+        query = query.with_closed_units(closed_units);
+    }
+    query
 }
 
 
@@ -682,7 +918,14 @@ impl SectionSource for DurableSections<'_> {
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut ReadBudget)
         -> Result<Vec<Vec<(VersionId, AdapterRow)>>>
     {
-        let mut rows = seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, live_at.unwrap_or(self.cut.system_time), budget).await?;
+        let table = def.def.table.table_ref();
+        let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
+        let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
+        let mut rows = seek_rank_rows(
+            self.head, self.storage, &self.range, self.cut, self.scope, def, ranges,
+            live_at.unwrap_or(self.cut.system_time), zone_map, Some(&mut local_stats), budget,
+        ).await?;
+        self.record_zone_map_stats(local_stats);
         if let Some(window) = self.owner_window {
             for group in &mut rows {
                 group.retain(|(version, _)| window.contains(Cell::At(Iid(version.iid).cell())));
@@ -702,13 +945,38 @@ impl SectionSource for DurableSections<'_> {
         let counts = |events: &[ProjectedEvent<TypedPut>]| events.iter().any(|event| {
             event.put.as_ref().is_some_and(|(row, _)| row.live_at(self.cut.system_time.0))
         });
+        let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
+        let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         for range in ranges {
             let Some(remaining) = NonZeroUsize::new(wanted - window.candidates) else { break; };
             let keys = byte_range(range.keys.clone())?;
             let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
-            let found = self.range.seek_projected(
-                &table, &[seek], &counts, Some(&mut allowance), budget, typed_put(def, visibility, access), put_bytes,
-            ).await?.entries.into_iter().next().expect("one storage-key range");
+            let found = if let Some(zone_map) = zone_map {
+                let key_seek = rtdb_fold_persisted::persisted::KeySeek {
+                    range: seek.range,
+                    reverse: seek.reverse,
+                    wanted: seek.wanted,
+                };
+                rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
+                    self.head.fold(),
+                    self.storage.engine_files(),
+                    &table,
+                    self.cut,
+                    &[key_seek],
+                    &counts,
+                    Some(&mut allowance),
+                    &mut budget.0,
+                    Some(zone_map),
+                    Some(&mut local_stats),
+                    typed_put(def, visibility, access),
+                    put_bytes,
+                ).await?.entries.into_iter().next().expect("one storage-key range")
+            } else {
+                self.range.seek_projected(
+                    &table, &[seek], &counts, Some(&mut allowance), budget,
+                    typed_put(def, visibility, access), put_bytes,
+                ).await?.entries.into_iter().next().expect("one storage-key range")
+            };
             for (id, events) in found {
                 window.candidates += usize::from(counts(&events));
                 let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
@@ -719,6 +987,7 @@ impl SectionSource for DurableSections<'_> {
                 }).await?;
             }
         }
+        self.record_zone_map_stats(local_stats);
         Ok(window)
     }
 
@@ -759,16 +1028,23 @@ impl SectionSource for DurableSections<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn seek_rank_rows(
-    head: &CapturedHead, captured: &OrderedRanges<'_>, cut: Cut, scope: &ReaderScope, def: &Defined,
-    ranges: Vec<KeyRange>, live_at: Timestamp, budget: &mut ReadBudget,
+    head: &CapturedHead, storage: &DatabaseFiles, captured: &OrderedRanges<'_>, cut: Cut, scope: &ReaderScope, def: &Defined,
+    ranges: Vec<KeyRange>, live_at: Timestamp,
+    zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+    stats: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
+    budget: &mut ReadBudget,
 ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
     let table = def.def.table.table_ref();
     let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
-    let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
+    let seeks: Vec<_> = ranges.iter().map(|range| rtdb_fold_persisted::persisted::KeySeek { range, reverse: false, wanted: None }).collect();
     let visibility = visibility_at_cut(head, &table, cut.basis);
     let access = scope.for_table(visibility.is_some());
-    let found = captured.seek_projected(&table, &seeks, &|_| true, None, budget, typed_put(def, visibility, access), put_bytes).await?.entries;
+    let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
+        head.fold(), storage.engine_files(), &table, cut, &seeks, &|_| true, None, &mut budget.0,
+        zone_map, stats, typed_put(def, visibility, access), put_bytes,
+    ).await?.entries;
     let mut entries = Vec::with_capacity(found.len());
     for group in found {
         let mut rows = Vec::new();
@@ -1943,26 +2219,33 @@ async fn eval_primary_columnar(
         })
     };
 
+    let zone_map = build_zone_map_query(source.head, &table, defined, &query.predicate, visibility, access, source.cut);
+    let zone_map_ref = (!zone_map.is_unrestricted()).then_some(&zone_map);
+    let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
+
     for range in &plan.ranges {
         let Some(remaining) = NonZeroUsize::new(wanted - candidates_count) else { break; };
         let keys = byte_range(range.keys.clone())?;
-        let seek = OrderedSeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
-        let found = source
-            .range
-            .seek_projected(
-                &table,
-                &[seek],
-                &counts,
-                Some(&mut allowance),
-                budget,
-                columnar_put(defined, visibility, access, &needed_cols),
-                columnar_put_bytes,
-            )
-            .await?
-            .entries
-            .into_iter()
-            .next()
-            .expect("one storage-key range");
+        let seek = rtdb_fold_persisted::persisted::KeySeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
+        let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
+            source.head.fold(),
+            source.storage.engine_files(),
+            &table,
+            source.cut,
+            &[seek],
+            &counts,
+            Some(&mut allowance),
+            &mut budget.0,
+            zone_map_ref,
+            Some(&mut local_stats),
+            columnar_put(defined, visibility, access, &needed_cols),
+            columnar_put_bytes,
+        )
+        .await?
+        .entries
+        .into_iter()
+        .next()
+        .expect("one storage-key range");
         for (id, events) in found {
             candidates_count += usize::from(counts(&events));
             let EntityId::Binary(_) = &id else { return Err(not_typed(&defined.def.table)); };
@@ -1987,6 +2270,7 @@ async fn eval_primary_columnar(
             .await?;
         }
     }
+    source.record_zone_map_stats(local_stats);
 
     let more_keys = candidates_count > plan.limit;
     let mut by_key: BTreeMap<Vec<u8>, BTreeMap<(i64, usize), ColumnarSlice>> = BTreeMap::new();
@@ -2589,5 +2873,343 @@ mod columnar_read_tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn default_database_reads_automatically_prune_rtdbdir3_pages_and_match_unpruned_scans() {
+        use rtdb_catalog::{CatalogEvent, PublishRecord, proto::publication, publish::Publication, sealed_under};
+        use rtdb_fold_persisted::{
+            catalog::PageCache,
+            head::HeadState,
+            history::DbHead,
+            live::{IndexBatch, LiveIndex, StagedWrite, TableWrite},
+            persisted::ObjectKey,
+        };
+        use rtdb_format::{
+            ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder,
+            page_directory::PageDirectory,
+            table_keys::TrieKey,
+            trie::TrieConfig,
+        };
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect},
+            model::{ColumnDef, ColumnType, Defined, TableDef, TableName, ValidTime},
+            query::{Answer, Projection, Query, Shape},
+            read::ReadReport,
+        };
+        use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
+        use rtdb_value::{
+            coord::{Cut as Basis, Lsn, SpaceId, Version},
+            id::{EntityId, StatsSeed},
+            object::{ObjectRef, PhysicalObjectName},
+            ordered::StructFields,
+            position::{TransactionKey, TxId},
+            time::{EventPosition, Interval},
+            timestamp::Timestamp,
+            value::Value,
+        };
+
+        let def = TableDef {
+            table: TableName::new("app", "orders").unwrap(),
+            columns: vec![ColumnDef {
+                name: "amount".into(),
+                ty: ColumnType::Int64,
+                nullable: false,
+                backfill: None,
+            }],
+            indexes: Vec::new(),
+            valid_time: true,
+            expires: false,
+            place_by: None,
+        };
+        let defined = Defined::fresh(def.clone());
+        let table = def.table.table_ref();
+        let defs_table = cells::definitions();
+
+        let store_backend = rtdb_unit_store::memory::writer();
+        let storage_pool = Arc::new(BufferPool::new(
+            Arc::clone(&store_backend),
+            16 << 20,
+            rtdb_effects::system::monotonic(),
+        ));
+        let files = DatabaseFiles::from(Arc::clone(&storage_pool));
+        let memory = MemoryBudget::new(32 << 20);
+        let lineage = rtdb_keys::memory::lineage_keys();
+
+        // Register `app.orders` definition in live index.
+        let def_key = cells::definition_id(&def.table);
+        let def_value = cells::encode_definition(&defined).unwrap();
+        let def_value_ty = def_value.logical_type();
+        let def_event = StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: lineage.table(&defs_table).of(&EntityId::Binary(def_key.clone())),
+            system_from: Timestamp(10),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(def_key)),
+                (cells::DEFINITION_CELL.into(), def_value),
+            ])),
+            recency: None,
+        };
+        let def_fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            (cells::DEFINITION_CELL.into(), def_value_ty),
+        ]);
+        let def_batch = IndexBatch::copy_events(&[def_event], &def_fields, &memory).unwrap();
+        let tx1 = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let live = LiveIndex::new(None, TrieConfig::default())
+            .apply(&StagedWrite::new(
+                tx1,
+                None,
+                BTreeMap::from([(defs_table.clone(), TableWrite::new(def_fields, Some(def_batch)))]),
+            ).unwrap())
+            .unwrap();
+
+        // Build 4 persisted pages aligned to the 4 IID quadrants (`00`, `01`, `10`, `11`) with disjoint valid-time
+        // windows. Pages 0, 2, 3 hold both `place-a` and `place-z` so their `[min_key, max_key]` key bounds span
+        // `place-b` (preventing key-range pruning and exercising O(1) `RTDBDIR3` `PageZoneMap` pruning directly),
+        // while Page 1 holds exclusively `place-b`.
+        let page_places: [&[&[u8]]; 4] = [
+            &[b"place-a", b"place-z"],
+            &[b"place-b"],
+            &[b"place-a", b"place-z"],
+            &[b"place-a", b"place-z"],
+        ];
+        let all_places: [&[u8]; 3] = [b"place-a", b"place-b", b"place-z"];
+        let windows: [(i64, i64); 4] = [(100, 200), (300, 400), (500, 600), (700, 800)];
+        let row_fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("_place".into(), Value::Binary(Vec::new()).logical_type()),
+            ("amount".into(), Value::I64(0).logical_type()),
+            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(Vec::new()).logical_type()),
+        ]);
+        let db_id = [1u8; 16];
+        let written_basis = Basis::new(db_id, 2).to_bytes().to_vec();
+
+        let mut page_batches = Vec::new();
+        let mut ordinal = 0u64;
+        for p in 0..4usize {
+            let mut rows = Vec::new();
+            let mut nonce = 0u64;
+            for &place in page_places[p] {
+                let count = if page_places[p].len() == 1 { 3 } else { 2 };
+                for item in 0..count {
+                    let (key, iid) = loop {
+                        let id = format!("ord-{p}-{item}-{nonce}").into_bytes();
+                        nonce += 1;
+                        let key = row_key(place, &id);
+                        let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
+                        if (iid.as_bytes()[0] >> 6) as usize == p {
+                            break (key, iid);
+                        }
+                    };
+                    rows.push(StoredEvent {
+                        admission: None,
+                        position: Some(EventPosition { transaction: TxId(2), ordinal }),
+                        origin: None,
+                        commit_position: 2,
+                        entity_key: None,
+                        iid,
+                        system_from: Timestamp(20),
+                        valid_time: Interval::new(Timestamp(windows[p].0), Timestamp(windows[p].1)).unwrap(),
+                        operation: StoredOperation::Put(StructFields::from([
+                            ("_id".into(), Value::Binary(key)),
+                            ("_place".into(), Value::Binary(place.to_vec())),
+                            ("amount".into(), Value::I64((p as i64) * 100 + item as i64)),
+                            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(written_basis.clone())),
+                        ])),
+                        recency: None,
+                    });
+                    ordinal += 1;
+                }
+            }
+            rows.sort_by_key(|ev| ev.iid);
+            page_batches.push(build_event_batch(&rows, Some(row_fields.clone()), None).unwrap());
+        }
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+
+        let build_head = |seq_base: u64, with_zone_maps: bool| {
+            let store_backend = Arc::clone(&store_backend);
+            let memory = Arc::clone(&memory);
+            let data_bytes = data_bytes.clone();
+            let page_batches = page_batches.clone();
+            let live = live.clone();
+            let table = table.clone();
+            let defs_table = defs_table.clone();
+            let lineage = lineage.clone();
+            async move {
+                let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+                let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
+                meta_builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), Some(leaves[3])]).unwrap();
+                let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+                let dir = if with_zone_maps {
+                    PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x73; 32], None, &memory).unwrap()
+                } else {
+                    PageDirectory::capture_bytes(&data_bytes, &memory).unwrap()
+                };
+                let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+
+                let producer: PhysicalObjectName = "~objects/0000000000004000800000000000000a/00".parse().unwrap();
+                let data_name = PhysicalObjectName { sequence: seq_base, ..producer };
+                let meta_name = PhysicalObjectName { sequence: seq_base + 1, ..producer };
+                let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
+                let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
+                let stored_data = store_backend.put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
+                let stored_meta = store_backend.put_unit(&meta_unit, &rtdb_layout::FIXED, meta_bytes.into()).await.unwrap();
+
+                let empty = HeadState::empty(
+                    SpaceId([3; 32]),
+                    DbHead::genesis(db_id),
+                    &store_backend,
+                    PageCache::new(MemoryBudget::new(1 << 20)),
+                    TrieConfig::default(),
+                    lineage.clone(),
+                );
+                let table_catalog = empty.catalog().table_catalog().with_entries_for([defs_table, table.clone()]).unwrap();
+                let registered = empty.catalog().with_allocations_of(&table_catalog).unwrap();
+                let cut3 = Cut { basis: Basis::new(db_id, 3), system_time: Timestamp(30) };
+                let meta = Arc::new(empty.meta.advance(cut3).unwrap());
+                let state = HeadState::from_parts(registered, meta, live, lineage).unwrap();
+                let oid = table_catalog.entry(&table).unwrap().oid;
+
+                let descriptor = publication::File {
+                    data: Some(publication::PhysicalObject {
+                        name: Some(data_name.history_name().into()),
+                        sha256: Some(stored_data.sha256.to_vec()),
+                        length: Some(stored_data.length),
+                        version: None,
+                        sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+                    }),
+                    metadata: Some(publication::PhysicalObject {
+                        name: Some(meta_name.history_name().into()),
+                        sha256: Some(stored_meta.sha256.to_vec()),
+                        length: Some(stored_meta.length),
+                        version: None,
+                        sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+                    }),
+                    trie_key: Some(TrieKey::l0(Version(2)).unwrap().to_string()),
+                    run_index: Some(run_index.into()),
+                    ..Default::default()
+                };
+                let publication = Publication {
+                    table_oid: oid,
+                    base: Lsn(0),
+                    inputs: Vec::new(),
+                    tail: Some((Version(0), Version(2))),
+                    outputs: vec![ObjectRef { name: data_name.history_name(), digest: stored_data.sha256 }],
+                    drop_markers_below: None,
+                    absorbs_erase: None,
+                    horizon: None,
+                };
+                let published = state
+                    .step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()))
+                    .unwrap();
+                CapturedHead::from(published)
+            }
+        };
+
+        let head_v3 = build_head(10, true).await;
+        let head_v1 = build_head(20, false).await;
+
+        let make_query = |chosen_places: BTreeSet<Vec<u8>>, valid: ValidSelect| Query {
+            predicate: Predicate {
+                table: def.table.clone(),
+                places: chosen_places,
+                families: BTreeSet::new(),
+                valid,
+                filter: None,
+            },
+            shape: Shape::Rows {
+                order: Vec::new(),
+                project: Projection::All,
+                limit: 100,
+                after: None,
+            },
+            staged: Default::default(),
+            section_after: None,
+        };
+
+        // 1. Place-restricted read via BOTH default row path and columnar path prunes 3/4 non-matching pages!
+        let q_place_b = make_query(BTreeSet::from([b"place-b".to_vec()]), ValidSelect::All);
+        let (rows_b, stats_b) = AdapterRows::read_typed_with_zone_map_stats(
+            &head_v3, &files, std::slice::from_ref(&q_place_b), None, &ReaderScope::Unrestricted, ReadReport::default(),
+        ).await.unwrap();
+        assert!(stats_b.pages_skipped_label >= 3, "expected >=3 label/place skips, got {stats_b:?}");
+        assert_eq!(
+            match &rows_b.answers[0].answer { Answer::Rows { rows, .. } => rows.len(), _ => panic!() },
+            3
+        );
+        let (col_b, col_stats_b) = AdapterRows::read_typed_columnar_with_zone_map_stats(
+            &head_v3, &files, std::slice::from_ref(&q_place_b), None, &ReaderScope::Unrestricted, true, ReadReport::default(),
+        ).await.unwrap();
+        assert!(col_stats_b.pages_skipped_label >= 3, "expected >=3 columnar label/place skips, got {col_stats_b:?}");
+        assert_eq!(col_b.columnar_answers[&0].num_rows(), 3);
+
+        // 2. Narrow valid-time query across ALL places prunes 3/4 out-of-window pages!
+        let q_valid_c = make_query(BTreeSet::new(), ValidSelect::At(550));
+        let (rows_c, stats_c) = AdapterRows::read_typed_columnar_with_zone_map_stats(
+            &head_v3, &files, std::slice::from_ref(&q_valid_c), None, &ReaderScope::Unrestricted, true, ReadReport::default(),
+        ).await.unwrap();
+        assert!(stats_c.pages_skipped_valid_time >= 3, "expected >=3 valid-time skips, got {stats_c:?}");
+        assert_eq!(
+            match &rows_c.answers[0].answer { Answer::Rows { rows, .. } => rows.len(), _ => panic!() },
+            4
+        );
+
+        // 3. Randomized 60-trial sweep comparing RTDBDIR3 pruned reads vs RTDBDIR1 unpruned reads (0 false negatives!).
+        let mut seed = 0xCAFE_BABE_9876_5432u64;
+        let mut next = || -> u64 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed
+        };
+        let mut total_skipped = 0u64;
+        for trial in 0..60usize {
+            let mut chosen_places = BTreeSet::new();
+            let mask = (next() % 8) as usize;
+            if mask != 0 {
+                for (i, p) in all_places.iter().enumerate() {
+                    if (mask & (1 << i)) != 0 {
+                        chosen_places.insert(p.to_vec());
+                    }
+                }
+            }
+            let valid = match next() % 3 {
+                0 => ValidSelect::All,
+                1 => ValidSelect::At((next() % 900) as i64),
+                _ => {
+                    let lo = (next() % 850) as i64;
+                    let hi = lo + (next() % 200) as i64 + 1;
+                    ValidSelect::Overlaps(ValidTime::new(lo, Some(hi)).unwrap())
+                }
+            };
+            let query = make_query(chosen_places, valid);
+            let use_columnar = trial % 2 == 0;
+            let (pruned, stats) = if use_columnar {
+                AdapterRows::read_typed_columnar_with_zone_map_stats(
+                    &head_v3, &files, std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, true, ReadReport::default(),
+                ).await.unwrap()
+            } else {
+                AdapterRows::read_typed_with_zone_map_stats(
+                    &head_v3, &files, std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, ReadReport::default(),
+                ).await.unwrap()
+            };
+            let unpruned = if use_columnar {
+                AdapterRows::read_typed_columnar(
+                    &head_v1, &files, std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, true, ReadReport::default(),
+                ).await.unwrap()
+            } else {
+                read_typed(
+                    &head_v1, &files, std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, ReadReport::default(),
+                ).await.unwrap()
+            };
+            assert_eq!(pruned.answers[0].answer, unpruned.answers[0].answer, "trial {trial} mismatch (columnar={use_columnar})");
+            total_skipped += stats.pages_skipped;
+        }
+        assert!(total_skipped > 0, "randomized sweep must prune pages via RTDBDIR3 zone maps");
     }
 }
