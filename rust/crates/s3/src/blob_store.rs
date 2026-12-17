@@ -1280,27 +1280,32 @@ impl BlobRetirement for S3BlobStore {
             .run_async(&ctx, async move {
                 let mut markers = None;
                 let mut latest_hold: Option<Timestamp> = None;
-                let mut saw_any_version = false;
 
                 loop {
                     let page = list_version_page(
                         &client, &bucket, Some(physical.as_str()), 1000, markers.as_ref(), &key_owned,
                     ).await?;
                     let next = VersionMarkers::after(&page, markers.as_ref(), &key_owned)?;
-                    let targets = NativeVersion::listed(&page)
-                        .filter(|version| version.key == Some(physical.as_str()))
-                        .map(|version| version.valid_id().map(str::to_owned));
-                    for version_id in targets {
-                        saw_any_version = true;
-                        let mut del = client.delete_object().bucket(&bucket).key(physical.as_str());
-                        if let Some(vid) = &version_id {
-                            del = del.version_id(vid);
+                    let mut targets = Vec::new();
+                    for entry in NativeVersion::listed(&page) {
+                        let name = entry.key.filter(|name| !name.is_empty()).ok_or_else(|| Error::Remote {
+                            key: key_owned.to_string(), message: "S3 version inventory lacks a key".into(),
+                        })?;
+                        if name != physical.as_str() {
+                            continue;
                         }
-                        match del.send().await {
+                        // The null version is a delete selector, but cannot prove durable identity.
+                        let vid = entry.version.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
+                            key: key_owned.to_string(), message: "S3 erasure lacks a version identifier".into(),
+                        })?;
+                        targets.push(vid);
+                    }
+                    for vid in targets {
+                        match client.delete_object().bucket(&bucket).key(physical.as_str()).version_id(vid).send().await {
                             Ok(_) => {}
                             Err(error) if sdk_status(&error) == Some(403) => {
                                 // Check whether this 403 is an active Object Lock retention hold.
-                                if let Some(vid) = &version_id {
+                                if vid != "null" {
                                     if let Ok(ret) = client
                                         .get_object_retention()
                                         .bucket(&bucket)
@@ -1328,15 +1333,6 @@ impl BlobRetirement for S3BlobStore {
                     markers = next;
                     if markers.is_none() {
                         break;
-                    }
-                }
-
-                if !saw_any_version {
-                    // Unversioned bucket fallback: delete current key directly if present.
-                    match client.delete_object().bucket(&bucket).key(physical.as_str()).send().await {
-                        Ok(_) => {}
-                        Err(error) if condition_status(&error) == Some(404) => {}
-                        Err(error) => return Err(map_sdk_error(&key_owned, error)),
                     }
                 }
 
@@ -1405,7 +1401,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fork_allocation_sends_no_s3_upload_part() {
+    async fn fork_allocation_sends_no_s3_upload_part_and_erasure_targets_only_listed_versions() {
         use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
         use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
         use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
@@ -1452,12 +1448,38 @@ mod tests {
                 ("POST /test-bucket/fork?uploads", "", "<InitiateMultipartUploadResult><UploadId>fixture-upload</UploadId></InitiateMultipartUploadResult>"),
                 ("PUT /test-bucket/fork?", "ETag: \"fixture-part\"\r\n", ""),
                 ("POST /test-bucket/fork?uploadId=fixture-upload", "", "<CompleteMultipartUploadResult><ETag>\"fixture-unit\"</ETag></CompleteMultipartUploadResult>"),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>fork</Key><VersionId>data</VersionId></Version>",
+                    "<DeleteMarker><Key>fork</Key><VersionId>marker</VersionId></DeleteMarker></ListVersionsResult>",
+                )),
+                ("DELETE /test-bucket/fork?versionId=data", "", ""),
+                ("DELETE /test-bucket/fork?versionId=marker", "", ""),
+                ("GET /test-bucket?versions", "", "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>"),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>forked</Key><VersionId>other</VersionId></Version></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>fork</Key><VersionId>data</VersionId></Version>",
+                    "<DeleteMarker><VersionId>unknown</VersionId></DeleteMarker></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>fork</Key></Version></ListVersionsResult>",
+                )),
+                ("GET /test-bucket?versions", "", concat!(
+                    "<ListVersionsResult><IsTruncated>false</IsTruncated>",
+                    "<Version><Key>fork</Key><VersionId>null</VersionId></Version></ListVersionsResult>",
+                )),
+                ("DELETE /test-bucket/fork?versionId=null", "", ""),
             ];
             for (method_and_path, headers, body) in replies {
                 let mut head = Vec::new();
                 while !head.ends_with(b"\r\n\r\n") { head.push(connection.read_u8().await.unwrap()); }
                 let head = String::from_utf8(head).unwrap();
-                let request = head.lines().next().unwrap().replace("/?", "?");
+                let request = head.lines().next().unwrap().replace("/?", "?").replace("?x-id=DeleteObject&", "?");
                 assert!(request.starts_with(method_and_path), "{request}");
                 let size = head.lines().find_map(|line| {
                     line.to_ascii_lowercase().strip_prefix("content-length:")?.trim().parse::<usize>().ok()
@@ -1499,6 +1521,12 @@ mod tests {
             let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap();
             assert!(matches!(result, CreateOutcome::Created(_)));
             assert_eq!(parts.load(Ordering::SeqCst), 1);
+            assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+            assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+            assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+            assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+            assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
         };
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
     }
