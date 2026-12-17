@@ -3317,7 +3317,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P6-01-consumer-checks Re-point the shell checks that name Logkeeper's deleted time floor
 
 - status: todo
-- note: due with the RTDB commit that follows Logkeeper `fc93ff69`. Until then the checks match the source.
+- note: due now. RTDB `307a09d65c` pins Logkeeper `0e88a5c3` and follows the deletion, so these checks no longer match the source.
 - files: `verification/rtdb/shells/{append-witness,fired-row-dues,group-commit,reclaim-wiring,terminal-successor}.json`, `verification/rtdb/shell_tests/{writer,reclamation,history}.py`.
 - obligation: `Stamps::time_floor()` reads `Stamps::latest()`, and `DurablePoint::Checkpoint { checkpoint, .. }` reads `DurablePoint::Checkpoint(checkpoint)`. Re-point the patterns without loosening them, and keep each mutation's meaning: `latest` replaced by `earliest` must still fail.
 
