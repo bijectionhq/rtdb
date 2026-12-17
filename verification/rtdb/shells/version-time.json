@@ -173,7 +173,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a fork by time records its resolved version in the birth image": "Some\\(\\(version, time\\)\\) => ForkCut::Exact \\{\\s*position: version\\.0,\\s*time,\\s*cap: self\\.point\\.cap,\\s*valid_time: self\\.valid_time,?\\s*\\},[\\s\\S]*?let version = opened\\.cut\\(\\)\\.version\\(\\);\\s*let time = opened\\.recorded_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\);[\\s\\S]*?Ok\\(\\(opened\\.effective_cap\\(\\), exact, head\\.meta\\.readable_window\\(\\)\\)\\)"
+        "a fork by time records its resolved version in the birth image": "Some\\(ExactFork \\{ version, time, valid_time \\}\\) => ForkCut::Exact \\{\\s*position: version\\.0,\\s*time,\\s*cap: self\\.point\\.cap,\\s*valid_time,\\s*\\},\\s*None => ForkCut::Head,\\s*\\}[\\s\\S]*?let version = opened\\.cut\\(\\)\\.version\\(\\);\\s*let time = opened\\.recorded_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\);[\\s\\S]*?Ok\\(\\(opened\\.effective_cap\\(\\), exact, head\\.meta\\.readable_window\\(\\)\\)\\)"
       }
     },
     {

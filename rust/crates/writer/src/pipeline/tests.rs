@@ -2388,7 +2388,7 @@ async fn an_exact_fork_covers_an_untimed_position_after_an_equal_catalog_image()
 
     let from = rtdb_fold_persisted::persisted::history::ForkFrom::Position(version.0);
     let fork = writer.forks().fork_root(CHILD, from).await.unwrap();
-    assert_eq!(fork.exact, Some((version, written.system_time)));
+    assert_eq!(fork.exact(), Some((version, written.system_time)));
     let registered = writer.state().root_publishes.clone().unwrap().1.root_publish;
     assert!(registered.covers_version(version));
     assert_eq!(fork.point.root, registered.root);

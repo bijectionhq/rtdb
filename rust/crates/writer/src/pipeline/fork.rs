@@ -117,9 +117,15 @@ impl Projection<'_> {
 pub struct ChildBasis {
     pub point: PinnedRoot,
     pub parent: Checkpoint,
-    pub exact: Option<(Version, Timestamp)>,
-    pub valid_time: Option<Timestamp>,
+    exact: Option<ExactFork>,
     pub birth_time: Timestamp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ExactFork {
+    version: Version,
+    time: Timestamp,
+    valid_time: Option<Timestamp>,
 }
 
 impl ChildBasis {
@@ -128,9 +134,8 @@ impl ChildBasis {
         self
     }
 
-    pub fn with_valid_time(mut self, valid_time: Timestamp) -> Self {
-        self.valid_time = Some(valid_time);
-        self
+    pub(super) fn exact(&self) -> Option<(Version, Timestamp)> {
+        self.exact.map(|cut| (cut.version, cut.time))
     }
 
     /// The basis the child's head is adopted on.
@@ -142,23 +147,15 @@ impl ChildBasis {
         RegisteredRetainedRoot::require(store, Uuid::from_u128(self.parent.db.db.0), Lsn(self.point.at), self.point.root).await
     }
 
-    fn cut(&self) -> ForkCut {
+    pub(super) fn cut(&self) -> ForkCut {
         match self.exact {
-            Some((version, time)) => ForkCut::Exact {
+            Some(ExactFork { version, time, valid_time }) => ForkCut::Exact {
                 position: version.0,
                 time,
                 cap: self.point.cap,
-                valid_time: self.valid_time,
+                valid_time,
             },
-            None => match self.valid_time {
-                Some(valid_time) => ForkCut::Exact {
-                    position: self.point.at,
-                    time: self.birth_time,
-                    cap: self.point.cap,
-                    valid_time: Some(valid_time),
-                },
-                None => ForkCut::Head,
-            },
+            None => ForkCut::Head,
         }
     }
 
@@ -228,7 +225,7 @@ impl Forks<'_> {
         let fork = origin.fork(origin.cut(), window);
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let head = open_fork(child, registered, fork.as_of(), origin.exact, fork.valid_time(), fork.birth_time, &self.database.catalogs).await?;
+        let head = open_fork(child, registered, fork.as_of(), origin.exact(), fork.valid_time(), fork.birth_time, &self.database.catalogs).await?;
         check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), cut)?;
         self.filtered_root(child, fork, &origin.parent, parent_root, head, filter, cut, staging).await
     }
@@ -637,7 +634,8 @@ impl Forks<'_> {
             let (at, root) = registered.identity();
             let (parent, cap, exact, window) = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let birth_time = self.database.keeper_time().await?.upper();
-            Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, valid_time, birth_time })
+            let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
+            Ok(ChildBasis { point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, birth_time })
         }).await
     }
 
@@ -675,7 +673,7 @@ impl Forks<'_> {
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let registered = self.registered_root(root.root_publish.through, root.root_publish.root).await?;
             let (point, _) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
-            let basis = ChildBasis { point, parent: durable.clone(), exact: None, valid_time: None, birth_time };
+            let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database, inherited: None }, point.window)?.with_birth_custody_edep(custody_edep)?;
             let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
@@ -699,7 +697,8 @@ impl Forks<'_> {
             let valid_time = from.valid_time();
             let (point, exact) = self.fork_over(registered, &image, child, from).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
-            Ok(ChildBasis { point, parent, exact, valid_time, birth_time })
+            let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
+            Ok(ChildBasis { point, parent, exact, birth_time })
         }).await
     }
 
@@ -915,9 +914,14 @@ mod bitemporal_o1_tests {
         assert!(later > cut.system_time);
         let error = parent.forks().fork_root(CHILD, at(later)).await.unwrap_err();
         assert_eq!(error.code, crate::errors::FORK_PARENT);
-        let basis = parent.forks().fork_root(CHILD, at(cut.system_time)).await.unwrap();
-        assert_eq!(basis.exact, Some((cut.basis.version(), cut.system_time)));
-        assert_eq!(basis.valid_time, Some(Timestamp(75)));
+        let basis = parent.forks().fork_root(CHILD, at(cut.system_time)).await.unwrap().with_birth_time(Timestamp(900));
+        let image = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        let ColdRoot::Fork(root) = image.decode().unwrap() else { panic!("expected fork") };
+        assert_eq!(root.birth_time, Timestamp(900));
+        let inherited = root.cut.exact().unwrap();
+        assert_eq!((inherited.position, inherited.time), (cut.basis.position(), cut.system_time));
+        assert_eq!(basis.exact(), Some((cut.basis.version(), cut.system_time)));
+        assert_eq!(inherited.valid_time, Some(Timestamp(75)));
     }
 
     #[tokio::test]
@@ -946,7 +950,7 @@ mod bitemporal_o1_tests {
             valid_time: Timestamp(200),
         };
         let basis = parent.forks().fork_root(CHILD, from).await.unwrap();
-        assert_eq!(basis.valid_time, Some(Timestamp(200)));
+        assert_eq!(basis.cut().exact().unwrap().valid_time, Some(Timestamp(200)));
         let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
         let ColdRoot::Fork(decoded) = forked.decode().unwrap() else { panic!("expected ForkRoot") };
         assert_eq!(decoded.valid_time(), Some(Timestamp(200)));

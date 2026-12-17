@@ -3403,8 +3403,8 @@ async fn a_bitemporal_head_fork_pins_the_rolled_end_before_the_new_boundary_reco
     assert_ne!(rolled.id, old.id);
     let end = writer.state().stream.version(rolled.genesis.predecessor_end()).unwrap();
     assert_eq!(end, first.basis.version());
-    assert_eq!(basis.exact, Some((end, first.system_time)));
-    assert_eq!(basis.valid_time, Some(Timestamp(75)));
+    assert_eq!(basis.exact(), Some((end, first.system_time)));
+    assert_eq!(basis.cut().exact().unwrap().valid_time, Some(Timestamp(75)));
 }
 
 #[tokio::test]
