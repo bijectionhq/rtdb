@@ -906,6 +906,8 @@ entity TypedChangeFeed {
     -- A row change carries the readable before images over the valid-time slices replaced by the event and the readable put image, in ascending commit groups.
     -- The hosted and embedded feeds apply the same interest projection to these images.
     -- The place index probes row id, equality prefixes and ordered keyset intervals using both before and put images.
+    -- A small conjunctive id membership can post each distinct id before any matching row exists.
+    -- Retirement removes every posting, and unindexed membership still participates in residual selection.
     -- Each candidate still runs the full selection under its own authority; a put leaving the selection with an admitted before image is delivered as a delete.
     -- A keys-only interest skips a delete when its row id alone disproves the selection, even without a readable predecessor.
     -- Unknown fields cannot disprove a match and an erased address never participates in this pruning.

@@ -8,14 +8,14 @@ use rtdb_typed::{
 use super::{InterestId, intervals::{Bounds, Intervals}};
 
 pub(super) enum Shape {
-    Id(Arc<[u8]>),
+    Ids(Vec<Arc<[u8]>>),
     Equality { columns: Arc<[String]>, values: Arc<[Value]> },
     Keyset { order: Arc<[OrderKey]>, bounds: Bounds },
     Residual,
 }
 
 impl Shape {
-    pub(super) fn of(filter: Option<&Filter>) -> Self {
+    pub(super) fn of(filter: Option<&Filter>, destinations: usize) -> Self {
         let mut terms: Vec<_> = filter.into_iter().collect();
         let mut equality = BTreeMap::new();
         let mut ranges = BTreeMap::<&[OrderKey], (Option<&Keyset>, Option<&Keyset>)>::new();
@@ -23,7 +23,16 @@ impl Shape {
             match term {
                 Filter::And(and) => terms.extend(and),
                 Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) } =>
-                    return Self::Id(Arc::from(id.as_slice())),
+                    return Self::Ids(vec![Arc::from(id.as_slice())]),
+                // Bound extra postings per registration, including the place fanout.
+                // Larger lists still use the remaining conjuncts or the residual bucket.
+                Filter::In { column: Column::Id, values }
+                    if destinations <= 1 && (1..=4).contains(&values.len()) =>
+                {
+                    if let Some(ids) = term.pinned_ids() {
+                        return Self::Ids(ids.into_iter().map(Arc::from).collect());
+                    }
+                }
                 Filter::Compare { column: Column::Field(column), op: Compare::Eq, value } if !value.is_null() => {
                     equality.insert(column, value);
                 }
@@ -73,7 +82,9 @@ impl PlaceInterests {
     pub(super) fn insert(&mut self, id: InterestId, shape: &Shape) {
         self.all.insert(id);
         match shape {
-            Shape::Id(key) => { self.by_id.entry(Arc::clone(key)).or_default().insert(id); }
+            Shape::Ids(keys) => {
+                for key in keys { self.by_id.entry(Arc::clone(key)).or_default().insert(id); }
+            }
             Shape::Equality { columns, values } => {
                 self.by_equality.entry(Arc::clone(columns)).or_default().entry(Arc::clone(values)).or_default().insert(id);
             }
@@ -87,10 +98,12 @@ impl PlaceInterests {
     pub(super) fn remove(&mut self, id: InterestId, shape: &Shape) {
         self.all.remove(&id);
         match shape {
-            Shape::Id(key) => {
-                let ids = self.by_id.get_mut(key).expect("a point interest holds its posting");
-                ids.remove(&id);
-                if ids.is_empty() { self.by_id.remove(key); }
+            Shape::Ids(keys) => {
+                for key in keys {
+                    let ids = self.by_id.get_mut(key).expect("a point interest holds its posting");
+                    ids.remove(&id);
+                    if ids.is_empty() { self.by_id.remove(key); }
+                }
             }
             Shape::Equality { columns, values } => {
                 let prefixes = self.by_equality.get_mut(columns).expect("an equality interest holds its prefix");

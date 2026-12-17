@@ -289,7 +289,7 @@ impl<A> InterestIndex<A> {
         }
         let entry = self.authorities.get_mut(&handle).expect("the interest authority was admitted");
         let shape = target.selection().map(|selection| {
-            let shape = Shape::of(selection.filter.as_ref());
+            let shape = Shape::of(selection.filter.as_ref(), selection.places.len() + selection.families.len());
             let table = self.tables.entry(selection.table.clone()).or_default();
             if selection.every_place() {
                 table.every_place.insert(id, &shape);
@@ -599,6 +599,34 @@ mod tests {
     }
 
     #[test]
+    fn membership_posts_absent_ids_once_and_unregisters_each_posting() {
+        use rtdb_typed::{filter::{Column, Filter}, model::{Row, ValidTime, Value}};
+
+        let mut index = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        for (interest, ids) in [(1, vec![1, 2, 1]), (2, vec![2, 3]), (3, vec![3; 5])] {
+            let mut selected = selection("items", &[b"home"], &[]);
+            selected.filter = Some(Filter::In {
+                column: Column::Id, values: ids.into_iter().map(|id| Value::Id(vec![id])).collect(),
+            });
+            index.register(interest, selected, 0, None).unwrap();
+        }
+        let candidates = |index: &InterestIndex, id| {
+            let row = Arc::new(Row {
+                id: vec![id], place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+                expires: None, columns: BTreeMap::new(),
+            });
+            index.reading(&table("items"), b"home", Some((&row.id, &[], &row))).map(|(id, ..)| id).collect::<Vec<_>>()
+        };
+        assert_eq!(candidates(&index, 1), [1, 3]);
+        assert_eq!(candidates(&index, 2), [1, 2, 3]);
+        assert_eq!(candidates(&index, 4), [3]);
+        assert_eq!(reading(&index, "items", b"home"), [1, 2, 3]);
+        assert!(index.unregister(1));
+        assert_eq!(candidates(&index, 1), [3]);
+        assert_eq!(candidates(&index, 2), [2, 3]);
+    }
+
+    #[test]
     fn shaped_candidates_preserve_the_linear_projection_for_generated_puts() {
         use rtdb_typed::{
             changes::{ChangeAction, RowChange},
@@ -616,7 +644,7 @@ mod tests {
         for id in 0..192u64 {
             let score = (id * 73 % 23) as i64;
             let order = vec![OrderKey { column: Column::Field("score".into()), descending: id % 2 == 0 }];
-            let filter = match id % 6 {
+            let filter = match id % 7 {
                 0 => Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![(id % 17) as u8]) },
                 1 => equal(score),
                 2 => Filter::And(vec![equal(score), prefix.clone()]),
@@ -627,6 +655,10 @@ mod tests {
                         Filter::Keyset { key: Keyset::of(&order, &row(5, scores[1], "")), order, side: KeysetSide::Through },
                     ])
                 }
+                5 => Filter::And(vec![
+                    Filter::In { column: Column::Id, values: vec![Value::Id(vec![(id % 17) as u8]), Value::Id(vec![5])] },
+                    prefix.clone(),
+                ]),
                 _ => Filter::Or(vec![prefix.clone(), equal(score)]),
             };
             let mut selected = selection("items", &[b"home"], &[]);
