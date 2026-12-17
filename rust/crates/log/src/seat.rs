@@ -872,7 +872,9 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
     Ok(())
 }
 
-fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis: &RootBasis) -> bool {
+/// Whether a loss successor of `lost` born on `child_basis` continues exactly `durable`, the point the loss declares. The
+/// successor's first seat requires it of the sealed End, and a declared loss requires it before it seals one.
+pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis: &RootBasis) -> bool {
     match (durable, child_basis) {
         (DurablePoint::Empty, RootBasis::Empty) => true,
         (DurablePoint::Checkpoint { checkpoint, .. }, RootBasis::Fork { parent, cap }) => {

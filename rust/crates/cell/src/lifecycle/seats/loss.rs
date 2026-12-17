@@ -25,6 +25,17 @@ impl Seats {
         }
         let durable = self.loss_durable(db, &current).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
+        // The successor was born from its own read of the durable point. An End over another point would leave a
+        // successor whose first seat always refuses, so nothing is declared.
+        let born = self.observe(successor).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if !matches!(&born.head.value, Head::Cold(image)
+            if rtdb_log::seat::matches_loss_basis(DatabaseId::from(db.0), &durable.0, &image.basis))
+        {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!(
+                "{db}'s durable point is not the one its loss successor {successor} was born from; nothing was declared, \
+                 declare the loss again to a new successor",
+            )));
+        }
         let continued = Continued {
             successor: log_address::successor_ref(self.own.scope.pool.clone(), successor.0),
             root: durable.1,

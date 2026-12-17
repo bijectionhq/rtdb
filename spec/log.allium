@@ -569,6 +569,7 @@ rule RecordDeclaredLoss {
     -- The certified lost end is the durable point's position, and it reaches the hot segment's base minus one, the end of every segment a quorum sealed (Lean Ideal.Step.declareLoss hcov).
     -- Logkeeper refuses a lower point InvalidBasis (law::loss_covers, DurablePoint::covers); its predecessor walk refuses on an unreadable predecessor, an exhausted walk, or a found checkpoint that fails verification, and never falls back to the birth basis below it.
     -- The cell judges the same cover (cell/src/decide.rs loss_cover) before it writes a successor root or sends the seal.
+    -- The birth and the seal each read the durable point. The cell seals only when the successor's birth basis is the point the End declares (rtdb_log seat::matches_loss_basis), the rule the successor's first seat applies.
     -- A point below a sealed predecessor's end is first recovered without a writer (RecoverWriterlessBoundary); LOSS_UNCOVERED is refused only when no sealed segment backs the gap.
     -- The loss evidence names only the hot segment's members, so a sealed predecessor's records, held by keepers no evidence names, are never discarded.
     -- The durable point is the newest checkpoint over the listed root objects and every root the database owns by record: its root register's published roots and each root a live fork edge pins (fold-persisted durable_roots::durable_point, newest_owned_checkpoint).
