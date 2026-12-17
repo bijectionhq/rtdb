@@ -158,6 +158,17 @@ fn a_loss_needs_two_named_members_confirmed_terminated() {
 }
 
 #[test]
+fn a_loss_continues_only_a_durable_point_at_its_hot_frontier() {
+    let code = |result: Result<()>| result.unwrap_err().code.name;
+    // On the first segment nothing was sealed above the birth basis.
+    assert!(loss_cover("a", db(1), &DurablePoint::Empty, Some(Lsn(1))).is_ok());
+    // A segment based at 11 continues one a quorum sealed through 10: the empty birth basis would discard 1..10.
+    assert_eq!(code(loss_cover("a", db(1), &DurablePoint::Empty, Some(Lsn(11)))), "rtdb.multi/loss-uncovered");
+    // Over an End the seal already fixed the point.
+    assert!(loss_cover("a", db(1), &DurablePoint::Empty, None).is_ok());
+}
+
+#[test]
 fn a_window_is_within_the_history_policy_cap() {
     let restricted = HistoryPolicy::new(Duration::from_secs(86_400), Duration::from_secs(86_400)).unwrap();
     let default_policy = HistoryPolicy::default();

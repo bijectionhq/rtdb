@@ -22,7 +22,7 @@ impl Seats {
         if current.head.version.0 != version {
             return Err(head_moved(db, format!("expected version {version}, found {}", current.head.version.0)));
         }
-        let durable = self.durable(db).await?
+        let durable = self.loss_durable(db, &current.head.value).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let continued = Continued {
             successor: log_address::successor_ref(self.own.scope.pool.clone(), successor.0),
@@ -55,12 +55,28 @@ impl Seats {
         }
     }
 
-    /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root.
-    /// The segment above that cut can be unavailable.
+    /// What a declared loss of `db` over `head` continues: `db`'s durable point ([`Self::durable`]), judged by
+    /// [`decide::loss_cover`] against `head`'s hot segment before any successor root or seal.
+    async fn loss_durable(&self, db: Db, head: &Head) -> Result<Option<(DurablePoint, Bytes)>> {
+        let point = self.durable(db).await?;
+        if let Some((durable, _)) = &point {
+            let hot_base = match head {
+                Head::Hot { genesis, .. } => Some(genesis.base),
+                _ => None,
+            };
+            decide::loss_cover(&db.to_string(), db, durable, hot_base)?;
+        }
+        Ok(point)
+    }
+
+    /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root, which
+    /// reaches every position a quorum sealed ([`Self::loss_durable`]). The hot segment above that cut can be
+    /// unavailable.
     pub(super) async fn loss_successor_root(
         &self, lost: Db, successor: Db, custody_edep: Option<u64>,
     ) -> Result<(Bytes, RootBasis)> {
-        let (durable, _) = self.durable(lost).await?
+        let observed = self.observe(lost).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let (durable, _) = self.loss_durable(lost, &observed.head.value).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;

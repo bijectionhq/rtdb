@@ -2544,3 +2544,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - `verification/rtdb/shells/append-witness.json` and `fired-row-dues.json`: `DeadlineAppendFailure::Unknown\\(AttemptError::SegmentLog\\(SegmentLogError::Corrupted\\)\\)` and `DeadlineAppendFailure::Unknown\\(AttemptError::SegmentLog\\(SegmentLogError::Unavailable\\)\\)` → `AttemptError::MayHold` in both.
   - New require for `group-commit.json` on `rust/crates/writer/src/pipeline/writer/recovery.rs`: `wrap_interrupted: failure == AttemptFailureKind::MayHold \\|\\| !\\(flush_pressure \\|\\| definite\\),` and `AttemptError::MayHold\\(_\\) => Self::MayHold,`.
 - Verify: `cargo test --locked -p rtdb-writer recovery::tests`, `cargo test --locked -p rtdb-value error::tests`, `cargo test --locked -p rtdb-host --features hosted --test flight v1_contract`, and the shell gate after re-pointing, on the shared build core.
+
+## P3-09-loss-cover A declared loss continues a durable point at its hot frontier
+
+- status: todo
+- files: Logkeeper `law/src/acceptance.rs` (`loss_covers`), `contract/src/basis.rs` (`DurablePoint::{through, covers}`), `src/seal_plan.rs` (`check_seal_inputs`, `BirthLoss::finish`), `src/log/heads.rs` (`birth_durable_point`); RTDB `rust/crates/cell/src/decide.rs` (`loss_cover`, `loss_uncovered`), `rust/crates/cell/src/lifecycle/seats/loss.rs` (`loss_durable`, `declare_lost`, `loss_successor_root`).
+- obligation: Every `End{Lost}` the production seal commits over `Hot S` has a durable point whose position is at least `S.base - 1`, so it is the image of a Lean `Ideal.Step.declareLoss` with `hcov : s.frontier ≤ c.through`, and `loss_rpo`'s clause (every acknowledged record of every other segment is at or below `through`) holds in production.
+  The RTDB successor root is written only from a point that satisfies the same judgment, so `RecordDeclaredLoss` (`certified_lost_end >= sealed_through`) and `DeclaredLossCoversSuffix` are enforced, not assumed.
+  Logkeeper owns the rule and its Lean and Verus obligation (Logkeeper PROOF-TASKS `LOSS-COVER`); this task composes it into "Declared loss statement under attested silence" as a premise discharged by source.
+- maps-to: `spec/log.allium` `RecordDeclaredLoss`, `DeclaredLossCoversSuffix`; `spec/rtdb.allium` `DeclaredLoss` (`s.cut <= s.loss.segment.lost_end` and the lost prefix).
+- negative controls: `loss_cover` answering `Ok` for any point must fail `a_loss_continues_only_a_durable_point_at_its_hot_frontier` (RTDB `decide/tests.rs`); Logkeeper controls (a) to (c) of `LOSS-COVER`.
+  Paired history: S1 holds 1..10 acknowledged, a failover fences S1 at 10 and installs S2 at base 11 with no checkpoint, S2's members are terminated and named; before the change the successor was born `Empty` and 1..10 were discarded while S1's keepers still held them; after it the loss is refused until a checkpoint through 10 exists.
+- residual: no production act publishes a checkpoint through a sealed predecessor's end once the hot segment's quorum is gone (the writer's boundary root needs its seat); until one exists, such a database is refused a declared loss rather than losing sealed records. Owner: 03 (durable prefix) with 09.
+- note: Phase 3 lane 09. Nothing was proved, built or run.

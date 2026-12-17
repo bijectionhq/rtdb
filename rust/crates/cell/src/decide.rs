@@ -13,7 +13,7 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_cell_records::records::HistoryPolicy;
 use rtdb_value::coord::Version;
 use logkeeper_contract::{
-    Checkpoint, DbId, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
+    Checkpoint, DbId, DurablePoint, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
@@ -415,6 +415,25 @@ pub fn not_hot(name: &str) -> Anomaly {
 
 pub fn successor_ended(successor: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again"))
+}
+
+/// Whether a declared loss of `name`'s database `db` may continue `durable`: while the head is `Hot` on a segment based
+/// at `hot_base`, the point must reach `hot_base - 1`, the end of every segment a quorum sealed (Logkeeper
+/// `DurablePoint::covers`, Lean `Ideal.Step.declareLoss` `hcov`). Over an `End` (`None`) the seal already fixed it.
+pub fn loss_cover(name: &str, db: Db, durable: &DurablePoint, hot_base: Option<Lsn>) -> Result<()> {
+    match hot_base {
+        Some(base) if !durable.covers(base) => Err(loss_uncovered(name, db, durable.through(), base)),
+        _ => Ok(()),
+    }
+}
+
+/// A declared loss of `name`'s database `db` whose durable point, ending at `through`, is below the frontier of its
+/// hot segment based at `base`: the end of a segment a quorum sealed, whose keepers the evidence does not name.
+pub fn loss_uncovered(name: &str, db: Db, through: Lsn, base: Lsn) -> Anomaly {
+    let frontier = base.0.saturating_sub(1);
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCOVERED, format!("{name} ({db}) cannot be declared lost yet: its newest durable point ends at {}, \
+                 below {frontier}, the end of a segment a quorum sealed whose keepers still hold its records. Nothing was declared and no successor \
+                 was born; publish a checkpoint through {frontier}, then declare the loss again", through.0))
 }
 
 pub fn not_lost(name: &str, db: Db) -> Anomaly {

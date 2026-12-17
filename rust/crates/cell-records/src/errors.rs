@@ -58,6 +58,9 @@ pub const LOSS_NOT_HOT: Code = Code::new("rtdb.multi/loss-not-hot", Kind::Incorr
 pub const LOSS_REFUTED: Code = Code::new("rtdb.multi/loss-refuted", Kind::Conflict(ConflictKind::LossRefuted));
 /// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
 pub const LOSS_SUCCESSOR_ENDED: Code = Code::new("rtdb.multi/loss-successor-ended", Kind::Unavailable(UnavailableKind::Unavailable));
+/// The code of a loss whose newest durable point ends below the end of a segment a quorum sealed (Logkeeper
+/// `DurablePoint::covers`): its live keepers still hold those records, so nothing was declared or born.
+pub const LOSS_UNCOVERED: Code = Code::new("rtdb.multi/loss-uncovered", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LOSS_UNCONFIRMED: Code = Code::new("rtdb.multi/loss-unconfirmed", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const STALE_WORK_BOUND_LOWERED: Code = Code::new("rtdb/stale-work-bound-lowered", Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered));
 pub const MASKS_CHANGED: Code = Code::new("rtdb.census/masks-changed", Kind::Busy(BusyKind::Busy));
