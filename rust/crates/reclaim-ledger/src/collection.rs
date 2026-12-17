@@ -743,17 +743,25 @@ pub fn segment_collection_frontier(
     logkeeper_contract::Lsn(through.min(unsettled).max(already_collected.0))
 }
 
-/// The extent of one segment of an ended log. A segment whose genesis no keeper answers for begins the log exactly when it
-/// starts at the first position the database could write, since nothing of its own lies before that.
-fn terminal_extent(candidate: &rtdb_log::database_scope::TerminalSegment, first_own: u64) -> SegmentExtent {
+/// The first log position a database could write, where its lineage alone proves it. A database with no recorded parent
+/// starts at 1. Any other starts past the log cut it was born at, which its lineage does not record: `source_through` is
+/// a version, and the birth object that holds the cut is swept before an ended log is retired.
+fn first_own_position(born: Option<&lineage::Parent>) -> Option<u64> {
+    born.is_none().then_some(1)
+}
+
+/// The extent of one segment of an ended log. A segment whose genesis no keeper answers for begins the log only when it
+/// starts at the proven first position, since nothing of the database's own lies before that. Otherwise the tile stays
+/// open rather than claim that no older segment exists.
+fn terminal_extent(candidate: &rtdb_log::database_scope::TerminalSegment, first_own: Option<u64>) -> SegmentExtent {
     match candidate.opened() {
         Some(segment) => SegmentExtent::fenced(&segment.genesis, candidate.end()),
         None => named_extent(candidate.base().0, candidate.end().0, first_own),
     }
 }
 
-fn named_extent(base: u64, end: u64, first_own: u64) -> SegmentExtent {
-    SegmentExtent { base, end, begins_log: base == first_own }
+fn named_extent(base: u64, end: u64, first_own: Option<u64>) -> SegmentExtent {
+    SegmentExtent { base, end, begins_log: first_own == Some(base) }
 }
 
 /// What the drop journal says of a log that ended in a declared loss.
@@ -1367,7 +1375,7 @@ impl<'a> CollectionRecords<'a> {
             TerminalSegments::Local(local) => local,
         };
         let born = lineage::lineage(self.store, log.database()).await?.born_of;
-        let first_own = born.map_or(1, |birth| birth.source_through.saturating_add(1));
+        let first_own = first_own_position(born.as_ref());
         let journalled: BTreeMap<_, _> = self.segment_retirements(log.database()).await?.into_iter()
             .map(|(segment, record)| (segment, record.extent)).collect();
         let mut pending = Vec::new();
@@ -1652,6 +1660,7 @@ mod tests {
     use super::*;
 
     /// F5-10: with every keeper gone, a sealed predecessor known only by name closes the tile when nothing lies before it.
+    /// F5-11: a fork's recorded birth version is no log position, so one equal to the segment's base proves nothing.
     #[test]
     fn an_unread_predecessor_closes_the_tile_only_from_the_first_own_position() {
         let settled = SegmentRetirementState::Settled(rtdb_log::WitnessedDeadline::from_micros(5));
@@ -1662,9 +1671,13 @@ mod tests {
                 row(2, SegmentExtent { base: 11, end: 20, begins_log: false }),
             ])
         };
-        assert!(tile(1, 1).is_some(), "a founder's log starts at 1");
-        assert!(tile(8, 8).is_some(), "a fork's log starts past its birth cut");
-        assert!(tile(6, 1).is_none(), "an older segment is not accounted for");
+        let founder = first_own_position(None);
+        assert!(tile(1, founder).is_some(), "a founder's log starts at 1");
+        assert!(tile(6, founder).is_none(), "an older segment is not accounted for");
+        let born = lineage::Parent {
+            database: Uuid::from_u128(9), birth: lineage::Birth::Fork { at: 7, as_of: None }, source_through: 7, t_birth_hi: None,
+        };
+        assert!(tile(8, first_own_position(Some(&born))).is_none(), "version 7 is not the log cut the fork was born at");
     }
 
     /// P5-10-lost-log-destruction: a segment lost above the durable point has an empty extent, and its drop still counts.

@@ -202,7 +202,7 @@ rule EraseFrameDestruction {
     -- The control record committed with the loss names the lost segment.
     -- Once the successor has its own published root or has ended, and the release is admitted, the lost segment and every sealed predecessor still live are dropped under the same journal.
     -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis no keeper answers for is still named by its checked successor, and its key is deleted by that name.
-    -- What lies before such a predecessor is unknown unless it starts at the database's first own position, so an older segment the journal does not hold stays a reported hold.
+    -- What lies before such a predecessor is unknown unless the database has no recorded parent and the predecessor starts at position 1, so an older segment the journal does not hold stays a reported hold.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
     when: EraseFrameReview(erase, member, frames_through, destroyed_through)
 

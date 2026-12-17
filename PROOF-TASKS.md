@@ -2736,9 +2736,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
   1. Naming. A committed `End{Lost}` selects a control record whose `segment` is the hot genesis the loss was judged over, in the same CAS.
   2. Order. No key of the lost log is deleted through this path before the release is admitted, so the successor rests on a published root that covers the durable point, or has ended.
   3. Completeness. `lost_log = Settled(d)` implies the lost segment's key and the key of every local segment up to `end` are tombstoned in both regions, with every lease past by `d`.
-  5. Unread predecessor. A segment named by its checked successor and never opened is journalled as beginning the log only if its base is the database's first own position, one past `born_of.source_through`, or 1 for a founder. Then no segment holding a frame lies before it.
+  5. Unread predecessor. A segment named by its checked successor and never opened is journalled as beginning the log only if its base is 1 and the database has no recorded parent. Then no segment holding a frame lies before it. For any other database the tile stays open: `born_of.source_through` is a version, not the log cut.
   4. Retention. `lineage::remove` of a released loss implies (3), unless the log has no scoped register or no head.
-- negative controls: journal every unread predecessor as beginning the log; judge the tile without requiring the lost segment's row (its extent can be empty); retire before the successor is rooted; remove the lineage record on a pending row.
+- negative controls: journal every unread predecessor as beginning the log; compare its base with one past `born_of.source_through`; judge the tile without requiring the lost segment's row (its extent can be empty); retire before the successor is rooted; remove the lineage record on a pending row.
 - maps-to: `spec/reclamation.allium` `EraseFrameDestruction`; `spec/log.allium` `RecordDeclaredLoss`.
 - regression sources (unrun): `a_loss_record_yields_only_the_segment_it_carries`, `a_lost_segment_with_no_durable_position_holds_the_tile_until_it_settles`, `an_unread_predecessor_closes_the_tile_only_from_the_first_own_position`. No source drives a loss with scoped registers through release to settlement.
 - Verify: none yet.
