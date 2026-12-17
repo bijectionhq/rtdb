@@ -19,6 +19,8 @@ pub const SQL_INDEX_BUILDING: Code = Code::new("rtdb.sql/index-building", Kind::
 pub const CONSTRAINT_EXISTS: Code = Code::new("rtdb/constraint-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const COPIED_FRAME_AMBIGUOUS: Code =
     Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));
+pub const DEFINITION_AFTER_ROWS: Code =
+    Code::new("rtdb/definition-after-rows", Kind::Incorrect(IncorrectKind::Invalid));
 pub const EMPTY_VALID_TIME: Code = Code::new("rtdb/empty-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ENTRY_METADATA: Code = Code::new("rtdb.tx/entry-metadata", Kind::Fault(FaultKind::Internal));
 pub const FEATURE_REQUIRED: Code = Code::new("rtdb/feature-required", Kind::Unsupported(UnsupportedKind::Unsupported));
