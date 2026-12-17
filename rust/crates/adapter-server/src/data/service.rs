@@ -523,14 +523,28 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
     if !relayed {
         return Err(forbidden_status("A read index requires a pool peer relay"));
     }
-    if values.next().is_some() || request.at != ReadAt::Head || request.describes {
-        return Err(invalid_request_status("A certified head read carries one peer read index"));
+    if values.next().is_some() || request.describes {
+        return Err(invalid_request_status("A certified read carries one peer read index"));
     }
     if covers.next().is_some() || covering.is_some() && request.seal != Some(proto::SealKind::Covering) {
         return Err(invalid_request_status("A peer read index carries at most its requested covering seal"));
     }
     let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid peer read index"))?;
     let basis = Cut::from_bytes(&bytes).map_err(pre)?;
+    // The peer supplies the actual writer tip. Only a scoped exact request
+    // may select an older prefix, and only on the same database.
+    let basis = match request.at {
+        ReadAt::Head => basis,
+        ReadAt::Exact(position) if request.writer_epoch.is_some() && position <= basis.position() => {
+            if request.database != Some(DatabaseId(basis.database_id())) {
+                return Err(invalid_request_status("The requested position belongs to another database"));
+            }
+            Cut::new(basis.database_id(), position)
+        }
+        ReadAt::Exact(_) | ReadAt::AtLeast(_) | ReadAt::Speculative => {
+            return Err(invalid_request_status("The read selector is outside the writer certificate"));
+        }
+    };
     let covering_seal = covering.map(|value| {
         let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid read index covering seal"))?;
         proto::SealEvidence::decode(bytes).map_err(|_| invalid_request_status("Invalid read index covering seal"))
@@ -822,12 +836,11 @@ impl DataService {
         }
     }
 
-    async fn check_certified_delivery(&self, admitted: &Admitted, database: &Reading) -> Result<(), Status> {
-        if let Reading::Replica { read, name, .. } = database
-            && let rtdb_database::ReplicaCut::Certified(basis) = read.cut()
-        {
+    async fn check_replica_delivery(&self, admitted: &Admitted, database: &Reading) -> Result<(), Status> {
+        if let Reading::Replica { attachment, name, .. } = database {
             let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
-            ingress.recheck_certified_read(name, DatabaseId(basis.database_id()), admitted.principal()).await.map_err(pre)?;
+            run(admitted, ingress.recheck_certified_read(name, DatabaseId(attachment.database_id()), admitted.principal()),
+                RefusalEffect::NotApplied).await?.map_err(pre)?;
         }
         Ok(())
     }
@@ -922,7 +935,13 @@ impl DataService {
         request.work = report.clone();
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let speculative = request.at == ReadAt::Speculative;
-        let (reading, held) = if speculative || request.describes {
+        // Structural counters belong to the writer attachment. Never compare
+        // expectations against an independently opened follower's counters.
+        if expect_epochs.is_some() && read_index.is_some() {
+            return Err(invalid_request_status("Structural epochs require the writer attachment"));
+        }
+        let scoped_exact = request.writer_epoch.is_some() && request.at.exact().is_some();
+        let (reading, held) = if speculative || request.describes || expect_epochs.is_some() {
             let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
             match self.at_writer_for(&admitted, &request.name, request.writer_epoch, purpose).await? {
                 Placed::Here(reading, held) => (reading, held),
@@ -930,15 +949,18 @@ impl DataService {
             }
         } else if let Some(index) = read_index {
             self.certified_reader(&admitted, &request, index).await?
-        } else if request.at == ReadAt::Head && let Some(routing) = self.read_indexes() {
+        } else if (request.at == ReadAt::Head || scoped_exact) && let Some(routing) = self.read_indexes() {
             if admitted.origin().relayed {
-                return Err(forbidden_status("A relayed head read requires its writer's read index"));
+                return Err(forbidden_status("A relayed scoped or head read requires its writer's read index"));
             }
             let ask = DecodedReadIndex {
                 name: request.name.clone(), database: request.database, writer_epoch: request.writer_epoch,
                 want_covering_seal: request.seal == Some(proto::SealKind::Covering),
             };
             let (index, fanout) = self.obtain_read_index(&admitted, ask, &request_metadata, routing).await?;
+            if request.at.exact().is_some_and(|position| position > index.basis.position()) {
+                return Err(unavailable_status("The writer has not certified the requested position", RefusalEffect::NotApplied));
+            }
             let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
             return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index), report.clone()).await;
         } else {
@@ -961,6 +983,22 @@ impl DataService {
         let delivery = Arc::new(Mutex::new(None));
         let published_delivery = Arc::clone(&delivery);
         let scoped = reading.writer_epoch.is_some();
+        let trace_page = |service: &DataService, database: &Reading, reply: &proto::ReadReply| {
+            if let Some(proto::read_reply::Outcome::Page(page)) = &reply.outcome
+                && let Some(cut) = &page.cut
+            {
+                let route = match database {
+                    Reading::Catalog(_) => "catalog",
+                    Reading::Replica { read, .. } => match read.cut() {
+                        rtdb_database::ReplicaCut::Certified(_) => "certified",
+                        rtdb_database::ReplicaCut::Exact(_) => "exact",
+                        rtdb_database::ReplicaCut::AtLeast(_) => "at_least",
+                    },
+                };
+                tracing::debug!(node = ?service.ingress().and_then(|ingress| ingress.serving_node()),
+                    route, position = cut.position, "RTDB read page handed to transport");
+            }
+        };
         let reading = Arc::new(reading);
         let release = Arc::clone(&reading);
         let mut replies = Box::pin(verbs::read(
@@ -1015,7 +1053,7 @@ impl DataService {
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
             let _held = (held, charged);
             if first_grant.is_some() || !scoped {
-                service.check_certified_delivery(&admitted, &database).await?;
+                service.check_replica_delivery(&admitted, &database).await?;
             }
             if let Some(grant) = first_grant {
                 let authority = read_release(&admitted, &release).await?;
@@ -1024,15 +1062,17 @@ impl DataService {
             } else if !scoped {
                 service.check_read(&admitted, &database)?;
             }
+            trace_page(&service, &database, &first);
             yield first;
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
-                service.check_certified_delivery(&admitted, &database).await?;
+                service.check_replica_delivery(&admitted, &database).await?;
                 let view = delivery.lock().unwrap().take();
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
                     let authority = read_release(&admitted, &release).await?;
                     service.check_read(&admitted, &database)?;
                     handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;
+                    trace_page(&service, &database, &reply);
                 }
                 yield reply;
             }
@@ -1933,6 +1973,13 @@ mod tests {
             ..Default::default()
         };
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&pinned).unwrap()).is_err());
+        let scoped = proto::ReadRequest { writer_epoch: Some(7), ..pinned };
+        assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&scoped).unwrap()).is_err());
+        let historical = proto::ReadRequest { selector: ReadAt::Exact(40).to_wire(), ..scoped };
+        let decoded = DecodedRead::try_from(&historical).unwrap();
+        assert_eq!(peer_read_index(true, &metadata, &decoded).unwrap().unwrap().basis, Cut::new([2; 16], 40));
+        let foreign = proto::ReadRequest { database_id: Some(to_wire(DatabaseId([3; 16]))), ..historical };
+        assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&foreign).unwrap()).is_err());
         let speculative = proto::ReadRequest {
             database_id: Some(to_wire(DatabaseId([2; 16]))),
             selector: ReadAt::Speculative.to_wire(),

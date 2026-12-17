@@ -511,7 +511,13 @@ It answers exactly that cut, including when it has already applied a newer cut, 
 Before delivery the follower rechecks the live name binding and provisioned access.
 A node without an accepting follower refuses a certified read, while counting the read toward follower scale-out.
 A client-pinned read without a writer epoch uses the caller's min cut or exact position (`ReadConsistency::Bounded`).
-Explicit bounds with a writer epoch and catalog-only calls keep the writer's existing scoped paths.
+For an epoch-bound exact read, the writer certifies its tip and the authenticated follower selects only the requested prefix of that tip in the same database.
+For example, an exact read at 40 with a certified tip of 42 still waits for and answers 40, even if the follower has reached 43.
+A request for 43 against that certificate refuses.
+Minimum cuts with an epoch stay on the writer to admit the requested floor and wait for future commits.
+Structural epoch headers require the writer's own counters, including `gb=17` to observe bucket 17 without comparing it.
+Every replica page rechecks live provisioning and name binding.
+The serving process emits the route and returned position at debug level on page handoff.
 Both `AtLeast` and `Exact` refuse below the live floor, and the admitted capture uses current durable masks.
 An exact mirror rechecks each live masking mark, including the marks of its ancestors, before reusing its captured ledger prefix.
 The writer captures the immutable masks and their ledger mark under one lock alongside the installed head and applied log position.

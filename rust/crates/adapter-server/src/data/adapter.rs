@@ -77,6 +77,9 @@ pub enum WriterPurpose {
 pub trait AdapterIngress: Debug + Send + Sync {
     fn pool(&self) -> &str;
 
+    /// Local pool member identity for operator diagnostics at page handoff.
+    fn serving_node(&self) -> Option<String> { None }
+
     /// Opens a followed handle for a caller-bounded or writer-certified read.
     /// A caller-bounded read at a node may be relayed to a follower.
     async fn reader(
@@ -88,10 +91,12 @@ pub trait AdapterIngress: Debug + Send + Sync {
     fn read_indexes(&self) -> Option<&dyn ReadIndexRouting> { None }
     fn family_member_routing(&self) -> Option<&dyn FamilyMemberRouting> { None }
 
+    /// Revalidate the live name and provisioning before releasing each
+    /// replica page, including caller-bounded reads without a writer index.
     async fn recheck_certified_read(
         &self, _name: &str, _database: DatabaseId, _principal: &Principal,
     ) -> rtdb_value::error::Result<()> {
-        Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "This process serves no certified read"))
+        Err(Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "This process serves no replica read"))
     }
 }
 

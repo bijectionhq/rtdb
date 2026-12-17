@@ -58,6 +58,7 @@ pub(crate) async fn drain(relays: &FollowerRelays, member: &MembershipAgent) {
 
 /// A follower's pool ingress serves caller-bounded and writer-certified reads from followed handles.
 struct FollowerAdapter {
+    node: NodeId,
     pool: String,
     memory: Arc<MemoryBudget>,
     /// Non-blocking per-database push-tail hub waking subscribed follower replicas on quorum-authenticated commits.
@@ -67,8 +68,8 @@ struct FollowerAdapter {
 }
 
 impl FollowerAdapter {
-    fn new(pool: String, memory: Arc<MemoryBudget>, push_hub: Arc<FollowerPushHub>) -> Self {
-        Self { pool, memory, push_hub, reads: OnceLock::new() }
+    fn new(node: NodeId, pool: String, memory: Arc<MemoryBudget>, push_hub: Arc<FollowerPushHub>) -> Self {
+        Self { node, pool, memory, push_hub, reads: OnceLock::new() }
     }
 
     /// The local non-blocking push-tail hub for subscribed follower replicas.
@@ -93,6 +94,8 @@ impl std::fmt::Debug for FollowerAdapter {
 #[async_trait::async_trait]
 impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     fn pool(&self) -> &str { &self.pool }
+
+    fn serving_node(&self) -> Option<String> { Some(self.node.as_str().to_owned()) }
 
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
@@ -192,7 +195,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     configuration.node_options(allocation_limit_bytes)?;
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let push_hub = Arc::new(FollowerPushHub::new(FOLLOWER_PUSH_CAPACITY));
-    let adapter = Arc::new(FollowerAdapter::new(pool.as_str().to_owned(), Arc::clone(&memory), Arc::clone(&push_hub)));
+    let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory), Arc::clone(&push_hub)));
     let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
     let placed = HostedOptions { pool_data: Some(pool_data), key_home: Some(Arc::clone(&storage.key_home)), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
@@ -332,6 +335,7 @@ mod tests {
     #[tokio::test]
     async fn a_follower_refuses_every_writer_call() {
         let adapter = FollowerAdapter::new(
+            NodeId::new("follower".to_owned()),
             "app".into(),
             MemoryBudget::new(1 << 22),
             Arc::new(FollowerPushHub::new(FOLLOWER_PUSH_CAPACITY)),
@@ -349,7 +353,7 @@ mod tests {
         use rtdb_value::coord::{Cut, DatabaseId, WriterEpoch};
 
         let hub = Arc::new(FollowerPushHub::new(2));
-        let adapter = FollowerAdapter::new("app".into(), MemoryBudget::new(1 << 22), Arc::clone(&hub));
+        let adapter = FollowerAdapter::new(NodeId::new("follower".to_owned()), "app".into(), MemoryBudget::new(1 << 22), Arc::clone(&hub));
         let db_id = DatabaseId::from_log_number(55);
         let mut live = adapter.push_hub().subscribe(db_id);
         let mut stalled = adapter.push_hub().subscribe(db_id);

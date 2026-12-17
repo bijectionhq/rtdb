@@ -193,6 +193,9 @@ impl EpochTracker {
             grants.push((bucket, actual));
         }
 
+        if let Some(bucket) = expected.observe_grant {
+            grants.push((bucket, current.grants[bucket % GRANT_BUCKETS]));
+        }
         let observed = ObservedEpochs {
             catalog,
             program,
@@ -311,6 +314,8 @@ pub struct ExpectedEpochs {
     pub erasure: Option<u64>,
     /// Sorted by bucket index (`0..64`), unique buckets.
     pub grants: Vec<(usize, u64)>,
+    /// Read one grant counter without comparing it (exclusive with grant expectations).
+    pub observe_grant: Option<usize>,
 }
 
 impl ExpectedEpochs {
@@ -348,6 +353,11 @@ impl ExpectedEpochs {
                         return Err("duplicate erasure epoch expectation");
                     }
                 }
+                "gb" => {
+                    if value >= GRANT_BUCKETS as u64 || parsed.observe_grant.replace(value as usize).is_some() {
+                        return Err("invalid or duplicate grant observation bucket");
+                    }
+                }
                 key if key.starts_with('g') => {
                     let bucket: usize = key[1..]
                         .parse()
@@ -365,6 +375,9 @@ impl ExpectedEpochs {
         }
         if !any {
             return Err("empty x-rtdb-expect-epochs header");
+        }
+        if parsed.observe_grant.is_some() && !parsed.grants.is_empty() {
+            return Err("a grant observation cannot accompany a grant expectation");
         }
         parsed.grants.sort_unstable_by_key(|(b, _)| *b);
         Ok(parsed)
@@ -384,6 +397,9 @@ impl ExpectedEpochs {
         }
         for &(b, v) in &self.grants {
             parts.push(format!("g{b}={v}"));
+        }
+        if let Some(bucket) = self.observe_grant {
+            parts.push(format!("gb={bucket}"));
         }
         parts.join(",")
     }
@@ -413,6 +429,9 @@ impl ObservedEpochs {
     /// Parses an `x-rtdb-observed-epochs` header value.
     pub fn parse(header: &str) -> Result<Self, &'static str> {
         let expected = ExpectedEpochs::parse(header)?;
+        if expected.observe_grant.is_some() {
+            return Err("a response must supply the observed grant counter");
+        }
         Ok(Self {
             catalog: expected.catalog.ok_or("missing catalog epoch")?,
             program: expected.program.ok_or("missing program epoch")?,
@@ -492,6 +511,20 @@ mod tests {
         ] {
             assert!(ExpectedEpochs::parse(bad).is_err(), "should reject {bad:?}");
         }
+    }
+
+    #[test]
+    fn observing_a_grant_bucket_does_not_assert_an_initial_counter() {
+        let tracker = EpochTracker::new();
+        let request = ExpectedEpochs::parse("gb=17").unwrap();
+        assert_eq!(request.to_header_value(), "gb=17");
+        assert_eq!(tracker.check(&request).unwrap().grants, vec![(17, 0)]);
+        tracker.bump_grant_bucket(17);
+        assert_eq!(tracker.check(&request).unwrap().grants, vec![(17, 1)]);
+        for invalid in ["gb=64", "gb=3,gb=4", "gb=3,g3=1"] {
+            assert!(ExpectedEpochs::parse(invalid).is_err());
+        }
+        assert!(ObservedEpochs::parse("c=0,p=0,e=0,gb=17").is_err());
     }
 
     #[test]

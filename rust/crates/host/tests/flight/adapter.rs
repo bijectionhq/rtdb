@@ -662,6 +662,11 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
         Ok(ReaderTarget::Replica { attachment, hold: None })
     }
 
+    async fn recheck_certified_read(&self, name: &str, database: DatabaseId, _: &Principal) -> rtdb_value::error::Result<()> {
+        assert_eq!(name, format!("db-{}", database.0[0]));
+        Ok(())
+    }
+
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         self.writer.relay(origin).await.map(WriterTarget::Peer)
     }
@@ -871,6 +876,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
 
 /// A follower's pool ingress: it serves every read from a followed handle of the cell's database and refuses writes.
 struct FollowerRoute {
+    revoked: Arc<std::sync::atomic::AtomicBool>,
     readers: Arc<crate::fixtures::hosted_cell::HostedCell>,
     qos: Arc<rtdb_budget::qos::SharedQosGovernor>,
 }
@@ -910,7 +916,14 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
     async fn recheck_certified_read(
         &self, name: &str, database: DatabaseId, _: &rtdb_auth::Principal,
     ) -> rtdb_value::error::Result<()> {
-        assert_eq!(database.0, super::support::database_id(name));
+        if self.revoked.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(rtdb_value::error::Anomaly::gone("Provisioning revoked during the read"));
+        }
+        if name == "tenant" {
+            assert_eq!(database.0, super::support::database_id(name));
+        } else {
+            assert_eq!(name, format!("db-{}", database.0[0]));
+        }
         assert_eq!(self.qos.stats(database).unwrap().usage.active_requests, 1);
         Ok(())
     }
@@ -949,8 +962,10 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
         Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &[],
     ).await;
     writer.cell.create(uuid::Uuid::from_bytes([4; 16])).await;
+    let revoked = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(FollowerRoute {
+            revoked: Arc::clone(&revoked),
             readers: Arc::clone(&writer.cell),
             qos: rtdb_budget::qos::SharedQosGovernor::new(Default::default()),
         }),
@@ -984,6 +999,8 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
         ),
         "the follower's basis-ahead refusal comes back through the relay, to be retried: {refused:?}",
     );
+    revoked.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(client.read(read(Some(answered))).await.is_err());
     assert_eq!(node.server.status().sessions, 0);
     drop(client);
     node.stop().await;
@@ -1065,7 +1082,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     let committed = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
     let qos = rtdb_budget::qos::SharedQosGovernor::new(Default::default());
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
-        ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell), qos: Arc::clone(&qos) }),
+        ingress: Arc::new(FollowerRoute { revoked: Default::default(), readers: Arc::clone(&writer.cell), qos: Arc::clone(&qos) }),
         heads: unread_heads(None), successor: None,
     }), &[]).await;
     let ingress = Arc::new(CertifiedRoute { writer: Some(writer.server.clone()), follower: Some(follower.server.clone()), advance: Some(seat.clone()), ..Default::default() });
@@ -1172,7 +1189,7 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
 }
 
 #[tokio::test]
-async fn a_read_bound_to_a_writer_epoch_never_reaches_a_replica_whatever_cut_it_names() {
+async fn without_read_indexes_epoch_bound_reads_stay_at_the_writer() {
     let (writer, node, ingress) = writer_and_counting_node().await;
     let epoch = writer.serving("tenant").placed().local_writer_epoch().await.unwrap();
     let head = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();

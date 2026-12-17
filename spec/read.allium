@@ -1053,7 +1053,9 @@ entity PoolRead {
     -- Membership discovery and place families use complete keyed coverage.
     -- RTDB seals these bindings with the serving pool key and the cut certificate derived from the same captured catalog as the answer.
     -- If that catalog does not establish a selected table's identity at the cut, or the pool cannot sign, the read refuses.
-    -- Explicit cuts bound to a writer epoch stay writer-scoped.
+    -- An epoch-bound exact read may use the requested prefix of the live writer's certified tip.
+    -- The peer checks the same database and refuses a future prefix.
+    -- A minimum with an epoch stays on the writer, as do reads comparing attachment-local structural epochs.
     -- Catalog-only reads and SQL sessions run on the database's writer attachment.
     writer_epoch_bound: Boolean
     names_min_cut: Boolean
@@ -1139,7 +1141,7 @@ entity FollowedRead {
     -- a parked database, it ends, and the next read follows the database afresh from its current head.
     -- The follower checks the caller's authority, the database identity and the live floor and family closure.
     -- A certified read satisfies the original caller's epoch binding when supplied.
-    -- The follower rechecks the database's current name binding and provisioned access before certified delivery.
+    -- The follower rechecks the database's current name binding and provisioned access before every replica page delivery.
     -- For each ordinary typed Read page served here, the exact database Read Permit advances after capture and is consumed at protected release.
     -- The page's custody grant and the capability's strict monotonic and signed wall deadlines bound the transport together.
     -- An already queued page has no socket effect at the deadline.
@@ -1504,6 +1506,7 @@ entity CertifiedOwnerPage {
 -- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.
 -- Submitted Arrow IPC table batches may be validated, charged against the append envelope, and converted into storage event batches directly over Arrow column arrays without materializing per-row maps while preserving identical validation and byte-charging semantics.
 -- Grouped answers, fused ranked hits, staged query overlays, and count contributor pages stream as self-describing columnar Arrow IPC payloads alongside backward-compatible legacy protobuf decoding.
+-- A gb observation requests one current grant bucket without constraining its value or mixing grant expectations.
 -- Incoming `Read` and `Submit` RPCs carrying `x-rtdb-expect-epochs` validate expected catalog, program, erasure, and 64-sharded FNV-1a grant bucket epochs atomically against the database's lock-free epoch tracker.
 -- Each metadata mutation plan publishes all affected counters together.
 -- An expectation check and its observed response use one immutable snapshot, including all requested grant buckets.

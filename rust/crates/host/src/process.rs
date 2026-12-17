@@ -363,11 +363,24 @@ impl PoolAdapter {
 impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
+    fn serving_node(&self) -> Option<String> { Some(self.agent().ok()?.node_id().to_owned()) }
+
     fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> {
         self.agent().ok()?.mover().has_read_followers().then_some(self)
     }
 
     fn family_member_routing(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::FamilyMemberRouting> { Some(self) }
+
+    async fn recheck_certified_read(
+        &self, name: &str, database: rtdb_value::coord::DatabaseId, principal: &rtdb_auth::Principal,
+    ) -> Result<()> {
+        let agent = self.agent()?;
+        let (current, _) = agent.residency().reads().admit(name, principal.tenant_member(), principal.capability()).await?;
+        if current != database {
+            return Err(Anomaly::gone("The followed database no longer serves under this name"));
+        }
+        Ok(())
+    }
 
     /// A client's bounded read counts as its pool's read demand ([`PoolReadDemand::place`]), then goes to the follower
     /// the pool places its database's reads on; a relayed one, uncounted, or one whose pool has no follower that accepts
