@@ -13,6 +13,7 @@ pub enum ForkFrom {
     Exact { position: u64, time: Timestamp },
     /// A bitemporal fork cutting both the system-time axis (optional `system_time` or `position`, defaulting to Head)
     /// and the valid-time axis (inclusive upper bound `valid_time`).
+    /// When both are supplied, the system time must match the recorded time at that position.
     Bitemporal { system_time: Option<Timestamp>, position: Option<u64>, valid_time: Timestamp },
 }
 

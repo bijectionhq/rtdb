@@ -741,20 +741,19 @@ impl Forks<'_> {
     async fn fork_cut(
         &self, registered: RegisteredRetainedRoot, from: ForkFrom, ceiling: Option<Version>,
     ) -> Result<(Option<Timestamp>, Option<(Version, Timestamp)>, Duration)> {
-        let request = match from {
-            ForkFrom::Head => BasisRequest::Head,
-            ForkFrom::AsOf(time) => BasisRequest::AsOf(time),
-            ForkFrom::Position(position) | ForkFrom::Exact { position, .. } => BasisRequest::Exact(Version(position)),
-            ForkFrom::Bitemporal { position: Some(position), .. } => BasisRequest::Exact(Version(position)),
-            ForkFrom::Bitemporal { system_time: Some(time), position: None, .. } => BasisRequest::AsOf(time),
-            ForkFrom::Bitemporal { system_time: None, position: None, .. } => BasisRequest::Head,
+        let (request, asserted_time) = match from {
+            ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. } => (BasisRequest::Head, None),
+            ForkFrom::AsOf(time) | ForkFrom::Bitemporal { system_time: Some(time), position: None, .. } => (BasisRequest::AsOf(time), None),
+            ForkFrom::Position(position) => (BasisRequest::Exact(Version(position)), None),
+            ForkFrom::Exact { position, time } => (BasisRequest::Exact(Version(position)), Some(time)),
+            ForkFrom::Bitemporal { position: Some(position), system_time, .. } => (BasisRequest::Exact(Version(position)), system_time),
         };
         let (head, publication, opened) = rtdb_fold_persisted::catalog::roots::open_fork_basis(
             registered, request, ceiling, &self.database.catalogs,
         ).await?;
         let version = opened.cut().version();
         let time = opened.recorded_time().unwrap_or(Timestamp::MIN);
-        if let ForkFrom::Exact { time: asserted, .. } = from && time != asserted {
+        if asserted_time.is_some_and(|asserted| time != asserted) {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "The exact fork cut disagrees with its recorded time"));
         }
         rtdb_erase_ledger::retirement::require_lineage_basis(
@@ -895,6 +894,28 @@ mod bitemporal_o1_tests {
             .collect();
         rows.sort_by_key(|(id, _)| *id);
         rows
+    }
+
+    #[tokio::test]
+    async fn a_bitemporal_fork_checks_the_recorded_time_of_an_exact_position() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        cell.at(100);
+        parent.apply_transaction(&put_with_valid(1, 1, "first", 50, 150)).await.unwrap();
+        let cut = parent.head().cut();
+        cell.at(200);
+        parent.apply_transaction(&put_with_valid(2, 2, "second", 50, 150)).await.unwrap();
+        let at = |time| ForkFrom::Bitemporal {
+            position: Some(cut.basis.position()), system_time: Some(time), valid_time: Timestamp(75),
+        };
+        let later = parent.head().cut().system_time;
+        assert!(later > cut.system_time);
+        let error = parent.forks().fork_root(CHILD, at(later)).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::FORK_PARENT);
+        let basis = parent.forks().fork_root(CHILD, at(cut.system_time)).await.unwrap();
+        assert_eq!(basis.exact, Some((cut.basis.version(), cut.system_time)));
+        assert_eq!(basis.valid_time, Some(Timestamp(75)));
     }
 
     #[tokio::test]
