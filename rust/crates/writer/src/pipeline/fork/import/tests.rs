@@ -510,4 +510,7 @@ async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
     let held = sealed.erasure_reader.current();
     assert!(held.closes(&unit), "a sealed reader admits the owed erase under the family mask");
     assert!(!held.unresolved().is_empty(), "no writer of its own ever resolved it");
+    let refused = sealed.require_boundary_masked(&sealed.erasure_reader.mark()).unwrap_err();
+    assert_eq!(refused.code, crate::errors::FAMILY_ERASE_UNRESOLVED,
+        "a recovered root of its own would lose the erase only its birth root records");
 }

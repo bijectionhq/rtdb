@@ -59,6 +59,29 @@ The pool signature covers both values.
 Receipts issued before retirement retain their existing canonical encoding.
 An operation that requires retired erase evidence receives the retryable `EraseRetired` conflict, which asks the caller to re-plan at a current basis.
 
+## Rows written into new files
+
+Every path that writes rows into files of its own follows one rule, because no erase job has seen those files.
+
+1. It masks the rows under every erase the lineage chain's ledgers acknowledged, up to a mark it keeps.
+2. It reads the ledgers afresh after the files are stored and publishes no root over them once an entry has landed past that mark.
+3. It makes sure the chain's erase jobs run after the new root can be found, since a job that ran earlier passed it over.
+4. It publishes nothing when a ledger cannot be read.
+
+| Path | How it follows the rule |
+| --- | --- |
+| Flush and checkpoint | Resolves family erases, checks `root_erasure_current` before `RootPublish` and runs `cover_unrooted` after it |
+| Compaction and other derived files | `publish_derived` refuses `rtdb/publish-ledger-overtaken`, and the next root covers the entry |
+| Writerless boundary root | Masks, registers the root pending, checks `masking_current`, writes the object, runs the jobs, then publishes |
+| Filtered fork | Masks, checks `masking_current`, and arms the jobs once the birth object is listed and before the child's head is adopted |
+| Regional import | Projects the certified image and carries the erases applied to it as `ImportedRoot::owed`, which every reader of the birth root masks by |
+| Shared fork and loss successor | Write no row files, so the erase reaches the parent's |
+| Recovery export | Copies sealed objects and records as they are; the import above owes their erases |
+
+The writerless boundary root does not wait for the lost database to resolve a family erase, because no writer of it will.
+The mask redacts a closed unit's versions whether or not the erase is resolved, and the successor keeps the issuer in its chain and resolves it there.
+Two debts do hold the recovery, since only a writer settles them: an erase at or below the sealed end whose masking mark never rose, and a family erase still owed from an imported birth root.
+
 ## Ordered unit bindings
 
 The shared binding judgement takes positive liveness at the append's predecessor.

@@ -244,22 +244,32 @@ impl Forks<'_> {
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::write_root;
 
-        let head = self.database.erasure().masked(&head);
         // The freshly materialized files belong to the child's aligned birth line.
         let birth_version = Version(fork.at);
         let (units, tag) = self.birth_uploads(child, staging);
-        let memory = &self.database.catalogs.memory;
         let last_cap = head.meta.fork_caps().iter().map(|cap| cap.at).max().unwrap_or(0);
-        let meta = head.meta.materialized_through(last_cap.max(birth_version.0)).truncate_census_registers(cut.basis.position());
-        let mut birth_census = census::MaterializedCensus::new(&meta, cut);
-        let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
-        let (empty, catalog) = projection.files(&head, Selection::Filter(filter, &mut birth_census), birth_version, cut).await?;
-        let (census, birth_census) = birth_census.finish(fork.birth_time)?;
-        let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
-        let catalog = self.database.catalogs().checkpoint(&catalog, &meta)?;
-        let (keys, output) = units.publication(tag);
-        let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
-        keys.publish().await?;
+        let mut attempts = 0..super::flush::DROP_ATTEMPTS;
+        let root = loop {
+            if attempts.next().is_none() {
+                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+                    "Erase ledger entries kept landing while the filtered fork was written; the fork runs again later"));
+            }
+            let masked_under = self.database.erasure_reader.mark();
+            let head = self.database.erasure().masked(&head);
+            let memory = &self.database.catalogs.memory;
+            let meta = head.meta.materialized_through(last_cap.max(birth_version.0)).truncate_census_registers(cut.basis.position());
+            let mut birth_census = census::MaterializedCensus::new(&meta, cut);
+            let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
+            let (empty, catalog) = projection.files(&head, Selection::Filter(filter, &mut birth_census), birth_version, cut).await?;
+            let (census, birth_census) = birth_census.finish(fork.birth_time)?;
+            let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
+            let catalog = self.database.catalogs().checkpoint(&catalog, &meta)?;
+            let (keys, output) = units.publication(tag.clone());
+            let (root, _) = write_root(&catalog, &empty, rtdb_value::coord::Lsn(fork.at), &output).await?;
+            keys.publish().await?;
+            // The staged files of an overtaken attempt are named by no root and leave with the child's staging.
+            if self.database.erasure_work().masking_current(&masked_under).await? { break root; }
+        };
         let at = rtdb_log::segment_log::next(Lsn(fork.at))?;
         let (filter_digest, sealed_filter) = self.database.options.record_keys
             .stage_fork_filter(child, fork.parent, at, filter).await?;

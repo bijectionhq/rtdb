@@ -9,11 +9,22 @@
 //! (`import`); and the root over them certified by Logkeeper's `Checkpoint::boundary`, the quorum fence `S`'s genesis
 //! carries over `P`'s end and chain. Nothing above `E` is read, and no record is appended to any segment.
 //!
+//! The files are new, so no erase job has seen them: an erase acknowledged past `E`, on `S` or by an ancestor, is in an
+//! erase ledger and not in the state at `E`. The state is projected under every erase the lineage chain's ledgers
+//! acknowledged, which redacts a closed unit's versions whether or not this database resolved the family erase that
+//! closed it; the successor keeps the issuers in its chain and resolves them in its own history. Where the ledgers
+//! cannot show what to mask, nothing is projected ([`WriterCore::require_boundary_masked`]).
+//!
 //! The root is published under `S`'s own writer epoch, as `S`'s flush would publish it, so it fences no writer: if
 //! the loss is refused because `S`'s quorum answers after all, a live writer of `S` goes on. It is registered pending
-//! before its object is written and published after, so collection never takes its files and no register entry claims
-//! a published root with no object, which a declared loss refuses as `rtdb/basis-unretained`. After a crash before
-//! the object lands a retry derives the root again; after it lands, the durable point already reaches `E`.
+//! once its files and catalog are stored, so collection never takes them, and the ledgers are read again before its
+//! object is written. An erase acknowledged before that read leaves the attempt pending with no object, and the state
+//! is projected again; the job of one acknowledged after it finds the pending root in the register. Once the object
+//! is written the chain's erase jobs run over this database, whose newest root is now at `E`, which reaches the files
+//! of every attempt still pending, those of a stopped recovery included. Only then is the root published. No register
+//! entry claims a published root with no object, which a declared loss refuses as `rtdb/basis-unretained`. After a
+//! crash before that a retry derives the root again. Where another recovery published at `E` first, its root stays and
+//! this one stays pending, already covered (`CollectionRecords::add_root`).
 
 use std::sync::Arc;
 
@@ -24,6 +35,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_log::DatabaseLog;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_unit_store::publication::{UploadTag, WriterEpoch};
 use rtdb_value::{
     coord::Lsn as RootLsn,
@@ -32,6 +44,7 @@ use rtdb_value::{
 };
 
 use super::{Projection, Selection, WriterCore};
+use crate::pipeline::flush::DROP_ATTEMPTS;
 
 impl WriterCore {
     /// Derives, publishes and returns the writerless boundary checkpoint at the end `E` of the sealed segment the `Hot`
@@ -39,8 +52,11 @@ impl WriterCore {
     /// reader opened at `head`'s recorded cut ([`crate::DatabaseOpener::writerless_boundary`]). Refuses [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`] when
     /// `head` is not awake on a segment continuing a sealed one, the reader did not reach exactly `E`, or the carried
     /// fence does not certify the root at `E`; [`crate::errors::LOSS_BOUNDARY_PENDING`] when the sealed segment's
-    /// records through `E` cannot be read now. No root is registered and no root object is written on a refusal.
-    pub(crate) async fn writerless_boundary(&self, log: &DatabaseLog, head: &Versioned<Head>, epoch: u64) -> Result<Checkpoint> {
+    /// records through `E` cannot be read now or it holds an erase no ledger records;
+    /// [`crate::errors::FAMILY_ERASE_UNRESOLVED`] when it still owes a family erase from its birth; and
+    /// [`crate::errors::ROOT_OVERTAKEN`] when erases kept landing while the root was derived. No root is published on a
+    /// refusal, and no root object is written unless the chain's erase jobs could neither run nor be armed.
+    pub(crate) async fn writerless_boundary(&mut self, log: &DatabaseLog, head: &Versioned<Head>, epoch: u64) -> Result<Checkpoint> {
         let Head::Hot { genesis: hot, .. } = &head.value else {
             return Err(ambiguous("The database is not awake: a seal already fixed its durable point"));
         };
@@ -48,8 +64,7 @@ impl WriterCore {
             return Err(ambiguous("The awake segment continues no sealed segment: its basis is its durable point"));
         };
         let (id, end) = (*id, *end);
-        let state = self.state();
-        if state.head != end {
+        if self.state().head != end {
             return Err(ambiguous("The reader did not reach exactly the sealed segment's end"));
         }
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
@@ -58,17 +73,80 @@ impl WriterCore {
         let last_masking = self.sealed_last_masking(log, &sealed, end).await?;
 
         let database = self.options.database;
+        let store = Arc::clone(&self.store);
+        let records = CollectionRecords::new(store.as_ref());
+        for _ in 0..DROP_ATTEMPTS {
+            let masked_under = self.erasure_reader.read_mark().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING, "The lineage chain's erase ledgers have not been read")
+            })?;
+            self.require_boundary_masked(&masked_under)?;
+            let root = self.boundary_root(log, end, epoch, last_masking).await?;
+            let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
+            let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
+                .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
+
+            let registered = (end.0, root.root_publish.root);
+            records.add_root(database, epoch, registered, false).await?;
+            if !self.erasure_work().masking_current(&masked_under).await? { continue; }
+            put_root(store.as_ref(), database, epoch, &root, checkpoint.clone()).await?;
+            self.cover_boundary().await?;
+            records.add_root(database, epoch, registered, true).await?;
+            return Ok(checkpoint);
+        }
+        Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+            "Erase ledger entries kept landing while the boundary root was derived; the recovery runs again later"))
+    }
+
+    /// Refuses a projection of the state at the sealed end where the erases read at `masked_under` cannot show every
+    /// version it must hide, each a debt only a writer of this database settles:
+    /// - an erase committed at or below the end whose writer stopped before its masking mark rose. No receipt
+    ///   answered it, and no ledger would ever name its versions to an erase job.
+    /// - a family erase owed from birth ([`WriterCore::hold_birth_erases`]) and not resolved yet. The imported birth
+    ///   root alone carries it, so a root of this database's own would lose it for the successor.
+    pub(super) fn require_boundary_masked(&self, masked_under: &LedgerMark) -> Result<()> {
+        if let Some(owed) = self.state().transactions.owed_notice()
+            && masked_under.newest(*self.options.database.as_bytes()).is_none_or(|marked| marked < owed.at().0)
+        {
+            return Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING,
+                format!("The erase at {} below the sealed end has no published ledger entry", owed.at().0)));
+        }
+        if let Some(ColdRoot::Imported(imported)) = &self.seat.opening_root {
+            let unresolved = self.erasure_reader.current().unresolved();
+            if imported.owed.iter().any(|owed| unresolved.iter()
+                .any(|erase| erase.issuer == owed.issuer.into_bytes() && erase.position == owed.position))
+            {
+                return Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
+                    "This database still owes a family erase it was born with, which only its imported birth root records"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs the lineage chain's erase jobs over this database, whose newest root is the boundary root just written, from
+    /// the start of every ledger: an earlier attempt still registered pending holds versions masked under an older
+    /// mark. An issuer whose job fails is armed as a due item instead; the root is not published where neither lands.
+    async fn cover_boundary(&mut self) -> Result<()> {
+        self.erasure_work().masked_under(&LedgerMark::empty());
+        let Err(error) = self.erasure_work().cover_unrooted().await else { return Ok(()) };
+        if self.flush_cut.unrooted.is_some() { return Err(error); }
+        tracing::error!(code = %error.code, database = %self.options.database,
+            "An erase job failed over a recovered boundary root; it is due again");
+        Ok(())
+    }
+
+    /// Writes the state at the sealed `end` under the erases last read, every row and every version, into files and a
+    /// catalog of this database's own, as the fork family's units seal them, under the hot segment's upload tag.
+    async fn boundary_root(&self, log: &DatabaseLog, end: Lsn, epoch: u64, last_masking: Lsn) -> Result<RootRef> {
+        let state = self.state();
         let version = state.stream.version(end)?;
-        let applied = state.transactions.head().clone();
+        let applied = self.erasure().masked(state.transactions.head());
         let meta = Arc::clone(&applied.meta);
         let cut = meta.head();
         if cut.basis.version() != version {
             return Err(ambiguous("The reader's fold is not at the sealed segment's end"));
         }
 
-        // Every row and every version at `E`, in files and a catalog of this database's own, as the fork family's units
-        // seal them, under the hot segment's upload tag.
-        let tag = UploadTag::writer(Arc::clone(&self.store), database, WriterEpoch::new(epoch));
+        let tag = UploadTag::writer(Arc::clone(&self.store), self.options.database, WriterEpoch::new(epoch));
         let projection = Projection { buffers: &self.buffers, memory: &self.catalogs.memory, units: &self.options.units, tag: &tag };
         let (empty, catalog) = projection.files(&applied, Selection::Whole, version, cut).await?;
         let catalog = self.catalogs().checkpoint(&catalog, &meta)?;
@@ -90,17 +168,7 @@ impl WriterCore {
             reader_lease_floor,
             writer_history_floor: crate::pipeline::flush::history_floor_in_force(log).await?,
         };
-        let root = RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() };
-        let digest = root_digest(&ColdRoot::Root(root.clone()).encode()?);
-        let checkpoint = Checkpoint::boundary(hot, &sealed, digest, last_masking, log.verifier.as_ref())
-            .map_err(|refused| ambiguous(format!("The carried fence does not certify the boundary root: {refused}")))?;
-
-        let records = CollectionRecords::new(self.store.as_ref());
-        let registered = (end.0, root.root_publish.root);
-        records.add_root(database, epoch, registered, false).await?;
-        put_root(self.store.as_ref(), database, epoch, &root, checkpoint.clone()).await?;
-        records.add_root(database, epoch, registered, true).await?;
-        Ok(checkpoint)
+        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
 
     /// The last masking position at `end`, from the sealed segment's records alone (Logkeeper `masking_fold`, K4): from

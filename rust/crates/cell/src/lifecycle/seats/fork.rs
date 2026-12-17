@@ -186,6 +186,7 @@ impl Seats {
         let registered = self.registered_fork_image(child, &root, &basis).await?;
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
+        self.arm_filtered_birth_erasures(&registered, &folded).await?;
         let roots = self.fork_reaction_roots(&registered, &folded).await?;
         let image = registered.image();
         let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {
@@ -242,6 +243,17 @@ impl Seats {
         &self, registered: &RegisteredForkBirth,
     ) -> Result<Arc<rtdb_fold_persisted::history::DbHead>> {
         self.databases.opener().reader_state(registered.database()).await?.folded_fork_birth(registered).await
+    }
+
+    /// Arms the lineage chain's erase jobs over a filtered birth's own files before any head names it: an erase
+    /// acknowledged after the files were written and before their birth object was listed found no such child. A birth
+    /// with no files of its own is reached through its parent's.
+    pub(super) async fn arm_filtered_birth_erasures(
+        &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead,
+    ) -> Result<()> {
+        if registered.fork().filtered.is_none() { return Ok(()); }
+        let ancestors = folded.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        self.databases.opener().arm_birth_erasures(registered.database(), ancestors).await
     }
 
     pub(super) async fn fork_reaction_roots(

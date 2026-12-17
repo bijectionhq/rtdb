@@ -654,6 +654,19 @@ pub trait DueReporter: Send + Sync {
         Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
     }
 
+    /// Arms `issuer`'s erase job now, for a root its own timer does not know exists. Arming it again arms the same due.
+    fn arm_erase(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let evidence = rtdb_reclaim::DueEvidence {
+            database: issuer,
+            owed_erases: vec![(issuer, Timestamp(0))],
+            collection_pending: false,
+            ending: None,
+            disposal_remaining: false,
+        };
+        let set = derive_from_reclaim(&evidence, &DeriveInput::default(), Disposition::Serving);
+        Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
+    }
+
     /// Arms collection now after archiving a purge receipt.
     fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let set = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);

@@ -52,6 +52,31 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_projection_is_overtaken_by_an_ancestors_erase_acknowledged_after_its_mark() {
+    let (cell, mut parent, mut child) = erased_in_a_family().await;
+    child.erasure_work().refresh_ledgers_now().await.unwrap();
+    let planned = child.erasure_reader.mark();
+    assert!(child.erasure_work().masking_current(&planned).await.unwrap(), "no ledger of the chain moved");
+    cell.at(4_000);
+    parent.apply_transaction(&erase(5, 2)).await.unwrap();
+    assert!(!child.erasure_work().masking_current(&planned).await.unwrap());
+    let moved = child.erasure_reader.mark();
+    assert!(child.erasure_work().masking_current(&moved).await.unwrap(), "the next attempt masks under what was just read");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_filtered_birth_arms_the_erase_job_of_each_issuer_of_its_chain_that_erased_anything() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let due = Arc::new(DueItems::default());
+    let storage = cell.storage.reattached(|ports| ports.due_reporter = Some(due.clone()));
+    storage.arm_birth_erasures(CHILD, vec![DATABASE]).await.unwrap();
+    assert!(due.has(DATABASE, &crate::due::DueKey::Erase), "the ancestor's job may have run before the birth was listed");
+    assert!(due.set(CHILD).is_none(), "the child has erased nothing");
+    due.failing.store(true, Ordering::SeqCst);
+    assert!(storage.arm_birth_erasures(CHILD, vec![DATABASE]).await.is_err(), "a birth whose jobs cannot be armed is not adopted");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_masking_record() {
     use rtdb_value::schema::Schema;
     let (cell, mut parent, mut child) = erased_in_a_family().await;

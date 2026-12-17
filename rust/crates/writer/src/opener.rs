@@ -510,15 +510,31 @@ impl DatabaseOpener {
     /// Derives and publishes the writerless boundary root of the awake `head`, whose hot segment lost its quorum
     /// (Logkeeper SPEC §4 WB1–WB4): the checkpoint through the end of the segment a quorum sealed below it, built from
     /// that segment's live keepers alone and published under `epoch`, the writer epoch `head` was observed at. A
-    /// declared loss then rests on it. Refuses [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`] and
-    /// [`crate::errors::LOSS_BOUNDARY_PENDING`], or, when the open itself cannot read or verify the sealed segment, the
-    /// reader's own refusal (`crate::errors::PREDECESSOR_UNSIGNED`, `GENESIS_MISSING` or the log's), always with no root
-    /// object written.
+    /// declared loss then rests on it. Its files hold no version an erase the lineage chain acknowledged before its
+    /// object was written hides, and the chain's erase jobs reach it for a later one. Refuses
+    /// [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`], [`crate::errors::LOSS_BOUNDARY_PENDING`],
+    /// [`crate::errors::FAMILY_ERASE_UNRESOLVED`] and [`crate::errors::ROOT_OVERTAKEN`], or, when the open itself cannot
+    /// read or verify the sealed segment, the reader's own refusal (`crate::errors::PREDECESSOR_UNSIGNED`,
+    /// `GENESIS_MISSING` or the log's), always with no root published.
     pub async fn writerless_boundary(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>, epoch: u64,
     ) -> Result<logkeeper_contract::Checkpoint> {
-        let reader = self.recorded_reader_state_at_head(log.clone(), head.clone()).await?;
+        let mut reader = self.recorded_reader_state_at_head(log.clone(), head.clone()).await?;
         reader.writerless_boundary(&log, &head, epoch).await
+    }
+
+    /// Arms the erase job of every issuer of `child`'s lineage chain through `ancestors` that has erased anything, once
+    /// `child`'s birth object names files of its own. A job that ran before that object was listed passed the child
+    /// over, and the issuer's own timer does not know the child exists. A domain with no due reporter arms no erase
+    /// job at all.
+    pub async fn arm_birth_erasures(&self, child: Uuid, ancestors: Vec<Uuid>) -> Result<()> {
+        let Some(reporter) = self.due_reporter() else { return Ok(()) };
+        for issuer in rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), child, ancestors).await? {
+            if !rtdb_erase_ledger::erase_ledger::listed(self.store.as_ref(), self.domain_name(), issuer).await?.is_empty() {
+                reporter.arm_erase(issuer).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Opens a read-only database at a checked terminal `Head::End` with a retained root, refreshing all lineage

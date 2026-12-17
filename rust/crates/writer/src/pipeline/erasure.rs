@@ -119,6 +119,14 @@ impl ErasureWork<'_> {
         self.resolve_family_erasures().await
     }
 
+    /// Whether the chain's ledgers, read afresh, still end where `planned` read them. The rule every path that writes rows
+    /// into files of its own follows: it masks them under the erases at a mark, and publishes no root over them once an
+    /// entry has landed past it.
+    pub(super) async fn masking_current(&mut self, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
+        self.refresh_ledgers_now().await?;
+        Ok(*planned == self.database.erasure_reader.mark())
+    }
+
     /// Records a member's local resolution of each pending ancestor erase: ordered apply in an unsharded member,
     /// or a scoped derived erase in a member that has switched to scoped erasure (SHARD-v2 §5.1 K12).
     /// The local entry names the ancestor erase and the versions reached in the member's own history.
@@ -470,19 +478,7 @@ impl ErasureView<'_> {
     /// via [`rtdb_reclaim::due_items`]. Answers whether the control plane accepted it.
     pub(super) async fn arm_erasure(&self, issuer: Uuid) -> bool {
         let Some(reporter) = self.database.options.due_reporter.clone() else { return false };
-        let evidence = rtdb_reclaim::DueEvidence {
-            database: issuer,
-            owed_erases: vec![(issuer, Timestamp(0))],
-            collection_pending: false,
-            ending: None,
-            disposal_remaining: false,
-        };
-        let set = crate::due::derive_from_reclaim(
-            &evidence,
-            &crate::due::DeriveInput::default(),
-            crate::due::Disposition::Serving,
-        );
-        match reporter.report(issuer, crate::due::ReportPosition::cover(0), &set).await {
+        match reporter.arm_erase(issuer).await {
             Ok(()) => true,
             Err(error) => {
                 tracing::error!(code = %error.code, %issuer, database = %self.database.options.database,

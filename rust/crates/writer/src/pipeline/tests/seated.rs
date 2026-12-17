@@ -3461,6 +3461,175 @@ async fn a_root_whose_publication_never_landed_is_no_durable_point_and_no_loss_i
     lost.forks().fork_lost(&handle, &durable, CHILD, Timestamp(10), None).await.expect("the published root is inherited");
 }
 
+/// Erases the row [`super::put_subject`] writes.
+fn erase_subject(key: u8) -> GuardedWrite {
+    super::request(key, RowEffect::Erase { table: super::table(), ids: vec![EntityId::String(super::SUBJECT.into())], permit_digest: None })
+}
+
+/// The units written since `before` that hold the erased row's id or value in the clear.
+async fn written_holding_subject(cell: &Cell, before: &BTreeSet<String>) -> Vec<String> {
+    super::opened_since(cell, before).await.into_iter()
+        .filter(|(_, bytes)| super::holds_subject(bytes)).map(|(name, _)| name).collect()
+}
+
+/// S1 holds the subject row unflushed, and S2's writer is seated at S1's fenced end with its boundary root still owed.
+async fn awake_above_an_unrooted_boundary(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCore) {
+    let (handle, cold) = born(cell, log).await;
+    let mut first = wake(cell, &handle, cold).await;
+    first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
+    let (second, _) = fail_over(cell, log, [2; 32]).await;
+    (handle, second)
+}
+
+/// The published roots of the database's register at `end`, and every root it walks there.
+async fn registered_at(cell: &Cell, end: Lsn) -> (Vec<[u8; 32]>, usize) {
+    let register = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
+        .read_root_register(DATABASE).await.unwrap().expect("a root register");
+    (
+        register.root_published().filter(|root| root.0 == end.0).map(|root| root.1).collect(),
+        register.walked().filter(|root| root.0 == end.0).count(),
+    )
+}
+
+/// F13-14. S2's writer acknowledges an erase above S1's end and dies before its boundary root publishes. The state at the
+/// sealed end still holds the row, and only the erase ledger says it is gone. The control differs in the erase alone.
+#[tokio::test]
+async fn a_recovered_boundary_root_holds_no_row_an_erase_past_the_sealed_end_hides() {
+    for erased in [true, false] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, mut second) = awake_above_an_unrooted_boundary(&cell, &log).await;
+        if erased {
+            second.apply_transaction(&erase_subject(2)).await.unwrap();
+        }
+        drop(second);
+
+        let before = super::unit_names(&cell).await;
+        let observed = handle.observe_head().await.unwrap();
+        let recovered = cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.unwrap();
+        assert_eq!(recovered.through, segment(&handle).await.genesis.predecessor_end());
+        let holding = written_holding_subject(&cell, &before).await;
+        assert_eq!(holding.is_empty(), erased, "the recovery wrote the row into {holding:?}");
+        let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head).await.unwrap();
+        assert_eq!(super::visible_docs(&reader).await, if erased { 1 } else { 2 }, "the rows no erase hides are kept");
+    }
+}
+
+/// F13-14, at or below the end: the same erase acknowledged on S1 is in the sealed state and its ledger alike.
+#[tokio::test]
+async fn a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_removed() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
+    first.apply_transaction(&erase_subject(2)).await.unwrap();
+    let version = handle.observe_head().await.unwrap().head.version;
+    drop(first);
+    let (_, dead) = seal_hot(&handle, version).await;
+    drop(dead);
+
+    let before = super::unit_names(&cell).await;
+    let observed = handle.observe_head().await.unwrap();
+    cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap();
+    assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
+}
+
+/// The erase lands after the recovery read the ledgers and before it publishes. The first attempt's files hold the row:
+/// it stays pending with no object, the published root is projected again, and no file it names holds the row.
+#[tokio::test]
+async fn an_erase_acknowledged_while_a_boundary_root_is_derived_is_not_published_over() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, mut second) = awake_above_an_unrooted_boundary(&cell, &log).await;
+    let observed = handle.observe_head().await.unwrap();
+    let end = segment(&handle).await.genesis.predecessor_end();
+    let mut reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head.clone()).await.unwrap();
+    second.apply_transaction(&erase_subject(2)).await.unwrap();
+    drop(second);
+
+    reader.writerless_boundary(&handle, &observed.head, observed.writer_epoch).await.unwrap();
+    let (published, walked) = registered_at(&cell, end).await;
+    assert_eq!((published.len(), walked), (1, 2), "the overtaken attempt stays registered, pending, for the erase job to reach");
+    let newest = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    let ColdRoot::Root(root) = newest.decode().unwrap() else { panic!("a root of the database's own") };
+    assert_eq!((newest.through, root.root_publish.root), (end, published[0]), "the overtaken attempt has no root object");
+
+    let recovered = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head).await.unwrap();
+    let tries = recovered.head().catalog().tries(&super::table()).await.unwrap();
+    assert!(!tries.files().is_empty());
+    for file in tries.files() {
+        for name in file.descriptor.object_names() {
+            let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+            let bytes = cell.domain.read_object(&key, ObjectRead::Whole).await.unwrap();
+            assert!(!super::holds_subject(&bytes), "the published root names {key:?}, which holds the erased row");
+        }
+    }
+    assert_eq!(super::visible_docs(&recovered).await, 1);
+}
+
+/// Safety cannot be established: an erase at or below the sealed end whose mark never rose, then a ledger that cannot be
+/// read. Neither publishes a root. The first control is the acknowledged erase of the case above.
+#[tokio::test]
+async fn a_boundary_root_is_withheld_while_its_erase_coverage_cannot_be_read() {
+    use rtdb_fold_persisted::durable_roots::durable_point;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    assert!(first.apply_transaction(&erase_subject(2)).await.is_err(), "no receipt answers an erase whose mark did not rise");
+    cell.marks.failing.store(false, Ordering::SeqCst);
+    let version = handle.observe_head().await.unwrap().head.version;
+    drop(first);
+    let (_, dead) = seal_hot(&handle, version).await;
+    drop(dead);
+    let observed = handle.observe_head().await.unwrap();
+    let refused = cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::LOSS_BOUNDARY_PENDING);
+    let base = segment(&handle).await.genesis.base;
+    assert!(!durable_point(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|(point, _)| point.covers(base)));
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, mut second) = awake_above_an_unrooted_boundary(&cell, &log).await;
+    second.apply_transaction(&erase_subject(2)).await.unwrap();
+    drop(second);
+    let ledger = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
+    for entry in cell.store.list(Some(&ledger)).await.unwrap() {
+        cell.plant(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await;
+    }
+    let observed = handle.observe_head().await.unwrap();
+    assert!(cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.is_err());
+    let base = segment(&handle).await.genesis.base;
+    assert!(!durable_point(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|(point, _)| point.covers(base)));
+}
+
+/// The recovery stops at its root object. Its root is pending and its files are already masked, and the retry derives and
+/// publishes another.
+#[tokio::test]
+async fn a_recovery_stopped_at_its_root_object_leaves_a_masked_pending_root_and_runs_again() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, mut second) = awake_above_an_unrooted_boundary(&cell, &log).await;
+    second.apply_transaction(&erase_subject(2)).await.unwrap();
+    drop(second);
+    let before = super::unit_names(&cell).await;
+    let observed = handle.observe_head().await.unwrap();
+    let end = segment(&handle).await.genesis.predecessor_end();
+    cell.faults.fail_next_write("/roots/");
+    assert!(cell.storage.writerless_boundary(handle.clone(), observed.head.clone(), observed.writer_epoch).await.is_err());
+    let (published, walked) = registered_at(&cell, end).await;
+    assert_eq!((published.len(), walked), (0, 1));
+    assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
+
+    cell.storage.writerless_boundary(handle.clone(), observed.head, observed.writer_epoch).await.unwrap();
+    assert_eq!(registered_at(&cell, end).await.0.len(), 1);
+    assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn a_reseal_claim_freezes_its_predecessors_unflushed_rows_and_the_flush_loop_retires_it() {
     let cell = Cell::new();
