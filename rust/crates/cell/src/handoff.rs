@@ -2,19 +2,35 @@
 //! (`SeatLifecycle::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to seal over it
 //! (`Request::SealHandoff`, `LifecycleActs::handoff`), so the adapter client never chooses where it lands.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, future::Future, sync::Arc, time::{Duration, Instant}};
 
-use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
+use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, SegmentId};
+use parking_lot::Mutex;
+use rtdb_cell_records::standing::Standing;
 use rtdb_effects::WallClock;
-use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_log::{FreshProbe, PoolLog, log_error};
+use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
+use rtdb_value::{
+    coord::{DatabaseId, WriterEpoch},
+    error::{Anomaly, ConflictKind, Kind, Result},
+};
+use rtdb_writer::{DatabaseOpener, Role, SeatGrant, WriterHandle, recovery::Won};
+use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
 use crate::peer::{Answer, Dialer, Request, Verdict};
-use rtdb_value::coord::DatabaseId;
 
 const SEAL_WITHIN: Duration = Duration::from_secs(30);
+
+/// Default maximum batch lag `ε` allowed before Target Node B signals `PreWarmReady`.
+pub const DEFAULT_PREWARM_MAX_LAG_BATCHES: u64 = 8;
+/// Default maximum lag duration target `ε_t` for Phase-1 convergence.
+pub const DEFAULT_PREWARM_MAX_LAG_DURATION: Duration = Duration::from_millis(5);
+/// Default maximum wall time Phase 1 may spend hydrating and catching up before aborting cleanly.
+pub const DEFAULT_PREWARM_TIMEOUT: Duration = Duration::from_secs(15);
+/// Default poll pause between incremental Phase-1 tail catch-up passes while Node A is actively committing.
+pub const DEFAULT_PREWARM_POLL_INTERVAL: Duration = Duration::from_millis(2);
 
 /// Asks a handed-off database's `rank` successor in this node's pool to seal over it. A successor that does not seal
 /// leaves the database to the `awake` timer, as a planned move's target that does not take over does.
@@ -64,6 +80,357 @@ impl HandToSuccessor {
 impl std::fmt::Debug for HandToSuccessor {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("HandToSuccessor").field("pool", &self.pool).field("member", &self.member).finish_non_exhaustive()
+    }
+}
+
+/// Convergence and timeout parameters for Phase 1 of a two-phase [`PreWarmedHandoff`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreWarmConfig {
+    /// Maximum number of committed batches Target Node B may still lag behind the live head (`ε`)
+    /// before declaring [`PreWarmReady`].
+    pub max_lag_batches: u64,
+    /// Target maximum time lag behind head once within `max_lag_batches`.
+    pub max_lag_duration: Duration,
+    /// Maximum wall time Phase 1 may spend hydrating and catching up before aborting without touching Node A.
+    pub timeout: Duration,
+    /// Pause between incremental catch-up passes while Node A continues committing batches.
+    pub poll_interval: Duration,
+}
+
+impl Default for PreWarmConfig {
+    fn default() -> Self {
+        Self {
+            max_lag_batches: DEFAULT_PREWARM_MAX_LAG_BATCHES,
+            max_lag_duration: DEFAULT_PREWARM_MAX_LAG_DURATION,
+            timeout: DEFAULT_PREWARM_TIMEOUT,
+            poll_interval: DEFAULT_PREWARM_POLL_INTERVAL,
+        }
+    }
+}
+
+/// Phase-1 completion evidence from Target Node B: the cold root is hydrated and its read-only tail follower
+/// has caught up to `through` within `head - ε` while Source Node A continued serving writes with zero downtime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreWarmReady {
+    pub db_id: DatabaseId,
+    pub head_version: HeadVersion,
+    pub segment: SegmentId,
+    pub through: Lsn,
+    pub head_at_ready: Lsn,
+    pub lag_batches: u64,
+    pub elapsed: Duration,
+}
+
+/// Why Phase 1 of [`PreWarmedHandoff`] aborted before Phase 2 cutover.
+///
+/// In every abort variant Source Node A was never fenced or paused and continues serving writes undisturbed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PreWarmAbort {
+    Cancelled,
+    TimedOut { through: Lsn, head: Lsn },
+    NotHot,
+    HeadMoved { expected: HeadVersion, observed: HeadVersion },
+    SegmentFenced,
+    Failed(Anomaly),
+}
+
+impl PreWarmAbort {
+    /// Converts a Phase-1 abort into a typed RTDB anomaly without fencing Source Node A.
+    pub fn into_anomaly(self, db_id: DatabaseId) -> Anomaly {
+        match self {
+            Self::Cancelled => Anomaly::from_code(
+                rtdb_cell_records::errors::TAKEOVER,
+                format!("Pre-warm for {db_id} was cancelled; source writer continues undisturbed"),
+            ),
+            Self::TimedOut { through, head } => Anomaly::from_code(
+                rtdb_cell_records::errors::TAKEOVER,
+                format!("Pre-warm for {db_id} timed out at LSN {} behind head {}; source writer continues undisturbed", through.0, head.0),
+            ),
+            Self::NotHot => Anomaly::from_code(
+                rtdb_cell_records::errors::TAKEOVER,
+                format!("Pre-warm for {db_id} found no active Hot writer head"),
+            ),
+            Self::HeadMoved { expected, observed } => Anomaly::from_code(
+                rtdb_log::errors::HEAD_MOVED,
+                format!("Head moved during pre-warm for {db_id}: expected {}, observed {}", expected.0, observed.0),
+            ),
+            Self::SegmentFenced => Anomaly::from_code(
+                rtdb_cell_records::errors::TAKEOVER,
+                format!("Source segment for {db_id} was fenced during pre-warm"),
+            ),
+            Self::Failed(error) => error,
+        }
+    }
+}
+
+/// End-to-end report of a completed two-phase [`PreWarmedHandoff`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CutoverReport {
+    pub db_id: DatabaseId,
+    pub prewarmed_through: Lsn,
+    pub parked_cut: Lsn,
+    pub delta_batches: u64,
+    pub predecessor_version: HeadVersion,
+    pub successor_epoch: WriterEpoch,
+    pub phase1_duration: Duration,
+    pub phase2_cutover_duration: Duration,
+}
+
+/// Phase-1 staged read-only seat on Target Node B (Passive Object).
+///
+/// Holds a read-only [`WriterHandle`] whose cold root is already hydrated and whose log prefix is caught up to
+/// [`PreWarmReady::through`]. It holds no writer capability and refuses all writes until Phase 2 supplies a
+/// fenced successor [`Won`] with a strictly newer writer epoch.
+pub struct PreWarmedSeat {
+    handle: Arc<WriterHandle>,
+    ready: PreWarmReady,
+}
+
+impl PreWarmedSeat {
+    pub fn ready(&self) -> PreWarmReady { self.ready }
+    pub fn through(&self) -> Lsn { self.ready.through }
+    pub fn handle(&self) -> &Arc<WriterHandle> { &self.handle }
+
+    /// Always `false` while staged in Phase 1: Target Node B never accepts writes before Phase 2 fencing.
+    pub fn is_writer(&self) -> bool {
+        matches!(self.handle.status().role, Role::Writer(_))
+    }
+
+    /// Phase 2 activation: verifies that `won` carries a strictly newer fenced writer epoch than the Phase-1
+    /// predecessor, promotes the pre-warmed handle in place (skipping cold root hydration and replaying ONLY
+    /// `(prewarmed_through..=parked_cut]`), and returns the active writer handle with a [`CutoverReport`].
+    pub async fn activate_after_fence(
+        self,
+        won: Won,
+        grant: SeatGrant,
+        parked_cut: Lsn,
+    ) -> Result<(Arc<WriterHandle>, CutoverReport)> {
+        let cutover_started = Instant::now();
+        if won.version.0 <= self.ready.head_version.0 {
+            return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::TAKEOVER,
+                format!(
+                    "Refused pre-warmed writer activation for {}: successor epoch {} is not strictly above predecessor {}",
+                    self.ready.db_id, won.version.0, self.ready.head_version.0
+                ),
+            ));
+        }
+        let successor_epoch = WriterEpoch(won.version.0);
+        self.handle.open_writer_with_grant(won, grant).await?;
+        match self.handle.status().role {
+            Role::Writer(epoch) if epoch == successor_epoch => {}
+            other => {
+                return Err(Anomaly::from_code(
+                    rtdb_cell_records::errors::TAKEOVER,
+                    format!("Pre-warmed activation did not seat expected epoch {}: {other:?}", successor_epoch.0),
+                ));
+            }
+        }
+        let report = CutoverReport {
+            db_id: self.ready.db_id,
+            prewarmed_through: self.ready.through,
+            parked_cut,
+            delta_batches: parked_cut.0.saturating_sub(self.ready.through.0),
+            predecessor_version: self.ready.head_version,
+            successor_epoch,
+            phase1_duration: self.ready.elapsed,
+            phase2_cutover_duration: cutover_started.elapsed(),
+        };
+        Ok((self.handle, report))
+    }
+}
+
+/// Target Node B's Phase-1 pre-warm engine over its pool log and database opener (Passive Object).
+#[derive(Clone)]
+pub struct LocalPreWarmTarget {
+    log: PoolLog,
+    opener: DatabaseOpener,
+}
+
+impl LocalPreWarmTarget {
+    pub fn new(log: PoolLog, opener: DatabaseOpener) -> Self {
+        Self { log, opener }
+    }
+
+    /// Phase 1: hydrates the cold root and tails `db_id`'s live Logkeeper segment in read-only mode until
+    /// `head - through <= config.max_lag_batches`, with zero write interruption on Source Node A.
+    pub async fn pre_warm_seat(
+        &self,
+        db_id: DatabaseId,
+        config: PreWarmConfig,
+        cancel: CancellationToken,
+    ) -> std::result::Result<PreWarmedSeat, PreWarmAbort> {
+        let started = Instant::now();
+        if cancel.is_cancelled() {
+            return Err(PreWarmAbort::Cancelled);
+        }
+        let db = Db(db_id.uuid());
+        let read_log = self.log.database(db.0);
+        let head = read_log.head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
+        if head.pool != read_log.db.pool {
+            return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
+        }
+        rtdb_log::checked_head(&read_log, &head.value).map_err(PreWarmAbort::Failed)?;
+        Standing::read_live(&read_log, &head)
+            .await
+            .map_err(PreWarmAbort::Failed)?
+            .require_unquarantined(db)
+            .map_err(PreWarmAbort::Failed)?;
+
+        let expected_version = head.version;
+        let segment = match &head.value {
+            Head::Hot { segment, .. } => *segment,
+            _ => return Err(PreWarmAbort::NotHot),
+        };
+        if cancel.is_cancelled() {
+            return Err(PreWarmAbort::Cancelled);
+        }
+
+        let buffers = self.opener.buffers();
+        let handle = Arc::new(
+            self.opener
+                .reader_at_head(read_log.clone(), head, buffers.object_store().as_ref(), None)
+                .await
+                .map_err(PreWarmAbort::Failed)?,
+        );
+        debug_assert_eq!(handle.status().role, Role::Follower);
+        let probe = FreshProbe::new(self.log.database(db.0));
+
+        loop {
+            if cancel.is_cancelled() {
+                return Err(PreWarmAbort::Cancelled);
+            }
+            let current_head = read_log.head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
+            if current_head.version != expected_version {
+                return Err(PreWarmAbort::HeadMoved {
+                    expected: expected_version,
+                    observed: current_head.version,
+                });
+            }
+            if let Err(error) = handle.refresh().await {
+                if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
+                    return Err(PreWarmAbort::SegmentFenced);
+                }
+                return Err(PreWarmAbort::Failed(error));
+            }
+            let through = handle.watch_applied().position();
+            let live_head = probe
+                .cut()
+                .await
+                .map_err(PreWarmAbort::Failed)?
+                .position();
+            let lag_batches = live_head.0.saturating_sub(through.0);
+            if lag_batches <= config.max_lag_batches {
+                let ready = PreWarmReady {
+                    db_id,
+                    head_version: expected_version,
+                    segment,
+                    through,
+                    head_at_ready: live_head,
+                    lag_batches,
+                    elapsed: started.elapsed(),
+                };
+                return Ok(PreWarmedSeat { handle, ready });
+            }
+            if started.elapsed() >= config.timeout {
+                return Err(PreWarmAbort::TimedOut { through, head: live_head });
+            }
+            tokio::select! {
+                _ = cancel.cancelled() => return Err(PreWarmAbort::Cancelled),
+                _ = tokio::time::sleep(config.poll_interval) => {}
+            }
+        }
+    }
+}
+
+/// Narrow port implemented by a target node (or peer client) to execute Phase 1 pre-warming before Node A fences.
+#[async_trait::async_trait]
+pub trait PreWarmPort: Send + Sync {
+    async fn pre_warm(
+        &self,
+        db_id: DatabaseId,
+        config: PreWarmConfig,
+        cancel: CancellationToken,
+    ) -> std::result::Result<PreWarmReady, PreWarmAbort>;
+}
+
+/// Target-side staging host implementing [`PreWarmPort`]: stages read-only [`PreWarmedSeat`]s from Phase 1
+/// until Phase 2 claims them for delta-only writer activation or discards them on abort.
+pub struct PreWarmedTargetHost {
+    target: LocalPreWarmTarget,
+    staged: Mutex<HashMap<DatabaseId, PreWarmedSeat>>,
+}
+
+impl PreWarmedTargetHost {
+    pub fn new(log: PoolLog, opener: DatabaseOpener) -> Self {
+        Self {
+            target: LocalPreWarmTarget::new(log, opener),
+            staged: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Takes the staged Phase-1 read-only seat for Phase-2 activation after Node A's segment is fenced.
+    pub fn take_staged(&self, db_id: DatabaseId) -> Option<PreWarmedSeat> {
+        self.staged.lock().remove(&db_id)
+    }
+
+    /// Discards any staged read-only seat for `db_id` cleanly.
+    pub fn discard(&self, db_id: DatabaseId) {
+        self.staged.lock().remove(&db_id);
+    }
+
+    pub fn staged_ready(&self, db_id: DatabaseId) -> Option<PreWarmReady> {
+        self.staged.lock().get(&db_id).map(PreWarmedSeat::ready)
+    }
+}
+
+#[async_trait::async_trait]
+impl PreWarmPort for PreWarmedTargetHost {
+    async fn pre_warm(
+        &self,
+        db_id: DatabaseId,
+        config: PreWarmConfig,
+        cancel: CancellationToken,
+    ) -> std::result::Result<PreWarmReady, PreWarmAbort> {
+        let seat = self.target.pre_warm_seat(db_id, config, cancel).await?;
+        let ready = seat.ready();
+        self.staged.lock().insert(db_id, seat);
+        Ok(ready)
+    }
+}
+
+/// Two-phase live ownership transfer orchestrator (Passive Object).
+///
+/// Runs Phase 1 (`target.pre_warm`) while Source Node A continues serving writes with zero downtime; only once
+/// Target Node B reports [`PreWarmReady`] (and cancellation has not fired) does it invoke Phase 2 atomic cutover.
+pub struct PreWarmedHandoff<'a> {
+    config: PreWarmConfig,
+    target: &'a dyn PreWarmPort,
+}
+
+impl<'a> PreWarmedHandoff<'a> {
+    pub fn new(target: &'a dyn PreWarmPort, config: PreWarmConfig) -> Self {
+        Self { config, target }
+    }
+
+    /// Executes Phase 1 pre-warm followed by Phase 2 atomic `cutover`.
+    ///
+    /// If Phase 1 fails, times out, or is cancelled, `cutover` is never called and Source Node A remains live.
+    pub async fn execute<F, Fut>(
+        &self,
+        db_id: DatabaseId,
+        cancel: CancellationToken,
+        cutover: F,
+    ) -> std::result::Result<CutoverReport, PreWarmAbort>
+    where
+        F: FnOnce(PreWarmReady) -> Fut,
+        Fut: Future<Output = Result<CutoverReport>>,
+    {
+        let ready = self.target.pre_warm(db_id, self.config, cancel.clone()).await?;
+        if cancel.is_cancelled() {
+            return Err(PreWarmAbort::Cancelled);
+        }
+        cutover(ready).await.map_err(PreWarmAbort::Failed)
     }
 }
 
@@ -214,5 +581,226 @@ mod tests {
 
         cancellation.cancel();
         server.await.unwrap().unwrap();
+    }
+
+    fn put_row(id: i64) -> rtdb_tx::transact::GuardedWrite {
+        use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
+        use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+        GuardedWrite {
+            adapter: None,
+            request_digest: None,
+            request_memory: None,
+            client_admission_tag: None,
+            write_admission: None,
+            anchor: Default::default(),
+            key: vec![id as u8; 16],
+            require: vec![],
+            window: Window::default(),
+            guards: vec![],
+            otherwise: Effects::default(),
+            requires: vec![],
+            then: RowEffect::Put {
+                table: TableRef::new("public", "live_takeover"),
+                rows: vec![Row {
+                    id: EntityId::Integer(id),
+                    valid: None,
+                    cells: [("v".into(), TxCell::Value(Value::Utf8(format!("v{id}"))))].into(),
+                }],
+                if_absent: false,
+            }
+            .into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn prewarmed_handoff_catches_up_while_source_serves_and_replays_only_delta_on_cutover() {
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+        use crate::test_support::hosted_cell::HostedCell;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x701);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer_a = cell.writer(id, 1).await;
+        for row in 1..=6 {
+            writer_a.transact(put_row(row)).await.unwrap();
+        }
+
+        // Phase 1: Target Node B hydrates cold root and catches up to head - ε while Node A keeps serving.
+        let target_b = PreWarmedTargetHost::new(cell.logs().observer_pool(), cell.storage().clone());
+        let cancel = CancellationToken::new();
+        let config = PreWarmConfig::default();
+        let handoff = PreWarmedHandoff::new(&target_b, config);
+
+        let report = handoff
+            .execute(db_id, cancel, |ready| {
+                let target_b = &target_b;
+                let cell = &cell;
+                let writer_a = &writer_a;
+                async move {
+                    assert!(ready.lag_batches <= config.max_lag_batches);
+                    assert!(ready.through.0 >= 6);
+
+                    // Strict safety: staged seat on Node B is strictly read-only and refuses writes before fencing!
+                    let staged = target_b.take_staged(db_id).expect("Phase 1 staged the warm seat");
+                    assert!(!staged.is_writer());
+                    assert!(staged.handle().transact(put_row(99)).await.is_err());
+
+                    // Source Node A is STILL live and serves 2 more writes cleanly before cutover!
+                    writer_a.transact(put_row(7)).await.unwrap();
+                    writer_a.transact(put_row(8)).await.unwrap();
+                    let parked_cut = writer_a.watch_applied().position();
+                    let delta = parked_cut.0 - ready.through.0;
+                    assert!((2..=4).contains(&delta), "expected small cutover delta (2-4 records), got {delta}");
+
+                    // Phase 2: Source Node A fences its segment cleanly; Target Node B seals the successor epoch
+                    // and activates its pre-warmed seat replaying ONLY the 2-batch delta (through..parked_cut].
+                    let fenced = writer_a.fence_for_move().await?;
+                    let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
+                    let sealed = log_b
+                        .heads
+                        .seal(SealEnvelope::new(
+                            &log_b.db,
+                            fenced.version(),
+                            Next::Hot { checkpoint: None, last_allowed: None },
+                        ))
+                        .await
+                        .map_err(rtdb_log::write_error)?;
+                    let Sealed::Hot { head, writer } = sealed else {
+                        return Err(rtdb_log::no_writer());
+                    };
+                    let won = Won::failover(log_b, writer, cell.store().as_ref(), head).await?;
+                    let (writer_b, report) = staged
+                        .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 }, parked_cut)
+                        .await?;
+
+                    // Node B now owns the successor epoch (at parked_cut + optional claim boundary cut)
+                    // and serves new writes immediately.
+                    let head_after_open = writer_b.watch_applied().position();
+                    assert!(
+                        head_after_open >= parked_cut && head_after_open.0 <= parked_cut.0 + 1,
+                        "expected successor head at parked_cut ({parked_cut:?}) or +1 boundary cut, got {head_after_open:?}"
+                    );
+                    writer_b.transact(put_row(9)).await?;
+                    assert!(writer_b.watch_applied().position() > head_after_open);
+                    Ok(report)
+                }
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(report.db_id, db_id);
+        assert_eq!(report.delta_batches, report.parked_cut.0 - report.prewarmed_through.0);
+        assert!((2..=4).contains(&report.delta_batches));
+        assert!(report.successor_epoch.0 > report.predecessor_version.0);
+    }
+
+    #[tokio::test]
+    async fn prewarmed_handoff_abort_or_cancellation_leaves_source_serving_undisturbed() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+        use crate::test_support::hosted_cell::HostedCell;
+
+        struct FailingPreWarm;
+        #[async_trait::async_trait]
+        impl PreWarmPort for FailingPreWarm {
+            async fn pre_warm(
+                &self,
+                _: DatabaseId,
+                _: PreWarmConfig,
+                _: CancellationToken,
+            ) -> std::result::Result<PreWarmReady, PreWarmAbort> {
+                Err(PreWarmAbort::Failed(Anomaly::from_code(
+                    rtdb_cell_records::errors::TAKEOVER,
+                    "target unavailable during phase 1",
+                )))
+            }
+        }
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x702);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer_a = cell.writer(id, 1).await;
+        writer_a.transact(put_row(1)).await.unwrap();
+        let initial_role = writer_a.status().role;
+
+        // 1. Cancellation during Phase 1 never touches Phase 2 or interrupts Node A.
+        let target_b = PreWarmedTargetHost::new(cell.logs().observer_pool(), cell.storage().clone());
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let cutover_called = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cutover_called);
+        let abort = PreWarmedHandoff::new(&target_b, PreWarmConfig::default())
+            .execute(db_id, cancelled, |_| async move {
+                flag.store(true, Ordering::SeqCst);
+                unreachable!("Phase 2 must not run after Phase 1 cancellation")
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(abort, PreWarmAbort::Cancelled);
+        assert!(!cutover_called.load(Ordering::SeqCst));
+        assert!(target_b.staged_ready(db_id).is_none());
+
+        // 2. Target failure during Phase 1 also leaves Node A serving undisturbed.
+        let fail_abort = PreWarmedHandoff::new(&FailingPreWarm, PreWarmConfig::default())
+            .execute(db_id, CancellationToken::new(), |_| async move {
+                unreachable!("Phase 2 must not run after Phase 1 failure")
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(fail_abort, PreWarmAbort::Failed(_)));
+
+        // Node A still holds its exact writer epoch and commits new writes with 0 ms downtime!
+        assert_eq!(writer_a.status().role, initial_role);
+        writer_a.transact(put_row(2)).await.unwrap();
+        assert!(writer_a.watch_applied().position().0 >= 2);
+    }
+
+    #[tokio::test]
+    async fn prewarmed_seat_refuses_activation_without_strictly_newer_fenced_epoch() {
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+        use crate::test_support::hosted_cell::HostedCell;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x703);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer_a = cell.writer(id, 1).await;
+        writer_a.transact(put_row(1)).await.unwrap();
+
+        let target = LocalPreWarmTarget::new(cell.logs().observer_pool(), cell.storage().clone());
+        let mut seat = target
+            .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        let parked_cut = writer_a.watch_applied().position();
+        let fenced = writer_a.fence_for_move().await.unwrap();
+        let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
+        let sealed = log_b
+            .heads
+            .seal(SealEnvelope::new(
+                &log_b.db,
+                fenced.version(),
+                Next::Hot { checkpoint: None, last_allowed: None },
+            ))
+            .await
+            .unwrap();
+        let Sealed::Hot { head, writer } = sealed else { panic!("expected Hot seal") };
+        let won = Won::failover(log_b, writer, cell.store().as_ref(), head).await.unwrap();
+
+        // Simulate a stale/non-advancing epoch by pinning ready.head_version >= won.version.
+        seat.ready.head_version = won.version;
+        let err = seat
+            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 }, parked_cut)
+            .await
+            .err()
+            .expect("activation must fail without strictly newer fenced epoch");
+        assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
     }
 }

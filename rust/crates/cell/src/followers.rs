@@ -11,7 +11,13 @@ use std::{collections::HashMap, sync::{Arc, Weak}};
 
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
-use rtdb_database::DatabaseHandle;
+use rtdb_database::{
+    DatabaseHandle, ReaderScope,
+    replica::{
+        AppliedHead, DEFAULT_PUSH_FEED_CAPACITY, PublishOutcome, PushBatchNotification, PushSubscription,
+        ReplicaHandle, ReplicaPushFeed,
+    },
+};
 use rtdb_log::{PoolLog, log_error};
 use rtdb_cell_records::standing::Standing;
 use rtdb_store::register::{Db, Pool};
@@ -194,6 +200,125 @@ pub(crate) async fn open_pool_follower(
     Ok((DatabaseHandle::follow_pool(Arc::new(database), scope).await?, version))
 }
 
+/// Non-blocking per-database push-tail hub (Monitor Object) routing quorum-authenticated committed batch
+/// notifications to local follower replicas.
+///
+/// Publishing is strictly synchronous and O(1): slow or disconnected subscribers never stall the writer, instead
+/// receiving `PushRecv::Lagged` and falling back cleanly to Logkeeper catch-up.
+#[derive(Clone, Debug)]
+pub struct FollowerPushHub {
+    capacity: usize,
+    feeds: Arc<Mutex<HashMap<DatabaseId, ReplicaPushFeed>>>,
+}
+
+impl Default for FollowerPushHub {
+    fn default() -> Self {
+        Self::new(DEFAULT_PUSH_FEED_CAPACITY)
+    }
+}
+
+impl FollowerPushHub {
+    /// Creates a push hub whose per-database bounded channels each hold at most `capacity.max(1)` notifications.
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            feeds: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    /// Subscribes a follower replica of `db_id` to future committed batch notifications.
+    pub fn subscribe(&self, db_id: DatabaseId) -> PushSubscription {
+        let mut feeds = self.feeds.lock();
+        feeds.entry(db_id).or_insert_with(|| ReplicaPushFeed::new(self.capacity)).subscribe()
+    }
+
+    /// Publishes a quorum-authenticated committed batch notification without ever blocking or awaiting subscribers.
+    pub fn publish(&self, notification: PushBatchNotification) -> PublishOutcome {
+        let mut feeds = self.feeds.lock();
+        let Some(feed) = feeds.get(&notification.database_id) else {
+            return PublishOutcome::NoSubscribers;
+        };
+        let outcome = feed.publish(notification.clone());
+        if outcome == PublishOutcome::NoSubscribers {
+            feeds.remove(&notification.database_id);
+        }
+        outcome
+    }
+
+    /// The number of live follower subscriptions currently listening for `db_id`.
+    pub fn subscriber_count(&self, db_id: DatabaseId) -> usize {
+        self.feeds.lock().get(&db_id).map_or(0, ReplicaPushFeed::subscriber_count)
+    }
+
+    /// Prunes databases whose last subscriber has dropped, returning the number of channels removed.
+    pub fn prune_idle(&self) -> usize {
+        let mut feeds = self.feeds.lock();
+        let before = feeds.len();
+        feeds.retain(|_, feed| feed.subscriber_count() > 0);
+        before - feeds.len()
+    }
+}
+
+/// A push-tailing followed replica opened at a checked head, paired with its log-backed scope authority.
+pub struct PushFollowedReplica {
+    _owner: Arc<()>,
+    _writes: Arc<rtdb_writer::WriterHandle>,
+    replica: ReplicaHandle,
+    scope: StandingScope,
+    head_version: logkeeper_contract::HeadVersion,
+}
+
+impl PushFollowedReplica {
+    pub fn replica(&self) -> &ReplicaHandle { &self.replica }
+    pub fn head_version(&self) -> logkeeper_contract::HeadVersion { self.head_version }
+    pub fn applied(&self) -> AppliedHead { self.replica.applied() }
+    pub fn head(&self) -> Result<rtdb_fold_persisted::head::HeadState> { self.replica.head() }
+
+    pub fn ended(&self) -> bool {
+        let applied = self.replica.applied();
+        applied.ended || applied.fault.is_some()
+    }
+
+    pub async fn admitted(&self, min_cut: u64, until: rtdb_effects::Tick) -> Result<rtdb_fold_persisted::head::HeadState> {
+        self.replica.admitted(min_cut, until).await
+    }
+
+    pub async fn progress(&self) -> Result<(rtdb_value::coord::Cut, u64)> {
+        self.replica.progress().await
+    }
+
+    pub async fn check_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+        self.scope.check(writer_epoch, pool).await
+    }
+}
+
+/// Opens a push-tailing pool follower at the database's checked head, waking immediately on verified
+/// [`PushBatchNotification`]s from `push` and falling back cleanly to Logkeeper on `Lagged` or channel close.
+pub async fn open_push_replica(
+    pool: &Pool,
+    log: &PoolLog,
+    opener: &DatabaseOpener,
+    db_id: DatabaseId,
+    push: PushSubscription,
+) -> Result<PushFollowedReplica> {
+    let db = Db(db_id.uuid());
+    let read = log.database(db.0);
+    let head = read.head().await.map_err(log_error)?;
+    if head.pool != read.db.pool {
+        return Err(log_error(logkeeper_contract::Refusal::NotInScope));
+    }
+    rtdb_log::checked_head(&read, &head.value)?;
+    Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
+    let head_version = head.version;
+    let buffers = opener.buffers();
+    let writes = Arc::new(opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?);
+    let owner = Arc::new(());
+    let seed = writes.assign_follower(&owner).await?;
+    let replica = ReplicaHandle::spawn_with_push(seed, writes.monotonic(), push);
+    let scope = StandingScope { pool: pool.clone(), log: log.database(db.0) };
+    Ok(PushFollowedReplica { _owner: owner, _writes: writes, replica, scope, head_version })
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_value::timestamp::Timestamp;
@@ -262,5 +387,154 @@ mod tests {
         followers.follow(DatabaseId::from(two), open(two)).await.unwrap();
         let reopened = followers.follow(DatabaseId::from(one), open(one)).await.unwrap();
         assert!(!Arc::ptr_eq(&first, &reopened), "past capacity the least recently read database was dropped and opened again");
+    }
+
+    fn put_table(key: u8, table: &str) -> rtdb_tx::transact::GuardedWrite {
+        use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
+        use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+        GuardedWrite {
+            adapter: None,
+            request_digest: None,
+            request_memory: None,
+            client_admission_tag: None,
+            write_admission: None,
+            anchor: Default::default(),
+            key: vec![key; 16],
+            require: vec![],
+            window: Window::default(),
+            guards: vec![],
+            otherwise: Effects::default(),
+            requires: vec![],
+            then: RowEffect::Put {
+                table: TableRef::new("public", table),
+                rows: vec![Row {
+                    id: EntityId::Integer(i64::from(key)),
+                    valid: None,
+                    cells: [("k".into(), TxCell::Value(Value::Utf8(table.into())))].into(),
+                }],
+                if_absent: false,
+            }
+            .into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn push_tailing_replica_wakes_immediately_on_verified_notification_and_ignores_unverified() {
+        use std::time::{Duration, Instant};
+        use rtdb_database::replica::QuorumProofRef;
+        use rtdb_value::{coord::{Cut, WriterEpoch}, id::TableRef};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x501);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        writer.transact(put_table(1, "initial")).await.unwrap();
+
+        let head = cell.logs().observer(id).head().await.unwrap();
+        let segment_id = head.value.segment().expect("Hot head names a segment").id;
+        let writer_epoch = WriterEpoch(head.version.0);
+
+        let hub = FollowerPushHub::new(16);
+        let pool = Pool::new(crate::test_support::cell_logs::CellLogs::scope().pool.to_string());
+        let log = cell.logs().observer_pool();
+        let follower = open_push_replica(&pool, &log, cell.storage(), db_id, hub.subscribe(db_id)).await.unwrap();
+        assert_eq!(hub.subscriber_count(db_id), 1);
+
+        // Wait briefly so the follower settles into its caught-up wait_after backoff window.
+        let initial_cut = follower.head().unwrap().cut().basis.position();
+        assert!(rtdb_database::read_capture::CapturedHead::from(follower.head().unwrap()).contains_table(&TableRef::new("public", "initial")));
+
+        // An unverified / mismatched push for another database never advances this follower.
+        let wrong_db = DatabaseId::from(Uuid::from_u128(0x999));
+        let wrong_proof = QuorumProofRef::verified(segment_id, writer_epoch, [0xaa; 32], 3).unwrap();
+        let wrong_notif = PushBatchNotification::new(wrong_db, logkeeper_contract::Lsn(99), Cut::new(wrong_db.0, 99), wrong_proof).unwrap();
+        assert_eq!(hub.publish(wrong_notif), PublishOutcome::NoSubscribers);
+        assert_eq!(follower.head().unwrap().cut().basis.position(), initial_cut);
+
+        // Commit a real batch on the primary writer, then push a quorum-authenticated notification.
+        let committed = writer.transact(put_table(2, "pushed_live")).await.unwrap();
+        let committed_lsn = cell.logs().committed(id).await.unwrap();
+        let proof = QuorumProofRef::verified(segment_id, writer_epoch, [0x42; 32], 3).unwrap();
+        let notif = PushBatchNotification::new(db_id, committed_lsn, committed.basis, proof).unwrap();
+
+        let started = Instant::now();
+        assert_eq!(hub.publish(notif), PublishOutcome::Delivered(1));
+        let deadline = rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(2));
+        let admitted = follower.admitted(committed.basis.position(), deadline).await.unwrap();
+        let wake_latency = started.elapsed();
+
+        assert!(rtdb_database::read_capture::CapturedHead::from(admitted.clone()).contains_table(&TableRef::new("public", "pushed_live")));
+        assert!(admitted.cut().basis.position() >= committed.basis.position());
+        assert!(
+            wake_latency < Duration::from_millis(200),
+            "push-triggered Logkeeper catch-up should wake without waiting for poll timers, took {wake_latency:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn push_tailing_replica_falls_back_to_logkeeper_on_lagged_notifications_without_blocking_publisher() {
+        use std::time::Duration;
+        use rtdb_database::replica::QuorumProofRef;
+        use rtdb_value::{coord::WriterEpoch, id::TableRef};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x502);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        writer.transact(put_table(1, "seed")).await.unwrap();
+
+        let head = cell.logs().observer(id).head().await.unwrap();
+        let segment_id = head.value.segment().expect("Hot head names a segment").id;
+        let writer_epoch = WriterEpoch(head.version.0);
+
+        // Tiny bounded ring (capacity 2) + an extra stalled subscriber that never reads.
+        let hub = FollowerPushHub::new(2);
+        let _stalled = hub.subscribe(db_id);
+        let follower_sub = hub.subscribe(db_id);
+
+        // Commit 6 batches and publish 6 notifications before the follower even starts draining the ring,
+        // overflowing the capacity-2 buffer so the follower observes `Lagged`.
+        let mut last_cut = None;
+        for step in 2..=7u8 {
+            let cut = writer.transact(put_table(step, &format!("lag_{step}"))).await.unwrap();
+            let lsn = cell.logs().committed(id).await.unwrap();
+            let proof = QuorumProofRef::verified(segment_id, writer_epoch, [step; 32], 3).unwrap();
+            let notif = PushBatchNotification::new(db_id, lsn, cut.basis, proof).unwrap();
+            assert_eq!(hub.publish(notif), PublishOutcome::Delivered(2));
+            last_cut = Some(cut.basis);
+        }
+        let target_cut = last_cut.unwrap();
+
+        let pool = Pool::new(crate::test_support::cell_logs::CellLogs::scope().pool.to_string());
+        let log = cell.logs().observer_pool();
+        let follower = open_push_replica(&pool, &log, cell.storage(), db_id, follower_sub).await.unwrap();
+
+        // Commit one more batch and burst past capacity again while follower is running.
+        let final_cut = writer.transact(put_table(8, "after_lag")).await.unwrap();
+        let final_lsn = cell.logs().committed(id).await.unwrap();
+        for bump in 0..5u8 {
+            let proof = QuorumProofRef::verified(segment_id, writer_epoch, [0x80 + bump; 32], 3).unwrap();
+            let notif = PushBatchNotification::new(db_id, final_lsn, final_cut.basis, proof).unwrap();
+            assert_eq!(hub.publish(notif), PublishOutcome::Delivered(2));
+        }
+
+        let deadline = rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(2));
+        let admitted = follower.admitted(final_cut.basis.position(), deadline).await.unwrap();
+        assert!(admitted.cut().basis.position() >= target_cut.position());
+        assert!(rtdb_database::read_capture::CapturedHead::from(admitted).contains_table(&TableRef::new("public", "after_lag")));
+
+        // Dropping both subscribers releases the replica task and allows idle cleanup without blocking.
+        drop(follower);
+        drop(_stalled);
+        for _ in 0..50 {
+            if hub.subscriber_count(db_id) == 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(hub.subscriber_count(db_id), 0);
+        assert_eq!(hub.prune_idle(), 1);
     }
 }

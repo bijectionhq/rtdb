@@ -628,6 +628,35 @@ rule HandoffConsumesExactPredecessor {
         seal.predecessor = current
 }
 
+rule PreWarmedHandoffPhaseOneLeavesSourceServing {
+    -- Phase 1 of a planned live takeover hydrates the cold root and tails the active segment in read-only mode on the target node while the source writer continues serving writes with zero interruption.
+    -- The target reports PreWarmReady only once its applied position lies within the bounded lag threshold behind the live log head.
+    -- The target never accepts writes during Phase 1, and any Phase 1 failure, timeout or cancellation aborts without fencing the source writer.
+    when: PreWarmPhaseOne(source, target, predecessor, lag_batches, max_lag_batches, cancelled)
+    requires: predecessor.kind == Hot
+        and not cancelled
+        and lag_batches <= max_lag_batches
+
+    ensures:
+        target.role = Follower
+        target.prewarm_ready = true
+        source.fenced = false
+}
+
+rule PreWarmedHandoffPhaseTwoActivatesAfterFence {
+    -- Phase 2 fences the source writer at its parked cut only after Phase 1 reaches PreWarmReady.
+    -- The target activates its writer seat only after winning a strictly newer fenced writer epoch, reusing its pre-warmed prefix so cutover replays only the delta above PreWarmReady.through through parked_cut.
+    when: PreWarmPhaseTwoCutover(prewarm, fenced_predecessor, successor_epoch, parked_cut, target)
+    requires: prewarm.prewarm_ready
+        and fenced_predecessor.confirmed
+        and successor_epoch > fenced_predecessor.version
+        and parked_cut >= prewarm.through
+
+    ensures:
+        target.writer_epoch = successor_epoch
+        target.replayed_delta = parked_cut - prewarm.through
+}
+
 rule SegmentDueSeatsConfirmedPredecessor {
     -- Fence and Orphan work address the segment named by the admitted invitation.
     -- A missing segment or unresolved fence supplies no predecessor for seating.
@@ -765,6 +794,25 @@ entity ReadFollowerPlacement {
 
     invariant FollowersOnlyRead {
         not follower_wrote and not relay_from_non_member
+    }
+}
+
+entity ReplicaPushTail {
+    -- A bounded, non-blocking push-tail channel notifies subscribed follower replicas when a committed batch lands on Logkeeper.
+    -- Publishing never blocks or backpressures the primary writer even when subscribers are slow, stalled or disconnected.
+    -- A subscriber that falls behind the bounded ring observes a coalesced Lagged event and falls back cleanly to catching up from Logkeeper.
+    -- Every notification carries a quorum-authenticated frame reference (segment, writer epoch, non-zero sealed frame digest and quorum acknowledgments).
+    -- Followers never serve unverified push payloads: a validated notification triggers an immediate targeted Logkeeper fetch of the notified LSN range without waiting for the poll timer.
+    writer_blocked_by_follower: Boolean
+    unverified_push_served: Boolean
+    lagged_subscriber_stalled: Boolean
+
+    invariant PushNeverBackpressuresWriter {
+        not writer_blocked_by_follower and not lagged_subscriber_stalled
+    }
+
+    invariant FollowersNeverServeUnverifiedPushes {
+        not unverified_push_served
     }
 }
 

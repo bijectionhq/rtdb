@@ -53,8 +53,12 @@ pub(super) struct WriterState {
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
     pub(super) assigned_follower: std::sync::Weak<()>,
-    /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`.
+    /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`
+    /// or promoting a pre-warmed reader directly into a writer during two-phase `TakeOver`.
     pub(super) opening_root: Option<ColdRoot>,
+    /// The log position through which the most recent writer open reused a pre-warmed read-only prefix, skipping cold
+    /// root hydration and replaying only `(prewarmed_through..=head]`.
+    pub(super) prewarmed_through: Option<Lsn>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: AdmissionState,
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
@@ -76,6 +80,7 @@ impl WriterState {
             fresh: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
+            prewarmed_through: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             equivocation: None,
@@ -838,7 +843,8 @@ impl SeatLifecycle<'_> {
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
         self.database.seat.phase.open_seat(super::seat::SeatOpened { version, at: opened })?;
-        self.database.seat.opening_root = None;
+        let prewarmed_root = self.database.seat.opening_root.take();
+        self.database.seat.prewarmed_through = None;
         self.database.clear_exact_mirror();
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         let mut parked_checked: Option<Option<logkeeper_contract::SegmentRef>> = None;
@@ -932,8 +938,24 @@ impl SeatLifecycle<'_> {
                 let limits = reader.read(&cell, database).await?;
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
-            let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
             let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
+            let prewarmed = take_reusable_prewarmed(
+                &mut self.database.seat.phase,
+                prewarmed_root.as_ref(),
+                &cold,
+                opened,
+                through,
+                writer_epoch.epoch,
+            );
+            let state = match prewarmed {
+                Some(mut state) => {
+                    self.database.create_keys().await?;
+                    state.set_recorded_cut(None);
+                    self.database.seat.prewarmed_through = Some(state.head);
+                    state
+                }
+                None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?,
+            };
             let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
             let cold_cut_time = {
                 let cut = state.transactions.head().cut();
@@ -1143,6 +1165,34 @@ impl SeatStatus<'_> {
     pub fn handed_off(&self) -> bool {
         self.database.seat.phase.handed_off()
     }
+
+    /// The log position through which the current writer reused a pre-warmed read-only prefix when it opened,
+    /// replaying only the cutover delta `(through..=head]` without cold root hydration.
+    pub fn prewarmed_through(&self) -> Option<Lsn> {
+        self.database.seat.prewarmed_through
+    }
+}
+
+/// Reuses a pre-warmed read-only [`Committed`] prefix when promoting onto a won `Hot` head if its root and monotonic
+/// position guarantee exact continuity with `(prewarmed.head..=through]` verification in [`Committed::read_through`].
+fn take_reusable_prewarmed(
+    phase: &mut SeatPhase,
+    prewarmed_root: Option<&ColdRoot>,
+    cold: &ColdRoot,
+    opened: Lsn,
+    through: Lsn,
+    writer_epoch: WriterEpoch,
+) -> Option<Committed> {
+    let root_matches = prewarmed_root == Some(cold);
+    let prefix = phase.take_prefix().0?;
+    if prefix.head < opened || prefix.head > through || prefix.epoch > writer_epoch {
+        return None;
+    }
+    if root_matches || (matches!(cold, ColdRoot::Root(_)) && prewarmed_root.is_some() && prefix.head > opened && !prefix.records.is_empty()) {
+        Some(prefix)
+    } else {
+        None
+    }
 }
 
 /// Whether a due roll waits: only one the segment's age alone calls for, while a cut is unpublished, since the fresh
@@ -1182,4 +1232,85 @@ async fn a_regressed_seat_keeps_its_prefix_but_refuses_refresh_and_append_author
     assert_eq!(database.refresh().await.unwrap_err().code.name, "rtdb/log-regressed");
     assert_eq!(database.authority().err().unwrap().code.name, "rtdb/log-regressed");
     assert!(database.seat.phase.ready().is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
+    use logkeeper_contract::{Next, SealEnvelope, Sealed};
+    use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
+    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+    use super::test_support::{Cell, DATABASE};
+
+    let put = |id: i64| GuardedWrite {
+        adapter: None,
+        request_digest: None,
+        request_memory: None,
+        client_admission_tag: None,
+        write_admission: None,
+        anchor: Default::default(),
+        key: vec![id as u8; 16],
+        require: vec![],
+        window: Window::default(),
+        guards: vec![],
+        otherwise: Effects::default(),
+        requires: vec![],
+        then: RowEffect::Put {
+            table: TableRef::new("public", "items"),
+            rows: vec![Row {
+                id: EntityId::Integer(id),
+                valid: None,
+                cells: [("v".into(), TxCell::Value(Value::Utf8(format!("v{id}"))))].into(),
+            }],
+            if_absent: false,
+        }
+        .into(),
+    };
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer_a = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
+    for id in 1..=5 {
+        writer_a.transact(put(id)).await.unwrap();
+    }
+
+    // Phase 1: Target B hydrates cold root and tails the live segment while Writer A serves writes.
+    let mut target_b = cell.reader(DATABASE).await;
+    assert_eq!(target_b.role(), super::Role::Follower);
+    let prewarmed_through = target_b.state().head;
+    assert!(prewarmed_through.0 >= 5);
+
+    // Writer A keeps serving undisturbed during Phase 1 (2 delta batches).
+    for id in 6..=7 {
+        writer_a.transact(put(id)).await.unwrap();
+    }
+    let parked_cut = writer_a.watch_applied().position();
+    let delta = parked_cut.0 - prewarmed_through.0;
+    assert!((2..=4).contains(&delta), "expected 2 delta batches (plus at most 2 flush records), got {delta}");
+
+    // Phase 2: Node A fences its segment cleanly, then Node B seals the successor epoch and promotes.
+    let fenced = writer_a.fence_for_move().await.unwrap();
+    let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
+    let sealed = log_b
+        .heads
+        .seal(SealEnvelope::new(&log_b.db, fenced.version(), Next::Hot { checkpoint: None, last_allowed: None }))
+        .await
+        .unwrap();
+    let Sealed::Hot { head, writer } = sealed else { panic!("expected Hot seal") };
+    let won = Won::failover(log_b, writer, cell.store.as_ref(), head).await.unwrap();
+
+    target_b.seat_lifecycle().open_writer(won).await.unwrap();
+    assert_eq!(target_b.seat_status().prewarmed_through(), Some(prewarmed_through));
+    // Successor replays (prewarmed_through..=parked_cut] and appends its 1 claim boundary cut.
+    let head_after_open = target_b.state().head;
+    assert!(
+        head_after_open >= parked_cut && head_after_open.0 <= parked_cut.0 + 1,
+        "expected successor head at parked_cut ({parked_cut:?}) or +1 boundary cut, got {head_after_open:?}"
+    );
+    assert!(matches!(target_b.role(), super::Role::Writer(epoch) if epoch.0 > fenced.version().0));
+
+    // Successor immediately commits new writes on its fenced epoch.
+    let writer_b = crate::WriterHandle::new(target_b);
+    writer_b.transact(put(8)).await.unwrap();
+    assert!(writer_b.watch_applied().position() > head_after_open);
 }

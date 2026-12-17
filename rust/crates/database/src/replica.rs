@@ -17,24 +17,322 @@
 //! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use std::time::Duration;
 
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, SegmentId};
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_log::segment_log::{AppliedWatch, SegmentLog};
+use rtdb_log::{
+    sealed_frame::SealedFrame,
+    segment_log::{AppliedWatch, SegmentLog},
+};
 use rtdb_tx::follower::Follower;
 use rtdb_value::{
-    coord::{Cut as Basis, WriterEpoch},
+    coord::{Cut as Basis, DatabaseId, WriterEpoch},
     error::{Anomaly, ConflictKind, Kind, Result},
 };
 use rtdb_writer::{
     FollowerSeed,
     runtime::{AuthenticatedOpening, FloorFrameRead, FollowedServices, ReadPipeline, VerifiedFloorFrames},
 };
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
+
+/// Default bounded capacity of one database's push-tail ring before a stalled subscriber observes `Lagged`.
+pub const DEFAULT_PUSH_FEED_CAPACITY: usize = 256;
+
+/// Durable Logkeeper quorum reference authenticating a committed batch notification.
+///
+/// A follower never mutates state directly from a push payload: it validates these quorum and frame
+/// invariants before triggering an immediate targeted Logkeeper fetch through the notified LSN.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuorumProofRef {
+    segment_id: SegmentId,
+    writer_epoch: WriterEpoch,
+    frame_digest: [u8; 32],
+    quorum_acks: u16,
+}
+
+impl QuorumProofRef {
+    /// Builds a quorum reference after verifying non-zero writer epoch, commitment digest, and quorum acks.
+    pub fn verified(
+        segment_id: SegmentId,
+        writer_epoch: WriterEpoch,
+        frame_digest: [u8; 32],
+        quorum_acks: u16,
+    ) -> Result<Self> {
+        let proof = Self { segment_id, writer_epoch, frame_digest, quorum_acks };
+        if !proof.is_well_formed() {
+            return Err(Anomaly::from_code(
+                crate::errors::FOLLOWER_PROGRESS_UNAVAILABLE,
+                "A push notification requires a non-zero writer epoch, sealed frame digest, and quorum acknowledgments",
+            ));
+        }
+        Ok(proof)
+    }
+
+    /// Builds a quorum reference by cryptographically verifying a Logkeeper [`SealedFrame`] first.
+    pub fn from_sealed_frame(
+        segment_id: SegmentId,
+        writer_epoch: WriterEpoch,
+        frame: &SealedFrame,
+        quorum_acks: u16,
+    ) -> Result<Self> {
+        frame.verify()?;
+        Self::verified(segment_id, writer_epoch, frame.digest(), quorum_acks)
+    }
+
+    pub fn segment_id(&self) -> SegmentId { self.segment_id }
+    pub fn writer_epoch(&self) -> WriterEpoch { self.writer_epoch }
+    pub fn frame_digest(&self) -> [u8; 32] { self.frame_digest }
+    pub fn quorum_acks(&self) -> u16 { self.quorum_acks }
+
+    /// Whether this proof carries a non-zero epoch, non-zero commitment digest, and at least one quorum ack.
+    pub fn is_well_formed(&self) -> bool {
+        self.writer_epoch.0 > 0 && self.quorum_acks > 0 && self.frame_digest != [0u8; 32]
+    }
+}
+
+/// Reason a follower rejected an incoming push notification without touching its applied state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PushRejection {
+    DatabaseMismatch,
+    CutDatabaseMismatch,
+    ZeroLsn,
+    InvalidQuorumProof,
+}
+
+/// Decision a follower takes after validating a [`PushBatchNotification`] against its database, segment, and position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PushVerdict {
+    /// Validated notification ahead of `applied` on the followed segment: fetch `[applied+1..=lsn]` from Logkeeper now.
+    TargetFetch { lsn: Lsn },
+    /// Validated notification already covered by `applied`: no Logkeeper fetch needed.
+    AlreadyApplied,
+    /// Validated notification names another segment than the one this replica follows: probe Logkeeper immediately
+    /// so fencing is observed without waiting for the poll timer.
+    SegmentChanged { segment_id: SegmentId, writer_epoch: WriterEpoch },
+    /// Unverified or mismatched notification: ignored completely.
+    Rejected(PushRejection),
+}
+
+/// Quorum-authenticated notification emitted when a committed batch lands on Logkeeper.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PushBatchNotification {
+    pub database_id: DatabaseId,
+    pub lsn: Lsn,
+    pub cut: Basis,
+    pub proof: QuorumProofRef,
+}
+
+impl PushBatchNotification {
+    /// Constructs a validated push notification bound to `database_id`, `lsn`, `cut`, and `proof`.
+    pub fn new(database_id: DatabaseId, lsn: Lsn, cut: Basis, proof: QuorumProofRef) -> Result<Self> {
+        if lsn.0 == 0 {
+            return Err(Anomaly::from_code(
+                crate::errors::FOLLOWER_PROGRESS_UNAVAILABLE,
+                "A committed push notification must carry a positive LSN",
+            ));
+        }
+        if cut.database_id() != database_id.0 {
+            return Err(Anomaly::from_code(
+                crate::errors::FOREIGN_BASIS,
+                "The push notification's cut names a different database",
+            ));
+        }
+        if !proof.is_well_formed() {
+            return Err(Anomaly::from_code(
+                crate::errors::FOLLOWER_PROGRESS_UNAVAILABLE,
+                "The push notification carries an invalid quorum proof",
+            ));
+        }
+        Ok(Self { database_id, lsn, cut, proof })
+    }
+
+    /// Constructs a push notification directly from a cryptographically verified Logkeeper [`SealedFrame`].
+    pub fn from_sealed_frame(
+        database_id: DatabaseId,
+        segment_id: SegmentId,
+        writer_epoch: WriterEpoch,
+        cut: Basis,
+        frame: &SealedFrame,
+        quorum_acks: u16,
+    ) -> Result<Self> {
+        if frame.witness.genesis.db.db.0.to_be_bytes() != database_id.0 {
+            return Err(Anomaly::from_code(
+                crate::errors::FOREIGN_BASIS,
+                "The sealed frame belongs to another database",
+            ));
+        }
+        let proof = QuorumProofRef::from_sealed_frame(segment_id, writer_epoch, frame, quorum_acks)?;
+        let lsn = frame.position()?;
+        Self::new(database_id, lsn, cut, proof)
+    }
+
+    /// Validates this push notification for a follower reading `expected_db` on `current_segment` at `applied`.
+    pub fn verify_for(
+        &self,
+        expected_db: DatabaseId,
+        current_segment: Option<SegmentId>,
+        applied: Lsn,
+    ) -> PushVerdict {
+        if self.database_id != expected_db {
+            return PushVerdict::Rejected(PushRejection::DatabaseMismatch);
+        }
+        if self.cut.database_id() != expected_db.0 {
+            return PushVerdict::Rejected(PushRejection::CutDatabaseMismatch);
+        }
+        if self.lsn.0 == 0 {
+            return PushVerdict::Rejected(PushRejection::ZeroLsn);
+        }
+        if !self.proof.is_well_formed() {
+            return PushVerdict::Rejected(PushRejection::InvalidQuorumProof);
+        }
+        if let Some(segment) = current_segment
+            && segment != self.proof.segment_id()
+        {
+            return PushVerdict::SegmentChanged {
+                segment_id: self.proof.segment_id(),
+                writer_epoch: self.proof.writer_epoch(),
+            };
+        }
+        if self.lsn <= applied {
+            return PushVerdict::AlreadyApplied;
+        }
+        PushVerdict::TargetFetch { lsn: self.lsn }
+    }
+}
+
+/// Non-blocking result of publishing a [`PushBatchNotification`] on a [`ReplicaPushFeed`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PublishOutcome {
+    /// Delivered to `count` subscribed follower replicas without blocking.
+    Delivered(usize),
+    /// No follower replica was subscribed; notification was dropped without error.
+    NoSubscribers,
+}
+
+/// Event received by a follower replica on its [`PushSubscription`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PushRecv {
+    /// A quorum-authenticated committed batch notification arrived.
+    Batch(PushBatchNotification),
+    /// The bounded ring overflowed because this follower fell behind; fall back to Logkeeper catch-up.
+    Lagged { skipped: u64 },
+    /// Every publisher handle closed; continue normal Logkeeper polling.
+    Closed,
+}
+
+/// Bounded, non-blocking push-tail broadcast feed for one database's follower replicas (Monitor Object).
+///
+/// Publishing is strictly synchronous and O(1): slow or disconnected followers never backpressure the primary writer.
+#[derive(Clone, Debug)]
+pub struct ReplicaPushFeed {
+    sender: broadcast::Sender<PushBatchNotification>,
+    capacity: usize,
+    published: Arc<AtomicU64>,
+    dropped_no_subscribers: Arc<AtomicU64>,
+}
+
+impl Default for ReplicaPushFeed {
+    fn default() -> Self {
+        Self::new(DEFAULT_PUSH_FEED_CAPACITY)
+    }
+}
+
+impl ReplicaPushFeed {
+    /// Creates a bounded push feed retaining at most `capacity.max(1)` unread notifications per subscriber.
+    pub fn new(capacity: usize) -> Self {
+        let capacity = capacity.max(1);
+        let (sender, _) = broadcast::channel(capacity);
+        Self {
+            sender,
+            capacity,
+            published: Arc::new(AtomicU64::new(0)),
+            dropped_no_subscribers: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    /// Publishes `notification` to all current subscribers without ever blocking or awaiting them.
+    pub fn publish(&self, notification: PushBatchNotification) -> PublishOutcome {
+        self.published.fetch_add(1, Ordering::Relaxed);
+        match self.sender.send(notification) {
+            Ok(receivers) => PublishOutcome::Delivered(receivers),
+            Err(_) => {
+                self.dropped_no_subscribers.fetch_add(1, Ordering::Relaxed);
+                PublishOutcome::NoSubscribers
+            }
+        }
+    }
+
+    /// Subscribes a follower replica to future committed batch notifications on this feed.
+    pub fn subscribe(&self) -> PushSubscription {
+        PushSubscription { rx: self.sender.subscribe() }
+    }
+
+    pub fn subscriber_count(&self) -> usize {
+        self.sender.receiver_count()
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    pub fn published_count(&self) -> u64 {
+        self.published.load(Ordering::Relaxed)
+    }
+
+    pub fn dropped_no_subscribers_count(&self) -> u64 {
+        self.dropped_no_subscribers.load(Ordering::Relaxed)
+    }
+}
+
+/// One follower replica's subscription to a [`ReplicaPushFeed`].
+pub struct PushSubscription {
+    rx: broadcast::Receiver<PushBatchNotification>,
+}
+
+impl PushSubscription {
+    /// Waits for the next push notification, a coalesced lag marker, or channel close.
+    pub async fn recv(&mut self) -> PushRecv {
+        match self.rx.recv().await {
+            Ok(notification) => PushRecv::Batch(notification),
+            Err(broadcast::error::RecvError::Lagged(skipped)) => PushRecv::Lagged { skipped },
+            Err(broadcast::error::RecvError::Closed) => PushRecv::Closed,
+        }
+    }
+
+    /// Drains any burst already buffered behind `initial` without blocking, coalescing to the highest LSN for the same
+    /// database or surfacing `Lagged` so the replica jumps straight to the latest committed head in one Logkeeper fetch.
+    pub fn try_coalesce_after(&mut self, mut latest: PushBatchNotification) -> PushRecv {
+        let mut total_skipped: u64 = 0;
+        loop {
+            match self.rx.try_recv() {
+                Ok(next) => {
+                    if next.database_id == latest.database_id
+                        && next.proof.is_well_formed()
+                        && (next.proof.segment_id() != latest.proof.segment_id() || next.lsn > latest.lsn)
+                    {
+                        latest = next;
+                    }
+                }
+                Err(broadcast::error::TryRecvError::Lagged(skipped)) => {
+                    total_skipped = total_skipped.saturating_add(skipped);
+                }
+                Err(broadcast::error::TryRecvError::Empty | broadcast::error::TryRecvError::Closed) => {
+                    if total_skipped > 0 {
+                        return PushRecv::Lagged { skipped: total_skipped };
+                    }
+                    return PushRecv::Batch(latest);
+                }
+            }
+        }
+    }
+}
 
 const REPLICA_CAPACITY: usize = 32;
 /// How long one wait on the log for a record past the applied position lasts before the replica waits again.
@@ -93,6 +391,7 @@ enum ReplicaCommand {
         reply: oneshot::Sender<Result<Option<rtdb_log::sealed_frame::SealedFrame>>>,
     },
     Promote(oneshot::Sender<Follower>),
+    AttachPush(PushSubscription),
 }
 
 /// Active Object driving a single database's passive [`Follower`] over its log.
@@ -103,6 +402,7 @@ struct Replica {
     applied: watch::Sender<AppliedHead>,
     positions: watch::Sender<Lsn>,
     commands: mpsc::Receiver<ReplicaCommand>,
+    push: Option<PushSubscription>,
     ended: bool,
 }
 
@@ -153,24 +453,90 @@ impl Replica {
                         let result = self.services.archive.follower_cut_evidence(&self.follower, position, wait_acknowledged).await;
                         let _ = reply.send(result);
                     }
+                    Some(ReplicaCommand::AttachPush(subscription)) => {
+                        self.push = Some(subscription);
+                    }
                 },
+                push_event = recv_push(&mut self.push), if following && self.push.is_some() => {
+                    retry_at = None;
+                    match push_event {
+                        PushRecv::Batch(notification) => {
+                            let coalesced = match &mut self.push {
+                                Some(sub) => sub.try_coalesce_after(notification),
+                                None => PushRecv::Batch(notification),
+                            };
+                            match coalesced {
+                                PushRecv::Batch(batch) => self.apply_push_notification(batch, &mut retry_at).await,
+                                PushRecv::Lagged { skipped } => {
+                                    tracing::debug!(skipped, "Replica push stream lagged; falling back to Logkeeper catch-up");
+                                    self.catch_up_and_publish(None, &mut retry_at).await;
+                                }
+                                PushRecv::Closed => self.push = None,
+                            }
+                        }
+                        PushRecv::Lagged { skipped } => {
+                            tracing::debug!(skipped, "Replica push stream lagged; falling back to Logkeeper catch-up");
+                            self.catch_up_and_publish(None, &mut retry_at).await;
+                        }
+                        PushRecv::Closed => self.push = None,
+                    }
+                }
                 waited = next_record, if following => {
                     retry_at = None;
-                    let caught_up = match waited {
-                        Ok(()) => self.follower.catch_up_head().await.map(drop),
-                        Err(error) => Err(error),
-                    };
-                    match caught_up {
-                        Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) => self.ended = true,
-                        Err(error) if self.follower.regressed().is_none() => {
-                            tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
-                            retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
+                    match waited {
+                        Ok(()) => self.catch_up_and_publish(None, &mut retry_at).await,
+                        Err(error) => {
+                            self.handle_catch_up_error(error, &mut retry_at);
+                            self.publish();
                         }
-                        _ => {}
                     }
-                    self.publish();
                 }
             }
+        }
+    }
+
+    async fn apply_push_notification(&mut self, notification: PushBatchNotification, retry_at: &mut Option<Tick>) {
+        let expected_db = DatabaseId::from(self.follower.db_log().database);
+        let current_segment = self.follower.db_log().seat().map(|seat| seat.segment().id);
+        let applied = self.follower.position();
+        match notification.verify_for(expected_db, current_segment, applied) {
+            PushVerdict::TargetFetch { lsn } => {
+                self.catch_up_and_publish(Some(lsn), retry_at).await;
+            }
+            PushVerdict::SegmentChanged { .. } => {
+                self.catch_up_and_publish(None, retry_at).await;
+            }
+            PushVerdict::AlreadyApplied => {}
+            PushVerdict::Rejected(reason) => {
+                tracing::debug!(?reason, "Ignored unverified or mismatched replica push notification");
+            }
+        }
+    }
+
+    async fn catch_up_and_publish(&mut self, target: Option<Lsn>, retry_at: &mut Option<Tick>) {
+        let caught_up = match target {
+            Some(lsn) => {
+                let targeted = self.follower.catch_up_to(lsn).await.map(drop);
+                match targeted {
+                    Ok(()) => Ok(()),
+                    Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) || self.follower.regressed().is_some() => Err(error),
+                    Err(_) => self.follower.catch_up_head().await.map(drop),
+                }
+            }
+            None => self.follower.catch_up_head().await.map(drop),
+        };
+        if let Err(error) = caught_up {
+            self.handle_catch_up_error(error, retry_at);
+        }
+        self.publish();
+    }
+
+    fn handle_catch_up_error(&mut self, error: Anomaly, retry_at: &mut Option<Tick>) {
+        if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
+            self.ended = true;
+        } else if self.follower.regressed().is_none() {
+            tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
+            *retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
         }
     }
 
@@ -204,6 +570,17 @@ impl ReplicaHandle {
     /// Spawns a replica Active Object owning the seed's follower, masking every head it publishes with the
     /// database's erase ledgers, and starts it following the log.
     pub fn spawn(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>) -> Self {
+        Self::spawn_inner(seed, monotonic, None)
+    }
+
+    /// Spawns a push-tailing replica Active Object that wakes immediately on quorum-authenticated committed batch
+    /// notifications from `push` and fetches `[applied+1..=lsn]` directly from Logkeeper without waiting for the
+    /// log poll timer, falling back seamlessly to Logkeeper catch-up on `Lagged` or channel close.
+    pub fn spawn_with_push(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: PushSubscription) -> Self {
+        Self::spawn_inner(seed, monotonic, Some(push))
+    }
+
+    fn spawn_inner(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: Option<PushSubscription>) -> Self {
         let FollowerSeed { follower, services } = seed;
         let ended = follower.db_log().seat().is_none();
         let initial = AppliedHead::of(&follower, &services, ended);
@@ -218,6 +595,7 @@ impl ReplicaHandle {
             applied: applied_tx,
             positions: positions_tx,
             commands: commands_rx,
+            push,
             ended,
         };
         let task = tokio::spawn(replica.run());
@@ -230,6 +608,11 @@ impl ReplicaHandle {
             monotonic,
             _task: Arc::new(AbortOnDropHandle::new(task)),
         }
+    }
+
+    /// Attaches or replaces the non-blocking push-tail subscription on a running replica.
+    pub async fn attach_push(&self, push: PushSubscription) -> Result<()> {
+        self.commands.send(ReplicaCommand::AttachPush(push)).await.map_err(|_| replica_closed())
     }
 
     /// Lock-free snapshot of the replica's latest published [`AppliedHead`].
@@ -309,6 +692,13 @@ impl ReplicaHandle {
         let (tx, rx) = oneshot::channel();
         self.commands.send(ReplicaCommand::Promote(tx)).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())
+    }
+}
+
+async fn recv_push(push: &mut Option<PushSubscription>) -> PushRecv {
+    match push.as_mut() {
+        Some(sub) => sub.recv().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -409,6 +799,89 @@ mod tests {
         head.send_replace(applied(0, true));
         let error = (&mut admit).now_or_never().unwrap().unwrap_err();
         assert_eq!(error.code, behind(1, 0).code);
+    }
+
+    fn push_notification(db: DatabaseId, segment: u128, epoch: u64, lsn: u64) -> PushBatchNotification {
+        let proof = QuorumProofRef::verified(SegmentId(segment), WriterEpoch(epoch), [lsn as u8 | 1; 32], 3).unwrap();
+        PushBatchNotification::new(db, Lsn(lsn), Basis::new(db.0, lsn), proof).unwrap()
+    }
+
+    #[test]
+    fn quorum_proof_rejects_zero_epoch_digest_or_quorum_acks() {
+        assert!(QuorumProofRef::verified(SegmentId(1), WriterEpoch(0), [1; 32], 3).is_err());
+        assert!(QuorumProofRef::verified(SegmentId(1), WriterEpoch(1), [0; 32], 3).is_err());
+        assert!(QuorumProofRef::verified(SegmentId(1), WriterEpoch(1), [1; 32], 0).is_err());
+        assert!(QuorumProofRef::verified(SegmentId(1), WriterEpoch(1), [1; 32], 2).is_ok());
+    }
+
+    #[test]
+    fn verify_for_rejects_mismatched_or_unverified_and_accepts_valid_ahead_pushes() {
+        let db = DatabaseId::from_log_number(7);
+        let other = DatabaseId::from_log_number(8);
+        let valid = push_notification(db, 11, 2, 10);
+
+        assert_eq!(valid.verify_for(db, Some(SegmentId(11)), Lsn(5)), PushVerdict::TargetFetch { lsn: Lsn(10) });
+        assert_eq!(valid.verify_for(db, Some(SegmentId(11)), Lsn(10)), PushVerdict::AlreadyApplied);
+        assert_eq!(
+            valid.verify_for(db, Some(SegmentId(9)), Lsn(5)),
+            PushVerdict::SegmentChanged { segment_id: SegmentId(11), writer_epoch: WriterEpoch(2) }
+        );
+        assert_eq!(
+            valid.verify_for(other, Some(SegmentId(11)), Lsn(5)),
+            PushVerdict::Rejected(PushRejection::DatabaseMismatch)
+        );
+
+        let unverified = PushBatchNotification {
+            database_id: db,
+            lsn: Lsn(12),
+            cut: Basis::new(db.0, 12),
+            proof: QuorumProofRef {
+                segment_id: SegmentId(11),
+                writer_epoch: WriterEpoch(2),
+                frame_digest: [0; 32],
+                quorum_acks: 3,
+            },
+        };
+        assert_eq!(
+            unverified.verify_for(db, Some(SegmentId(11)), Lsn(5)),
+            PushVerdict::Rejected(PushRejection::InvalidQuorumProof)
+        );
+    }
+
+    #[tokio::test]
+    async fn slow_subscriber_never_blocks_publisher_and_surfaces_lagged_fallback() {
+        let db = DatabaseId::from_log_number(42);
+        let feed = ReplicaPushFeed::new(4);
+        let mut fast = feed.subscribe();
+        let mut stalled = feed.subscribe();
+
+        for lsn in 1..=20 {
+            assert_eq!(feed.publish(push_notification(db, 1, 1, lsn)), PublishOutcome::Delivered(2));
+            if lsn <= 4 {
+                assert_eq!(fast.recv().await, PushRecv::Batch(push_notification(db, 1, 1, lsn)));
+            }
+        }
+        assert_eq!(feed.published_count(), 20);
+
+        match stalled.recv().await {
+            PushRecv::Lagged { skipped } => assert!(skipped >= 16, "expected >=16 skipped, got {skipped}"),
+            other => panic!("expected Lagged, got {other:?}"),
+        }
+        assert_eq!(stalled.recv().await, PushRecv::Batch(push_notification(db, 1, 1, 17)));
+    }
+
+    #[tokio::test]
+    async fn burst_notifications_coalesce_to_highest_lsn() {
+        let db = DatabaseId::from_log_number(99);
+        let feed = ReplicaPushFeed::new(16);
+        let mut sub = feed.subscribe();
+
+        for lsn in 1..=6 {
+            feed.publish(push_notification(db, 3, 2, lsn));
+        }
+        let PushRecv::Batch(first) = sub.recv().await else { panic!("expected first batch") };
+        assert_eq!(first.lsn, Lsn(1));
+        assert_eq!(sub.try_coalesce_after(first), PushRecv::Batch(push_notification(db, 3, 2, 6)));
     }
 }
 
