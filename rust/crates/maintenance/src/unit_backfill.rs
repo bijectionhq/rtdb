@@ -47,7 +47,7 @@ impl FileAttachments {
     /// erasure attachments by the shared selector ([`unit_anchor_keys_of`], R75): a held copy's stored
     /// attachments, its hold unit and the exact generation units the decision left open, never a subject unit; every other row's
     /// `_units`. A held posting attaches
-    /// nothing of its own: it carries the units its copy's own row registers.
+    /// nothing of its own: it carries the units its copy's own row registers. A delete attaches the units it carries.
     ///
     /// Refused [`rtdb_catalog::errors::PRE_CUTOVER_HELD`] by a held copy or posting that predates its hold's unit: the
     /// first split registers no such state, and nothing backfills it (hard cutover).
@@ -59,7 +59,7 @@ impl FileAttachments {
         &mut self, events: &[PageEvent], table: &TableRef, locate: Locate<'_>, selected: &(dyn Fn(Cell) -> bool + Sync),
         memory: &Arc<MemoryBudget>,
     ) -> Result<()> {
-        for event in events.iter().filter(|event| event.op == EventOp::Put) {
+        for event in events.iter().filter(|event| matches!(event.op, EventOp::Put | EventOp::Delete)) {
             require_hold_selected(table, event, memory)?;
             if is_held_units(table) {
                 continue;
@@ -142,7 +142,7 @@ async fn scan_whole_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
+    use rtdb_format::{batch::build_event_batch, event::{DeleteUnits, StoredEvent, StoredOperation}};
     use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value};
 
     /// The column a row's units lie in (`rtdb_typed::model::UNITS`).
@@ -169,20 +169,20 @@ mod tests {
         build_event_batch(rows, Some(fields), None).unwrap()
     }
 
-    /// SHARD-v2 §5.1 X12: the first split's scan reads each put's units at the cell of its row, skips a delete, and holds each
+    /// SHARD-v2 §5.1 X12: the first split's scan reads each put's units at the cell of its row, reads a delete's units there too, and holds each
     /// pair once, so a re-run over the same page changes nothing.
     #[test]
-    fn a_page_s_puts_attach_their_units_at_their_rows_cells_and_a_rerun_changes_nothing() {
+    fn a_page_s_events_attach_their_units_at_their_rows_cells_and_a_rerun_changes_nothing() {
         let (first, second) = ([0x40, 0, 0, 1, 0, 0, 0, 2, 9, 9, 9, 9, 9, 9, 9, 9], [0x80, 0, 0, 1, 0, 0, 0, 3, 8, 8, 8, 8, 8, 8, 8, 8]);
         let rows = [
-            event(first, 3, put(&[b"unit-one", b"unit-shared"])), event(first, 2, StoredOperation::Delete), event(second, 1, put(&[b"unit-shared"])),
+            event(first, 3, put(&[b"unit-one", b"unit-shared"])), event(first, 2, StoredOperation::Delete(DeleteUnits::of([b"unit-removal".as_slice()]))), event(second, 1, put(&[b"unit-shared"])),
         ];
         let memory = MemoryBudget::new(1 << 20);
         let mut found = FileAttachments::default();
         found.observe_page(&page(&rows), &notes(), Locate::Iid, &memory).unwrap();
         let key = |unit: &[u8]| UnitAnchorKey::of(unit).unwrap();
         let (cell_a, cell_b) = (Cell::At(Iid(first).cell()), Cell::At(Iid(second).cell()));
-        assert_eq!(found.attaches, BTreeSet::from([(key(b"unit-one"), cell_a), (key(b"unit-shared"), cell_a), (key(b"unit-shared"), cell_b)]));
+        assert_eq!(found.attaches, BTreeSet::from([(key(b"unit-one"), cell_a), (key(b"unit-removal"), cell_a), (key(b"unit-shared"), cell_a), (key(b"unit-shared"), cell_b)]));
         let once = found.clone();
         found.observe_page(&page(&rows), &notes(), Locate::Iid, &memory).unwrap();
         assert_eq!(found, once, "the same page observed twice");

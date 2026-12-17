@@ -221,7 +221,7 @@ mod tests {
         let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), ..LabelScope::default() });
         let points = files.point_histories(&head, cut, [(table.clone(), iid)], 1 << 20, &scope).await?;
         let restricted = points.point(&table, iid)?;
-        assert_eq!(restricted, [StoredEvent { operation: StoredOperation::Delete, ..unrestricted[0].clone() }]);
+        assert_eq!(restricted, [StoredEvent { operation: StoredOperation::DELETE, ..unrestricted[0].clone() }]);
         Ok(())
     }
 

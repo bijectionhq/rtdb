@@ -18,7 +18,7 @@ use {
     rtdb_columnar::frame_digest::frame_digest,
 };
 
-use rtdb_format::{event::ENTITY_KEY_FIELD, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, run_index::RunIndexRef};
+use rtdb_format::{event::{DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD}, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, run_index::RunIndexRef};
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_PATCH, message.to_string())
@@ -40,7 +40,7 @@ pub struct PageRedaction {
 ///
 /// A slot keeps the row's iid, system time, recency, commit position, origin and event position, the coordinates the
 /// trie and the reader order by, and nothing of its document: the put leg loses the row, so no offset, validity bit or
-/// byte of the value is left, and a governed row's entity key is emptied.
+/// byte of the value is left, a governed row's entity key is emptied, and its admission and delete units are cleared.
 pub fn redact_event_page(
     batch: &RecordBatch, hides: impl Fn(Iid, Timestamp, u64, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
@@ -62,8 +62,8 @@ pub fn slot_event_page(
         let header = events.header(row)?;
         if header.op == EventOp::Erase { continue; }
         let kind = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());
-        // A delete is a tombstone already, and carries no value to remove.
-        if let Some(kind) = kind.filter(|kind| !(*kind == Slot::Tombstone && header.op == EventOp::Delete)) {
+        // A delete is a tombstone already. Only the evidence it still stores is left to remove.
+        if let Some(kind) = kind.filter(|kind| !(*kind == Slot::Tombstone && header.op == EventOp::Delete && !events.holds_evidence(row))) {
             slots.push(row);
             kinds[row] = Some(kind);
         }
@@ -80,6 +80,11 @@ pub fn slot_event_page(
     columns[index("_valid_to")?] = with_slot_time(batch.column(index("_valid_to")?).as_ref(), &erased, Interval::ALL.upper())?;
     if let Ok(entity_keys) = schema.index_of(ENTITY_KEY_FIELD) {
         columns[entity_keys] = without_entity_keys(batch.column(entity_keys).as_ref(), &slotted)?;
+    }
+    for evidence in [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD] {
+        if let Ok(index) = schema.index_of(evidence) {
+            columns[index] = without_evidence(batch.column(index).as_ref(), &slotted)?;
+        }
     }
     let batch = RecordBatch::try_new(schema, columns).map_err(invalid)?;
     EventBatch::new(batch.clone())?;
@@ -236,6 +241,11 @@ fn without_entity_keys(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef>
     Ok(Arc::new(BinaryArray::from_iter_values(values)))
 }
 
+fn without_evidence(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
+    let evidence = column.as_any().downcast_ref::<BinaryArray>().ok_or_else(|| invalid("Event evidence must be binary"))?;
+    Ok(Arc::new(evidence.iter().zip(slotted).map(|(held, slotted)| held.filter(|_| !slotted)).collect::<BinaryArray>()))
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
@@ -304,6 +314,30 @@ mod tests {
         assert_eq!((slot.op, slot.iid, slot.system_from, slot.valid_time), (EventOp::Erase, ERASED, Timestamp(20), Interval::ALL));
         assert_eq!(events.read_event(0).unwrap(), put(Iid([1; 16]), 10, "alpha"));
         assert_eq!(events.read_event(2).unwrap(), put(Iid([9; 16]), 30, "omega"));
+    }
+
+    #[test]
+    fn a_tombstone_slot_clears_the_evidence_of_a_delete_once_and_keeps_the_delete() {
+        use rtdb_format::event::{DeleteUnits, EventAdmission};
+
+        let delete = StoredEvent {
+            admission: Some(EventAdmission::from_encoded(b"admission").unwrap()),
+            ..event(ERASED, 20, StoredOperation::Delete(DeleteUnits::of([b"closed".as_slice()])))
+        };
+        let batch = build_event_batch(&[put(Iid([1; 16]), 10, "alpha"), delete.clone()], Some(fields()), None).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let slot = |batch: &RecordBatch| slot_event_page(
+            batch, |iid, _, _, _| (iid == ERASED).then_some(Slot::Tombstone), true, rtdb_keys::memory::stats_seed(), &memory,
+        ).unwrap();
+        let slotted = slot(&batch).expect("the delete still stores its evidence");
+        assert_eq!(slotted.slots, [1]);
+        assert_eq!(slotted.batch.schema(), batch.schema());
+        let events = EventBatch::new(slotted.batch.clone()).unwrap();
+        assert_eq!(events.read_event(0).unwrap(), put(Iid([1; 16]), 10, "alpha"));
+        assert_eq!(events.read_event(1).unwrap(), StoredEvent { admission: None, operation: StoredOperation::DELETE, ..delete });
+        assert!(slot(&slotted.batch).is_none());
+        let original = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [&batch]).unwrap();
+        assert!(encoded(&slotted.batch).len() <= original.len());
     }
 
     #[test]

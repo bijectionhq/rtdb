@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::RecordBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
-use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn}};
+use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn, encoded_units}};
 use rtdb_typed::{erase::{HELD_POSTING_UNITS, HOLD_ID, hold_unit, unit_columns}, seek::is_held_units, model::{TableName, UNITS}};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, unit_digest::UnitDigest, value::Value};
 
@@ -95,18 +95,21 @@ pub fn event_units(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<
     encoded_unit_digests(event, &[UNITS], memory)
 }
 
-/// The digests of a put's admitted attachments, including held selection.
+/// The digests of the units an event depends on: a put's admitted attachments, including held selection, or a delete's units.
 pub fn erasure_units_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
     encoded_unit_digests(event, unit_columns(table), memory)
 }
 
-/// Opaque R97 keys for registration from a retained put.
+/// Opaque R97 keys for registration from a retained put or delete.
 /// A held copy registers its stored attachments, while its postings register nothing of their own.
 pub fn unit_anchor_keys_of(
     table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<rtdb_value::unit_digest::UnitAnchorKey>> {
     use rtdb_value::unit_digest::UnitAnchorKey;
 
+    if let Some(units) = event.delete_units() {
+        return encoded_units(units).map(UnitAnchorKey::of).collect();
+    }
     require_hold_selected(table, event, memory)?;
     if event.header().op != EventOp::Put || is_held_units(table) {
         return Ok(Vec::new());
@@ -123,6 +126,7 @@ pub fn unit_anchor_keys_of(
 pub(crate) fn encoded_unit_digests(
     event: &impl EncodedEvent, columns: &[&str], memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<UnitDigest>> {
+    if let Some(units) = event.delete_units() { return Ok(encoded_units(units).map(UnitDigest::of).collect()); }
     if event.header().op != EventOp::Put { return Ok(Vec::new()); }
     let [column] = columns else { return Ok(Vec::new()) };
     let cell = read_put_column(event, column, memory)?;
@@ -238,8 +242,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_segment_unit_filter_collects_units_from_every_written_put_version() {
-        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
+    fn a_segment_unit_filter_collects_units_from_every_written_version() {
+        use rtdb_format::{batch::build_event_batch, event::{DeleteUnits, StoredEvent, StoredOperation}};
         use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp};
 
         let event = |time, operation| StoredEvent {
@@ -250,13 +254,13 @@ mod tests {
         let put = |units: &[&[u8]]| StoredOperation::Put(StructFields::from([
             (UNITS.into(), Value::List(units.iter().map(|unit| Value::Binary(unit.to_vec())).collect::<Vec<_>>().into())),
         ]));
-        let rows = [event(3, put(&[b"recent", b"shared"])), event(2, StoredOperation::Delete), event(1, put(&[b"old", b"shared"]))];
+        let rows = [event(3, put(&[b"recent", b"shared"])), event(2, StoredOperation::Delete(DeleteUnits::of([b"removal".as_slice()]))), event(1, put(&[b"old", b"shared"]))];
         let fields = StructFields::from([(UNITS.into(), Value::List(vec![Value::Binary(vec![1])].into()).logical_type())]);
         let batch = build_event_batch(&rows, Some(fields), None).unwrap();
         let mut builder = SegmentUnits::default();
         builder.observe_page(&batch, &MemoryBudget::new(1 << 20)).unwrap();
         let file = publication::File { unit_filter: Some(builder.finish().unwrap().filter), ..Default::default() };
-        for unit in [b"recent".as_slice(), b"old".as_slice(), b"shared".as_slice()] {
+        for unit in [b"recent".as_slice(), b"old".as_slice(), b"shared".as_slice(), b"removal".as_slice()] {
             assert!(file.may_contain_units([UnitDigest::of(unit)]).unwrap());
         }
         assert!(!file.may_contain_units([UnitDigest::of(b"unrelated")]).unwrap());

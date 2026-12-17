@@ -234,12 +234,12 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
     pub fn delete(&mut self, table: TableRef, id: &EntityId, valid_time: Interval) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
-        self.append(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None })
+        self.append(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE, recency: None })
     }
     /// Deletes the row keyed at `iid` over `valid_time`: how a row of a table placed by a column other than `_id`, keyed
     /// by its locality value as well as its `_id` (SHARD-v1 §7), is deleted at its place.
     pub fn delete_iid(&mut self, table: &TableRef, iid: Iid, valid_time: Interval) -> Result<()> {
-        self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None }).map(drop)
+        self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE, recency: None }).map(drop)
     }
     pub fn erase(&mut self, table: TableRef, id: &EntityId) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
@@ -291,7 +291,9 @@ impl<S: TransactionBase> TransactionBuffer<S> {
             return Err(invalid("The transaction buffer assigns commit and event positions"));
         }
         if let StoredOperation::Put(document) = &mut event.operation { document.values_mut().try_for_each(Value::admit_object_dates)?; }
-        let document_bytes = match &event.operation { StoredOperation::Put(document) => Value::document_retained_bytes(document)?, _ => 0 };
+        let document_bytes = match &event.operation { StoredOperation::Put(document) => Value::document_retained_bytes(document)?,
+            StoredOperation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
+            StoredOperation::Erase | StoredOperation::Redacted => 0 };
         let bytes = document_bytes.checked_add(event.entity_key.as_ref().map_or(0, |key| key.len()))
             .and_then(|bytes| bytes.checked_add(event.admission.as_ref().map_or(0, |admission| admission.encoded().len())))
             .and_then(|bytes| bytes.checked_add(4096)).and_then(|bytes| bytes.checked_add(table.schema.len())).and_then(|bytes| bytes.checked_add(table.table.len()))

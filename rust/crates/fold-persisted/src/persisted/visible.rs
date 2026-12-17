@@ -174,13 +174,13 @@ mod tests {
         let counter = (1..=500).map(|time| put(time, ALWAYS)).collect::<Vec<_>>();
         vec![
             counter,
-            vec![put(10, ALWAYS), event(20, ALWAYS, StoredOperation::Delete), put(30, ALWAYS)],
-            vec![put(10, ALWAYS), put(20, ALWAYS), event(30, ALWAYS, StoredOperation::Delete)],
+            vec![put(10, ALWAYS), event(20, ALWAYS, StoredOperation::DELETE), put(30, ALWAYS)],
+            vec![put(10, ALWAYS), put(20, ALWAYS), event(30, ALWAYS, StoredOperation::DELETE)],
             vec![put(10, ALWAYS), event(20, ALWAYS, StoredOperation::Erase), put(30, ALWAYS), put(40, ALWAYS)],
             vec![put(10, ALWAYS), put(20, ALWAYS), event(30, ALWAYS, StoredOperation::Erase)],
             vec![put(10, ALWAYS), event(20, ALWAYS, StoredOperation::Redacted), put(30, (100, 200))],
             vec![put(10, (0, i64::MAX)), put(20, (50, i64::MAX)), put(30, (60, 70)), put(40, (i64::MIN, 0))],
-            vec![put(10, ALWAYS), put(20, (5, 15)), event(30, (7, 9), StoredOperation::Delete), put(40, (100, i64::MAX))],
+            vec![put(10, ALWAYS), put(20, (5, 15)), event(30, (7, 9), StoredOperation::DELETE), put(40, (100, i64::MAX))],
             vec![put(10, (0, 10)), put(20, (20, 30))],
             vec![put(10, ALWAYS), put(20, (5, 5))],
         ]

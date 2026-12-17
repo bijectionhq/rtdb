@@ -352,20 +352,24 @@ impl LiveTable {
                         event.recency = None;
                         masked = true;
                     }
-                    mask @ (EventMask::Delete | EventMask::Redact) if !matches!(event.operation, StoredOperation::Delete) => {
+                    mask @ (EventMask::Delete | EventMask::Redact) if !matches!(event.operation, StoredOperation::Delete(_)) => {
                         tombstones.insert(VersionId {
                             iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
                         });
                         event.operation = if matches!(mask, EventMask::Redact) {
                             StoredOperation::Redacted
                         } else {
-                            StoredOperation::Delete
+                            StoredOperation::DELETE
                         };
                         event.entity_key = None;
                         event.admission = None;
                         masked = true;
                     }
-                    EventMask::Delete if event.admission.take().is_some() => masked = true,
+                    EventMask::Delete => {
+                        let carried = event.operation != StoredOperation::DELETE;
+                        if event.admission.take().is_some() || carried { masked = true; }
+                        event.operation = StoredOperation::DELETE;
+                    }
                     _ => {}
                 }
                 events.push(event);
@@ -533,6 +537,11 @@ impl LiveTable {
         }
         Ok(events)
     }
+    /// Whether a delete of this table carries erasure units.
+    pub fn carries_delete_units(&self) -> bool {
+        self.batches().any(|batch| batch.arrow().column_by_name(rtdb_format::event::DELETE_UNITS_FIELD).is_some())
+    }
+
     pub fn block_pages(&self, memory: &Arc<MemoryBudget>) -> Result<BlockPages<'_>> {
         let _reservation = memory.reserve(self.relation.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("Invalid block page inventory size"))?)?;
         let include_origins = self.relation.iter().any(|(_, batch)| batch.view().has_origin_column());
@@ -544,12 +553,15 @@ impl LiveTable {
             from_field(op)?;
         }
         let include_positions = self.relation.iter().any(|(_, batch)| batch.view().has_position_column());
-        let schema = if include_origins || include_positions {
+        let evidence: Vec<_> = [rtdb_format::event::write_admission_field(), rtdb_format::event::delete_units_field()].into_iter()
+            .filter(|field| self.relation.iter().any(|(_, batch)| batch.arrow().column_by_name(field.name()).is_some())).collect();
+        let schema = if include_origins || include_positions || !evidence.is_empty() {
             let mut fields = schema.fields().to_vec();
             if include_origins {
                 fields.push(Arc::new(rtdb_format::event::event_origin_field()));
             }
             if include_positions { fields.push(Arc::new(rtdb_format::event::event_position_field())); }
+            fields.extend(evidence.into_iter().map(Arc::new));
             arrow_schema::Schema::new(fields)
         } else { schema };
         let sources: Option<Vec<_>> = (!recency && self.relation.iter().all(|(_, batch)| batch.arrow().schema_ref().as_ref() == &schema))
@@ -672,10 +684,12 @@ impl BlockPages<'_> {
         } else {
             owned_event_batch(&events, fields, true, &self.memory)?
         };
-        if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
-            return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), &self.memory);
-        }
-        Ok(batch)
+        let batch = if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
+            rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), &self.memory)?
+        } else {
+            batch
+        };
+        rtdb_format::batch::with_evidence_columns(batch, &self.schema, &self.memory)
     }
 
     pub(super) fn copy_relayout(&self, rows: &[u32]) -> Result<Option<FundedBatch>> {
@@ -762,7 +776,9 @@ impl BlockPages<'_> {
                     let Some(array) = self.align_operations(source, input.column(index), field, selected, scratch)? else { return Ok(None); };
                     array
                 }
-                None if field.name() == rtdb_format::event::EVENT_ORIGIN_FIELD => {
+                None if [
+                    rtdb_format::event::EVENT_ORIGIN_FIELD, rtdb_format::event::WRITE_ADMISSION_FIELD, rtdb_format::event::DELETE_UNITS_FIELD,
+                ].contains(&field.name().as_str()) => {
                     let bytes = input.num_rows().checked_mul(64).and_then(|bytes| bytes.checked_add(1024))
                         .ok_or_else(|| invalid("Page row allocation overflow"))?;
                     scratch.push(self.memory.reserve(bytes)?);

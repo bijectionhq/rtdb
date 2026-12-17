@@ -16,7 +16,7 @@ pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
 pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
     let op = event.header().op;
     if project_read_op(op, access) != op {
-        event.operation = StoredOperation::Delete;
+        event.operation = StoredOperation::DELETE;
         event.admission = None;
     }
 }
@@ -44,6 +44,12 @@ fn event_mask<E>(
 ) -> std::result::Result<EventMask, E> {
     if header.op == EventOp::Erase { return Ok(EventMask::Retain); }
     let version = header.version();
+    let mark = (version.transaction_version().0, version.ordinal());
+    if header.op == EventOp::Delete && masks.slot(table, header.iid, header.system_from, mark.0, mark.1).is_none() {
+        // A delete's units lie outside the table's attachment columns, and closing one never undoes the delete.
+        let closed = masks.has_closed_units() && attached_unit_closed(&[])?;
+        return Ok(if closed { EventMask::Delete } else { EventMask::Retain });
+    }
     Ok(match masks.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()) {
         Some(Slot::Erased) => EventMask::Erase,
         Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Redact,
@@ -99,7 +105,13 @@ pub fn mask_page_for_compaction(
 
 pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> EventMask {
     event_mask::<std::convert::Infallible>(masks, table, event.header(), |columns| {
-        let StoredOperation::Put(cells) = &event.operation else { unreachable!("the mask opens attachments only for a put") };
+        let cells = match &event.operation {
+            StoredOperation::Put(cells) => cells,
+            StoredOperation::Delete(units) => {
+                return Ok(units.iter().any(|unit| masks.closes(&UnitDigest::of(unit).0)));
+            }
+            StoredOperation::Erase | StoredOperation::Redacted => unreachable!("the mask opens units only for a put or a delete"),
+        };
         let [column] = columns else { unreachable!("a unit mask selects one attachment column") };
         Ok(rtdb_catalog::attachment_digests(columns, cells.get(*column))
             .map_or(true, |units| closes_any(masks, &units)))
@@ -126,7 +138,7 @@ pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: Sto
     match stored_event_mask(masks, table, &event) {
         EventMask::Retain => Some(event),
         EventMask::Erase => None,
-        EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),
+        EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),
         EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),
     }
 }
@@ -216,7 +228,7 @@ mod tests {
             admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), recency: None,
-            operation: StoredOperation::Delete,
+            operation: StoredOperation::DELETE,
         };
         let version = delete.header().version();
         let mut masks = LineageErasures::default();
@@ -226,6 +238,29 @@ mod tests {
         assert_eq!(masked_stored_event(&masks, &table, delete.clone()), Some(StoredEvent { admission: None, ..delete.clone() }));
         assert_eq!(masked_event_op(&masks, &table, delete.header(), || Ok(Vec::new())).unwrap(), Some(EventOp::Delete));
         assert_eq!(stored_event_slot(&masks, &table, &delete), Some(Slot::Tombstone));
+
+        let delete = StoredEvent {
+            operation: StoredOperation::Delete(rtdb_format::event::DeleteUnits::of([b"closed".as_slice(), b"open"])), ..delete
+        };
+        let payload_free = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..delete.clone() };
+        assert_eq!(masked_stored_event(&masks, &table, delete.clone()), Some(payload_free.clone()));
+        let mut captured = LineageErasures::default();
+        captured.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
+        let mut other = LineageErasures::default();
+        other.close_units([UnitDigest::of(b"other").0], Timestamp(40));
+        assert_eq!(masked_stored_event(&captured, &table, delete.clone()), Some(payload_free));
+        assert_eq!(masked_stored_event(&other, &table, delete.clone()), Some(delete.clone()));
+
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = rtdb_format::batch::build_event_batch(std::slice::from_ref(&delete), None, None).unwrap();
+        let batch = rtdb_format::batch::EventBatch::new(batch).unwrap();
+        assert_eq!(masked_event_op(&captured, &table, delete.header(), || {
+            rtdb_catalog::erasure_units_of(&table, &batch.borrow_event(0)?, &memory)
+        }).unwrap(), Some(EventOp::Delete));
+        let mut page = batch.page_events().unwrap();
+        assert!(mask_page_for_compaction(&captured, &table, &mut page[0], [1; 32], 0,
+            |event| rtdb_catalog::erasure_units_of(&table, event, &memory)).unwrap());
+        assert_eq!((page[0].op, page[0].delete_units(), page[0].admission_bytes()), (EventOp::Delete, None, None));
     }
 
     #[test]

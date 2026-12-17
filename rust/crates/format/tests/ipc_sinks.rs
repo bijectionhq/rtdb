@@ -549,7 +549,7 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
             admission: None,
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([42; 16]),
             system_from: Timestamp(9), valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Delete,
+            operation: StoredOperation::DELETE,
         },
     ];
     let put = StructFields::from([

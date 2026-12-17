@@ -135,7 +135,7 @@ impl ReceiptRead {
             StoredOperation::Redacted => Some(ReceiptVersion::Redacted {
                 position: event.header().version().transaction_version().0, system_time: event.system_from,
             }),
-            StoredOperation::Delete | StoredOperation::Erase => None,
+            StoredOperation::Delete(_) | StoredOperation::Erase => None,
         }
     }
 }

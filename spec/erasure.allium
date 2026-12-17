@@ -126,6 +126,8 @@ entity ClosedUnitWrite {
 entity MaskedVersion {
     -- A version as each family member reads it after the ledger commits its mask.
     -- A masked delete is still a payload-free delete over its original slice: masking removes its evidence and never its effect.
+    -- A delete event stores the units it carries in a protected column beside its admission, and a mask or purge clears both.
+    -- A delete's units find it for an erasure and never let a read skip its page.
     -- Every consumer keeps a masked version in its row's order; only an erase of the whole entity removes versions from that order.
     -- A change feed shows a masked delete at its own position as an id-only erasure to a reader of an image it ended.
     version: ErasedVersion

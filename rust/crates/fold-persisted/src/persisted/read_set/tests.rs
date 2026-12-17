@@ -357,7 +357,7 @@ fn retained_range_and_seek_histories_accept_new_keys_only_with_their_base_point(
     let mut admission = Admission::read(&budget).unwrap();
     let mut charge = Charge { admission: &mut admission, bytes: 0 };
     let row = put(1, 5, (0, i64::MAX), StructFields::from([("_id".into(), Value::Binary(b"b".to_vec()))]));
-    let tombstone = StoredEvent { operation: StoredOperation::Delete, ..put(1, 4, (0, i64::MAX), StructFields::new()) };
+    let tombstone = StoredEvent { operation: StoredOperation::DELETE, ..put(1, 4, (0, i64::MAX), StructFields::new()) };
     let points = BTreeMap::from([((table.clone(), row.iid), vec![row.clone(), tombstone])]);
     let mut range = Vec::new();
     assert!(!bring_forward_range(&mut range, std::slice::from_ref(&row), &BTreeMap::new(), &table, b"a", b"c", false, &mut charge).unwrap());
@@ -398,7 +398,7 @@ fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
     assert_eq!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Redacted { position: 7, system_time: Timestamp(1) }));
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![row.clone()], at: Timestamp(4) });
     assert!(matches!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Body(_))));
-    let deleted = StoredEvent { operation: StoredOperation::Delete, ..row };
+    let deleted = StoredEvent { operation: StoredOperation::DELETE, ..row };
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: deleted.iid, events: vec![deleted], at: Timestamp(4) });
     assert_eq!(reads.receipt(anchor, None, key).unwrap(), None, "a rewound receipt is absent, a redacted one never is");
 }

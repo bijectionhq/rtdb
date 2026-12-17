@@ -19,7 +19,7 @@ fn spill_region(limit: u64) -> Arc<SpillRegion> {
 
 #[test]
 fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
-    let plain = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    let plain = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
     let partition = CivilDate::from_ymd(1970, 1, 5).unwrap();
     let historical = plain.clone().with_recency_layout(Some(partition)).schema().unwrap();
     let current = plain.with_recency_layout(None).schema().unwrap();
@@ -56,7 +56,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         Arc::clone(&memory),
         MergeConfig::default(),
     )?;
-    let rows = [(3, StoredOperation::Delete), (2, StoredOperation::Erase), (1, StoredOperation::Delete)].map(|(time, operation)| StoredEvent {
+    let rows = [(3, StoredOperation::DELETE), (2, StoredOperation::Erase), (1, StoredOperation::DELETE)].map(|(time, operation)| StoredEvent {
         admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([0; 16]), system_from: Timestamp(time), valid_time: Interval::ALL, recency: None, operation,
@@ -69,7 +69,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         }],
         source_precedence: vec![0],
     };
-    let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
     for (table, recency_mode) in [
         (TableRef::new("xt", "idempotency_receipts"), RecencyMode::Preserve),
         (TableRef::new("public", "docs"), RecencyMode::Partition),
@@ -117,7 +117,7 @@ async fn merged_capped(rows: &[StoredEvent], horizon: Option<Timestamp>, cap: Op
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
         source_precedence: vec![0],
     };
-    let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false,
+    let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false,
         positions: EventPositionLayout::from_schema(batch.schema_ref()), redacted_leg: false };
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
     let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32] }];
@@ -195,7 +195,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let cancellation = CancellationToken::new();
     let schema = OutputSchema {
         put: Some(Arc::new(fields)), iid_encoding: None, recency: false,
-        include_origins: false, include_admissions: false, positions: EventPositionLayout::Positioned, redacted_leg: false,
+        include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Positioned, redacted_leg: false,
     }.with_unit_redaction(&job);
     let mut initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     initial.start_spill(&memory, &cancellation)?;
@@ -265,7 +265,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
         source_precedence: vec![0],
     };
-    let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
     let table = TableRef::new("public", "docs");
     let mut erased = LineageErasures::default();
     erased.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), version: 0, ordinal: u64::MAX });
@@ -313,13 +313,13 @@ fn versions(operations: &[(i64, StoredOperation)]) -> Vec<StoredEvent> {
 async fn compaction_keeps_versions_superseded_at_the_time_floor() -> Result<()> {
     use rtdb_value::{position::TxId, time::EventPosition};
 
-    let rows = versions(&[(40, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+    let rows = versions(&[(40, StoredOperation::DELETE), (20, StoredOperation::DELETE), (10, StoredOperation::DELETE)]);
     assert_eq!(merged_under(&rows, None).await?, rows, "without a horizon every version is kept");
     assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows[..2],
         "a read at 25 or later sees the version from 20 or the one from 40, never the one from 10");
     assert_eq!(merged_under(&rows, Some(Timestamp(20))).await?, rows);
     assert_eq!(merged_under(&rows, Some(Timestamp(19))).await?, rows, "a read at 19 still sees the version from 10");
-    let mut tied = versions(&[(20, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+    let mut tied = versions(&[(20, StoredOperation::DELETE), (20, StoredOperation::DELETE), (10, StoredOperation::DELETE)]);
     for (row, version) in tied.iter_mut().zip([3, 2, 1]) {
         row.position = Some(EventPosition { transaction: TxId(version), ordinal: 1 });
     }
@@ -332,7 +332,7 @@ async fn compaction_keeps_versions_superseded_at_the_time_floor() -> Result<()> 
 async fn a_capped_input_rewrite_excludes_later_versions_at_the_caps_time() -> Result<()> {
     use rtdb_value::{position::TxId, time::EventPosition};
 
-    let mut rows = versions(&[(20, StoredOperation::Delete), (20, StoredOperation::Delete)]);
+    let mut rows = versions(&[(20, StoredOperation::DELETE), (20, StoredOperation::DELETE)]);
     for (row, version) in rows.iter_mut().zip([3, 2]) {
         row.position = Some(EventPosition { transaction: TxId(version), ordinal: 1 });
     }
@@ -344,7 +344,7 @@ async fn a_capped_input_rewrite_excludes_later_versions_at_the_caps_time() -> Re
 #[tokio::test]
 async fn a_capped_input_merges_as_if_its_assertions_above_the_cap_were_never_written_and_keeps_its_erases() -> Result<()> {
     let rows = versions(&[
-        (50, StoredOperation::Delete), (40, StoredOperation::Erase), (20, StoredOperation::Delete), (10, StoredOperation::Delete),
+        (50, StoredOperation::DELETE), (40, StoredOperation::Erase), (20, StoredOperation::DELETE), (10, StoredOperation::DELETE),
     ]);
     let cap = |time| Some(ForkCap { at: 3, position: 1, system_time: Timestamp(time), valid_time: None });
     for horizon in [None, Some(Timestamp(45)), Some(Timestamp(15))] {
@@ -358,7 +358,7 @@ async fn a_capped_input_merges_as_if_its_assertions_above_the_cap_were_never_wri
 
 #[tokio::test]
 async fn a_horizon_keeps_a_finite_valid_version_still_current_in_system_time() -> Result<()> {
-    let mut rows = versions(&[(10, StoredOperation::Delete)]);
+    let mut rows = versions(&[(10, StoredOperation::DELETE)]);
     rows[0].valid_time = Interval::from_micros(1, 5)?;
     assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows);
     Ok(())
@@ -366,7 +366,7 @@ async fn a_horizon_keeps_a_finite_valid_version_still_current_in_system_time() -
 
 #[tokio::test]
 async fn a_horizon_requires_supersession_of_every_valid_slice() -> Result<()> {
-    let mut rows = versions(&[(20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+    let mut rows = versions(&[(20, StoredOperation::DELETE), (10, StoredOperation::DELETE)]);
     rows[0].valid_time = Interval::from_micros(2, 5)?;
     rows[1].valid_time = Interval::from_micros(1, 5)?;
     assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows);
@@ -378,7 +378,7 @@ async fn a_horizon_requires_supersession_of_every_valid_slice() -> Result<()> {
 
 #[tokio::test]
 async fn a_horizon_lowered_to_a_holds_floor_keeps_the_versions_the_hold_reads() -> Result<()> {
-    let rows = versions(&[(40, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+    let rows = versions(&[(40, StoredOperation::DELETE), (20, StoredOperation::DELETE), (10, StoredOperation::DELETE)]);
     assert_eq!(merged_under(&rows, Some(Timestamp(15))).await?, rows,
         "under a history floor of 25 and a hold decided under a floor of 15, the version a read at 15 sees survives");
     Ok(())
@@ -386,7 +386,7 @@ async fn a_horizon_lowered_to_a_holds_floor_keeps_the_versions_the_hold_reads() 
 
 #[tokio::test]
 async fn a_horizon_above_an_erase_keeps_its_marker() -> Result<()> {
-    let rows = versions(&[(30, StoredOperation::Delete), (20, StoredOperation::Erase), (10, StoredOperation::Delete)]);
+    let rows = versions(&[(30, StoredOperation::DELETE), (20, StoredOperation::Erase), (10, StoredOperation::DELETE)]);
     let merged = merged_under(&rows, Some(Timestamp(35))).await?;
     assert!(merged.contains(&rows[1]), "the erase marker masks older files' versions until they are rewritten");
     assert!(merged.contains(&rows[0]), "the version in force at the horizon is kept");
@@ -397,7 +397,7 @@ async fn a_horizon_above_an_erase_keeps_its_marker() -> Result<()> {
 #[tokio::test]
 async fn an_erase_marker_above_the_horizon_survives_a_rewrite_of_its_newer_file_while_an_older_file_holds_an_earlier_event() -> Result<()> {
     // The older file's version from 10 is in no input: only the marker in the newer file masks it.
-    let newer = versions(&[(30, StoredOperation::Delete), (20, StoredOperation::Erase)]);
+    let newer = versions(&[(30, StoredOperation::DELETE), (20, StoredOperation::Erase)]);
     let merged = merged_under(&newer, Some(Timestamp(35))).await?;
     assert!(merged.contains(&newer[1]), "the marker survives while an older file still holds an earlier event");
     assert!(merged.contains(&newer[0]));
@@ -478,7 +478,7 @@ async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -
     let page = build_event_batch(&[StoredEvent {
         admission: None,
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
-        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::Delete,
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     }], None, None)?;
     let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
     let size = bytes.len();
@@ -665,7 +665,7 @@ async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a
     let event = StoredEvent {
         admission: None,
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
-        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::Delete,
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     };
     let page = build_event_batch(&[event], None, None)?;
     let metadata = MetadataFile::from_nodes(vec![MetadataNode::Leaf {
@@ -723,7 +723,7 @@ fn unique_ordered_l0_events_keep_their_original_intervals() {
         iid: Iid([iid; 16]),
         system_from: Timestamp(100),
         valid_time: Interval::from_micros(lower, upper).unwrap(),
-        operation: StoredOperation::Delete,
+        operation: StoredOperation::DELETE,
         recency: None,
     };
     let mut input = page(&[event(1, 10, 20), event(2, 20, 30)]);
@@ -816,13 +816,13 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
     let schema = OutputSchema {
         put: Some(Arc::new(fields)),
         iid_encoding: None, recency: false,
-        include_origins: true, include_admissions: false, positions: EventPositionLayout::Positioned, redacted_leg: false,
+        include_origins: true, include_admissions: false, include_units: false, positions: EventPositionLayout::Positioned, redacted_leg: false,
     };
     let rows = [
         StoredOperation::Put(StructFields::from([("text".into(), Value::Utf8("a".into())), ("number".into(), Value::F64(-0.0))])),
         StoredOperation::Put(StructFields::from([("text".into(), Value::Null), ("number".into(), Value::F64(1.0))])),
-        StoredOperation::Delete,
-        StoredOperation::Delete,
+        StoredOperation::DELETE,
+        StoredOperation::DELETE,
         StoredOperation::Put(StructFields::from([("text".into(), Value::Utf8("b".into())), ("number".into(), Value::F64(2.0))])),
     ].into_iter().enumerate().map(|(row, mut operation)| {
         if let StoredOperation::Put(document) = &mut operation {
@@ -888,7 +888,7 @@ fn historical_replay_keeps_all_rows_across_sparse_recency_cells() -> Result<()> 
     let config = MergeConfig { page_size: 1, ..Default::default() };
     let date = CivilDate::from_ymd(1970, 4, 1).unwrap();
     let schema = OutputSchema {
-        put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false,
+        put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false,
         positions: EventPositionLayout::Unpositioned, redacted_leg: false,
     }.with_recency_layout(Some(date));
     let mut output = MergeOutput::pending(spill_region(16 << 20), Some(date), &[], schema);
@@ -899,7 +899,7 @@ fn historical_replay_keeps_all_rows_across_sparse_recency_cells() -> Result<()> 
             admission: None,
             iid: Iid([iid; 16]), system_from: Timestamp(0), valid_time: Interval::ALL,
             entity_key: None, commit_position: 0, position: None, origin: None,
-            operation: StoredOperation::Delete,
+            operation: StoredOperation::DELETE,
             recency: Some(Timestamp(recencies[usize::from(iid) % recencies.len()])),
         }).collect::<Vec<_>>();
         output.write(&page(&rows), Vec::new(), &config, &memory, &cancel)?;
@@ -938,7 +938,7 @@ fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
         let config = MergeConfig { page_size: if recency { 4 } else { 8 }, ..Default::default() };
         let schema = OutputSchema {
             put: None, iid_encoding: Some(RunEndWidth::I32), recency,
-            include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+            include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
         };
         assert!(schema.supports_retention());
         let mut retained = MergeOutput::pending(spill_region(u64::MAX), Some(date), &[1], schema.clone());
@@ -951,7 +951,7 @@ fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
                 admission: None,
                 iid, system_from: Timestamp(time), valid_time: Interval::ALL,
                 entity_key: None, commit_position: 0, position: None, origin: None,
-                operation: StoredOperation::Delete,
+                operation: StoredOperation::DELETE,
                 recency: recency.then_some(Timestamp(if task % 2 == 0 { 0 } else { SIX_HOURS })),
             });
             let events = page(&rows);
@@ -1004,7 +1004,7 @@ fn flat_compaction_pages_over_the_aggregate_retention_cap_spill_in_task_order() 
     let schema = OutputSchema {
         put: Some(Arc::new(StructFields::from([("blob".into(), LogicalType::Scalar(ScalarType::Binary))]))),
         iid_encoding: None, recency: false,
-        include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+        include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
     };
     assert!(schema.supports_retention());
     for (count, bytes) in [(1, RETAINED_MERGE_BYTES + 1), (2, RETAINED_MERGE_BYTES / 2 + 1)] {
@@ -1039,13 +1039,13 @@ fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
     let cancellation = CancellationToken::new();
     let schema = OutputSchema {
         put: None, iid_encoding: None, recency: false,
-        include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+        include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
     };
     let events = [0, 64].map(|bucket| StoredEvent {
         admission: None,
         iid: Iid([bucket; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
         entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
-        operation: StoredOperation::Delete,
+        operation: StoredOperation::DELETE,
     });
     let spill = spill_region(SpillRegion::sealed_size_for(1).unwrap());
     let staged = || {
@@ -1073,13 +1073,13 @@ fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_out
     let cancellation = CancellationToken::new();
     let schema = OutputSchema {
         put: None, iid_encoding: None, recency: false,
-        include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
+        include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
     };
     let events = [StoredEvent {
         admission: None,
         iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
         entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
-        operation: StoredOperation::Delete,
+        operation: StoredOperation::DELETE,
     }];
     let staged = |spill| {
         let mut output = MergeOutput::pending(spill, None, &[], schema.clone());
@@ -1130,7 +1130,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
         operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
     }).collect::<Vec<_>>();
     let input = EventBatch::new(build_event_batch(&events, fields.clone(), None).unwrap()).unwrap();
-    let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
     assert!(!schema.supports_retention());
     let mut spill = spill(schema, &memory);
     spill.write(&input.page_events().unwrap(), vec![], &config, &memory, &cancellation).unwrap();
@@ -1183,14 +1183,14 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
             position: None,
             iid: Iid(iid), system_from: Timestamp(10), valid_time: Interval::ALL,
             origin: None, commit_position: 0, entity_key: None, recency: None,
-            operation: if first == 1 { StoredOperation::Delete } else {
+            operation: if first == 1 { StoredOperation::DELETE } else {
                 StoredOperation::Put(StructFields::from([("v".into(), Value::list(vec![
                     Value::F64(-0.0), Value::Null, Value::F64(f64::from_bits(0x7ff8_0000_0000_0042)),
                 ]))]))
             },
         }
     }).collect::<Vec<_>>();
-    let output_schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_admissions: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
+    let output_schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
     let schema = output_schema.schema().unwrap();
     for (name, page_size) in [("split", 2), ("coalesce", 4)] {
         let directory = directory.path().join(name);
@@ -1410,7 +1410,7 @@ fn row_heap_matches_flatten_and_sort_without_losing_occurrences() {
             iid,
             system_from: Timestamp(system_from),
             valid_time: Interval::from_micros(10, 20).unwrap(),
-            operation: StoredOperation::Delete,
+            operation: StoredOperation::DELETE,
             recency: None,
         })
     }).collect();
@@ -1474,7 +1474,7 @@ fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time()
                 let (lower, upper) = intervals[selected / 2];
                 let operation = if selected % 2 == 0 {
                     StoredOperation::Put(StructFields::from([("ordinal".into(), Value::I64(i64::from(ordinal)))]))
-                } else { StoredOperation::Delete };
+                } else { StoredOperation::DELETE };
                 StoredEvent { admission: None, position: None,
                     origin: None,
                     commit_position: 0,
@@ -1493,7 +1493,7 @@ fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time()
             for instant in -1..=4 {
                 let expected = commands.iter().find(|row| contains(row.valid_time, instant)).map(|row| match &row.operation {
                     StoredOperation::Put(document) => Some(document.get("ordinal").unwrap().clone()),
-                    StoredOperation::Delete => None,
+                    StoredOperation::Delete(_) => None,
                     StoredOperation::Erase | StoredOperation::Redacted => unreachable!(),
                 });
                 let mut covering = resolved.iter().filter(|row| contains(row.valid_time, instant));
@@ -1521,7 +1521,7 @@ fn same_time_compaction_resolves_a_lone_event_with_only_its_output_row() {
         iid: Iid([1; 16]),
         system_from: Timestamp(100),
         valid_time: Interval::from_micros(10, 20).unwrap(),
-        operation: StoredOperation::Delete,
+        operation: StoredOperation::DELETE,
         recency: None,
     }]);
     let output = row_bytes(&input[0]).unwrap() * 2;
@@ -1548,7 +1548,7 @@ fn same_time_compaction_admits_the_ceiling_before_cloning_a_second_events_row() 
         iid: Iid([1; 16]),
         system_from: Timestamp(100),
         valid_time: Interval::from_micros(lower, upper).unwrap(),
-        operation: StoredOperation::Delete,
+        operation: StoredOperation::DELETE,
         recency: None,
     };
     let input = page(&[event(10, 20), event(30, 40)]);
@@ -1607,7 +1607,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
         iid_encoding: None,
         recency: false,
         include_origins: false,
-        include_admissions: false,
+        include_admissions: false, include_units: false,
         positions: EventPositionLayout::Unpositioned,
         redacted_leg: false,
     };

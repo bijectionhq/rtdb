@@ -129,7 +129,7 @@ pub fn append_change_rows(
             return Ok(());
         }
         StoredOperation::Put(cells) => Some(Arc::new(cells.clone())),
-        StoredOperation::Delete => None,
+        StoredOperation::Delete(_) => None,
     };
     let mut boundaries = BTreeSet::from([valid.lower(), valid.upper()]);
     for event in before {
@@ -156,7 +156,7 @@ pub fn append_change_rows(
 fn image_at(history: &[StoredEvent], valid_at: Timestamp) -> Option<Arc<StructFields<Value>>> {
     match &history.iter().find(|event| event.valid_time.contains(valid_at))?.operation {
         StoredOperation::Put(cells) => Some(Arc::new(cells.clone())),
-        StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+        StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
     }
 }
 

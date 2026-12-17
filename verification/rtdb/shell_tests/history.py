@@ -210,11 +210,11 @@ class HistoryShellTests(ShellCase):
             ("internal event projection carries the admission column",
              "| EVENT_POSITION_FIELD | WRITE_ADMISSION_FIELD =>", "| EVENT_POSITION_FIELD =>"),
             ("the event returned for an erased assertion contains no admission bytes",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event })",
-             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event })"),
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event })",
+             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event })"),
             ("the event returned for an erased assertion contains no admission bytes",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),"),
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),",
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),"),
             ("compaction selects a fixed output column whenever an input carries admission evidence",
              "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok()",
              "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_err()"),
@@ -635,6 +635,8 @@ class HistoryShellTests(ShellCase):
         for law, original, mutation in (
             ("a flush examines stored attachments even when its table has no coordinate mask",
              "&& unit_mask_columns(erased, table).iter().all(|&column| !live.column_types.contains_key(column))", ""),
+            ("a flush examines stored attachments even when its table has no coordinate mask",
+             "&& !(erased.has_closed_units() && live.carries_delete_units())", ""),
             ("a frozen row uses the shared mask to redact an attachment match and remove its entries",
              "match stored_event_mask(erased, &self.table, &event) {", "match EventMask::Retain {"),
             ("a frozen row's index entries are removed where the shared mask hides the version",
@@ -656,9 +658,9 @@ class HistoryShellTests(ShellCase):
              "Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Redact,",
              "Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Delete,"),
             ("an exact tombstone keeps the original valid slice and discards the payload",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n"
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n"
              "        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),",
-             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n"
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n"
              "        EventMask::Redact => Some(event),"),
             ("the retained batch feed keeps a masked delete as a payload-free delete",
              "rtdb_fold_persisted::erasure::masked_stored_event(erased, &table, event)", "Some(event)"),
@@ -2635,6 +2637,7 @@ class HistoryShellTests(ShellCase):
              "let kind = slot(header.iid, header.system_from, 0);"),
             ("redaction selects non erase versions by their full coordinates",
              "if header.op == EventOp::Erase { continue; }", ""),
+            ("redaction selects non erase versions by their full coordinates", " && !events.holds_evidence(row)", ""),
             ("document statistics are rebuilt on the redacted batch",
              redacted + "\n    " + statistic, statistic + "\n    " + redacted),
             ("the metadata leaf takes the patched block statistics",

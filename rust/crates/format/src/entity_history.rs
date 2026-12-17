@@ -606,7 +606,7 @@ fn history_range_reuses_authenticated_arrow_buffers() {
         admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
         iid, system_from: Timestamp(4), valid_time: Interval::ALL,
-        operation: crate::event::StoredOperation::Delete,
+        operation: crate::event::StoredOperation::DELETE,
     };
     let source = EventBatch::new(crate::batch::build_event_batch(&[event], None, None).unwrap()).unwrap();
     let owner = [42; 32];
@@ -638,7 +638,7 @@ fn forward_ranges_preserve_bytes_for_plain_and_run_end_iids() {
         admission: None,
         position: None, origin: Some(EventOrigin([7; EventOrigin::WIDTH as usize])),
         commit_position: 0, entity_key: None, recency: None, iid, system_from: Timestamp(4),
-        valid_time: Interval::ALL, operation: crate::event::StoredOperation::Delete,
+        valid_time: Interval::ALL, operation: crate::event::StoredOperation::DELETE,
     }; 2];
     events[1].origin = None;
     let memory = MemoryBudget::new(1 << 20);
@@ -685,7 +685,7 @@ fn history_writer_append_charges_funded_columns_and_releases_on_drop() {
         iid,
         system_from: Timestamp(10),
         valid_time: Interval::ALL,
-        operation: crate::event::StoredOperation::Delete,
+        operation: crate::event::StoredOperation::DELETE,
     }];
     let batch = EventBatch::new(crate::batch::build_event_batch(&events, None, None).unwrap()).unwrap();
     let memory = MemoryBudget::new(1 << 20);

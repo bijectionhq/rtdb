@@ -76,7 +76,7 @@ impl<'a> TransactionWrites<'a> {
         for (row, iid) in iids.enumerate() {
             let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
                 iid: iid?, system_from, valid_time: Interval::new(system_from, Timestamp::MAX)?,
-                operation: StoredOperation::Delete, recency: None };
+                operation: StoredOperation::DELETE, recency: None };
             if row < checked_rows {
                 self.buffer.append_to(table, event)?;
             } else {

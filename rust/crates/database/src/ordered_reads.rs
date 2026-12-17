@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn a_key_reads_its_newest_version_at_the_cut_and_is_absent_once_erased_or_deleted() {
         let put = |time| event(time, StoredOperation::Put(Default::default()));
-        let history = [put(30), event(20, StoredOperation::Delete), put(10)];
+        let history = [put(30), event(20, StoredOperation::DELETE), put(10)];
         let at = |time| visible(&history, Timestamp(time), |_| true, |_| None).map(|event| event.system_from);
         assert_eq!(at(15), Some(Timestamp(10)));
         assert_eq!(at(25), None, "deleted");
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(ordered.history(&table, &history, RowAccess::All), history);
         let labels = BTreeSet::from([vec![1]]);
         let restricted = ordered.history(&table, &history, RowAccess::Labels(&labels));
-        assert_eq!(restricted, [StoredEvent { operation: StoredOperation::Delete, ..redacted }, older]);
+        assert_eq!(restricted, [StoredEvent { operation: StoredOperation::DELETE, ..redacted }, older]);
         assert!(visible(&restricted, Timestamp(25), |_| true, |_| None).is_none());
         assert_eq!(visible(&restricted, Timestamp(35), |_| true, |_| None), Some(&restricted[1]));
         Ok(())

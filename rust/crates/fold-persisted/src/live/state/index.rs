@@ -170,6 +170,7 @@ impl FrozenLive {
         for (table, live) in &self.tables {
             if erased.table(table).is_none()
                 && unit_mask_columns(erased, table).iter().all(|&column| !live.column_types.contains_key(column))
+                && !(erased.has_closed_units() && live.carries_delete_units())
             {
                 continue;
             }

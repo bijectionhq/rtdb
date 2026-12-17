@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     batch::EventBatch,
-    event::{EventRef, StoredEvent, StoredOperation},
+    event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
 };
 
 /// Fixed serialized width of one [`PageZoneMap`] entry in `RTDBDIR3`.
@@ -806,6 +806,11 @@ impl PageZoneMapBuilder {
         }
 
         let StoredOperation::Put(cells) = &event.operation else {
+            // A delete names its units for an erasure scan. It never makes the page skippable for a closed unit: a skip
+            // would drop the delete and uncover what it removed.
+            if let StoredOperation::Delete(units) = &event.operation {
+                for unit in units.iter() { self.erasure_unit_bloom |= unit_bit(&self.zone_map_salt, &UnitDigest::of(unit).0); }
+            }
             self.has_unlabeled_or_control = true;
             self.all_rows_unit_bound = false;
             self.common_units = Some(BTreeSet::new());
@@ -883,6 +888,9 @@ impl PageZoneMapBuilder {
         }
 
         if header.op != EventOp::Put {
+            for unit in event.delete_units().into_iter().flat_map(encoded_units) {
+                self.erasure_unit_bloom |= unit_bit(&self.zone_map_salt, &UnitDigest::of(unit).0);
+            }
             self.has_unlabeled_or_control = true;
             self.all_rows_unit_bound = false;
             self.common_units = Some(BTreeSet::new());
@@ -1043,6 +1051,31 @@ mod tests {
             valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
             operation: StoredOperation::Put(cells),
             recency: None,
+        }
+    }
+
+    #[test]
+    fn a_page_holding_a_delete_is_never_skipped_for_the_closed_unit_it_carries() {
+        let salt = derive_zone_map_salt(&[0x42; 32]);
+        let closed = UnitDigest::of(b"closed").0;
+        let put = put_event(1, (100, 200), Some(b"tenant"), &[b"closed"]);
+        let delete = StoredEvent {
+            iid: Iid([2; 16]), operation: StoredOperation::Delete(crate::event::DeleteUnits::of([b"closed".as_slice()])), ..put.clone()
+        };
+        let query = ZoneMapQuery::unrestricted().with_closed_units(vec![closed]);
+        for (events, skipped) in [(vec![put.clone()], true), (vec![delete.clone()], false), (vec![delete, put.clone()], false)] {
+            let fields = StructFields::from([
+                ("_id".into(), Value::Binary(vec![1]).logical_type()), ("label".into(), Value::Binary(vec![1]).logical_type()),
+                ("_units".into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
+            ]);
+            let batch = EventBatch::new(crate::batch::build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
+            for zone in [
+                PageZoneMap::from_stored_events(&events, &salt, Some("label")),
+                PageZoneMap::from_event_batch(&batch, &salt, Some("label")).unwrap(),
+            ] {
+                assert!(zone.may_contain_any_erasure_unit(&salt, &[closed]));
+                assert_eq!(query.compile(&salt).evaluate(&zone) == ZoneMapDecision::SkipAllErased, skipped);
+            }
         }
     }
 

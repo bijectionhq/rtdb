@@ -261,7 +261,7 @@ fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
     let put = || StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(b"a".to_vec()))]));
     let events = vec![
         event(40, put()),
-        event(35, StoredOperation::Delete),
+        event(35, StoredOperation::DELETE),
         event(30, put()),
         event(20, StoredOperation::Erase),
         event(10, put()),

@@ -255,7 +255,7 @@ pub(crate) fn visible_versions<'e>(
     for event in events {
         let stored = match &event.operation {
             StoredOperation::Put(stored) => Some(stored),
-            StoredOperation::Delete | StoredOperation::Redacted => None,
+            StoredOperation::Delete(_) | StoredOperation::Redacted => None,
             StoredOperation::Erase => break,
         };
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);

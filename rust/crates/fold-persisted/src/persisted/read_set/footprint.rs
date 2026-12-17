@@ -48,7 +48,7 @@ impl ReadFootprint {
                         },
                         None => None,
                     },
-                    StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+                    StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
                 };
                 let kept = touch.rows.entry(event.iid).or_default();
                 if kept.is_none() { *kept = key; }

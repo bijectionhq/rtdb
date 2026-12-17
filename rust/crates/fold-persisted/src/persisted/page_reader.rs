@@ -1036,7 +1036,7 @@ pub async fn erased_pages_of(
             // an erase by unit named is held until it is a payload-free tombstone.
             let held = match subjects.slot(table, page_iids.get(row)?, header.system_from, header.version().transaction_version().0, header.ordinal()) {
                 Some(Slot::Erased) => header.op != EventOp::Erase,
-                Some(Slot::Tombstone) => header.op != EventOp::Erase && header.op != EventOp::Delete,
+                Some(Slot::Tombstone) => header.op != EventOp::Erase && (header.op != EventOp::Delete || events.holds_evidence(row)),
                 None => false,
             };
             if held {

@@ -237,7 +237,7 @@ fn batches_staged_with_their_written_headers_match_a_fresh_decode_and_the_batch_
     let events = (0..6i64).map(|id| {
         let operation = match id % 3 {
             0 => StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), Value::Utf8(format!("v{id}")))])),
-            1 => StoredOperation::Delete,
+            1 => StoredOperation::DELETE,
             _ => StoredOperation::Erase,
         };
         let valid_time = if matches!(operation, StoredOperation::Erase) || id % 2 == 0 { Interval::ALL } else { Interval::new(Timestamp(id), Timestamp(100)).unwrap() };

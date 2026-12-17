@@ -101,6 +101,7 @@ const RETAINED_MERGE_TASKS: usize = 16;
 /// What encoding an event may hold at once: its document's decoded cells, and the event itself.
 pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
     event.document_bytes()?.checked_add(event.admission_bytes().map_or(0, <[u8]>::len))
+        .and_then(|bytes| bytes.checked_add(event.delete_units().map_or(0, <[u8]>::len)))
         .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PageEvent>() + 128)).ok_or_else(|| crate::invalid("Compaction row size overflow"))
 }
 
@@ -189,6 +190,7 @@ impl SegmentCompactor {
             });
         }
         let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
+        let include_units = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::DELETE_UNITS_FIELD).is_ok());
         let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_ORIGIN_FIELD).is_ok());
         if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
             return Err(crate::invalid("Compaction input carries the retired owned event layout"));
@@ -217,7 +219,7 @@ impl SegmentCompactor {
         }
         let initial_recency = if job.recency_mode == RecencyMode::Partition { None } else { job.output.recency() };
         let initial_schema = OutputSchema {
-            put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg,
+            put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg, include_units,
         }.with_unit_redaction(job).with_recency_layout(initial_recency);
         let retain_multiple = job.recency_mode == RecencyMode::Preserve
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());

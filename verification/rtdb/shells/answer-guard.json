@@ -88,7 +88,7 @@
         "rust/crates/tx/src/typed/cells.rs"
       ],
       "require": {
-        "a denied or deleted version still covers earlier valid slices during rank hydration": "(?s)fn visible_versions.*?StoredOperation::Delete \\| StoredOperation::Redacted => None,.*?if let Some\\(stored\\) = stored\\.filter\\(\\|stored\\| admits\\(stored\\)\\) \\{\\s*for \\(from, to\\) in uncovered\\(&covered, lo, hi\\).*?rows\\.push\\(\\(event, row\\(defined, id, Interval::from_micros\\(from, to\\)\\?, stored\\)\\?\\)\\);\\s*\\}\\s*\\}\\s*cover\\(&mut covered, lo, hi\\);"
+        "a denied or deleted version still covers earlier valid slices during rank hydration": "(?s)fn visible_versions.*?StoredOperation::Delete\\(_\\) \\| StoredOperation::Redacted => None,.*?if let Some\\(stored\\) = stored\\.filter\\(\\|stored\\| admits\\(stored\\)\\) \\{\\s*for \\(from, to\\) in uncovered\\(&covered, lo, hi\\).*?rows\\.push\\(\\(event, row\\(defined, id, Interval::from_micros\\(from, to\\)\\?, stored\\)\\?\\)\\);\\s*\\}\\s*\\}\\s*cover\\(&mut covered, lo, hi\\);"
       }
     },
     {

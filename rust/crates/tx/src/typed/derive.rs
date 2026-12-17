@@ -114,7 +114,7 @@ fn asserted(
         let stored = match &event.operation {
             StoredOperation::Put(stored) if generation > 0 && cells::written_position(stored).is_none_or(|at| at < generation) => continue,
             StoredOperation::Put(stored) if slot.is_none() => Some(stored),
-            StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => None,
+            StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted => None,
             StoredOperation::Erase => break,
         };
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
@@ -1174,7 +1174,7 @@ mod tests {
         let key = occupancy::key(defined.def.table.table_ref());
         let mut ancestor = row(b"prior", b"p");
         ancestor.place = b"inherited".to_vec();
-        let batch = test_page(&[put(1, 1, &ancestor), event(1, 2, StoredOperation::Delete)]);
+        let batch = test_page(&[put(1, 1, &ancestor), event(1, 2, StoredOperation::DELETE)]);
         let events = (0..batch.len()).map(|row| batch.view().borrow_event(row));
         let inherited = derive_fork_events(&defined, 0, Timestamp(20), events).unwrap().remove(&key).unwrap();
         let mut child = row(b"next", b"p");
@@ -1190,7 +1190,7 @@ mod tests {
     fn a_row_s_versions_assert_their_entries_and_each_retracts_the_one_it_ends() {
         let defined = parts();
         let (first, second) = (row(b"r", b"a"), row(b"r", b"b"));
-        let events = vec![put(1, 2, &second), put(1, 1, &first), put(2, 3, &row(b"s", b"a")), event(2, 4, StoredOperation::Delete)];
+        let events = vec![put(1, 2, &second), put(1, 1, &first), put(2, 3, &row(b"s", b"a")), event(2, 4, StoredOperation::DELETE)];
         let derived = derive_rows(&defined, 0, Timestamp(10), events).unwrap();
         let (key, entries) = derived.into_iter().next().unwrap();
         assert_eq!(key, section_key(&defined.def, "by_part", 0).unwrap());
@@ -1208,7 +1208,7 @@ mod tests {
         let key = section_key(&defined.def, "by_part", 0).unwrap();
         let (first, second, other) = (row(b"r", b"a"), row(b"r", b"b"), row(b"s", b"a"));
         let older = vec![put(1, 1, &first), put(2, 3, &other)];
-        let newer = vec![put(1, 2, &second), event(2, 4, StoredOperation::Delete)];
+        let newer = vec![put(1, 2, &second), event(2, 4, StoredOperation::DELETE)];
         let written = derive_rows(&defined, 0, Timestamp(10), [older.clone(), newer.clone()].concat()).unwrap().remove(&key).unwrap();
         let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
         for event in [older.clone(), newer.clone()].concat() { histories.entry(event.iid).or_default().insert(0, event); }
@@ -1559,7 +1559,7 @@ mod tests {
         let mut newer = put(1, 2, &update);
         newer.system_from = older.system_from;
         newer.valid_time = Interval::from_micros(10, 20).unwrap();
-        let mut trim = event(1, 3, StoredOperation::Delete);
+        let mut trim = event(1, 3, StoredOperation::DELETE);
         trim.valid_time = Interval::from_micros(5, 15).unwrap();
 
         let history = vec![trim, newer, older];
@@ -1645,7 +1645,7 @@ mod tests {
             Section::new(entries)
         };
         let left_sections = [derive(vec![left.clone()])];
-        let right_sections = [derive(vec![right.clone(), corpus.clone(), event(3, 2, StoredOperation::Delete)])];
+        let right_sections = [derive(vec![right.clone(), corpus.clone(), event(3, 2, StoredOperation::DELETE)])];
         let joined = [left_sections[0].clone(), right_sections[0].clone()];
         let text = TextRead::new(analyzer, "fox", &ValidSelect::All, 10).unwrap();
         let left_places = [b"left".to_vec()].into();
@@ -1974,7 +1974,7 @@ mod tests {
         row.insert(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(&defined).unwrap());
         let mut earlier = event(1, 1, StoredOperation::Put(row));
         earlier.position.as_mut().unwrap().ordinal = 2;
-        let mut later = event(1, 2, StoredOperation::Delete);
+        let mut later = event(1, 2, StoredOperation::DELETE);
         later.system_from = earlier.system_from;
 
         let batch = test_page(&[earlier, later]);
@@ -1987,7 +1987,7 @@ mod tests {
         let stored = cells::encode_definition(&defined).unwrap();
         let mut registry_row = rtdb_value::ordered::StructFields::new();
         registry_row.insert(cells::DEFINITION_CELL.to_owned(), stored);
-        let events = vec![event(9, 1, StoredOperation::Put(registry_row)), event(8, 1, StoredOperation::Delete)];
+        let events = vec![event(9, 1, StoredOperation::Put(registry_row)), event(8, 1, StoredOperation::DELETE)];
         let batch = test_page(&events);
         let definitions = registry_from_pages((0..batch.len()).map(|row| batch.view().borrow_event(row))).unwrap();
         assert_eq!(definitions.get(&defined.def.table), Some(&defined));

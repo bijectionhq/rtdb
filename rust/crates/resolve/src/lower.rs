@@ -127,7 +127,7 @@ pub(super) fn session_ops(
                         _ => rows.push(RowEffect::Put { table: table.clone(), rows: vec![row], if_absent: false }),
                     }
                 }
-                StoredOperation::Delete => {
+                StoredOperation::Delete(_) => {
                     let id = id_of(&event.iid)?;
                     let valid = valid_time(event.valid_time, resolved_at)?;
                     match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {

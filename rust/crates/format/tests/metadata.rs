@@ -179,7 +179,7 @@ fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
     use rtdb_value::{id::Iid, time::Interval};
 
     let grain = 35 * 86_400_000_000;
-    let event = |n: i64| StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n * grain, 100 * n * grain).unwrap(), operation: StoredOperation::Delete, recency: None };
+    let event = |n: i64| StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n * grain, 100 * n * grain).unwrap(), operation: StoredOperation::DELETE, recency: None };
     let batch = build_event_batch(&[event(1), event(2), event(3), event(4)], None, None).unwrap().slice(1, 2);
     let mut writer = MetadataBuilder::new(false, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
     writer.write_leaf(&batch).unwrap();
@@ -244,7 +244,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
 
     let event = StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid::MIN, system_from: Timestamp(100), valid_time: Interval::ALL,
-        operation: StoredOperation::Delete, recency: Some(Timestamp(100)) };
+        operation: StoredOperation::DELETE, recency: Some(Timestamp(100)) };
     let batch = copy_event_batch_with_recency(&[event], None, None, true).unwrap();
     let data = write_file(&batch.schema(), &[batch.clone(), batch.clone()]).unwrap();
     let memory = MemoryBudget::new(16 << 20);
@@ -302,8 +302,8 @@ fn prepared_membership_covers_repeated_deletes_erases_and_both_iid_extremes() {
     let event = |iid, operation| StoredEvent { admission: None, position: None, origin: None, commit_position: 0,
         entity_key: None, iid, system_from: Timestamp(100), valid_time: Interval::ALL, operation, recency: None };
     let batch = build_event_batch(&[
-        event(Iid::MAX, StoredOperation::Delete), event(Iid::MIN, StoredOperation::Erase),
-        event(Iid::MAX, StoredOperation::Delete),
+        event(Iid::MAX, StoredOperation::DELETE), event(Iid::MIN, StoredOperation::Erase),
+        event(Iid::MAX, StoredOperation::DELETE),
     ], None, None).unwrap();
     let memory = MemoryBudget::new(16 << 20);
     let seed = StatsSeed::from_subkey(&[0x5a; 32]);

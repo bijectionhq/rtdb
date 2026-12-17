@@ -476,8 +476,8 @@ class TransactionShellTests(ShellCase):
             ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
              "            self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n            Ok(page)", ("            Ok(page)",)),
             ("captured-erasure", "a decoded redaction preserves its original event without the payload",
-             "EventMask::Erase => None,\n        EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event })",
-             ("Some(StoredEvent { operation: StoredOperation::Delete, ..event })",)),
+             "EventMask::Erase => None,\n        EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),\n        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event })",
+             ("Some(StoredEvent { operation: StoredOperation::DELETE, ..event })",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -2083,8 +2083,8 @@ class TransactionShellTests(ShellCase):
              "Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,",
              "Some(_) => self.write(table, row.id.clone(), valid, None)?,"),
             ("the buffer deletes a placed row at the iid it is given",
-             "self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,",
-             "self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::default(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,"),
+             "self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE,",
+             "self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::default(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE,"),
             ("a placed delete never masks",
              "Effect::Place { .. } | Effect::DeletePlaced { .. }\n        | Effect::CensusIndex { .. } => false,",
              "Effect::Place { .. }\n        | Effect::CensusIndex { .. } => false,\n        Effect::DeletePlaced { .. } => true,"),
@@ -2127,8 +2127,8 @@ class TransactionShellTests(ShellCase):
              "OutputColumn::new(batch.schema_ref().field(read_at), batch.column(read_at).as_ref())?",
              "mutation_column(batch, \"_iid\")?"),
             (moves, "if iid == iids.iid(row)? { continue; }", "if iid != iids.iid(row)? { continue; }"),
-            (moves, "iid, system_from, valid_time,\n            operation: StoredOperation::Delete,",
-             "iid, system_from, valid_time: Interval::ALL,\n            operation: StoredOperation::Delete,"),
+            (moves, "iid, system_from, valid_time,\n            operation: StoredOperation::DELETE,",
+             "iid, system_from, valid_time: Interval::ALL,\n            operation: StoredOperation::DELETE,"),
             ("an update that may move a column-placed row takes the row-by-row path",
              "            return Ok(ArgumentTable::Unsupported);\n        }\n\n        let memory",
              "        }\n\n        let memory"),

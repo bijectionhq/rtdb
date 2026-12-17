@@ -176,7 +176,7 @@ fn block_relayout_remaps_redaction_tags_without_reordering_nested_values() {
     let fields = StructFields::from([("nested".into(), doc.logical_type().maybe())]);
     let operations = [
         StoredOperation::Put(StructFields::from([("nested".into(), doc)])),
-        StoredOperation::Delete,
+        StoredOperation::DELETE,
         StoredOperation::Erase,
         StoredOperation::Put(StructFields::new()),
         StoredOperation::Redacted,
@@ -331,4 +331,37 @@ fn live_index_structural_sharing_preserves_batches_times_and_absorb_boundaries()
     // Pinned snapshot before absorb stays intact.
     assert_eq!(live.batches().len(), 120);
     assert_eq!(mid.batches().len(), 60);
+}
+
+#[test]
+fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a_flush() {
+    use rtdb_format::event::DeleteUnits;
+
+    let memory = MemoryBudget::new(16 << 20);
+    let table = TableRef::new("public", "docs");
+    let event = |time: i64, operation| StoredEvent {
+        admission: None, position: Some(EventPosition { transaction: rtdb_value::position::TxId(time), ordinal: 0 }),
+        origin: None, entity_key: None, iid: Iid([time as u8; 16]), system_from: Timestamp(time), commit_position: 0,
+        valid_time: Interval::ALL, operation, recency: None,
+    };
+    let plain = event(1, StoredOperation::DELETE);
+    let carrying = event(2, StoredOperation::Delete(DeleteUnits::of([b"closed".as_slice()])));
+    let write = |event: &StoredEvent| TableWrite::new(StructFields::new(),
+        Some(IndexBatch::copy_events(std::slice::from_ref(event), &StructFields::new(), &memory).unwrap()));
+    let live = LiveTable::new(table, TrieConfig::default())
+        .append(&write(&plain), Timestamp(1)).unwrap()
+        .append(&write(&carrying), Timestamp(2)).unwrap();
+    assert!(live.carries_delete_units());
+    let pages = live.block_pages(&memory).unwrap();
+    for (row, event) in [(0, &plain), (1, &carrying)] {
+        let page = pages.copy(&[row]).unwrap();
+        assert_eq!(page.as_record_batch().schema_ref(), pages.schema());
+        let events = rtdb_format::batch::EventBatch::new(page.as_record_batch().clone()).unwrap();
+        assert_eq!(&events.read_event(0).unwrap(), event);
+    }
+    let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
+    erased.close_units([rtdb_value::unit_digest::UnitDigest::of(b"closed").0], Timestamp(3));
+    let (masked, tombstones) = live.masking_erased(&erased, &memory).unwrap().expect("the closed unit is dropped");
+    assert!(tombstones.is_empty() && !masked.carries_delete_units());
+    assert_eq!(masked.row_count(), live.row_count());
 }

@@ -22,7 +22,8 @@ pub(super) const EVENT_OVERHEAD: usize = 128;
 pub(super) fn event_bytes(event: &StoredEvent) -> Result<usize> {
     let document = match &event.operation {
         StoredOperation::Put(cells) => Value::document_retained_bytes(cells)?,
-        StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => 0,
+        StoredOperation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
+        StoredOperation::Erase | StoredOperation::Redacted => 0,
     };
     Ok(document.saturating_add(event.entity_key.as_ref().map_or(0, |key| key.len())).saturating_add(EVENT_OVERHEAD))
 }

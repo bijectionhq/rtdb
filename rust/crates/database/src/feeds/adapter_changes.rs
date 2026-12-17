@@ -785,7 +785,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             None => includes_time(event.system_from),
         };
         if !in_window { continue; }
-        let hidden = matches!(&event.operation, StoredOperation::Put(_) | StoredOperation::Delete)
+        let hidden = matches!(&event.operation, StoredOperation::Put(_) | StoredOperation::Delete(_))
             && (erasures.hides(event) || erased_from.covers(event));
         let stamped = match &event.operation {
             StoredOperation::Put(cells) if !hidden => written(cells),
@@ -801,10 +801,10 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let disclose_redaction = redaction_disclosed(scope.for_table(visibility_at_change(head, table, event.system_from, Some(at)).is_some()));
         let change = match &event.operation {
             StoredOperation::Put(_) if hidden && disclose_redaction => AdapterChange::ErasedImage,
-            StoredOperation::Delete if hidden && disclose_redaction => AdapterChange::ErasedDelete,
+            StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::ErasedDelete,
             StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,
             StoredOperation::Put(cells) if !hidden => AdapterChange::Put { cells: cells.clone(), valid: event.valid_time },
-            StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => AdapterChange::Delete,
+            StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted => AdapterChange::Delete,
             StoredOperation::Erase => AdapterChange::Erase { end: erase_end() },
         };
         let source_redacted = hidden || matches!(event.operation, StoredOperation::Redacted);
@@ -868,7 +868,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let edits = events[index + 1..].iter().map(|previous| {
                 let image = match &previous.operation {
                     StoredOperation::Redacted => disclose_redaction.then_some(PriorImage::Masked),
-                    StoredOperation::Put(_) | StoredOperation::Delete
+                    StoredOperation::Put(_) | StoredOperation::Delete(_)
                         if erasures.hides(previous) || erased_from.covers(previous) =>
                             disclose_redaction.then_some(PriorImage::Masked),
                     StoredOperation::Put(cells) => {
@@ -889,7 +889,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 change = AdapterChange::ErasedDelete;
                 visible = admits_marker();
             }
-        } else if matches!(event.operation, StoredOperation::Delete) && !erased_from.covers(event)
+        } else if matches!(event.operation, StoredOperation::Delete(_)) && !erased_from.covers(event)
             && erasures.slot(event) == Some(Slot::Tombstone)
         {
             // Only a reader of an image the delete ended needs to learn that it ended.
@@ -1236,7 +1236,7 @@ mod tests {
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
         };
         let put = |label| StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![label]))]));
-        let mut delete = row(3, StoredOperation::Delete);
+        let mut delete = row(3, StoredOperation::DELETE);
         delete.admission = Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap());
         let receipt = writer_change_key(&table, delete.header());
         let key = row_key(b"queue", b"job");
@@ -1306,7 +1306,7 @@ mod tests {
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
         };
         let put = StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))]));
-        let events = [row(2, StoredOperation::Delete), row(1, put)];
+        let events = [row(2, StoredOperation::DELETE), row(1, put)];
         let key = row_key(b"queue", b"job");
         let scoped = |label| ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![label]]), ..LabelScope::default() });
         for (erased, scope, change, visible) in [

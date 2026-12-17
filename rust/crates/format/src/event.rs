@@ -22,6 +22,7 @@ pub(crate) const COMMIT_POSITION_FIELD: &str = "_commit_position";
 pub const EVENT_ORIGIN_FIELD: &str = "_event_origin";
 pub const EVENT_POSITION_FIELD: &str = "_event_position";
 pub const WRITE_ADMISSION_FIELD: &str = "_write_admission";
+pub const DELETE_UNITS_FIELD: &str = "_delete_units";
 
 pub fn entity_key_field() -> Field {
     Field::new(ENTITY_KEY_FIELD, DataType::Binary, false)
@@ -41,6 +42,10 @@ pub fn event_position_field() -> Field {
 
 pub fn write_admission_field() -> Field {
     Field::new(WRITE_ADMISSION_FIELD, DataType::Binary, true)
+}
+
+pub fn delete_units_field() -> Field {
+    Field::new(DELETE_UNITS_FIELD, DataType::Binary, true)
 }
 
 /// How an event segment stores assigned positions across all its pages.
@@ -137,9 +142,71 @@ impl PieceKey {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoredOperation {
     Put(StructFields<Value>),
-    Delete,
+    /// A delete and the erasure units it depends on.
+    Delete(DeleteUnits),
     Erase,
     Redacted,
+}
+
+impl StoredOperation {
+    /// A delete that depends on nothing, which is also what a masked delete reads as.
+    pub const DELETE: Self = Self::Delete(DeleteUnits::NONE);
+}
+
+/// The erasure units a delete depends on, in their stored encoding: each unit after its big-endian length, ascending.
+/// They are evidence of the delete. Masking drops them and keeps the delete.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct DeleteUnits(Option<Arc<[u8]>>);
+
+impl DeleteUnits {
+    pub const NONE: Self = Self(None);
+
+    pub fn of<'u>(units: impl IntoIterator<Item = &'u [u8]>) -> Self {
+        let units: std::collections::BTreeSet<_> = units.into_iter().collect();
+        let mut bytes = Vec::new();
+        for unit in units {
+            bytes.extend_from_slice(&u32::try_from(unit.len()).expect("a unit fits its admitted length").to_be_bytes());
+            bytes.extend_from_slice(unit);
+        }
+        Self((!bytes.is_empty()).then(|| Arc::from(bytes)))
+    }
+
+    pub fn from_encoded(bytes: &[u8]) -> Result<Self> {
+        let malformed = || invalid("Delete units are not a nonempty ascending set");
+        let mut rest = bytes;
+        let mut last = None;
+        while !rest.is_empty() {
+            let (length, tail) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
+            let length = usize::try_from(u32::from_be_bytes(*length)).map_err(invalid)?;
+            let (unit, tail) = tail.split_at_checked(length).ok_or_else(malformed)?;
+            if unit.is_empty() || last.is_some_and(|last| last >= unit) { return Err(malformed()); }
+            (last, rest) = (Some(unit), tail);
+        }
+        if last.is_none() { return Err(malformed()); }
+        Ok(Self(Some(Arc::from(bytes))))
+    }
+
+    pub fn encoded(&self) -> Option<&[u8]> { self.0.as_deref() }
+
+    pub fn is_empty(&self) -> bool { self.0.is_none() }
+
+    pub fn iter(&self) -> impl Iterator<Item = &[u8]> { encoded_units(self.0.as_deref().unwrap_or_default()) }
+}
+
+impl std::fmt::Debug for DeleteUnits {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("DeleteUnits").field("units", &self.iter().count()).finish()
+    }
+}
+
+/// The units of a validated [`DeleteUnits`] encoding.
+pub fn encoded_units(mut bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    std::iter::from_fn(move || {
+        let (length, tail) = bytes.split_first_chunk::<4>()?;
+        let (unit, rest) = tail.split_at_checked(u32::from_be_bytes(*length) as usize)?;
+        bytes = rest;
+        Some(unit)
+    })
 }
 
 /// Encoded admission evidence in a protected event. Its authority comes from the authenticated event.
@@ -190,7 +257,7 @@ pub struct StoredEvent {
 impl StoredEvent {
     pub fn header(&self) -> EventHeader {
         EventHeader { position: self.position, commit_position: self.commit_position, iid: self.iid, system_from: self.system_from, valid_time: self.valid_time, op: match &self.operation {
-            StoredOperation::Put(_) => EventOp::Put, StoredOperation::Delete => EventOp::Delete, StoredOperation::Erase => EventOp::Erase,
+            StoredOperation::Put(_) => EventOp::Put, StoredOperation::Delete(_) => EventOp::Delete, StoredOperation::Erase => EventOp::Erase,
             StoredOperation::Redacted => EventOp::Redacted,
         } }
     }
@@ -200,23 +267,25 @@ impl StoredEvent {
     #[cfg(test)]
     pub(crate) fn history_fingerprint(mut self) -> Result<[u8; 32]> {
         let header = self.header();
-        let admission = self.admission.as_ref().map(EventAdmission::encoded);
+        let admission = self.admission.clone();
+        let units = self.delete_units().map(<[u8]>::to_vec);
         let document = match &mut self.operation {
             StoredOperation::Put(document) => {
                 order_document(document);
                 Some(document)
             }
-            StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+            StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
         };
-        history_fingerprint(header, self.origin, self.entity_key.as_deref(), document, admission)
+        history_fingerprint(header, self.origin, self.entity_key.as_deref(), document,
+            admission.as_ref().map(EventAdmission::encoded), units.as_deref())
     }
 
     pub fn retained_history_fingerprint(&self) -> Result<[u8; 32]> {
         let document = match &self.operation {
             StoredOperation::Put(document) => Some(FingerprintDocument(document)),
-            StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+            StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
         };
-        history_fingerprint(self.header(), self.origin, self.entity_key.as_deref(), document, self.admission_bytes())
+        history_fingerprint(self.header(), self.origin, self.entity_key.as_deref(), document, self.admission_bytes(), self.delete_units())
     }
 }
 
@@ -244,7 +313,7 @@ impl serde::Serialize for FingerprintDocument<'_> {
 
 pub(crate) fn history_fingerprint(
     header: EventHeader, origin: Option<EventOrigin>, entity_key: Option<&[u8]>, document: Option<impl serde::Serialize>,
-    admission: Option<&[u8]>,
+    admission: Option<&[u8]>, units: Option<&[u8]>,
 ) -> Result<[u8; 32]> {
     use sha2::{Digest, Sha256};
 
@@ -259,7 +328,10 @@ pub(crate) fn history_fingerprint(
 
     let mut writer = HashWriter(Sha256::new());
     let origin = origin.map(|origin| origin.0);
-    if let Some(admission) = admission {
+    if let Some(units) = units {
+        writer.0.update(b"rtdb/positioned-fact-event/v3\0");
+        serde_json::to_writer(&mut writer, &(header, origin, entity_key, document, admission, units)).map_err(invalid)?;
+    } else if let Some(admission) = admission {
         writer.0.update(b"rtdb/positioned-fact-event/v2\0");
         serde_json::to_writer(&mut writer, &(header, origin, entity_key, document, admission)).map_err(invalid)?;
     } else {
@@ -299,6 +371,8 @@ pub trait EncodedEvent {
     fn entity_key(&self) -> Option<&[u8]> { None }
     fn origin(&self) -> Option<EventOrigin> { None }
     fn admission_bytes(&self) -> Option<&[u8]> { None }
+    /// The encoded units a delete depends on, where it carries any.
+    fn delete_units(&self) -> Option<&[u8]> { None }
     /// Whether every column the event's put document holds is among `fields`.
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool;
     /// The put document's `name` cell under the column type `ty`, as `struct_field_cell` takes it of the decoded document.
@@ -321,6 +395,9 @@ impl EncodedEvent for StoredEvent {
     fn entity_key(&self) -> Option<&[u8]> { self.entity_key.as_deref() }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
     fn admission_bytes(&self) -> Option<&[u8]> { self.admission.as_ref().map(EventAdmission::encoded) }
+    fn delete_units(&self) -> Option<&[u8]> {
+        match &self.operation { StoredOperation::Delete(units) => units.encoded(), _ => None }
+    }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         match &self.operation { StoredOperation::Put(document) => document.keys().all(|name| fields.contains_key(name)), _ => true }
     }
@@ -347,6 +424,7 @@ pub struct PageEvent {
     pub op: EventOp,
     pub recency: Option<Timestamp>,
     pub(crate) origin: Option<EventOrigin>,
+    /// Whether the event still shows its protected evidence: its admission, and a delete's units.
     pub(crate) retains_admission: bool,
     /// `document_bytes`, once asked for, since compaction charges an event's document at each stage it passes.
     pub(crate) bytes: std::sync::OnceLock<usize>,
@@ -356,6 +434,7 @@ pub(crate) struct EventPage {
     pub(crate) put: Option<(StructArray, Vec<LogicalType>)>,
     pub(crate) keys: Option<BinaryArray>,
     pub(crate) admissions: Option<BinaryArray>,
+    pub(crate) units: Option<BinaryArray>,
 }
 
 impl std::fmt::Debug for EventPage {
@@ -415,6 +494,7 @@ pub struct EventRef<'a> {
     pub(crate) entity_key: Option<&'a [u8]>,
     pub(crate) origin: Option<EventOrigin>,
     pub(crate) admission: Option<&'a [u8]>,
+    pub(crate) units: Option<&'a [u8]>,
 }
 
 pub use rtdb_columnar::TextCell as PutText;
@@ -473,7 +553,7 @@ impl<'a> EventRef<'a> {
 
     pub fn history_fingerprint_without_document(&self) -> Option<Result<[u8; 32]>> {
         self.put.is_none().then(|| history_fingerprint(self.header, self.origin, self.entity_key,
-            None::<&StructFields<Value>>, self.admission))
+            None::<&StructFields<Value>>, self.admission, self.units))
     }
 
     pub fn put_identity(&self) -> Result<Option<rtdb_columnar::EntityIdRef<'a>>> {
@@ -492,6 +572,7 @@ impl EncodedEvent for EventRef<'_> {
     fn entity_key(&self) -> Option<&[u8]> { self.entity_key }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
     fn admission_bytes(&self) -> Option<&[u8]> { self.admission }
+    fn delete_units(&self) -> Option<&[u8]> { self.units }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.put.is_none_or(|put| put.within(fields)) }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
         let put = self.put.ok_or_else(|| invalid("Only a put event has document cells"))?;
@@ -557,6 +638,10 @@ impl EncodedEvent for PageEvent {
         self.page.admissions.as_ref().filter(|admissions| self.retains_admission && admissions.is_valid(self.row))
             .map(|admissions| admissions.value(self.row))
     }
+    fn delete_units(&self) -> Option<&[u8]> {
+        self.page.units.as_ref().filter(|units| self.op == EventOp::Delete && self.retains_admission && units.is_valid(self.row))
+            .map(|units| units.value(self.row))
+    }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool {
         self.put_ref().is_none_or(|put| put.within(fields))
     }
@@ -599,7 +684,7 @@ mod tests {
             recency: None,
         };
         assert_eq!(written_basis(&put), Some(basis));
-        let delete = StoredEvent { operation: StoredOperation::Delete, ..put };
+        let delete = StoredEvent { operation: StoredOperation::DELETE, ..put };
         assert_eq!(written_basis(&delete), None);
     }
 }

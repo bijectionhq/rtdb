@@ -120,7 +120,7 @@ fn measure_census_event(
                 MeasuredCensusKind::Put { bucket, counter_slots, counter, size }
             }
         }
-        rtdb_format::event::StoredOperation::Delete | rtdb_format::event::StoredOperation::Redacted => {
+        rtdb_format::event::StoredOperation::Delete(_) | rtdb_format::event::StoredOperation::Redacted => {
             MeasuredCensusKind::Delete
         }
         rtdb_format::event::StoredOperation::Erase => return Ok(None),

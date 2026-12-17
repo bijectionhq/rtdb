@@ -28,7 +28,7 @@ pub(super) fn unmasked_generation<'e>(view: &View<'_>, table: &TableRef, generat
 /// system time and ordinal.
 fn tombstone(event: &StoredEvent) -> StoredEvent {
     StoredEvent {
-        admission: None, operation: StoredOperation::Delete, iid: event.iid, valid_time: event.valid_time,
+        admission: None, operation: StoredOperation::DELETE, iid: event.iid, valid_time: event.valid_time,
         system_from: event.system_from, position: event.position, commit_position: event.commit_position,
         origin: event.origin, recency: event.recency, entity_key: event.entity_key.clone(),
     }

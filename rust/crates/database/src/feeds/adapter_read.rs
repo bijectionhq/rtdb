@@ -5835,7 +5835,7 @@ mod covering_scan_tests {
             iid: Iid(persisted_images[2].version.iid),
             system_from: Timestamp(30),
             valid_time: Interval::new(Timestamp(100), Timestamp(1000)).unwrap(),
-            operation: StoredOperation::Delete,
+            operation: StoredOperation::DELETE,
             recency: None,
         };
         let ev_ord4_erase = StoredEvent {

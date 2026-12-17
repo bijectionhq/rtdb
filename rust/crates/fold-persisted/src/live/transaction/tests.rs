@@ -362,7 +362,7 @@ fn batches_built_from_other_batches_rows_keep_the_headers_and_put_types_a_fresh_
         admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
         system_from, valid_time: Interval::ALL,
-        operation: if deleted { StoredOperation::Delete } else { StoredOperation::Put(StructFields::from([
+        operation: if deleted { StoredOperation::DELETE } else { StoredOperation::Put(StructFields::from([
             ("_id".into(), Value::I64(id)), ("balance".into(), Value::I64(id * 10)), ("note".into(), Value::Utf8(format!("n{id}"))),
         ])) },
         recency: None,
@@ -904,7 +904,7 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
         LiveTable::new(table.clone(), TrieConfig::default()).append(&TableWrite::new(fields.clone(), Some(batch)), Timestamp(1)).unwrap()
     };
     let put = || StoredOperation::Put(StructFields::from([("v".into(), Value::I64(7))]));
-    assert!(!live_of(vec![put(), StoredOperation::Delete]).holds_erase().unwrap());
+    assert!(!live_of(vec![put(), StoredOperation::DELETE]).holds_erase().unwrap());
     assert!(live_of(vec![put(), StoredOperation::Erase]).holds_erase().unwrap());
 }
 

@@ -18,7 +18,7 @@ fn page_events_encode_to_the_bytes_their_decoded_events_encode_to() {
         operation: match id % 4 {
             0 => doc(id, Some(Value::list(vec![Value::Utf8("a".into()), Value::Utf8(format!("t{id}"))]))),
             1 => doc(id, None),
-            2 => if id == 2 { StoredOperation::Delete } else { StoredOperation::Erase },
+            2 => if id == 2 { StoredOperation::DELETE } else { StoredOperation::Erase },
             _ => doc(id, Some(Value::Null)),
         },
         recency: Some(Timestamp(100 + id)),
@@ -65,7 +65,7 @@ fn flat_columns_copied_from_several_pages_encode_to_the_bytes_their_decoded_even
             commit_position: 0,
             entity_key: None,
             iid: doc_iid(id), system_from: Timestamp(id), valid_time: Interval::new(Timestamp(id), Timestamp::MAX).unwrap(),
-            operation: if id % 7 == 6 { StoredOperation::Delete } else {
+            operation: if id % 7 == 6 { StoredOperation::DELETE } else {
                 let mut document = StructFields::from([("_id".into(), Value::I64(id))]);
                 for name in columns { document.insert((*name).into(), cell(name, id)); }
                 StoredOperation::Put(document)

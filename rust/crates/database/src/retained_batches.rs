@@ -236,7 +236,8 @@ const EVENT_OVERHEAD: u64 = 128;
 fn event_bytes(event: &StoredEvent) -> Result<u64> {
     let document = match &event.operation {
         StoredOperation::Put(cells) => Value::document_retained_bytes(cells)?,
-        StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => 0,
+        StoredOperation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
+        StoredOperation::Erase | StoredOperation::Redacted => 0,
     };
     let key = event.entity_key.as_ref().map_or(0, |key| key.len());
     Ok((document.saturating_add(key) as u64).saturating_add(EVENT_OVERHEAD))
@@ -265,7 +266,7 @@ fn inherited_file_writes_clip_change_rows_to_the_fork_window() {
     let delete = StoredEvent {
         admission: None, position: None, origin: None, entity_key: None,
         iid: Iid::default(), system_from: Timestamp(20), commit_position: 0,
-        valid_time: Interval::from_micros(1, 10).unwrap(), recency: None, operation: StoredOperation::Delete,
+        valid_time: Interval::from_micros(1, 10).unwrap(), recency: None, operation: StoredOperation::DELETE,
     };
     let events = EventBatch::new(build_event_batch(&[delete], None, None).unwrap()).unwrap();
     let mut rows = Vec::new();

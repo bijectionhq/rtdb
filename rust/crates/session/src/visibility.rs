@@ -113,14 +113,14 @@ impl ServingScope {
                     if visible(event) {
                         has_readable_predecessor = true;
                     } else {
-                        event.operation = StoredOperation::Delete;
+                        event.operation = StoredOperation::DELETE;
                         event.admission = None;
                     }
                 }
                 let mut written = write.event.clone();
                 project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);
                 if !visible(&written) && !is_erasure(&written) {
-                    written.operation = StoredOperation::Delete;
+                    written.operation = StoredOperation::DELETE;
                     written.admission = None;
                 }
                 if !matches!(written.operation, StoredOperation::Put(_)) && !has_readable_predecessor { continue; }

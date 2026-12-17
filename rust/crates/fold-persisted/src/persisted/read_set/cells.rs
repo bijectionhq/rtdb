@@ -8,7 +8,7 @@ pub(super) fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<
         .find(|event| event.valid_time.contains(valid_at))?.operation
     {
         StoredOperation::Put(cells) => Some(cells),
-        StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+        StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
     }
 }
 

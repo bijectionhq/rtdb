@@ -327,7 +327,7 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
                 ("payload".into(), Value::Utf8("payload".repeat(20_000).into())),
             ])),
         };
-        let delete = StoredEvent { operation: StoredOperation::Delete, system_from: Timestamp(12), ..put.clone() };
+        let delete = StoredEvent { operation: StoredOperation::DELETE, system_from: Timestamp(12), ..put.clone() };
         build_event_batch(&[delete, put], Some(fields.clone()), None).unwrap()
     });
     let bytes = write_file_pages(&pages[0].schema(), &pages).unwrap();

@@ -34,7 +34,7 @@ impl ExpectedTable {
 fn random_event(rng: &mut Rng, system_from: Timestamp) -> StoredEvent {
     let id = rng.below(40) as i64;
     let operation = match rng.below(10) {
-        0 | 1 => StoredOperation::Delete,
+        0 | 1 => StoredOperation::DELETE,
         2 => StoredOperation::Erase,
         _ => {
             let mut document = StructFields::from([("_id".into(), Value::I64(id))]);

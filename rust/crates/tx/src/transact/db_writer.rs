@@ -106,7 +106,7 @@ impl Version {
     fn from_event(event: &StoredEvent) -> Option<Self> {
         let cells = match &event.operation {
             StoredOperation::Put(cells) => Some(cells.clone()),
-            StoredOperation::Delete | StoredOperation::Redacted => None,
+            StoredOperation::Delete(_) | StoredOperation::Redacted => None,
             StoredOperation::Erase => return None,
         };
         Some(Self { system_from: event.system_from, position: event_version(event), valid: event.valid_time, cells })

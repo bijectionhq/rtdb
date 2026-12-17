@@ -1396,7 +1396,7 @@ mod metadata_wave_tests {
             let events: Vec<_> = iids.iter().map(|iid| StoredEvent {
                 admission: None,
                 position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid(*iid),
-                system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
+                system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: None,
             }).collect();
             crate::batch::build_event_batch(&events, None, None).unwrap()
         };
@@ -1427,7 +1427,7 @@ mod metadata_wave_tests {
         let memory = MemoryBudget::new(1 << 20);
         let mut builder = MetadataBuilder::new(false, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
         let positioned = crate::batch::build_event_batch(&[
-            event(1, Some(4), StoredOperation::Delete),
+            event(1, Some(4), StoredOperation::DELETE),
             event(2, Some(7), StoredOperation::Erase),
         ], None, None).unwrap();
         let (first, first_charge, summary) = builder.write_leaf_with_summary_reserved(&positioned, &memory).unwrap();
@@ -1438,8 +1438,8 @@ mod metadata_wave_tests {
         assert!(known.may_hold_erase());
 
         let incomplete = crate::batch::build_event_batch(&[
-            event(3, None, StoredOperation::Delete),
-            event(4, None, StoredOperation::Delete),
+            event(3, None, StoredOperation::DELETE),
+            event(4, None, StoredOperation::DELETE),
         ], None, None).unwrap();
         let (second, second_charge, summary) = builder.write_leaf_with_summary_reserved(&incomplete, &memory).unwrap();
         assert_eq!(second, 1);

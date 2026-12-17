@@ -134,7 +134,7 @@ impl CensusFold {
                 let contribution = Contribution { size, counter, system_from, version: coordinate.transaction_version().0, ordinal: coordinate.ordinal() };
                 self.put_version(id, table, &key, counter_slots, event.valid_time, contribution)
             }
-            StoredOperation::Delete => self.delete_at(id, at, event.valid_time),
+            StoredOperation::Delete(_) => self.delete_at(id, at, event.valid_time),
             StoredOperation::Erase => self.erase(id),
             StoredOperation::Redacted => self.delete_at(id, at, event.valid_time),
         }

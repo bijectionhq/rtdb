@@ -764,7 +764,7 @@ fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
             ("payload".into(), Value::Utf8("large value".repeat(8192))),
             ("body".into(), Value::Utf8("search text".into())),
         ]))),
-        event(9, StoredOperation::Delete),
+        event(9, StoredOperation::DELETE),
     ];
     let utf8 = LogicalType::Scalar(ScalarType::Utf8);
     let put_fields = StructFields::from([("body".into(), utf8.clone()), ("payload".into(), utf8)]);
