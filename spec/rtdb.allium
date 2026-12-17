@@ -301,7 +301,7 @@ entity ProvenanceCheck {
 
 entity Credential {
     -- A stable principal survives credential rotation: two credentials of one subject name one principal.
-    -- An issuer-qualified OIDC subject or a local account name names one person while any receipt decided under it is retained; RTDB does not enforce local-name non-reuse (trust.allium).
+    -- An issuer-qualified OIDC subject or a local account's (name, incarnation) names one person while any receipt decided under it is retained; RTDB does not enforce incarnation non-reuse (trust.allium).
     subject: String
     principal: String
 }
@@ -410,9 +410,9 @@ invariant EncoderIdentity {
 --
 -- Recovery class.
 -- LK-10 Loss evidence (Step.declareLoss: hcov a verified checkpoint at or above the frontier, hminority no quorum of members not gone, hev every member gone or fenced; loss_freezes_appends, loss_no_commit_after, loss_rpo).
---   Rust: law::loss_covers and BirthLoss::finish (hcov, Logkeeper LOSS-COVER); LossEvidence::covers_with_replication (hminority); SegmentReader::fence_unnamed fences every member the evidence does not name before the End CAS (hev, Logkeeper LOSS-EVIDENCE, c9ff818d). A named member is gone only by external X-4; a member neither named nor answering fenced refuses the loss, so the operator names it or the loss waits.
+--   Rust: law::loss_covers and BirthLoss::finish (hcov, Logkeeper LOSS-COVER); LossEvidence::covers_with_replication (hminority); law::loss_member over one fence round, gathered by LossFence::judge: a named member is settled by its silence, an unnamed one by its fence, and a named member that answers refuses the loss UnprovenLoss (hev, Logkeeper LOSS-EVIDENCE, ed991e35). A named member is gone only by external X-4; a member neither named nor answering fenced refuses the loss, so the operator names it or the loss waits.
 --   A keeper fence is per segment, not per epoch, and its Fenced answer leaves only after its WAL group syncs (LK-4, Logkeeper COMMIT-DURABLE trace).
---   RTDB-discharged half (Ideal.Sys has no fork): the durable point is at or above every checkpoint a live fork child was born from (fold-persisted durable_point over owned roots, 164948e6c0; PROOF-TASKS P4-05-loss-reaches-fork-births). Writerless recovery (Logkeeper Checkpoint::boundary, cell lifecycle seats/loss.rs recover_boundary; PROOF-TASKS P4-06-writerless-boundary) only supplies a durable point through the sealed predecessor's E; the End{lost} CAS still goes through the same Logkeeper seal, so it does not bypass fence_unnamed.
+--   RTDB-discharged half (Ideal.Sys has no fork): the durable point is at or above every checkpoint a live fork child was born from (fold-persisted durable_point over owned roots, 164948e6c0; PROOF-TASKS P4-05-loss-reaches-fork-births). Writerless recovery (Logkeeper Checkpoint::boundary, cell lifecycle seats/loss.rs recover_boundary; PROOF-TASKS P4-06-writerless-boundary) only supplies a durable point through the sealed predecessor's E; the End{lost} CAS still goes through the same Logkeeper seal, so it does not bypass that round.
 --   Dropped (hev, the pre-c9ff818d seal): members a, b, c; a admits batch [9, 10], then a and b are terminated and c is slow; the fence round reaches nobody, the evidence names {a, b} and End{lost} is CASed at a checkpoint through 4; c, unnamed and unfenced, admits [9, 10] and the writer counts {a, c} and acknowledges 9 and 10 after the End (loss_no_commit_after and QuorumGoneAfterDeclaration fail).
 --   The three guards exclude different histories. hcov keeps the records acknowledged on other segments, hev freezes the lost segment, and hminority makes the loss necessary.
 --   Dropped (hminority): an aborted takeover fenced live members a, b and c of a segment acknowledged through 12; End{lost} is CASed at a checkpoint through 4, and records 5 to 12 are discarded although a seal could still certify 12 (DeclaredLoss, which covers only an unrecoverable loss, fails).
@@ -1119,7 +1119,7 @@ guarantee DeclaredLoss {
 }
 
 guarantee KeyedRetryOnce {
-    -- A submission with a retry key is applied at most once per (stable principal, exact birth, key), and a matching retry returns the recorded receipt; an in-place restore rewinds receipts and its record names every receipt it undid, so an undone record never answers APPLIED and a retry of its key after the marker answers as a redacted receipt at its recorded position (RetryUnverifiable, MAY_HAVE_APPLIED), never a second application.
+    -- A submission with a retry key is applied at most once per (stable principal, exact birth, key), and a matching retry returns the recorded receipt; an in-place restore leaves every receipt row in place and its interval says which it undid, so an undone record never answers APPLIED and a retry of its key after the marker answers as a redacted receipt at its recorded position (RetryUnverifiable, MAY_HAVE_APPLIED), never a second application.
     -- premises: LogSegment.PrefixDurable, StablePrincipal, WitnessedInstant.WitnessIsALowerBound (key horizon).
     -- class: safety.
     -- law: C4 + C5 + C6; transaction, writer, control-plane.
