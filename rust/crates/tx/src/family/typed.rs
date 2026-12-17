@@ -2117,7 +2117,7 @@ mod tests {
         unknown_schema.guards.clear();
         unknown_schema.ops = vec![proto::Mutation { bound_debits: Vec::new(), kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
             table: Some(proto::TypedTable { schema: Some("other".into()), name: Some("notes".into()) }),
-            place: Some(b"p".to_vec()), id: Some(b"a".to_vec()),
+            place: Some(b"p".to_vec()), id: Some(b"a".to_vec()), units: Vec::new(),
         })) }];
         for refused in [empty_window, twice, unknown_schema] {
             assert_eq!(submit_of(Some(refused)).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);

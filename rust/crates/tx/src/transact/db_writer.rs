@@ -1171,7 +1171,7 @@ impl ReceiptRow {
 
     pub(crate) fn id(&self) -> EntityId { anchored_receipt_id(self.anchor, self.namespace, &self.key) }
 
-    fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
+    pub(super) fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
         let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect lacks its namespace, key or body");
         let namespace = match cells.get(RECEIPT_NAMESPACE) {
             Some(Value::FixedSizeBinary(bytes)) => Some(<[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| invalid())?),
