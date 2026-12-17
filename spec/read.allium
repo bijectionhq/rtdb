@@ -14,6 +14,7 @@
 -- Its count measure counts pairs, a left or anti row without a partner included, and right fields of an absent partner are null.
 -- Semi and anti joins group and measure left fields only, and a joined sum refuses any non-integer value.
 -- A group page orders complete groups by the declared terms and then by the full group key ascending, so every order is total.
+-- Null follows every value in each term and key column, in both directions.
 -- Its position is the last emitted group key, and a key absent from the groups refuses rather than restarting.
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.

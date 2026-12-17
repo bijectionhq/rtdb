@@ -1,6 +1,8 @@
 //! Order and page complete groups. Every input group is the whole fold of
 //! its key over one admitted input, so a page is a window of one total order
 //! and never a sample. The full group key, ascending, breaks every tie.
+//! Null sorts after every value in both directions, as the relation
+//! language orders it, so reversing a term never moves its nulls.
 //! The position is the last emitted key. The caller seals it with the input
 //! identity, so a resumed page sees the same groups in the same order.
 use super::Group;
@@ -39,14 +41,22 @@ fn term(group: &Group, term: GroupTerm) -> &Value {
     }
 }
 
+fn nulls_last(a: &Value, b: &Value, descending: bool) -> Ordering {
+    match (a.is_null(), b.is_null()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) if descending => b.cmp(a),
+        (false, false) => a.cmp(b),
+    }
+}
+
 fn compare(order: &[GroupOrder], a: &Group, b: &Group) -> Ordering {
     order.iter()
-        .map(|order| {
-            let ordering = term(a, order.term).cmp(term(b, order.term));
-            if order.descending { ordering.reverse() } else { ordering }
-        })
+        .map(|order| nulls_last(term(a, order.term), term(b, order.term), order.descending))
+        .chain(a.key.iter().zip(&b.key).map(|(a, b)| nulls_last(a, b, false)))
         .find(|ordering| ordering.is_ne())
-        .unwrap_or_else(|| a.key.cmp(&b.key))
+        .unwrap_or(Ordering::Equal)
 }
 
 /// `width` is the key and measure arity every group shares. Duplicate keys
@@ -113,6 +123,9 @@ mod tests {
         }
         assert_eq!(keys(&paged), keys(&whole.groups));
         assert_eq!(keys(&whole.groups)[1..3], [Value::Utf8("north".into()), Value::Utf8("west".into())]);
+        assert_eq!(keys(&whole.groups)[3], Value::Utf8("south".into()));
+        let ascending = order_groups(groups, (1, 1), &[GroupOrder { term: GroupTerm::Measure(0), descending: false }], None, 64).unwrap();
+        assert_eq!(keys(&ascending.groups)[3], Value::Utf8("south".into()));
     }
 
     #[test]
