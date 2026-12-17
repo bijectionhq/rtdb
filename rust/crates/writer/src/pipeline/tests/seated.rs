@@ -3843,11 +3843,20 @@ async fn a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment(
     let s1 = segment(&handle).await;
     let head = first.state().head;
     let writer_epoch = first.authority().unwrap();
+    let published = first.state().newest_root().unwrap().root_publish.through;
     first.flush_writer().stage_root(writer_epoch, &flush::RootCut::Head).await.unwrap();
+    let newest = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert_eq!(newest.map(|checkpoint| checkpoint.through), Some(head), "the staged root is certified and listed");
     log.lose_member(s1.id);
     assert!(matches!(first.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)));
     assert_eq!(first.authority().unwrap().epoch, writer_epoch.epoch);
-    assert_eq!(segment(&handle).await.genesis.predecessor_end(), head);
+    let rolled = segment(&handle).await;
+    assert_eq!(rolled.genesis.predecessor_end(), head);
+    let logkeeper_contract::Predecessor::Segment { checkpoint: handover, .. } = &rolled.genesis.predecessor else {
+        panic!("a roll continues the sealed segment")
+    };
+    assert_eq!(handover.as_ref().map(|checkpoint| checkpoint.through.0), Some(published.0),
+        "the roll hands over the published root, not the newer one whose RootPublish never landed");
     let images: Vec<_> = rtdb_fold_persisted::durable_roots::root_images(cell.store.as_ref(), DATABASE).await.unwrap()
         .into_iter().filter(|(_, image)| image.through == head).collect();
     assert_eq!(images.len(), 2);

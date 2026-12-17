@@ -36,7 +36,7 @@ use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
 use logkeeper_contract::{
-    Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
+    Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, chain_fold_leaves, root_digest,
 };
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_value::schema::Schema as _;
@@ -933,18 +933,21 @@ pub fn root_key_position(db: Uuid, key: &ObjectKey) -> Option<Lsn> {
 }
 
 /// How a by-position lookup names the root object it wants: the digest of its root bytes, which a `Checkpoint` names,
-/// or the catalog root a `RootPublish` names.
+/// the catalog root a `RootPublish` names, or that whole `RootPublish`. Two objects at one position can carry one catalog
+/// under different publications, so only [`Self::Publication`] tells a published object from an overtaken twin.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RootNamed {
+pub enum RootNamed<'a> {
     Object(Digest32),
     Catalog([u8; 32]),
+    Publication(&'a RootPublish),
 }
 
-impl RootNamed {
+impl RootNamed<'_> {
     fn names(self, image: &ColdImage) -> Result<bool> {
         Ok(match self {
             Self::Object(digest) => logkeeper_contract::root_digest(&image.root) == digest,
             Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish.root == digest),
+            Self::Publication(publish) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish == *publish),
         })
     }
 }
@@ -1053,7 +1056,7 @@ pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<
 }
 
 /// The root object of `db` at `through` that `named` names, with its basis.
-pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed) -> Result<ColdImage> {
+pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed<'_>) -> Result<ColdImage> {
     let keys = object_keys_at(store, db, through).await?;
     if let Some(image) = select_image(store, db, keys, Some(named)).await? {
         return Ok(image);
@@ -1070,7 +1073,7 @@ fn sealed(image: &ColdImage) -> bool {
 }
 
 /// Keys arrive newest first. Only the matching publisher's siblings can supersede its committed checkpoint.
-async fn select_image(store: &UnitStore, db: Uuid, keys: Vec<ObjectKey>, named: Option<RootNamed>) -> Result<Option<ColdImage>> {
+async fn select_image(store: &UnitStore, db: Uuid, keys: Vec<ObjectKey>, named: Option<RootNamed<'_>>) -> Result<Option<ColdImage>> {
     let mut selected: Option<(ObjectKey, ColdImage)> = None;
     for key in keys {
         if selected.as_ref().is_some_and(|(best, _)| publication_prefix(best) != publication_prefix(&key)) {
@@ -1124,28 +1127,6 @@ pub async fn newest_root(store: &UnitStore, db: Uuid) -> Result<Option<RootRef>>
     })
 }
 
-/// The newest checkpoint `db`'s root objects carry in `segment`, the coverage a drop of an older segment or the handover
-/// checkpoint a seal from `segment` names; `None` when no root was flushed in it.
-pub async fn newest_checkpoint_in(store: &UnitStore, db: Uuid, segment: SegmentId) -> Result<Option<Checkpoint>> {
-    let mut objects = root_images(store, db).await?;
-    objects.reverse();
-    Ok(objects.into_iter().find_map(|(_, image)| match image.basis {
-        RootBasis::Checkpoint(checkpoint) if checkpoint.genesis().id() == segment => Some(*checkpoint),
-        _ => None,
-    }))
-}
-
-/// The checkpoint carried by the object of `db`'s published root, the one whose `RootPublish` names log position
-/// `through` and catalog root `root`: the only coverage a segment drop rests on. `None` when that object is absent or
-/// carries no checkpoint, which leaves the drop for a later root.
-pub async fn published_checkpoint(store: &UnitStore, db: Uuid, through: Lsn, root: [u8; 32]) -> Result<Option<Checkpoint>> {
-    match object_at(store, db, through, RootNamed::Catalog(root)).await {
-        Ok(image) => carried_checkpoint(image, through),
-        Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 /// Registers, under `epoch`, the root a wake of `db` continued from `parked`, the checkpoint its hot segment's genesis
 /// names. The parked head published that root, and a park or a wake that stopped before its register write left it
 /// pending. A checkpoint whose root object names no root of `db`'s own is malformed.
@@ -1158,7 +1139,7 @@ pub async fn register_woken_root(store: &UnitStore, db: Uuid, epoch: u64, parked
 }
 
 /// The newest checkpoint any of `db`'s root objects carries, published or not: evidence that its cut committed, never
-/// a root a loss, a fork or a drop may rest on ([`durable_point`], [`published_checkpoint`]).
+/// a root a loss, a fork, a drop or a handover may rest on ([`durable_point`], [`publication::PublishedCheckpoint`]).
 pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Checkpoint>> {
     let mut objects = root_images(store, db).await?;
     objects.reverse();
@@ -1886,24 +1867,45 @@ mod tests {
         }
 
         /// C10-1 (spec/reclamation.allium `DropRestsOnAPublishedRoot`): a root certified at 7 whose `RootPublish` never
-        /// landed is the newest checkpoint any object carries (the negative control), but a drop's coverage is the
-        /// published root's at 4, and a position naming no object covers nothing.
+        /// landed is the newest checkpoint any object carries (the negative control), but a drop's coverage and a
+        /// segment's handover are the published root's at 4. An overtaken twin of the published root, one catalog at one
+        /// position under another publication, is not it, and registration as pending publishes nothing.
         #[tokio::test]
         async fn a_drop_rests_on_the_published_root_not_a_newer_unpublished_one() {
-            use crate::durable_roots::{RootRef, newest_checkpoint, publication, published_checkpoint};
+            use crate::durable_roots::{RootRef, newest_checkpoint, publication::{self, PublishedCheckpoint}};
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
 
             let db = Uuid::from_u128(1);
             let (store, _log, writer) = seven_records(db).await;
             let certify = |root: &RootRef| certified(writer.as_ref(), root);
             let (published, overtaken) = (root_at(4, 3), root_at(7, 9));
-            let covering = certify(&published);
+            let mut twin = published.clone();
+            twin.root_publish.writer_history_floor = 1;
+            let segment = writer.segment().id;
+            let (covering, beside) = (certify(&published), certify(&twin));
             publication::put_root(store.as_ref(), db, 1, &published, covering.clone()).await.unwrap();
+            publication::put_root(store.as_ref(), db, 1, &twin, beside.clone()).await.unwrap();
             publication::put_root(store.as_ref(), db, 1, &overtaken, certify(&overtaken)).await.unwrap();
+            let of = async |publish: &rtdb_catalog::publish::RootPublish| PublishedCheckpoint::of(store.as_ref(), db, publish).await.unwrap();
+            let handover = async |segment: logkeeper_contract::SegmentId| PublishedCheckpoint::newest_in(store.as_ref(), db, segment).await.unwrap();
+
+            assert_eq!(of(&published.root_publish).await, None, "a certified object publishes nothing before its registration");
+            assert_eq!(handover(segment).await, None);
+            let records = CollectionRecords::new(store.as_ref());
+            records.write_root_register(db, 1, [(4, [3; 32])], Some((7, [9; 32]))).await.unwrap();
 
             assert_eq!(newest_checkpoint(store.as_ref(), db).await.unwrap().map(|checkpoint| checkpoint.through), Some(Lsn(7)));
-            assert_eq!(published_checkpoint(store.as_ref(), db, Lsn(4), [3; 32]).await.unwrap(), Some(covering));
-            assert_eq!(published_checkpoint(store.as_ref(), db, Lsn(4), [9; 32]).await.unwrap(), None);
-            assert_eq!(published_checkpoint(store.as_ref(), db, Lsn(5), [3; 32]).await.unwrap(), None);
+            assert_eq!(of(&published.root_publish).await.map(PublishedCheckpoint::into_checkpoint), Some(covering));
+            assert_eq!(of(&twin.root_publish).await.map(PublishedCheckpoint::into_checkpoint), Some(beside),
+                "each publication finds its own object, where the catalog digest alone would answer both with one");
+            assert_eq!(of(&overtaken.root_publish).await, None, "a pending root is not published");
+            assert_eq!(of(&root_at(5, 3).root_publish).await, None);
+            assert_eq!(handover(segment).await.map(|published| published.checkpoint().through), Some(Lsn(4)));
+            assert_eq!(handover(logkeeper_contract::SegmentId(segment.0 ^ 1)).await, None, "another segment's root hands nothing over");
+
+            records.write_root_register(db, 1, [(4, [3; 32]), (7, [9; 32])], None).await.unwrap();
+            assert_eq!(of(&overtaken.root_publish).await.map(|published| published.checkpoint().through), Some(Lsn(7)));
+            assert_eq!(handover(segment).await.map(|published| published.checkpoint().through), Some(Lsn(7)));
         }
     }
 

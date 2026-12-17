@@ -8,7 +8,7 @@ use logkeeper_contract::{
 use rtdb_log::{DatabaseLog, log_anomaly, write_anomaly, segment_continuity::SegmentContinuation};
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, newest_checkpoint_in, newest_object_through};
+use rtdb_fold_persisted::durable_roots::{ColdImage, newest_object_through, publication::PublishedCheckpoint};
 
 /// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
 /// writer that appends to it.
@@ -129,15 +129,15 @@ impl From<Anomaly> for ResealRefused {
 
 impl Withdrawn {
     /// The writer's self-seal (SPEC r4 Q1(a)): seals its segment onto fresh members and a fresh key through the
-    /// capability, handing over `checkpoint`, the newest one a root object carries in that segment, and returns the
+    /// capability, handing over the checkpoint of the newest root published in that segment, and returns the
     /// `Won` a fresh database opens with.
     pub async fn reseal(self, store: &UnitStore) -> std::result::Result<Won, ResealRefused> {
-        let checkpoint = match newest_checkpoint_in(store, self.log.database(), self.writer.segment().id).await {
-            Ok(checkpoint) => checkpoint,
+        let published = match PublishedCheckpoint::newest_in(store, self.log.database(), self.writer.segment().id).await {
+            Ok(published) => published,
             Err(anomaly) => return Err(ResealRefused { anomaly, withdrawn: Some(self) }),
         };
         let Withdrawn { log, writer } = self;
-        let writer = match writer.reseal(checkpoint).await {
+        let writer = match writer.reseal(published.map(PublishedCheckpoint::into_checkpoint)).await {
             Ok(writer) => writer,
             Err(failed) => {
                 let withdrawn = failed.writer.map(|writer| Withdrawn { log: log.clone(), writer });

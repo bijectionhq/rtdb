@@ -1058,8 +1058,8 @@ impl SeatLifecycle<'_> {
 
     /// The writer's roll in place, when it must roll ([`SeatStatus::needs_reseal`]) and its segment is unfenced
     /// ([`Seat::unfenced`]): the segment's lifetime or record count, or a lost member. Its seat's capability seals
-    /// the head onto a fresh segment and `K_S` ([`Seat::roll`]), handing over the newest checkpoint a root object
-    /// carries in the old segment, while the database, its seat and its epoch stay and the appends in flight on the old
+    /// the head onto a fresh segment and `K_S` ([`Seat::roll`]), handing over the checkpoint of the newest
+    /// root published in the old segment, while the database, its seat and its epoch stay and the appends in flight on the old
     /// segment return first.
     /// A fenced reseal never rolls in place: it answers [`Roll::Fenced`], and the writer seals onward by teardown.
     /// A fence that lands after the check makes the roll lose the head CAS to the fencer's seal, over the same fence
@@ -1090,8 +1090,8 @@ impl SeatLifecycle<'_> {
             if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
                 return Ok(Roll::Fenced);
             }
-            let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
-            match seat.writer.roll(segment.id, checkpoint).await {
+            let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
+            match seat.writer.roll(segment.id, published.map(|published| published.into_checkpoint())).await {
                 Err(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                     seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
                 }

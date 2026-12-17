@@ -334,8 +334,8 @@ impl Forks<'_> {
         let writer_epoch = self.database.authority()?;
         let mut flush = self.database.flush_writer();
         let at = flush.publish_current_root(writer_epoch).await?;
-        flush.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
+        self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
         let (_, publish) = self.database.fork_history().newest_retained(None)
             .filter(|(record, publish)| *record == at && publish.covers_version(frontier))
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The registered root does not cover the observed frontier"))?;

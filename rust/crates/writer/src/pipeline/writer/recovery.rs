@@ -417,10 +417,10 @@ impl Writes<'_> {
                 SeatRecoveryStep::RollSegment => {
                     let seat = seat.as_ref().expect("RollSegment requires a seat");
                     let from = from.expect("RollSegment requires a segment id");
-                    let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(
+                    let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(
                         self.database.store.as_ref(), self.database.options.database, from,
                     ).await?;
-                    let outcome = match seat.writer.roll(from, checkpoint).await {
+                    let outcome = match seat.writer.roll(from, published.map(|published| published.into_checkpoint())).await {
                         Ok(_) => RollOutcome::Rolled,
                         Err(logkeeper_contract::WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                             RollOutcome::UnknownWithUnknownSeen

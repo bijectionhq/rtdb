@@ -273,7 +273,8 @@ impl CellLogs {
                 if writer != Self::key(node) {
                     self.keepers.silence(segment, writer).await;
                 }
-                let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
+                let checkpoint = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.store.as_ref(), db_id, segment).await?
+                    .map(|published| published.into_checkpoint());
                 let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?

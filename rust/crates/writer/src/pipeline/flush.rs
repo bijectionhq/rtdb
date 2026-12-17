@@ -39,7 +39,7 @@ use {
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{Committed, CutTip, PendingCut};
-use rtdb_fold_persisted::durable_roots::RootRef;
+use rtdb_fold_persisted::durable_roots::{RootRef, publication::PublishedCheckpoint};
 use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -247,27 +247,23 @@ pub(super) struct SegmentScan {
     store: Arc<UnitStore>,
     segment: logkeeper_contract::SegmentId,
     published: Option<(Lsn, ObjectRef)>,
-    /// The newest published root's `RootPublish`, its log position and catalog root: the only root a drop rests on.
-    covering: Option<(Lsn, Digest)>,
+    /// The newest root's `RootPublish`: the only root a drop rests on, once the register records it as published.
+    covering: Option<RootPublish>,
 }
 
 pub(super) struct SegmentEvidence {
     segment: logkeeper_contract::SegmentId,
     published: Option<(Lsn, ObjectRef)>,
-    coverage: Option<logkeeper_contract::Checkpoint>,
+    coverage: Option<PublishedCheckpoint>,
     settled: Vec<logkeeper_contract::SegmentId>,
     resumed: Result<()>,
 }
 
 impl SegmentScan {
     pub(super) async fn prepare(self) -> Result<SegmentEvidence> {
-        // A drop rests only on the checkpoint of the root whose `RootPublish` this writer applied. A certified root
-        // object whose `RootPublish` never landed (an erase overtook it) is listed like any other, but it leaves with
-        // its writer epoch's upload tag, so it covers nothing (spec/reclamation.allium `DropRestsOnAPublishedRoot`).
-        let coverage = match self.covering {
-            Some((through, root)) => {
-                rtdb_fold_persisted::durable_roots::published_checkpoint(&self.store, self.log.database(), through, root).await?
-            }
+        // spec/reclamation.allium `DropRestsOnAPublishedRoot`.
+        let coverage = match &self.covering {
+            Some(publish) => PublishedCheckpoint::of(&self.store, self.log.database(), publish).await?,
             None => None,
         };
         let records = CollectionRecords::new(&self.store);
@@ -1428,8 +1424,8 @@ impl FlushWriter<'_> {
         let (_, newest) = self.database.state().root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARKED_ROOT_UNAPPLIED, "The parked root did not apply"))?;
         let (frontier, through, root) = (newest.root_publish.frontier, Lsn(newest.root_publish.through.0), newest.root);
-        self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
+        self.drop_covered_segments(writer_epoch).await?;
         let (_, due) = self.database.erasure().due_report(false, Disposition::Parked).await?;
         Ok(Parked { frontier, through, root, publish_at: at, due })
     }
@@ -1439,8 +1435,8 @@ impl FlushWriter<'_> {
     pub(super) async fn publish_catalog(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
         if !self.catalog_due(writer_epoch)? { return Ok(None); }
         let at = self.publish_current_root(writer_epoch).await?;
-        self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
+        self.drop_covered_segments(writer_epoch).await?;
         Ok(Some(at))
     }
 
@@ -1481,7 +1477,7 @@ impl FlushWriter<'_> {
         Ok(SegmentScan {
             log: seat.log.clone(), store: Arc::clone(&self.database.store), segment: seat.segment().id,
             published: self.database.state().newest_root().map(|root| (root.at, root.root)),
-            covering: self.database.state().newest_root().map(|root| (Lsn(root.root_publish.through.0), root.root_publish.root)),
+            covering: self.database.state().newest_root().map(|root| root.root_publish.clone()),
         })
     }
 
@@ -1501,6 +1497,7 @@ impl FlushWriter<'_> {
         }
         seat.writer.forget(&settled);
         let Some(coverage) = coverage else { return resumed; };
+        let coverage = coverage.checkpoint();
         let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();
         let records = CollectionRecords::new(self.database.store.as_ref());
         let protected_bases: BTreeSet<_> = records.read_root_register(self.database.options.database).await?
@@ -1521,8 +1518,8 @@ impl FlushWriter<'_> {
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         let head = &head;
-        let checkpoint = &coverage;
-        let result = database.db_log.drop_covered(&coverage, through.min(database.drop_limit()), |segment, end| async move {
+        let checkpoint = coverage;
+        let result = database.db_log.drop_covered(coverage, through.min(database.drop_limit()), |segment, end| async move {
             super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {
                 let writes = database.write_view();
                 writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;

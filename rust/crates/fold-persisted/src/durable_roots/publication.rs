@@ -1,10 +1,73 @@
-//! Store Home root objects under the publishing writer’s upload tag.
+//! Store Home root objects under the publishing writer’s upload tag, and read back which of them are published.
+//!
+//! A root passes through four stages, and each has its own evidence:
+//! - written: an object lies under the root's key ([`put_root`]);
+//! - verified: the bytes read back name their own position and root digest;
+//! - certified: the `Checkpoint` beside them verifies, so a quorum holds the history it covers (Logkeeper's judgment);
+//! - published: the database's root register names the root live and not pending ([`PublishedCheckpoint`]). The register
+//!   is fenced by writer epoch, and a live writer promotes a root there only after its `RootPublish` landed.
+//!
+//! No stage implies the next. Logkeeper sees the first three and cannot see the fourth.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{Checkpoint, Lsn, RootBasis, root_digest};
-use super::{ColdImage, ColdRoot, RootNamed, RootRef, malformed, object_at, root_object};
+use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
+use rtdb_catalog::publish::RootPublish;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
+use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, root_object, select_image};
 use rtdb_value::error::Result;
 use uuid::Uuid;
+
+/// The checkpoint of a root its database published. Both constructors read the root register, so a root object that is
+/// only certified (its `RootPublish` overtaken by an erase, or lost with its writer) never becomes one: such an object is
+/// listed like any other, but leaves with its writer epoch's upload tag. It is the only evidence a live writer's segment
+/// drop rests on, and the only checkpoint a writer hands over to the segment after its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublishedCheckpoint(Checkpoint);
+
+impl PublishedCheckpoint {
+    /// The checkpoint of `db`'s root `publish` names, carried by the object of exactly that publication. `None` while the
+    /// register does not record the root as published, and when its object is absent or carries no checkpoint.
+    pub async fn of(store: &UnitStore, db: Uuid, publish: &RootPublish) -> Result<Option<Self>> {
+        let register = CollectionRecords::new(store).read_root_register(db).await?;
+        let root = (publish.through.0, publish.root);
+        if !register.is_some_and(|register| register.root_published().any(|published| published == root)) {
+            return Ok(None);
+        }
+        Self::carried(store, db, Lsn(publish.through.0), RootNamed::Publication(publish)).await
+    }
+
+    /// The checkpoint of `db`'s newest published root certified in `segment`, which a seal from `segment` hands over;
+    /// `None` when the register records none. The register names a root by position and catalog digest, so of two
+    /// objects carrying that catalog there either may answer: both are certified over the same cut and catalog.
+    pub async fn newest_in(store: &UnitStore, db: Uuid, segment: SegmentId) -> Result<Option<Self>> {
+        let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
+        let mut roots: Vec<_> = register.root_published().collect();
+        roots.sort_unstable_by(|a, b| b.cmp(a));
+        for (through, digest) in roots {
+            let published = Self::carried(store, db, Lsn(through), RootNamed::Catalog(digest)).await?;
+            if let Some(published) = published.filter(|published| published.0.genesis().id() == segment) {
+                return Ok(Some(published));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The caller has read `named` in `db`'s register as published.
+    async fn carried(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed<'_>) -> Result<Option<Self>> {
+        let keys = object_keys_at(store, db, through).await?;
+        let Some(image) = select_image(store, db, keys, Some(named)).await? else { return Ok(None) };
+        let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };
+        if checkpoint.db.db.0 != db.as_u128() {
+            return Err(malformed("a published root's checkpoint names another database"));
+        }
+        Ok(Some(Self(checkpoint)))
+    }
+
+    /// The certified checkpoint Logkeeper judges.
+    pub fn checkpoint(&self) -> &Checkpoint { &self.0 }
+
+    pub fn into_checkpoint(self) -> Checkpoint { self.0 }
+}
 
 /// Writes `root` as `db`'s root object at its `through`, named for the writer epoch `epoch`, on `checkpoint`, the `Committed` checkpoint its writer took
 /// there for exactly these root bytes, before the `RootPublish` that names it, so a published root always has its
