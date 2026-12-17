@@ -1395,12 +1395,15 @@ impl Reclamation<'_> {
         let parent = collection.tombstones(db_id).await?.first().and_then(Tombstone::parent);
         let (deleted, progress) = self.forget_ended(db_id, log).await?;
         collected.deleted += deleted;
-        let mut ancestor = parent;
-        while let Some(live) = ancestor {
-            if disposal(store, live).await? == Disposal::Undisposed && !collection.has_final_retirement(live).await? {
-                collected.deleted += self.collect_retired(live, None, replication).await?.deleted;
+        if let Some(mut live) = parent {
+            let mut ancestry = lineage::Ancestry::of(store, live);
+            loop {
+                if disposal(store, live).await? == Disposal::Undisposed && !collection.has_final_retirement(live).await? {
+                    collected.deleted += self.collect_retired(live, None, replication).await?.deleted;
+                }
+                let Some(inherited) = ancestry.parent().await? else { break };
+                live = inherited.birth.database;
             }
-            ancestor = rtdb_lineage::lineage::lineage(store, live).await?.parent();
         }
         Ok((collected, progress))
     }

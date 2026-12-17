@@ -543,16 +543,14 @@ fn successor(current: &LineageStamp, proposal: &FenceLineageProposal) -> Result<
     ).ok_or_else(invalid_proposal)
 }
 
-async fn descends_from(units: &UnitStore, mut child: DatabaseId, ancestor: DatabaseId) -> Result<bool> {
-    let mut seen = BTreeSet::new();
-    while seen.insert(child) {
-        let Some(parent) = lineage::lineage(units, child.uuid()).await?.parent() else { return Ok(false) };
-        child = DatabaseId::from_uuid(parent);
-        if child == ancestor {
+async fn descends_from(units: &UnitStore, child: DatabaseId, ancestor: DatabaseId) -> Result<bool> {
+    let mut ancestry = lineage::Ancestry::of(units, child.uuid());
+    while let Some(inherited) = ancestry.parent().await? {
+        if inherited.birth.database == ancestor.uuid() {
             return Ok(true);
         }
     }
-    Err(invalid_record())
+    Ok(false)
 }
 
 fn invalid_proposal() -> Anomaly {

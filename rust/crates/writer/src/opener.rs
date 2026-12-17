@@ -15,7 +15,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys};
 use rtdb_lineage::lineage_secrets;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use crate::pipeline::WriterCore;
@@ -297,15 +297,10 @@ impl DatabaseOpener {
         use rtdb_lineage::lineage;
 
         let mut skew = self.reclaim.erase_retirement_windows().map(|windows| windows.skew);
-        let mut seen = std::collections::BTreeSet::from([member]);
         let mut ancestors = Vec::new();
-        let mut next = lineage::lineage(&self.store, member).await?.parent();
-        while let Some(ancestor) = next {
-            if !seen.insert(ancestor) {
-                return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
-            }
-            ancestors.push(ancestor);
-            next = lineage::lineage(&self.store, ancestor).await?.parent();
+        let mut ancestry = lineage::Ancestry::of(&self.store, member);
+        while let Some(inherited) = ancestry.parent().await? {
+            ancestors.push(inherited.birth.database);
         }
         for issuer in rtdb_maintenance::jobs::lineage_chain(&self.store, member, ancestors).await? {
             if let Some(frontier) = retirement::admission_frontier(&self.store, self.domain.as_str(), issuer).await? {

@@ -535,20 +535,51 @@ pub async fn has_owner_references(store: &UnitStore, owner: Uuid) -> Result<bool
     }
 }
 
-/// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
-pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
-    let mut parent = lineage(store, child).await?.born_of;
-    let mut seen = BTreeSet::from([child]);
-    while let Some(birth) = parent {
-        if seen.len() == REACH_ENTRIES { return Err(reach_limit()); }
-        if !seen.insert(birth.database) {
+/// One birth on the way from a database to its founder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Inherited {
+    /// The database born of `birth.database`.
+    pub child: Uuid,
+    pub birth: Parent,
+    /// The last version of `birth.database`'s line that the database the walk started from shares: the least cut of
+    /// every birth crossed, since a nested fork below an earlier cut inherits nothing above it.
+    pub through: u64,
+}
+
+/// The births of one database's ancestry, nearest first, read from each manifest as the walk reaches it.
+pub struct Ancestry<'a> {
+    store: &'a UnitStore,
+    child: Uuid,
+    through: u64,
+    seen: BTreeSet<Uuid>,
+}
+
+impl<'a> Ancestry<'a> {
+    pub fn of(store: &'a UnitStore, database: Uuid) -> Self {
+        Self { store, child: database, through: u64::MAX, seen: BTreeSet::from([database]) }
+    }
+
+    /// Crosses the next birth; `None` at the founder. A parent already crossed is refused as a cycle.
+    pub async fn parent(&mut self) -> Result<Option<Inherited>> {
+        let Some(birth) = lineage(self.store, self.child).await?.born_of else { return Ok(None) };
+        if self.seen.len() == REACH_ENTRIES { return Err(reach_limit()); }
+        if !self.seen.insert(birth.database) {
             return Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
         }
-        if let Some((at, digest)) = birth_root_reference(store, birth.database, child).await? {
-            return Ok(Some((birth.database, (at, digest))));
+        self.through = self.through.min(birth.source_through);
+        let child = std::mem::replace(&mut self.child, birth.database);
+        Ok(Some(Inherited { child, birth, through: self.through }))
+    }
+}
+
+/// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
+pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
+    let mut ancestry = Ancestry::of(store, child);
+    while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
+        if let Some(root) = birth_root_reference(store, birth.database, child).await? {
+            return Ok(Some((birth.database, root)));
         }
         if birth.birth != Birth::DeclaredLoss { break; }
-        parent = lineage(store, birth.database).await?.born_of;
     }
     Ok(None)
 }

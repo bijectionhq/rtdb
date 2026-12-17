@@ -355,15 +355,11 @@ impl<'a> ErasePlan<'a> {
     pub(super) async fn members(&self, issuer: Uuid) -> Result<Vec<Member>> {
         let store = self.storage.store().as_ref();
         let mut pending = vec![issuer];
-        let mut predecessor = issuer;
-        while let Some(parent) = lineage(store, predecessor).await?.born_of
-            && parent.birth == lineage::Birth::DeclaredLoss
+        let mut ancestry = lineage::Ancestry::of(store, issuer);
+        while let Some(inherited) = ancestry.parent().await?
+            && inherited.birth.birth == lineage::Birth::DeclaredLoss
         {
-            if pending.contains(&parent.database) {
-                return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
-            }
-            predecessor = parent.database;
-            pending.push(predecessor);
+            pending.push(inherited.birth.database);
         }
         let mut seen = BTreeSet::new();
         let mut members = Vec::new();

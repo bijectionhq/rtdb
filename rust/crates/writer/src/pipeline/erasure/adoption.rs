@@ -135,24 +135,20 @@ async fn adoption_birth(
 /// Projects a cut through the manifest's inherited prefixes.
 /// A required ancestor must be reached through live indexed child links.
 async fn source_path(
-    store: &UnitStore, mut database: DatabaseId, mut through: Version, required: Option<DatabaseId>,
+    store: &UnitStore, database: DatabaseId, through: Version, required: Option<DatabaseId>,
 ) -> Result<Option<BTreeMap<DatabaseId, Version>>> {
-    let mut path = BTreeMap::new();
-    let mut linked = required.is_none();
-    loop {
-        if path.insert(database, through).is_some() {
-            return Err(Anomaly::from_code(rtdb_lineage::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
-        }
-        linked |= required == Some(database);
-        let Some(parent) = lineage::lineage(store, database.uuid()).await?.born_of else {
-            return Ok(linked.then_some(path));
-        };
-        if !linked && !lineage::has_child(store, parent.database, database.uuid()).await? {
+    let mut path = BTreeMap::from([(database, through)]);
+    let mut linked = required.is_none_or(|required| required == database);
+    let mut ancestry = lineage::Ancestry::of(store, database.uuid());
+    while let Some(inherited) = ancestry.parent().await? {
+        if !linked && !lineage::has_child(store, inherited.birth.database, inherited.child).await? {
             return Ok(None);
         }
-        through = through.min(Version(parent.source_through));
-        database = DatabaseId::from_uuid(parent.database);
+        let parent = DatabaseId::from_uuid(inherited.birth.database);
+        path.insert(parent, through.min(Version(inherited.through)));
+        linked |= required == Some(parent);
     }
+    Ok(linked.then_some(path))
 }
 
 #[cfg(test)]
