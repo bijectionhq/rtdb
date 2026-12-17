@@ -589,12 +589,17 @@ impl Predicate {
         self.every_place() || self.places.contains(place) || self.families.contains(family_of(place))
     }
 
-    /// The rows a predicate pins by id, as storage keys: each pinned id at each explicit place. A family, and the
-    /// selection of every place, names no closed set of places, so such a predicate pins no key.
+    /// The explicit places, when they are the whole of the predicate's place selection. A family, a membership and the
+    /// selection of every place name no closed set of places.
+    pub fn closed_places(&self) -> Option<&BTreeSet<Vec<u8>>> {
+        (!self.has_membership() && self.families.is_empty() && !self.every_place()).then_some(&self.places)
+    }
+
+    /// The rows a predicate pins by id, as storage keys: each pinned id at each of its [closed places](Self::closed_places).
     pub fn pinned_keys(&self) -> Option<BTreeSet<Vec<u8>>> {
-        if self.has_membership() || !self.families.is_empty() || self.every_place() { return None; }
+        let places = self.closed_places()?;
         let ids = self.pinned_ids()?;
-        Some(self.places.iter().flat_map(|place| ids.iter().map(move |id| row_key(place, id))).collect())
+        Some(places.iter().flat_map(|place| ids.iter().map(move |id| row_key(place, id))).collect())
     }
 
     /// The selection an erased row's address must fall in to change an `Unchanged` guard over this predicate once
