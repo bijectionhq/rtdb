@@ -423,6 +423,8 @@ rule FuseRankedSections {
     -- Every window uses the same pinned cut, and each window its own table's selected places.
     -- Every window uses the read admission's erasure masks.
     -- Fusion adds the weighted reciprocal ranks of shared row versions and returns the vector serving evidence for that cut.
+    -- Each positive-weight component ranking the row contributes weight / (60 + one-based rank).
+    -- Absent ranks contribute no term, and a row without terms is absent from the result.
     -- A row's score sums its weighted terms in ascending order, so it is bit-identical for any order of the windows.
     -- Equal scores are ordered by ascending table, then place bytes, then id bytes within the place, then effective valid-time start.
     -- A ranked continuation binds every component rank and resumes strictly after its last score and slice key in that order.

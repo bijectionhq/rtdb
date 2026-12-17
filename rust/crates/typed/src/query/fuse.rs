@@ -53,6 +53,19 @@ impl FuseComponent {
 
 pub type ComponentRanks = Vec<Option<u32>>;
 
+/// Score one row from an admitted fusion, with one slot per component.
+/// Callers validate the component count, finite weights and one-based ranks.
+/// Missing ranks (including disabled components) contribute nothing.
+/// A row absent from every contributing window has no score.
+pub fn fusion_score(slots: impl IntoIterator<Item = (F64, Option<u32>)>) -> Option<F64> {
+    let mut terms: Vec<_> = slots.into_iter().filter_map(|(weight, rank)| {
+        rank.map(|rank| weight.0 / (RANK_OFFSET + f64::from(rank)))
+    }).collect();
+    if terms.is_empty() { return None; }
+    terms.sort_unstable_by(f64::total_cmp);
+    Some(F64(terms.into_iter().sum()))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FusedHit<R> {
     pub table: TableName,
@@ -147,12 +160,8 @@ impl Query {
             }
         }
         let candidates: Vec<_> = candidates.into_iter().filter_map(|(key, (image, ranks))| {
-            let mut terms: Vec<_> = components.iter().zip(&ranks).filter_map(|(component, rank)| {
-                rank.map(|rank| component.weight.0 / (RANK_OFFSET + f64::from(rank)))
-            }).collect();
-            if terms.is_empty() { return None; }
-            terms.sort_unstable_by(f64::total_cmp);
-            Some((key, image, F64(terms.into_iter().sum()), ranks))
+            let score = fusion_score(components.iter().zip(&ranks).map(|(component, rank)| (component.weight, *rank)))?;
+            Some((key, image, score, ranks))
         }).collect();
         let mut window = match generation {
             Some(generation) => {
@@ -272,6 +281,19 @@ mod tests {
     fn page(answer: Answer<(Row, ())>) -> RankedPage<FusedHit<(Row, ())>> {
         let Answer::Fused { page, .. } = answer else { unreachable!() };
         page
+    }
+
+    #[test]
+    fn fusion_score_uses_only_present_ranks_and_is_invariant_under_permutation() {
+        let a = (F64(61.0), Some(1));
+        let b = (F64(31.0), Some(2));
+        let c = (F64(15.75), Some(3));
+        let absent = (F64(100.0), None);
+        for [x, y, z] in [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]] {
+            assert_eq!(fusion_score([x, absent, y, z]), Some(F64(1.75)));
+        }
+        assert_eq!(fusion_score([a, absent]), fusion_score([absent, (F64(62.0), Some(2))]));
+        assert_eq!(fusion_score([absent, (F64(0.0), None)]), None);
     }
 
     #[test]
