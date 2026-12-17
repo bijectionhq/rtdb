@@ -713,7 +713,7 @@ impl Collector {
             let earlier = prior.claimed_members();
             let has_claim = !alone || !earlier.is_empty();
             if has_claim {
-                let window = self.claim_window(&members, &earlier, closed_units).await?;
+                let window = self.claim_window(issuer, &members, &earlier, closed_units).await?;
                 window_retired.extend(window.retired.iter().map(|database| Uuid::from_bytes(*database)));
                 if !window.staged.is_empty() {
                     staged_pending.push((position, entry.erase_by));
@@ -871,7 +871,7 @@ impl Collector {
 
     /// Classifies the registered roots of each member and carries forward earlier members until disposal settles.
     async fn claim_window(
-        &self, members: &[plan::Member], earlier: &BTreeSet<[u8; 16]>, units: &[[u8; 32]],
+        &self, issuer: Uuid, members: &[plan::Member], earlier: &BTreeSet<[u8; 16]>, units: &[[u8; 32]],
     ) -> Result<ClaimWindow> {
         let plan = ErasePlan::over(&self.storage);
         let mut window = ClaimWindow::default();
@@ -883,22 +883,25 @@ impl Collector {
                 window.clear.insert(database);
             }
         }
-        window.staged = self.staged_holding(members, units).await?;
+        window.staged = self.staged_holding(issuer, members, units).await?;
         window.retired = earlier.iter().copied()
             .filter(|database| !window.holding.contains(database) && !window.clear.contains(database))
             .collect();
         Ok(window)
     }
 
-    /// Checks each member's staging root and its protected payload keys.
-    async fn staged_holding(&self, members: &[plan::Member], units: &[[u8; 32]]) -> Result<BTreeSet<[u8; 16]>> {
+    /// Checks each member's staging root and its protected payload keys, plus any unretired hot-epoch
+    /// staged payload keys left behind by a declared-loss predecessor.
+    async fn staged_holding(&self, issuer: Uuid, members: &[plan::Member], units: &[[u8; 32]]) -> Result<BTreeSet<[u8; 16]>> {
         let mut staged = BTreeSet::new();
         if units.is_empty() { return Ok(staged); }
         let store = self.storage.store().as_ref();
         let reader = rtdb_fold_persisted::history::StagingPageReader::new(store);
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         let records = CollectionRecords::new(store);
+        let mut member_ids = BTreeSet::new();
         for member in members {
+            member_ids.insert(member.database);
             let root = member.catalog.staging_image()?;
             if root.carries_units(&reader, &self.storage.options().memory, &closed).await? {
                 staged.insert(*member.database.as_bytes());
@@ -909,6 +912,19 @@ impl Collector {
                 let (page, next) = records.staged_payload_page(member.database, after.as_ref()).await?;
                 if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {
                     staged.insert(*member.database.as_bytes());
+                    break;
+                }
+                let Some(cursor) = next else { break };
+                after = Some(cursor);
+            }
+        }
+        for lost in frames::lost_databases(store, issuer, member_ids.iter().copied()).await? {
+            if member_ids.contains(&lost) { continue; }
+            let mut after = None;
+            loop {
+                let (page, next) = records.staged_payload_page(lost, after.as_ref()).await?;
+                if page.iter().any(|payload| payload.units.intersects(&closed)) {
+                    staged.insert(*lost.as_bytes());
                     break;
                 }
                 let Some(cursor) = next else { break };

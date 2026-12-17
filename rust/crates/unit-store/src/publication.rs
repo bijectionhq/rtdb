@@ -12,7 +12,7 @@ pub mod claims;
 
 use crate::unit_store::UnitStore;
 use claims::{ClaimName, Claimant};
-use std::{collections::BTreeSet, path::Path, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, path::Path, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::{
@@ -88,7 +88,8 @@ pub struct UploadTag {
     database: Uuid,
     origin: TagOrigin,
     projected: u64,
-    claimed: Arc<parking_lot::Mutex<BTreeSet<ObjectKey>>>,
+    expires: u64,
+    claimed: Arc<parking_lot::Mutex<BTreeMap<ObjectKey, ObjectKey>>>,
 }
 
 impl UploadTag {
@@ -98,7 +99,8 @@ impl UploadTag {
             database,
             origin,
             projected: 0,
-            claimed: Arc::new(parking_lot::Mutex::new(BTreeSet::new())),
+            expires: 0,
+            claimed: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
         }
     }
 
@@ -122,6 +124,19 @@ impl UploadTag {
         )
     }
 
+    /// An erase-job upload tag carrying a keeper-witnessed attempt lease deadline (`expires`, Unix microseconds).
+    /// Collection treats the claim as lapsed once a keeper witness proves `lower >= expires`, resolving
+    /// interrupted or ambiguous attempts without manual intervention.
+    pub fn erase_job_leased(store: Arc<UnitStore>, issuer: Uuid, position: u64, expires: u64) -> Self {
+        let mut tag = Self::erase_job(store, issuer, position);
+        tag.expires = expires;
+        tag
+    }
+
+    pub fn lease_expires(&self) -> u64 {
+        self.expires
+    }
+
     pub fn database(&self) -> Uuid {
         self.database
     }
@@ -133,25 +148,37 @@ impl UploadTag {
     pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
         let (database, claimant) = match self.origin {
             TagOrigin::Writer { epoch } => (self.database, Claimant::WriterEpoch { epoch: epoch.as_u64(), projected: self.projected }),
-            TagOrigin::Job { issuer, attempt } => (issuer, Claimant::EraseJob { issuer, position: attempt.position() }),
+            TagOrigin::Job { issuer, attempt } => (issuer, Claimant::EraseJob { issuer, position: attempt.position(), expires: self.expires }),
         };
         let claim = ClaimName { database, claimant, ring: Some(ring), object: key.clone() };
         let claimed = claim.publish(self.store.as_ref()).await?;
         if matches!(self.origin, TagOrigin::Job { .. }) {
-            self.claimed.lock().insert(claimed.claim_key().clone());
+            self.claimed.lock().insert(claimed.claim_key().clone(), key.clone());
         }
         Ok(())
     }
 
     /// What every claim of this pass not yet released names: each upload it began, with the keyring it was sealed under.
     pub fn claimed(&self) -> Result<Vec<ClaimName>> {
-        self.claimed.lock().iter().map(ClaimName::parse).collect()
+        self.claimed.lock().keys().map(ClaimName::parse).collect()
     }
 
     /// Releases every `Claimant::EraseJob` claim recorded by this pass once its keyring swap names
     /// the uploaded successors.
     pub async fn release_all(&self) -> rtdb_value::error::Result<()> {
-        let claim_keys = self.claimed.lock().clone();
+        let claim_keys: Vec<ObjectKey> = self.claimed.lock().keys().cloned().collect();
+        for key in claim_keys {
+            crate::passthrough::delete_missing_ok(self.store.as_ref(), &key).await?;
+            self.claimed.lock().remove(&key);
+        }
+        Ok(())
+    }
+
+    /// Releases only the `Claimant::EraseJob` claims recorded by this pass whose object keys are in `objects`.
+    pub async fn release_objects(&self, objects: &BTreeSet<ObjectKey>) -> rtdb_value::error::Result<()> {
+        let claim_keys: Vec<ObjectKey> = self.claimed.lock().iter()
+            .filter_map(|(claim_key, object)| objects.contains(object).then(|| claim_key.clone()))
+            .collect();
         for key in claim_keys {
             crate::passthrough::delete_missing_ok(self.store.as_ref(), &key).await?;
             self.claimed.lock().remove(&key);

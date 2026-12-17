@@ -140,12 +140,22 @@ impl Collector {
         }
         let retirements: Vec<_> = records.segment_retirements(member).await?.into_iter().map(|(_, record)| record).collect();
         let closed = head.map(|head| &head.value).filter(|head| now.lower() > t_e && matches!(head, Head::Cold(..) | Head::End { .. }));
+        let empty_ended = closed.is_some_and(|head| {
+            matches!(
+                head,
+                Head::End {
+                    cause: logkeeper_contract::EndCause::Terminal { last: None, .. },
+                    basis: logkeeper_contract::RootBasis::Empty | logkeeper_contract::RootBasis::Fork { .. },
+                    ..
+                }
+            )
+        });
         if let Some(head) = closed
             && retirements.is_empty()
             && head.checkpoint().is_none_or(|checkpoint| !checkpoint.db.same_database(&log.db))
-            && matches!(head, Head::Cold(..))
+            && (matches!(head, Head::Cold(..)) || empty_ended)
         {
-            // A database still parked at its birth has written no frame of its own.
+            // A database still parked at its birth, or dropped without writing a frame of its own, holds no frame.
             return Ok(Ok(0));
         }
         // Commit times increase along a log, so a published root at or past the erase's time bounds every frame it covers.
@@ -188,8 +198,16 @@ impl Collector {
             Some(own) => self.storage.open_head(&own.catalog)?.map(|meta| meta.lineage_id()),
             None => None,
         };
-        let lineage = lineage.ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_PROGRESS,
-            "The issuer has no root to record a member's destruction under"))?;
+        let lineage = match lineage {
+            Some(lineage) => lineage,
+            None => {
+                // A dropped issuer whose own roots have already been swept keeps its lineage secret until Gone.
+                let founder = rtdb_lineage::lineage_secrets::lineage_of(self.storage.store().as_ref(), issuer).await
+                    .map_err(|_| Anomaly::from_code(crate::errors::ERASE_PROGRESS,
+                        "The issuer has no root or lineage to record a member's destruction under"))?;
+                rtdb_keys::names::LineageId(*founder.as_bytes())
+            }
+        };
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, 0));

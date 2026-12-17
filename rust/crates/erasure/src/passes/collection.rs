@@ -41,15 +41,18 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, reachable_index_pa
 use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::keyrings::KeyringRegions;
+use rtdb_unit_store::keyrings::{KeyringRegions, L_KEY};
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
-use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, KeeperTime, WitnessedDeadline, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use rtdb_reclaim_ledger::{collection::Claim, collection::CollectionRecords, collection::DisposalEnd, collection::DisposalSettled, collection::FinalRetirement, collection::LostLog, collection::RegisteredRoot, collection::Retirement, collection::RootRegister, collection::Tombstone};
+use rtdb_reclaim_ledger::collection::{
+    Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LostLog, RegisteredRoot,
+    RetiredKeyLease, Retirement, RootRegister, Tombstone,
+};
 use rtdb_unit_store::publication::claims::Claimant;
 use rtdb_lineage::{lineage, lineage::REACH_ENTRIES, lineage::reach_limit, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
@@ -80,11 +83,22 @@ enum KeyringCollection {
     PuncturedObjects,
 }
 
+#[derive(Default)]
+struct RetiredRings {
+    any_punctured: bool,
+    retired: BTreeSet<KeyringId>,
+}
+
+impl RetiredRings {
+    fn any_key_retired(&self) -> bool {
+        self.any_punctured || !self.retired.is_empty()
+    }
+}
+
 fn require_regional_collection(ring: KeyringId, collection: KeyringCollection, regions: KeyringRegions) -> Result<()> {
     let key = || format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring));
     match (collection, regions) {
         (_, KeyringRegions::Retired)
-        | (KeyringCollection::UploadClaim, KeyringRegions::Absent)
         | (KeyringCollection::PuncturedObjects, KeyringRegions::Live) => Ok(()),
         (_, KeyringRegions::Absent) => Err(StorageError::UnitKeyMissing { key: key() }.into()),
         (_, KeyringRegions::Behind) => Err(StorageError::Remote {
@@ -480,6 +494,16 @@ impl<'a> Reachability<'a> {
         self.project_member(db, self.disposed, roots).await
     }
 
+    fn reset_graph(&mut self) {
+        self.graph_entries = 0;
+        self.evidence.disposed.clear();
+        self.evidence.member_roots.clear();
+        self.evidence.fork_pins.clear();
+        self.evidence.incoming_birth.clear();
+        self.evidence.outgoing_births.clear();
+        self.clear_memberships();
+    }
+
     fn clear_memberships(&mut self) {
         self.evidence.root_objects.clear();
         self.evidence.birth_index_pages.clear();
@@ -569,9 +593,24 @@ impl<'a> Reachability<'a> {
 
     /// A member that reads `key`, which an erase job of `issuer` uploaded. The job patches files its descendants wrote
     /// after their births, which no birth catalog names, so a walk from the issuer alone does not arrive at them.
+    /// Each seed is evaluated within its own bounded graph so independent forks do not exhaust the 16,384-entry
+    /// cap by summing across unrelated walks.
     async fn erase_reader(&mut self, issuer: Uuid, key: &ObjectKey) -> Result<Option<Uuid>> {
+        let mut first_error = None;
         for member in super::erasure::erase_scope(self.reclamation.storage, issuer).await? {
-            if let Some(reader) = self.reader(member, key, ReachReaders::Any).await? { return Ok(Some(reader)); }
+            self.reset_graph();
+            match self.reader(member, key, ReachReaders::Any).await {
+                Ok(Some(reader)) => return Ok(Some(reader)),
+                Ok(None) => {}
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
+            }
+        }
+        if let Some(error) = first_error {
+            return Err(error);
         }
         Ok(None)
     }
@@ -905,6 +944,11 @@ impl Reclamation<'_> {
             let final_collected = self.settle_final_retirement(&mut family, db, &final_record).await?;
             collected.deleted += final_collected.deleted;
             collected.pending += final_collected.pending;
+            if final_record.ending == DisposalEnd::DeclaredLoss {
+                // Retires hot-epoch staged payload keys of a lost database that neither its successor nor any
+                // fork holds, without waiting for the successor to end.
+                collected.deleted += self.retire_unheld_lost_payloads(&mut family, db).await?;
+            }
         }
         collected.deleted += self.collect_orphans(&mut family, db, head, replication).await?;
         if let Some(head) = head {
@@ -920,6 +964,62 @@ impl Reclamation<'_> {
 
     async fn fork_uploads_in_flight(&self, db: Uuid) -> Result<bool> {
         self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await
+    }
+
+    /// Retires hot-epoch staged payload keys of a declared-loss (or disposing) database that no other live
+    /// member (such as its successor or a fork) still reaches through its staging root.
+    async fn retire_unheld_lost_payloads(&self, family: &mut Reachability<'_>, db: Uuid) -> Result<usize> {
+        let store = self.storage.store().as_ref();
+        let collection = CollectionRecords::new(store);
+        let mut after = None;
+        let mut lineage = None;
+        let mut retired = 0usize;
+        loop {
+            let (page, next) = collection.staged_payload_page(db, after.as_ref()).await?;
+            for payload in page {
+                let object = ObjectKey::new(payload.address.to_string())?;
+                family.refresh(db).await?;
+                if family.reader(db, &object, ReachReaders::OtherThan(db)).await?.is_some() {
+                    continue;
+                }
+                let founder = match lineage {
+                    Some(founder) => founder,
+                    None => {
+                        let founder = lineage_secrets::lineage_of(store, db).await?;
+                        lineage = Some(founder);
+                        founder
+                    }
+                };
+                if payload.seal.lineage.0 != founder.into_bytes() {
+                    return Err(Anomaly::from_code(
+                        rtdb_reclaim_ledger::errors::COLLECTION_KEY,
+                        "The lost database holds staged custody of a foreign lineage",
+                    ));
+                }
+                collection.retire_staged_payload(db, payload).await?;
+                retired += 1;
+            }
+            let Some(cursor) = next else { break };
+            after = Some(cursor);
+        }
+        if retired > 0 {
+            self.record_retired_key_leases(db, &[LeaseScope::Unbounded]).await?;
+        }
+        Ok(retired)
+    }
+
+    async fn record_retired_key_leases(&self, db: Uuid, scopes: &[LeaseScope]) -> Result<()> {
+        if scopes.is_empty() {
+            return Ok(());
+        }
+        let now = self.time.witness_scope().await?;
+        let lease_deadline = WitnessedDeadline::after(now, L_KEY)?;
+        let leases: Vec<RetiredKeyLease> = scopes.iter().copied()
+            .map(|scope| RetiredKeyLease { scope, lease_deadline })
+            .collect();
+        CollectionRecords::new(self.storage.store().as_ref())
+            .record_retired_key_leases(db, &leases, Some(now))
+            .await
     }
 
     /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:
@@ -1082,7 +1182,14 @@ impl Reclamation<'_> {
             .filter(|(key, _)| !added.contains(key) && (!left || deleted.contains(key)))
             .map(|(key, seal)| (key, Some(seal))).collect();
         let punctured = self.unshared(family, db, punctured).await?;
-        self.puncture_retired(db, &punctured, BTreeSet::new()).await?;
+        let retired_rings = self.puncture_retired(db, &punctured, BTreeSet::new(), &BTreeSet::new()).await?;
+        if retired_rings.any_key_retired() {
+            let scope = match at {
+                Some(at) => LeaseScope::RetirementAt { at },
+                None => LeaseScope::Unbounded,
+            };
+            self.record_retired_key_leases(db, &[scope]).await?;
+        }
         Ok((deleted.len(), left))
     }
 
@@ -1167,8 +1274,12 @@ impl Reclamation<'_> {
     }
 
     async fn puncture_retired(
-        &self, db: Uuid, deleted: &[(ObjectKey, Option<UnitSeal>)], tagged: BTreeSet<KeyringId>,
-    ) -> Result<()> {
+        &self,
+        db: Uuid,
+        deleted: &[(ObjectKey, Option<UnitSeal>)],
+        tagged: BTreeSet<KeyringId>,
+        releasing_claims: &BTreeSet<ObjectKey>,
+    ) -> Result<RetiredRings> {
         let keys = self.storage.units().keys();
         let mut rings: BTreeMap<KeyringId, Vec<(&ObjectKey, UnitSeal)>> = tagged.into_iter().map(|ring| (ring, Vec::new())).collect();
         for (key, seal) in deleted {
@@ -1176,27 +1287,41 @@ impl Reclamation<'_> {
                 rings.entry(seal.ring()).or_default().push((key, *seal));
             }
         }
+        let mut outcome = RetiredRings::default();
         if rings.is_empty() {
-            return Ok(());
+            return Ok(outcome);
         }
         let mut remaining_tags = None;
         for (ring, objects) in rings {
             let Some(named) = keys.recorded_objects(ring).await? else {
-                let collection = if objects.is_empty() { KeyringCollection::UploadClaim } else { KeyringCollection::RecordedRetirement };
-                require_regional_collection(ring, collection, keys.settle(ring).await?)?;
+                if objects.is_empty() {
+                    // X08-3: a fenced writer writes its claim before creating its keyring. Tombstone the absent
+                    // keyring in both buckets so a late create cannot seal and upload rows after review_images settles.
+                    keys.retire(ring).await?;
+                    require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
+                    outcome.retired.insert(ring);
+                } else {
+                    require_regional_collection(ring, KeyringCollection::RecordedRetirement, keys.settle(ring).await?)?;
+                }
                 continue;
             };
             for (key, seal) in objects {
                 match self.storage.units().puncture_object(key, seal).await {
-                    Ok(()) | Err(StorageError::KeyPunctured { .. }) => {}
+                    Ok(()) | Err(StorageError::KeyPunctured { .. }) => {
+                        outcome.any_punctured = true;
+                    }
                     Err(error) => return Err(error.into()),
                 }
             }
-            let emptied = if named.is_empty() {
-                if remaining_tags.is_none() {
-                    remaining_tags = Some(CollectionRecords::new(self.storage.store().as_ref()).claims(db).await?);
-                }
-                !remaining_tags.iter().flat_map(|claims| claims.values()).flatten().any(|claim| claim.ring == Some(ring))
+            if remaining_tags.is_none() {
+                remaining_tags = Some(CollectionRecords::new(self.storage.store().as_ref()).claims(db).await?);
+            }
+            let has_other_claims = remaining_tags.iter().flat_map(|claims| claims.values()).flatten()
+                .any(|claim| !releasing_claims.contains(&claim.key) && claim.ring == Some(ring));
+            let emptied = if has_other_claims {
+                false
+            } else if named.is_empty() {
+                true
             } else {
                 let mut emptied = true;
                 for name in named {
@@ -1210,18 +1335,19 @@ impl Reclamation<'_> {
             };
             if emptied {
                 keys.retire(ring).await?;
+                outcome.retired.insert(ring);
             } else {
                 // A retried puncture can be a no-op on the primary after its earlier secondary follow failed.
                 require_regional_collection(ring, KeyringCollection::PuncturedObjects, keys.settle(ring).await?)?;
             }
         }
-        Ok(())
+        Ok(outcome)
     }
 
     /// Deletes what `db` uploaded under a writer epoch that has ended, and what its erase job uploaded and named, that no
     /// current root of the lineage reaches, keeping what a `Publish` beyond `db`'s newest root names. An object a root
-    /// reaches loses its tag instead. An erase upload not yet named stays until `db` is disposed: the job's keyring
-    /// swap may still name it.
+    /// reaches loses its tag instead. An erase upload not yet named stays until its keeper-witnessed attempt lease lapses
+    /// or its erase leaves the ledger, so interrupted or ambiguous attempts reconcile without operator intervention.
     /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
     async fn collect_orphans(
         &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication,
@@ -1242,9 +1368,13 @@ impl Reclamation<'_> {
         let mut expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, archive_floor)).cloned());
         let mut active_erases = BTreeSet::new();
+        let mut has_leased_erase_job = false;
         let erase_issuers: BTreeSet<Uuid> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {
-                Claimant::EraseJob { issuer, .. } => Some(issuer),
+                Claimant::EraseJob { issuer, expires, .. } => {
+                    has_leased_erase_job |= expires > 0;
+                    Some(issuer)
+                }
                 _ => None,
             })
             .collect();
@@ -1253,12 +1383,17 @@ impl Reclamation<'_> {
                 active_erases.insert((issuer, position));
             }
         }
+        let witnessed_lower = if has_leased_erase_job {
+            self.witnessed_lower(db).await
+        } else {
+            None
+        };
         family.root_set.registered_epoch = registered;
         family.root_set.has_live_roots = has_live_roots;
         let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {
             let effective = claims.iter().filter(|claim| {
                 !matches!(claim.claimant, Claimant::LogTail(at) if rooted_through.is_some_and(|through| at <= through))
-            }).map(claim_evidence).collect();
+            }).map(|claim| claim_evidence(claim, witnessed_lower)).collect();
             (key.clone(), effective)
         }).collect();
         let unrooted_tail = by_object.iter().filter(|(_, claims)| {
@@ -1281,12 +1416,25 @@ impl Reclamation<'_> {
         let keys: Vec<ObjectKey> = candidates.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&keys).await?.into_iter().collect();
         let (mut deleted, mut rings) = (Vec::new(), BTreeSet::new());
+        let mut pending_release: Vec<(&[Claim], Option<UnitSeal>)> = Vec::new();
+        let mut pending_missing_release: Vec<&[Claim]> = Vec::new();
+        let mut releasing_claim_keys = BTreeSet::new();
+        let mut first_error = None;
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = Claims::default();
         for (key, claims_of_key) in candidates {
             family.refresh(db).await?;
             let evidence = if expired.contains(key) { &expired_claims } else { &claims };
-            match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await? {
+            let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {
+                Ok(decision) => decision,
+                Err(error) => {
+                    tracing::warn!(database = %db, object = %key, code = %error.code.name,
+                        "Keeping orphan candidate because reachability could not be proved");
+                    if first_error.is_none() { first_error = Some(error); }
+                    continue;
+                }
+            };
+            match decision {
                 RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
                     collection.release_claims(claims_of_key).await?;
                     continue;
@@ -1303,20 +1451,93 @@ impl Reclamation<'_> {
                 _ => None,
             }).collect();
             let mut read = false;
-            for issuer in issuers { read = read || family.erase_reader(issuer, key).await?.is_some(); }
+            let mut erase_err = None;
+            for issuer in issuers {
+                match family.erase_reader(issuer, key).await {
+                    Ok(Some(_)) => { read = true; break; }
+                    Ok(None) => {}
+                    Err(error) => {
+                        if erase_err.is_none() { erase_err = Some(error); }
+                    }
+                }
+            }
             if read {
                 collection.release_claims(claims_of_key).await?;
                 continue;
             }
+            if let Some(error) = erase_err {
+                tracing::warn!(database = %db, object = %key, code = %error.code.name,
+                    "Keeping erase-job candidate because erase reachability could not be proved");
+                if first_error.is_none() { first_error = Some(error); }
+                continue;
+            }
+            // X08-3: a missing sealed object whose upload keyring may still be live keeps its claim until
+            // either its keyring is retired (blocking late arrival) or the object lands and is punctured.
+            let missing_sealed = rtdb_unit_store::unit_name::is_unit(key)
+                && !seals.contains_key(key)
+                && claims_of_key.iter().any(|claim| claim.ring.is_some());
+            if missing_sealed {
+                rings.extend(claims_of_key.iter().filter_map(|claim| claim.ring));
+                releasing_claim_keys.extend(claims_of_key.iter().map(|claim| claim.key.clone()));
+                pending_missing_release.push(claims_of_key);
+                continue;
+            }
             let punctured = self.puncture_then_delete(family, db, key, seals.get(key).copied()).await?;
-            collection.release_claims(claims_of_key).await?;
             rings.extend(claims_of_key.iter().filter_map(|claim| claim.ring));
+            releasing_claim_keys.extend(claims_of_key.iter().map(|claim| claim.key.clone()));
+            pending_release.push((claims_of_key, punctured));
             deleted.push((key.clone(), punctured));
         }
         let count = deleted.len();
-        self.puncture_retired(db, &deleted, rings).await?;
+        let retired_rings = self.puncture_retired(db, &deleted, rings, &releasing_claim_keys).await?;
+        let mut lease_scopes = Vec::new();
+        let mut releasable_missing = Vec::new();
+        for (claims_of_key, punctured) in &pending_release {
+            let key_retired = punctured.is_some()
+                || claims_of_key.iter().filter_map(|claim| claim.ring).any(|ring| retired_rings.retired.contains(&ring));
+            if key_retired {
+                let scopes = claim_lease_scopes(claims_of_key);
+                if scopes.is_empty() {
+                    if !lease_scopes.contains(&LeaseScope::Unbounded) {
+                        lease_scopes.push(LeaseScope::Unbounded);
+                    }
+                } else {
+                    for scope in scopes {
+                        if !lease_scopes.contains(&scope) {
+                            lease_scopes.push(scope);
+                        }
+                    }
+                }
+            }
+        }
+        for claims_of_key in pending_missing_release {
+            let all_rings_retired = claims_of_key.iter()
+                .filter_map(|claim| claim.ring)
+                .all(|ring| retired_rings.retired.contains(&ring));
+            if all_rings_retired {
+                for scope in claim_lease_scopes(claims_of_key) {
+                    if !lease_scopes.contains(&scope) {
+                        lease_scopes.push(scope);
+                    }
+                }
+                releasable_missing.push(claims_of_key);
+            }
+        }
+        // Record witnessed L_KEY deadlines BEFORE releasing claims so review_images never observes a gap (X08-3).
+        if !lease_scopes.is_empty() {
+            self.record_retired_key_leases(db, &lease_scopes).await?;
+        }
+        for (claims_of_key, _) in pending_release {
+            collection.release_claims(claims_of_key).await?;
+        }
+        for claims_of_key in releasable_missing {
+            collection.release_claims(claims_of_key).await?;
+        }
         let retired = deleted.iter().map(|(key, _)| key).filter(|key| expired.contains(*key)).collect();
         archive.forget_deleted(&retired).await?;
+        if let Some(error) = first_error {
+            return Err(error);
+        }
         Ok(count)
     }
 
@@ -1415,7 +1636,20 @@ impl Reclamation<'_> {
             DisposalVerdict::Sweep | DisposalVerdict::Gone(_) => {}
         }
         refuse_owner_references(store, db_id).await?;
+        let had_staged_payloads = !collection.staged_payload_page(db_id, None).await?.0.is_empty();
         collection.delete_root_register(db_id).await?;
+        if had_staged_payloads {
+            self.record_retired_key_leases(db_id, &[LeaseScope::Unbounded]).await?;
+        }
+        // F13-9: once disposal is admitted (retention hold elapsed and tombstone written), a dropped or
+        // unsealed-fork database is unreadable and its own log segments can be retired immediately without
+        // waiting for live forks that still depend on its patches to reach Gone.
+        if let Some(log) = log
+            && let Some(tombstone) = collection.tombstones(db_id).await?.into_iter().next()
+            && matches!(tombstone.ending(), DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. })
+        {
+            disposed_log::retire(&collection, log, &tombstone).await?;
+        }
         let mut family = Reachability::of(self, db_id).await?;
         let mut collected = self.settle_records(&mut family, db_id, collection.retirements(db_id).await?).await?;
         if let Some(final_record) = collection.final_retirement(db_id).await? {
@@ -1663,10 +1897,14 @@ impl Reclamation<'_> {
             // keeps it linked: the disposal is complete, and the link removed, only once this inventory is empty.
             for patch in inventory.ledger {
                 family.refresh(db_id).await?;
-                if family.erase_reader(db_id, &patch).await?.is_some() {
-                    ledger_kept = true;
-                } else {
-                    listed.push(patch);
+                match family.erase_reader(db_id, &patch).await {
+                    Ok(Some(_)) => { ledger_kept = true; }
+                    Ok(None) => { listed.push(patch); }
+                    Err(error) => {
+                        tracing::warn!(database = %db_id, object = %patch, code = %error.code.name,
+                            "Keeping disposed patch because erase reachability could not be proved");
+                        ledger_kept = true;
+                    }
                 }
             }
             if !ledger_kept { listed.extend(inventory.progress); }
@@ -1677,7 +1915,16 @@ impl Reclamation<'_> {
         let no_claims = Claims::default();
         for key in listed {
             family.refresh(db_id).await?;
-            match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await? {
+            let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {
+                Ok(decision) => decision,
+                Err(error) => {
+                    tracing::warn!(database = %db_id, object = %key, code = %error.code.name,
+                        "Keeping disposed object because reachability could not be proved");
+                    kept = true;
+                    continue;
+                }
+            };
+            match decision {
                 RemovalDecision::Delete => {}
                 RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
                     kept = true;
@@ -1696,7 +1943,10 @@ impl Reclamation<'_> {
             deleted.push((key, punctured));
         }
         let count = deleted.len();
-        self.puncture_retired(db_id, &deleted, BTreeSet::new()).await?;
+        let retired_rings = self.puncture_retired(db_id, &deleted, BTreeSet::new(), &BTreeSet::new()).await?;
+        if retired_rings.any_key_retired() || deleted.iter().any(|(_, seal)| seal.is_some()) {
+            self.record_retired_key_leases(db_id, &[LeaseScope::Unbounded]).await?;
+        }
         let gone = !kept && collection.read_root_register(db_id).await?.is_none();
         let (condemned, incidents) = self.condemned_kept(family, db_id, reached).await?;
         Ok(Swept { deleted: count, gone, condemned, incidents })
@@ -1982,17 +2232,36 @@ async fn retained_candidate_bytes<'a>(store: &UnitStore, keys: impl Iterator<Ite
 }
 
 /// One stored claim as the kernel's evidence.
-fn claim_evidence(claim: &Claim) -> ClaimEvidence {
+fn claim_evidence(claim: &Claim, witnessed_lower: Option<Timestamp>) -> ClaimEvidence {
     ClaimEvidence {
         database: claim.db,
         claimant: match claim.claimant {
             Claimant::WriterEpoch { epoch, .. } => ClaimantKind::WriterEpoch(epoch),
             Claimant::LogTail(at) => ClaimantKind::LogTail(at),
             Claimant::Rewrite(job) => ClaimantKind::Rewrite(job),
-            Claimant::EraseJob { issuer, position } => ClaimantKind::EraseJob { issuer, position },
+            Claimant::EraseJob { issuer, position, expires } => ClaimantKind::EraseJob {
+                issuer,
+                position,
+                lapsed: expires > 0
+                    && rtdb_value::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
+            },
         },
         object: claim.object.clone(),
     }
+}
+
+fn claim_lease_scopes(claims: &[Claim]) -> Vec<LeaseScope> {
+    let mut scopes = Vec::new();
+    for claim in claims {
+        let scope = match claim.claimant {
+            Claimant::WriterEpoch { projected, .. } => LeaseScope::OrphanProjected { projected },
+            Claimant::EraseJob { .. } | Claimant::LogTail(_) | Claimant::Rewrite(_) => LeaseScope::Unbounded,
+        };
+        if !scopes.contains(&scope) {
+            scopes.push(scope);
+        }
+    }
+    scopes
 }
 
 /// The `~objects/<allocation>` prefix `key` lies under, if it is a published object.

@@ -15,7 +15,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys};
 use rtdb_lineage::lineage_secrets;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use crate::pipeline::WriterCore;
@@ -533,21 +533,28 @@ impl DatabaseOpener {
     }
 
     /// Opens a read-only database at a checked terminal `Head::End` with a retained root, refreshing all lineage
-    /// erase and custody revocation masks before returning.
+    /// erase and custody revocation masks before returning. Refuses databases already admitted for disposal (F13-9).
     pub async fn sealed_reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<WriterHandle> {
         rtdb_log::checked_head(&log, &head.value)?;
+        if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).disposal_admitted(log.database()).await? {
+            return Err(Anomaly::gone("The database has been admitted for disposal"));
+        }
         let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_sealed_reader(log, head).await?;
         Ok(WriterHandle::new(database))
     }
 
-    /// Replays an ended member's checked final prefix into a read-only attachment.
+    /// Replays an ended member's checked final prefix into a read-only attachment. Refuses databases already
+    /// admitted for disposal (F13-9).
     pub async fn ended_member_reader(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<WriterHandle> {
         rtdb_log::checked_head(&log, &head.value)?;
+        if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).disposal_admitted(log.database()).await? {
+            return Err(Anomaly::gone("The database has been admitted for disposal"));
+        }
         let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_ended_member_reader(log, head, self.store.as_ref()).await?;
         Ok(WriterHandle::new(database))

@@ -49,13 +49,13 @@ fn reflected(image: &DbHead, issuer: Uuid, position: u64) -> Option<u64> {
 /// Whether an object's `claims` prove that it holds nothing the erase covers.
 /// A writer's claim names the version its content was taken from. A log record's position proves nothing: a fenced writer
 /// can have stored an object for a position another record took, and the next root past that position settles it. The job
-/// of `issuer` writes a later erase's patches after it swapped in those of the earlier ones, so only an earlier erase's
-/// upload can still hold the rows, unless an audit of this erase ever failed (`audit_failed`): then a patch planned after
-/// the failed pass, or written by it, can hold them too.
+/// of `issuer` writes a strictly later erase's patches after it swapped in those of the earlier ones, so only an earlier
+/// erase's upload—or an unaudited stopped upload of this erase itself (`at == position`)—holds the review; and if an audit
+/// of this erase ever failed (`audit_failed`), a later erase's stopped upload holds it too.
 pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position: u64, audit_failed: bool) -> bool {
     claims.iter().any(|claim| match claim.claimant {
         Claimant::WriterEpoch { projected, .. } => projected >= reflected_at,
-        Claimant::EraseJob { issuer: job, position: at } => !audit_failed && job == issuer && at >= position,
+        Claimant::EraseJob { issuer: job, position: at, .. } => !audit_failed && job == issuer && at > position,
         Claimant::LogTail(_) | Claimant::Rewrite(_) => false,
     })
 }
@@ -102,17 +102,22 @@ impl Collector {
         let prefix: String = database_id(member).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let pages = store.list(Some(&ObjectKey::new(format!("catalog/{prefix}"))?)).await?;
         let claims = records.claims(member).await?;
+        let ancestors = self.ancestors(member).await?;
         let mut inherited = Vec::new();
-        for ancestor in self.ancestors(member).await? {
+        for &ancestor in &ancestors {
             inherited.push(records.claims(ancestor).await?);
         }
-        let roots = current_roots(store.as_ref(), member, self.storage.disposed(member).await?).await?.all;
+        let disposed = self.storage.disposed(member).await?;
+        let roots = current_roots(store.as_ref(), member, disposed).await?.all;
         let ended = records.final_retirement(member).await?;
-        if roots.is_empty() && ended.is_none() {
+        if roots.is_empty() && ended.is_none() && !disposed {
             return Ok(Err(ImagesHeld::Unpublished));
         }
+        if disposed && !store.list(Some(&ObjectKey::new(format!("db/{member}/roots"))?)).await?.is_empty() {
+            return Ok(Err(ImagesHeld::Root));
+        }
         // A root born owing family erases hides their units and records no resolution, so its version proves none of them.
-        if ended.is_none() && newest_cold(store.as_ref(), member).await?.is_some_and(|root| !root.owed().is_empty()) {
+        if ended.is_none() && !disposed && newest_cold(store.as_ref(), member).await?.is_some_and(|root| !root.owed().is_empty()) {
             return Ok(Err(ImagesHeld::Root));
         }
 
@@ -173,6 +178,16 @@ impl Collector {
                 if !reach.contains(&key) && (held == ImagesHeld::Upload || self.stores(&key).await?) {
                     return Ok(Err(held));
                 }
+            }
+        }
+        // Every upload, image, or payload keyring punctured or retired before its claim/record left records its
+        // witnessed `L_KEY` deadline before deletion; hold until every relevant key lease is past.
+        if records.retired_key_leases(member).await?.holds_erase(reflected_at, bound, now) {
+            return Ok(Err(ImagesHeld::KeyLease));
+        }
+        for ancestor in ancestors {
+            if records.retired_key_leases(ancestor).await?.holds_unbounded(now) {
+                return Ok(Err(ImagesHeld::KeyLease));
             }
         }
         Ok(Ok(oldest.unwrap_or_default()))
@@ -237,12 +252,13 @@ mod tests {
         assert!(!judge(&[Claimant::Rewrite(Uuid::from_u128(9))]));
     }
 
-    /// Two open erases of one issuer never wait for each other's uploads both ways.
+    /// Two open erases of one issuer never wait for each other's uploads both ways, while an erase's own
+    /// unaudited stopped upload holds until reconciled or reclaimed after its attempt lease lapses.
     #[test]
     fn an_erase_waits_for_the_uploads_of_earlier_erases_only() {
-        let job = |issuer, position| claims(&[Claimant::EraseJob { issuer, position }]);
+        let job = |issuer, position| claims(&[Claimant::EraseJob { issuer, position, expires: 0 }]);
         assert!(!clean(&job(DATABASE, 9), 20, DATABASE, 20, false));
-        assert!(clean(&job(DATABASE, 20), 20, DATABASE, 20, false));
+        assert!(!clean(&job(DATABASE, 20), 20, DATABASE, 20, false), "an erase's own stopped upload is unaudited");
         assert!(clean(&job(DATABASE, 31), 20, DATABASE, 20, false));
         assert!(!clean(&job(Uuid::from_u128(2), 31), 20, DATABASE, 20, false), "another issuer's position orders nothing here");
     }
@@ -252,7 +268,7 @@ mod tests {
     #[test]
     fn no_job_upload_is_proven_once_an_audit_of_the_erase_failed() {
         for position in [20, 31] {
-            let job = claims(&[Claimant::EraseJob { issuer: DATABASE, position }]);
+            let job = claims(&[Claimant::EraseJob { issuer: DATABASE, position, expires: 0 }]);
             assert!(!clean(&job, 20, DATABASE, 20, true));
         }
         assert!(clean(&claims(&[Claimant::WriterEpoch { epoch: 3, projected: 20 }]), 20, DATABASE, 20, true));

@@ -123,25 +123,26 @@ It records the fact only when all of these hold:
 The review runs with the frame review, from the same follow-up, and deletes nothing.
 Inside the deadline margin the follow-up collects, wakes a cold member that must publish, and raises `rtdb_erasure_images_held_late_total` for what is still held.
 
-The evidence has limits.
-A writer whose epoch has ended can finish an upload after the review, and the next collection deletes it because its claim came first.
-A live writer's own abandoned upload from before the erase, and a census snapshot it stored before the erase, hold the line until that epoch ends.
-A reader behind the next root can still replay the record that names such a snapshot, so the review does not release it.
-An ancestor's erase job claims its patches of a fork's files under the ancestor, so the review reads those claims too.
-Every upload of an erase job is claimed before it is written, its patch files under `data/<domain>/patches/` included.
-An upload a stopped ancestor's job left behind holds the fork's evidence until that erase leaves the ledger.
-An attempt that fails before any keyring swap can have landed retires its own keyrings, deletes its uploads and releases their claims, so an ordinary retry leaves nothing behind.
-A crash, or a swap whose outcome is unknown, can still leave a patch.
-Claims can also outlive a swap that landed, so before collection deletes an upload of a finished erase it asks every database that erase reaches, not only those that share it through a birth catalog.
-The sweep of a disposed database asks the same before it deletes a patch file.
-A declared loss's successor has no child edge to the forks taken before the loss, yet they read its patches, and they follow them only while the successor stays linked to the lost database.
-A patch that is still read keeps the disposal incomplete, so the successor stays linked until the last such fork has replaced the patched files or ended.
-If the fork's own stopped job holds the ancestor's erase as well, neither settles without an operator.
-A patch of the erase's own stopped job was never audited itself; it counts as clean because the job writes it without the erased rows.
-The upload of a stopped job counts as clean for its own erase and earlier ones only if no audit of the erase in question ever failed.
-A failed audit is recorded as `AuditFailed` before the pass goes on, and is never withdrawn.
-After one, an upload that a stopped pass left at that position or a later one holds the line until its erase leaves the ledger, which it may never do, so the incident calls for an operator.
-Object versions and backups kept by the storage provider are outside it.
+The evidence separates four distinct states and keeps its limits explicit:
+- **Logical masking** (`family_masked`, logged `Punctured` records, live head index mask) hides erased rows at commit and proves nothing destroyed.
+- **Inaccessible ciphertext** (`Log`, `Objects`, `Backups`, `Replica` settling as `Punctured`) requires two-region key tombstones or punctures plus keeper-witnessed `L_KEY` lease expiry (`FramesDestroyed`, `ImagesRetired` with `RetiredKeyLeases`, and regional recovery settlement).
+- **Rewritten/deleted live surfaces** (`Pages`, `Derived`, `IndexSections`, `IndexRouters` settling as `Deleted`) replace the live files; superseded copies are accounted for under `Objects` as `Punctured` plus best-effort object deletion.
+- **Provider limits** (provider object versions on data buckets, provider backups, keeper-local ciphertext retention, and unconfirmed physical media destruction) remain outside store evidence.
+
+Late fenced uploads and interrupted erase passes are closed by the following rules:
+- When collection retires an orphan upload claim whose keyring was never created (`Absent`), it tombstones that keyring in both key-home buckets before releasing the claim, so a stalled fenced writer's late create refuses `Punctured` (X08-3).
+- A missing sealed upload whose upload keyring is still live (another stored object or claim names it) keeps its claim and holds `ImagesHeld::Upload` until either the upload lands and is punctured or the keyring empties and retires.
+- Every collection or `EraseSwap::discard` pass that punctures or retires an upload, image, or staged-payload keyring records a keeper-witnessed `L_KEY` deadline in `collection/retired-key-leases/<db>` before deleting the claim or retirement record; `Collector::review_images` holds `ImagesHeld::KeyLease` until that deadline is past.
+- A live writer's own abandoned upload from before the erase, and a census snapshot it stored before the erase, hold the line until that epoch ends.
+- An ancestor's erase job claims its patches of a fork's files under the ancestor, so the review reads those claims and ancestor unbounded retired-key leases too.
+- Every upload of an erase job is claimed before it is written, its patch files under `data/<domain>/patches/` included, with a keeper-witnessed attempt lease (`ERASE_ATTEMPT_LEASE`, checked with `SWAP_LEASE_MARGIN` before each swap).
+- Multi-ring swaps track landed, ambiguous, and unsent/moved target rings independently: landed rings release their claims (preserving live patches), ambiguous rings are probed via fresh keyring reads and otherwise keep their bounded-lease claims, and uploads belonging solely to moved or unsent rings are punctured/retired, lease-recorded, deleted, and released.
+- Once a keeper witness passes an interrupted erase attempt's lease (`lapsed`), collection checks family and erase reachability: live patches that landed keep their bytes and release their claims, while unlanded uploads are punctured, lease-recorded, deleted, and released, breaking mutual ancestor/fork wait deadlocks without manual intervention (F13-6).
+- An erase's own stopped unaudited upload (`at == position`) never counts as clean; only a strictly later erase's upload (`at > position`) of the same issuer does, and only when no audit of the erase in question ever failed (`AuditFailed`, durable and never withdrawn).
+- A dropped or unsealed-fork database whose disposal is admitted (retention hold elapsed and tombstone written) blocks read entry points (`sealed_reader_at_head`, `ended_member_reader`, family member reads) and retires its own dropped log segments during `Sweep` without waiting for `Gone`, while preserving patches and lineage links that live forks still read (F13-9).
+- After a declared loss whose successor is live, collection retires unheld hot-epoch `StagedPayloadKey` custody records not reached by any other live member's staging root while preserving inherited payloads, and `staged_holding` fails closed (`ERASE_STAGING_HELD`) while any lost-predecessor staged payload carrying a closed unit remains unretired.
+- Reachability walks across erase scope reset their bounded 16,384-entry graph per independent seed, and unreadable descendants or reach-cap overflows fail closed per candidate/patch without stalling unrelated safe reclamation or skipping keyring punctures.
+Object versions and backups kept by the storage provider remain outside store evidence.
 
 ## Ordered unit bindings
 

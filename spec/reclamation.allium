@@ -214,6 +214,7 @@ rule EraseFrameDestruction {
     -- Once the successor has its own published root or has ended, and the release is admitted, the lost segment and every sealed predecessor still live are dropped under the same journal.
     -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis no keeper answers for, silence included, is still named by its checked successor, and its key is deleted by that name.
     -- What lies before such a predecessor has no name, whatever its base and whatever the database was born from.
+    -- A checked dropped or unsealed-fork ending whose disposal is admitted (retention hold elapsed and tombstone written) blocks read entry points and retires its own dropped log segments immediately during Sweep while keeping patches and lineage links needed by live forks until Gone (F13-9).
     -- The log of a released or dropped database is over, so every key left under its name may be deleted. Where the chain does not account for the whole log, the pass lists every key not tombstoned in both regions, unreadable ones included, deletes them and lists again.
     -- An empty second listing is recorded (LogKeysRetired) with a lease deadline read after it, and stands for the whole log up to its end. A region that does not answer records nothing.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
@@ -236,16 +237,16 @@ rule EraseImageRetirement {
     -- A census snapshot that a mask record names is claimed again at that record's version once the record commits.
     -- A live writer's snapshot or abandoned upload from before the erase stays protected, and holds the evidence until its epoch ends.
     -- The image review waits for a passed audit of the erase.
-    -- An erase job's upload at or past the erase's position is clean only if no audit of that erase ever failed (AuditFailed, recorded before the pass plans a later erase).
-    -- The review reads the erase-job claims of every database the member descends from, because an ancestor's job claims its patches of the member's files under the ancestor.
-    -- Every upload of an erase job is claimed before it is written, its patch files included.
-    -- An attempt that fails before a keyring swap can have landed destroys its own uploads and releases their claims.
+    -- An erase job's upload at a strictly later erase position (`at > position`) is clean only if no audit of this erase ever failed (`AuditFailed`, recorded before the pass plans a later erase); the erase's own stopped unaudited upload (`at == position`) holds until reconciled or reclaimed after its keeper-witnessed attempt lease lapses (F13-6).
+    -- The review reads the erase-job claims and unbounded retired-key leases of every database the member descends from, because an ancestor's job claims its patches of the member's files under the ancestor.
+    -- Every upload of an erase job is claimed before it is written, its patch files included, under a bounded keeper-witnessed attempt lease; multi-ring swaps settle landed, ambiguous, and moved/unsent rings independently.
+    -- When collection retires an absent upload-claim keyring it tombstones it in both key-home buckets before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) before removing its claim or retirement record, holding `ImagesHeld::KeyLease` until past (X08-3).
     -- A clean upload of a live writer is neither a hold nor deleted, and the review deletes nothing.
     -- A stored catalog page that no root, claim or retirement record names is a hold, since no owner would delete it.
     -- The result is recorded once as an erase progress fact (ImagesRetired), which a restart reads back; a settled disposal past its lease deadline is the same evidence.
     -- The follow-up of EraseFrameDestruction runs this review too, and ends only once both facts are recorded.
     -- State still held inside the margin raises rtdb_erasure_images_held_late_total with the hold (unaudited, unpublished, root, retired, upload, unregistered or key lease).
-    -- An upload a fenced writer completes after the review is deleted by the next collection, since its claim precedes it; the fact does not cover that interval.
+    -- Object versions and backups kept by the storage provider remain outside this evidence.
     when: EraseImageReview(erase, member, oldest_root, reflected_at)
 
     requires: oldest_root.version >= reflected_at

@@ -10,6 +10,8 @@
 //! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): exact drop bookkeeping and regional settlement.
 //! - `collection/segment-drop-senders/<db>/<segment>`: orders a withdrawal against competing sends.
 //! - [`LogKeysRetired`] (`collection/log-keys-retired/<db>`): create-only proof that no key of an ended log is left.
+//! - [`RetiredKeyLeases`] (`collection/retired-key-leases/<db>`): bounded keeper-witnessed `L_KEY` lease deadlines
+//!   for punctured/retired upload, image, and payload keyrings.
 //! - [`FinalRetirement`] (`collection/final-retirement/<db>`): create-only, one per database, written only by the
 //!   disposer's `Retire` arm.
 //! - [`Claim`] (`collection/claims/<db>/<claimant>/<ring>/<object>`): create-only upload protection with multiple
@@ -93,6 +95,7 @@ pub enum CollectionKey {
     SegmentRetirement { database: Uuid, segment: Uuid },
     SegmentDropSenders { database: Uuid, segment: Uuid },
     LogKeysRetired { database: Uuid },
+    RetiredKeyLeases { database: Uuid },
     RetirementSeals { database: Uuid, at: u64, root_prefix: [u8; 8] },
     FinalRetirement { database: Uuid },
     HeldAnswerFloor { database: Uuid },
@@ -111,6 +114,7 @@ impl CollectionKey {
             | Self::SegmentRetirement { database, .. }
             | Self::SegmentDropSenders { database, .. }
             | Self::LogKeysRetired { database }
+            | Self::RetiredKeyLeases { database }
             | Self::RetirementSeals { database, .. }
             | Self::FinalRetirement { database }
             | Self::HeldAnswerFloor { database }
@@ -131,6 +135,7 @@ impl CollectionKey {
             Self::SegmentRetirement { database, segment } => format!("segment-drops/{}/{}", database.simple(), segment.simple()),
             Self::SegmentDropSenders { database, segment } => format!("segment-drop-senders/{}/{}", database.simple(), segment.simple()),
             Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
+            Self::RetiredKeyLeases { database } => format!("retired-key-leases/{}", database.simple()),
             Self::RetirementSeals { database, at, root_prefix } => {
                 format!("punctures/{}/{at:020}-{}", database.simple(), hex(root_prefix))
             }
@@ -187,6 +192,10 @@ impl CollectionKey {
             "log-keys-retired" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-log database"))?;
                 Self::LogKeysRetired { database }
+            }
+            "retired-key-leases" => {
+                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-key-leases database"))?;
+                Self::RetiredKeyLeases { database }
             }
             "punctures" => {
                 let (db_seg, name_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing puncture-seals name"))?;
@@ -1443,6 +1452,53 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
+    // --- RetiredKeyLeases (bounded CAS-merged L_KEY deadlines for punctured upload/image/payload keyrings) ---
+
+    pub async fn retired_key_leases(&self, database: Uuid) -> Result<RetiredKeyLeases> {
+        let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
+        match self.store.read_object(&key, ObjectRead::Fresh).await {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| malformed_retirement()),
+            Err(StorageError::MissingObject(_)) => Ok(RetiredKeyLeases::default()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Merges keeper-witnessed `L_KEY` deadlines for newly punctured/retired upload, image, or payload keyrings
+    /// before their claim or retirement record is deleted, pruning already-past entries when `now` is supplied.
+    pub async fn record_retired_key_leases(
+        &self,
+        database: Uuid,
+        leases: &[RetiredKeyLease],
+        now: Option<rtdb_log::Witnessed>,
+    ) -> Result<()> {
+        if leases.is_empty() {
+            return Ok(());
+        }
+        let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
+        let mut backoff = rtdb_unit_store::passthrough::CasBackoff::new();
+        loop {
+            backoff.wait().await;
+            let observed = self.store.get_tagged(&key).await?;
+            let current: RetiredKeyLeases = match &observed {
+                None => RetiredKeyLeases::default(),
+                Some((bytes, _)) => serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?,
+            };
+            let mut next = current.clone();
+            next.merge(leases, now);
+            if next == current {
+                return Ok(());
+            }
+            let encoded = serde_json::to_vec(&next).map(Bytes::from).map_err(|_| malformed_retirement())?;
+            let applied = match &observed {
+                None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
+                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
+            };
+            if applied {
+                return Ok(());
+            }
+        }
+    }
+
     // --- FinalRetirement (create-only, one per database, Disposer::Retire only) ---
 
     /// Writes `record` create-only under `collection/final-retirement/<db>`.
@@ -1635,12 +1691,16 @@ impl<'a> CollectionRecords<'a> {
         };
         let whole = self.log_keys_retired(database).await?;
         let retirements = self.segment_retirements(database).await?;
-        let lease_deadline = if empty_log && retirements.is_empty() {
+        let key_leases = self.retired_key_leases(database).await?;
+        let mut lease_deadline = if empty_log && retirements.is_empty() {
             rtdb_log::WitnessedDeadline::from_micros(i64::MIN)
         } else {
             let Some(deadline) = ended_log_deadline(end, retirements, whole) else { return Ok(false) };
             deadline
         };
+        if let Some(max_key_lease) = key_leases.max_deadline() {
+            lease_deadline = lease_deadline.max(max_key_lease);
+        }
         self.write_disposal_completion(CollectionKey::DisposalReady { database }, DisposalSettled { end, lease_deadline }).await?;
         Ok(true)
     }
@@ -1677,7 +1737,8 @@ impl<'a> CollectionRecords<'a> {
                 delete_missing_ok(self.store, &object.key).await?;
             }
         }
-        delete_missing_ok(self.store, &CollectionKey::LogKeysRetired { database }.encode()?).await
+        delete_missing_ok(self.store, &CollectionKey::LogKeysRetired { database }.encode()?).await?;
+        delete_missing_ok(self.store, &CollectionKey::RetiredKeyLeases { database }.encode()?).await
     }
 
     /// Deletes the tombstone of a disposed `child` once `parent`'s lineage manifest and birth record no longer name it.
@@ -1692,6 +1753,92 @@ impl<'a> CollectionRecords<'a> {
         }
         let observed = observed.into_iter().filter(|tombstone| tombstone.parent() == Some(parent)).collect();
         self.forget_tombstones(observed).await
+    }
+}
+
+const MAX_RETIRED_KEY_LEASES: usize = 64;
+
+/// Which erases a punctured or retired upload, image, or payload keyring can still affect until its `L_KEY` lease lapses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LeaseScope {
+    /// A retired upload whose claim carried `projected` (clean for erases at or below `projected`,
+    /// holds erases reflected strictly above `projected`; `0` holds every erase).
+    OrphanProjected { projected: u64 },
+    /// A retired catalog/root record at `at` (holds erases whose oldest kept root bound is at or above `at`).
+    RetirementAt { at: u64 },
+    /// An erase-job, unprojected upload, final-retirement, or staged-payload keyring whose lease holds every erase.
+    Unbounded,
+}
+
+/// One witnessed `L_KEY` lease deadline recorded when an upload, image, or staged-payload keyring is punctured or retired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetiredKeyLease {
+    pub scope: LeaseScope,
+    pub lease_deadline: rtdb_log::WitnessedDeadline,
+}
+
+impl RetiredKeyLease {
+    pub fn holds_erase(self, reflected_at: u64, bound: u64) -> bool {
+        match self.scope {
+            LeaseScope::Unbounded => true,
+            LeaseScope::OrphanProjected { projected } => projected == 0 || projected < reflected_at,
+            LeaseScope::RetirementAt { at } => at <= bound,
+        }
+    }
+}
+
+/// Bounded monotone set of retired key-lease deadlines for one database (`collection/retired-key-leases/<db>`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetiredKeyLeases {
+    pub entries: Vec<RetiredKeyLease>,
+}
+
+impl RetiredKeyLeases {
+    pub fn merge(&mut self, incoming: &[RetiredKeyLease], now: Option<rtdb_log::Witnessed>) {
+        let mut by_scope: BTreeMap<LeaseScope, rtdb_log::WitnessedDeadline> = BTreeMap::new();
+        for entry in self.entries.iter().copied() {
+            if now.is_some_and(|now| entry.lease_deadline.judge(now) == rtdb_log::Verdict::Past) {
+                continue;
+            }
+            by_scope.entry(entry.scope)
+                .and_modify(|held| *held = (*held).max(entry.lease_deadline))
+                .or_insert(entry.lease_deadline);
+        }
+        for entry in incoming.iter().copied() {
+            by_scope.entry(entry.scope)
+                .and_modify(|held| *held = (*held).max(entry.lease_deadline))
+                .or_insert(entry.lease_deadline);
+        }
+        if by_scope.len() > MAX_RETIRED_KEY_LEASES {
+            if let Some(max_deadline) = by_scope.values().copied().max() {
+                by_scope.clear();
+                by_scope.insert(LeaseScope::Unbounded, max_deadline);
+            }
+        }
+        self.entries = by_scope.into_iter()
+            .map(|(scope, lease_deadline)| RetiredKeyLease { scope, lease_deadline })
+            .collect();
+    }
+
+    pub fn max_deadline(&self) -> Option<rtdb_log::WitnessedDeadline> {
+        self.entries.iter().map(|entry| entry.lease_deadline).max()
+    }
+
+    pub fn holds_erase(&self, reflected_at: u64, bound: u64, now: rtdb_log::Witnessed) -> bool {
+        self.entries.iter().any(|entry| {
+            entry.holds_erase(reflected_at, bound)
+                && entry.lease_deadline.judge(now) != rtdb_log::Verdict::Past
+        })
+    }
+
+    pub fn holds_unbounded(&self, now: rtdb_log::Witnessed) -> bool {
+        self.entries.iter().any(|entry| {
+            entry.scope == LeaseScope::Unbounded
+                && entry.lease_deadline.judge(now) != rtdb_log::Verdict::Past
+        })
     }
 }
 
@@ -1760,13 +1907,14 @@ mod tests {
             CollectionKey::RootRegister { database: db },
             CollectionKey::SegmentDropSenders { database: db, segment: job },
             CollectionKey::LogKeysRetired { database: db },
+            CollectionKey::RetiredKeyLeases { database: db },
             CollectionKey::Retirement { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::RetirementSeals { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::FinalRetirement { database: db },
             CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12 }, ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::LogTail(9), ring: None, object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::Rewrite(job), ring: Some(ring), object: obj.clone() },
-            CollectionKey::Claim { database: db, claimant: Claimant::EraseJob { issuer, position: 15 }, ring: Some(ring), object: obj },
+            CollectionKey::Claim { database: db, claimant: Claimant::EraseJob { issuer, position: 15, expires: 42 }, ring: Some(ring), object: obj },
             CollectionKey::Tombstone { database: db, version },
         ];
         let other_db = Uuid::from_bytes([0x55; 16]);
@@ -2088,5 +2236,39 @@ mod tests {
         let bad = ObjectKey::new(format!("collection/tombstone/{}", db.simple())).unwrap();
         assert!(matches!(store.create(&bad, Bytes::new()).await.unwrap(), CreateOutcome::Created(_)));
         assert_eq!(records.tombstones(db).await.unwrap_err().code.name, "rtdb/collection-key");
+    }
+
+    /// X08-3: retired key-lease records preserve monotone L_KEY deadlines per scope, prune past entries on write,
+    /// and collapse conservatively to `Unbounded` above MAX_RETIRED_KEY_LEASES.
+    #[tokio::test]
+    async fn retired_key_leases_merge_prune_and_bound_entries() {
+        use rtdb_value::timestamp::Timestamp;
+
+        let now = |micros| rtdb_log::Witnessed::from_verified(Timestamp(micros), Timestamp(micros)).unwrap();
+        let until = rtdb_log::WitnessedDeadline::from_micros;
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(9);
+
+        records.record_retired_key_leases(db, &[
+            RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: 5 }, lease_deadline: until(200) },
+            RetiredKeyLease { scope: LeaseScope::RetirementAt { at: 10 }, lease_deadline: until(150) },
+        ], Some(now(100))).await.unwrap();
+        let stored = records.retired_key_leases(db).await.unwrap();
+        assert!(stored.holds_erase(10, 12, now(100)), "projected 5 < reflected 10 holds until 200");
+        assert!(!stored.holds_erase(5, 8, now(100)), "projected 5 >= reflected 5 and retirement 10 > bound 8");
+        assert!(!stored.holds_unbounded(now(100)));
+        assert!(!stored.holds_erase(10, 12, now(200)), "once keeper lower bound reaches deadline, lease is past");
+
+        let overflow: Vec<_> = (1..=(MAX_RETIRED_KEY_LEASES as u64 + 5))
+            .map(|i| RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: i }, lease_deadline: until(300 + i as i64) })
+            .collect();
+        records.record_retired_key_leases(db, &overflow, Some(now(250))).await.unwrap();
+        let collapsed = records.retired_key_leases(db).await.unwrap();
+        assert_eq!(collapsed.entries, vec![RetiredKeyLease {
+            scope: LeaseScope::Unbounded,
+            lease_deadline: until(300 + MAX_RETIRED_KEY_LEASES as i64 + 5),
+        }]);
+        assert!(collapsed.holds_unbounded(now(250)));
     }
 }

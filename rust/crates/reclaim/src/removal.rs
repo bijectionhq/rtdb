@@ -88,8 +88,8 @@ pub fn claim_collectable(
 ) -> bool {
     let claimant = match claim.claimant {
         ClaimantKind::WriterEpoch(epoch) => kernel_step::ClaimStep::WriterEpoch(epoch),
-        ClaimantKind::EraseJob { issuer, position } => {
-            kernel_step::ClaimStep::EraseJob { active: claims.active_erases.contains(&(issuer, position)) }
+        ClaimantKind::EraseJob { issuer, position, lapsed } => {
+            kernel_step::ClaimStep::EraseJob { active: !lapsed && claims.active_erases.contains(&(issuer, position)) }
         }
         ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::Held,
     };
@@ -639,5 +639,25 @@ mod tests {
             .is_empty()
         );
         assert_eq!(retired_keys(&base), vec![objects[0].key.clone()]);
+    }
+
+    /// F13-6: an active erase-job claim protects its upload until its keeper-witnessed attempt lease lapses
+    /// or its erase leaves the ledger.
+    #[test]
+    fn erase_job_claim_becomes_collectable_once_attempt_lease_lapses() {
+        let object = ObjectKey::new("~objects/ab/0000000000000001").unwrap();
+        let roots = RootSet::default();
+        let active = Claims {
+            active_erases: BTreeSet::from([(DB, 7)]),
+            ..Claims::default()
+        };
+        let claim = |lapsed| ClaimEvidence {
+            database: DB,
+            claimant: ClaimantKind::EraseJob { issuer: DB, position: 7, lapsed },
+            object: object.clone(),
+        };
+        assert!(!claim_collectable(&claim(false), &roots, &active, false), "live unlapsed attempt keeps its claim");
+        assert!(claim_collectable(&claim(true), &roots, &active, false), "lapsed attempt reconciles against reachability");
+        assert!(claim_collectable(&claim(false), &roots, &Claims::default(), false), "finished erase leaves claim collectable");
     }
 }

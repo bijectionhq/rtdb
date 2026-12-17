@@ -19,8 +19,9 @@ pub enum Claimant {
     LogTail(u64),
     /// A rewrite/compaction job upload before publication.
     Rewrite(Uuid),
-    /// An erase job's successor/patch upload until its keyring swap names it.
-    EraseJob { issuer: Uuid, position: u64 },
+    /// An erase job's successor/patch upload until its keyring swap names it or its keeper-witnessed
+    /// attempt lease (`expires`, Unix microseconds; `0` for an unleased progress mark) lapses.
+    EraseJob { issuer: Uuid, position: u64, expires: u64 },
 }
 
 impl Claimant {
@@ -29,7 +30,9 @@ impl Claimant {
             Self::WriterEpoch { epoch, projected } => format!("epoch.{epoch:020}.{projected:020}"),
             Self::LogTail(position) => format!("log-tail.{position:020}"),
             Self::Rewrite(job) => format!("rewrite.{}", job.simple()),
-            Self::EraseJob { issuer, position } => format!("erase-job.{}.{position:016x}", issuer.simple()),
+            Self::EraseJob { issuer, position, expires } => {
+                format!("erase-job.{}.{position:016x}.{expires:020}", issuer.simple())
+            }
         }
     }
 
@@ -45,10 +48,14 @@ impl Claimant {
             return parse_simple_uuid(rest).map(Self::Rewrite);
         }
         if let Some(rest) = text.strip_prefix("erase-job.") {
-            let (issuer, position) = rest.split_once('.')?;
+            let mut parts = rest.splitn(3, '.');
+            let (Some(issuer), Some(position), Some(expires)) = (parts.next(), parts.next(), parts.next()) else {
+                return None;
+            };
             return Some(Self::EraseJob {
                 issuer: parse_simple_uuid(issuer)?,
                 position: parse_u64_hex16(position)?,
+                expires: parse_u64_dec20(expires)?,
             });
         }
         None

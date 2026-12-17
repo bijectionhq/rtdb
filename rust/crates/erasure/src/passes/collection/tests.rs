@@ -106,7 +106,9 @@ fn collection_requires_recovery_settlement_for_recorded_keys_and_retried_punctur
     }
     assert!(require_regional_collection(ring, KeyringCollection::RecordedRetirement, KeyringRegions::Live).is_err());
     assert!(require_regional_collection(ring, KeyringCollection::PuncturedObjects, KeyringRegions::Live).is_ok());
-    assert!(require_regional_collection(ring, KeyringCollection::UploadClaim, KeyringRegions::Absent).is_ok());
+    assert!(require_regional_collection(ring, KeyringCollection::UploadClaim, KeyringRegions::Absent).is_err(),
+        "an absent upload-claim keyring must be tombstoned before its claim leaves (X08-3)");
+    assert!(require_regional_collection(ring, KeyringCollection::UploadClaim, KeyringRegions::Retired).is_ok());
 }
 
 struct NoopParkedFloor;

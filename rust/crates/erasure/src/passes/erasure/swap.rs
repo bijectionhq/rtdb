@@ -9,8 +9,9 @@ use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
 use rtdb_unit_store::page_view::PageView;
 use rtdb_unit_store::keyrings::{L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
-use rtdb_log::KeeperTime;
+use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope, RetiredKeyLease};
 use uuid::Uuid;
 
 use super::{
@@ -32,6 +33,14 @@ struct CarriedFiles {
 /// How many times a pass rebuilds an erase whose keyring swap another erase's successor refused, before it leaves the
 /// erase to its next pass.
 pub(super) const MOVED_REBUILDS: usize = 3;
+
+/// Maximum lifetime of an erase-job attempt's upload claims before collection may reconcile them against
+/// live keyrings (F13-6).
+const ERASE_ATTEMPT_LEASE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// Remaining lease margin required before initiating a keyring swap so an in-flight swap cannot race
+/// collection after lease expiry.
+const SWAP_LEASE_MARGIN: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// One publication's patches and replacement metadata, written and its keyring published: the only source of a
 /// [`Successor`] naming one, so a keyring swap that punctures what a patch replaces cannot be built before it is durable.
@@ -80,10 +89,10 @@ impl PunctureIntent<'_> {
     }
 }
 
-/// One attempt's uploads, and whether a keyring may name them.
+/// One attempt's uploads, and whether the keyring-swap phase has handled per-ring settlement.
 struct Attempt {
     uploads: UploadTag,
-    /// Set by the first keyring swap that was not refused as moved: it landed, or its answer does not say.
+    /// Set once `erase` enters the keyring-swap loop, which settles landed, ambiguous, and unsent rings individually.
     swapped: bool,
 }
 
@@ -104,10 +113,18 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
         Ok(loop {
-            let uploads = UploadTag::erase_job(Arc::clone(self.storage.store()), erased.issuer, erased.position);
+            let lease_until = match self.time.witness_scope().await {
+                Ok(now) => u64::try_from(WitnessedDeadline::after(now, ERASE_ATTEMPT_LEASE)?.as_micros()).unwrap_or(0),
+                Err(_) => 0,
+            };
+            let uploads = if lease_until > 0 {
+                UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until)
+            } else {
+                UploadTag::erase_job(Arc::clone(self.storage.store()), erased.issuer, erased.position)
+            };
             let mut attempt = Attempt { uploads, swapped: false };
             let done = self.erase(erased, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
-            if done.is_err() && !attempt.swapped && let Err(error) = self.discard(&attempt.uploads).await {
+            if done.is_err() && !attempt.swapped && let Err(error) = self.discard(erased.issuer, &attempt.uploads).await {
                 // The claims that remain keep the uploads for collection, and hold the receipts they could falsify.
                 tracing::warn!(issuer = %erased.issuer, position = erased.position, code = %error.code.name,
                     "Could not discard the uploads of a failed erase attempt");
@@ -121,16 +138,151 @@ impl<'a> EraseSwap<'a> {
 
     /// Destroys the uploads of an attempt no keyring names. A later attempt writes its own, so these would only hold the
     /// receipt of every erase whose rows they can contain. The attempt's keyrings cover nothing else, so they are retired
-    /// first: whatever copy of an upload remains no longer opens.
-    async fn discard(&self, uploads: &UploadTag) -> Result<()> {
+    /// first and their `L_KEY` lease deadline is recorded before claims leave: whatever copy remains no longer opens.
+    async fn discard(&self, issuer: Uuid, uploads: &UploadTag) -> Result<()> {
         let claimed = uploads.claimed()?;
-        for ring in claimed.iter().filter_map(|claim| claim.ring).collect::<BTreeSet<_>>() {
+        if claimed.is_empty() {
+            return Ok(());
+        }
+        let rings: BTreeSet<_> = claimed.iter().filter_map(|claim| claim.ring).collect();
+        for &ring in &rings {
             self.storage.units().keys().retire(ring).await?;
+        }
+        if !rings.is_empty() {
+            let now = self.time.witness_scope().await?;
+            let lease_deadline = WitnessedDeadline::after(now, L_KEY)?;
+            CollectionRecords::new(self.storage.store().as_ref())
+                .record_retired_key_leases(issuer, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now))
+                .await?;
         }
         for claim in &claimed {
             self.storage.object_retirement().retire(self.storage.store().as_ref(), &claim.object).await?;
         }
         uploads.release_all().await
+    }
+
+    /// Probes a target keyring after an ambiguous swap failure to see whether every successor this attempt wrote
+    /// actually landed atomically.
+    async fn ring_landed(&self, edits: &[ObjectErasure]) -> Result<bool> {
+        let mut saw_successor = false;
+        for edit in edits {
+            let Some(successors) = edit.change.successors() else { continue };
+            for page_succ in successors.iter() {
+                saw_successor = true;
+                let stored = self.storage.units().keys()
+                    .fresh_successors(&edit.object, edit.seal, page_succ.page)
+                    .await?;
+                if !stored.contains(&page_succ.successor) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(saw_successor)
+    }
+
+    /// Settles upload claims per target ring when a multi-ring swap stops partway:
+    /// - rings confirmed landed release their claims immediately (preserving live patches);
+    /// - rings still ambiguous retain their bounded-lease claims for later reconciliation;
+    /// - uploads belonging solely to moved or unsent rings are punctured/retired, lease-recorded, deleted, and released.
+    async fn settle_partial_swap(
+        &self,
+        issuer: Uuid,
+        position: u64,
+        uploads: &UploadTag,
+        ring_edits: &[(KeyringId, Vec<ObjectErasure>)],
+        landed: &BTreeSet<KeyringId>,
+        ambiguous: &BTreeSet<KeyringId>,
+    ) {
+        if let Err(error) = self.try_settle_partial_swap(issuer, uploads, ring_edits, landed, ambiguous).await {
+            tracing::warn!(%issuer, position, code = %error.code.name,
+                "Could not finish partial erase swap cleanup; bounded-lease claims remain for collection");
+        }
+    }
+
+    async fn try_settle_partial_swap(
+        &self,
+        issuer: Uuid,
+        uploads: &UploadTag,
+        ring_edits: &[(KeyringId, Vec<ObjectErasure>)],
+        landed: &BTreeSet<KeyringId>,
+        ambiguous: &BTreeSet<KeyringId>,
+    ) -> Result<()> {
+        let mut landed_objects = BTreeSet::new();
+        let mut ambiguous_objects = BTreeSet::new();
+        for (ring, edits) in ring_edits {
+            let target = if landed.contains(ring) {
+                &mut landed_objects
+            } else if ambiguous.contains(ring) {
+                &mut ambiguous_objects
+            } else {
+                continue;
+            };
+            for edit in edits {
+                let Some(successors) = edit.change.successors() else { continue };
+                for page_succ in successors.iter() {
+                    target.insert(ObjectKey::new(&page_succ.successor.patch)?);
+                }
+            }
+        }
+        let claimed = uploads.claimed()?;
+        let live_upload_rings: BTreeSet<_> = claimed.iter()
+            .filter(|claim| landed_objects.contains(&claim.object) || ambiguous_objects.contains(&claim.object))
+            .filter_map(|claim| claim.ring)
+            .collect();
+        if !landed_objects.is_empty() {
+            uploads.release_objects(&landed_objects).await?;
+        }
+        let discardable: Vec<_> = claimed.into_iter()
+            .filter(|claim| !landed_objects.contains(&claim.object) && !ambiguous_objects.contains(&claim.object))
+            .collect();
+        if discardable.is_empty() {
+            return Ok(());
+        }
+        let retire_rings: BTreeSet<_> = discardable.iter()
+            .filter_map(|claim| claim.ring)
+            .filter(|ring| !live_upload_rings.contains(ring))
+            .collect();
+        for &ring in &retire_rings {
+            self.storage.units().keys().retire(ring).await?;
+        }
+        let mut key_retired = !retire_rings.is_empty();
+        let mut releasable = BTreeSet::new();
+        for claim in &discardable {
+            if let Some(ring) = claim.ring && !retire_rings.contains(&ring) {
+                match self.storage.units().seal_of(&claim.object).await {
+                    Ok(seal) => {
+                        self.storage.units().keys().puncture_object(&claim.object, seal).await?;
+                        key_retired = true;
+                        releasable.insert(claim.object.clone());
+                    }
+                    Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {
+                        key_retired = true;
+                        releasable.insert(claim.object.clone());
+                    }
+                    Err(rtdb_blob::error::Error::MissingObject(_)) => {
+                        // A missing object sharing a still-live upload keyring keeps its claim until
+                        // either it lands and is punctured or the keyring retires (X08-3).
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            } else {
+                releasable.insert(claim.object.clone());
+            }
+        }
+        if key_retired {
+            let now = self.time.witness_scope().await?;
+            let lease_deadline = WitnessedDeadline::after(now, L_KEY)?;
+            CollectionRecords::new(self.storage.store().as_ref())
+                .record_retired_key_leases(issuer, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now))
+                .await?;
+        }
+        for object in &releasable {
+            self.storage.object_retirement().retire(self.storage.store().as_ref(), object).await?;
+        }
+        if !releasable.is_empty() {
+            uploads.release_objects(&releasable).await?;
+        }
+        Ok(())
     }
 
     /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`
@@ -274,14 +426,42 @@ impl<'a> EraseSwap<'a> {
             by_ring.entry(edit.seal.ring()).or_default().push(edit);
         }
         intent.record(by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;
-        for (ring, edits) in by_ring {
-            let swap = self.storage.units().erase(ring, &edits).await;
-            attempt.swapped |= !matches!(swap, Err(rtdb_blob::error::Error::SuccessorMoved { .. }));
-            swap?;
+        let ring_edits: Vec<(KeyringId, Vec<ObjectErasure>)> = by_ring.into_iter().collect();
+        attempt.swapped = true;
+        let mut landed = BTreeSet::new();
+        let mut ambiguous = BTreeSet::new();
+        for (ring, edits) in &ring_edits {
+            if attempt.uploads.lease_expires() > 0
+                && let Ok(now) = self.time.witness_scope().await
+            {
+                let min_needed = WitnessedDeadline::after(now, SWAP_LEASE_MARGIN)?.as_micros();
+                if i64::try_from(attempt.uploads.lease_expires()).ok().is_some_and(|exp| min_needed >= exp) {
+                    let error = Anomaly::from_code(
+                        rtdb_log::errors::LOG_UNAVAILABLE,
+                        "The erase attempt lease is too close to expiry to start a keyring swap",
+                    );
+                    self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
+                    return Err(error);
+                }
+            }
+            match self.storage.units().erase(*ring, edits).await {
+                Ok(()) => {
+                    landed.insert(*ring);
+                }
+                Err(error) => {
+                    if !matches!(error, rtdb_blob::error::Error::SuccessorMoved { .. }) {
+                        if matches!(self.ring_landed(edits).await, Ok(true)) {
+                            landed.insert(*ring);
+                        } else {
+                            ambiguous.insert(*ring);
+                        }
+                    }
+                    self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
+                    return Err(error.into());
+                }
+            }
         }
-        // The swap named the uploaded patches; release the job claims so reachability governs them.
-        // If a swap failed after it may have landed, keep the job claims so collection deletes the uploads no keyring names
-        // once the erase finishes.
+        // Every swap named its uploaded patches; release the job claims so reachability governs them.
         attempt.uploads.release_all().await?;
         Ok(outcome)
     }

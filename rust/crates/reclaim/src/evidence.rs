@@ -57,7 +57,7 @@ pub enum ClaimantKind {
     WriterEpoch(u64),
     LogTail(u64),
     Rewrite(Uuid),
-    EraseJob { issuer: Uuid, position: u64 },
+    EraseJob { issuer: Uuid, position: u64, lapsed: bool },
 }
 
 /// One projected upload claim on a storage-root-relative object key.

@@ -131,10 +131,18 @@ impl PoolReads {
                 return Ok(Some(std::mem::take(&mut roster.members)));
             };
             *visits -= 1;
-            if member != roster.root && receipts.disposal_settled(member.uuid()).await?.is_some() {
-                continue;
+            if member != roster.root {
+                if receipts.disposal_settled(member.uuid()).await?.is_some() {
+                    continue;
+                }
+                // F13-9: a database admitted for disposal has its roots swept and dropped segments retired early,
+                // so it is not opened for scans; still traverse its edges until disposal settles so live children stay reachable.
+                if !receipts.disposal_admitted(member.uuid()).await? {
+                    roster.members.insert(member);
+                }
+            } else {
+                roster.members.insert(member);
             }
-            roster.members.insert(member);
             roster.active = Some((member, lineage::FamilyEdges::Start));
         }
         Ok(None)
@@ -169,6 +177,9 @@ impl PoolReads {
         }
         let store = self.opener.store().as_ref();
         let receipts = CollectionRecords::new(store);
+        if receipts.disposal_admitted(member.uuid()).await? {
+            return Err(ProtectedRowUnreadable.into());
+        }
         let mut current = member.uuid();
         let mut seen = BTreeSet::new();
         while current != root.uuid() {
@@ -232,6 +243,9 @@ impl PoolReads {
         account: Option<rtdb_domain::tenant::TenantMember<'_>>,
         coverage: &rtdb_trust::capability::Coverage,
     ) -> Result<()> {
+        if CollectionRecords::new(self.opener.store().as_ref()).disposal_admitted(member.uuid()).await? {
+            return Err(ProtectedRowUnreadable.into());
+        }
         self.family_head(member).await?;
         let audience = self.family_member_covered(member, coverage).await?;
         if !audience {

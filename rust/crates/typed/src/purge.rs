@@ -49,6 +49,20 @@ pub enum StoreSurface {
 }
 
 /// What became of one surface's copies.
+///
+/// The evidence separates four distinct guarantees:
+/// 1. **Logical masking** (`ErasureState::Pending { family_masked: true, .. }`, logged `Punctured` records,
+///    and live `StoreSurface::IndexHead` filtering): hides erased versions at commit, proving no physical removal.
+/// 2. **Inaccessible ciphertext** (`SurfaceState::Punctured` on `Log`, `Objects`, `Backups`, `Replica`):
+///    every relevant key is punctured or tombstoned in both key-home regions and its keeper-witnessed `L_KEY`
+///    lease deadline is past, so no holder can decrypt stored frames, superseded objects, or late fenced uploads,
+///    even where keepers or storage still retain ciphertext.
+/// 3. **Rewritten/replaced live surfaces** (`SurfaceState::Deleted` on live `Pages`, `Derived`, `IndexSections`,
+///    `IndexRouters`): the active surface no longer stores the erased rows; superseded copies are evidenced under
+///    `Objects` as `Punctured` plus best-effort provider deletion.
+/// 4. **Provider limits outside store evidence**: provider object versioning (refused on key-home buckets,
+///    outside store control on data/backup buckets), provider-managed snapshots/backups, keeper-local ciphertext
+///    retention, and unconfirmed physical erasure on underlying storage media.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SurfaceState {
     Pending,
