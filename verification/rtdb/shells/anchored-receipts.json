@@ -113,7 +113,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "retained decoding gets its anchor from the stored row (receipt anchor ruling)": "let Some\\(row\\) = reads\\.receipt_at\\(anchor, namespace, key\\)\\? else \\{[\\s\\S]*?\\};\\s*StoredReceipt::decode\\(&row\\.encoded, row\\.anchor, reads\\.record_facts\\(\\)\\)\\.map\\(Some\\)",
+        "retained decoding gets its anchor from the stored row (receipt anchor ruling)": "let Some\\(row\\) = reads\\.receipt_at\\(anchor, namespace, key\\)\\? else \\{[\\s\\S]*?\\};\\s*row\\.try_map\\(\\|row\\| StoredReceipt::decode\\(&row\\.encoded, row\\.anchor, reads\\.record_facts\\(\\)\\)\\)\\.map\\(Some\\)",
         "a receipt missing on the surviving line answers its undone use, never a fresh key (X-E1)": "let Some\\(row\\) = reads\\.receipt_at\\(anchor, namespace, key\\)\\? else \\{\\s*return match reads\\.head\\(\\)\\.meta\\.undone_receipt\\(reads\\.receipt_iid\\(anchor, namespace, key\\)\\) \\{\\s*Some\\(mark\\) => Err\\(super::receipt_restored\\(reads\\.head\\(\\)\\.cut\\(\\)\\.basis\\.database_id\\(\\), mark\\)\\),\\s*None => Ok\\(None\\),\\s*\\};\\s*\\};"
       }
     },

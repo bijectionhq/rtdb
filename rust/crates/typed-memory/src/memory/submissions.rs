@@ -172,6 +172,7 @@ impl MemoryDatabase {
                 verdict => break verdict?,
             }
         };
+        let read_units = view.read_units();
         let reaction_edits = request.has_reaction_edits();
         if reaction_edits && !matches!(&resolution, Resolution::Replay(_)) {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
@@ -235,7 +236,17 @@ impl MemoryDatabase {
             false
         };
         if let Some(recorded) = evidence.recorded(head) {
-            self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
+            // The receipt depends on every row it writes and every row its decision read (`spec/erasure.allium`
+            // ReceiptsRedactWhatErasureCovers): an erase closing any of their units redacts it ([`MemoryReceipt::read`]).
+            let mut units = read_units;
+            if let BatchOutcome::Writes { writes, .. } = prepared.outcome() {
+                units.extend(writes.iter().filter_map(|write| match write {
+                    Write::Put { table, row } => Some(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)).collect::<Vec<_>>()),
+                    _ => None,
+                }).flatten());
+            }
+            let retained = RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded };
+            self.receipts.insert((principal, request.retry_key.clone()), MemoryReceipt { retained, position: Version(position), units });
         }
         self.publish(position, state, effects);
         if erasing { self.settle_issued(&mut family, Version(position), time); }

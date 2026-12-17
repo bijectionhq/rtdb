@@ -2508,6 +2508,22 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - Report `Definite` in `classify` when some member answered `Accepted` without a quorum: definite absence breaks once a fence quorum containing that member recovers it.
 - Verify: none yet; a model needs the writer actor's queue and `drive` flight as state. RTDB proof implementation is Codex-only.
 
+## P3-08-receipt-dependency-redaction
+
+- status: todo
+- files: `rust/crates/tx/src/transact/receipts.rs` (`ResolvedTransact::bind_receipt_units`, `Retained`, `decide_redacted`, `find_receipt_at` and every answer over it), `rust/crates/tx/src/transact/state.rs` (`prepare`, `publish`), `rust/crates/tx/src/transact/db_writer.rs` (`ReceiptRow`, `Reads::receipt_at`), `rust/crates/tx/src/transact/outcome.rs` (`TransactionRecord.receipt_units`), `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadSet::read_units`), `rust/crates/fold-persisted/src/persisted/read_set/keys.rs` (`ReceiptRead::visible`, `ReceiptVersion`), `rust/crates/fold-persisted/src/erasure.rs` (`event_mask`, unchanged), `rust/crates/typed-memory/src/memory.rs` (`MemoryReceipt::read`), `rust/crates/typed-memory/src/memory/predecessor.rs` (`PredecessorView::read_units`).
+- obligation: for every committed decision `d` with receipt `R(d)` and every admitted family closure `m` above it, if `m` closes a unit carried by a row version `d` wrote or read, then every answer over `R(d)` at `m` (retry, TxStatus, ledger status, publication retry, adapter retry) is `RetryUnverifiable(position(d))` or `KeyExpired`, and no retry under the key executes. State `deps(d) ⊇ units(writes d) ∪ units(reads d)` over the read set as an over-approximation of the decision's read footprint (refinement map: `ReadSet::{points, ranges, seeks}` to the judge's row reads; `PredecessorView::{row, versions, visible, scoped_holder, read_guards}` in the embedded host), and `redacted(R, m) ⇔ deps(R) ∩ closed(m) ≠ ∅`. Restate `RTDB.Core.Resolve.erased_receipt_status_retains_outcome` over whole-row redaction: the redacted row keeps occupancy (T-Once) and loses its body. Embedded/persisted parity: both hosts answer identically for the same `deps` and `closed(m)`.
+- maps-to: `spec/erasure.allium` `ReceiptsRedactWhatErasureCovers`, `RedactedReceipt`; `spec/rtdb.allium` `LogicalErasure` receipt line and `KeyedRetryOnce`; 12-matrix M23 (write half).
+- mutation-controls: a redacted receipt read as absent (`ReceiptRead::visible` returning `None` for `Redacted`; a retry re-executes, T-Once broken); `deps` from written rows only (a guard-read dependency leaks the refusal); receipt attachments counted by `written_units` (the receipt registers or refuses as an application row); a follower deriving `deps` locally instead of from the record (fold digests diverge).
+
+## P3-08-receipt-physical-purge
+
+- status: todo
+- files: `rust/crates/erasure/src/passes/erasure/plan.rs` (`Erased::tables`, `may_hold_attachment_versions`, `held_subjects`), `rust/crates/fold-persisted/src/persisted/page_reader.rs` (`held_versions_of`, unchanged), `rust/crates/erasure/src/passes/erasure/patch.rs` (tombstone slots, unchanged).
+- obligation: an erase pass closing units `U` searches every `rtdb$receipts` file whose unit evidence may hold a unit of `U` (a file without evidence always), and every receipt version whose `_units` meet `U` is patched to a payload-free tombstone in its original slot before the erase reports `purged`. Physical tombstones and the logical mask agree: the persisted read of a patched receipt is `ReceiptVersion::Redacted` at the same position.
+- maps-to: `spec/erasure.allium` `ReceiptsRedactWhatErasureCovers`, `PurgeLeavesTombstones`, `ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline`; `spec/rtdb.allium` `PhysicalErasure`.
+- mutation-controls: a receipt file excluded from the erase's tables (body bytes survive settlement); a receipt version erased instead of tombstoned (the key reads absent after purge); a Bloom miss treated as no evidence for a file with no filter.
+
 ## P3-08-erased-address-malformed-key
 
 - status: todo
@@ -2610,3 +2626,19 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - regression source (unrun): `restore.rs` `a_restore_keeps_its_undone_receipts_as_prior_use_evidence`, `snapshots.rs` `lineage_round_trips_its_edge_caps_pins_restores_and_kept_names`, `history/src/lineage/restore.rs` `restored_section_round_trips_and_refuses_zero_predecessor_or_absent_fields`.
 - open: a key whose undone receipt row was physically reclaimed down to its put while its erase event stays above the cap is reported undone (occupied, never fresh); the `Restored` frame grows with the undone receipts (16 bytes each) and a restore that exceeds the frame limit is refused by the append, not truncated.
 - Verify: none yet (Lean home `RTDB.Writer.AnchoredReceipts` or a new `RTDB.Core.RestoreReceipts`).
+
+## P3-08-aggregate-refusal-disclosure
+
+- status: todo (design open, no production fix landed)
+- files: `rust/crates/fold-persisted/src/persisted/read_set.rs` (`counts`, `clearance` are not row reads), `rust/crates/tx/src/transact/outcome.rs` (`Refusal::CapacityExceeded` disclosure in a stored receipt).
+- obligation: a stored refusal whose disclosure derives from a count or clearance read discloses nothing about a row a later erase covers. Today no receipt unit covers an aggregate, so the stored disclosure survives the erase. Candidate laws: store no aggregate disclosure in the receipt body (live answer only), or bind such a receipt to the unit closure of its counted table.
+- maps-to: `spec/erasure.allium` `ReceiptsRedactWhatErasureCovers` Open line; `spec/rtdb.allium` `LogicalErasure`.
+- mutation-controls: a capacity refusal replayed after an erase that removed a counted row with the original counts.
+
+## P3-08-log-frame-destruction-deadline
+
+- status: todo (owner guarantee missing)
+- files: `rust/crates/writer/src/pipeline/cut_evidence.rs` (`puncture_segment_records`, covered drop), `rust/crates/writer/src/pipeline/flush.rs` (`log_punctures`), `rust/crates/erasure/src/settlement.rs` (`MemberPurge.logs`); Logkeeper `keyhome/src/segment.rs` (segment-key tombstone, `L_KEY`).
+- obligation: for every erase `e` with legal deadline `t_e + B` and every log frame `f` carrying a version or receipt body `e` covers, `f` is punctured or its segment key tombstoned in both regions, and every holder's `L_KEY` lease lapsed, by `t_e + B`, before `purged(e)`. Today the Log surface settles on logged masking punctures, and frames are destroyed only by the routine covered drop, which no rule bounds by the deadline.
+- maps-to: `spec/erasure.allium` "Logical and physical completion" Open line; `spec/rtdb.allium` `PhysicalErasure`.
+- mutation-controls: `purged` reported while a pre-erase frame's segment key is live; a frame destroyed before its holders' key leases lapse counted as destroyed.

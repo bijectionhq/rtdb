@@ -113,10 +113,13 @@ pub fn closed_by(effects: &[Effect]) -> Vec<UnitDigest> {
     }).collect()
 }
 
-/// The units put into rows and registered at a place or an anchor.
+/// The units put into rows and registered at a place or an anchor. A receipt row's `_units` attachment names the units
+/// its receipt depends on, not units it writes, so it is never counted here (`spec/erasure.allium`
+/// ReceiptsRedactWhatErasureCovers).
 pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ {
-    effects.iter().flat_map(|effect| match effect {
-        Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
+    let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+    effects.iter().flat_map(move |effect| match effect {
+        Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
             .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
         _ => Vec::new(),
     })

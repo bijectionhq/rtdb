@@ -117,7 +117,7 @@ pub struct MemoryDatabase {
     history: BTreeMap<u64, Entry>,
     keyed_history: KeyedHistory,
     named_global_history: BTreeMap<Vec<u8>, BTreeSet<Version>>,
-    receipts: BTreeMap<(Digest, Vec<u8>), RetainedReceipt>,
+    receipts: BTreeMap<(Digest, Vec<u8>), MemoryReceipt>,
     reservations: reservation::Book,
     reservation_limits: Option<reservation::Limits>,
     restores: Vec<(u64, u64)>,
@@ -125,6 +125,23 @@ pub struct MemoryDatabase {
     masked_armings: BTreeSet<uuid::Uuid>,
     answers: Mutex<BTreeMap<AnswerHandle, HeldAnswer>>,
     member: Option<Arc<purge::MemberHistory>>,
+}
+
+/// A retained receipt with the erasure units it depends on: the units of every row its decision wrote or read, as the
+/// persisted host attaches them to its `rtdb$receipts` row (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
+#[derive(Clone)]
+struct MemoryReceipt {
+    retained: RetainedReceipt,
+    position: Version,
+    units: BTreeSet<UnitDigest>,
+}
+
+impl MemoryReceipt {
+    /// The receipt as a retry reads it under the family's `closed` units: once an erase closes a unit it depends on, it
+    /// answers its position only and still occupies its key, never its recorded outcome.
+    fn read(&self, closed: &BTreeSet<UnitDigest>) -> RetainedReceipt {
+        if self.units.is_disjoint(closed) { self.retained.clone() } else { RetainedReceipt::Redacted { position: self.position } }
+    }
 }
 
 struct HeldAnswer {
@@ -561,12 +578,12 @@ impl MemoryDatabase {
     fn undo_receipts(&mut self, cap: u64) {
         use rtdb_typed::submit::Recorded;
         for receipt in self.receipts.values_mut() {
-            let RetainedReceipt::Comparable { recorded: Recorded::Applied { head, .. } | Recorded::Refused { head, .. }, .. } = receipt else {
+            let RetainedReceipt::Comparable { recorded: Recorded::Applied { head, .. } | Recorded::Refused { head, .. }, .. } = &receipt.retained else {
                 continue;
             };
             let position = head.cut.through;
             if position.0 > cap {
-                *receipt = RetainedReceipt::Redacted { position };
+                receipt.retained = RetainedReceipt::Redacted { position };
             }
         }
     }

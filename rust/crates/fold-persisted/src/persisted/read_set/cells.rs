@@ -13,6 +13,17 @@ pub(super) fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<
 }
 
 
+/// The raw unit ids an attachment cell lists: each binary entry of its list.
+pub(super) fn attached_units(cell: &Value) -> Vec<Vec<u8>> {
+    match cell {
+        Value::List(list) => list.iter().filter_map(|unit| match unit.into_owned() {
+            Value::Binary(unit) => Some(unit),
+            _ => None,
+        }).collect(),
+        _ => Vec::new(),
+    }
+}
+
 pub(super) fn unordered_id(table: &TableRef) -> Anomaly {
     Anomaly::from_code(crate::errors::UNORDERED_ID,
         format!("The table {table} holds an entity whose id is not bytes or a string, so a key range over it has no order"))

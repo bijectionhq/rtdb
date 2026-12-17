@@ -11,32 +11,6 @@ use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ReceiptFingerprint(Option<[u8; 32]>);
-
-impl ReceiptFingerprint {
-    /// The fingerprint, unless the receipt's body was redacted.
-    pub(super) fn digest(self) -> Option<[u8; 32]> {
-        self.0
-    }
-
-    pub(super) fn project_retained(self, digest: [u8; 32]) -> Self {
-        Self(self.0.map(|_| digest))
-    }
-}
-
-impl From<[u8; 32]> for ReceiptFingerprint {
-    fn from(digest: [u8; 32]) -> Self {
-        Self(Some(digest))
-    }
-}
-
-impl PartialEq<[u8; 32]> for ReceiptFingerprint {
-    fn eq(&self, digest: &[u8; 32]) -> bool {
-        self.0.as_ref() == Some(digest)
-    }
-}
-
 /// Selects whether anchored receipt lookup also compares the retained adapter request.
 #[derive(Clone, Copy)]
 pub enum ReceiptMatch {
@@ -45,10 +19,11 @@ pub enum ReceiptMatch {
 }
 
 /// A receipt as its row of `rtdb$receipts` stores it: its body is the tx outcome family's `rtdb.tx.StoredReceipt`.
+/// A body always carries its fingerprint: erasure removes a receipt's body whole, leaving [`Retained::Redacted`].
 #[derive(Clone, Debug)]
 pub(crate) struct StoredReceipt {
     pub(crate) receipt: Receipt,
-    pub(super) fingerprint: ReceiptFingerprint,
+    pub(super) fingerprint: [u8; 32],
     pub(super) receipt_namespace: Option<[u8; 32]>,
     pub(super) publication_intent: Option<[u8; 32]>,
     /// The place its row is anchored at, which the row's `_id` carries rather than its body (SHARD-v1 §11 F8).
@@ -70,15 +45,15 @@ impl StoredReceipt {
 
     /// The row a record writes whose retained publication intent its decision already holds.
     pub(super) fn new(receipt: Receipt, tx: &ResolvedTransact, publication_intent: Option<[u8; 32]>) -> Self {
-        Self { receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace, publication_intent, anchor: tx.anchor() }
+        Self { receipt, fingerprint: tx.fingerprint, receipt_namespace: tx.receipt_namespace, publication_intent, anchor: tx.anchor() }
     }
 
-    /// The row's body: its receipt, adapter evidence included, its fingerprint unless redacted, and its namespace.
+    /// The row's body: its receipt, adapter evidence included, its fingerprint and its namespace.
     pub(super) fn encode(&self) -> Result<Vec<u8>> {
         use prost::Message;
         let encoded = crate::family::proto::StoredReceipt {
             receipt: Some(super::outcome::receipt(&self.receipt)?),
-            fingerprint: self.fingerprint.0.map(|digest| digest.to_vec()),
+            fingerprint: Some(self.fingerprint.to_vec()),
             receipt_namespace: self.receipt_namespace.map(|namespace| namespace.to_vec()),
             publication_intent: self.publication_intent.map(|digest| digest.to_vec()),
         }.encode_to_vec();
@@ -89,9 +64,6 @@ impl StoredReceipt {
     pub(crate) fn decode(bytes: &[u8], anchor: Place, facts: &dyn RecordFacts) -> Result<Self> {
         let (extension, bytes) = super::outcome::split_extension(bytes, facts)?;
         let stored: crate::family::proto::StoredReceipt = crate::family::decode(bytes)?;
-        if stored.publication_intent.is_some() && stored.fingerprint.is_none() {
-            return Err(invalid_record());
-        }
         let mut receipt = super::outcome::receipt_of(stored.receipt)?;
         if let Some(extension) = &extension {
             facts.validate_receipt_extension(extension, receipt.basis.position())?;
@@ -99,28 +71,23 @@ impl StoredReceipt {
         receipt.extension = extension;
         Ok(Self {
             receipt,
-            fingerprint: ReceiptFingerprint(stored.fingerprint.map(|digest| crate::family::array(digest, "receipt fingerprint")).transpose()?),
+            fingerprint: crate::family::array(stored.fingerprint.ok_or_else(invalid_record)?, "receipt fingerprint")?,
             receipt_namespace: stored.receipt_namespace.map(|namespace| crate::family::array(namespace, "receipt namespace")).transpose()?,
             publication_intent: stored.publication_intent.map(|digest| crate::family::array(digest, "publication intent")).transpose()?,
             anchor,
         })
     }
 
-    /// The receipt's row under `namespace`, at the anchor place its request named.
-    pub(super) fn row(&self, namespace: Option<[u8; 32]>) -> Result<ReceiptRow> {
-        Ok(ReceiptRow { namespace, key: self.receipt.key.clone(), encoded: self.encode()?, anchor: self.anchor })
-    }
-
-    pub(super) fn require_comparable_body(&self) -> Result<()> {
-        if self.fingerprint.0.is_none() {
-            return Err(crate::ledger::retry_unverifiable(self.receipt.basis.position()));
-        }
-        Ok(())
+    /// The receipt's row under `namespace`, at the anchor place its request named, attached to the erasure `units` its
+    /// transaction depends on ([`ResolvedTransact::receipt_units`]).
+    pub(super) fn row(&self, namespace: Option<[u8; 32]>, units: &BTreeSet<Vec<u8>>) -> Result<ReceiptRow> {
+        Ok(ReceiptRow { namespace, key: self.receipt.key.clone(), encoded: self.encode()?, anchor: self.anchor, units: units.clone() })
     }
 
     /// The one receipt rule ([`decide_receipt`]) over this row: once its retention `expired` the key refuses, a row
-    /// without the `retained` commitment a retry compares is unverifiable at its position and still occupies its key, and
-    /// only a matching commitment answers the first recorded outcome. No row here is absent, so it never proceeds.
+    /// without the `retained` commitment a retry compares (a publication intent it never recorded) is unverifiable at its
+    /// position and still occupies its key, and only a matching commitment answers the first recorded outcome. No row
+    /// here is absent, so it never proceeds; a redacted row is [`decide_redacted`]'s.
     pub(super) fn decide(&self, expired: bool, retained: Option<[u8; 32]>, wanted: [u8; 32]) -> ReceiptStep<()> {
         decide_receipt(match (expired, retained) {
             (true, _) => ReceiptState::Expired,
@@ -129,27 +96,70 @@ impl StoredReceipt {
         })
     }
 
-    /// Whether a retry's fingerprint `wanted` names this row's request, under [`Self::decide`] with no retention lapse:
-    /// a redacted body refuses `RetryUnverifiable` rather than answering either way.
+    /// Whether a retry's fingerprint `wanted` names this row's request, under [`Self::decide`] with no retention lapse.
     pub(super) fn compare(&self, wanted: [u8; 32]) -> Result<bool> {
-        match self.decide(false, self.fingerprint.digest(), wanted) {
+        match self.decide(false, Some(self.fingerprint), wanted) {
             ReceiptStep::Replay(()) => Ok(true),
             ReceiptStep::KeyConflict => Ok(false),
-            ReceiptStep::RetryUnverifiable { position } => Err(crate::ledger::retry_unverifiable(position)),
-            ReceiptStep::Proceed | ReceiptStep::KeyExpired => Err(invalid_record()),
+            ReceiptStep::RetryUnverifiable { .. } | ReceiptStep::Proceed | ReceiptStep::KeyExpired => Err(invalid_record()),
+        }
+    }
+}
+
+/// A retained receipt row as a reader finds it: its body, or the occupancy a family erase left of it
+/// (`spec/erasure.allium` `ReceiptsRedactWhatErasureCovers`). A redacted row is never absent: it still occupies its key,
+/// so a retry under the key cannot execute again, and it discloses no outcome, fingerprint or branch.
+#[derive(Clone, Debug)]
+pub(crate) enum Retained<T> {
+    Body(T),
+    /// Recorded at `position` and system time `system_time`, its body redacted.
+    Redacted { position: u64, system_time: Timestamp },
+}
+
+impl<T> Retained<T> {
+    /// The body; a redacted row refuses `RetryUnverifiable` at its position.
+    pub(crate) fn body(self) -> Result<T> {
+        match self {
+            Self::Body(body) => Ok(body),
+            Self::Redacted { position, .. } => Err(crate::ledger::retry_unverifiable(position)),
+        }
+    }
+
+    pub(crate) fn as_ref(&self) -> Retained<&T> {
+        match self {
+            Self::Body(body) => Retained::Body(body),
+            Self::Redacted { position, system_time } => Retained::Redacted { position: *position, system_time: *system_time },
+        }
+    }
+
+    fn try_map<U>(self, f: impl FnOnce(T) -> Result<U>) -> Result<Retained<U>> {
+        Ok(match self {
+            Self::Body(body) => Retained::Body(f(body)?),
+            Self::Redacted { position, system_time } => Retained::Redacted { position, system_time },
+        })
+    }
+}
+
+impl Retained<&StoredReceipt> {
+    /// The time its receipt was recorded, which its retention runs from, whether or not its body survives.
+    pub(crate) fn system_time(&self) -> Timestamp {
+        match self {
+            Self::Body(stored) => stored.receipt.system_time,
+            Self::Redacted { system_time, .. } => *system_time,
         }
     }
 }
 
 /// The committed receipt under `(namespace, key)`.
-pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
+pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     find_receipt_at(reads, Place::Home, key, namespace)
 }
 
-/// The receipt of `key` on the surviving line. A key whose receipt an in-place restore undid has none there, yet answers
-/// [`super::receipt_restored`]: the lineage's undone receipt is evidence of its prior use, so no caller reads the miss as a
-/// fresh key (X-E1). This is every retained-receipt lookup's one read.
-pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
+/// The receipt of `key` on the surviving line: its body, or the occupancy a family erase left of it. A key whose
+/// receipt an in-place restore undid has none there, yet answers [`super::receipt_restored`]: the lineage's undone
+/// receipt is evidence of its prior use, so no caller reads the miss as a fresh key (X-E1). This is every
+/// retained-receipt lookup's one read.
+pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<Retained<StoredReceipt>>> {
     validate_key(key)?;
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else {
         return match reads.head().meta.undone_receipt(reads.receipt_iid(anchor, namespace, key)) {
@@ -157,7 +167,32 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], name
             None => Ok(None),
         };
     };
-    StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts()).map(Some)
+    row.try_map(|row| StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())).map(Some)
+}
+
+impl ResolvedTransact {
+    /// The erasure units its receipt row depends on ([`Self::bind_receipt_units`]).
+    pub(crate) fn receipt_units(&self) -> &BTreeSet<Vec<u8>> { &self.receipt_units }
+
+    /// Binds its receipt to the units it depends on: those of every row it writes, and those of every row version its
+    /// decision read in `set`, so its guards, bounds, selected branch and refusal causes are covered. A later family
+    /// erase closing any of them redacts the receipt row's body; the row keeps occupying its key, so the request is never
+    /// executed again ([`Retained::Redacted`]). Receipt rows are no rows of the transaction: their attachments are not
+    /// counted.
+    pub(super) fn bind_receipt_units(&mut self, set: &ReadSet) {
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let written = self.effects.iter().flat_map(|effect| match effect {
+            Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)),
+            _ => Vec::new(),
+        });
+        self.receipt_units = written.chain(set.read_units()).collect();
+    }
+}
+
+/// The one receipt rule ([`decide_receipt`]) over a row whose body erasure redacted: a lapsed retention refuses, and
+/// otherwise the key is occupied and unverifiable at `position`. It never replays and never proceeds.
+pub(super) fn decide_redacted(expired: bool, position: u64) -> ReceiptStep<()> {
+    decide_receipt(if expired { ReceiptState::Expired } else { ReceiptState::Redacted { position } })
 }
 
 /// A read-only query's answer, or the keys to prefetch before asking again.
@@ -236,12 +271,13 @@ impl TransactState {
     /// Abandon may release held stock behind a recorded refusal, while an applied Publish already consumed the key.
     pub fn require_unconsumed_publication(&self, set: &ReadSet, key: &[u8]) -> Result<Lookup<()>> {
         lookup(set, self.head(), self.record_facts(), |reads| {
-            let Some(stored) = find_receipt(reads, key, None)? else { return Ok(()); };
+            let Some(retained) = find_receipt(reads, key, None)? else { return Ok(()); };
+            // A redacted row hides whether it recorded a refusal, so it never releases held stock.
+            let stored = retained.body()?;
             if matches!(&stored.receipt.outcome, Outcome::Refused { .. }) { return Ok(()); }
             let meta = &self.head().meta;
             let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
             require_retained_publication_time(stored.receipt.system_time, retention, meta.witnessed_lo())?;
-            stored.require_comparable_body()?;
             if stored.publication_intent.is_none() {
                 return Err(crate::ledger::retry_unverifiable(stored.receipt.basis.position()));
             }
@@ -255,13 +291,17 @@ impl TransactState {
         use rtdb_typed::submit::{Evidence, Refusal};
 
         lookup(set, self.head(), self.record_facts(), |reads| {
-            let Some(stored) = find_receipt(reads, key, None)? else { return Ok(None); };
+            let Some(retained) = find_receipt(reads, key, None)? else { return Ok(None); };
             let meta = &self.head().meta;
             let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            let expired = receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo());
+            let expired = receipt_expired(retained.as_ref().system_time(), retention, meta.witnessed_lo());
             // A redacted row still occupies the key when its authenticated intent is unavailable.
-            let refusal = match stored.decide(expired, stored.publication_intent, intent) {
-                ReceiptStep::Replay(()) => return Ok(Some(replay(&stored.receipt))),
+            let step = match &retained {
+                Retained::Body(stored) => stored.decide(expired, stored.publication_intent, intent),
+                Retained::Redacted { position, .. } => decide_redacted(expired, *position),
+            };
+            let refusal = match step {
+                ReceiptStep::Replay(()) => return Ok(Some(replay(&retained.body()?.receipt))),
                 ReceiptStep::KeyConflict => Refusal::KeyConflict,
                 ReceiptStep::KeyExpired => Refusal::KeyExpired,
                 ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(position) },
@@ -293,7 +333,7 @@ impl TransactState {
         &self, set: &ReadSet, key: &[u8], namespace: [u8; 32], anchor: Place,
     ) -> Result<Lookup<Option<Receipt>>> {
         lookup(set, self.head(), self.record_facts(), |reads| {
-            Ok(find_receipt_at(reads, anchor, key, Some(namespace))?.map(|stored| replay(&stored.receipt)))
+            find_receipt_at(reads, anchor, key, Some(namespace))?.map(|retained| Ok(replay(&retained.body()?.receipt))).transpose()
         })
     }
 
@@ -308,13 +348,25 @@ impl TransactState {
         &self, set: &ReadSet, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place, wanted: ReceiptMatch,
     ) -> Result<Lookup<Receipt>> {
         lookup(set, self.head(), self.record_facts(), |reads| {
-            let stored = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
+            let retained = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
+            // A status names the key alone, yet a redacted row answers its position only: never the outcome erasure covered.
+            let stored = match (retained, wanted) {
+                (Retained::Body(stored), _) => stored,
+                (Retained::Redacted { position, system_time }, ReceiptMatch::AdapterFingerprint(_)) => {
+                    use super::adapter_resolve::{adapter_receipt_retention, receipt_expired};
+                    let meta = &self.head().meta;
+                    let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
+                    if receipt_expired(system_time, retention, meta.witnessed_lo()) { return Err(unknown_receipt()); }
+                    return Err(crate::ledger::retry_unverifiable(position));
+                }
+                (Retained::Redacted { position, .. }, ReceiptMatch::Key) => return Err(crate::ledger::retry_unverifiable(position)),
+            };
             match wanted {
                 ReceiptMatch::AdapterFingerprint(fingerprint) => {
                     use super::adapter_resolve::{adapter_receipt_retention, receipt_expired};
                     let meta = &self.head().meta;
                     let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-                    match stored.decide(receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()), stored.fingerprint.digest(), fingerprint) {
+                    match stored.decide(receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()), Some(stored.fingerprint), fingerprint) {
                         ReceiptStep::Replay(()) if stored.receipt.adapter.is_some() => {}
                         ReceiptStep::Replay(()) | ReceiptStep::KeyExpired => return Err(unknown_receipt()),
                         ReceiptStep::KeyConflict => return Err(conflicting_key()),
@@ -322,8 +374,7 @@ impl TransactState {
                         ReceiptStep::Proceed => return Err(invalid_record()),
                     }
                 }
-                // A status names the key alone, yet a redacted body answers its position only: never the outcome erasure covered.
-                ReceiptMatch::Key => stored.require_comparable_body()?,
+                ReceiptMatch::Key => {}
             }
             Ok(replay(&stored.receipt))
         })
@@ -403,14 +454,15 @@ impl TransactState {
     ) -> Result<Lookup<Option<RetryVerdict>>> {
         let namespace = request.receipt_namespace(namespace);
         lookup(set, self.head(), self.record_facts(), |reads| {
-            let Some(stored) = find_receipt_at(reads, anchor, &request.key, namespace)? else {
+            let Some(retained) = find_receipt_at(reads, anchor, &request.key, namespace)? else {
                 return Ok(None);
             };
             if request.adapter_submit().is_some() {
                 return super::adapter_resolve::retry_adapter(
-                    self.head().cut(), &self.head().meta, request, &stored, self.adapter_receipt_retention(),
+                    self.head().cut(), &self.head().meta, request, &retained, self.adapter_receipt_retention(),
                 ).map(|receipt| Some(RetryVerdict::Replay(receipt)));
             }
+            let stored = retained.body()?;
             if !stored.compare(request.retained_retry_fingerprint(stored.receipt.not_after)?)? {
                 return Ok(Some(RetryVerdict::KeyConflict(stored.receipt)));
             }

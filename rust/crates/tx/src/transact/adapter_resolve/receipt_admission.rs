@@ -3,17 +3,19 @@
 use super::*;
 
 pub(in crate::transact) fn retry_adapter(
-    cut: Cut, meta: &rtdb_fold_persisted::history::DbHead, request: &GuardedWrite, stored: &StoredReceipt,
-    configured_retention: std::time::Duration,
+    cut: Cut, meta: &rtdb_fold_persisted::history::DbHead, request: &GuardedWrite,
+    stored: &crate::transact::receipts::Retained<StoredReceipt>, configured_retention: std::time::Duration,
 ) -> Result<Receipt> {
+    use crate::transact::receipts::Retained;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let submit = &adapter.submit;
     let log = LogId::of(rtdb_value::coord::DatabaseId(cut.basis.database_id()));
     let retention = adapter_receipt_retention(configured_retention, meta.readable_window());
-    let retained = if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {
-        RetainedReceipt::Expired
-    } else {
-        retained(stored, log)?
+    let retained = match stored.as_ref() {
+        row if receipt_expired(row.system_time(), retention, meta.witnessed_lo()) => RetainedReceipt::Expired,
+        // A row whose body a family erase redacted answers its position only (`spec/erasure.allium`).
+        Retained::Redacted { position, .. } => RetainedReceipt::Redacted { position: Version(position) },
+        Retained::Body(stored) => retained(stored, log)?,
     };
     let compared = if submit.database_id != log.bytes() {
         Err(Refusal::HistoryRegressed { head: Head { cut: LogCut { log, through: cut.basis.version() }, time: Some(cut.system_time) } })
@@ -23,17 +25,20 @@ pub(in crate::transact) fn retry_adapter(
         SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))
     };
     match compared {
-        Ok(Some(_)) => Ok(replay(&stored.receipt)),
+        Ok(Some(_)) => match stored {
+            Retained::Body(stored) => Ok(replay(&stored.receipt)),
+            Retained::Redacted { .. } => Err(invalid_record()),
+        },
         Err(refusal) => Ok(answer(&request.key, cut, Evidence::Unrecorded(refusal))),
         Ok(None) => Err(invalid_record()),
     }
 }
 
-/// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
+/// A stored receipt body as the adapter retains it. A redacted row has no body and answers its position only.
 fn retained(stored: &StoredReceipt, db_log: LogId) -> Result<RetainedReceipt> {
     let receipt = &stored.receipt;
     let position = Version(receipt.basis.position());
-    let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
+    let fingerprint = stored.fingerprint;
     let head = Head { cut: LogCut { log: db_log, through: position }, time: Some(receipt.system_time) };
     let evidence = receipt.adapter.clone().or_else(|| retired_sources_evidence(receipt));
     let recorded = evidence.and_then(|evidence| evidence.recorded(head)).ok_or_else(crate::transact::receipts::conflicting_key)?;

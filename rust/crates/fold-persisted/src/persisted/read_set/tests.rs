@@ -387,6 +387,23 @@ fn a_receipt_is_resolved_at_the_new_cut_even_without_another_write_of_its_key() 
 }
 
 #[test]
+fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
+    let anchor = rtdb_value::id::Place::Home;
+    let key = b"retry";
+    let mut row = put(1, 1, (0, i64::MAX), StructFields::from([("receipt".into(), Value::I64(1))]));
+    row.position = Some(rtdb_value::time::EventPosition { transaction: rtdb_value::position::TxId(7), ordinal: 0 });
+    let redacted = StoredEvent { operation: StoredOperation::Redacted, admission: None, ..row.clone() };
+    let mut reads = read_at(9);
+    reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![redacted], at: Timestamp(4) });
+    assert_eq!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Redacted { position: 7, system_time: Timestamp(1) }));
+    reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![row.clone()], at: Timestamp(4) });
+    assert!(matches!(reads.receipt(anchor, None, key).unwrap(), Some(ReceiptVersion::Body(_))));
+    let deleted = StoredEvent { operation: StoredOperation::Delete, ..row };
+    reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: deleted.iid, events: vec![deleted], at: Timestamp(4) });
+    assert_eq!(reads.receipt(anchor, None, key).unwrap(), None, "a rewound receipt is absent, a redacted one never is");
+}
+
+#[test]
 fn a_rebased_read_set_takes_its_touched_keys_from_the_later_cut() {
     let table = TableRef::new("public", "notes");
     let mut set = read_at(4);

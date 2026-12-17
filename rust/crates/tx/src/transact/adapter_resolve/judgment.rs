@@ -20,7 +20,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) request: &'a GuardedWrite,
     pub(in crate::transact) principal: &'a [u8; 32],
     pub(in crate::transact) submit: &'a adapter::Submit,
-    pub(in crate::transact) stored: Option<&'a StoredReceipt>,
+    pub(in crate::transact) stored: Option<&'a crate::transact::receipts::Retained<StoredReceipt>>,
     pub(in crate::transact) position: u64,
     /// The time the grant of `position` assigned; `None` where no grant assigned one, and the observed time assigns it here.
     pub(in crate::transact) time: Option<GrantedTime>,
@@ -308,7 +308,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         position, typed_puts,
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
-            dated_units: Vec::new(),
+            receipt_units: Default::default(), dated_units: Vec::new(),
             request: Some(input.canonical_request),
             adapter_frame: Some(frame), write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         },
@@ -349,7 +349,7 @@ fn sources_retired(
             fingerprint,
             receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,
             census_moment: census_moment.unwrap_or_else(|| system_time.max(view.meta().census_fold().moment_time())),
-            dated_units: Vec::new(), request: Some(canonical_request), adapter_frame: None, write_admission: None,
+            receipt_units: Default::default(), dated_units: Vec::new(), request: Some(canonical_request), adapter_frame: None, write_admission: None,
             receipt_elsewhere: false, reaction_retirements: firing.retirements.clone(), foreign_deadlines: Default::default(),
             kept_owner: None, appended: None,
         },

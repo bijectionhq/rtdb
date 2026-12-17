@@ -55,6 +55,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 
 pub(in crate::transact) fn retry_receipt(view: &View<'_>, key: &TxKey) -> Result<Option<Receipt>> {
     let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None); };
+    let stored = stored.body()?;
     let fingerprint: [u8; 32] = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
     // The key is the request's fingerprint, so a stored row under it with another fingerprint is corrupt, not a conflict.
     if !stored.compare(fingerprint)? { return Err(invalid_record()); }
@@ -184,7 +185,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
         erasure: None, adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let tx = ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
         admitted_at: now, census_moment, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
         adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,

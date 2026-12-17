@@ -1,6 +1,6 @@
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, receipt_id, receipts_columns};
 
 use prost::Message as _;
 
@@ -19,7 +19,7 @@ fn receipt(key: &[u8]) -> Receipt {
 
 fn stored(key: &[u8]) -> StoredReceipt {
     StoredReceipt {
-        receipt: receipt(key), fingerprint: [9; 32].into(), receipt_namespace: Some([1; 32]), publication_intent: None,
+        receipt: receipt(key), fingerprint: [9; 32], receipt_namespace: Some([1; 32]), publication_intent: None,
         anchor: Default::default(),
     }
 }
@@ -107,7 +107,7 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
 }
 
 #[test]
-fn frozen_stored_receipt_bytes_preserve_an_occupied_redacted_key() -> Result<()> {
+fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
     use rtdb_format::log_record::AlignedRecordFacts;
 
     let mut original = stored(&[4; 16]);
@@ -120,17 +120,13 @@ fn frozen_stored_receipt_bytes_preserve_an_occupied_redacted_key() -> Result<()>
     ));
     assert_eq!(original.encode()?, frozen);
     assert_eq!(StoredReceipt::decode(&frozen, original.anchor, &AlignedRecordFacts)?.receipt, original.receipt);
-    let mut redacted = frozen;
-    redacted.drain(50..84);
-    let decoded = StoredReceipt::decode(&redacted, original.anchor, &AlignedRecordFacts)?;
-    assert_eq!(decoded.receipt, original.receipt);
-    assert_eq!(decoded.fingerprint.digest(), None);
-    assert_eq!(decoded.encode()?, redacted);
-    assert_eq!(decoded.compare([9; 32]).unwrap_err().code, crate::ledger::retry_unverifiable(decoded.receipt.basis.position()).code,
-        "a redacted body still occupies its key and answers neither a replay nor a conflict");
-    redacted.extend_from_slice(&[0x22, 32]);
-    redacted.extend_from_slice(&[5; 32]);
-    assert_eq!(StoredReceipt::decode(&redacted, original.anchor, &AlignedRecordFacts).unwrap_err().code, invalid_record().code);
+    let mut fingerprintless = frozen;
+    fingerprintless.drain(50..84);
+    assert_eq!(StoredReceipt::decode(&fingerprintless, original.anchor, &AlignedRecordFacts).unwrap_err().code, invalid_record().code,
+        "a body always carries its fingerprint: erasure redacts a receipt row whole, never a body's fingerprint alone");
+    let redacted = super::receipts::Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
+    assert_eq!(redacted.body().unwrap_err().code, crate::ledger::retry_unverifiable(3).code,
+        "a redacted row still occupies its key and answers neither a replay nor a conflict");
     Ok(())
 }
 
@@ -140,11 +136,13 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
     use rtdb_typed::judge::judge_step::ReceiptStep;
 
     let stored = stored(&[4; 16]);
-    let digest = stored.fingerprint.digest().expect("a written receipt keeps its fingerprint");
+    let digest = stored.fingerprint;
     assert!(stored.compare(digest)?, "the first recorded outcome answers a matching retry");
     assert!(!stored.compare([0; 32])?, "another request under the key conflicts");
     assert_eq!(stored.decide(true, Some(digest), digest), ReceiptStep::KeyExpired, "a lapsed retention refuses before comparing");
     assert_eq!(stored.decide(false, None, digest), ReceiptStep::RetryUnverifiable { position: stored.receipt.basis.position() });
+    assert_eq!(super::receipts::decide_redacted(false, 3), ReceiptStep::RetryUnverifiable { position: 3 });
+    assert_eq!(super::receipts::decide_redacted(true, 3), ReceiptStep::KeyExpired, "a lapsed retention refuses a redacted row too");
     Ok(())
 }
 
@@ -159,7 +157,8 @@ fn frozen_fence_families_keep_their_descriptor_ids() {
 
 #[test]
 fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
-    let row = stored(&[4; 16]).row(Some([1; 32])).unwrap();
+    let units = BTreeSet::from([b"subject-unit".to_vec(), b"tenant-unit".to_vec()]);
+    let row = stored(&[4; 16]).row(Some([1; 32]), &units).unwrap();
     let id = row.id();
     assert_eq!(id, receipt_id(Some([1; 32]), &[4; 16]));
     let cells = row.cells();
@@ -170,11 +169,14 @@ fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     assert_eq!(cells.get(RECEIPT_NAMESPACE), Some(&Value::FixedSizeBinary(vec![1; 32])));
     assert_eq!(cells.get(RECEIPT_KEY), Some(&Value::Binary(vec![4; 16])));
     assert!(matches!(cells.get(RECEIPT_BODY), Some(Value::Binary(_))));
+    assert_eq!(crate::erased_units::row_units(cells.get(RECEIPT_UNITS)), units.iter().cloned().collect::<Vec<_>>(),
+        "the receipt row attaches the units it depends on, so the family mask redacts it");
+    assert_eq!(ReceiptRow::from_cells(&cells).unwrap().units, units);
 }
 
 #[test]
 fn an_unscoped_receipt_row_has_a_null_namespace() {
-    let row = ReceiptRow { namespace: None, key: vec![4; 16], encoded: vec![1], anchor: rtdb_value::id::Place::Home };
+    let row = ReceiptRow { namespace: None, key: vec![4; 16], encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new() };
     assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
 }
 
@@ -187,7 +189,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
     let anchor = Place::At(keys.place("", &EntityId::String("acme".into())));
     assert_eq!(anchor, Place::At([0x15, 0xb7, 0x45, 0x9a]));
-    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: b"attempt".to_vec(), encoded: vec![1], anchor };
+    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: b"attempt".to_vec(), encoded: vec![1], anchor, units: BTreeSet::new() };
     let table = keys.table(&rtdb_fold_core::temporal::time_map::receipts_table());
 
     let home = row(Place::Home);
@@ -234,7 +236,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
     let put = Effect::Delete { table: TableRef::new("app", "rows"), id: EntityId::Integer(1), valid: Interval::ALL };
     for effects in [vec![], vec![put]] {
         let tx = ResolvedTransact {
-            dated_units: Vec::new(),
+            receipt_units: Default::default(), dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
             effects: effects.clone(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
             request: Some(request(b"key")), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None,
@@ -299,7 +301,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
     use rtdb_history::Entry;
 
     let tx = ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
         effects: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
         request: Some(request(b"key")), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None,
@@ -521,7 +523,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
     );
 
     let mut tx = ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(&decoded.key), metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }],
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(stamped),
@@ -866,7 +868,7 @@ fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()
                 row_hash: keys.row_coordinate(&table, &key), column_coordinates: Default::default() }])?;
         let effects = vec![Effect::Put { table: table.clone(), valid: Interval::ALL,
             cells: StructFields::from([("_id".into(), Value::Binary(key.clone()))]) }];
-        Ok(ResolvedTransact { dated_units: Vec::new(), fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects,
+        Ok(ResolvedTransact { receipt_units: Default::default(), dated_units: Vec::new(), fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects,
             receipt_namespace: None, admitted_at: Timestamp(30), census_moment: Timestamp(30), request: None, adapter_frame: None,
             write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None,
             appended: Some(MetadataSections::routed(None, None, Some(addresses))) })
@@ -908,7 +910,7 @@ fn held_record(place: &[u8], key: &[u8], cell: rtdb_value::cell::Cell) -> Result
     let mut appended = MetadataSections::default();
     appended.row_addresses = Some(addresses);
     let tx = ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: effects.clone(),
         receipt_namespace: None, admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(request(b"key")),
         adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: Some(appended),
@@ -930,7 +932,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     );
     let state = TransactState::new(head.clone(), Arc::clone(&budget));
     let tx = |effects: Vec<Effect>| TransactionRecord::Tx(ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
         census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
@@ -1034,7 +1036,7 @@ fn ordered_erase_replay(
     meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(before, None, sources)?);
     let head = head.with_meta(Arc::new(meta));
     let record = ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::EraseVersions {
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
@@ -1133,7 +1135,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         })]),
     )]))?);
     let record = TransactionRecord::Tx(ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
         census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None,
         foreign_deadlines: Default::default(), kept_owner: None, appended: None,
@@ -1164,7 +1166,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
     let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::ContinuingRecord>> {
         let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
-            dated_units: Vec::new(),
+            receipt_units: Default::default(), dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
             census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         };
@@ -1506,7 +1508,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     let mut metadata = Metadata::default();
     metadata.set_custody_edep(Some(next), &effects);
     let tx = TransactionRecord::Tx(ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(&request.key) },
         metadata, receipt_namespace: Some(principal), effects,
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(request.canonical_request()?),
@@ -1810,7 +1812,7 @@ fn a_reaction_retirement_rides_only_the_frameless_sources_retired_refusal() -> R
     };
     let retired = Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code(), "retired");
     let record = |outcome: Outcome, frame: Option<Vec<u8>>| ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: Receipt { outcome, erasure: None, ..receipt(b"key") }, metadata: Metadata::default(),
         effects: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(30), census_moment: Timestamp(30),
         request: Some(request(b"key")), adapter_frame: frame, write_admission: None, receipt_elsewhere: false,

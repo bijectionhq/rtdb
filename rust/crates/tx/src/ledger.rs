@@ -316,7 +316,8 @@ pub fn read_receipt_status(
     let namespace = key.principal.as_namespace();
     let tagged = key.key.ledger_bytes();
     crate::transact::receipts::lookup_view(reads, head, facts, |view| {
-        let status = match view.receipt(namespace, &tagged)? {
+        // A redacted receipt was decided, but its outcome is erased: unverifiable at its position, never `NotDecided`.
+        let status = match view.receipt(namespace, &tagged)?.map(crate::transact::receipts::Retained::body).transpose()? {
             Some(stored)
                 if stored
                     .receipt

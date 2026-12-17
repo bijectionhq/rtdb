@@ -95,6 +95,26 @@ impl ReadSet {
     /// The bytes this read set charged to its admission.
     pub fn bytes(&self) -> usize { self.bytes }
 
+    /// Every erasure unit attached to a row version this set read (`spec/erasure.allium`
+    /// ReceiptsRedactWhatErasureCovers): what a decision over it, its guards, bounds, branch and refusal causes included,
+    /// can depend on. It over-approximates: every read version counts, not only the one a predicate selected, so a later
+    /// erase of any of them redacts the receipt rather than leaving a body that discloses it. Receipt rows and counts
+    /// carry no row units of their own and are not rows of the read.
+    pub fn read_units(&self) -> BTreeSet<Vec<u8>> {
+        let receipts = receipts_table();
+        let histories = self.points.iter().map(|((table, _), events)| (table, events.as_slice()))
+            .chain(self.ranges.iter().chain(&self.seeks)
+                .flat_map(|((table, _, _), rows)| rows.iter().map(move |(_, events)| (table, events.as_slice()))));
+        histories.filter(|(table, _)| **table != receipts)
+            .flat_map(|(table, events)| events.iter().filter_map(move |event| match &event.operation {
+                StoredOperation::Put(cells) => Some(rtdb_typed::erase::unit_columns(table).iter()
+                    .filter_map(|column| cells.get(*column)).flat_map(attached_units).collect::<Vec<_>>()),
+                _ => None,
+            }))
+            .flatten()
+            .collect()
+    }
+
     pub fn contains(&self, key: &ReadKey) -> bool {
         match key {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
@@ -252,8 +272,8 @@ impl ReadSet {
         self.clearance_seeds.get(&(key.table.clone(), range)).cloned().ok_or_else(miss)
     }
 
-    /// The receipt row at `anchor` visible at the cut, or `None` where there is none.
-    pub fn receipt(&self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<&StructFields<Value>>> {
+    /// The receipt row at `anchor` visible at the cut, its body or its redacted occupancy, or `None` where there is none.
+    pub fn receipt(&self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<ReceiptVersion<'_>>> {
         self.receipts.get(&(anchor, namespace.copied(), key.to_vec())).map(ReceiptRead::visible).ok_or_else(miss)
     }
 

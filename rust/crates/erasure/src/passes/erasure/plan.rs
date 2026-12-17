@@ -127,6 +127,9 @@ impl Erased<'_> {
             let held = rtdb_typed::model::legal_hold_definition().table;
             tables.insert(held.table_ref());
             tables.insert(rtdb_typed::seek::Index::Units.of(&held));
+            // A receipt attached to a closed unit keeps its slot and loses its body bytes (`spec/erasure.allium`
+            // ReceiptsRedactWhatErasureCovers): physical settlement covers the receipt ledger as it covers held copies.
+            tables.insert(rtdb_fold_core::temporal::time_map::receipts_table());
         }
         let routers = retired_router_sections(self.subjects);
         if !routers.is_empty() {
@@ -293,8 +296,12 @@ impl PageIndex for RootPages<'_, '_> {
     }
 }
 
+/// Whether `file` of `table` may hold a version an erase by unit reaches through its attachment rather than its ledger
+/// subjects: a held copy, or a receipt whose `_units` name a closed unit. A receipt file without attachment evidence may.
 pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
-    if closed_units.is_empty() || !(table.is_legal_hold() || rtdb_typed::seek::is_held_units(table)) {
+    let attached = table.is_legal_hold() || rtdb_typed::seek::is_held_units(table)
+        || *table == rtdb_fold_core::temporal::time_map::receipts_table();
+    if closed_units.is_empty() || !attached {
         return Ok(false);
     }
     file.require_held_unit_evidence(table)?;
@@ -615,6 +622,30 @@ mod tests {
             assert!(!may_hold_attachment_versions(&table, &file, &[absent.0]).unwrap());
             assert!(may_hold_attachment_versions(&table, &publication::File::default(), &[attached.0]).is_err());
         }
+    }
+
+    #[test]
+    fn a_receipt_file_attached_to_a_closed_unit_is_searched_and_its_versions_become_tombstones() {
+        use rtdb_fold_core::erasure::{EraseMark, Slot};
+
+        let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
+        let attached = UnitDigest::of(b"attached");
+        let absent = UnitDigest::of(b"absent");
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let mut units = rtdb_catalog::SegmentUnits::for_table(&receipts);
+        units.observe_unit(attached, &memory).unwrap();
+        let file = publication::File { unit_filter: Some(units.finish().unwrap().filter), ..Default::default() };
+        assert!(may_hold_attachment_versions(&receipts, &file, &[attached.0]).unwrap());
+        assert!(!may_hold_attachment_versions(&receipts, &file, &[absent.0]).unwrap());
+        assert!(may_hold_attachment_versions(&receipts, &publication::File::default(), &[attached.0]).unwrap(), "no evidence may hold");
+        assert!(!may_hold_attachment_versions(&receipts, &file, &[]).unwrap(), "an erase that closes no unit reaches no receipt");
+
+        let iid = Iid([5; 16]);
+        let version = EraseMark { time: Timestamp(12), version: 6, ordinal: 0 };
+        let subjects = ErasedSubjects { t_e: Timestamp(10), version: 3, tables: BTreeMap::new(), versions: BTreeMap::new() };
+        let selected = held_subjects(&subjects, &receipts, &BTreeMap::from([(iid, BTreeSet::from([version]))]));
+        assert_eq!(selected.slot(&receipts, iid, version.time, version.version, version.ordinal), Some(Slot::Tombstone),
+            "the receipt keeps its slot, so its key stays occupied once its body bytes are rewritten");
     }
 
     #[test]

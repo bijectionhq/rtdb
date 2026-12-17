@@ -70,7 +70,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let payload = [ADMISSION_DOMAIN, &resolution.admission()].concat();
     let request = CanonicalRequest(bind_custody_edep(payload, dependency));
     let tx = ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint,
         receipt,
         metadata,
@@ -99,6 +99,7 @@ impl ResolvedTransact {
 pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyResolution) -> Result<Option<Receipt>> {
     let (key, fingerprint) = resolution.retry();
     let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None) };
+    let stored = stored.body()?;
     if !stored.compare(fingerprint)? {
         return Err(crate::transact::receipts::conflicting_key());
     }

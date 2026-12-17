@@ -716,6 +716,11 @@ message TransactionRecord {
   TransactionAuthority authority = 12;
   reserved "escrow_authority";
   repeated DatedUnitAdmission dated_units = 14;
+  // The erasure units its receipt row depends on, as raw unit ids in strictly ascending order: the units of every row it
+  // writes and of every row its decision read, guards, bounds, its selected branch and its refusal causes included
+  // (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers). Its receipt row carries them as its `_units` attachment, so
+  // a family erase closing any of them redacts the receipt's body while the row keeps occupying its key.
+  repeated bytes receipt_units = 15;
 }
 
 // Original mint facts in the receipt's integrity-covered transaction batch.

@@ -1109,7 +1109,7 @@ guarantee LogicalErasure {
     -- law: C7 logical_erasure from C2 + C3; erasure, read, index.
     -- Work charges are outside this instance: erased bytes may still cost until physical settlement.
     -- Receipts: every retained-receipt answer follows transaction.allium's one receipt rule, and a status by key of a row whose body erasure removed discloses no outcome.
-    -- Open: a retained receipt whose applied delta depends on a row a later erase covers, while the receipt's own body survives, has no redaction law (M23 dependency half; 02/05).
+    -- A receipt whose write or read dependencies an erase covers is redacted whole and keeps occupying its key (erasure.allium ReceiptsRedactWhatErasureCovers, M23); Open: a refusal disclosing an aggregate read through a count is not covered (PROOF-TASKS P3-08-aggregate-refusal-disclosure).
     for p in ObserverPair:
         (p.instance == logical_erasure and p.left_public == p.right_public) implies
             (p.left_replies == p.right_replies and p.left_refusals == p.right_refusals and p.left_wakeups == p.right_wakeups)

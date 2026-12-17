@@ -61,7 +61,9 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if firing.is_some() {
         return Err(invalid_record());
     }
-    if let Some(stored) = &stored {
+    if let Some(retained) = stored {
+        // A redacted receipt still occupies the key: the request is unverifiable at its position, never executed again.
+        let stored = retained.body()?;
         if !stored.compare(request.retained_retry_fingerprint(stored.receipt.not_after)?)? {
             return Err(super::receipts::conflicting_key());
         }
@@ -147,7 +149,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     }
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let tx = ResolvedTransact {
-        dated_units: Vec::new(),
+        receipt_units: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };

@@ -21,9 +21,22 @@ pub(super) struct PredecessorView<'a> {
     adoption: AdoptionEvidence,
     binding_time: BindingTime,
     reaction_keys: BTreeMap<TableName, Vec<DeclaredReactionKey>>,
+    /// The units of every row version this view handed the judge, its guard selections included: what the decision's
+    /// receipt depends on ([`MemoryReceipt`]).
+    read_units: std::cell::RefCell<BTreeSet<UnitDigest>>,
 }
 
 impl<'a> PredecessorView<'a> {
+    /// The erasure units of every row the judge read through this view.
+    pub(super) fn read_units(&self) -> BTreeSet<UnitDigest> { self.read_units.borrow().clone() }
+
+    fn note<'r>(&self, table: &TableName, rows: impl IntoIterator<Item = &'r Row>) {
+        let mut units = self.read_units.borrow_mut();
+        for row in rows {
+            units.extend(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)));
+        }
+    }
+
     fn indexed_guard(
         db: &MemoryDatabase, predicate: &Predicate, since: Option<Version>, erased: &BTreeSet<UnitDigest>, scope: &ReaderScope,
     ) -> Result<IndexedGuardSelection, IndexedGuardError> {
@@ -108,7 +121,7 @@ impl<'a> PredecessorView<'a> {
         let scope = visibility.read_scope();
         let mut view = Self {
             db, reflected, family, erased, scope, principal, changes: Vec::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None, adoption, reaction_keys, binding_time,
+            units, observed_arm: None, adoption, reaction_keys, binding_time, read_units: Default::default(),
         };
         view.read_guards(submit.selection_guards());
         Ok(view)
@@ -131,6 +144,13 @@ impl<'a> PredecessorView<'a> {
     fn read_guards<'guard>(&mut self, guards: impl Iterator<Item = &'guard Guard>) {
         let Self { db, erased, scope, .. } = *self;
         let guards: Vec<_> = guards.collect();
+        // A guard's verdict, and any refusal or branch it selects, depends on the rows of its selection.
+        for predicate in guards.iter().filter_map(|guard| guard.predicate()) {
+            let Some(data) = db.state.tables.get(&predicate.table) else { continue; };
+            let rows: Vec<_> = data.selected_events(predicate).into_iter()
+                .flat_map(|events| data.visible(events, |event| event.erased(erased))).map(|(row, _)| row).collect();
+            self.note(&predicate.table, &rows);
+        }
         for (predicate, since) in guards.iter().filter_map(|guard| guard.indexed_basis()) {
             if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
             self.indexed_guards.entry((predicate.clone(), since)).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
@@ -217,7 +237,7 @@ impl Predecessor for PredecessorView<'_> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
     }
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> {
-        Ok(self.db.receipts.get(&(*principal, key.to_vec())).cloned())
+        Ok(self.db.receipts.get(&(*principal, key.to_vec())).map(|receipt| receipt.read(self.erased)))
     }
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
     fn declared_reaction_keys(&self, table: &TableName) -> &[DeclaredReactionKey] {
@@ -225,12 +245,16 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
-        Ok(self.versions(table, key)?.iter().find(|row| row.valid.contains(time)).cloned())
+        let row = self.versions(table, key)?.iter().find(|row| row.valid.contains(time)).cloned();
+        self.note(table, &row);
+        Ok(row)
     }
     fn versions(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Cow::Borrowed(&[])); };
         let Some(events) = data.rows.get(key) else { return Ok(Cow::Borrowed(&[])); };
-        Ok(Cow::Owned(data.visible(events, |event| event.erased(self.erased)).into_iter().map(|(row, _)| row).collect()))
+        let rows: Vec<_> = data.visible(events, |event| event.erased(self.erased)).into_iter().map(|(row, _)| row).collect();
+        self.note(table, &rows);
+        Ok(Cow::Owned(rows))
     }
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<VersionId, Refusal> {
         let data = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
@@ -260,18 +284,22 @@ impl Predecessor for PredecessorView<'_> {
     {
         let Some(data) = self.db.state.tables.get(&read.table) else { return Ok(None); };
         let Some(events) = data.rows.get(&read.key) else { return Ok(None); };
-        Ok(data.visible(events, |event| event.erased(self.erased)).into_iter()
+        let held = data.visible(events, |event| event.erased(self.erased)).into_iter()
             .find_map(|(row, event)| {
                 (row.valid.contains(read.time.0) && row.live_at(read.time.0))
                     .then(|| (rtdb_typed::submit::ScopedHolder::of(&row, event.owner, event.at), row))
-            }))
+            });
+        self.note(&read.table, held.as_ref().map(|(_, row)| row));
+        Ok(held)
     }
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         let Some(data) = self.db.state.tables.get(table) else { return Ok(Vec::new()); };
-        Ok(data.selected_events(predicate).into_iter().flat_map(|events| data.visible(events, |event| event.erased(self.erased)))
+        let rows: Vec<_> = data.selected_events(predicate).into_iter().flat_map(|events| data.visible(events, |event| event.erased(self.erased)))
             .filter(|(row, _)| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid))
-            .map(|(row, _)| Cow::Owned(row)).collect())
+            .map(|(row, _)| row).collect();
+        self.note(table, &rows);
+        Ok(rows.into_iter().map(Cow::Owned).collect())
     }
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError> {
         self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?

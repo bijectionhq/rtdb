@@ -56,11 +56,17 @@ impl TransactionRecord {
         }
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
+        // One encoding per set: strictly ascending, so every replica's receipt row and fold digest agree.
+        if !message.receipt_units.windows(2).all(|pair| pair[0] < pair[1]) {
+            return Err(invalid_record());
+        }
+        let receipt_units = message.receipt_units.into_iter().collect();
         let tx = ResolvedTransact {
             fingerprint: array(required(message.fingerprint, "a record's fingerprint")?, "fingerprint")?,
             receipt,
             metadata,
             dated_units,
+            receipt_units,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             write_admission: None,
             reaction_retirements: None,
@@ -183,6 +189,7 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         row_addresses: None,
         authority: None,
         dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
+        receipt_units: tx.receipt_units.iter().cloned().collect(),
     };
     Ok(with_extension(&tx.receipt, message.encode_to_vec()))
 }
@@ -860,7 +867,7 @@ mod tests {
                 reservation_guard: None, extension: None, admission: None,
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
-            metadata, effects, dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
+            metadata, effects, receipt_units: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
             request: Some(request), adapter_frame: None, write_admission: None, receipt_elsewhere: false, reaction_retirements: None, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         }
     }

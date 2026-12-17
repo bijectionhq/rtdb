@@ -386,6 +386,56 @@ rule FamilyReadAdmitsCommittedErase {
 -- A witness invalidation reports the registers and admitted masks of the owners it judged under the same held cut.
 -- The admitted masks include the committed family mask and closures already folded by the selected owners.
 
+---- Receipts under erasure (M23)
+
+-- A retained receipt row of rtdb$receipts carries its erasure dependencies as its _units attachment: the units of every row its transaction writes and of every row version its decision read.
+-- The read half covers the guards, bounds, selected branch and refusal causes the decision judged over rows.
+-- The leader binds the set from the decision's read set and written effects (tx ResolvedTransact::bind_receipt_units), and the transaction record carries it as TransactionRecord.receipt_units, so every replica writes the same receipt row and fold.
+-- The set over-approximates: every read version counts, not only the one a predicate selected, so an erase can redact a receipt whose outcome did not depend on the erased row, never the reverse.
+-- A receipt attachment is no application row's: it registers no unit at an anchor, owes no erase ledger entry, is never checked against closed units and counts in no written-unit set (tx record_effect::written_units).
+-- The embedded host keeps the same dependency set beside each retained receipt, the units of every row its predecessor view handed the judge and of every row it wrote, and reads it under the family's closed units.
+
+entity RedactedReceipt {
+    -- A receipt row as a reader finds it once the admitted family closure closes a unit it depends on.
+    occupies_key: Boolean
+    discloses_body: Boolean
+    retry_executes: Boolean
+    fingerprintless_body: Boolean
+
+    invariant StillOccupied {
+        -- A redacted receipt is never absent: a retry under its key answers RetryUnverifiable at its recorded position, or KeyExpired once its retention lapsed.
+        occupies_key and not retry_executes
+    }
+
+    invariant NoBodyDisclosed {
+        -- TxStatus, the ledger status read, a publication retry and an adapter retry disclose no outcome, fingerprint, branch or refusal of it.
+        not discloses_body
+    }
+
+    invariant BodyRemovedWhole {
+        -- Erasure removes a receipt body whole, never its fingerprint alone: every stored body carries its fingerprint.
+        not fingerprintless_body
+    }
+}
+
+rule ReceiptsRedactWhatErasureCovers {
+    -- The captured mask redacts a receipt row by its attachment exactly as an attached application put: the payload-free tombstone keeps its slot, position and system time.
+    -- A rewound receipt, one recorded above a restore's cap, is absent; a redacted receipt never is.
+    -- Physical purge searches rtdb$receipts files by attachment as it searches held copies, and patches each reached receipt version to a payload-free tombstone in its original slot.
+    -- Open: a refusal that discloses an aggregate read through a count or clearance key depends on rows without attachments, so no receipt unit covers it (P3-08-aggregate-refusal-disclosure).
+    when: ErasePassReached(masked)
+    ensures:
+        masked.slotted = true
+}
+
+---- Logical and physical completion
+
+-- Logical completion is the commit of the erase at the family root and its admission by each member's mask: from then no admitted read, receipt answer included, returns a version or a receipt body the erase covers.
+-- Physical completion is settlement: every page, derived file, held copy and receipt version the erase reaches is rewritten to a tombstone, superseded keys are destroyed in both key-home regions after their holders' leases, and EraseStatusAnswer.purged holds.
+-- A status that reports family_masked reports logical completion only; only purged reports physical completion, and neither implies the other's evidence.
+-- Log frames that carry erased payload are destroyed by covered segment drop, which punctures every frame record and tombstones the segment key in both regions (Logkeeper keyhome), not by the erase pass.
+-- Open: no rule bounds the covered drop of a segment holding a pre-erase frame by the erase's legal deadline, and the Log surface settles on logged masking punctures, so purged does not yet imply that such frames are destroyed (P3-08-log-frame-destruction-deadline).
+
 ---- R106 bulk closures
 
 -- The masking mark covers an optional bulk closure's content-addressed index of sorted digest pages and held digest set, after every referenced page is available.

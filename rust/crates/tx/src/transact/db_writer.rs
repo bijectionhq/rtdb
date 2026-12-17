@@ -32,7 +32,7 @@ use rtdb_typed::{
 };
 use crate::{record_effect::{Effect, KeptCount}, typed::derive::RowHistories};
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::{TransactionKey, TxId}, value::Value},
@@ -358,25 +358,27 @@ impl<'a> Reads<'a> {
         self.set.count(&key).ok_or_else(need_reads)
     }
 
-    /// The encoded receipt under `(namespace, key)` at `Home`, if one was ever recorded.
-    pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        Ok(self.receipt_at(Place::Home, namespace, key)?.map(|row| row.encoded))
-    }
-
-    /// The encoded receipt under `(namespace, key)` at `anchor`, if one was ever recorded.
     /// The iid `rtdb$receipts` keys `(anchor, namespace, key)` under in this head's lineage, as the prefetch reads it.
     pub(crate) fn receipt_iid(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Iid {
         self.lineage_keys.table(&receipts_table()).at(anchor, &anchored_receipt_id(anchor, namespace, key))
     }
 
-    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<ReceiptRow>> {
+    /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
+    /// erase left of it once it covered a unit the receipt depends on.
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<super::receipts::Retained<ReceiptRow>>> {
+        use rtdb_fold_persisted::persisted::ReceiptVersion;
+        use super::receipts::Retained;
         self.held(ReadKey::Receipt { anchor, namespace, key: key.to_vec() })?;
-        let Some(cells) = self.set.receipt(anchor, namespace.as_ref(), key)? else { return Ok(None); };
+        let cells = match self.set.receipt(anchor, namespace.as_ref(), key)? {
+            None => return Ok(None),
+            Some(ReceiptVersion::Redacted { position, system_time }) => return Ok(Some(Retained::Redacted { position, system_time })),
+            Some(ReceiptVersion::Body(cells)) => cells,
+        };
         let row = ReceiptRow::from_cells(cells)?;
         if (row.anchor, row.namespace, row.key.as_slice()) != (anchor, namespace, key) {
             return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
         }
-        Ok(Some(row))
+        Ok(Some(Retained::Body(row)))
     }
 
     /// The system time of the last batch at or below `position`, from `rtdb$batches` or the live tail.
@@ -1139,12 +1141,16 @@ fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<Table
 
 /// One `rtdb$receipts` row: its `_id` is `hash(namespace ‖ key)`, so a lookup is a point read. A row anchored at a
 /// place has `hash(namespace ‖ key) ‖ place` as its `_id` and is keyed at that place.
+/// Its `_units` attachment names the erasure units its receipt depends on: a family erase closing any of them redacts
+/// the row's body, never its occupancy (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers). The attachment is not
+/// an application row's: it registers no unit, owes no erase ledger entry and is never checked against closed units.
 #[derive(Clone)]
 pub(crate) struct ReceiptRow {
     pub(crate) namespace: Option<[u8; 32]>,
     pub(crate) key: Vec<u8>,
     pub(crate) encoded: Vec<u8>,
     pub(crate) anchor: Place,
+    pub(crate) units: BTreeSet<Vec<u8>>,
 }
 
 impl ReceiptRow {
@@ -1174,7 +1180,8 @@ impl ReceiptRow {
             Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, &key),
             _ => None,
         }.ok_or_else(invalid)?;
-        Ok(Self { namespace, key, encoded: binary(RECEIPT_BODY)?, anchor })
+        let units = crate::erased_units::row_units(cells.get(RECEIPT_UNITS)).into_iter().collect();
+        Ok(Self { namespace, key, encoded: binary(RECEIPT_BODY)?, anchor, units })
     }
 
     pub(crate) fn cells(self) -> StructFields<Value> {
@@ -1183,6 +1190,7 @@ impl ReceiptRow {
             (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
             (RECEIPT_KEY.into(), Value::Binary(self.key)),
             (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
+            (RECEIPT_UNITS.into(), Value::list(self.units.into_iter().map(Value::Binary).collect())),
         ])
     }
 
