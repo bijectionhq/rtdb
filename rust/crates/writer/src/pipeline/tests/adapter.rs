@@ -1652,6 +1652,9 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     };
     let origin = parked.forks().cold_fork_point(CHILD, from).await.unwrap();
     let filter = ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a", Some(b"c"))))]).unwrap();
+    let shifted = TimedCut { system_time: Timestamp(cut.system_time.0 + 1), ..cut };
+    let error = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, shifted, None).await.unwrap_err();
+    assert_eq!(error.code, rtdb_fold_persisted::errors::FORK_POSITION);
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();

@@ -180,6 +180,11 @@ impl ForkRoot {
         {
             return Err(malformed("An inherited loss cut requires an unprojected fork of another database"));
         }
+        if let (Some(image), ForkCut::Exact { position, time, .. }) = (&self.filtered, self.cut)
+            && (image.position, image.time) != (position, time)
+        {
+            return Err(malformed("The filtered catalog disagrees with the exact parent cut"));
+        }
         let time = match self.cut {
             ForkCut::Exact { time, .. } => Some(time),
             _ => self.as_of(),
@@ -1366,6 +1371,24 @@ mod tests {
             ..fork.clone()
         });
         assert_eq!(filtered.depth(), 0);
+        let ColdRoot::Fork(mut projected) = filtered.clone() else { unreachable!() };
+        for (position, time) in [(5, 6), (4, 5), (5, 5)] {
+            projected.cut = ForkCut::Exact { position, time: Timestamp(time), cap: Some(Timestamp(6)), valid_time: None };
+            let cold = ColdRoot::Fork(projected.clone());
+            if (position, time) == (5, 5) {
+                let encoded = cold.encode().unwrap();
+                assert_eq!(ColdRoot::decode(&encoded).unwrap(), cold);
+                let digest = projected.filtered.as_ref().unwrap().digest;
+                let start = encoded.windows(digest.len()).position(|bytes| bytes == digest).unwrap() + digest.len();
+                for offset in [start, start + 8] {
+                    let mut shifted = encoded.to_vec();
+                    shifted[offset..offset + 8].copy_from_slice(&6u64.to_be_bytes());
+                    assert!(ColdRoot::decode(&shifted).is_err());
+                }
+            } else {
+                assert!(cold.encode().is_err());
+            }
+        }
         for cold in [ColdRoot::Empty { window: DAY, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }

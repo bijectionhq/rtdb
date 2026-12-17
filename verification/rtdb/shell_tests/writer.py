@@ -709,8 +709,10 @@ class WriterShellTests(ShellCase):
             ("a filtered fork materializes the version selected by its parent fold",
              "origin.exact(), fork.valid_time(), fork.birth_time", "origin.exact(), None, fork.birth_time"),
             ("a filtered fork materializes the version selected by its parent fold",
-             "check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), cut)?;",
-             "check_filtered_cut(fork.parent, Some(Version(fork.at)), cut)?;"),
+             "check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), resolved)?;",
+             "check_filtered_cut(fork.parent, Some(Version(fork.at)), resolved)?;"),
+            ("a filtered fork materializes the version selected by its parent fold",
+             "if cut != resolved {", "if cut.basis != resolved.basis {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         for original in ("                        ForkCut::Exact { position, time, cap, valid_time: None }\n",

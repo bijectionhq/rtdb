@@ -609,6 +609,8 @@ rule RecordInPlaceRestore {
     -- A fork genesis signs the inherited version from the opened image and immediately follows its pinned LSN in the child log.
     -- The shared fork's first version lies above its inherited cut and every applicable birth cap.
     -- An exact or filtered birth root encodes its selected version independently of the checkpoint LSN.
+    -- Before copying rows, a filtered birth checks the supplied database, version and system time against the cut resolved from the registered parent.
+    -- A filtered catalog on an exact fork must name that same version and recorded time on both write and replay.
     -- A filtered birth applies the inclusive valid-time limit to inherited data before copying selected rows and deriving the child's index sections and census.
     -- Opening the committed projection checks its selected version against the folded ancestry.
     -- An unprojected child's authenticated birth reference keeps its parent catalog readable for that child after the original fork edge or root register is gone.

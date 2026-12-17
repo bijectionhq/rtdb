@@ -204,10 +204,11 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 /// History compares the selected data time and version to the root's own floors.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
 /// A valid-time limit clips inherited data before a child reads or materializes it.
+/// Returns the child head together with the recorded parent cut before rebasing it onto the child.
 pub async fn open_fork(
     database: Uuid, registered: RegisteredRetainedRoot, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
     valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs,
-) -> Result<HeadState> {
+) -> Result<(HeadState, Cut)> {
     let (through, root) = registered.identity();
     let pin = ForkPin { root_lsn: through, root, cap, exact };
     open_inherited_catalog(database, registered, pin, valid_time, birth_time, catalogs).await
@@ -234,7 +235,7 @@ pub async fn open_fork_basis(
     Ok((head, publish, selected))
 }
 
-async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRoot, pin: ForkPin, valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
+async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRoot, pin: ForkPin, valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs) -> Result<(HeadState, Cut)> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let parent = registered.database();
     let request = match (pin.exact, pin.cap) {
@@ -264,7 +265,7 @@ async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRo
     meta.census_fold_mut().start_moments(birth_time);
     let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
-    Ok(catalogs.following(head))
+    Ok((catalogs.following(head), cut))
 }
 
 pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalogs) -> Result<HeadState> {
@@ -274,7 +275,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
         let cap = fork.as_of();
         let exact = fork.cut.exact().map(|cut| (Version(cut.position), cut.time));
         let valid_time = fork.valid_time();
-        return open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await;
+        return open_fork(database, parent, cap, exact, valid_time, fork.birth_time, catalogs).await.map(|(head, _)| head);
     }
     open_projected_birth(database, fork, catalogs).await
 }
@@ -648,7 +649,7 @@ mod tests {
         let registered = RegisteredRetainedRoot::require(
             catalogs.store.as_ref(), PARENT, logkeeper_contract::Lsn(pin.root_lsn.0), pin.root,
         ).await?;
-        open_fork(CHILD, registered, pin.cap, pin.exact, None, Timestamp(900), catalogs).await
+        open_fork(CHILD, registered, pin.cap, pin.exact, None, Timestamp(900), catalogs).await.map(|(head, _)| head)
     }
 
     #[tokio::test]
