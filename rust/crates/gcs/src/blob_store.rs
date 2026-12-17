@@ -250,7 +250,7 @@ impl GcsBlobStore {
         }
         let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
         let status = response.status().as_u16();
-        if !response.status().is_success() {
+        if status != 200 {
             let text = response.text().await.unwrap_or_default();
             return Err(map_status(key, status, &text));
         }
@@ -897,8 +897,8 @@ impl BlobStore for GcsBlobStore {
                 url.query_pairs_mut().append_pair("pageToken", continuation.as_str());
             }
             let response = store.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
-            if !response.status().is_success() {
-                let status = response.status().as_u16();
+            let status = response.status().as_u16();
+            if status != 200 {
                 let text = response.text().await.unwrap_or_default();
                 return Err(map_status(prefix, status, &text));
             }

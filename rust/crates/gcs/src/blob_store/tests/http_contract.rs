@@ -214,6 +214,29 @@ async fn fixture_store(endpoint: &str) -> (Arc<GcsBlobStore>, ProviderProfile) {
 }
 
 #[tokio::test]
+async fn gcs_partial_pages_cannot_establish_absence() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", r#"{"location":"US","versioning":{"enabled":true}}"#).await;
+        for _ in 0..4 {
+            respond(&listener, "206 Partial Content", "", r#"{"kind":"storage#objects"}"#).await;
+        }
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("dir").unwrap();
+        let ctx = ReadContext::foreground();
+        let children = ChildRequest { limit: NonZeroUsize::new(1).unwrap(), cursor: None };
+        assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.list_versions(None, None, 1).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.list_page(None, None, 1, &ctx).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.list_children(&key, children, &ctx).await, Err(Error::Remote { .. })));
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[tokio::test]
 async fn gcs_erasure_checks_the_whole_listing_before_deleting_a_generation() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
