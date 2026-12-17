@@ -361,15 +361,6 @@ impl IndexHead {
         StructuralEpochView::new(self.structural_epochs.clone(), self.ancestors().is_empty())
     }
 
-    /// Checks `expected` against the structural epochs at this head ([`StructuralEpochs::check`]). Only an independent
-    /// root has a complete local erasure epoch, since an ancestor's mask can change it without a local commit: on a
-    /// database with ancestors an expectation of erasure is refused Unsupported, and a hit observes no erasure epoch.
-    pub fn check_structural_epochs(&self, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal> {
-        let independent = self.ancestors().is_empty();
-        expected.require_complete_erasure(independent)?;
-        self.structural_epochs.head().check(expected, independent)
-    }
-
     /// Advances the structural epochs `mask` names, by a change committed at this head's version.
     pub(crate) fn advance_structural_epochs(&mut self, mask: StructuralMask) {
         self.structural_epochs.advance(self.cut.basis.version(), mask);

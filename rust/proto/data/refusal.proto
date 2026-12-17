@@ -670,8 +670,7 @@ message Refusal {
     Empty configuration_drift = 157;
     // NOT_APPLIED: prepare the scoped verdict again from the current holder evidence.
     Empty scoped_evidence_moved = 158;
-    // NOT_APPLIED: the request's expect_epochs differs from the structural epochs in force at the read's cut or at the
-    // fresh write decision. A retry of an applied submit replays its receipt before any expectation is checked.
+    // NOT_APPLIED: the read's expect_epochs differs from the structural epochs in force at its cut.
     // Refresh what the changed epochs cover, then retry with the observed epochs.
     EpochMismatch epoch_mismatch = 159;
   }

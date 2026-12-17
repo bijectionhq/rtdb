@@ -1,5 +1,5 @@
-//! The structural epoch envelope of a typed read or submit: the caller's `expect_epochs`, the epochs a hit observed and
-//! the `EpochMismatch` refusal a miss answers (spec/read.allium, spec/transaction.allium).
+//! The structural epoch envelope of a typed read: the caller's `expect_epochs`, the epochs a hit observed and the
+//! `EpochMismatch` refusal a miss answers (spec/read.allium).
 
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_tx::adapter::{DomainBucket, DomainExpectation, DomainName, EpochExpectation, EpochMismatch, ObservedEpochs};
@@ -49,7 +49,7 @@ pub fn epochs_to_wire(expected: &EpochExpectation, observed: &ObservedEpochs) ->
     }
 }
 
-/// The refusal of a read or a fresh write decision whose expectation `expected` met `mismatch`.
+/// The refusal of a read whose expectation `expected` met `mismatch`.
 pub fn mismatch_reason(expected: &EpochExpectation, mismatch: &EpochMismatch) -> Reason {
     Reason::EpochMismatch(proto::refusal::EpochMismatch {
         expected: Some(expectation_to_wire(expected)),

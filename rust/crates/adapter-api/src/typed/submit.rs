@@ -248,7 +248,6 @@ pub fn submit_to_wire(
         report_work: false,
         fence_claims: Vec::new(),
         expected_incarnation: None,
-        expect_epochs: None,
     })
 }
 

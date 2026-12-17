@@ -2751,9 +2751,8 @@ mod tests {
                 bound_debits: Default::default(),
             },
         };
-        let body = |submit: &Submit, expect_epochs: proto::EpochExpectation| SubmitRequest {
-            expect_epochs: Some(expect_epochs),
-            ..rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, proto::SealKind::Covering, None).unwrap()
+        let body = |submit: &Submit| {
+            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, proto::SealKind::Covering, None).unwrap()
         };
 
         // A guessed expectation learns the intrinsic epochs in one round trip, naming exactly the entry that differed.
@@ -2780,7 +2779,7 @@ mod tests {
                 name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: Some(vec!["holder".into()]),
             }),
         });
-        match submitted(&mut client, body(&submit(1, vec![definition]), expect(Some(base.catalog), &[]))).await {
+        match submitted(&mut client, body(&submit(1, vec![definition]))).await {
             proto::submit_reply::Outcome::Applied(_) => {}
             other => panic!("the declaring submit applies, got {other:?}"),
         }
@@ -2789,10 +2788,10 @@ mod tests {
         let before = declared.cut.unwrap().position;
         let current = expect(None, &[(alice, Some(1))]);
 
-        // A submit under a matching expectation applies, advancing the bucket of its row and of its holder alice.
-        let applied = match submitted(&mut client, body(&submit(2, vec![put(b"g1", "alice")]), current.clone())).await {
+        // A put advances the bucket of its row and of its holder alice.
+        let applied = match submitted(&mut client, body(&submit(2, vec![put(b"g1", "alice")]))).await {
             proto::submit_reply::Outcome::Applied(applied) => applied,
-            other => panic!("the matching submit applies, got {other:?}"),
+            other => panic!("the put applies, got {other:?}"),
         };
 
         // A stale read is refused with the observed epochs and exactly alice's entry as changed.
@@ -2805,21 +2804,8 @@ mod tests {
         // Bob's bucket is isolated from alice's grant, and a read at the earlier cut checks that cut's epochs.
         let isolated = first_page(client.read(read(None, expect(None, &[(bob, Some(1))]))).await.unwrap()).await;
         assert_eq!(isolated.epochs.unwrap().domains[0].epoch, Some(1));
-        let historical = first_page(client.read(read(Some(before), current.clone())).await.unwrap()).await;
+        let historical = first_page(client.read(read(Some(before), current)).await.unwrap()).await;
         assert_eq!(historical.epochs.unwrap().domains[0].epoch, Some(1));
-
-        // An exact retry of the applied submit replays its receipt although its expectation is now stale.
-        match submitted(&mut client, body(&submit(2, vec![put(b"g1", "alice")]), current.clone())).await {
-            proto::submit_reply::Outcome::Applied(replayed) => assert_eq!(replayed.cut, applied.cut),
-            other => panic!("the retry replays its receipt, got {other:?}"),
-        }
-        // A fresh submit under the stale expectation is refused, takes no position, and reports the changed entry.
-        let fresh = match submitted(&mut client, body(&submit(3, vec![put(b"g1", "alice")]), current.clone())).await {
-            proto::submit_reply::Outcome::Refusal(refusal) => mismatch_of(refusal),
-            other => panic!("a stale fresh submit is refused, got {other:?}"),
-        };
-        assert_eq!(fresh.changed, Some(proto::EpochMask { catalog: false, erasure: false, domains: vec![0] }));
-        assert_eq!(fresh.observed.as_ref(), Some(&after));
 
         // The refreshed expectation hits at the applied cut.
         let refreshed = first_page(client.read(read(None, expect(None, &[(alice, Some(2))]))).await.unwrap()).await;
@@ -2836,9 +2822,9 @@ mod tests {
             ).await.unwrap();
         assert_eq!(overtaken.rows.cut.basis.position(), answered);
         for retry in 4..4 + 129u8 {
-            match submitted(&mut client, body(&submit(retry, vec![put(&[retry], "alice")]), expect(None, &[(alice, None)]))).await {
+            match submitted(&mut client, body(&submit(retry, vec![put(&[retry], "alice")]))).await {
                 proto::submit_reply::Outcome::Applied(_) => {}
-                other => panic!("an observing expectation never refuses a submit, got {other:?}"),
+                other => panic!("the put applies, got {other:?}"),
             }
         }
         let checked = crate::protocol::epochs::expectation(Some(&expect(None, &[(alice, Some(2))]))).unwrap().unwrap();

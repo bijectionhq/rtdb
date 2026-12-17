@@ -42,7 +42,7 @@ pub(super) struct DecisionInput<'a> {
     pub request: &'a GuardedWrite,
     pub prefetched: &'a mut Option<Prefetched>,
     pub order: TransactionOrder<'a>,
-    pub premises: rtdb_tx::adapter::FreshPremises<'a>,
+    pub premises: rtdb_tx::adapter::FreshPremises,
     pub preparation: Preparation,
     pub claims: &'a VerifiedClaims,
 }
@@ -202,7 +202,7 @@ impl Writes<'_> {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises,
     ) -> Result<Planned> {
         if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
             return Ok(Planned::Answer(receipt));
@@ -215,7 +215,7 @@ impl Writes<'_> {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises,
     ) -> Result<Planned> {
         self.decide_fresh_gated(request, order, claims, prefetched, premises, None).await
     }
@@ -227,7 +227,7 @@ impl Writes<'_> {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises,
         firing: Option<&rtdb_tx::transact::FiringRefusal>,
     ) -> Result<Planned> {
         let scope = order.authority();
@@ -769,7 +769,7 @@ impl WriterCore {
     }
 
     pub(in crate::pipeline) async fn apply_serial_transaction(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises,
     ) -> Result<SerialReceipt> {
         let mut attempts = 0usize;
         let mut resolved = loop {
@@ -805,7 +805,7 @@ impl WriterCore {
 
     /// Compares the receipt at the durable owner before admitting a fresh order.
     async fn retry_transaction(
-        &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>, prepared: Option<&Prefetched>,
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises, prepared: Option<&Prefetched>,
     ) -> Result<Option<Receipt>> {
         use rtdb_tx::transact::RetryVerdict;
         match order {
@@ -867,7 +867,7 @@ impl WriterCore {
     async fn resolve_serial_transaction(
         &mut self,
         request: &GuardedWrite,
-        order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
+        order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises,
     ) -> Result<SerialReceipt> {
         let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
         refreshed.map_err(Anomaly::with_prior_use_unknown)?;
@@ -907,7 +907,7 @@ impl WriterCore {
         &mut self,
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
-        premises: rtdb_tx::adapter::FreshPremises<'_>,
+        premises: rtdb_tx::adapter::FreshPremises,
         hold: Option<&HoldFence>,
         firing: Option<&rtdb_tx::transact::FiringRefusal>,
     ) -> Result<SerialReceipt> {

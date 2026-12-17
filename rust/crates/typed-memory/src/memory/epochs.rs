@@ -84,21 +84,4 @@ impl MemoryDatabase {
         expected.require_complete_erasure(independent)?;
         state.epochs.check(expected, independent)
     }
-
-    /// Orders the submit as [`MemoryDatabase::submit_ordered_with_erasure`] does, and decides it afresh only while the
-    /// epochs of the head it is decided over meet `epochs`. A retained receipt answers an exact retry, or refuses a reused
-    /// key, before the expectation is judged at all. A refused expectation applies nothing, records no receipt and leaves
-    /// the caller's reservation turn as it was, for the re-planned attempt.
-    pub fn submit_ordered_with_epochs(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&rtdb_typed::generation_floor::GenerationLease>,
-        epochs: &EpochExpectation,
-    ) -> Result<SubmitOrder, EpochRefusal> {
-        // Exclusive access to the database holds the checked head until the decision. A dropped database has no epochs to
-        // check, and its decision refuses.
-        if self.member.is_some() && !self.receipts.contains_key(&(principal, request.retry_key.clone())) {
-            self.check_structural_epochs(None, epochs)?;
-        }
-        Ok(self.submit_ordered_with_erasure(request, principal, visibility, time, order, cover, lease))
-    }
 }

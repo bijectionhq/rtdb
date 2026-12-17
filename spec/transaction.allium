@@ -919,31 +919,6 @@ entity TypedSubmitSession {
     }
 }
 
--- A Submit may carry `expect_epochs` (spec/writer.allium `StructuralEpochs`), which travels in the request body through every relay to the serving writer.
--- The writer compares the authenticated retry key with its retained receipt first, so an exact retry of an applied submit replays its committed receipt even after unrelated or related epochs advanced.
--- With no retained receipt, a fresh decision checks the expectation against the epochs of the head it is decided over, after every earlier decision of its group is staged.
--- A domain the decision head does not declare is refused Unsupported with effect NOT_APPLIED.
--- A mismatch is refused EpochMismatch with effect NOT_APPLIED, carrying the expectation, the observed epochs and exactly the entries that differ.
--- Neither takes a position or records a receipt, so a retry under the same key after a refresh decides fresh.
--- An expectation must name at least one entry, at most 256 domain entries and each domain and bucket below 64 at most once.
-
-entity AppendWithEpoch {
-    -- One Submit that carried an epoch expectation.
-    retained_receipt: Boolean
-    epochs_match_decision_head: Boolean
-    replayed: Boolean
-    refused_epoch_mismatch: Boolean
-    took_position: Boolean
-
-    invariant ARetainedReceiptReplaysBeforeAnyEpochCheck {
-        retained_receipt implies (replayed and not refused_epoch_mismatch)
-    }
-
-    invariant AFreshMismatchTakesNoPosition {
-        (not retained_receipt and not epochs_match_decision_head) implies (refused_epoch_mismatch and not took_position)
-    }
-}
-
 rule RefuseSubmitOverItsEnvelope {
     -- One submit is one batch and one log append; its envelope is the AppendEnvelope that Capabilities publishes.
     -- Counts: at most 2048 guards and 2048 mutations, half each of the 4096 records one Logkeeper append carries.
