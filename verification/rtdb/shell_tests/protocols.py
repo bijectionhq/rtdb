@@ -1617,7 +1617,7 @@ class ProtocolsShellTests(ShellCase):
              "guard\n                    .encoded_len()\n                    .saturating_sub(answer_recipe_bytes(guard))",
              ("guard.encoded_len()", "0")),
             ("row lowering still charges every named row to the admitted append bytes",
-             "let (rows, _) = append::decode_rows(request, append_bytes)?;",
+             "let (rows, _) = append::decode_rows_columnar(request, append_bytes)?;",
              ("let rows = typed_wire::submit_rows(&request.rows)?;",)),
             ("the shared row decoder charges each put in both arms against the admitted append and operation caps",
              "let mut charged = append_bytes;", ("let mut charged = 0;",)),

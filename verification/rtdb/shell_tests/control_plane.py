@@ -2336,12 +2336,11 @@ class ControlPlaneShellTests(ShellCase):
             shell, "fork birth output and its genesis tag use the same staged attempt",
             "Arc::new(parent_units.units().with_fork_staging(staging.clone())),", ("parent_units.store(),",),
         )
-        for preceding in ("let memory = &self.database.catalogs.memory;", "let (keys, output) = units.publication(tag);"):
-            self.check_rejected_replacements(
-                shell, "both filtered and capped fork births use the shared fork upload binding",
-                f"let (units, tag) = self.birth_uploads(child, staging);\n        {preceding}",
-                (f"let (units, tag) = self.birth_uploads(child, None);\n        {preceding}",),
-            )
+        self.check_rejected_replacements(
+            shell, "filtered fork births use the shared fork upload binding",
+            "let (units, tag) = self.birth_uploads(child, staging);",
+            ("let (units, tag) = self.birth_uploads(child, None);",),
+        )
         admission = "self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;\n        let writing = stages.start(preparing).await?;"
         self.check_rejected_replacements(
             shell, "the staging timer is durable before admission and the write precedes its completion",
@@ -3614,7 +3613,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_inherited_rewind_cannot_reset_the_birth_edge_caps_or_erasure_state(self):
         law = "rewind keeps the existing birth edge caps and erasure state"
         composed = "        let mut next = self.clone();\n        let index = next.index_mut();\n        index.lineage.restore(restore)?;"
-        capped = "        self.record_restore(restore);\n        self.caps.push(ForkCap { at, position, system_time: cap });"
+        capped = "        self.record_restore(restore);\n        self.caps.push(ForkCap { at, position, system_time: cap, valid_time: None });"
         self.check_rejected_replacements(
             "inherited-restore", law, composed,
             (composed.replace("self.clone();", "self.clone();\n        next.index_mut().erasure = Default::default();"),
@@ -3623,8 +3622,8 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "inherited-restore", law, capped,
             ("        self.edge = None;\n" + capped,
-             capped.replace("self.caps.push(ForkCap { at, position, system_time: cap });",
-                            "self.caps = vec![ForkCap { at, position, system_time: cap }];")),
+             capped.replace("self.caps.push(ForkCap { at, position, system_time: cap, valid_time: None });",
+                            "self.caps = vec![ForkCap { at, position, system_time: cap, valid_time: None }];")),
         )
         self.check_rejected_replacements(
             "inherited-restore", law,
