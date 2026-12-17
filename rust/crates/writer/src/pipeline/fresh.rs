@@ -7,7 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::seat::{SeatLifecycle, SeatStatus};
 use super::AppendAuthority;
 
-/// A database cut certified by the writer from a fresh Logkeeper round.
+/// A database cut certified by the serving writer from a fresh Logkeeper round or under its head lease.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadIndex(Cut);
 
@@ -37,6 +37,13 @@ impl SeatLifecycle<'_> {
         self.read_index_at(held, target)
     }
 
+    /// Certifies this writer's applied head under its head lease, or `None` once the lease has lapsed.
+    pub(super) async fn certify_leased_read_index(&mut self, scope: Option<ReadIndexScope>) -> Result<Option<ReadIndex>> {
+        let held = self.admit_read_index(scope)?;
+        let Some(target) = self.confirm_leased().await? else { return Ok(None) };
+        self.read_index_at(held, target).map(Some)
+    }
+
     fn admit_read_index(&self, scope: Option<ReadIndexScope>) -> Result<AppendAuthority> {
         let held = self.database.authority()?;
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
@@ -57,6 +64,22 @@ impl SeatLifecycle<'_> {
         self.database.require_authority(held)?;
         let version = self.database.state().stream.version(target)?;
         Ok(ReadIndex(Cut::new(self.database.database_id(), version.0)))
+    }
+
+    /// Confirms a linearizable read at this serving writer's applied head under its clock-bounded head lease, with no
+    /// Logkeeper round, or answers `None` when the lease no longer holds and the caller confirms through a fresh round.
+    ///
+    /// The actor reaches the read between append groups, so its applied head covers every batch sent before the read was
+    /// invoked. A held lease ([`rtdb_log::segment_log::SeatedLog::has_head_lease`]) means no successor can have fenced
+    /// this segment yet: the lease runs from the send of the latest quorum-acknowledged append and ends one quiet window
+    /// later, shortened by the clock-rate drift margin, so that applied head is the database's latest commit.
+    pub(super) async fn confirm_leased(&mut self) -> Result<Option<Lsn>> {
+        self.database.require_locally_clear()?;
+        if self.database.authority().is_err() { return Ok(None) }
+        if self.database.db_log.seat().is_none_or(|seat| seat.has_head_lease().is_none()) { return Ok(None) }
+        let target = self.database.state().head;
+        self.settle_confirmed_read().await?;
+        Ok(Some(target))
     }
 
     /// Answers a fresh read at `cut`, which a round sent after the read was invoked returned.

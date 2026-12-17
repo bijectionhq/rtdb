@@ -2534,6 +2534,31 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
 }
 
 #[tokio::test]
+async fn a_leased_confirmation_answers_the_applied_head_only_while_the_lease_holds() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let mut leased = None;
+    for key in 1..=20 {
+        writer.apply_transaction(&put(key, i64::from(key), "renews the lease")).await.unwrap();
+        let applied = writer.state().head;
+        if let Some(confirmed) = writer.seat_lifecycle().confirm_leased().await.unwrap() {
+            leased = Some((confirmed, applied));
+            break;
+        }
+    }
+    let (confirmed, applied) = leased.expect("the head lease held through a confirmation");
+    assert_eq!(confirmed, applied);
+
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(writer.db_log.seat().unwrap().has_head_lease().is_none());
+    assert_eq!(writer.seat_lifecycle().confirm_leased().await.unwrap(), None);
+
+    let mut reader = cell.reader(DATABASE).await;
+    assert_eq!(reader.seat_lifecycle().confirm_leased().await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_fresh_cut_already_covered_by_the_reader_does_not_rewind_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

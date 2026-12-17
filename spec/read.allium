@@ -2,6 +2,9 @@
 -- Concurrent writer-head reads may share a confirmation only when it begins after every participant joined.
 -- A later caller waits for the next round and a failed confirmation cannot use a follower or replayed head.
 -- Concurrent floor-in-force reads share linearizable single-flight rounds under the same rule.
+-- A serving writer holding its clock-bounded head lease confirms a linearizable read or certifies a read index at its applied head between append groups, with no Logkeeper round.
+-- The lease runs from the send of the writer's latest quorum-acknowledged append for one quiet window less the clock-rate drift margin, and a successor's fence needs a full quiet window, so no successor commit can exist while the lease holds.
+-- The writer checks the lease as it reaches the read, and a lapsed lease, an observed fence or an unknown append outcome sends the read to a fresh round instead.
 -- Each caller applies its own admission, visibility and erasure checks to the captured head.
 -- An evidenced read opens the Exact frame at the admitted aligned cut.
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,

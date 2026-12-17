@@ -456,8 +456,11 @@ class TransactionShellTests(ShellCase):
     def test_unsharded_admission_uses_the_committed_family_mask_without_resolution(self):
         for shell, law, original, mutants in (
             ("erased-units", "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
-             "        self.database.erasure_work().refresh_ledgers_now().await?;\n        Ok(cut.position())",
+             "        self.settle_confirmed_read().await?;\n        Ok(cut.position())",
              ("        Ok(cut.position())",)),
+            ("erased-units", "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
+             "        self.database.erasure_work().refresh_ledgers_now().await\n    }",
+             ("        Ok(())\n    }",)),
             ("captured-erasure", "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)",
              "            rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh,\n        ).await\n    }",
              ("            rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,\n        ).await\n    }",
@@ -1556,8 +1559,8 @@ class TransactionShellTests(ShellCase):
         shell = "erased-units"
         for law, original, replacement in (
             ("fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
-             "self.database.erasure_work().refresh_ledgers_now().await?;\n        Ok(cut.position())",
-             "self.database.erasure_work().refresh_ledgers().await?;\n        Ok(cut.position())"),
+             "self.database.erasure_work().refresh_ledgers_now().await\n    }",
+             "self.database.erasure_work().refresh_ledgers().await\n    }"),
             ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",
              "if ledger.is_erased(unit)? {", "if false && ledger.is_erased(unit)? {"),
             ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",

@@ -480,10 +480,16 @@ The evidence route receives the admitted database and typed queries, and opens t
 
 ## Read consistency
 
-For a single-stream read index, `WriterHandle::certify_read_index` takes one shared Logkeeper freshness round and passes its result to the writer's ordering task.
+A serving writer that holds its head lease (`SeatedLog::has_head_lease`) confirms a linearizable read without any Logkeeper round.
+`WriterHandle::confirm_read`, `certify_read_index` and `planned_head` send a `LeasedRead` to the writer's ordering task, which reaches it between append groups, checks the lease again and answers at its applied head (`SeatLifecycle::confirm_leased`).
+The lease runs from the send of the latest quorum-acknowledged append for one quiet window less the clock-rate drift margin, and a successor's fence needs a full quiet window, so the applied head is the database's latest commit while it holds.
+A lease that lapsed before the task reached the read answers `None`, and the caller confirms the same read through a fresh round.
+A writer that has observed a fence or an unknown append outcome holds no lease.
+
+Without a lease, a single-stream read index (`WriterHandle::certify_read_index`) takes one shared Logkeeper freshness round and passes its result to the writer's ordering task.
 Requests join the next round until it is sent, and a request that arrives during a probe waits for the next round.
 The writer checks its tenure, segment and applied prefix, then translates the probe's position onto the database's version line.
-The resulting `ReadIndex` names the position that the probe observed even if the writer has since advanced.
+The resulting `ReadIndex` names the position that the probe observed, or the applied head under a lease, even if the writer has since advanced.
 A followed attachment accepts the certified cut for its own database through `ReplicaRead::from_read_index` and uses the same exact-applied path as a caller's exact read.
 Its live-floor and family-closure admission also applies to the certified cut.
 The authenticated pool relay admits `Data.Read` under the caller's own credentials.

@@ -1728,8 +1728,11 @@ class ProtocolsShellTests(ShellCase):
              "        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex",
              ("        let _ = self.fresh_cut().await?;\n        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex",)),
             ("the writer certifies the round target under the confirmed seat",
-             "        let target = self.confirm_cut(cut).await?;\n        self.database.require_authority(held)?;",
-             ("        let target = cut.position();",)),
+             "        let target = self.confirm_cut(cut).await?;\n        self.read_index_at(held, target)",
+             ("        let target = cut.position();\n        self.read_index_at(held, target)",)),
+            ("the writer certifies the round target under the confirmed seat",
+             "        self.database.require_authority(held)?;\n",
+             ("",)),
             ("the writer certifies the round target under the confirmed seat",
              "let version = self.database.state().stream.version(target)?;",
              ("let version = self.database.state().stream.version(self.database.state().head)?;",)),
@@ -1755,6 +1758,33 @@ class ProtocolsShellTests(ShellCase):
             ("a landing clears only its own sent or queued round",
              "            rounds.next = None;",
              ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_a_leased_read_confirms_only_under_the_actors_own_head_lease(self):
+        shell = "certified-read-index"
+        for law, original, replacements in (
+            ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
+             "        if self.database.db_log.seat().is_none_or(|seat| seat.has_head_lease().is_none()) { return Ok(None) }\n",
+             ("",)),
+            ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
+             "is_none_or(|seat| seat.has_head_lease().is_none())",
+             ("is_some_and(|seat| seat.has_head_lease().is_none())",)),
+            ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
+             "        if self.database.authority().is_err() { return Ok(None) }\n",
+             ("",)),
+            ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
+             "        self.settle_confirmed_read().await?;\n        Ok(Some(target))",
+             ("        Ok(Some(target))",)),
+            ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
+             "let Some(target) = self.confirm_leased().await? else { return Ok(None) };",
+             ("let target = self.database.state().head;",)),
+            ("a linearizable read is offered to the head lease while the published seat holds it and otherwise takes the shared fresh round",
+             "        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ConfirmRead { cut, reply }))).await",
+             ("        Err(super::fresh::unprobed())",)),
+            ("a linearizable read is offered to the head lease while the published seat holds it and otherwise takes the shared fresh round",
+             "snapshot.seat.has_head_lease().is_some()",
+             ("snapshot.seat.has_head_lease().is_none()",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

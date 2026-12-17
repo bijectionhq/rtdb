@@ -940,19 +940,43 @@ impl WriterHandle {
             .await.map(Some)
     }
 
-    /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
-    /// outside the submission queue; the cut it returns is then confirmed between commit groups, and the read returns
-    /// only once the database covers every commit (`SeatLifecycle::confirm_cut`). Answers the position the round
-    /// answered at, which the read is at or above ([`rtdb_log::FreshCut::position`]).
+    /// Admits a linearizable read under the seal and answers the log position it is confirmed at.
+    ///
+    /// A serving writer holding its head lease confirms the read between commit groups at its applied head with no
+    /// Logkeeper round (`SeatLifecycle::confirm_leased`). Otherwise, or once the lease lapses before the actor reaches
+    /// the read, its fresh round is shared with every concurrent read and runs outside the submission queue; the cut it
+    /// returns is then confirmed between commit groups, and the read returns only once the database covers every commit
+    /// (`SeatLifecycle::confirm_cut`), at the cut the round answered at ([`rtdb_log::FreshCut::position`]).
     pub async fn confirm_read(&self) -> Result<Lsn> {
+        if let Some(position) = self.leased(ports::LeasedRead::Confirm).await? { return Ok(position) }
         let cut = self.fresh_cut().await?;
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ConfirmRead { cut, reply }))).await
     }
 
-    /// Certifies the exact cut of the shared fresh round under the current writer.
+    /// Certifies the exact cut of the writer's applied head under its head lease, or else of the shared fresh round,
+    /// under the current writer.
     pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<super::ReadIndex> {
+        let leased_scope = scope.as_ref().map(|scope| rtdb_typed::read::ReadIndexScope { epoch: scope.epoch, pool: scope.pool.clone() });
+        let leased = self.leased(|reply| ports::LeasedRead::CertifyReadIndex { scope: leased_scope, reply }).await?;
+        if let Some(index) = leased { return Ok(index) }
         let cut = self.fresh_cut().await?;
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex { cut, scope, reply }))).await
+    }
+
+    /// Whether the serving writer's last published seat holds its clock-bounded head lease now. The actor checks the
+    /// lease again as it reaches a leased read; this check only spares a lapsed lease the actor hop.
+    fn holds_head_lease(&self) -> bool {
+        self.snapshot.borrow().as_ref().is_some_and(|snapshot| snapshot.seat.has_head_lease().is_some())
+    }
+
+    /// Confirms `read` under the head lease, or answers `None` when the lease does not hold and the caller takes a fresh
+    /// round instead.
+    async fn leased<T>(&self, read: impl FnOnce(Reply<Option<T>>) -> ports::LeasedRead) -> Result<Option<T>> {
+        if !self.holds_head_lease() { return Ok(None) }
+        let answer = self.request(|reply| Submission::Control(Box::new(ports::WriterControl::Leased(read(reply))))).await?;
+        tracing::debug!(target: "rtdb::writer::commit", lease_reads = u64::from(answer.is_some()),
+            lapsed_lease_reads = u64::from(answer.is_none()));
+        Ok(answer)
     }
 
     /// The cut of a fresh round sent after this call (`FreshProbe::cut`).
@@ -969,6 +993,16 @@ impl WriterHandle {
     /// The confirmed head, and a publisher of what is built over it, planned against the chain's ledgers as the head's
     /// masks hold them.
     pub async fn planned_head(&self) -> Result<(HeadState, PlannedPublisher<'_>)> {
+        let (head, mark) = match self.leased(ports::LeasedRead::PlannedHead).await? {
+            Some(leased) => leased,
+            None => self.fresh_planned_head().await?,
+        };
+        Ok((head, self.planned(mark)))
+    }
+
+    /// The head confirmed by a fresh round: the published committed prefix when it covers the round's cut, otherwise
+    /// the actor's applied head once it confirms that cut between commit groups.
+    async fn fresh_planned_head(&self) -> Result<(HeadState, rtdb_fold_core::erasure::LedgerMark)> {
         let started = self.monotonic.now();
         let cut = self.fresh_cut().await?;
         let confirmed = self.monotonic.now();
@@ -981,7 +1015,7 @@ impl WriterHandle {
         tracing::debug!(target: "rtdb::writer::commit", direct,
             fresh_cut_us = confirmed.saturating_duration_since(started).as_micros() as u64,
             head_barrier_us = self.monotonic.now().saturating_duration_since(confirmed).as_micros() as u64);
-        Ok((head, self.planned(mark)))
+        Ok((head, mark))
     }
 
     /// Settles and withdraws the writer between append groups; the caller then ends the writer epoch.

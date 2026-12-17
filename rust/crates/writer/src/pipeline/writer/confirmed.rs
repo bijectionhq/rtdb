@@ -101,4 +101,59 @@ mod tests {
         assert!(handle.confirmed_prefix(cut).await.unwrap().is_none());
         assert!(handle.read_masks().await.unwrap().unresolved().is_empty());
     }
+
+    fn withdraw_probe(handle: &WriterHandle) {
+        *handle.fresh.lock().unwrap() = None;
+    }
+
+    /// Answers `read` with the fresh probe withdrawn, so only a lease confirmation can answer it, renewing the head lease
+    /// with a write before each attempt and retrying only an attempt whose lease lapsed under load.
+    async fn under_lease<T>(
+        handle: &WriterHandle, keys: std::ops::RangeInclusive<u8>, mut read: impl FnMut(&WriterHandle) -> futures::future::BoxFuture<'_, Result<T>>,
+    ) -> (Receipt, T) {
+        for key in keys {
+            let receipt = handle.transact(put(key, i64::from(key), "renews the lease")).await.unwrap();
+            withdraw_probe(handle);
+            match read(handle).await {
+                Ok(answer) => return (receipt, answer),
+                Err(error) if error.code == crate::errors::FRESH_UNPROBED && !handle.holds_head_lease() => continue,
+                Err(error) => panic!("a leased read failed: {error:?}"),
+            }
+        }
+        panic!("the head lease never held through a read")
+    }
+
+    #[tokio::test]
+    async fn a_leased_writer_confirms_linearizable_reads_without_a_fresh_round() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+
+        let (receipt, position) = under_lease(&handle, 1..=20, |handle| Box::pin(handle.confirm_read())).await;
+        assert!(position.0 >= receipt.basis.position());
+        let (receipt, index) = under_lease(&handle, 21..=40, |handle| Box::pin(handle.certify_read_index(None))).await;
+        assert!(index.basis() >= receipt.basis);
+        let (receipt, head) = under_lease(&handle, 41..=60, |handle| Box::pin(handle.confirmed_head())).await;
+        assert_eq!(head.cut().basis, receipt.basis);
+    }
+
+    #[tokio::test]
+    async fn a_lapsed_lease_confirms_linearizable_reads_through_a_fresh_round() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+        let receipt = handle.transact(put(1, 1, "committed")).await.unwrap();
+        for _ in 0..20 {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            if handle.holds_head_lease() { continue }
+            assert!(handle.confirm_read().await.unwrap().0 >= receipt.basis.position());
+            assert_eq!(handle.confirmed_head().await.unwrap().cut().basis, receipt.basis);
+            if handle.holds_head_lease() { continue }
+            withdraw_probe(&handle);
+            if let Err(error) = handle.confirm_read().await {
+                return assert_eq!(error.code, crate::errors::FRESH_UNPROBED);
+            }
+        }
+        panic!("the writer's own appends never let its head lease lapse")
+    }
 }

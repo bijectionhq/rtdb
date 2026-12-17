@@ -40,6 +40,7 @@ pub(super) enum WriterControl {
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
+    Leased(LeasedRead),
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
     TxStatusAt {
         key: Vec<u8>, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
@@ -202,6 +203,39 @@ pub(super) enum AfterCutControl {
     DropJobSegments(AppendAuthority, Box<SegmentEvidence>, Reply<()>),
 }
 
+/// A linearizable read confirmed under the serving writer's head lease instead of a fresh Logkeeper round.
+/// Each reply is `None` when the lease no longer holds as the actor reaches the read, and the caller then confirms the
+/// same read through a fresh round.
+pub(super) enum LeasedRead {
+    Confirm(Reply<Option<Lsn>>),
+    CertifyReadIndex { scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<Option<super::super::ReadIndex>> },
+    PlannedHead(Reply<Option<(HeadState, rtdb_fold_core::erasure::LedgerMark)>>),
+}
+
+impl LeasedRead {
+    async fn execute(self, db: &mut WriterCore, status: &Observations) {
+        match self {
+            Self::Confirm(reply) => {
+                let result = db.seat_lifecycle().confirm_leased().await;
+                finish(db, status, reply, result);
+            }
+            Self::CertifyReadIndex { scope, reply } => {
+                let result = db.seat_lifecycle().certify_leased_read_index(scope).await;
+                finish(db, status, reply, result);
+            }
+            Self::PlannedHead(reply) => {
+                let result = async {
+                    if db.seat_lifecycle().confirm_leased().await?.is_none() { return Ok(None) }
+                    let head = db.state().capture_basis(db.head())?;
+                    Ok(Some((head, db.erasure_reader.mark())))
+                }
+                .await;
+                finish(db, status, reply, result);
+            }
+        }
+    }
+}
+
 fn finish<T>(db: &WriterCore, status: &Observations, reply: Reply<T>, result: Result<T>) {
     status.publish(db);
     let _ = reply.send(result);
@@ -226,6 +260,7 @@ impl WriterControl {
                 let result = db.seat_lifecycle().confirm_cut(cut).await;
                 finish(db, status, reply, result);
             }
+            Self::Leased(read) => read.execute(db, status).await,
             Self::CertifyReadIndex { cut, scope, reply } => {
                 let result = db.seat_lifecycle().certify_read_index(cut, scope).await;
                 finish(db, status, reply, result);
