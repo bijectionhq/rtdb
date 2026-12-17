@@ -10,6 +10,7 @@ use rtdb_geometry::{
 };
 use rtdb_index::section::{IndexRead, SignedEntry};
 use rtdb_value::{
+    coord::Version,
     error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult},
     index_key::{KeyRange, skip_ordered_field, split_ordered_place},
     place::row_key,
@@ -18,13 +19,16 @@ use rtdb_value::{
 use rtdb_index::{projection::VersionId, derive::sliced_entry_key, spatial::{LeafRange, PointRegion, point_leaves}};
 use crate::{index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes}, model::{F64, IndexKind, Row, TableDef, Value}};
 
-use super::{Query, RankedWindow, Shape, ranked::Rank};
+use super::{Query, RankedWindow, Shape, ranked::{Rank, RankedPosition}};
 
 pub const MAX_WKB_BYTES: usize = 1 << 20;
 /// The first ring a distance read seeks, in metres, unless its continuation already lies farther out.
 const FIRST_REACH_M: f64 = 1_000.0;
 /// Each further ring's radius over the previous one.
 const RING_GROWTH: f64 = 4.0;
+/// The index entries an unrestricted read inspects, or the visible rows a label-restricted one keeps, before a region
+/// page ends at its continuation and a distance read is refused.
+pub const MAX_SPATIAL_CANDIDATES: usize = 1 << 16;
 
 /// The WGS84 positions a spatial read selects. `Within` and `Intersects` are regions: their hits score zero and keep
 /// the order of the index's leaf cells. `Near` and `Knn` rank by geodesic distance in metres.
@@ -48,7 +52,7 @@ pub struct SpatialProbe<'a> {
     /// The geometry work an unrestricted read may still spend on exact predicates.
     work: GeometryWork,
     prefixes: Vec<Vec<Value>>,
-    partition_width: usize,
+    partitions: Vec<String>,
     inspected: usize,
     /// The leaves of the current ring not sought by an earlier one.
     leaves: Vec<LeafRange>,
@@ -58,6 +62,9 @@ pub struct SpatialProbe<'a> {
     /// The current ring's radius in metres, for a distance area.
     reach: Option<f64>,
 }
+
+/// Where one index entry stands in a region's leaf order: its cell, row id and place.
+pub type LeafOrder<'e> = (u64, &'e [u8], &'e [u8]);
 
 /// What one index entry is to a spatial read.
 pub enum SpatialPosting {
@@ -77,10 +84,13 @@ impl<'a> SpatialProbe<'a> {
         let prefixes = spatial_prefixes(&projection.partitions, query.predicate.row_filter())
             .ok_or("A spatial read must fix every partition field within the prefix bound")?;
         Ok(Self {
-            query, column, area: area.prepare()?, work: GeometryWork::default(), prefixes, partition_width: projection.partitions.len(), inspected: 0,
+            query, column, area: area.prepare()?, work: GeometryWork::default(), prefixes, partitions: projection.partitions, inspected: 0,
             leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None,
         })
     }
+
+    /// Whether the read is a region, whose hits score zero and rank by leaf cell.
+    pub fn is_region(&self) -> bool { self.area.is_region() }
 
     /// Covers the area for a section read: its envelope and its first ring.
     pub fn cover(&mut self) {
@@ -100,6 +110,64 @@ impl<'a> SpatialProbe<'a> {
             let prefix = ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values");
             self.leaves.iter().map(move |leaves| leaves.keys(&prefix))
         })
+    }
+
+    /// A region's leaf ranges in leaf order. A region seeks them all at once from its continuation's cell.
+    pub fn region_leaves(&self) -> Vec<LeafRange> { self.leaves.clone() }
+
+    /// The posting ranges of one leaf range at `place`, one per partition tuple.
+    pub fn leaf_ranges<'p>(&'p self, place: &'p [u8], leaves: LeafRange) -> impl Iterator<Item = KeyRange> + 'p {
+        self.prefixes.iter().map(move |prefix| {
+            leaves.keys(&ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values"))
+        })
+    }
+
+    /// An entry's place in a region's leaf order.
+    pub fn leaf_order<'e>(&self, entry: &'e SignedEntry) -> ReadResult<LeafOrder<'e>> {
+        let (place, leaf, id, _) = self.split(entry)?;
+        Ok((leaf, id, place))
+    }
+
+    /// The continuation of a region page that ends after the entry at `order`, whatever its version and valid slice.
+    pub fn region_cut(&self, (cell, id, place): LeafOrder<'_>) -> RankedPosition {
+        RankedPosition {
+            table: None, score: F64(0.0), cell, id: id.to_vec(), place: place.to_vec(),
+            version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
+        }
+    }
+
+    /// Spends one unit of a region read's work: an inspected entry, or a kept visible row under labels.
+    /// False once the read has spent its bound; the page then ends at its last inspected entry or kept row.
+    pub fn spend(&mut self) -> bool {
+        if self.inspected == MAX_SPATIAL_CANDIDATES { return false; }
+        self.inspected += 1;
+        true
+    }
+
+    /// The cell of a live row's index entry, where this read seeks it: its partition is one the read fixes and its
+    /// point lies in the leaves the read covers. Replay walks these entries in leaf order as the read did.
+    pub fn sought_cell(&self, row: &Row) -> Option<u64> {
+        let Some(Value::Point { lon, lat }) = row.columns.get(self.column) else { return None };
+        if !point(lon.0, lat.0) { return None; }
+        let tuple = self.partitions.iter()
+            .map(|field| row.columns.get(field).cloned().unwrap_or(Value::Null)).collect::<Vec<_>>();
+        let key = ordered_tuple_key(&row.place, &tuple)?;
+        if !self.prefixes.iter().any(|prefix| ordered_tuple_key(&row.place, prefix).is_some_and(|sought| sought == key)) {
+            return None;
+        }
+        let leaf = cells::leaf_of([lon.0, lat.0]).raw();
+        self.leaves.iter().any(|leaves| (leaves.first..=leaves.last).contains(&leaf)).then_some(leaf)
+    }
+
+    /// An entry's place, leaf cell, row id and payload.
+    fn split<'e>(&self, entry: &'e SignedEntry) -> ReadResult<(&'e [u8], u64, &'e [u8], &'e [u8])> {
+        let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
+        let (place, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
+        for _ in 0..self.partitions.len() { rest = skip_ordered_field(rest).ok_or_else(corrupt)?; }
+        let (leaf, rest) = rest.split_first_chunk::<8>().ok_or_else(corrupt)?;
+        let (id, rest) = split_ordered_place(rest).ok_or_else(corrupt)?;
+        if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
+        Ok((place, u64::from_be_bytes(*leaf), id, &entry.payload))
     }
 
     /// The posting ranges every ring can seek at `place`, one per partition tuple.
@@ -130,22 +198,20 @@ impl<'a> SpatialProbe<'a> {
     }
 
     /// Judges one entry of a range this read sought, in the range's order.
+    /// A distance read spends its work here; a region's caller spends it in leaf order, before the posting.
     pub fn posting<R: Clone>(
         &mut self, entry: &SignedEntry, window: &RankedWindow<'_, R>, unrestricted: bool,
     ) -> ReadResult<SpatialPosting> {
-        if unrestricted { self.charge_candidate()?; }
-        let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
-        let (place, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
-        for _ in 0..self.partition_width { rest = skip_ordered_field(rest).ok_or_else(corrupt)?; }
-        let (leaf, rest) = rest.split_first_chunk::<8>().ok_or_else(corrupt)?;
-        let (id, rest) = split_ordered_place(rest).ok_or_else(corrupt)?;
-        if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
-        let ([lon, lat, _expiry], []) = entry.payload.as_chunks::<8>() else { return Err(corrupt()); };
+        if unrestricted && !self.area.is_region() { self.charge_candidate()?; }
+        let (place, leaf, id, payload) = self.split(entry)?;
+        let ([lon, lat, _expiry], []) = payload.as_chunks::<8>() else {
+            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry"));
+        };
         if self.area.is_region() {
             // The key alone ranks a region's entry, so it decides the page before the geometry is tested.
-            let rank = Rank { score: F64(0.0), cell: u64::from_be_bytes(*leaf) };
-            if window.beyond_page(rank, &id, &place) { return Ok(SpatialPosting::Past); }
-            if !window.may_include(rank, &id, &place) { return Ok(SpatialPosting::Excluded); }
+            let rank = Rank { score: F64(0.0), cell: leaf };
+            if window.beyond_page(rank, id, place) { return Ok(SpatialPosting::Past); }
+            if !window.may_include(rank, id, place) { return Ok(SpatialPosting::Excluded); }
         }
         let position = [f64::from_be_bytes(*lon), f64::from_be_bytes(*lat)];
         // A label-restricted read bounds each entry alone: a shared allowance would disclose the rows it cannot see.
@@ -154,17 +220,17 @@ impl<'a> SpatialProbe<'a> {
         let Some(score) = self.area.score(position, window.lookahead_score(), work).map_err(geometry_limit)? else {
             return Ok(SpatialPosting::Excluded);
         };
-        let rank = self.area.rank(score, || u64::from_be_bytes(*leaf));
-        let key = row_key(&place, &id);
-        Ok(if window.may_include(rank, &id, &place) && !self.query.staged.edits(&key) {
+        let rank = self.area.rank(score, || leaf);
+        let key = row_key(place, id);
+        Ok(if window.may_include(rank, id, place) && !self.query.staged.edits(&key) {
             SpatialPosting::Candidate { key, version: entry.version, rank }
         } else {
             SpatialPosting::Excluded
         })
     }
 
+    /// Spends one unit of a distance read's work, which refuses past its bound.
     pub fn charge_candidate(&mut self) -> ReadResult<()> {
-        const MAX_SPATIAL_CANDIDATES: usize = 1 << 16;
         self.inspected += 1;
         if self.inspected > MAX_SPATIAL_CANDIDATES {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)).code(),

@@ -37,13 +37,13 @@ use rtdb_domain::{
 };
 use sha2::{Digest, Sha256};
 
-use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace};
+use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey, SignedEntry}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace};
 use rtdb_text_epochs::epochs::{self, PartitionLimit, PublishedStatistics};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
 use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
 use crate::recorded_answer::AnswerErasure;
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialPosting, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, LeafOrder, Nearness, Query, Rank, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialPosting, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
 
 mod empty_range;
 mod minimum;
@@ -1385,7 +1385,7 @@ impl<'a> RankedAccess<'a> {
     }
 
     /// The row access inside each opened place.
-    fn rows(self) -> RowAccess<'a> {
+    pub(crate) fn rows(self) -> RowAccess<'a> {
         match self {
             Self::Unrestricted | Self::AdmittedPlaces => RowAccess::All,
             Self::Versions(labels) => RowAccess::Labels(labels),
@@ -1656,56 +1656,161 @@ async fn spatial_answer<S: SectionSource>(
         }
     }
     let mut sought = Vec::new();
+    let mut cut = None;
     if let Some((first, last)) = spans.first().zip(spans.last()) {
         let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
         let read = sections.read();
         let unrestricted = access.rows() == RowAccess::All;
-        loop {
-            let mut ranges = Vec::new();
-            for range in places.iter().flat_map(|place| probe.ranges(place)) {
-                budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
-                ranges.push(range);
-            }
-            ranges.sort_unstable();
-            for range in &ranges {
-                let mut entries = probe.entries(&read, range, at.cut.system_time.0).peekable();
-                let mut past = false;
-                while !past && entries.peek().is_some() {
-                    let mut candidates = BTreeMap::<_, BTreeMap<_, _>>::new();
-                    for entry in entries.by_ref().take(128) {
-                        match probe.posting(entry, &window, unrestricted)? {
-                            SpatialPosting::Candidate { key, version, rank } => {
-                                candidates.entry(key).or_default().insert(version, rank);
+        if probe.is_region() {
+            cut = region_entries(
+                captured, defined, query, places, budget, (&read, at.cut.system_time.0), &mut probe, &mut window, unrestricted,
+                &mut work, &mut sought,
+            ).await?;
+        } else {
+            loop {
+                let mut ranges = Vec::new();
+                for range in places.iter().flat_map(|place| probe.ranges(place)) {
+                    budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+                    ranges.push(range);
+                }
+                ranges.sort_unstable();
+                for range in &ranges {
+                    let mut entries = probe.entries(&read, range, at.cut.system_time.0).peekable();
+                    let mut past = false;
+                    while !past && entries.peek().is_some() {
+                        let mut candidates = BTreeMap::<_, BTreeMap<_, _>>::new();
+                        for entry in entries.by_ref().take(128) {
+                            match probe.posting(entry, &window, unrestricted)? {
+                                SpatialPosting::Candidate { key, version, rank } => {
+                                    candidates.entry(key).or_default().insert(version, rank);
+                                }
+                                SpatialPosting::Excluded => {}
+                                SpatialPosting::Past => { past = true; break; }
                             }
-                            SpatialPosting::Excluded => {}
-                            SpatialPosting::Past => { past = true; break; }
                         }
-                    }
-                    if candidates.is_empty() { continue; }
-                    let found = captured.rows(defined, candidates.keys().map(|key| index::row_point(key)).collect(), None, budget).await?;
-                    for (version, (row, origin)) in found.into_iter().flatten() {
-                        let Some(&rank) = candidates.get(&row.key()).and_then(|ranks| ranks.get(&version)) else { continue };
-                        if let Some(work) = &mut work && query.predicate.valid.admits(&row.valid) {
-                            work.examined(1, true);
-                            work.ranked_candidates = work.ranked_candidates.saturating_add(1);
-                        }
-                        if query.predicate.matches(&row) {
-                            if !unrestricted { probe.charge_candidate()?; }
-                            window.add_version(&row, &origin, rank, origin.rank_position(version.ordinal));
+                        if candidates.is_empty() { continue; }
+                        let found = captured.rows(defined, candidates.keys().map(|key| index::row_point(key)).collect(), None, budget).await?;
+                        for (version, (row, origin)) in found.into_iter().flatten() {
+                            let Some(&rank) = candidates.get(&row.key()).and_then(|ranks| ranks.get(&version)) else { continue };
+                            let matched = query.predicate.matches(&row);
+                            if let Some(work) = &mut work && query.predicate.valid.admits(&row.valid) && (unrestricted || matched) {
+                                work.examined(1, true);
+                                work.ranked_candidates = work.ranked_candidates.saturating_add(1);
+                            }
+                            if matched {
+                                if !unrestricted { probe.charge_candidate()?; }
+                                window.add_version(&row, &origin, rank, origin.rank_position(version.ordinal));
+                            }
                         }
                     }
                 }
+                sought.extend(ranges);
+                if !probe.widen(&window) { break; }
             }
-            sought.extend(ranges);
-            if !probe.widen(&window) { break; }
         }
     }
     sought.sort_unstable();
-    let mut page = window.finish();
+    let mut page = window.finish_cut(cut);
     page.footprint = range_footprint(&query.predicate, key, sought);
     if let Some(work) = work { work.section(work.index_entries > 0); }
     Ok(Answer::Ranked(page))
 }
+
+/// Reads a region's postings in its leaf order, merged across places and partition tuples: cell, then row id, then
+/// place. The read stops at its lookahead or once it has spent its work bound: every index entry for an unrestricted
+/// read, every kept visible row for a label-restricted one, whose hidden rows neither end its page nor name its
+/// continuation. All versions of one row are read together. Returns the position a page cut by its bound resumes after.
+#[allow(clippy::too_many_arguments)]
+async fn region_entries<'section, S: SectionSource>(
+    captured: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+    (read, now): (&IndexRead<'section>, i64), probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    unrestricted: bool, work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
+) -> Result<Option<RankedPosition>> {
+    const BATCH: usize = 128;
+    // The last entry inspected, for an unrestricted read; the last row kept, for a restricted one.
+    let mut last: Option<(u64, Vec<u8>, Vec<u8>)> = None;
+    let same = |last: &Option<(u64, Vec<u8>, Vec<u8>)>, (cell, id, place): LeafOrder<'_>| {
+        last.as_ref().is_some_and(|(at, row, home)| (*at, row.as_slice(), home.as_slice()) == (cell, id, place))
+    };
+    let owned = |(cell, id, place): LeafOrder<'_>| (cell, id.to_vec(), place.to_vec());
+    for leaves in probe.region_leaves() {
+        let mut ranges = Vec::new();
+        for range in places.iter().flat_map(|place| probe.leaf_ranges(place, leaves)) {
+            budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+            ranges.push(range);
+        }
+        ranges.sort_unstable();
+        let mut entries: Vec<_> = ranges.iter().map(|range| probe.entries(read, range, now)).collect();
+        sought.extend(ranges);
+        let mut heads = BinaryHeap::new();
+        for (range, entries) in entries.iter_mut().enumerate() {
+            if let Some(entry) = entries.next() { heads.push(LeafHead { order: probe.leaf_order(entry)?, range, entry }); }
+        }
+        let (mut end, mut spent) = (false, false);
+        while !end && !heads.is_empty() {
+            let mut batch = Vec::with_capacity(BATCH);
+            while batch.len() < BATCH {
+                let Some(LeafHead { order, range, entry }) = heads.pop() else { break };
+                if let Some(next) = entries[range].next() { heads.push(LeafHead { order: probe.leaf_order(next)?, range, entry: next }); }
+                if window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, order.1, order.2) { end = true; break; }
+                if unrestricted && !same(&last, order) && !probe.spend() { (end, spent) = (true, true); break; }
+                match probe.posting(entry, window, unrestricted)? {
+                    SpatialPosting::Candidate { key, version, rank } => batch.push((order, Some((key, version, rank)))),
+                    SpatialPosting::Excluded => batch.push((order, None)),
+                    SpatialPosting::Past => { end = true; break; }
+                }
+                if unrestricted { last = Some(owned(order)); }
+            }
+            let points: Vec<_> = batch.iter().filter_map(|(_, candidate)| candidate.as_ref().map(|(key, ..)| index::row_point(key))).collect();
+            if points.is_empty() { continue; }
+            let mut found = BTreeMap::new();
+            for (version, (row, origin)) in captured.rows(defined, points, None, budget).await?.into_iter().flatten() {
+                found.insert((row.key(), version), (row, origin));
+            }
+            for (order, candidate) in &batch {
+                let Some((key, version, rank)) = candidate else { continue };
+                let Some((row, origin)) = found.get(&(key.clone(), *version)) else { continue };
+                let matched = query.predicate.matches(row);
+                // A restricted read reports only the rows it may see.
+                if let Some(work) = work.as_deref_mut() && query.predicate.valid.admits(&row.valid) && (unrestricted || matched) {
+                    work.examined(1, true);
+                    work.ranked_candidates = work.ranked_candidates.saturating_add(1);
+                }
+                if !matched { continue; }
+                if !unrestricted {
+                    if !same(&last, *order) && !probe.spend() { return Ok(last.as_ref().map(|(cell, id, place)| probe.region_cut((*cell, id.as_slice(), place.as_slice())))); }
+                    last = Some(owned(*order));
+                }
+                window.add_version(row, origin, *rank, origin.rank_position(version.ordinal));
+            }
+        }
+        if end {
+            // At its lookahead the page needs no cut. Spent, it ends after the last entry or kept row.
+            return Ok(spent.then(|| last.as_ref().map(|(cell, id, place)| probe.region_cut((*cell, id.as_slice(), place.as_slice())))).flatten());
+        }
+    }
+    Ok(None)
+}
+
+/// The next entry of one posting range, ordered for a min-heap by the region's leaf order, then by range.
+struct LeafHead<'e> {
+    order: LeafOrder<'e>,
+    range: usize,
+    entry: &'e SignedEntry,
+}
+
+impl Ord for LeafHead<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (other.order, other.entry.version, other.range).cmp(&(self.order, self.entry.version, self.range))
+    }
+}
+impl PartialOrd for LeafHead<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+impl PartialEq for LeafHead<'_> {
+    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
+}
+impl Eq for LeafHead<'_> {}
 
 /// One range's next ordered entry. Each heap merges either ascending suffixes or descending suffixes.
 #[derive(PartialEq, Eq)]

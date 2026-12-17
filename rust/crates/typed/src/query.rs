@@ -26,7 +26,7 @@ pub use ranked::{Nearness, Rank, RankedCursor, RankedPage, RankedPosition, Ranke
 pub(crate) use ranked::check_ranked_cut;
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW};
-pub use spatial::{MAX_WKB_BYTES, SpatialArea, SpatialPosting, SpatialProbe};
+pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialPosting, SpatialProbe};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 

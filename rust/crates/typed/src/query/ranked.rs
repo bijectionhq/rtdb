@@ -8,8 +8,9 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use crate::{filter::Predicate, model::{F64, Row, TableName}};
+use crate::{filter::Predicate, model::{F64, MAX_ANSWER_ROWS, Row, TableName}};
 
+/// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.
 const MAX_RANKED_HITS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,9 +240,10 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         order: RankOrder, cut: Cut, generation: [u8; 32], ranking: [u8; 32], after: Option<After<'q>>,
         project: &'q Projection, limit: u32, footprint: ReadFootprint,
     ) -> Self {
+        let most = if matches!(order, RankOrder::Spatial) { MAX_ANSWER_ROWS as usize } else { MAX_RANKED_HITS };
         Self {
             order, cut, generation, ranking, after, project,
-            limit: if limit == 0 { MAX_RANKED_HITS } else { (limit as usize).min(MAX_RANKED_HITS) },
+            limit: if limit == 0 { most } else { (limit as usize).min(most) },
             footprint, best: BinaryHeap::new(),
         }
     }
@@ -322,6 +324,31 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     pub(super) fn required_hits(&self, recall: f64) -> usize { (recall * self.limit as f64).ceil() as usize }
+
+    /// The page of a read that inspected every posting ranked up to `cut` and none after it. Hits after the cut,
+    /// staged ones included, wait for the next page, which resumes at the cut unless this page fills before it.
+    pub fn finish_cut(self, cut: Option<RankedPosition>) -> RankedPage<(Row, R)> {
+        let Some(cut) = cut else { return self.finish() };
+        let order = self.order;
+        let mut best: Vec<_> = self.best.into_sorted_vec().into_iter().filter(|scored| {
+            let position = &scored.position;
+            !order.compare_position(
+                position.rank(), position.table.as_ref(), (&position.id, &position.place),
+                (position.version, position.ordinal, position.valid_from), &cut,
+            ).is_gt()
+        }).collect();
+        let position = if best.len() > self.limit {
+            best.truncate(self.limit);
+            best.last().expect("a nonempty page").position.clone()
+        } else {
+            cut
+        };
+        RankedPage {
+            rows: best.into_iter().map(|scored| (scored.row, scored.position.score)).collect(),
+            resume: Some(RankedCursor { cut: self.cut, generation: self.generation, ranking: self.ranking, position }),
+            footprint: self.footprint,
+        }
+    }
 
     pub fn finish(self) -> RankedPage<(Row, R)> {
         let mut best = self.best.into_sorted_vec();
@@ -423,6 +450,59 @@ mod tests {
             assert_eq!(next.rows[0].0.0.id, id.as_bytes());
             assert_eq!(next.resume.as_ref().map(|cursor| cursor.position.cell), cell);
             after = next.resume;
+        }
+    }
+
+    #[test]
+    fn a_region_page_cut_by_its_work_bound_holds_only_hits_up_to_the_cut() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let cut = |cell: u64, id: &str| RankedPosition {
+            table: None, score: F64(0.0), cell, id: id.as_bytes().to_vec(), place: b"p".to_vec(),
+            version: Version(u64::MAX), ordinal: u64::MAX, valid_from: i64::MAX,
+        };
+        // A staged hit at cell 9 ranks after the cut and waits for the next page.
+        let hits = [("a", 2), ("b", 4), ("staged", 9)].map(|(id, cell)| (row("p", id, 0), Rank { score: F64(0.0), cell }));
+        let page = |limit: u32, at: RankedPosition, after: Option<&RankedCursor>| {
+            let mut window = RankedWindow::new(
+                RankOrder::Spatial, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, limit, footprint.clone(),
+            ).unwrap();
+            for (row, rank) in &hits { window.add(row, &(), *rank); }
+            window.finish_cut(Some(at))
+        };
+        let first = page(10, cut(5, "x"), None);
+        assert_eq!(first.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), [b"a".to_vec(), b"b".to_vec()]);
+        let resume = first.resume.unwrap();
+        assert_eq!((resume.position.cell, resume.position.id.as_slice()), (5, &b"x"[..]));
+        // The next page starts after the cut, whatever the version of the entry it names.
+        let next = page(10, cut(9, "z"), Some(&resume));
+        assert_eq!(next.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), [b"staged".to_vec()]);
+        // A page that fills before its cut resumes at its last hit.
+        let full = page(1, cut(5, "x"), None);
+        assert_eq!(full.rows.len(), 1);
+        assert_eq!(full.resume.unwrap().position.id, b"a");
+        // An empty cut page still names where the read stopped.
+        let empty = page(10, cut(1, "a"), None);
+        assert!(empty.rows.is_empty() && empty.resume.is_some_and(|cursor| cursor.position.cell == 1));
+    }
+
+    #[test]
+    fn a_spatial_page_holds_up_to_the_answer_limit_and_a_ranking_128_hits() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let rows: Vec<_> = (0..300).map(|n| row("p", &format!("{n:04}"), 0)).collect();
+        for (order, kept) in [(RankOrder::Spatial, 300), (RankOrder::Ascending, MAX_RANKED_HITS)] {
+            let mut window = RankedWindow::new(
+                order, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 400, footprint.clone(),
+            ).unwrap();
+            for row in &rows { window.add(row, &(), F64(0.0)); }
+            assert_eq!(window.finish().rows.len(), kept);
         }
     }
 

@@ -2204,6 +2204,51 @@ fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_dele
 }
 
 #[test]
+fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranking() {
+    use rtdb_geometry::cells::leaf_of;
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_point".into(),
+        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+    }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let point = |id: u8, place: &[u8], [lon, lat]: [f64; 2]| {
+        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(lat) }));
+        Mutation::Put { table, row }
+    };
+    // 200 points over two places, their cells interleaved: one page holds them all, past a ranking's 128.
+    let points: Vec<(u8, &[u8], [f64; 2])> = (0..200u8)
+        .map(|n| (n, if n % 2 == 0 { &b"one"[..] } else { &b"two"[..] }, [f64::from(n) * 0.5 - 50.0, f64::from(n % 7)]))
+        .collect();
+    apply(&mut db, 2, points.iter().map(|&(id, place, at)| point(id, place, at)).collect());
+    let mut expected: Vec<_> = points.iter().map(|&(id, place, at)| (leaf_of(at).raw(), vec![id], place.to_vec())).collect();
+    expected.sort_unstable();
+
+    let scope = ReaderScope::Unrestricted;
+    let at = db.cut().basis.position();
+    let mut query = Query {
+        shape: Shape::Spatial {
+            index: "by_point".into(),
+            area: SpatialArea::Within { west: F64(-180.0), south: F64(-90.0), east: F64(180.0), north: F64(90.0) },
+            project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 250, after: None,
+        },
+        ..text()
+    };
+    query.predicate.places = BTreeSet::from([b"one".to_vec(), b"two".to_vec()]);
+    let read = complete(db.read(&[query.clone()], Some(at), &scope, 1 << 20, Timestamp(2), None)).unwrap();
+    let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
+    assert!(page.resume.is_none());
+    let served: Vec<_> = page.rows.iter().map(|((row, _), _)| (row.id.clone(), row.place.clone())).collect();
+    assert_eq!(served, expected.into_iter().map(|(_, id, place)| (id, place)).collect::<Vec<_>>());
+}
+
+#[test]
 fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

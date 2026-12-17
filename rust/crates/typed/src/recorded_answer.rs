@@ -16,7 +16,7 @@ use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, OnExpire, Row, TableDef, TableName},
-    query::{AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialProbe, effective_limit},
+    query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, effective_limit},
     read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_position, ordered_row_plan, row_answer_with_staged, rows_with_staged},
     seek::{self, OrderedPage},
 };
@@ -450,9 +450,10 @@ impl RecordedAnswer {
         ordered_row_plan(def, &self.query, order, after.as_ref())
     }
 
-    /// Ordered section pages count candidates before the residual predicate.
+    /// Ordered section pages and spatial region pages count candidates before the residual predicate.
     pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
         self.ordered_rows(def, access, visibility).is_some()
+            || matches!(self.query.shape, Shape::Spatial { area: SpatialArea::Within { .. } | SpatialArea::Intersects { .. }, .. })
     }
 
     fn replay_ordered_rows<'a>(
@@ -493,13 +494,44 @@ impl RecordedAnswer {
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
         if def.valid_time { return Ok(false); }
-        let probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
+        let mut probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
         let mut window = self.query.spatial_replay_window(self.witness.cut().basis);
-        for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
+        if !probe.is_region() {
+            for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
+                if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank); }
+            }
+            return Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest));
+        }
+        // A region read walks its index entries in leaf order and spends its work bound as the read did
+        // (`read::region_entries`): every sought entry when unrestricted, every kept visible row under labels.
+        probe.cover();
+        for row in additions {
             if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank); }
         }
-        Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest))
+        let mut entries: Vec<_> = rows.filter_map(|row| probe.sought_cell(row).map(|cell| (cell, row))).collect();
+        entries.sort_unstable_by(|(left, a), (right, b)| (left, &a.id, &a.place).cmp(&(right, &b.id, &b.place)));
+        // A place-label scope reads its admitted places whole, as an unrestricted read does.
+        let unrestricted = crate::read::RankedAccess::scope(BTreeSet::new(), visibility, access).1.rows() == RowAccess::All;
+        let (mut last, mut cut) = (None, None);
+        for (cell, row) in entries {
+            let order = (cell, row.id.as_slice(), row.place.as_slice());
+            if window.beyond_page(Rank { score: F64(0.0), cell }, order.1, order.2) { break; }
+            if unrestricted {
+                if last != Some(order) && !probe.spend() { cut = last; break; }
+                last = Some(order);
+            }
+            if self.query.staged.edits(&row.key()) { continue; }
+            let Some(rank) = probe.row_score(row)? else { continue };
+            if !window.may_include(rank, order.1, order.2) { continue; }
+            if !unrestricted {
+                if last != Some(order) && !probe.spend() { cut = last; break; }
+                last = Some(order);
+            }
+            window.add(row, &(), rank);
+        }
+        let page = window.finish_cut(cut.map(|order| probe.region_cut(order)));
+        Ok(digest(&Answer::Ranked(page))? == Some(self.digest))
     }
 
     fn agrees_exact_vector<'a>(
