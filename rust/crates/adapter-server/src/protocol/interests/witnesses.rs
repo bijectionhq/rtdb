@@ -15,6 +15,7 @@ use super::InterestId;
 pub struct WatchedWitness {
     pub interest: WitnessInterest,
     dependencies: BTreeMap<TableRef, Places>,
+    router_tables: BTreeSet<TableRef>,
 }
 
 #[derive(Default)]
@@ -81,7 +82,8 @@ impl WatchedWitness {
                 dependencies.entry(section.table.clone()).or_default().include(keys, &section.table, None);
             }
         }
-        Self { interest, dependencies }
+        let router_tables = footprint.router_sections().map(|section| section.table.clone()).collect();
+        Self { interest, dependencies, router_tables }
     }
 }
 
@@ -91,6 +93,7 @@ impl WatchedWitness {
 struct TableWitnesses {
     all: BTreeSet<InterestId>,
     whole: BTreeSet<InterestId>,
+    router: BTreeSet<InterestId>,
     places: HashMap<Iid, BTreeSet<InterestId>>,
 }
 
@@ -110,6 +113,7 @@ impl Witnesses {
             let watchers = self.tables.entry(table.clone()).or_default();
             watchers.all.insert(id);
             if places.whole { watchers.whole.insert(id); }
+            if witness.router_tables.contains(table) { watchers.router.insert(id); }
             for &place in &places.exact {
                 watchers.places.entry(place).or_default().insert(id);
             }
@@ -124,6 +128,7 @@ impl Witnesses {
             let watchers = self.tables.get_mut(table).expect("a witness indexes its tables");
             watchers.all.remove(&id);
             watchers.whole.remove(&id);
+            watchers.router.remove(&id);
             for place in &places.exact {
                 let ids = watchers.places.get_mut(place).expect("a witness indexes its places");
                 ids.remove(&id);
@@ -140,6 +145,9 @@ impl Witnesses {
     pub(super) fn add_to(&self, watch: &mut FeedWatch) {
         for (table, witnesses) in &self.tables {
             watch.witness_table(table.clone());
+            if !witnesses.router.is_empty() {
+                watch.router_table(table.clone());
+            }
             if !witnesses.whole.is_empty() {
                 watch.whole(table.clone());
             } else {
@@ -311,5 +319,36 @@ mod tests {
         witnesses.observed(7, None);
         assert_eq!(witnesses.next_expiry(), Some(WallTime::from_micros(60)));
         assert_eq!(witnesses.candidates(&idle, WallTime::from_micros(60)), BTreeSet::from([9]));
+    }
+
+    #[test]
+    fn approximate_vector_witnesses_watch_routers_while_exact_vector_witnesses_do_not() {
+        let keys = LineageKeys::derive(&[7; 32]).unwrap();
+        let exact_table = TableRef::new("app", "exact_vecs");
+        let approx_table = TableRef::new("app", "approx_vecs");
+        let range = prefix_range(ordered_place(b"home"));
+        let exact_section = SectionKey { table: exact_table.clone(), identity: [1; 32], generation: 1 };
+        let approx_section = SectionKey { table: approx_table.clone(), identity: [2; 32], generation: 1 };
+
+        let mut witnesses = Witnesses::default();
+        let exact_witness = witnessed(&keys, "exact_vecs", b"home", DerivedFootprint::exact_vector_ranges(exact_section, vec![range.clone()]));
+        witnesses.insert(1, &exact_witness);
+        witnesses.observed(1, None);
+        let mut watch = FeedWatch::default();
+        witnesses.add_to(&mut watch);
+        assert!(!watch.watches_router_table(&exact_table));
+
+        let approx_witness = witnessed(&keys, "approx_vecs", b"home", DerivedFootprint::ranges(approx_section, vec![range]));
+        witnesses.insert(2, &approx_witness);
+        witnesses.observed(2, None);
+        let mut watch = FeedWatch::default();
+        witnesses.add_to(&mut watch);
+        assert!(!watch.watches_router_table(&exact_table));
+        assert!(watch.watches_router_table(&approx_table));
+
+        // Calibration activity routed to (approx_table, home) selects the approximate vector watcher.
+        let mut calibration = FeedActivity::default();
+        calibration.record(FeedTouch::Place(approx_table.clone(), keys.change_place(&approx_table, b"home")));
+        assert_eq!(witnesses.candidates(&calibration, WallTime::from_micros(20)), BTreeSet::from([2]));
     }
 }

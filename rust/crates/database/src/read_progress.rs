@@ -110,6 +110,7 @@ pub struct InflightBasis {
 pub struct FeedWatch {
     tables: BTreeMap<rtdb_value::id::TableRef, WatchedPlaces>,
     witness_tables: BTreeSet<rtdb_value::id::TableRef>,
+    router_tables: BTreeSet<rtdb_value::id::TableRef>,
     /// A keyed lane revision or certificate boundary is not represented by row addresses.
     pub control_progress: bool,
 }
@@ -139,6 +140,14 @@ impl FeedWatch {
         self.witness_tables.insert(table);
     }
 
+    pub fn router_table(&mut self, table: rtdb_value::id::TableRef) {
+        self.router_tables.insert(table);
+    }
+
+    pub fn watches_router_table(&self, table: &rtdb_value::id::TableRef) -> bool {
+        self.router_tables.contains(table)
+    }
+
     pub(crate) fn applied<'a>(&'a self, head: &'a HeadState) -> AppliedFeedWatch<'a> {
         AppliedFeedWatch { watch: self, keys: head.snapshot().lineage_keys() }
     }
@@ -151,7 +160,7 @@ pub(crate) struct AppliedFeedWatch<'a> {
 }
 
 impl AppliedFeedWatch<'_> {
-    pub(crate) fn watches_router(&self) -> bool { !self.watch.witness_tables.is_empty() }
+    pub(crate) fn watches_router(&self) -> bool { !self.watch.router_tables.is_empty() }
 
     pub(crate) fn observes(&self, table: &rtdb_value::id::TableRef, place: Option<rtdb_value::id::Iid>) -> bool {
         self.watch.tables.get(table).is_some_and(|places| {

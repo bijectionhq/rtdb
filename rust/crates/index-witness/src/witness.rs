@@ -156,12 +156,14 @@ enum Sections<A> {
     PlaceCensus(PlaceCensusPremise),
     /// The one range passed by a page of a census under a named hold.
     PlaceCensusRange(PlaceCensusRangePremise),
+    /// Exact vector ranges whose answer never consults a learned router or calibration.
+    ExactVector(SectionKey),
 }
 
 impl<A> Sections<A> {
     fn keys(&self) -> impl Iterator<Item = &SectionKey> {
         let (single, partitions) = match self {
-            Self::OrderedRanges(key) | Self::Summary(key, _) => (Some(key), None),
+            Self::OrderedRanges(key) | Self::ExactVector(key) | Self::Summary(key, _) => (Some(key), None),
             Self::Membership(membership) => (Some(&membership.section), None),
             Self::PlaceCensus(premise) => (Some(&premise.section), None),
             Self::PlaceCensusRange(premise) => (Some(&premise.census.section), None),
@@ -172,7 +174,7 @@ impl<A> Sections<A> {
     }
 
     fn allows_coalescing(&self) -> bool {
-        matches!(self, Self::OrderedRanges(_) | Self::Partitioned(_) | Self::PlaceCensus(_) | Self::PlaceCensusRange(_))
+        matches!(self, Self::OrderedRanges(_) | Self::ExactVector(_) | Self::Partitioned(_) | Self::PlaceCensus(_) | Self::PlaceCensusRange(_))
     }
 }
 
@@ -372,7 +374,7 @@ impl<A: Clone> DerivedFootprint<A> {
         let mut places = BTreeSet::new();
         for projection in &self.projections {
             match projection.sections.as_ref() {
-                Sections::OrderedRanges(_) | Sections::Summary(..) => places.extend(
+                Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) => places.extend(
                     projection.keys.ranges().filter_map(|(lo, _)| split_ordered_place(lo).map(|(place, _)| place)),
                 ),
                 Sections::Rows { places: rows, .. } => places.extend(rows.iter().cloned()),
@@ -406,6 +408,14 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
+            epochs: Arc::default(),
+        }], total_time: None }
+    }
+
+    /// Ranges of an exact vector read that never consults a learned router or calibration.
+    pub fn exact_vector_ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
+        Self { projections: vec![ProjectionFootprint {
+            sections: Arc::new(Sections::ExactVector(section)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(),
         }], total_time: None }
     }
@@ -553,7 +563,7 @@ impl<A: Clone> DerivedFootprint<A> {
     /// Ordered data ranges of this section, excluding independently observed membership ranges.
     pub fn ordered_ranges<'a>(&'a self, section: &'a SectionKey) -> impl Iterator<Item = &'a KeyRange> + 'a {
         self.projections.iter().filter_map(move |projection| match projection.sections.as_ref() {
-            Sections::OrderedRanges(key) | Sections::Summary(key, _) if key == section => Some(projection.keys.ranges()),
+            Sections::OrderedRanges(key) | Sections::ExactVector(key) | Sections::Summary(key, _) if key == section => Some(projection.keys.ranges()),
             _ => None,
         }).flatten()
     }
@@ -562,7 +572,7 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn visit_ranges(&self, mut visit: impl FnMut(&SectionKey, &KeyRange)) {
         for projection in &self.projections {
             match projection.sections.as_ref() {
-                Sections::OrderedRanges(section) | Sections::Summary(section, _) => {
+                Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
                     for range in projection.keys.ranges() { visit(section, range); }
                 }
                 Sections::Membership(membership) => visit(&membership.section, &membership.range),
@@ -590,6 +600,14 @@ impl<A: Clone> DerivedFootprint<A> {
         self.projections.iter().flat_map(|part| part.sections.keys())
     }
 
+    /// Sections whose ranking can change on a learned router lifecycle transition or calibration.
+    /// Exact vector reads (`exact_vector_ranges`) are excluded so router-only commits keep them quiet.
+    pub fn router_sections(&self) -> impl Iterator<Item = &SectionKey> {
+        self.projections.iter()
+            .filter(|part| !matches!(part.sections.as_ref(), Sections::ExactVector(_)))
+            .flat_map(|part| part.sections.keys())
+    }
+
     /// Whether an admitted write at `place` adds a member the read's family selection enumerated without: the selection
     /// names `families` and some projection has no dependency at the place. Every host judges a new family member by
     /// this rule before folding the commit's signed entries.
@@ -602,7 +620,7 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn covers_place(&self, place: &[u8]) -> bool {
         let range = prefix_range(ordered_place(place));
         self.projections.iter().all(|part| match part.sections.as_ref() {
-            Sections::OrderedRanges(_) | Sections::Summary(..) | Sections::PlaceCensusRange(_) => {
+            Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) | Sections::PlaceCensusRange(_) => {
                 part.keys.ranges_in(&range).next().is_some()
             }
             Sections::Membership(_) | Sections::PlaceCensus(_) => true,
@@ -819,7 +837,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
         let mut effect = Effect::Stable;
         for MatchedProjection { sections, rule: matcher, .. } in &mut self.projections {
             let result = match sections.as_ref() {
-                Sections::OrderedRanges(section) | Sections::Summary(section, _) => {
+                Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
                     let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(section, entry));
                     let kept_rows = kept.filter(|(target, _)| *target == section).map_or(0, |(_, rows)| rows);
                     matcher.commit(entries, kept_rows, &mut residual)
@@ -1195,5 +1213,38 @@ mod tests {
             (left, prefix_range(ordered_place(b"left"))),
             (right, prefix_range(ordered_place(b"right"))),
         ]));
+    }
+
+    #[test]
+    fn exact_vector_ranges_match_data_writes_and_omit_router_sections() {
+        use rtdb_value::coord::Cut;
+
+        let section = SectionKey { table: TableRef::new("app", "vectors"), identity: [5; 32], generation: 2 };
+        let range = prefix_range(ordered_place(b"home"));
+        let exact = DerivedFootprint::<TotalWitness>::exact_vector_ranges(section.clone(), vec![range.clone()]);
+        let routed = DerivedFootprint::<TotalWitness>::ranges(section.clone(), vec![range.clone()]);
+
+        assert_eq!(exact.sections().collect::<Vec<_>>(), vec![&section]);
+        assert!(exact.router_sections().next().is_none());
+        assert_eq!(routed.router_sections().collect::<Vec<_>>(), vec![&section]);
+        assert!(exact.covers_place(b"home"));
+        assert!(!exact.covers_place(b"away"));
+
+        let cut = TimedCut { basis: Cut::new([1; 16], 10), system_time: Timestamp(20) };
+        let witness = WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, b"home".to_vec(), exact, Timestamp(20));
+        let encoded = witness.encode().unwrap().unwrap();
+        let decoded: WitnessEvidence<Vec<u8>, TotalWitness> = WitnessEvidence::decode(&encoded).unwrap();
+        assert_eq!(decoded, witness);
+        assert!(decoded.footprint().router_sections().next().is_none());
+
+        let mut writes = IndexDelta::default();
+        let entry = SignedEntry {
+            key: [ordered_place(b"home"), b"k".to_vec()].concat(),
+            sign: Sign::Plus, at: 11, time: 21, payload: Vec::new(),
+            version: VersionId { iid: [1; 16], system_from: 21, version: 11, ordinal: 0 },
+            summary: Summary { rows: 1, length: 0, sums: Vec::new() },
+        };
+        writes.insert(section, vec![entry]);
+        assert_eq!(decoded.footprint().matcher(Use::Live).commit(&writes, |_, _| true, |_| true), Effect::Recheck);
     }
 }

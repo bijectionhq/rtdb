@@ -2331,6 +2331,46 @@ fn a_live_spatial_page_wakes_for_its_rows_and_lookahead_and_for_nothing_ranked_p
 }
 
 #[test]
+fn exact_vector_footprints_omit_router_sections_while_approximate_fallback_keeps_them() {
+    use rtdb_typed::{model::{F32, F64}, query::Nearness};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_vec".into(),
+        kind: IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), model: None, recall: Some(F64(0.95)), router: Default::default() },
+    }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let Mutation::Put { table: tbl, mut row } = put(1, "v1", b"unit/subject") else { unreachable!() };
+    row.columns.insert("embedding".into(), Term::Value(Value::Vector(vec![F32(1.0), F32(0.0)])));
+    apply(&mut db, 2, vec![Mutation::Put { table: tbl, row }]);
+
+    let read_footprint = |near: Option<Nearness>| {
+        let query = Query {
+            shape: Shape::Vector {
+                index: "by_vec".into(), vector: vec![F32(1.0), F32(0.0)],
+                near, within: None, project: Projection::All, limit: 4, after: None,
+            },
+            ..text()
+        };
+        let read = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(9), None)).unwrap();
+        let Answer::Nearest { page, .. } = &read.result.answers[0].answer else { panic!("expected nearest answer") };
+        page.footprint.derived.clone().expect("vector derived footprint")
+    };
+
+    let exact = read_footprint(Some(Nearness::Exact));
+    assert!(exact.sections().next().is_some());
+    assert!(exact.router_sections().next().is_none(), "exact vector read must not watch router transitions");
+
+    let recall_one = read_footprint(Some(Nearness::Approximate { recall: F64(1.0) }));
+    assert!(recall_one.router_sections().next().is_none(), "recall 1.0 requires exact and must not watch routers");
+
+    let approx_fallback = read_footprint(Some(Nearness::Approximate { recall: F64(0.95) }));
+    assert!(approx_fallback.router_sections().next().is_some(), "NoActiveRouter fallback must still watch router activation");
+}
+
+#[test]
 fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_deletes_and_continuations() {
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind, predicates::point_distance};
     use rtdb_typed::{model::F64, query::SpatialArea};

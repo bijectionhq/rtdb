@@ -2382,7 +2382,16 @@ async fn vector_page<S: RankedPageSource>(
         score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
     }
     let Answer::Nearest { mut page, served } = ranking.finish() else { unreachable!() };
-    page.footprint = range_footprint(&query.predicate, key, ranges);
+    // Explicitly exact requests and label-scoped reads never consult a learned router,
+    // so router lifecycle transitions and calibrations cannot change their answer.
+    // An approximate request that fell back only because no router is active yet still
+    // watches routers so a subsequent activation wakes it.
+    let exact_without_router = mode.requires_exact() || access.rows() != RowAccess::All;
+    page.footprint = if exact_without_router {
+        ReadFootprint { derived: Some(DerivedFootprint::exact_vector_ranges(key, ranges)), ..(&query.predicate).into() }
+    } else {
+        range_footprint(&query.predicate, key, ranges)
+    };
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
         work.ranked_candidates = served.examined;
         work.section(work.index_entries > previous_entries);

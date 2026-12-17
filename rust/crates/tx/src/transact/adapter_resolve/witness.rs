@@ -547,7 +547,7 @@ fn witness_part_at(
         });
         (position, (writes, new_member))
     }).collect();
-    let learned: BTreeSet<_> = witness.footprint().sections()
+    let learned: BTreeSet<_> = witness.footprint().router_sections()
         .filter(|key| matches!(sections.get(*key), Some(rtdb_index::projection::Kind::Vector { .. })))
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
