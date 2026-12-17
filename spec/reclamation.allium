@@ -128,14 +128,26 @@ entity SegmentRetirement {
     -- Keeper byte removal is best effort.
     -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.
     -- Retrying an admission or recording settlement again preserves the first stored deadline.
+    -- C10-1, a drop rests on a published root: a live writer drop's coverage is the checkpoint carried by the object of the newest root whose RootPublish the writer applied (durable_roots::published_checkpoint, read by the writer's SegmentScan).
+    -- The order is root object, then RootPublish, then the register promotes the root from pending to live; a crash between any two leaves the drop to a later pass.
+    -- A certified root object whose RootPublish never landed (an erase overtook it) is listed with the others, but leaves with its writer epoch's upload tag, so it covers no drop.
+    -- The dropped extent also ends at or below a predecessor end the root register records as published (live and not pending).
+    -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.
+    -- Logkeeper admits a drop only after Checkpoint::verify fetches the named root (K6); it cannot see the register, so publication is RTDB's judgment.
     database: history/DatabaseId
     segment: Bytes
     first: Integer
     last: Integer
     leases_until_micros: Integer?
+    coverage_through: Integer
+    coverage_root_published: Boolean
 
     invariant FencedExtent {
         first <= last + 1
+    }
+
+    invariant DropRestsOnAPublishedRoot {
+        coverage_root_published and last <= coverage_through
     }
 }
 
@@ -154,6 +166,17 @@ entity SegmentRetirement {
 -- A dropped database's retention hold states the same law over integers in the kernel step its proof mounts (rtdb_reclaim::kernel_step::retention_hold_step); the two agree.
 -- A raised floor never ends a claim: it is clamped to the lowest live claim.
 -- Absence, silence and an incomplete traversal are never end evidence.
+-- The live obligations, one owner each (C10, consolidated):
+--   checkpoint: the newest published root and the one before it, every registered root (live, pending or held for a first-split scan), and the restorable floor's root; owner the root register and rank_root_objects.
+--   fork: an open lineage edge pins the parent root it reads, and an incoming birth reference pins the birth root until the child publishes its own root or is disposed; owner the lineage manifest (05 reads the edge set for its loss floor).
+--   receipt: an adapter receipt and its publication keys hold until their witnessed lapse; owner the receipt ledger (07, 08).
+--   lease: a history pin, cursor hold or reader lease holds its root until its witnessed lapse, and the published reader lease floor bounds root retirement; owner the fold's pins and the RootPublish.
+--   reclamation: a segment drop rests on a published root (SegmentRetirement.DropRestsOnAPublishedRoot); a segment key's leases hold its plaintext until the witnessed deadline stored on settlement.
+-- Readers under concurrent retirement (C10-2): a reader's claim is one of the above, so retirement never removes an object a live claim names.
+-- A reader whose claim has ended may race a retirement; object keys name their content, so its next read finds the object missing and refuses, never another object's bytes.
+-- A collector re-reads the protections just before deleting and restarts on the newest root when a read root has gone.
+-- Progress (C10-3): a leased claim whose holder died ends only when a keeper witness passes its deadline, so ReclamationProgress needs keeper witnesses to keep advancing (WitnessedInstant.EventuallyAdvances, a recovery premise).
+-- An unleased claim (a registered root, an open fork edge, a birth reference) ends only by its owner's durable end record: a dead child's edge waits for its disposal, which no timer forces.
 -- The currently admitted collection contract follows below.
 rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.

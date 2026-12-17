@@ -247,6 +247,8 @@ pub(super) struct SegmentScan {
     store: Arc<UnitStore>,
     segment: logkeeper_contract::SegmentId,
     published: Option<(Lsn, ObjectRef)>,
+    /// The newest published root's `RootPublish`, its log position and catalog root: the only root a drop rests on.
+    covering: Option<(Lsn, Digest)>,
 }
 
 pub(super) struct SegmentEvidence {
@@ -259,7 +261,15 @@ pub(super) struct SegmentEvidence {
 
 impl SegmentScan {
     pub(super) async fn prepare(self) -> Result<SegmentEvidence> {
-        let coverage = rtdb_fold_persisted::durable_roots::newest_checkpoint(&self.store, self.log.database()).await?;
+        // A drop rests only on the checkpoint of the root whose `RootPublish` this writer applied. A certified root
+        // object whose `RootPublish` never landed (an erase overtook it) is listed like any other, but it leaves with
+        // its writer epoch's upload tag, so it covers nothing (spec/reclamation.allium `DropRestsOnAPublishedRoot`).
+        let coverage = match self.covering {
+            Some((through, root)) => {
+                rtdb_fold_persisted::durable_roots::published_checkpoint(&self.store, self.log.database(), through, root).await?
+            }
+            None => None,
+        };
         let records = CollectionRecords::new(&self.store);
         let mut settled = Vec::new();
         let resumed = records.resume_segment_drops(&self.log, None, |dropped| settled.extend_from_slice(dropped)).await;
@@ -1471,6 +1481,7 @@ impl FlushWriter<'_> {
         Ok(SegmentScan {
             log: seat.log.clone(), store: Arc::clone(&self.database.store), segment: seat.segment().id,
             published: self.database.state().newest_root().map(|root| (root.at, root.root)),
+            covering: self.database.state().newest_root().map(|root| (Lsn(root.root_publish.through.0), root.root_publish.root)),
         })
     }
 

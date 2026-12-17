@@ -2748,3 +2748,23 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/rtdb.allium` § Provider contract recovery class (LK-10) and `DeclaredLoss`; `spec/log.allium` `DeclaredLossRestsOnAttestedSilence`, `RecordDeclaredLoss`, `DeclaredLossCoversSuffix` (05); PROOF-TASKS `P3-09-loss-cover`, "Declared loss statement under attested silence".
 - negative controls: Logkeeper `LOSS-COVER` (a) to (g) and `LOSS-EVIDENCE` (2); a loss successor root written from a point other than the committed head's durable point must break the root clause (RTDB `loss_successor_root`).
 - Verify: the Logkeeper `LOSS-COVER` and `LOSS-EVIDENCE` checks, then the composition module of "Declared loss statement under attested silence".
+
+## P4-10-drop-rests-on-a-published-root
+
+- status: todo
+- files: `rust/crates/writer/src/pipeline/flush.rs` (`SegmentScan::prepare`, `drop_prepared_segments`, `stage_prepared_root`, `commit_cut`, `complete_cut`), `rust/crates/fold-persisted/src/durable_roots.rs` (`published_checkpoint`, `object_at`), `rust/crates/fold-persisted/src/durable_roots/publication.rs` (`put_root`), `rust/crates/reclaim-ledger/src/collection.rs` (`RootRegister::root_published`, `write_root_register`), `rust/crates/writer/src/pipeline/cut_evidence.rs` (`drop_journalled_segment`, `puncture_segment_records`); Logkeeper `contract/src/roles.rs` (`admit_drop`), `law/src/segment.rs` (`trim_through`, K6).
+- obligation (13 C10-1): for every live writer drop of segment `S` with fenced end `E(S)` sent under coverage `K`: (1) `K` is the checkpoint carried by the root object of a root `R` whose `RootPublish` the writer applied (`R` is the state's newest root when the scan was taken and when the drop is sent); (2) `R`'s object was written before its `RootPublish` was appended; (3) `E(S) <= K.through` and `E(S) <= b` for a predecessor end `b` that the root register records as published (live and not pending); (4) consequently no drop rests on a certified root object whose `RootPublish` never landed, which collection removes with its writer epoch's upload tag. A parked drop rests on the Cold head's checkpoint, whose root object `puncture_segment_records` reads before any send.
+- maps-to: `spec/reclamation.allium` `SegmentRetirement.DropRestsOnAPublishedRoot`; `spec/rtdb.allium` `RetentionSafety`, `ExactRecovery`.
+- premises: `StoredObject.ImmutablePublication` (a root object's key names its content); the register is writer-epoch fenced (`root_register_at`).
+- mutation-controls: take coverage from `newest_checkpoint` (any root object, published or not): with a root certified at 7 whose `RootPublish` an erase overtook and a published root at 4, the drop cites the root at 7 (must fail); count a pending register entry as published (a drop rests on a root whose `RootPublish` may never land, must fail); write the root object after the `RootPublish` append (a crash leaves a published root with no object, must fail).
+- regression source (unrun): `durable_roots.rs` `births::a_drop_rests_on_the_published_root_not_a_newer_unpublished_one`.
+- Verify: none yet (Lean home `RTDB.Reclaim` beside the retention-hold kernel step).
+
+## P4-10-leased-claims-progress
+
+- status: todo
+- files: `rust/crates/value/src/lapse.rs` (`lapsed`), `rust/crates/erasure/src/passes/collection/root_objects.rs` (`retire_root_objects`: pins and scoped holds against the collector's own keeper witness), `rust/crates/reclaim/src/kernel_step.rs` (`retention_hold_step`).
+- obligation (13 C10-3): under `DueAction.WeakFairness` and a new liveness premise `WitnessedInstant.EventuallyAdvances` (for every deadline `d`, some later keeper witness has lower bound `>= d`), every leased claim whose holder stopped renewing ends, and `ReclamationProgress` then deletes what it alone retained. Negative half: without a witness a leased claim never lapses, whatever the host clock reads (safety, `RetentionSafety`). Unleased claims (registered roots, open fork edges, birth references) end only by their owner's durable end record and are outside this task.
+- maps-to: `spec/reclamation.allium` claim-end lines (Progress, C10-3); `spec/rtdb.allium` `ReclamationProgress` (premise line owned by 01).
+- mutation-controls: lapse a claim on the host clock with no witness (a suspended collector deletes a live pin's root, must fail); never lapse a claim even when a witness passes its deadline (a dead reader's pin retains its root forever, progress must fail).
+- Verify: none yet.

@@ -1008,15 +1008,23 @@ pub async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid, floor: Option<
             }
             continue;
         };
-        match image.basis {
-            RootBasis::Checkpoint(checkpoint) if checkpoint.through == Lsn(through) && checkpoint.root == root_digest(&image.root) => {
-                return Ok(Some(*checkpoint));
-            }
-            RootBasis::Checkpoint(_) => return Err(malformed("an owned root object's checkpoint names another position or other root bytes")),
-            _ => {}
+        if let Some(checkpoint) = carried_checkpoint(image, Lsn(through))? {
+            return Ok(Some(checkpoint));
         }
     }
     Ok(None)
+}
+
+/// The checkpoint the root object `image` at `through` carries for exactly its own bytes, or `None` when it carries
+/// none. A checkpoint naming another position or other root bytes is malformed.
+fn carried_checkpoint(image: ColdImage, through: Lsn) -> Result<Option<Checkpoint>> {
+    match image.basis {
+        RootBasis::Checkpoint(checkpoint) if checkpoint.through == through && checkpoint.root == root_digest(&image.root) => {
+            Ok(Some(*checkpoint))
+        }
+        RootBasis::Checkpoint(_) => Err(malformed("a root object's checkpoint names another position or other root bytes")),
+        _ => Ok(None),
+    }
 }
 
 /// The newest root object of `db`, found by one listing: a root it cut, or the birth root it was created with.
@@ -1118,7 +1126,18 @@ pub async fn newest_checkpoint_in(store: &UnitStore, db: Uuid, segment: SegmentI
     }))
 }
 
-/// The newest checkpoint any of `db`'s root objects carries: a drop's coverage.
+/// The checkpoint carried by the object of `db`'s published root, the one whose `RootPublish` names log position
+/// `through` and catalog root `root`: the only coverage a segment drop rests on. `None` when that object is absent or
+/// carries no checkpoint, which leaves the drop for a later root.
+pub async fn published_checkpoint(store: &UnitStore, db: Uuid, through: Lsn, root: [u8; 32]) -> Result<Option<Checkpoint>> {
+    match object_at(store, db, through, RootNamed::Catalog(root)).await {
+        Ok(image) => carried_checkpoint(image, through),
+        Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The newest checkpoint any of `db`'s root objects carries, published or not.
 pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Checkpoint>> {
     let mut objects = root_images(store, db).await?;
     objects.reverse();
@@ -1734,6 +1753,51 @@ mod tests {
             put_birth_root(store.as_ref(), successor, &loss, None).await.unwrap();
             let fresh = Uuid::from_u128(4);
             assert_eq!(put_birth_root(store.as_ref(), fresh, &head, None).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+        }
+
+        /// C10-1 (spec/reclamation.allium `DropRestsOnAPublishedRoot`): a root certified at 7 whose `RootPublish` never
+        /// landed is the newest checkpoint any object carries (the negative control), but a drop's coverage is the
+        /// published root's at 4, and a position naming no object covers nothing.
+        #[tokio::test]
+        async fn a_drop_rests_on_the_published_root_not_a_newer_unpublished_one() {
+            use crate::durable_roots::{ColdRoot, RootRef, newest_checkpoint, publication, published_checkpoint, put_birth_root};
+            use rtdb_value::{coord::Version, timestamp::Timestamp};
+
+            let db = Uuid::from_u128(1);
+            let world = MemoryLog::world(Duration::from_millis(50));
+            let verifier = world.lock().unwrap().identities();
+            let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+            let handle = Arc::new(MemoryLog::handle(
+                &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            ));
+            let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
+            let store = rtdb_unit_store::memory::writer();
+            let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+            put_birth_root(store.as_ref(), db, &empty, None).await.unwrap();
+            let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
+            let (_, writer) = wake_as(&log, created.version).await;
+            writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect())
+                .unwrap().await.unwrap();
+            let root_at = |through: u64, digest: u8| RootRef {
+                root_publish: rtdb_catalog::publish::RootPublish {
+                    frontier: Version(through), through: rtdb_value::coord::Lsn(through), root: [digest; 32],
+                    codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+                    reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+                },
+                through: Lsn(through), last_masking: Lsn(0), depth: 0,
+            };
+            let certify = |root: &RootRef| writer.checkpoint(
+                root.through, logkeeper_contract::root_digest(&ColdRoot::Root(root.clone()).encode().unwrap()), Lsn(0),
+            ).unwrap();
+            let (published, overtaken) = (root_at(4, 3), root_at(7, 9));
+            let covering = certify(&published);
+            publication::put_root(store.as_ref(), db, 1, &published, covering.clone()).await.unwrap();
+            publication::put_root(store.as_ref(), db, 1, &overtaken, certify(&overtaken)).await.unwrap();
+
+            assert_eq!(newest_checkpoint(store.as_ref(), db).await.unwrap().map(|checkpoint| checkpoint.through), Some(Lsn(7)));
+            assert_eq!(published_checkpoint(store.as_ref(), db, Lsn(4), [3; 32]).await.unwrap(), Some(covering));
+            assert_eq!(published_checkpoint(store.as_ref(), db, Lsn(4), [9; 32]).await.unwrap(), None);
+            assert_eq!(published_checkpoint(store.as_ref(), db, Lsn(5), [3; 32]).await.unwrap(), None);
         }
     }
 
