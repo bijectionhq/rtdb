@@ -570,6 +570,10 @@ pub struct OrderedWindow {
 }
 
 impl OrderedWindow {
+    pub(crate) fn range_count(&self) -> usize {
+        if !self.next.1.is_empty() && self.next.0 >= self.next.1 { 0 } else { self.prefixes.len() }
+    }
+
     pub(crate) fn admits_row(&self, columns: &[String], row: &super::model::Row) -> bool {
         ordered_row_key(columns, row).is_some_and(|key| self.ranges(&row.place)
             .any(|(lo, hi)| key >= lo && (hi.is_empty() || key < hi)))
@@ -790,17 +794,33 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
         None
     };
     let filter = predicate.row_filter();
+    let mut best: Option<OrderedPage> = None;
     for (name, columns) in ordered_indexes(def) {
         let Some(leading) = columns.len().checked_sub(order_fields.len()) else { continue };
         if !columns[leading..].iter().zip(order_fields).all(|(column, key)| key.column == Column::Field(column.clone())) {
             continue;
         }
+        // Preserve the entire ordered suffix and all previous constraints. An extra
+        // singleton prefix can eliminate residual misses without adding merge runs.
+        let previous = best.as_ref().map(|page| &page.columns[..page.omitted]);
+        if let Some(prefix) = previous
+            && (leading <= prefix.len() || !prefix.iter().all(|field| columns[..leading].contains(field)))
+        {
+            continue;
+        }
         let (sets, next) = ordered_constraints(columns, filter);
         if sets.len() < leading { continue; }
+        if let Some(prefix) = previous
+            && columns[..leading].iter().zip(&sets).any(|(field, values)| !prefix.contains(field) && values.len() > 1)
+        {
+            continue;
+        }
         let window = OrderedWindow { prefixes: pinned_prefixes(sets), next };
-        return Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, omitted: leading, cursor });
+        best = Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, omitted: leading, cursor: None });
     }
-    None
+    let mut page = best?;
+    page.cursor = cursor;
+    Some(page)
 }
 
 /// Chooses the longest equality prefix, followed by a range on the next indexed column when the filter supplies one.
@@ -1331,6 +1351,33 @@ mod tests {
                     ordered_bytes(b"m", &mut key);
                     let before = if descending { rank > 3 } else { rank < 3 };
                     assert_eq!(within(&witness, &key), before || (rank == 3 && place == b"left"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ordered_pages_refine_singletons_without_expanding_runs_or_losing_id_ties() {
+        let mut def = parts_table();
+        def.indexes.insert(0, super::super::model::IndexDef {
+            name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into()] },
+        });
+        let part = Value::Binary(vec![1]);
+        let predicate = |values| every_place(Some(Filter::In { column: Column::Field("part".into()), values }));
+        let single = predicate(vec![part.clone()]);
+        let multiple = predicate(vec![part.clone(), Value::Binary(vec![2])]);
+        let cursor = Keyset(vec![Value::Int64(3), Value::Id(vec![5]), Value::Id(vec![5])]);
+        for descending in [false, true] {
+            let order = [Column::Field("rank".into()), Column::Id].map(|column| OrderKey { column, descending });
+            assert_eq!(ordered_page(&def, &multiple, &order, None).unwrap().index, "by_rank");
+            for after in [None, Some(&cursor)] {
+                let plan = ordered_page(&def, &single, &order, after).unwrap();
+                assert_eq!(plan.index, "by_part_rank");
+                let run = plan.ranges(b"one").next().unwrap();
+                for id in [4, 5, 6] {
+                    let (mut key, _) = ordered_prefix(b"one", &[part.clone(), Value::Int64(3)]).unwrap();
+                    ordered_bytes(&[id], &mut key);
+                    assert_eq!(within(&run.range, &key), after.is_none() || if descending { id < 5 } else { id > 5 });
                 }
             }
         }

@@ -1253,7 +1253,7 @@ async fn answer_at<S: SectionSource>(
                 None => places.extend(at),
                 // Counts over a scoped table would include rows the reader cannot see, so only an unrestricted seek chooses by them.
                 Some(seek) if !seek.alternatives.is_empty() && access == RowAccess::All => {
-                    let at: Vec<_> = at.collect();
+                    let at: BTreeSet<_> = at.collect();
                     let (key, entries) = narrowest_seek(captured, seek, &at, cut.system_time.0, admission).await?;
                     probed.push((key.arity, entries));
                     chosen.insert(number, key);
@@ -2682,27 +2682,46 @@ struct IndexSeek {
     alternatives: Vec<EntryKey>,
 }
 
-/// Of a seek's candidate indexes, the one whose sought windows at `places` hold the fewest live entries at the cut, with
-/// those entries in key order.
-///
-/// Each count adds the signed summary blocks every section maintains as its entries are written, under the read's cut,
-/// erasure mask and valid window, so it reads no entry outside a partial block and is exact at the cut.
-/// Ties keep the static preference, so a choice is a function of the cut alone.
+/// Compare complete signed windows at this cut, including erasure and valid time.
+/// One more maximum-width prefix expansion bounds speculative range counts across
+/// all alternatives. Never rank a partial count as an estimate of the full window.
 async fn narrowest_seek<S: SectionSource>(
-    captured: &S, seek: &IndexSeek, places: &[Vec<u8>], now: i64, budget: &mut S::Budget,
+    captured: &S, seek: &IndexSeek, places: &BTreeSet<Vec<u8>>, now: i64, budget: &mut S::Budget,
 ) -> Result<(EntryKey, Vec<Vec<u8>>)> {
+    let mut remaining = index::MAX_ORDERED_PREFIXES;
     let mut narrowest: Option<(i128, &EntryKey, Held<S::Sections>, Vec<KeyRange>)> = None;
-    for key in std::iter::once(&seek.key).chain(&seek.alternatives) {
+    let candidates = || std::iter::once(&seek.key).chain(&seek.alternatives);
+    // Prefix emptiness and contradictory bounds are independent of the place.
+    if let Some(empty) = candidates().find(|key| key.window.range_count() == 0) {
+        return Ok((empty.clone(), Vec::new()));
+    }
+    'candidate: for key in candidates() {
+        if remaining == 0 { break; }
+        if narrowest.is_some() {
+            let cost = places.len().saturating_mul(key.window.range_count());
+            if cost > remaining { continue; }
+            remaining -= cost;
+        }
         let ranges: Vec<_> = places.iter().flat_map(|place| key.window.ranges(place)).collect();
+        if ranges.len() > index::MAX_ORDERED_PREFIXES {
+            // The static seek alone exceeds the planning allowance. Execute it directly.
+            let temporal = key.valid.map(|valid| (valid, now));
+            let entries = index_entries(captured, &key.section, ranges, Reach::Enclosing, budget, temporal).await?;
+            return Ok((key.clone(), entries));
+        }
         let held = Held::open(captured, &key.section, &ranges, Reach::Enclosing, budget).await?;
         let temporal = key.valid.map(|valid| (valid.section_window(), now));
-        let count = {
-            let reads = held.reads();
-            ranges.iter().map(|range| reads.at(range).map(|read| read.count(range, temporal).0)).sum::<Result<i128>>()?
-        };
-        if narrowest.as_ref().is_none_or(|(least, ..)| count < *least) {
-            narrowest = Some((count, key, held, ranges));
+        let reads = held.reads();
+        let mut count = 0;
+        for range in &ranges {
+            count += reads.at(range)?.count(range, temporal).0;
+            // Each complete range is nonnegative after merging all signed sections.
+            if narrowest.as_ref().is_some_and(|(least, _, _, best)| (count, ranges.len()) >= (*least, best.len())) {
+                continue 'candidate;
+            }
         }
+        narrowest = Some((count, key, held, ranges));
+        if count == 0 { break; }
     }
     let (_, key, held, ranges) = narrowest.expect("a seek has at least one candidate");
     let reads = held.reads();

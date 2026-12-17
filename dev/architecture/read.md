@@ -142,6 +142,16 @@ Sealed reads and feeds authorize every-place selections using unrestricted Read.
 A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_tx::typed::index::predicate_seek`).
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.
+An unrestricted scalar fallback compares the static seek with whole alternatives fitting one additional `MAX_ORDERED_PREFIXES` range allowance across distinct places.
+A static seek wider than that allowance runs directly.
+The planner compares live entries from signed summaries at this cut, then fewer ranges for positive ties, retaining declaration preference for otherwise equivalent costs.
+It can stop at zero or discard a losing subtotal after merging all signs of a range.
+An empty committed window still leaves staged additions to evaluate.
+Section opens consume ordinary read admission, and one enclosing window can include unrelated prefixes.
+Scoped scalar reads keep the static choice.
+Ordered pages choose without row statistics and can refine a compatible order with extra singleton pins.
+For example, given `(rank)` before `(part, rank)`, ordering by rank and id with `part = 'p'` uses the second index, while two alternative parts retain the first to avoid extra runs.
+The same choice serves the covering and ordinary ordered readers at every cursor position.
 For unrestricted row pages with a compatible order, the reader streams the unpinned suffix and id from the ranges at the explicit places and family members.
 The section merge filters version slices for the valid selector and expiration at the captured cut before resolving candidates.
 An ascending order uses the implicit ascending id tie break.

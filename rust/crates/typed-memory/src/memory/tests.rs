@@ -3116,6 +3116,32 @@ fn an_unindexed_count_seeks_the_index_its_conjuncts_select_fewest_entries_of_at_
         (Answer::Count(2), (Some("by_a".to_owned()), 2)),
     ]);
 
+    let choice = |db: &MemoryDatabase, query: Query, at| {
+        let read = complete(db.read(&[query], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
+        (read.result.answers[0].answer.clone(), read.result.work[0].index.clone().unwrap())
+    };
+    let mut correlated = both("cold", "rare");
+    let Some(Filter::And(terms)) = &mut correlated.predicate.filter else { unreachable!() };
+    terms[0] = Filter::In { column: Column::Field("a".into()), values: vec![Value::Utf8("cold".into()), Value::Utf8("absent".into())] };
+    assert_eq!(choice(&db, correlated, None), (Answer::Count(0), "by_b".into()));
+    let mut empty = both("absent", "common");
+    let Some(Filter::And(terms)) = &mut empty.predicate.filter else { unreachable!() };
+    terms.push(Filter::Compare { column: Column::Field("b".into()), op: Compare::Eq, value: Value::Utf8("rare".into()) });
+    assert_eq!(choice(&db, empty, None), (Answer::Count(0), "by_b".into()));
+
+    let mut staged = both("absent", "common");
+    staged.staged = rtdb_typed::query::Staged::new(vec![Row {
+        id: vec![43], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        units: BTreeSet::from([b"unit/draft".to_vec()]),
+        columns: BTreeMap::from([("a".into(), Value::Utf8("absent".into())), ("b".into(), Value::Utf8("common".into()))]),
+    }], Vec::new()).unwrap();
+    assert_eq!(choice(&db, staged, None), (Answer::Count(1), "by_a".into()));
+
+    let before = db.cut().basis.position();
+    apply(&mut db, 2, (1..=38).map(|id| row(id, "cold", "rare")).collect());
+    assert_eq!(choice(&db, both("hot", "rare"), None), (Answer::Count(2), "by_a".into()));
+    assert_eq!(choice(&db, both("hot", "rare"), Some(before)), (Answer::Count(2), "by_b".into()));
+
     // A scoped reader's counts could include rows it cannot see, so it keeps the static choice.
     let mut governed = MemoryDatabase::create([1; 16], [9; 32]);
     let mut def = def;

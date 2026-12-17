@@ -1327,6 +1327,10 @@ rule RedeemContinuation {
 }
 
 rule CandidatesNarrowResolution {
+    -- Ordered typed pages retain the requested suffix and direction across all places.
+    -- A compatible index may replace the first choice if it preserves every omitted prefix field and adds only singleton or empty pins.
+    -- Selection depends on the admitted definition and predicate alone, independent of observed counts and the resume position.
+    -- An incompatible section identity refuses continuation before scanning.
     -- Side-index candidate narrowing: candidates returned by any side index are a superset of visible matching rows at the cut;
     -- resolution at the cut alone decides visibility, uncovered partitions are scanned, and the answer is independent of artefact availability.
     when: ScanResolvedWithCandidates(snapshot, candidate_iids, visible_matching_iids, erased_filtered)
