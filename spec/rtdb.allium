@@ -185,7 +185,7 @@ invariant GenerationStatesDisjoint {
 }
 
 -- Clock and time witness (Clock, Keeper).
--- Host Clock (ClockInterval: a local monotonic clock's rate or skew) and Keeper (WitnessedInstant: a keeper-witnessed lower bound of true time) are separate premises.
+-- Host Clock (ClockInterval: a local monotonic clock's rate, or a wall clock's skew) and Keeper (WitnessedInstant: a quorum's signed times bound true time) are separate premises.
 -- Every safety use of either is listed here; anything else that lets a time reading end uncertainty, end a claim, release plaintext or admit a read is a new safety use and must be added here with its premise.
 --
 -- | Guarantee | Site | Premise |
@@ -196,10 +196,11 @@ invariant GenerationStatesDisjoint {
 -- | RetentionSafety | value lapse (lapsed, deadline): every leased claim lapses only when a keeper-witnessed lower bound passes its deadline | Keeper only |
 -- | SerializableDecision | log/src/time.rs WitnessedDeadline judge: row expiry and time-window questions, Verdict::Undetermined refusing | Keeper only |
 -- | KeyedRetryOnce | retry key horizon past not_after on the writer's keeper-witnessed lower bound refuses KeyExpired | Keeper only |
+-- | PhysicalErasure | reclaim/src/physical.rs judge_deadline: Met only when the witnessed upper bound is at or before the legal deadline | Keeper only, its upper bound |
 --
 -- A reading that ends a holder's interval (a lease, a cached key, plaintext under a grant) is taken on a clock that counts host suspension; a tick (tokio Instant) stops during suspension and only schedules or ends a waiter's interval.
 -- No outcome report becomes NOT_APPLIED by waiting out a retry key's horizon: InDoubt ends only on a deciding answer, so DefiniteOutcome takes neither premise.
--- Deadlines and progress (ServiceProgress, ReclamationProgress) take host Clock as liveness.
+-- Progress: ServiceProgress takes host Clock (its timers run at a bounded rate, and its keepers admit a new segment only within a bounded skew). ReclamationProgress takes Keeper (EventuallyAdvances), since no host clock ends a claim.
 
 entity ClockInterval {
     -- One interval measured on a local monotonic clock, the RTDB host's or a keeper's, against true elapsed time, in microseconds.
@@ -217,11 +218,9 @@ entity ClockInterval {
     }
 
     invariant BoundedSkew {
+        -- Wall clocks of a host and a keeper, used by liveness only. A keeper refuses a segment genesis issued too far ahead of its wall clock, or so long ago that it has expired (Logkeeper keeper/src/core/retention.rs step).
+        -- Dropped: a host one hour ahead is refused by every keeper, so it wakes no database, although every safety premise holds.
         reading_skew <= skew_bound
-    }
-
-    invariant MonotonicAdvance {
-        measured >= 0
     }
 
     invariant CountsSuspension {
@@ -232,12 +231,33 @@ entity ClockInterval {
 }
 
 entity WitnessedInstant {
-    -- Keeper: an honest time witness gives a lower bound of true time.
+    -- Keeper: the least and the greatest time a quorum signed in one nonce-bound round, against the true instants the round began and ended, in microseconds.
+    -- No clock is exact, so both bounds carry one error. It covers the skew of a correct keeper clock and the second by which a restarted keeper may sign ahead (it resumes at its synced reservation).
+    -- Both bounds survive one wrong clock: the least time is at most a correct keeper's, and the greatest is at least a correct keeper's (Provider contract X-7).
+    -- A deadline set at one round's upper bound plus a duration d, and passed by a later round's lower bound, has therefore run for at least d less twice the error.
     witnessed: Integer
-    true_time: Integer
+    witnessed_upper: Integer
+    round_began: Integer
+    round_ended: Integer
+    error_bound: Integer
+    -- A deadline some claim waits for, and the first later round whose lower bound reaches it, or null if none ever does.
+    awaited: Integer?
+    reached_by: WitnessedInstant?
 
     invariant WitnessIsALowerBound {
-        witnessed <= true_time
+        -- Dropped: two of three keepers run a day fast, a live reader's pin lapses at once, and its root is retired under it (RetentionSafety fails).
+        witnessed <= round_ended + error_bound
+    }
+
+    invariant WitnessIsAnUpperBound {
+        -- Dropped: both answering keepers run an hour slow; an erasure settled half an hour late reads as settled before its legal deadline, and a row that has expired still answers.
+        round_began <= witnessed_upper + error_bound
+    }
+
+    invariant EventuallyAdvances {
+        -- Liveness only: every awaited deadline is reached by some later round.
+        -- Dropped: one keeper's clock has stopped and another keeper is down, so every quorum's least time stands still. Both bounds hold, and a dead reader's pin holds its root forever (ReclamationProgress fails).
+        awaited != null implies (reached_by != null and reached_by.witnessed >= awaited)
     }
 }
 
@@ -346,12 +366,13 @@ invariant EncoderIdentity {
 --   Export: the export theorem's one hypothesis (LK-1) and the Ideal.Sys step guards Logkeeper's Rust must refine (LK-3 to LK-9). The theorem's only assumption is LK-1; LK-3 to LK-9 are correspondence obligations with named Rust checks, not assumptions RTDB makes.
 --   Lease: the head-lease reading of SerialHistory and ExactCut, outside Ideal.Sys (LK-12 to LK-14).
 --   Recovery: enter only states with a declareLoss, dropKey or drop step (LK-10, LK-11; writerless recovery's boundary checkpoint, 06).
---   External: assumptions no component checks (X-1 to X-6). Each names the class premise whose Rust image it conditions.
+--   External: assumptions no component checks (X-1 to X-7). Each names the class premise whose Rust image it conditions.
 -- Each premise names its carrier and a separating history: a run satisfying every other premise in which dropping it breaks a named conclusion. A premise without one, or one implied by the others, is deleted.
 -- Deleted in Phase 4: LK-0 (now external X-1), LK-2 (quorum intersection is a lemma of Ideal.Quorum, quorum_intersect; its Rust image is the Quorum line of the refinement map), LK-15 (LK-12's holder clause, with residual X-6).
 --
 -- Refinement map, for a reachable state with ChainInjective H.
--- A tenure is a maximal run of Hot installs joined by same-writer rolls (database attached.rs AttachmentGeneration::rolled); it is numbered by the head version of its first install, and every other head CAS starts a new tenure, by the same node or not. Its owner is the placement of that first install.
+-- A tenure is a maximal run of Hot installs whose heads record one writer epoch. The epoch is the head version of the seal that began the run (a wake, a failover or a handoff).
+-- A roll or a fenced writer's self-seal installs a Hot segment and keeps the epoch, and an annex write advances the head version and installs nothing, so neither begins a tenure (log.allium HeldSeatAnswersOnlyForItsTenure). Its owner is the placement of the first install.
 -- The roll partition is a parameter of the export, not a premise (P4-11-tenure-binding); the genesis writer_binding names the node, which a restarted or duplicate process shares, so it authenticates the writer key and identifies no tenure.
 -- claimed(owner, epoch, cover): a sealTo to Hot or a wake installed the tenure's first segment at base cover + 1.
 -- opened: claimed and installed.
@@ -439,6 +460,10 @@ invariant EncoderIdentity {
 -- X-4 Loss attestation (LossDeclaration.LossAttestationSound): every keeper a declaration names is permanently gone, and its keeper id never answers again, under a replacement process or disk either. Its scope is exactly the named keepers, from the attestation on; every other member is fenced by mechanism (LK-10 hev). Conditions LK-10's gone and the start of the DeclaredLoss drain; never an export premise.
 -- X-5 Clock physics: the lease clock and keeper clocks meet ClockInterval.RateBounded, and the lease clock counts suspension. Conditions LK-13.
 -- X-6 Segment-key residency: no process other than the one that generated a segment key reads it (no core dump, ptrace or memory disclosure). Conditions LK-12's holder clause.
+-- X-7 Keeper clocks (WitnessedInstant): every quorum that answers a time round holds a keeper whose signed time is within the error bound of true time, and rounds keep being answered by keepers whose clocks all advance. Conditions WitnessIsALowerBound and WitnessIsAnUpperBound with its first half and EventuallyAdvances with its second.
+--   With quorum 2 of 3 the first half is one wrong clock at most. With a single keeper it is that keeper's clock.
+--   Logkeeper from fc93ff69 on keeps one wrong clock from becoming several: a keeper signs its own clock, and no genesis carries a time from one keeper to another. Before it, a roll raised every member to its predecessor's latest fence time.
+--   Dropped: see the histories on the three invariants. No component measures the error bound, so a guarantee that compares with an outside deadline holds in keeper time, less that error.
 -- Key uniqueness per segment gives epochs_unique for FencedLog; it never implies one live process per writer.
 
 ---- Shared semantic state
@@ -1018,7 +1043,7 @@ guarantee SerialHistory {
 
 guarantee SerializableDecision {
     -- Every guarded write's committed record is the decision function at its ordered predecessor; its requirements, QueryClaim Unchanged guards and Absent guards answer at the order point as they did at its basis.
-    -- premises: LogSegment.FencedAppendExclusive, WitnessedInstant.WitnessIsALowerBound (clock questions).
+    -- premises: LogSegment.FencedAppendExclusive, WitnessedInstant.WitnessIsALowerBound, WitnessedInstant.WitnessIsAnUpperBound (clock questions).
     -- class: safety.
     -- law: C1 + C4 (Mediation per resolver; touch kinds point, successor, sum, box, schema, mask, scope, clock); transaction, writer, read; 04 owns the touch relation.
     -- Decision disclosure (C7 label_scope on the refusal channel) is closed by trust.allium DecisionClearance: a guard, claim or condition over a governed table is cleared from the request, the scope and the catalog before any row is read (typed/src/judge.rs, tx/src/transact/decide.rs DecisionSupport), and uncleared support refuses whatever the table holds.
@@ -1081,7 +1106,7 @@ guarantee RetentionSafety {
 
 guarantee ReclamationProgress {
     -- Retired tries, stray artefacts, unreferenced objects and disposed generation series are eventually deleted once no live claim retains them.
-    -- premises: DueAction.WeakFairness, ConditionalRegister.ConditionalCasAtomic, ClockInterval.MonotonicAdvance.
+    -- premises: DueAction.WeakFairness, ConditionalRegister.ConditionalCasAtomic, WitnessedInstant.EventuallyAdvances.
     -- class: liveness.
     -- law: liveness family over C6; reclamation, compaction, storage.
     -- Open: no eventual-deletion theorem under fairness exists (formal owners).
@@ -1149,7 +1174,7 @@ guarantee LogicalErasure {
 
 guarantee PhysicalErasure {
     -- Erased pages are patched or rewritten, and superseded page keys and retired generation series are destroyed in every regional copy of the unversioned key home, the recovery region's included, once every holder's key lease has lapsed, before erasure settles.
-    -- premises: KeyGeneration.DestroyedKeyUnreadableInEveryRegion, KeyGeneration.UnversionedKeyHome, ClockInterval.RateBounded, ClockInterval.CountsSuspension, WitnessedInstant.WitnessIsALowerBound.
+    -- premises: KeyGeneration.DestroyedKeyUnreadableInEveryRegion, KeyGeneration.UnversionedKeyHome, ClockInterval.RateBounded, ClockInterval.CountsSuspension, WitnessedInstant.WitnessIsALowerBound, WitnessedInstant.WitnessIsAnUpperBound (the deadline verdict).
     -- class: safety; host Clock for key-destruction leases.
     -- law: C7 physical_erasure + C2; erasure, storage, reclamation.
     -- Open: the recovery region's copy is unmodelled in Erase/Physical (formal owners).
@@ -1201,7 +1226,7 @@ guarantee DefiniteOutcome {
 guarantee ServiceProgress {
     -- Non-quarantined databases answer every admitted read, write, lifecycle transition and due item within its deadline, with an answer or a refusal that is not a resource refusal, whenever its declared cost is within the envelope.
     -- Refusing everything does not satisfy this guarantee.
-    -- premises: CapacityEnvelope.Available, DueAction.WeakFairness, ClockInterval.BoundedSkew, ClockInterval.MonotonicAdvance.
+    -- premises: CapacityEnvelope.Available, DueAction.WeakFairness, ClockInterval.BoundedSkew, ClockInterval.RateBounded.
     -- class: liveness.
     -- law: liveness family + C6 resource row; control-plane, writer, read.
     for r in AdmittedRequest:

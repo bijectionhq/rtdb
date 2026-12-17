@@ -2841,8 +2841,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - files: `rust/crates/value/src/lapse.rs` (`lapsed`), `rust/crates/erasure/src/passes/collection/root_objects.rs` (`retire_root_objects`: pins and scoped holds against the collector's own keeper witness), `rust/crates/reclaim/src/kernel_step.rs` (`retention_hold_step`).
-- obligation (13 C10-3): under `DueAction.WeakFairness` and a new liveness premise `WitnessedInstant.EventuallyAdvances` (for every deadline `d`, some later keeper witness has lower bound `>= d`), every leased claim whose holder stopped renewing ends, and `ReclamationProgress` then deletes what it alone retained. Negative half: without a witness a leased claim never lapses, whatever the host clock reads (safety, `RetentionSafety`). Unleased claims (registered roots, open fork edges, birth references) end only by their owner's durable end record and are outside this task.
-- maps-to: `spec/reclamation.allium` claim-end lines (Progress, C10-3); `spec/rtdb.allium` `ReclamationProgress` (premise line owned by 01).
+- obligation (13 C10-3): under `DueAction.WeakFairness` and the liveness premise `WitnessedInstant.EventuallyAdvances` (for every deadline `d`, some later keeper witness has lower bound `>= d`), every leased claim whose holder stopped renewing ends, and `ReclamationProgress` then deletes what it alone retained. Negative half: without a witness a leased claim never lapses, whatever the host clock reads (safety, `RetentionSafety`). Unleased claims (registered roots, open fork edges, birth references) end only by their owner's durable end record and are outside this task.
+- maps-to: `spec/reclamation.allium` claim-end lines (Progress, C10-3); `spec/rtdb.allium` `ReclamationProgress` and `WitnessedInstant.EventuallyAdvances`.
 - mutation-controls: lapse a claim on the host clock with no witness (a suspended collector deletes a live pin's root, must fail); never lapse a claim even when a witness passes its deadline (a dead reader's pin retains its root forever, progress must fail).
 - Verify: none yet.
 
@@ -3227,4 +3227,47 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - (e) drop `clock`: every reader runs 6 behind, arrived 105, time 99.
 - remaining trusted: signatures and nonces do not repeat or forge; at least one answering keeper's clock is at most `error` behind real time. Nothing in either repository bounds `error`, so a consumer that subtracts nothing gets its result in keeper time.
 - maps-to: `spec/writer.allium` `ClosedIntakeGrant` (`FreshStampAfterIntake`, `GrantCoversCurrentFloors`), `AppendWitnessGrant` (`AppendProvesGrant`); `spec/log.allium` bounded appends; Logkeeper `DURABLE-TIME` (`round_after_durable`).
+- Verify: none yet.
+
+## P6-01-witness-bounds A quorum's least and greatest signed times bound true time under one wrong clock
+
+- status: todo
+- note: Phase 6 lane 01. Source reading only; nothing was proved, run or checked.
+- files: Logkeeper `keeper/src/witness.rs` (`TimeSigner::{time, position, witness}`), `keeper/src/core/genesis.rs` (`Segments::genesis`), `contract/src/api.rs` (`TimeWitness::of`, `Witnessed::{check, inliers}`); RTDB `rust/crates/log/src/time.rs` (`fresh_stamps`, `stamp_round`, `KeeperTime::advance`).
+- obligation:
+  1. **Bounds.** For a round whose answers are nonce-bound, distinct and at least a quorum, with one answerer `g` whose signed time `v` satisfies `began - e <= v <= ended + e`: `min <= ended + e` and `began <= max + e`. Dropping answers far above the median (`inliers`) keeps the minimum, and keeps the second inequality whenever `g` is kept.
+  2. **Inlier case.** `inliers` can drop `g` with one wrong clock: of two answers, an hour-slow keeper is the lower median and `g` is dropped. The round is then refused, because the kept answers no longer span a quorum of zones. Prove that this refusal covers every case in which `g` is dropped and fewer than a quorum are wrong.
+  3. **No carry.** Logkeeper `POS-no-carry`: admitting a genesis changes no keeper's signer. Without it, one wrong clock becomes a wrong quorum after one roll, and (1) has no `g`.
+  4. **Retention.** `KeeperTime::advance` keeps the greatest lower bound seen. The kept value still satisfies (1) at every later instant, since `ended` only grows.
+  5. **Lease length.** A deadline `upper(r1) + d` reached by `lower(r2)` implies `ended(r2) - began(r1) >= d - 2e`.
+- open, source: nothing compares `2e` with the margin a claim's holder keeps when it renews. `rust/crates/value/src/lapse.rs` states no margin. Either show for each caller that the holder renews or stops at least `2e` early, or name the caller that does not.
+- negative controls, each must fail: the quorum test of (2) taken before the drop; two of three clocks a day fast (lower bound); both answerers an hour slow (upper bound); a genesis that raises its members' signers to the predecessor's latest fence time (3); `2e` replaced by `0` in (5), with `r1` answered `e` slow and `r2` `e` fast.
+- maps-to: `spec/rtdb.allium` `WitnessedInstant`, Provider contract X-7; consumers `RetentionSafety`, `KeyedRetryOnce`, `SerializableDecision`, `PhysicalErasure`.
+- Verify: none yet.
+
+## P6-01-premises-have-readers Every environment premise is a parameter some guarantee reads
+
+- status: todo
+- note: Phase 6 lane 01. Source reading only. `ClockInterval.MonotonicAdvance` (`measured >= 0`) is deleted: a stopped clock satisfies it, so it supported no progress, and `ClockInterval.RateBounded` already makes a host timer advance.
+- obligation: in `RTDB.Env`, `ReclamationProgress` takes `WitnessedInstant.EventuallyAdvances` and no host clock; `ServiceProgress` takes `ClockInterval.RateBounded` and `ClockInterval.BoundedSkew`. Each theorem must use every premise its `premises:` line names.
+- negative controls, each must fail: a host clock frozen at 0 meets the deleted premise and a timer never fires; host clocks exact, keeper lower bound frozen, and a dead reader's pin must still lapse; a host wall clock an hour ahead, every other premise true, and a wake must still succeed.
+- maps-to: `spec/rtdb.allium` `ClockInterval`, `WitnessedInstant`, `ReclamationProgress`, `ServiceProgress`; `verification/rtdb/TRACE.md` guarantee table.
+- Verify: none yet.
+
+## P6-01-tenure-is-an-epoch The refinement map numbers tenures by the recorded writer epoch
+
+- status: todo
+- note: Phase 6 lane 01, with 04's rule. Replaces the partition by `AttachmentGeneration::rolled` in P4-11-tenure-binding obligation 3: `rolled v` is equality of the writer epoch recorded at `v` and at the previous Hot install.
+- obligation: for one database, two Hot installs belong to one tenure exactly when their heads record the same writer epoch, and an epoch is never recorded again after a head of another epoch.
+- negative controls, each must fail: number tenures by the head version, with an annex write between two appends of one writer (one tenure is split); number them by the writer's node, with a restart between two wakes (two tenures are joined).
+- open: 13 Q6-1. A cancelled private restore returns the register to an earlier version, so a later seal may record an epoch number the cancelled restore also used. Until 04 or 06 shows that no placement, due rank or in-flight act of the cancelled restore survives, the second half of the obligation is unproved and may be false.
+- maps-to: `spec/rtdb.allium` § Provider contract refinement map; `spec/log.allium` `HeldSeatAnswersOnlyForItsTenure`.
+- Verify: none yet.
+
+## P6-01-consumer-checks Re-point the shell checks that name Logkeeper's deleted time floor
+
+- status: todo
+- note: due with the RTDB commit that follows Logkeeper `fc93ff69`. Until then the checks match the source.
+- files: `verification/rtdb/shells/{append-witness,fired-row-dues,group-commit,reclaim-wiring,terminal-successor}.json`, `verification/rtdb/shell_tests/{writer,reclamation,history}.py`.
+- obligation: `Stamps::time_floor()` reads `Stamps::latest()`, and `DurablePoint::Checkpoint { checkpoint, .. }` reads `DurablePoint::Checkpoint(checkpoint)`. Re-point the patterns without loosening them, and keep each mutation's meaning: `latest` replaced by `earliest` must still fail.
 - Verify: none yet.
