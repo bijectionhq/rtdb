@@ -1414,13 +1414,23 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a denied issuer point read is the typed storage denial, never absence",
-                "return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
-                "return Ok(None);",
+                "Some(403) => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied {\n            key: key.to_owned(), message: error.to_string(),\n        })),",
+                "Some(403) => Ok(None),",
             ),
             (
                 "a denied issuer point read is the typed storage denial, never absence",
-                "return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
-                "return Err(unavailable(error));",
+                "Some(403) => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied {\n            key: key.to_owned(), message: error.to_string(),\n        })),",
+                "Some(403) => Err(unavailable(error)),",
+            ),
+            (
+                "only a 404 with NoSuchKey proves an issuer record is absent",
+                "Some(404) if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) => Ok(None),",
+                "_ if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) => Ok(None),",
+            ),
+            (
+                "the issuer requests a complete S3 record",
+                ".customize().interceptor(logkeeper_net::CompleteS3Read)",
+                "",
             ),
             (
                 "the issuer holds only point-read grants of its admission records and no list grant",

@@ -4552,6 +4552,7 @@ dependencies = [
  "aws-smithy-runtime-api",
  "base64 0.22.1",
  "http 1.5.0",
+ "logkeeper-net",
  "quick-xml",
  "rcgen",
  "rtdb-blob",

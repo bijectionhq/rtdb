@@ -25,6 +25,7 @@ impl S3IssuerRegisters {
             .bucket(&self.bucket)
             .expected_bucket_owner(self.owner.as_str())
             .key(&key)
+            .customize().interceptor(logkeeper_net::CompleteS3Read)
             .send()
             .await
         {
@@ -39,18 +40,18 @@ impl S3IssuerRegisters {
     }
 }
 
-/// A point read that returned no object. Only S3's own `NoSuchKey` answer is absence. A 403 is the one typed storage
+/// A point read that returned no object. Only S3's own 404 `NoSuchKey` answer is absence. A 403 is the one typed storage
 /// permission denial, definite and never retried: the issuer never lists to turn a denial into absence, so a record
 /// Control has not provisioned refuses issuance as a denial instead of reading as missing. Anything else is a retryable
 /// issuance outage.
 fn unread(error: &SdkError<GetObjectError, HttpResponse>, key: &str) -> Result<Option<Vec<u8>>> {
-    if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) {
-        return Ok(None);
+    match error.raw_response().map(|response| response.status().as_u16()) {
+        Some(403) => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied {
+            key: key.to_owned(), message: error.to_string(),
+        })),
+        Some(404) if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) => Ok(None),
+        _ => Err(unavailable(error)),
     }
-    if error.raw_response().is_some_and(|response| response.status().as_u16() == 403) {
-        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));
-    }
-    Err(unavailable(error))
 }
 
 fn unavailable(message: impl std::fmt::Display) -> Anomaly {
@@ -89,5 +90,50 @@ mod tests {
         let outage = unread(&failed(503, GetObjectError::generic(ErrorMetadata::builder().code("SlowDown").build())), KEY).unwrap_err();
         assert_eq!(outage.code, crate::errors::ISSUANCE);
         assert_ne!(outage.retry(), Retry::Never);
+    }
+
+    #[test]
+    fn a_no_such_key_body_cannot_override_the_http_status() {
+        for (status, code) in [(403, rtdb_blob::error::PERMISSION_DENIED), (503, crate::errors::ISSUANCE)] {
+            let error = failed(status, GetObjectError::NoSuchKey(NoSuchKey::builder().build()));
+            assert_eq!(unread(&error, KEY).unwrap_err().code, code);
+        }
+    }
+
+    #[tokio::test]
+    async fn issuer_registers_require_the_whole_object() {
+        use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+        use aws_smithy_runtime_api::client::{
+            http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
+            orchestrator::HttpRequest,
+        };
+
+        #[derive(Debug)]
+        struct Answer(u16);
+        impl HttpConnector for Answer {
+            fn call(&self, _: HttpRequest) -> HttpConnectorFuture {
+                let mut response = HttpResponse::new(StatusCode::try_from(self.0).unwrap(), SdkBody::from("record"));
+                response.headers_mut().insert("content-length", "6");
+                HttpConnectorFuture::new(async move { Ok(response) })
+            }
+        }
+
+        for status in [206, 200] {
+            let config = aws_sdk_s3::Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .region(Region::new("us-east-1"))
+                .credentials_provider(Credentials::new("fixture", "secret", None, None, "test"))
+                .http_client(http_client_fn(move |_, _| SharedHttpConnector::new(Answer(status))))
+                .build();
+            let registers = S3IssuerRegisters::new(
+                aws_sdk_s3::Client::from_conf(config), "fixture-bucket".into(), AccountId::parse("000011112222").unwrap(),
+            );
+            let read = registers.read("record").await;
+            if status == 200 {
+                assert_eq!(read.unwrap().unwrap(), b"record");
+            } else {
+                assert_eq!(read.unwrap_err().code, crate::errors::ISSUANCE);
+            }
+        }
     }
 }

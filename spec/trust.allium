@@ -530,7 +530,9 @@ rule LeafLivesAtMostFiveMinutes {
 -- The issuer reads the create-only PoolDomain of the pool named by the authenticated task role before signing each issue or renewal.
 -- It refuses signing on a missing or unreadable binding or when the bound domain differs from the deployment's storage domain.
 -- The issuer's register reads never infer absence: a storage 403 on an account or PoolDomain read is the typed `rtdb.storage/permission-denied` denial, definite and never retried, and the issuance function answers it 403 with that code before signing.
--- Only the provider's own no-such-key answer reads as absent; the issuer holds no list grant to confirm absence, so an unprovisioned record refuses as a denial.
+-- The issuer only accepts an HTTP 200 register body.
+-- Only the provider's own HTTP 404 no-such-key answer reads as absent.
+-- The issuer holds no list grant to confirm absence, so an unprovisioned record that returns 403 refuses as a denial.
 -- Certificates of the reserved control and keepers pools carry no storage-domain SAN.
 
 rule NodePresentsItsOwnIdentityToClients {

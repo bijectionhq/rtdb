@@ -14,7 +14,9 @@
       ],
       "require": {
         "the point read uses the home bucket owner and the supplied register key": "\\.expected_bucket_owner\\(self\\.owner\\.as_str\\(\\)\\)\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\.key\\(\\&key\\)",
-        "a denied issuer point read is the typed storage denial, never absence": "if error\\.raw_response\\(\\)\\.is_some_and\\(\\|response\\| response\\.status\\(\\)\\.as_u16\\(\\) == 403\\) \\{\\s*return Err\\(Anomaly::from\\(rtdb_blob::Error::PermissionDenied \\{ key: key\\.to_owned\\(\\), message: error\\.to_string\\(\\) \\}\\)\\);\\s*\\}"
+        "a denied issuer point read is the typed storage denial, never absence": "match error\\.raw_response\\(\\)\\.map\\(\\|response\\| response\\.status\\(\\)\\.as_u16\\(\\)\\) \\{\\s*Some\\(403\\) => Err\\(Anomaly::from\\(rtdb_blob::Error::PermissionDenied \\{\\s*key: key\\.to_owned\\(\\), message: error\\.to_string\\(\\),\\s*\\}\\)\\),",
+        "only a 404 with NoSuchKey proves an issuer record is absent": "Some\\(404\\) if matches!\\(error\\.as_service_error\\(\\), Some\\(GetObjectError::NoSuchKey\\(_\\)\\)\\) => Ok\\(None\\),",
+        "the issuer requests a complete S3 record": "\\.customize\\(\\)\\.interceptor\\(logkeeper_net::CompleteS3Read\\)"
       }
     },
     {
