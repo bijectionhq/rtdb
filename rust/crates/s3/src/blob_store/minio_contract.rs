@@ -167,11 +167,7 @@ async fn blob_store_contract_over_minio() {
     eprintln!("RTDB S3 open refused MinIO as expected: {reason}");
 }
 
-/// Runs the BlobStore contract while skipping probe 4, the multipart-abort lifecycle check.
-/// Production `open` still refuses a MinIO bucket without the required lifecycle action.
-#[tokio::test]
-#[ignore = "requires a disposable local MinIO with TLS. Run dev/s3-contract-minio.sh"]
-async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
+async fn versioned_minio_store() -> S3BlobStore {
     let MinioBucket {
         config,
         endpoint,
@@ -224,7 +220,7 @@ async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
     eprintln!("GetObjectLockConfiguration passed with object lock enabled");
 
     let bucket = config.bucket;
-    let store = S3BlobStore {
+    S3BlobStore {
         client,
         prefix: None,
         namespace: NamespaceId::from_probe(format!("s3:{endpoint}:{region}:{bucket}")),
@@ -235,7 +231,15 @@ async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
         },
         bucket,
         io: IoRegion::new(),
-    };
+    }
+}
+
+/// Runs the BlobStore contract while skipping probe 4, the multipart-abort lifecycle check.
+/// Production `open` still refuses a MinIO bucket without the required lifecycle action.
+#[tokio::test]
+#[ignore = "requires a disposable local MinIO with TLS. Run dev/s3-contract-minio.sh"]
+async fn blob_store_operations_over_minio_without_the_lifecycle_probe() {
+    let store = versioned_minio_store().await;
     contract::exercise(&store, "blob-contract").await;
 }
 
