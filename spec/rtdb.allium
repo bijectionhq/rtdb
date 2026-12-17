@@ -424,7 +424,8 @@ invariant EncoderIdentity {
 --   Logkeeper verifies that the checkpoint is certified and cannot see whether its root is published (CONTRACT section 4, Certified is not published). Certification, replication and publication are three facts, and none implies another.
 --   RTDB: durable_roots::publication::PublishedCheckpoint for drops and handovers (PROOF-TASKS P5-06-published-evidence), durable_point for losses and forks.
 --   Dropped: flush X is certified at E and abandoned before its RootPublish applies; the segment through E is dropped under X's checkpoint, or a loss ends at it; X's object is reclaimed as unpublished, and acknowledged records through E are in no root and no segment (RetentionSafety and ExactRecovery fail).
---   Open: start_writer registers the newest listed root as published after a failover, so the register can name a root whose publication an erase refused (13 F5-4).
+--   Replay is not publication. A failover may open from the newest certified root listed, and that root stays pending unless the register already publishes it or a segment genesis names it (writer/src/pipeline/seat.rs, 13 F5-4).
+--   Dropped (opening registers the root): an erase overtook X before it was published, the writer dies, and its successor opens X and registers it live; X, whose rows the erase should have rewritten, becomes a durable point and drop coverage (PhysicalErasure fails).
 --
 -- External class. No component checks these; each conditions the Rust image of the premise it names.
 -- X-1 Signature unforgeability (Signature.Unforgeable): a signed certificate, position, batch seal or HolderFence is created only by its key's holder. Conditions every signed-fact correspondence of the export and LK-12.
