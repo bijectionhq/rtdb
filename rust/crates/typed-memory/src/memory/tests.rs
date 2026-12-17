@@ -2919,6 +2919,150 @@ fn place_scoped_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, 
 }
 
 #[test]
+fn a_place_scoped_text_rank_never_opens_an_unadmitted_place_between_admitted_ones() {
+    between_places_rank(definition(), |place, id| {
+        let Mutation::Put { table, mut row } = put(id, if id % 2 == 0 { "fox fox" } else { "fox den" }, b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        Mutation::Put { table, row }
+    }, Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 3, after: None });
+}
+
+#[test]
+fn a_place_scoped_vector_rank_never_opens_an_unadmitted_place_between_admitted_ones() {
+    use rtdb_typed::{model::F32, query::Nearness};
+
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_vector".into(),
+        kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
+    }];
+    between_places_rank(Mutation::Define(def), |place, id| {
+        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        let angle = f32::from(id) / 4.0;
+        row.columns.insert("vector".into(), Term::Value(Value::Vector(vec![F32(angle.cos()), F32(angle.sin())])));
+        Mutation::Put { table, row }
+    }, Shape::Vector {
+        index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+        project: Projection::All, limit: 3, after: None,
+    });
+}
+
+#[test]
+fn a_place_scoped_spatial_rank_never_opens_an_unadmitted_place_between_admitted_ones() {
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "by_point".into(),
+        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+    }];
+    between_places_rank(Mutation::Define(def), |place, id| {
+        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(f64::from(id) / 8.0), lat: F64(0.0) }));
+        Mutation::Put { table, row }
+    }, Shape::Spatial {
+        index: "by_point".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+        project: Projection::All, limit: 3, after: None,
+    });
+}
+
+/// Two worlds differ only in the rows of a place that sorts between the two places the reader's place label admits.
+fn between_places_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, shape: Shape) {
+    use rtdb_typed::{model::F64, query::RankedCursor};
+    use rtdb_value::labels::LabelScope;
+
+    let Mutation::Define(def) = definition else { unreachable!() };
+    let governed = Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } };
+    let world = |hidden: u8| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![governed.clone(), row(b"a", 1), row(b"a", 2), row(b"c", 3), row(b"c", 4)]);
+        apply(&mut db, 2, (0..hidden).map(|id| row(b"b", 10 + id)).collect());
+        db
+    };
+    let (quiet, loud) = (world(1), world(48));
+    let query = Query {
+        predicate: Predicate { places: [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()].into(), ..text().predicate },
+        shape, ..text()
+    };
+    let scoped = ReaderScope::scoped(LabelScope { read: [b"a".to_vec(), b"c".to_vec()].into(), write: BTreeSet::new() });
+    let tick = std::time::Instant::now();
+    let clock = || tick;
+    type Ranked = (Vec<(Vec<u8>, Vec<u8>, F64)>, Option<RankedCursor>);
+    let read = |db: &MemoryDatabase| -> (Ranked, read::QueryWork) {
+        let mut read = complete(db.read(std::slice::from_ref(&query), None, &scoped, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
+        let (Answer::Ranked(page) | Answer::Nearest { page, .. }) = read.result.answers.remove(0).answer else { panic!("ranked page") };
+        let rows = page.rows.into_iter().map(|((row, _), score)| (row.place, row.id, score)).collect();
+        ((rows, page.resume), read.result.work.remove(0))
+    };
+    let ((quiet_page, quiet_work), (loud_page, loud_work)) = (read(&quiet), read(&loud));
+    assert_eq!(quiet_page, loud_page);
+    assert_eq!(quiet_page.0.len(), 3);
+    assert!(quiet_page.0.iter().all(|(place, _, _)| place != b"b"));
+    assert_eq!((quiet_work.ranked_candidates, quiet_work.rows_examined, quiet_work.index_entries),
+        (loud_work.ranked_candidates, loud_work.rows_examined, loud_work.index_entries));
+    assert_eq!(least_budget(&quiet, &query, &scoped), least_budget(&loud, &query, &scoped),
+        "the place between the admitted ones must not consume the scoped read's admission");
+}
+
+/// The least admission budget under which `query` answers at `db`.
+fn least_budget(db: &MemoryDatabase, query: &Query, scope: &ReaderScope) -> usize {
+    let admits = |budget| complete(db.read(std::slice::from_ref(query), None, scope, budget, Timestamp(3), None)).is_ok();
+    assert!(admits(1 << 22));
+    (0..=22).rev().fold(1usize << 22, |budget, bit| {
+        let lower = budget - (1 << bit).min(budget);
+        if admits(lower) { lower } else { budget }
+    })
+}
+
+#[test]
+fn a_column_label_count_holds_only_its_admitted_label_ranges() {
+    use rtdb_value::labels::LabelScope;
+
+    let def = TableDef {
+        table: table(),
+        columns: vec![
+            ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None },
+            ColumnDef { name: "kind".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
+        ],
+        indexes: vec![IndexDef { name: "by_label".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "kind".into()] } }],
+        valid_time: false, expires: false, place_by: None,
+    };
+    let governed = Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } };
+    let row = |label: &[u8], id: u8| Mutation::Put { table: table(), row: PutRow {
+        bound_debits: Default::default(),
+        id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([b"unit/subject".to_vec()]),
+        valid_from: None, valid_to: None, expires: None,
+        columns: BTreeMap::from([
+            ("label".into(), Term::Value(Value::Binary(label.to_vec()))),
+            ("kind".into(), Term::Value(Value::Utf8(format!("kind-{id}")))),
+        ]),
+    } };
+    let world = |hidden: u8| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![governed.clone(), row(b"a", 1), row(b"a", 2), row(b"c", 3)]);
+        apply(&mut db, 2, (0..hidden).map(|id| row(b"b", 10 + id)).collect());
+        db
+    };
+    let (quiet, loud) = (world(1), world(64));
+    let query = Query { shape: Shape::Count, ..text() };
+    let scoped = ReaderScope::scoped(LabelScope { read: [b"a".to_vec(), b"c".to_vec()].into(), write: BTreeSet::new() });
+    let count = |db: &MemoryDatabase| {
+        let read = complete(db.read(std::slice::from_ref(&query), None, &scoped, 1 << 20, Timestamp(3), None)).unwrap();
+        let typed = &read.result.answers[0];
+        assert!(typed.section_footprint.as_ref().is_some_and(|footprint| footprint.derived.is_some()), "an ordered count");
+        typed.answer.clone()
+    };
+    assert_eq!(count(&quiet), Answer::Count(3));
+    assert_eq!(count(&loud), Answer::Count(3));
+    assert_eq!(least_budget(&quiet, &query, &scoped), least_budget(&loud, &query, &scoped),
+        "an unadmitted label between two admitted ones must not consume the scoped count's admission");
+}
+
+#[test]
 fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
 

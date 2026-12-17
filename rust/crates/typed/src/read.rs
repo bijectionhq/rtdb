@@ -46,11 +46,14 @@ use rtdb_index::lifecycle::SectionCoverage;
 use crate::{index_projection::{ordered_slices, section_key}, filter::{Column, Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, JoinCursor, LeafOrder, Nearness, Query, Rank, RankedPage, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, TextRead}};
 
 mod empty_range;
+mod held;
 mod minimum;
 mod page_cuts;
 mod primary;
 mod work;
 
+use held::{Held, HeldRanked, Reads};
+pub(crate) use held::Reach;
 use minimum::{minimum_answer, ordered_minimum};
 
 /// The caller's managed writer scope, when the request names an epoch.
@@ -484,19 +487,21 @@ async fn unit_page<S: SectionSource>(
     Ok(Answer::Rows { rows: page, resume: None })
 }
 
+/// The entries of an ordered index in `ranges`, held no further than `reach`.
 pub(crate) async fn index_entries<S: SectionSource>(
-    source: &S, key: &SectionKey, ranges: Vec<KeyRange>, budget: &mut S::Budget, temporal: Option<(ValidSelect, i64)>,
+    source: &S, key: &SectionKey, ranges: Vec<KeyRange>, reach: Reach, budget: &mut S::Budget, temporal: Option<(ValidSelect, i64)>,
 ) -> Result<Vec<Vec<u8>>> {
-    let Some(lo) = ranges.iter().map(|(lo, _)| lo.clone()).min() else { return Ok(Vec::new()) };
-    let hi = if ranges.iter().any(|(_, hi)| hi.is_empty()) { Vec::new() }
-        else { ranges.iter().map(|(_, hi)| hi.clone()).max().unwrap_or_default() };
-    let sections = source.sections(key, &(lo, hi), &[], budget).await?;
-    let read = sections.read();
-    ranges.iter().flat_map(|range| ordered_keys(&read, range, ScanDirection::Forward, temporal.map(|(valid, now)| (valid.section_window(), now))))
-        .map(|entry| {
+    let held = Held::open(source, key, &ranges, reach, budget).await?;
+    let reads = held.reads();
+    let temporal = temporal.map(|(valid, now)| (valid.section_window(), now));
+    let mut entries = Vec::new();
+    for range in &ranges {
+        for entry in ordered_keys(reads.at(range)?, range, ScanDirection::Forward, temporal) {
             budget.charge((entry.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
-            Ok(entry.to_vec())
-        }).collect()
+            entries.push(entry.to_vec());
+        }
+    }
+    Ok(entries)
 }
 
 async fn indexed_members<S: SectionSource>(
@@ -1120,8 +1125,11 @@ async fn answer_at<S: SectionSource>(
                             row_erasures.insert(number, erasure);
                             answer
                         }
-                        OrderedQuery::Aggregate(plan) =>
-                            aggregate_answer(captured, &page_cut, defined, query, plan, &places, admission, telemetry.as_deref_mut()).await?,
+                        OrderedQuery::Aggregate(plan) => {
+                            // A scoped plan pins the admitted labels in each range, and nothing between two ranges is admitted.
+                            let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
+                            aggregate_answer(captured, &page_cut, defined, query, plan, &places, reach, admission, telemetry.as_deref_mut()).await?
+                        }
                     };
                     (answer, Some(footprint))
                 } else {
@@ -1209,7 +1217,8 @@ async fn answer_at<S: SectionSource>(
         let mut named = BTreeSet::new();
         // A table read whole holds every row an entry could name.
         for (_, (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
-            let entries = index_entries(captured, &key.section, ranges.into_iter().collect(), admission,
+            let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Places };
+            let entries = index_entries(captured, &key.section, ranges.into_iter().collect(), reach, admission,
                 key.valid.map(|valid| (valid, cut.system_time.0))).await?;
             for entry in entries {
                 let row = rtdb_index::derive::entry_row(&entry, key.arity);
@@ -1511,21 +1520,19 @@ pub(crate) fn ordered_row_plan(
     Some(plan)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn aggregate_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
+    reach: Reach, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(plan.name)); }
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, plan.name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
     let context = at.context(query, &key)?;
     let ranges = aggregate_ranges(query, plan, places, |bytes| budget.charge(bytes))?;
-    let held = match enclosing_range(&ranges) {
-        Some(range) => Some(captured.sections(&key, &range, &[], budget).await?),
-        None => None,
-    };
-    aggregate_page(&defined.def, query, plan, key, ranges, (at.cut, context), held.as_ref().map(ReadSections::read),
-        work, |bytes| budget.charge(bytes))
+    let held = if ranges.is_empty() { None } else { Some(Held::open(captured, &key, &ranges, reach, budget).await?) };
+    let reads = held.as_ref().map(Held::reads);
+    aggregate_page(&defined.def, query, plan, key, ranges, (at.cut, context), reads.as_ref(), work, |bytes| budget.charge(bytes))
 }
 
 fn enclosing_range(ranges: &[KeyRange]) -> Option<KeyRange> {
@@ -1560,7 +1567,7 @@ fn aggregate_ranges(
 #[allow(clippy::too_many_arguments)]
 fn aggregate_page(
     def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>, key: SectionKey, mut ranges: Vec<KeyRange>,
-    (cut, context): (Cut, [u8; 32]), read: Option<IndexRead<'_>>, mut work: Option<&mut QueryWork>,
+    (cut, context): (Cut, [u8; 32]), read: Option<&Reads<'_>>, mut work: Option<&mut QueryWork>,
     mut charge: impl FnMut(u64) -> Result<()>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     if let Shape::LiveMin { column, .. } = &query.shape {
@@ -1588,7 +1595,7 @@ fn aggregate_page(
     let mut group_inputs = GroupInputs::new();
     if let Some(read) = read {
         let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
-        let mut rows_in = |range: &KeyRange| {
+        let mut rows_in = |read: &IndexRead<'_>, range: &KeyRange| {
             let (rows, selected) = read.count(range, window);
             contributors = contributors.combine(selected);
             rows
@@ -1596,12 +1603,13 @@ fn aggregate_page(
         let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
         if groups.is_none() && plan.predicate_in_ranges {
             count = ranges.iter().try_fold(0u64, |total, range| {
-                u64::try_from(rows_in(range)).ok().and_then(|rows| total.checked_add(rows)).ok_or_else(invalid_count)
+                u64::try_from(rows_in(read.at(range)?, range)).ok().and_then(|rows| total.checked_add(rows)).ok_or_else(invalid_count)
             })?;
             if let Some(work) = &mut work { work.examined(count, true); }
         } else {
             let mut examined = 0;
             'ranges: for range in &ranges {
+                let read = read.at(range)?;
                 let mut remaining = range.clone();
                 while let Some(entry) = read.first_counted_key(&remaining) {
                     let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
@@ -1621,7 +1629,7 @@ fn aggregate_page(
                     } else { remaining.1.clone() };
                     let selected = (remaining.0.max(prefix.key.to_vec()), bounded_end);
                     if plan.predicate_in_ranges || query.predicate.row_filter().is_none_or(|filter| prefix.matches(filter)) {
-                        let rows = rows_in(&selected);
+                        let rows = rows_in(read, &selected);
                         let added = u64::try_from(rows).map_err(|_| invalid_count())?;
                         count = count.checked_add(added).ok_or_else(invalid_count)?;
                         if let Some(work) = &mut work { work.examined(added, true); }
@@ -1721,7 +1729,8 @@ impl<'a> AggregateReplay<'a> {
 
     pub fn answer(self, cut: Cut, read: Option<IndexRead<'_>>) -> Result<Answer<AdapterRow>> {
         // The original cursor was authenticated on capture. Only its position enters the logical comparison.
-        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, (cut, [0; 32]), read, None, |_| Ok(()))
+        let reads = read.map(Reads::whole);
+        aggregate_page(self.def, self.query, &self.plan, self.key, self.ranges, (cut, [0; 32]), reads.as_ref(), None, |_| Ok(()))
             .map(|(answer, _)| answer)
     }
 }
@@ -1740,6 +1749,7 @@ async fn spatial_answer<S: SectionSource>(
     let table = defined.def.table.table_ref();
     let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
     let places = &places;
+    let reach = if access == RankedAccess::Unrestricted { Reach::Enclosing } else { Reach::Places };
     let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
     let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
@@ -1763,12 +1773,12 @@ async fn spatial_answer<S: SectionSource>(
     }
     let mut sought = Vec::new();
     let mut cut = None;
-    if let Some((first, last)) = spans.first().zip(spans.last()) {
-        let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
-        let read = sections.read();
+    if !spans.is_empty() {
+        let held = Held::open(captured, &key, &spans, reach, budget).await?;
+        let reads = held.reads();
         if probe.is_region() {
             cut = region_entries(
-                captured, defined, query, places, budget, (&read, at.cut.system_time.0), &mut probe, &mut window, access.rows(),
+                captured, defined, query, places, budget, (&reads, at.cut.system_time.0), &mut probe, &mut window, access.rows(),
                 &mut work, &mut sought,
             ).await?;
         } else {
@@ -1782,7 +1792,7 @@ async fn spatial_answer<S: SectionSource>(
                 }
                 ranges.sort_unstable();
                 for range in &ranges {
-                    let mut entries = probe.entries(&read, range, at.cut.system_time.0).peekable();
+                    let mut entries = probe.entries(reads.at(range)?, range, at.cut.system_time.0).peekable();
                     while entries.peek().is_some() {
                         let mut candidates = BTreeSet::new();
                         for entry in entries.by_ref().take(128) {
@@ -1826,7 +1836,7 @@ async fn spatial_answer<S: SectionSource>(
 #[allow(clippy::too_many_arguments)]
 async fn region_entries<'section, S: SectionSource>(
     captured: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
-    (read, now): (&IndexRead<'section>, i64), probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    (reads, now): (&Reads<'section>, i64), probe: &mut SpatialProbe<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
     access: RowAccess<'_>, work: &mut Option<&mut QueryWork>, sought: &mut Vec<KeyRange>,
 ) -> Result<Option<RankedPosition>> {
     const BATCH: usize = 128;
@@ -1839,7 +1849,8 @@ async fn region_entries<'section, S: SectionSource>(
             ranges.push(range);
         }
         ranges.sort_unstable();
-        let mut entries: Vec<_> = ranges.iter().map(|range| probe.entries(read, range, now)).collect();
+        let mut entries = Vec::with_capacity(ranges.len());
+        for range in &ranges { entries.push(probe.entries(reads.at(range)?, range, now)); }
         sought.extend(ranges);
         let mut heads = BinaryHeap::new();
         for (range, entries) in entries.iter_mut().enumerate() {
@@ -1965,23 +1976,13 @@ async fn ordered_answer<S: SectionSource>(
         return Ok((Answer::Rows { rows, resume: None }, footprint));
     }
     // An enclosing range across permitted places could charge sections from a place the reader cannot see.
-    let windows: Vec<_> = if matches!(access, RowAccess::Labels(_)) {
-        bounds.chunk_by(|left, right| left.place == right.place).collect()
-    } else {
-        vec![bounds.as_slice()]
-    };
-    let mut held = Vec::with_capacity(windows.len());
-    for window in &windows {
-        let lo = window.iter().map(|bound| &bound.range.0).min().expect("a window has a lower bound");
-        let hi = window.iter().map(|bound| &bound.range.1).max().expect("a window has an upper bound");
-        held.push(captured.sections(&section, &(lo.clone(), hi.clone()), &[], budget).await?);
-    }
-    let views: Vec<_> = held.iter().map(ReadSections::read).collect();
+    let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Places };
+    let held = Held::open(captured, &section, &bounds.iter().map(|bound| bound.range.clone()).collect::<Vec<_>>(), reach, budget).await?;
+    let reads = held.reads();
     let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
-    let mut runs: Vec<_> = windows.into_iter().zip(&views).flat_map(|(window, read)| {
-        window.iter().map(move |bound| ordered_keys(read, &bound.range, direction, temporal))
-    }).collect();
+    let mut runs = Vec::with_capacity(bounds.len());
+    for bound in &bounds { runs.push(ordered_keys(reads.at(&bound.range)?, &bound.range, direction, temporal)); }
     let mut heap = BinaryHeap::new();
     for (range, run) in runs.iter_mut().enumerate() {
         if let Some(next) = run.next() { heap.push(OrderedEntry::new(next, range, &bounds[range], plan.reverse)); }
@@ -2126,8 +2127,10 @@ async fn vector_page<S: RankedPageSource>(
         ranking.add(row, &AdapterOrigin::Staged, None)?;
     }
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
-        let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), places, &[], budget).await?;
-        let mut sources = sections.sources(places);
+        let held = HeldRanked::open(
+            captured, &key, &(first.0.clone(), last.1.clone()), places, access == RankedAccess::Unrestricted, &[], budget,
+        ).await?;
+        let mut sources = held.sources();
         let admitted = if let RankedAccess::Versions(_) = access {
             let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
                 .collect::<Result<BTreeSet<_>>>()?;
@@ -2335,16 +2338,17 @@ async fn text_page<S: RankedPageSource>(
     let mut text = TextRead::new(*analyzer, terms, &valid, cut.system_time.0)?
         .with_filter(filter_fields, query.predicate.row_filter());
     let table = defined.def.table.table_ref();
-    let (places, access) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
-    let (places, access) = (&places, access.rows());
+    let (places, ranked) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
+    let (places, access) = (&places, ranked.rows());
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
     let ranges = text.ranges(places);
     let corpus_error = |error| rtdb_text_epochs::text_corpus_admission_error(access, error);
     let held = match ranges.section_range() {
-        Some(range) => Some(captured.sections(&key, &range, places, &[], budget).await.map_err(corpus_error)?),
+        Some(range) => Some(HeldRanked::open(captured, &key, &range, places, ranked == RankedAccess::Unrestricted, &[], budget)
+            .await.map_err(corpus_error)?),
         None => None,
     };
-    let mut sources = held.as_ref().map_or_else(Vec::new, |sections| sections.sources(places));
+    let mut sources = held.as_ref().map_or_else(Vec::new, HeldRanked::sources);
     let admitted = if matches!(access, RowAccess::Labels(_)) {
         let mut documents = BTreeSet::new();
         for source in &sources {
@@ -2553,14 +2557,15 @@ async fn total_answer<S: SectionSource>(
         aggregate_contributor_digest: Some(contributors.bytes()),
         ..predicate.into()
     };
-    let Some((first, last)) = ranges.first().zip(ranges.last()) else {
+    if ranges.is_empty() {
         let total = rtdb_index::section::WideSummary::zero(sums.len());
         let contributors = rtdb_index::section::ContributorDigest::default();
         let summary = SummaryWitness::total(&total, *overflow, contributors);
         return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None, summary, contributors)));
-    };
-    let owned = captured.owner_sections(&key, &(first.0.clone(), last.1.clone()), budget).await?;
-    let reads: Vec<_> = owned.iter().map(ReadSections::read).collect();
+    }
+    let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
+    let owned = Held::open_owners(captured, &key, &ranges, reach, budget).await?;
+    let reads: Vec<_> = owned.sections().map(ReadSections::read).collect();
     let admitted = if !folds_expiry && matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
         let mut rows = BTreeSet::new();
         for read in &reads {

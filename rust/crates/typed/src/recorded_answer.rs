@@ -331,7 +331,7 @@ impl RecordedAnswer {
             })
         }).filter_map(|range| minimum.contributor_range(range).transpose()).collect::<Result<Vec<_>>>()?;
         let temporal = crate::index_projection::ordered_slices(&defined.def).then_some((predicate.valid, cut.system_time.0));
-        let entries = crate::read::index_entries(source, section, ranges, budget, temporal).await?;
+        let entries = crate::read::index_entries(source, section, ranges, crate::read::Reach::Ranges, budget, temporal).await?;
         let keys = entries.into_iter().map(|entry| {
             rtdb_index::derive::entry_row(&entry, columns.len()).ok_or_else(AnswerReadToken::invalid)
         }).collect::<Result<BTreeSet<_>>>()?;
