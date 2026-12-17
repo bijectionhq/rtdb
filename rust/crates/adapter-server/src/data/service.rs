@@ -2554,7 +2554,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_and_submit_with_epoch_check_persisted_cut_epochs_and_replay_a_retry_before_a_mismatch() {
+    async fn a_read_checks_the_epochs_persisted_at_its_cut() {
         use std::{
             collections::BTreeMap,
             convert::Infallible,
