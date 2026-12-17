@@ -200,6 +200,9 @@ Floating group keys and extrema use the typed value order, with signed zeroes di
 Floating comparisons run against decoded prefix values to account for the difference between typed NaN order and the physical key order.
 A query containing a floating sum uses admitted row resolution and the configured read memory budget.
 A floating sum is the exact sum rounded once, so row order cannot change it, but a section fragment carries no exact floating state, so it keeps the row path.
+A caller that has already resolved one series can read it at chosen instants with `rtdb_typed::series_resample`, which performs no read of its own.
+Each reading names its basis and the samples it used, the nearest sample always decides, and an instant with no sample within the declared gap is missing rather than zero or null.
+The operator declares the exact sample range that can decide its instants, holds two samples, and gives the same readings for any split of the instants read with their own ranges.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.

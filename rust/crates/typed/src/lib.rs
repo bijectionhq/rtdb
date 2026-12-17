@@ -18,6 +18,7 @@ pub mod seek;
 pub mod text;
 pub mod temporal_join;
 pub mod series_buckets;
+pub mod series_resample;
 pub mod read;
 pub mod recorded_answer;
 pub mod erase;

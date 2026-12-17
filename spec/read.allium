@@ -14,6 +14,8 @@
 -- A window is [from, to) in buckets [start, start + every) on multiples of every, at most 8192 buckets; an edge sample is in the later bucket.
 -- Only non-empty buckets are answered, ascending; null, absent and NaN fields count as samples and measure nothing.
 -- Sums and sums of squares are exact and rounded once; extremum ties keep the earliest sample; nothing partial is answered.
+-- A resampled series never extrapolates: an instant without a deciding sample within the declared gap is missing, which is neither zero nor null.
+-- The nearest sample decides a resampled instant even when it holds no number, and the reading names the samples it used.
 -- A grouped equality join folds every pair of both complete admitted windows, so a group never reflects a sample of either side.
 -- Its count measure counts pairs, a left or anti row without a partner included, and right fields of an absent partner are null.
 -- Semi and anti joins group and measure left fields only, and a joined sum refuses any non-integer value.
