@@ -715,6 +715,14 @@ fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     }
 }
 
+/// The error of a failed write. A `503` may follow the write it answers, so unlike a throttled read it proves nothing.
+fn map_write_status(key: &ObjectKey, status: u16, body: &str) -> Error {
+    match status {
+        503 => Error::Remote { key: key.to_string(), message: format!("HTTP {status}: {body}") },
+        _ => map_status(key, status, body),
+    }
+}
+
 #[async_trait]
 impl BlobStore for GcsBlobStore {
     fn namespace(&self) -> &NamespaceId {
@@ -741,7 +749,7 @@ impl BlobStore for GcsBlobStore {
             }
             if !response.status().is_success() {
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_write_status(key, status, &text));
             }
             let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
                 key: key.to_string(),
@@ -774,7 +782,7 @@ impl BlobStore for GcsBlobStore {
             }
             if !response.status().is_success() {
                 let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+                return Err(map_write_status(key, status, &text));
             }
             let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
                 key: key.to_string(),
@@ -801,7 +809,7 @@ impl BlobStore for GcsBlobStore {
                 412 => Ok(false),
                 status => {
                     let text = response.text().await.unwrap_or_default();
-                    Err(map_status(key, status, &text))
+                    Err(map_write_status(key, status, &text))
                 }
             }
         }).await
@@ -1135,7 +1143,7 @@ impl GcsBlobStore {
         }
         if !response.status().is_success() {
             let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
+            return Err(map_write_status(key, status, &text));
         }
         let meta: GcsObjectMeta = response.json().await.map_err(|error| Error::Remote {
             key: key.to_string(),

@@ -2906,10 +2906,60 @@ Model reseal as replacement by an injective generation unit and prove that closi
   (A2) `mark_lineage_stamp`, `raise_version_ceiling` and `install_restorable_floor` answer a `Definite` error only if no send of the call landed.
   (A3) each of the three answers success only if a head of the database held the change: the namespace in the set, the ceiling at or above the one asked, the floor at or above the one asked.
 - premises: Logkeeper `SEAL-UNKNOWN-SETTLED` (items 8, 9 and 10: the annex settlement, `SealSends::conclude`, and one send per conditional write); a control digest identifies its prepared body (`prepare_control` is content-addressed). These cite Logkeeper, they are not reproved here.
-- limit: A cancelled private restore returns the register to its base version, so a version can be written twice. (A1) holds for the history the register shows after the cancel, not for the discarded working head.
+- limit: A cancelled private restore returns the register to its base version, so a version can be written twice. (A1) holds for the history the register shows after the cancel, not for the discarded working head. `P6-06-cancelled-restore` states why no send crosses the cancel.
 - maps-to: `spec/log.allium` `UnknownSealSettledByTheHead`.
+- regression source (authored, not run): `rtdb-log` `an_annex_raise_refused_after_an_unknown_send_stays_unknown` for (A2) and (A3).
 - negative controls: `commit_exact_control` answering `HeadMoved` for `Superseded` must break (A1) (`an_ambiguous_control_write_is_settled_by_its_exact_successor`); dropping `SealSends::conclude` from `raise_version_ceiling` must break (A2) (send 1 unknown, it lands, the head ends, the retry reads `Ended`); a store that resends a conditional write must break (A1).
 - Verify: none yet. The Lean module is to be written with M29.
+
+## P6-06-provider-write-outcome A provider answers a write with a refusal only when that write changed nothing
+
+- status: todo
+- note: Phase 6 lane 06 (settlement completeness), 13 C06-1, C06-2 and C06-4. Source only; nothing was proved, run or checked.
+- files: `rust/crates/s3/src/blob_store.rs` (`single_send`, `map_write_error`, `create`, `replace`, `delete_tagged`), `rust/crates/gcs/src/blob_store.rs` and `rust/crates/azure/src/blob_store.rs` (`map_write_status`), `rust/crates/store/src/register.rs` (`write_error`), `rust/crates/blob/src/store.rs` (`BlobStore`).
+- model: a call is one send. The provider applies it at most once, at any later time, and answers at most once. `Refused` is `Occupied`, `Conflict`, `false`, `IoLaneFull` or a denial. `Unknown` is every other error.
+- obligation:
+  1. **Refusal.** `answer c = Refused -> never (applied c)`.
+  2. **Unknown.** `answer c = Unknown` implies nothing about `applied c`, now or later.
+  3. **Retry.** For calls `c1, c2` on one key, `answer c1 = Unknown` and `answer c2 = Refused` do not imply `never (applied c1)`. A caller that resends keeps the doubt.
+- premises, about the provider and not proved: a `412`, `409` or `429` answer is given only to a request that was not and will not be applied; the client library sends once under `single_send`.
+- limit: an S3 tag names content, not a write. A tagged write in flight can land after the register returns to the same bytes, so (3) is not settled by a tag alone. The head registers carry a fresh nonce in every write and are excluded. The envelope of `store/src/register.rs` has none. Its fix is a write ID in the envelope, a change of stored bytes.
+- negative controls: `503` mapped to `IoLaneFull` for a write must break (1); a `delete_tagged` that the client resends must break (1) (the first send deletes, another writer creates, the resend answers `false`).
+- regression sources (authored, not run): `rtdb-s3` `a_conditional_write_is_sent_once_and_a_server_error_leaves_it_unknown`, `rtdb-gcs` `gcs_a_server_error_leaves_a_conditional_write_unknown`, `rtdb-azure` `azure_a_server_error_leaves_a_conditional_write_unknown`.
+- maps-to: `spec/storage.allium` (provider write outcomes); Logkeeper `WRITE-REFUSAL-DEFINITE`.
+- Verify: none yet.
+
+## P6-06-publication-settlement An immutable publication is settled by its content
+
+- status: todo
+- note: Phase 6 lane 06, 13 C06-3. Source only; nothing was proved, run or checked.
+- files: `rust/crates/blob/src/publish.rs` (`create_content`, `publish_staged`, `verify_occupied`).
+- obligation:
+  1. `publish k b = Published -> stored k = b`, for any interleaving of at most three sends and other writers.
+  2. `publish_staged u = Published -> stored u.key` has the expected size and SHA-256.
+  3. `publish_staged u = Err e` with `e` from the completion does not imply that `u` did not complete.
+- premises: keys are create-only and no eraser removes `k` during the call; SHA-256 is collision free; an upload completes at most once.
+- limit: a fork upload on S3 or Azure whose completion reply is lost stays pending, because `cancel_fork` there answers `Unconfirmed`. It holds storage and refuses with `Error::Closed`; it never answers that the object is absent.
+- negative controls: `Occupied` taken as success with no comparison must break (1) (a rival's bytes); resending a register create through `create_content` must break (1) of `P6-06-provider-write-outcome`, since a register has no content identity.
+- regression sources (authored, not run): `rtdb-blob` `an_unknown_publication_is_sent_again_and_settled_by_its_content`, `an_unknown_completion_is_settled_by_its_content`.
+- maps-to: `spec/storage.allium` `ImmutablePublicationDigest`.
+- Verify: none yet.
+
+## P6-06-cancelled-restore No write sent before a cancelled private restore lands after it
+
+- status: todo
+- note: Phase 6 lane 06, 13 C06-5 and Q6-1. Source only; nothing was proved, run or checked.
+- files: `rust/crates/log/src/scoped_head.rs` (`PendingRestore::encode`, `encode_with_birth`, `begin_restore`, `cancel_unstarted_restore`, `cancel_fenced_empty_restore`, `visible`).
+- model: the register holds bytes whose header contains a nonce drawn for each write. `tag` is a function of the bytes (S3) or a write counter (others). A version `v` may occur once in a discarded working head and once in the history after the cancel.
+- obligation:
+  1. **No crossing.** If a conditional put was sent under tag `g` before the cancel landed, it does not land after the cancel.
+  2. **Privacy.** No reader without the restore's turn observes the working head, so no two readers see different heads at one version.
+  3. **Emptiness.** The cancel lands only if no frame of the working segment is durable or can become durable: no segment was installed, or its fence proved it empty.
+- premises: nonces do not repeat; SHA-256 and the S3 entity tag are collision free on these bytes; `LK` fence certificates are sound.
+- negative controls: a deterministic header must break (1) on a content-tagged store, since the cancel would restore the base's old tag and admit a delayed claim; a cancel without `fenced_end + 1 = at` must break (3).
+- regression source (authored, not run): `rtdb-log` `a_write_sent_before_a_cancelled_restore_never_lands_after_it`.
+- maps-to: `P5-02-annex-settlement` (limit).
+- Verify: none yet.
 
 ## P5-06-published-evidence Only a root the register records as published covers a drop or is handed over
 

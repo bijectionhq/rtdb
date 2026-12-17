@@ -327,10 +327,10 @@ fn build_sdk_client(
     Client::from_conf(builder.build())
 }
 
-/// One send for a create or a tag CAS, whatever the client's own policy. The SDK resends after a timeout or a `5xx`,
-/// when the first send may have landed. The resend then fails its own condition, and its `412` would report the landed
-/// write as another writer's: a read-modify-write would apply its step twice. A lost reply is `Error::Remote`, an
-/// unknown outcome to the register layer.
+/// One send for a create, a tag CAS or a tagged delete, whatever the client's own policy. The SDK resends after a
+/// timeout or a `5xx`, when the first send may have landed. The resend then fails its own condition, and its `412` would
+/// report the landed write as another writer's: a read-modify-write would apply its step twice. A lost reply is
+/// `Error::Remote`, an unknown outcome to the register layer.
 fn single_send() -> aws_sdk_s3::config::Builder {
     aws_sdk_s3::config::Builder::new().retry_config(aws_sdk_s3::config::retry::RetryConfig::disabled())
 }
@@ -595,6 +595,18 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
     }
 }
 
+/// The error of a failed write. Only `409 ConditionalRequestConflict`, `429` and a denial prove that it was not applied.
+/// S3 may answer a `503` after it applied the write, so a throttled write is as unknown as any other `5xx`.
+fn map_write_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
+    let refused = matches!(condition_status(&error), Some(409 | 429));
+    let message = describe_sdk_error(&error);
+    match map_sdk_error(key, error) {
+        Error::IoLaneFull | Error::Remote { .. } if refused => Error::IoLaneFull,
+        Error::IoLaneFull => Error::Remote { key: key.to_string(), message },
+        error => error,
+    }
+}
+
 fn decode_checksum_sha256(encoded: Option<&str>) -> Option<[u8; 32]> {
     let decoded = base64::engine::general_purpose::STANDARD.decode(encoded?).ok()?;
     decoded.try_into().ok()
@@ -807,8 +819,7 @@ impl BlobStore for S3BlobStore {
             {
                 Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(&key, out.e_tag())?)),
                 Err(error) if condition_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
-                Err(error) if condition_status(&error) == Some(409) => Err(Error::IoLaneFull),
-                Err(error) => Err(map_sdk_error(&key, error)),
+                Err(error) => Err(map_write_error(&key, error)),
             }
         }).await
     }
@@ -826,8 +837,7 @@ impl BlobStore for S3BlobStore {
             {
                 Ok(out) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, out.e_tag())?)),
                 Err(error) if matches!(condition_status(&error), Some(404 | 412)) => Ok(ReplaceOutcome::Conflict),
-                Err(error) if condition_status(&error) == Some(409) => Err(Error::IoLaneFull),
-                Err(error) => Err(map_sdk_error(&key, error)),
+                Err(error) => Err(map_write_error(&key, error)),
             }
         }).await
     }
@@ -840,13 +850,13 @@ impl BlobStore for S3BlobStore {
         let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             match client.delete_object().bucket(bucket).key(physical.as_str())
-                .if_match(tag.0).send().await
+                .if_match(tag.0)
+                .customize().config_override(single_send()).send().await
             {
                 Ok(_) => Ok(true),
                 Err(error) if condition_status(&error) == Some(404) => Ok(true),
                 Err(error) if condition_status(&error) == Some(412) => Ok(false),
-                Err(error) if condition_status(&error) == Some(409) => Err(Error::IoLaneFull),
-                Err(error) => Err(map_sdk_error(&key, error)),
+                Err(error) => Err(map_write_error(&key, error)),
             }
         }).await
     }
@@ -1188,6 +1198,9 @@ async fn upload_parts(
     Ok((parts, digest, total_size))
 }
 
+/// Completes the upload create-only. The client may resend it: an upload ID completes at most once, so a resend writes
+/// nothing more. Its refusal then proves nothing, because `412` may name this upload's own object and `NoSuchUpload`
+/// this upload's own completion. The caller compares the stored content.
 async fn complete_multipart(
     client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, parts: Vec<UploadedPart>,
 ) -> Result<CreateOutcome> {
@@ -1216,8 +1229,7 @@ async fn complete_multipart(
     {
         Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(key, out.e_tag())?)),
         Err(error) if condition_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
-        Err(error) if condition_status(&error) == Some(409) => Err(Error::IoLaneFull),
-        Err(error) => Err(map_sdk_error(key, error)),
+        Err(error) => Err(map_write_error(key, error)),
     }
 }
 
@@ -1581,26 +1593,38 @@ mod tests {
         (listener, acceptance, http, origin)
     }
 
-    /// A conditional write whose reply is lost is an unknown outcome, never a conflict. The origin answers `500` (the
-    /// write may have landed) and would answer a resend `412`.
+    #[derive(Clone, Copy, Debug)]
+    enum Conditional { Create, Replace, Delete }
+
+    /// A conditional write whose reply is lost is an unknown outcome, never a conflict. The origin answers `500` or `503`
+    /// (the write may have landed) and would answer a resend `412`. Control: a first answer of `412` is proof, and `429`
+    /// refuses the write before it applies.
     #[tokio::test]
-    async fn a_create_and_a_replacement_are_never_resent_by_the_client() {
-        assert!(matches!(lost_write(None).await, Err(Error::Remote { .. })));
-        assert!(matches!(lost_write(Some(Tag("\"held\"".into()))).await, Err(Error::Remote { .. })));
+    async fn a_conditional_write_is_sent_once_and_a_server_error_leaves_it_unknown() {
+        for write in [Conditional::Create, Conditional::Replace, Conditional::Delete] {
+            for first in [("500 Internal Server Error", "InternalError"), ("503 Slow Down", "SlowDown")] {
+                assert!(matches!(first_answer(write, first).await, Err(Error::Remote { .. })), "{write:?} {first:?}");
+            }
+            assert!(!first_answer(write, ("412 Precondition Failed", "PreconditionFailed")).await.unwrap(), "{write:?}");
+            assert!(matches!(first_answer(write, ("429 Too Many Requests", "TooManyRequests")).await, Err(Error::IoLaneFull)));
+        }
     }
 
-    /// Creates the key, or replaces the value held under `tag`, over an origin that loses the first reply.
-    async fn lost_write(tag: Option<Tag>) -> Result<()> {
+    /// Sends `write` to an origin whose first answer is `first`, and says whether it was applied.
+    async fn first_answer(write: Conditional, first: (&'static str, &'static str)) -> Result<bool> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let condition = if tag.is_some() { "\r\nif-match: \"held\"\r\n" } else { "\r\nif-none-match: *\r\n" };
+        let condition = match write {
+            Conditional::Create => "\r\nif-none-match: *\r\n",
+            Conditional::Replace | Conditional::Delete => "\r\nif-match: \"held\"\r\n",
+        };
         let (mut listener, acceptance, http, origin) = fixture_origin().await;
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
             let error = |code: &str| format!("<Error><Code>{code}</Code><Message>{code}</Message></Error>");
             let replies = PROBES.into_iter().map(|(_, _, body)| ("200 OK", body.to_owned())).chain([
-                ("500 Internal Server Error", error("InternalError")),
+                (first.0, error(first.1)),
                 ("412 Precondition Failed", error("PreconditionFailed")),
             ]);
             for (status, body) in replies {
@@ -1620,22 +1644,24 @@ mod tests {
                 connection.write_all(response.as_bytes()).await.unwrap();
             }
         };
-        let write = async {
+        let sent = async {
             let mut config = S3Config::new("test-bucket");
             config.region = Some("us-east-1".into());
             config.endpoint = Some(origin);
             let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
             let key = ObjectKey::new("register").unwrap();
             let next = Bytes::from_static(b"next");
-            match &tag {
-                Some(tag) => store.replace(&key, tag, next).await.map(drop),
-                None => store.create(&key, next).await.map(drop),
+            let held = Tag("\"held\"".into());
+            match write {
+                Conditional::Create => store.create(&key, next).await.map(|outcome| matches!(outcome, CreateOutcome::Created(_))),
+                Conditional::Replace => store.replace(&key, &held, next).await.map(|outcome| outcome != ReplaceOutcome::Conflict),
+                Conditional::Delete => store.delete_tagged(&key, &held).await,
             }
         };
         tokio::time::timeout(Duration::from_secs(10), async {
             tokio::select! {
                 _ = serve => panic!("the client sent the write twice"),
-                written = write => written,
+                applied = sent => applied,
             }
         }).await.unwrap()
     }
@@ -2001,6 +2027,14 @@ mod tests {
         assert!(matches!(map_sdk_error(&key, reply(404)), Error::MissingObject(_)));
         assert!(matches!(map_sdk_error(&key, reply(401)), Error::PermissionDenied { .. }));
         assert!(matches!(map_sdk_error(&key, reply(429)), Error::IoLaneFull));
+        assert!(matches!(map_sdk_error(&key, reply(503)), Error::IoLaneFull));
+        for refused in [409, 429] {
+            assert!(matches!(map_write_error(&key, reply(refused)), Error::IoLaneFull), "{refused}");
+        }
+        for unknown in [200, 500, 503] {
+            assert!(matches!(map_write_error(&key, reply(unknown)), Error::Remote { .. }), "{unknown}");
+        }
+        assert!(matches!(map_write_error(&key, reply(403)), Error::PermissionDenied { .. }));
     }
 
     #[test]

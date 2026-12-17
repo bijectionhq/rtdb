@@ -26,13 +26,17 @@ pub trait BlobStore: Send + Sync {
     fn namespace(&self) -> &NamespaceId;
 
     /// Create-only write: creates `key` iff absent, returning `Created(tag)` or `Occupied`. `Occupied` proves that this
-    /// call wrote nothing, so an adapter sends the write at most once and answers a lost reply with an error.
+    /// call wrote nothing, so an adapter sends the write at most once. A lost reply and any `5xx`, `503` included, leave
+    /// the outcome unknown and answer `Error::Remote`. `Error::IoLaneFull` proves that the write was not applied.
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome>;
 
-    /// Tag-CAS replace: replaces `key` iff its current tag equals `tag`. `Conflict` is proof as `Occupied` is.
+    /// Tag-CAS replace: replaces `key` iff its current tag equals `tag`. `Conflict` is proof as `Occupied` is, and errors
+    /// answer as for [`Self::create`].
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome>;
 
-    /// Conditional delete: deletes `key` iff its current tag equals `tag`, or confirms absence.
+    /// Conditional delete: deletes `key` iff its current tag equals `tag`, or confirms absence. `false` proves that this
+    /// call removed nothing, so an adapter sends the delete at most once, and errors answer as for [`Self::create`]. A tag
+    /// names content on S3, not a write: a delete of unknown outcome can still remove a later object with the same bytes.
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool>;
 
     /// Reads the whole object (`range == None`) or the requested byte range (`range == Some(r)`).
@@ -74,7 +78,9 @@ pub trait BlobStore: Send + Sync {
     /// Stages bytes invisibly until [`Self::complete`] and returns an opaque, namespace-bound fence token.
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken>;
 
-    /// Publishes a staged upload create-only, returning `Created(tag)` or `Occupied`.
+    /// Publishes a staged upload create-only, returning `Created(tag)` or `Occupied`. An upload completes at most once, so
+    /// an adapter may resend this. `Occupied` and every error then prove nothing about this upload: the object may be its
+    /// own, and [`crate::publish_staged`] compares the content.
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome>;
 
     /// Revokes a staged upload so it can never complete. Idempotent on already-aborted tokens.

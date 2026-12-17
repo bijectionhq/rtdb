@@ -214,6 +214,39 @@ async fn fixture_store(endpoint: &str) -> (Arc<GcsBlobStore>, ProviderProfile) {
     open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new()).await.unwrap()
 }
 
+/// A `503` leaves a conditional write unknown. Controls: `412` and `429` refuse it, and a read answered `503` is busy.
+#[tokio::test]
+async fn gcs_a_server_error_leaves_a_conditional_write_unknown() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", r#"{"location":"US"}"#).await;
+        for status in ["503 Service Unavailable", "412 Precondition Failed", "429 Too Many Requests"] {
+            for method in ["post ", "post ", "delete "] {
+                let request = respond(&listener, status, "", "").await;
+                assert!(request.starts_with(method), "{request}");
+            }
+        }
+        respond(&listener, "503 Service Unavailable", "", "").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let (key, tag) = (ObjectKey::new("key").unwrap(), Tag("7".into()));
+        let body = || Bytes::from_static(b"next");
+        assert!(matches!(store.create(&key, body()).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.replace(&key, &tag, body()).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Remote { .. })));
+        assert_eq!(store.create(&key, body()).await.unwrap(), CreateOutcome::Occupied);
+        assert_eq!(store.replace(&key, &tag, body()).await.unwrap(), ReplaceOutcome::Conflict);
+        assert!(!store.delete_tagged(&key, &tag).await.unwrap());
+        assert!(matches!(store.create(&key, body()).await, Err(Error::IoLaneFull)));
+        assert!(matches!(store.replace(&key, &tag, body()).await, Err(Error::IoLaneFull)));
+        assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::IoLaneFull)));
+        assert!(matches!(store.read(&key, None, &ReadContext::foreground()).await, Err(Error::IoLaneFull)));
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
 #[tokio::test]
 async fn reads_require_the_requested_bytes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

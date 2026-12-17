@@ -611,6 +611,100 @@ fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publicatio
     });
 }
 
+/// Registers whose next annex write lands with its reply lost, after which no read answers until `set_dark(false)`.
+#[derive(Default)]
+struct LostAnnexReply {
+    inner: MemoryRegisters,
+    armed: std::sync::Mutex<Option<String>>,
+    dark: std::sync::atomic::AtomicBool,
+}
+
+impl LostAnnexReply {
+    fn set_dark(&self, dark: bool) { self.dark.store(dark, std::sync::atomic::Ordering::SeqCst); }
+}
+
+impl Objects for LostAnnexReply {
+    fn get<'a>(&'a self, key: &'a str)
+        -> logkeeper_contract::BoxFuture<'a, Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>>
+    {
+        if self.dark.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Failed("the register is unreadable".into()))));
+        }
+        Objects::get(&self.inner, key)
+    }
+
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
+        -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>>
+    {
+        Box::pin(async move {
+            let loses = self.armed.lock().unwrap().take_if(|armed| armed == key).is_some();
+            let tag = Objects::put_if(&self.inner, key, bytes, condition).await?;
+            if !loses { return Ok(tag); }
+            self.set_dark(true);
+            Err(logkeeper::RegisterError::Ambiguous)
+        })
+    }
+}
+
+/// Each annex raise whose send landed unseen answers `Unknown` when a later read refuses it, and its retry finds the
+/// change and writes nothing. Control: the same refusal before any send is definite.
+#[tokio::test(start_paused = true)]
+async fn an_annex_raise_refused_after_an_unknown_send_stays_unknown() {
+    use crate::{PoolLog, restorable_floor::RestorableFloor};
+    use logkeeper_contract::{Lsn, WriteResult};
+    use rtdb_value::coord::Version;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Raise { Stamp, Ceiling, Floor }
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    for raise in [Raise::Stamp, Raise::Ceiling, Raise::Floor] {
+        let store = Arc::new(LostAnnexReply::default());
+        let tier = LogTier::new(
+            super::KeeperBoundary::standard(
+                keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members()),
+            ),
+            store.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
+            Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        ).unwrap();
+        let log = PoolLog::new(
+            tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT,
+            Scope { cell: cell.clone(), pool: pool.clone() },
+        ).with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(90 + raise as u128));
+        let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+        let _hot = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap();
+        let observed = log.observe_head().await.unwrap();
+        let before = observed.head.version;
+        let send = async |observed: crate::scoped_head::HeadObservation| -> WriteResult<()> {
+            match raise {
+                Raise::Stamp => log.mark_lineage_stamp(observed.writer_epoch, [7; 32]).await,
+                Raise::Ceiling => log.raise_version_ceiling(Version(64)).await.map(drop),
+                Raise::Floor => {
+                    let floor = RestorableFloor { position: 1, time_micros: None };
+                    log.raise_restorable_floor(observed, floor, Lsn(1)).await.map(drop)
+                }
+            }
+        };
+
+        store.set_dark(true);
+        assert!(matches!(send(observed).await, Err(WriteError::Definite(_))), "{raise:?}: nothing was sent");
+        store.set_dark(false);
+        let observed = log.observe_head().await.unwrap();
+        assert_eq!(observed.head.version, before);
+
+        *store.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.db));
+        assert!(matches!(send(observed).await, Err(WriteError::Unknown(_))), "{raise:?}: the send may have landed");
+        store.set_dark(false);
+        let observed = log.observe_head().await.unwrap();
+        let landed = observed.head.version;
+        assert_eq!(landed.0, before.0 + 1, "{raise:?}: it did");
+        send(observed).await.unwrap();
+        assert_eq!(log.head().await.unwrap().version, landed, "{raise:?}: the retry writes nothing");
+    }
+}
+
 #[test]
 fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head() {
     deterministic(async {

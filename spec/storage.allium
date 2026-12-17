@@ -78,6 +78,9 @@
 -- Nonempty byte ranges require HTTP 206 and one Content-Range naming exactly the requested bytes.
 -- A known total size must cover the interval and the response body must have the requested length.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
+-- A create, a tag replacement and a tagged delete are sent once, so an answer that the condition failed proves that the call changed nothing.
+-- A lost reply or any 5xx leaves the write unknown, 503 included. Only a failed condition, a conflicting concurrent request (409), throttling before admission (429) and a denial prove that it was not applied.
+-- An upload completes at most once, so its completion may be resent. No refusal of a completion proves that the upload did not complete.
 -- An S3 denial by status or service code takes precedence over unchanged, occupied, conflict and retry outcomes.
 -- A denied response never establishes a missing lock configuration, an aborted upload or a settled deletion.
 -- A bare S3 404 can establish absence, but a specific service code must identify the requested resource.
@@ -185,6 +188,7 @@ entity UnitStore {
 
     invariant ImmutablePublicationDigest {
         -- Content-addressed publication is create-only; conflicting writes succeed only when stored bytes match byte-for-byte.
+        -- An unknown create is sent again a bounded number of times, and an unknown completion is read back. The stored content decides both, whichever send landed.
         for k in published_objects.keys:
             published_key_gen.contains(k)
     }

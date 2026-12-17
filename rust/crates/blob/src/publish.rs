@@ -1,5 +1,5 @@
 use crate::Tag;
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use bytes::Bytes;
 use rtdb_value::position::PhysicalObjectVersion;
@@ -21,6 +21,31 @@ pub struct Published {
     pub version: Option<PhysicalObjectVersion>,
 }
 
+/// Sends of one immutable create before its unknown outcome reaches the caller.
+const PUBLISH_SENDS: u32 = 3;
+const FIRST_RESEND_PAUSE: Duration = Duration::from_millis(100);
+
+/// Creates `key` holding `bytes`, whose digest is `digest`. An adapter sends a create once and answers an unknown outcome
+/// with `Error::Remote`. Sending it again is sound here and only here: `Occupied` is settled by content, so it does not
+/// matter which send landed. A register create has no such identity and is never sent again.
+async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, digest: [u8; 32]) -> Result<Published> {
+    let size = bytes.len() as u64;
+    let mut pause = FIRST_RESEND_PAUSE;
+    let mut sends = 1;
+    loop {
+        match store.create(key, bytes.clone()).await {
+            Ok(CreateOutcome::Created(tag)) => return Ok(Published { digest, size, tag, version: None }),
+            Ok(CreateOutcome::Occupied) => return verify_occupied(store, key, digest, size).await,
+            Err(Error::Remote { .. }) if sends < PUBLISH_SENDS => {
+                tokio::time::sleep(pause).await;
+                pause *= 4;
+                sends += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// Immutable publication once above all provider adapters (Pass L §3.2, invariant 2).
 ///
 /// Adapters implement only create-only [`BlobStore::create`].
@@ -29,11 +54,7 @@ pub struct Published {
 /// and refuses `Error::ConflictingObject` on any mismatch. Exists is never silent success.
 pub async fn publish(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
     let digest = sha256(&bytes);
-    let size = bytes.len() as u64;
-    match store.create(key, bytes).await? {
-        CreateOutcome::Created(tag) => Ok(Published { digest, size, tag, version: None }),
-        CreateOutcome::Occupied => verify_occupied(store, key, digest, size).await,
-    }
+    create_content(store, key, bytes, digest).await
 }
 
 /// Two-pass immutable file publication (Pass L §3.2): hashes the file first, creates from its bytes,
@@ -51,15 +72,12 @@ pub async fn publish_file(
             source.display()
         )));
     }
-    match store.create(key, Bytes::from(bytes)).await? {
-        CreateOutcome::Created(tag) => {
-            Ok(Published { digest, size: expected_size, tag, version: None })
-        }
-        CreateOutcome::Occupied => verify_occupied(store, key, digest, expected_size).await,
-    }
+    create_content(store, key, Bytes::from(bytes), digest).await
 }
 
-/// Completes a staged upload and verifies stored content identity on `Occupied`.
+/// Completes a staged upload and verifies stored content identity on `Occupied`. A failed completion may have landed: a
+/// lost reply, or a resend that finds its upload already consumed. The stored content decides it too. Where that does
+/// not hold the expected bytes, the completion's own error stands, because the upload may still complete.
 pub async fn publish_staged(
     store: &dyn BlobStore,
     token: &UploadToken,
@@ -67,13 +85,12 @@ pub async fn publish_staged(
     expected_size: u64,
 ) -> Result<Published> {
     token.verify_namespace(store.namespace())?;
-    match store.complete(token).await? {
-        CreateOutcome::Created(tag) => {
+    match store.complete(token).await {
+        Ok(CreateOutcome::Created(tag)) => {
             Ok(Published { digest: expected_digest, size: expected_size, tag, version: None })
         }
-        CreateOutcome::Occupied => {
-            verify_occupied(store, token.key(), expected_digest, expected_size).await
-        }
+        Ok(CreateOutcome::Occupied) => verify_occupied(store, token.key(), expected_digest, expected_size).await,
+        Err(error) => verify_occupied(store, token.key(), expected_digest, expected_size).await.map_err(|_| error),
     }
 }
 

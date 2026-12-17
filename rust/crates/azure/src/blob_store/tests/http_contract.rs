@@ -239,6 +239,39 @@ fn shared_key_signature_includes_duplicate_metadata_values_in_order() {
     assert_eq!(sign_shared_key("acct", "a2V5", "GET", &url, 0, &headers).unwrap(), format!("SharedKey acct:{signature}"));
 }
 
+/// A `503` leaves a conditional write unknown. Controls: `412` and `429` refuse it, and a read answered `503` is busy.
+#[tokio::test]
+async fn azure_a_server_error_leaves_a_conditional_write_unknown() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", "").await;
+        for status in ["503 Server Busy", "412 Precondition Failed", "429 Too Many Requests"] {
+            for method in ["put ", "put ", "delete "] {
+                let request = respond(&listener, status, "", "").await;
+                assert!(request.starts_with(method), "{request}");
+            }
+        }
+        respond(&listener, "503 Server Busy", "", "").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let (key, tag) = (ObjectKey::new("key").unwrap(), Tag("\"held\"".into()));
+        let body = || Bytes::from_static(b"next");
+        assert!(matches!(store.create(&key, body()).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.replace(&key, &tag, body()).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Remote { .. })));
+        assert_eq!(store.create(&key, body()).await.unwrap(), CreateOutcome::Occupied);
+        assert_eq!(store.replace(&key, &tag, body()).await.unwrap(), ReplaceOutcome::Conflict);
+        assert!(!store.delete_tagged(&key, &tag).await.unwrap());
+        assert!(matches!(store.create(&key, body()).await, Err(Error::IoLaneFull)));
+        assert!(matches!(store.replace(&key, &tag, body()).await, Err(Error::IoLaneFull)));
+        assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::IoLaneFull)));
+        assert!(matches!(store.read(&key, None, &ReadContext::foreground()).await, Err(Error::IoLaneFull)));
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
 #[tokio::test]
 async fn azure_retirement_never_deletes_a_replacement_after_listing() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

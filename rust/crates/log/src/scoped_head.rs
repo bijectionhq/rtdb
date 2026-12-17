@@ -883,6 +883,12 @@ impl ScopedHeadRegisters {
     }
 
     /// Releases the parked predecessor if validation declined the rewind before installing a segment.
+    ///
+    /// This and [`Self::cancel_fenced_empty_restore`] return the register to the base's version and epoch, so the next
+    /// seal takes numbers the private one held. Nothing joins the two. The base is written with a fresh header nonce, so
+    /// its bytes and tag are new on every store, and a claim, a private seal or a cancel still in flight names a tag that
+    /// never returns. A private head was never served, its segment is fenced empty, and its objects have random or
+    /// content-derived names.
     pub async fn cancel_unstarted_restore(&self, db: &DbRef, retry: [u8; 32]) -> ReadResult<()> {
         let key = head_key(db);
         let Some((bytes, tag)) = self.store.get(&key).await.map_err(read_error)? else { return Ok(()) };
@@ -2215,6 +2221,72 @@ mod tests {
         assert_eq!(registers.read(&db, None).await, Err(Refusal::Busy));
         assert_eq!(registers.read(&db, Some(&wrong)).await, Err(Refusal::Busy));
         assert_eq!(registers.read(&db, Some(&turn)).await.unwrap().head.version, HeadVersion(1));
+    }
+
+    /// A store whose tags name content, as S3's do: equal bytes have equal tags.
+    #[derive(Default)]
+    struct ContentTagged(Mutex<std::collections::BTreeMap<String, Bytes>>);
+
+    impl ContentTagged {
+        fn tag(bytes: &Bytes) -> Tag { Tag(format!("{:02x?}", logkeeper_contract::root_digest(bytes))) }
+    }
+
+    impl Objects for ContentTagged {
+        fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+            let held = self.0.lock().unwrap().get(key).map(|bytes| (bytes.clone(), Self::tag(bytes)));
+            Box::pin(std::future::ready(Ok(held)))
+        }
+
+        fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+            let mut objects = self.0.lock().unwrap();
+            let admitted = match (objects.get(key), &condition) {
+                (None, Condition::Absent) => true,
+                (Some(held), Condition::Matches(tag)) => Self::tag(held) == *tag,
+                _ => false,
+            };
+            let written = if admitted {
+                let tag = Self::tag(&bytes);
+                objects.insert(key.to_owned(), bytes);
+                Ok(tag)
+            } else {
+                Err(RegisterError::Lost)
+            };
+            Box::pin(std::future::ready(written))
+        }
+    }
+
+    /// A cancelled private restore returns the register to its base version, and no write sent before the cancel can land
+    /// after it, even where a tag names content. Control: writing the base's old bytes back would admit the delayed claim.
+    #[tokio::test]
+    async fn a_write_sent_before_a_cancelled_restore_never_lands_after_it() {
+        let store = Arc::new(ContentTagged::default());
+        let registers = ScopedHeadRegisters::new(store.clone());
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let key = head_key(&db);
+        let record = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0,
+            annex: HeadAnnex::default().encode().unwrap(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let base = encode(1, RecordedCut::default(), &record.bytes());
+        let parked = store.put_if(&key, base.clone(), Condition::Absent).await.unwrap();
+
+        registers.begin_restore(&db, HeadVersion(1), [9; 32], 1).await.unwrap();
+        let (claim, private) = store.get(&key).await.unwrap().unwrap();
+        registers.cancel_unstarted_restore(&db, [9; 32]).await.unwrap();
+        assert_eq!(registers.read(&db, None).await.unwrap().head, record.into());
+        for sent_under in [&parked, &private] {
+            assert_eq!(store.put_if(&key, claim.clone(), Condition::Matches(sent_under.clone())).await, Err(RegisterError::Lost));
+        }
+
+        registers.begin_restore(&db, HeadVersion(1), [9; 32], 1).await.unwrap();
+        assert_eq!(store.put_if(&key, base.clone(), Condition::Matches(private)).await, Err(RegisterError::Lost),
+            "the same retry claims again under a tag of its own");
+
+        let control = ContentTagged::default();
+        control.put_if(&key, claim.clone(), Condition::Absent).await.unwrap();
+        control.put_if(&key, base, Condition::Matches(ContentTagged::tag(&claim))).await.unwrap();
+        assert!(control.put_if(&key, claim, Condition::Matches(parked)).await.is_ok());
     }
 
     /// §2.10-H.19 G11 (unrun): the eraser reads a pending rewind whoever restores, and only a working segment fenced

@@ -166,6 +166,109 @@ mod tests {
         assert!(s1.completed(&token2).await.unwrap().is_some());
     }
 
+    /// The memory store with one scripted [`Fate`] for each create or completion. Past the script it answers honestly.
+    struct LostReplies {
+        inner: Arc<MemoryBlobStore>,
+        script: std::sync::Mutex<std::collections::VecDeque<Fate>>,
+        sends: std::sync::atomic::AtomicUsize,
+    }
+
+    /// `Refused` is a definite denial. The others answer `Remote`: the write landed, vanished, or lost to another object.
+    #[derive(Clone, Copy, Debug)]
+    enum Fate { Lands, Vanishes, Rival, Refused }
+
+    impl LostReplies {
+        fn new(script: &[Fate]) -> Self {
+            Self {
+                inner: MemoryBlobStore::without_native_sha256("ns-lost"),
+                script: std::sync::Mutex::new(script.iter().copied().collect()),
+                sends: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        fn sends(&self) -> usize { self.sends.load(std::sync::atomic::Ordering::Relaxed) }
+
+        async fn answer(&self, key: &ObjectKey, write: impl Future<Output = Result<CreateOutcome>>) -> Result<CreateOutcome> {
+            self.sends.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let fate = self.script.lock().unwrap().pop_front();
+            match fate {
+                None => return write.await,
+                Some(Fate::Refused) => return Err(Error::PermissionDenied { key: key.to_string(), message: "denied".into() }),
+                Some(Fate::Lands) => { write.await?; }
+                Some(Fate::Rival) => { self.inner.create(key, Bytes::from_static(b"rival")).await?; }
+                Some(Fate::Vanishes) => {}
+            }
+            Err(Error::Remote { key: key.to_string(), message: "the reply was lost".into() })
+        }
+    }
+
+    #[async_trait]
+    impl BlobStore for LostReplies {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
+            self.answer(key, self.inner.create(key, bytes)).await
+        }
+        async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
+            self.answer(token.key(), self.inner.complete(token)).await
+        }
+        async fn replace(&self, _: &ObjectKey, _: &Tag, _: Bytes) -> Result<ReplaceOutcome> { unreachable!() }
+        async fn delete_tagged(&self, _: &ObjectKey, _: &Tag) -> Result<bool> { unreachable!() }
+        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> Result<Bytes> {
+            self.inner.read(key, range, ctx).await
+        }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, _: &ObjectKey, _: &ReadContext) -> Result<Option<(Bytes, Tag)>> { unreachable!() }
+        async fn list_page(&self, _: Option<&ObjectKey>, _: Option<&ListContinuation>, _: usize, _: &ReadContext) -> Result<ListPage> {
+            unreachable!()
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> { self.inner.stage(key, payload).await }
+        async fn abort(&self, token: &UploadToken) -> Result<()> { self.inner.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
+    }
+
+    /// An unknown create is sent again and settled by content, whether or not an earlier send landed. Controls: another
+    /// object at the key is a conflict, a denial is never sent again, and a bounded run of lost replies stays unknown.
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_publication_is_sent_again_and_settled_by_its_content() {
+        use Fate::{Lands, Refused, Rival, Vanishes};
+        let key = ObjectKey::new("a/b.bin").unwrap();
+        let bytes = Bytes::from_static(b"hello");
+        for (script, sends) in [(&[Lands][..], 2), (&[Vanishes][..], 2), (&[Vanishes, Lands][..], 3)] {
+            let store = LostReplies::new(script);
+            let published = publish(&store, &key, bytes.clone()).await.unwrap();
+            assert_eq!((published.digest, published.size), (sha256(&bytes), 5), "{script:?}");
+            assert_eq!(store.inner.read(&key, None, &ReadContext::foreground()).await.unwrap(), bytes);
+            assert_eq!(store.sends(), sends, "{script:?}");
+        }
+        let store = LostReplies::new(&[Rival]);
+        assert!(matches!(publish(&store, &key, bytes.clone()).await, Err(Error::ConflictingObject(_))));
+        let store = LostReplies::new(&[Refused]);
+        assert!(matches!(publish(&store, &key, bytes.clone()).await, Err(Error::PermissionDenied { .. })));
+        assert_eq!(store.sends(), 1);
+        let store = LostReplies::new(&[Vanishes; 4]);
+        assert!(matches!(publish(&store, &key, bytes).await, Err(Error::Remote { .. })));
+        assert_eq!(store.sends(), 3);
+    }
+
+    /// A completion whose reply is lost is settled by the content it left. Controls: a completion that did not land, and
+    /// another object at the key, both keep the completion's own unknown error.
+    #[tokio::test]
+    async fn an_unknown_completion_is_settled_by_its_content() {
+        let key = ObjectKey::new("staged/item").unwrap();
+        let digest = sha256(b"hello");
+        for (fate, landed) in [(Fate::Lands, true), (Fate::Vanishes, false), (Fate::Rival, false)] {
+            let store = LostReplies::new(&[fate]);
+            let token = store.stage(&key, StagePayload::Bytes(Bytes::from_static(b"hello"))).await.unwrap();
+            let published = publish_staged(&store, &token, digest, 5).await;
+            assert_eq!(store.sends(), 1);
+            if landed {
+                assert_eq!(published.unwrap().digest, digest);
+            } else {
+                assert!(matches!(published, Err(Error::Remote { .. })), "{fate:?}");
+            }
+        }
+    }
+
     struct StuckListStore {
         ns: NamespaceId,
         tokens: std::sync::Mutex<std::vec::IntoIter<&'static str>>,
