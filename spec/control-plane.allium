@@ -119,6 +119,7 @@
 -- The disposal index uses the same register family and write authority as the namespace directory.
 -- After writers switch to the indexed enrollment protocol, disposal completes a backfill of earlier namespace entries before deleting them.
 -- Control checkpoints the provider cursor after publishing each backfill page and resumes an interrupted backfill at that cursor.
+-- Fence backfill, census, directory cleanup and disposal refuse repeated cursors within a traversal before acting on the page or advancing a checkpoint.
 -- An older lexical checkpoint restarts the backfill with provider cursors.
 -- Listing enrollments names one lineage and uses the authenticated actor's namespace for that lineage, in ledger and database order after the last returned pair.
 -- A dropped database is identified by its terminal evidence until disposal removes its directory entries.

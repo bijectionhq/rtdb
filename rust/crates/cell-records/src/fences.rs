@@ -149,11 +149,13 @@ impl FenceEnrollments {
         self.complete_disposal_index().await?;
         let wanted = hex_bytes(&namespace.0);
         let prefix = self.disposal_index.prefix(self.cell.as_str(), &[ENROLLMENTS_BY_DATABASE])?;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
         let mut found = Vec::new();
         loop {
             let (page, next) = self.disposal_index.scan_page(&prefix, continuation.as_ref(), ENROLLMENT_PAGE_SIZE)
                 .await.map_err(register_error)?;
+            cursors.observe(next.as_ref(), None).map_err(|_| registers_unavailable())?;
             for key in page {
                 let mut parts = key.as_str().strip_prefix(prefix.as_str()).ok_or_else(invalid_record)?.split('/');
                 let (Some(database), Some(entry_namespace), Some(ledger), None) = (parts.next(), parts.next(), parts.next(), parts.next())
@@ -182,10 +184,12 @@ impl FenceEnrollments {
         &self, namespace: FenceNamespace, rebuild: Uuid,
     ) -> Result<Vec<(RegisterKey, rtdb_blob::Tag)>> {
         let prefix = self.store.prefix(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
         let mut preceding = Vec::new();
         loop {
             let (page, next) = self.store.scan_page(&prefix, continuation.as_ref(), 128).await?;
+            cursors.observe(next.as_ref(), None).map_err(|_| registers_unavailable())?;
             for key in page {
                 if let Some(held) = self.store.read(&key).await?
                     && !matches!(held.value, HeldEnrollment::Entry { rebuild: Some(active), .. } if active == rebuild)
@@ -236,6 +240,7 @@ impl FenceEnrollments {
     async fn complete_disposal_index(&self) -> Result<()> {
         let cursor = self.cutover.key(self.cell.as_str(), &[DISPOSAL_INDEX_CUTOVER])?;
         let prefix = self.store.prefix(self.cell.as_str(), &[])?;
+        let mut scanned = BTreeSet::new();
         loop {
             let progress = self.cutover.read(&cursor).await.map_err(register_error)?;
             let continuation = match progress.as_ref().map(|progress| &progress.value) {
@@ -243,7 +248,16 @@ impl FenceEnrollments {
                 Some(EnrollmentCutover::Scanning(next)) => Some(next),
                 Some(EnrollmentCutover::RestartBackfill(_)) | None => None,
             };
+            // Another worker can win the checkpoint CAS. Track the inputs actually scanned here.
+            if let Some(cursor) = continuation
+                && !scanned.insert(cursor.as_str().to_owned())
+            {
+                return Err(registers_unavailable());
+            }
             let (page, next) = self.store.scan_page(&prefix, continuation, ENROLLMENT_PAGE_SIZE).await.map_err(register_error)?;
+            if next.as_ref().is_some_and(|cursor| scanned.contains(cursor.as_str())) {
+                return Err(registers_unavailable());
+            }
             for key in page {
                 let (namespace, enrollment) = key.as_str().strip_prefix(prefix.as_str())
                     .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
@@ -263,9 +277,11 @@ impl FenceEnrollments {
     pub async fn remove_disposed(&self, database: DatabaseId) -> Result<()> {
         self.complete_disposal_index().await?;
         let prefix = self.disposal_index.prefix(self.cell.as_str(), &[ENROLLMENTS_BY_DATABASE, &database.hex()])?;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
         loop {
             let (page, next) = self.disposal_index.scan_page(&prefix, continuation.as_ref(), ENROLLMENT_PAGE_SIZE).await.map_err(register_error)?;
+            cursors.observe(next.as_ref(), None).map_err(|_| registers_unavailable())?;
             for key in page {
                 let (namespace, ledger) = key.as_str().strip_prefix(prefix.as_str())
                     .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
@@ -563,6 +579,53 @@ fn register_error(error: Anomaly) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_log::terminal_register::Registers;
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use crate::cyclic_inventory::cyclic_inventory;
+
+    async fn indexed_cycle() -> (FenceEnrollments, Arc<AtomicUsize>) {
+        let (store, requests) = cyclic_inventory();
+        let enrollments = FenceEnrollments::new(store, Cell::new("cell"));
+        let key = enrollments.cutover.key("cell", &[DISPOSAL_INDEX_CUTOVER]).unwrap();
+        enrollments.cutover.create(&key, &EnrollmentCutover::Complete).await.unwrap();
+        (enrollments, requests)
+    }
+
+    #[tokio::test]
+    async fn incomplete_scan_preserves_the_last_advancing_checkpoint() {
+        let (store, requests) = cyclic_inventory();
+        let enrollments = FenceEnrollments::new(store, Cell::new("cell"));
+        assert_eq!(enrollments.complete_disposal_index().await.unwrap_err().code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+        let key = enrollments.cutover.key("cell", &[DISPOSAL_INDEX_CUTOVER]).unwrap();
+        let progress = enrollments.cutover.read(&key).await.unwrap().unwrap();
+        assert!(matches!(progress.value, EnrollmentCutover::Scanning(cursor) if cursor.as_str() == "a"));
+    }
+
+    #[tokio::test]
+    async fn incomplete_scan_cannot_certify_the_enrollment_census() {
+        let (enrollments, requests) = indexed_cycle().await;
+        assert_eq!(enrollments.indexed_enrollments(FenceNamespace([5; 32])).await.unwrap_err().code,
+            rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn incomplete_scan_cannot_clear_the_preceding_directory() {
+        let (enrollments, requests) = indexed_cycle().await;
+        let result = enrollments.preceding_directory_entries(FenceNamespace([5; 32]), Uuid::from_u128(1)).await;
+        assert_eq!(result.unwrap_err().code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn incomplete_scan_cannot_finish_disposal() {
+        let (enrollments, requests) = indexed_cycle().await;
+        assert_eq!(enrollments.remove_disposed(DatabaseId([2; 16])).await.unwrap_err().code,
+            rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    }
 
     #[tokio::test]
     async fn fence_directory_pages_one_namespace_and_disposes_idempotently() {

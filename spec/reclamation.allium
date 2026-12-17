@@ -225,6 +225,7 @@ rule DestroyDisposedGenerationSeries {
     -- Physical erasure destroys the condemned generation series only after observing the database's disposal tombstone.
     -- The sweep must clear its stored roots, upload claims, owned objects, progress records, and erase ledger.
     -- The collector also checks stored generation coverage, fork staging writers, and lineage holds before destruction.
+    -- A repeated inventory cursor keeps fork staging pending and cannot establish the absence of writers.
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
     -- A publication keyring collection retires is destroying while only the serving region holds its tombstone: collection settles it through the key home and fails the pass until both regions hold the tombstone, keeping the retirement record that names it.
     -- If the keyring still protects other objects, the pass settles the puncture revision through the key home, including on a retry whose puncture changes nothing in the primary.

@@ -41,3 +41,12 @@ pub(crate) fn cyclic_inventory() -> (RegisterStore, Arc<AtomicUsize>) {
     })).unwrap();
     (RegisterStore::new(space.registers), requests)
 }
+
+#[tokio::test]
+async fn incomplete_scan_cannot_exclude_fork_writers() {
+    use rtdb_store::{fork_upload::staging::ForkStaging, register::Db};
+    let (store, requests) = cyclic_inventory();
+    let staging = ForkStaging::new(&store, "domain", Db(uuid::Uuid::from_u128(1))).unwrap();
+    assert_eq!(staging.has_writers().await.unwrap_err().code, rtdb_store::errors::FORK_STAGING_PENDING);
+    assert_eq!(requests.load(Ordering::SeqCst), 3);
+}

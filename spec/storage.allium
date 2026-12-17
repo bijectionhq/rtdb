@@ -146,6 +146,7 @@ value KeyGeneration {
 -- Managed AWS object resources and typed listing conditions project the same register namespace used by the mounted storage port.
 -- The managed register mount has an empty storage root, so typed register paths begin with `registers/rtdb/`.
 -- Fork staging uses a domain-scoped typed CAS-then-delete register family.
+-- The fork writer scan refuses a repeated provider continuation, including across empty pages.
 -- Activation of the typed fork staging namespace requires stopping old workers and accounting for all attempts in the previous namespace.
 -- A typed register permits tagged replacement and deletion only when its write discipline authorizes that operation.
 -- Register inventories forward provider continuation tokens and refuse an empty or non-advancing continuation.

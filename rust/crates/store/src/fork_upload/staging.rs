@@ -227,9 +227,11 @@ impl ForkStaging {
 
     /// Once the reservation is closed to new writers, a negative result permits the final disposal pass.
     pub async fn has_writers(&self) -> Result<bool> {
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
         loop {
             let (page, next) = self.register.scan_page(&self.prefix, continuation.as_ref(), 128).await?;
+            cursors.observe(next.as_ref(), None).map_err(|_| staging_pending())?;
             for key in &page {
                 if self.register.read(key).await?.is_some_and(|row| row.value.has_writers()) {
                     return Ok(true);
