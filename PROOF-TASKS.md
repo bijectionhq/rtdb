@@ -3290,7 +3290,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
   3. **No carry.** Logkeeper `POS-no-carry`: admitting a genesis changes no keeper's signer. Without it, one wrong clock becomes a wrong quorum after one roll, and (1) has no `g`.
   4. **Retention.** `KeeperTime::advance` keeps the greatest lower bound seen. The kept value still satisfies (1) at every later instant, since `ended` only grows.
   5. **Lease length.** A deadline `upper(r1) + d` reached by `lower(r2)` implies `ended(r2) - began(r1) >= d - 2e`.
-- open, source: nothing compares `2e` with the margin a claim's holder keeps when it renews. `rust/crates/value/src/lapse.rs` states no margin. Either show for each caller that the holder renews or stops at least `2e` early, or name the caller that does not.
+- open, source: nothing compares `2e` with the margin a claim's holder keeps when it renews. `rust/crates/value/src/lapse.rs` states no margin. A read whose claim lapsed early finds its object missing and refuses, so it costs an answer and never a wrong one (`spec/reclamation.allium`, readers under concurrent retirement). For every other caller, show that the holder renews or stops at least `2e` early, or name what it loses.
 - negative controls, each must fail: the quorum test of (2) taken before the drop; two of three clocks a day fast (lower bound); both answerers an hour slow (upper bound); a genesis that raises its members' signers to the predecessor's latest fence time (3); `2e` replaced by `0` in (5), with `r1` answered `e` slow and `r2` `e` fast.
 - maps-to: `spec/rtdb.allium` `WitnessedInstant`, Provider contract X-7; consumers `RetentionSafety`, `KeyedRetryOnce`, `SerializableDecision`, `PhysicalErasure`.
 - Verify: none yet.
@@ -3310,7 +3310,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - note: Phase 6 lane 01, with 04's rule. Replaces the partition by `AttachmentGeneration::rolled` in P4-11-tenure-binding obligation 3: `rolled v` is equality of the writer epoch recorded at `v` and at the previous Hot install.
 - obligation: for one database, two Hot installs belong to one tenure exactly when their heads record the same writer epoch, and an epoch is never recorded again after a head of another epoch.
 - negative controls, each must fail: number tenures by the head version, with an annex write between two appends of one writer (one tenure is split); number them by the writer's node, with a restart between two wakes (two tenures are joined).
-- open: 13 Q6-1. A cancelled private restore returns the register to an earlier version, so a later seal may record an epoch number the cancelled restore also used. Until 04 or 06 shows that no placement, due rank or in-flight act of the cancelled restore survives, the second half of the obligation is unproved and may be false.
+- limit, 13 Q6-1: a cancelled private restore returns the register to its base version, so a later seal may record an epoch number the discarded working head also used. The second half of the obligation therefore ranges over the heads the register shows without the restore's turn. `P6-06-cancelled-restore` (privacy, emptiness) is its premise: no placement or due rank was derived from the discarded head, and no frame of it committed. Deriving a tenure from a private head breaks it.
 - maps-to: `spec/rtdb.allium` § Provider contract refinement map; `spec/log.allium` `HeldSeatAnswersOnlyForItsTenure`.
 - Verify: none yet.
 
