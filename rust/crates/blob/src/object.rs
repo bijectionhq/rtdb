@@ -364,3 +364,55 @@ pub fn strong_entity_tag(tag: Option<&str>) -> Option<String> {
     }
     Some(trimmed.to_string())
 }
+
+/// A whole response has no Content-Range. A single range must cover the exact
+/// requested interval, even when another interval would have the same size.
+pub fn matches_read_response<'a>(
+    requested: Option<&std::ops::Range<u64>>, status: u16, mut content_ranges: impl Iterator<Item = &'a [u8]>,
+) -> bool {
+    let Some(range) = requested else {
+        return status == 200 && content_ranges.next().is_none();
+    };
+    if status != 206 || range.is_empty() {
+        return false;
+    }
+    let Some(value) = content_ranges.next().and_then(|bytes| std::str::from_utf8(bytes).ok()) else {
+        return false;
+    };
+    let Some((unit, bounds)) = value.split_once(' ') else { return false };
+    let Some((interval, size)) = bounds.split_once('/') else { return false };
+    let Some((first, last)) = interval.split_once('-') else { return false };
+    fn decimal(value: &str) -> Option<u64> {
+        value.bytes().all(|byte| byte.is_ascii_digit()).then(|| value.parse().ok()).flatten()
+    }
+    content_ranges.next().is_none()
+        && unit.eq_ignore_ascii_case("bytes")
+        && decimal(first) == Some(range.start)
+        && decimal(last) == Some(range.end - 1)
+        && (size == "*" || decimal(size).is_some_and(|total| total >= range.end))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_read_response;
+
+    #[test]
+    fn read_response_binds_one_range_to_the_requested_interval() {
+        let range = Some(&(2..4));
+        let header = "bytes 2-3/4".as_bytes();
+        assert!(matches_read_response(None, 200, std::iter::empty()));
+        assert!(!matches_read_response(None, 200, [header].into_iter()));
+        assert!(!matches_read_response(None, 206, std::iter::empty()));
+        assert!(matches_read_response(range, 206, [header].into_iter()));
+        assert!(matches_read_response(range, 206, [b"Bytes 2-3/*".as_slice()].into_iter()));
+        assert!(!matches_read_response(range, 200, [header].into_iter()));
+        assert!(!matches_read_response(range, 206, std::iter::empty()));
+        assert!(!matches_read_response(range, 206, [header, header].into_iter()));
+        for invalid in [
+            "bytes 0-1/4", "bytes 2-4/5", "bytes 2-3/3", "bytes +2-3/4", "bytes 2-3/+4",
+            "bytes 2-3/18446744073709551616", "items 2-3/4", "bytes */4", "bytes 2-3/4, bytes 2-3/4",
+        ] {
+            assert!(!matches_read_response(range, 206, [invalid.as_bytes()].into_iter()), "{invalid}");
+        }
+    }
+}

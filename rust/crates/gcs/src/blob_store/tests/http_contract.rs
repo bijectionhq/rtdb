@@ -26,7 +26,8 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
             let request = fixture_request(&listener).await;
             assert!(request.head.starts_with(&format!("get {base}/contract%2falpha?alt=media ")));
             assert_eq!(request.header("range"), range);
-            request.reply(status, "x-goog-generation: 1\r\n", body).await;
+            let headers = if range.is_some() { "x-goog-generation: 1\r\nContent-Range: bytes 6-10/11\r\n" } else { "x-goog-generation: 1\r\n" };
+            request.reply(status, headers, body).await;
         }
         let head = respond(&listener, "200 OK", "", r#"{"size":"11","generation":"1"}"#).await;
         assert!(head.starts_with(&format!("get {base}/contract%2falpha ")));
@@ -89,7 +90,7 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
         assert!(children.contains("prefix=contract%2f&delimiter=%2f&maxresults=5"));
         let empty = respond(&listener, "200 OK", "", r#"{"size":"9","generation":"3"}"#).await;
         assert!(empty.starts_with(&format!("get {base}/contract%2fbeta ")));
-        let short = respond(&listener, "206 Partial Content", "x-goog-generation: 3\r\n", "x").await;
+        let short = respond(&listener, "206 Partial Content", "x-goog-generation: 3\r\nContent-Range: bytes 0-1/9\r\n", "x").await;
         assert!(short.contains("range: bytes=0-1"));
         let hold = fixture_request(&listener).await;
         assert!(hold.head.starts_with(&format!("patch {base}/contract%2fbeta?generation=3 ")));
@@ -211,6 +212,33 @@ async fn fixture_store(endpoint: &str) -> (Arc<GcsBlobStore>, ProviderProfile) {
     let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(16 << 20));
     cfg.endpoint = Some(endpoint.to_owned());
     open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new()).await.unwrap()
+}
+
+#[tokio::test]
+async fn reads_require_the_requested_bytes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "", r#"{"location":"US","versioning":{"enabled":true}}"#).await;
+        for _ in 0..3 {
+            respond(&listener, "206 Partial Content", "x-goog-generation: 3\r\nContent-Range: bytes 0-1/4\r\n", "ab").await;
+        }
+        respond(&listener, "200 OK", "x-goog-generation: 3\r\n", "ab").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("key").unwrap();
+        let ctx = ReadContext::foreground();
+        let shifted = store.read(&key, Some(2..4), &ctx).await;
+        let whole = store.read(&key, None, &ctx).await;
+        let tagged = store.get_tagged(&key, &ctx).await;
+        let ignored = store.read(&key, Some(2..4), &ctx).await;
+        assert!(matches!(shifted, Err(Error::Remote { .. })), "{shifted:?}");
+        assert!(matches!(whole, Err(Error::Remote { .. })), "{whole:?}");
+        assert!(matches!(tagged, Err(Error::Remote { .. })), "{tagged:?}");
+        assert!(matches!(ignored, Err(Error::Remote { .. })), "{ignored:?}");
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }
 
 #[tokio::test]

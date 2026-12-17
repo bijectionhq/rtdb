@@ -163,6 +163,10 @@ impl AzureBlobStore {
                 let text = response.text().await.unwrap_or_default();
                 return Err(map_status(key, status, &text));
             }
+            let ranges = response.headers().get_all("content-range");
+            if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes())) {
+                return Err(Error::Remote { key: key.to_string(), message: "Unexpected object response status or byte range".into() });
+            }
             let version = store.response_version(&physical, response.headers());
             let bytes = response.bytes().await.map_err(|error| Error::Remote {
                 key: key.to_string(),
@@ -204,6 +208,10 @@ impl AzureBlobStore {
             if !response.status().is_success() {
                 let text = response.text().await.unwrap_or_default();
                 return Err(map_status(key, status, &text));
+            }
+            let ranges = response.headers().get_all("content-range");
+            if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes())) {
+                return Err(Error::Remote { key: key.to_string(), message: "Unexpected object response status or byte range".into() });
             }
             let tag = require_etag(key, response.headers())?;
             let bytes = response.bytes().await.map_err(|error| Error::Remote {

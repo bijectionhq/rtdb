@@ -27,7 +27,8 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
             let request = fixture_request(&listener).await;
             assert!(request.request.starts_with(&format!("{method} /cont/contract/alpha ")));
             assert_eq!(request.header("x-ms-range"), range);
-            request.reply(status, "etag: \"e1\"\r\n", body).await;
+            let headers = if range.is_some() { "etag: \"e1\"\r\nContent-Range: bytes 6-10/11\r\n" } else { "etag: \"e1\"\r\n" };
+            request.reply(status, headers, body).await;
         }
         for (input, status) in [("updated", "201 Created"), ("stale", "412 Precondition Failed")] {
             let request = fixture_request(&listener).await;
@@ -98,7 +99,7 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
         assert!(children.contains("prefix=contract%2f&delimiter=%2f&maxresults=5"));
         let empty = respond(&listener, "200 OK", version, "staged-ok").await;
         assert!(empty.starts_with("head /cont/contract/beta "));
-        let short = respond(&listener, "206 Partial Content", version, "x").await;
+        let short = respond(&listener, "206 Partial Content", &format!("{version}Content-Range: bytes 0-1/9\r\n"), "x").await;
         assert!(short.contains("x-ms-range: bytes=0-1"));
         let hold = fixture_request(&listener).await;
         assert!(hold.request.starts_with("put /cont/contract/beta?comp=immutabilitypolicy&versionid=v3 "));
@@ -272,6 +273,33 @@ async fn azure_retirement_never_deletes_a_replacement_after_listing() {
         assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Settled);
         assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
         assert_eq!(store.erase(&key).await.unwrap(), EraseOutcome::Held { until: Timestamp(1_893_456_000_000_000) });
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[tokio::test]
+async fn reads_require_the_requested_bytes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "x-ms-versioning-enabled: true\r\n", "").await;
+        for _ in 0..3 {
+            respond(&listener, "206 Partial Content", "etag: \"e3\"\r\nContent-Range: bytes 0-1/4\r\n", "ab").await;
+        }
+        respond(&listener, "200 OK", "etag: \"e3\"\r\n", "ab").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("key").unwrap();
+        let ctx = ReadContext::foreground();
+        let shifted = store.read(&key, Some(2..4), &ctx).await;
+        let whole = store.read(&key, None, &ctx).await;
+        let tagged = store.get_tagged(&key, &ctx).await;
+        let ignored = store.read(&key, Some(2..4), &ctx).await;
+        assert!(matches!(shifted, Err(Error::Remote { .. })), "{shifted:?}");
+        assert!(matches!(whole, Err(Error::Remote { .. })), "{whole:?}");
+        assert!(matches!(tagged, Err(Error::Remote { .. })), "{tagged:?}");
+        assert!(matches!(ignored, Err(Error::Remote { .. })), "{ignored:?}");
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

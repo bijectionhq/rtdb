@@ -154,6 +154,10 @@ impl GcsBlobStore {
                 let text = response.text().await.unwrap_or_default();
                 return Err(map_status(key, status, &text));
             }
+            let ranges = response.headers().get_all("content-range");
+            if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes())) {
+                return Err(Error::Remote { key: key.to_string(), message: "Unexpected object response status or byte range".into() });
+            }
             let version = response.headers().get("x-goog-generation")
                 .and_then(|value| value.to_str().ok()).filter(|generation| live_generation(generation))
                 .map(|generation| PhysicalObjectVersion {
@@ -204,6 +208,10 @@ impl GcsBlobStore {
             if !response.status().is_success() {
                 let text = response.text().await.unwrap_or_default();
                 return Err(map_status(key, status, &text));
+            }
+            let ranges = response.headers().get_all("content-range");
+            if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes())) {
+                return Err(Error::Remote { key: key.to_string(), message: "Unexpected object response status or byte range".into() });
             }
             let generation = response.headers().get("x-goog-generation")
                 .and_then(|value| value.to_str().ok()).map(str::to_owned);

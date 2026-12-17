@@ -129,6 +129,7 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
                 ("GET /test-bucket/registers/one", "206 Partial Content", "etag: \"fixture\"\r\nContent-Range: bytes 0-1/4\r\nConnection: close\r\n", "rt", None),
                 ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\nConnection: close\r\n", "rt", None),
                 ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\n", "rt", Some("range: bytes=0-1")),
+                ("GET /test-bucket/immutable/one", "206 Partial Content", "Content-Range: bytes 0-1/4\r\n", "rt", Some("range: bytes=2-3")),
             ]);
         }
         for (request, status, headers, body, condition) in replies {
@@ -219,6 +220,8 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         let register = provider.registers.get_tagged(&key, &ctx).await;
         let whole = provider.immutable.read(&key, None, &ctx).await;
         assert_eq!(provider.immutable.read(&key, Some(0..2), &ctx).await.unwrap(), "rt");
+        let shifted = provider.immutable.read(&key, Some(2..4), &ctx).await;
+        assert!(matches!(shifted, Err(Error::Remote { .. })), "{shifted:?}");
         assert!(matches!(register, Err(Error::Remote { .. })), "{register:?}");
         assert!(matches!(whole, Err(Error::Remote { .. })), "{whole:?}");
     };

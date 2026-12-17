@@ -109,6 +109,29 @@ struct S3UploadTokenPayload<Parts> {
     size: u64,
 }
 
+/// Check the response before the SDK hands the caller a streaming body.
+#[derive(Debug)]
+struct ObjectReadResponse(Option<Range<u64>>);
+
+impl aws_sdk_s3::config::Intercept for ObjectReadResponse {
+    fn name(&self) -> &'static str { "ObjectReadResponse" }
+
+    fn read_after_deserialization(
+        &self,
+        context: &aws_sdk_s3::config::interceptors::AfterDeserializationInterceptorContextRef<'_>,
+        _: &aws_sdk_s3::config::RuntimeComponents,
+        _: &mut aws_sdk_s3::config::ConfigBag,
+    ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let response = context.response();
+        if context.output_or_error().is_ok() && !rtdb_blob::object::matches_read_response(
+            self.0.as_ref(), response.status().as_u16(), response.headers().get_all_bytes("content-range"),
+        ) {
+            return Err("Unexpected S3 object response status or byte range".into());
+        }
+        Ok(())
+    }
+}
+
 /// Passive native S3 byte store implementing [`BlobStore`], [`BlobRetirement`],
 /// [`VersionInventory`], and [`RetentionHolds`].
 pub struct S3BlobStore {
@@ -172,10 +195,8 @@ impl S3BlobStore {
                 if let Some(r) = &range {
                     req = req.range(format!("bytes={}-{}", r.start, r.end - 1));
                 }
-                let out = match &range {
-                    Some(_) => req.send().await,
-                    None => req.customize().interceptor(CompleteS3Read).send().await,
-                }.map_err(|error| map_sdk_error(&key_owned, error))?;
+                let out = req.customize().interceptor(ObjectReadResponse(range.clone())).send().await
+                    .map_err(|error| map_sdk_error(&key_owned, error))?;
                 let version = out
                     .version_id()
                     .filter(|v| crate::valid_object_version(v.as_bytes()))
@@ -216,7 +237,7 @@ impl S3BlobStore {
         let result = self.io.run_async(ctx, async move {
             let response = client.get_object().bucket(bucket).key(physical.as_str())
                 .set_if_none_match(known.map(|tag| tag.0))
-                .customize().interceptor(CompleteS3Read)
+                .customize().interceptor(ObjectReadResponse(None))
                 .send().await;
             match response {
                 Ok(out) => {

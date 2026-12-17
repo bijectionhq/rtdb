@@ -73,7 +73,10 @@
 -- Retirement validates all exact-key targets on the page before deleting by version identifier or, for an unversioned current blob, by its strong ETag.
 -- A lost ETag precondition refuses retirement and an empty exact inventory settles without a delete.
 -- S3 full blob reads, register bodies and bucket versioning, lock and lifecycle configuration bodies require HTTP 200.
--- Explicit byte ranges may return HTTP 206 and a conditional register read may report unchanged with HTTP 304.
+-- Full S3, GCS and Azure object and register reads require HTTP 200 without Content-Range.
+-- A conditional register read may report unchanged with HTTP 304.
+-- Nonempty byte ranges require HTTP 206 and one Content-Range naming exactly the requested bytes.
+-- A known total size must cover the interval and the response body must have the requested length.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
 -- An S3 denial by status or service code takes precedence over unchanged, occupied, conflict and retry outcomes.
 -- A denied response never establishes a missing lock configuration, an aborted upload or a settled deletion.
