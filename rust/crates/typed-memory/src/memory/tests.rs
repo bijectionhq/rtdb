@@ -2293,7 +2293,7 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
         Mutation::Put { table, row }
     };
     // A polygon with a hole, a line across the antimeridian, a point and an empty geometry.
-    let holed = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(0.0, 0.0, 20.0, 20.0), ring(5.0, 5.0, 15.0, 15.0)]]), wgs84.clone());
+    let holed = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(0.0, 0.0, 20.0, 20.0), ring(5.0, 5.0, 15.0, 15.0)]), wgs84.clone());
     let seam = Geometry::new(Kind::LineString, Coords::Points(vec![[170.0, 1.0], [-170.0, 1.0]]), wgs84.clone());
     let point = Geometry::new(Kind::Point, Coords::Point([10.0, 10.0]), wgs84.clone());
     let empty = Geometry::new(Kind::Polygon, Coords::Empty, wgs84.clone());
@@ -2314,16 +2314,20 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
         (page.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), page.resume.clone())
     };
-    let world = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(-179.0, -60.0, 179.0, 60.0)]]), wgs84.clone());
+    // Edges are geodesics, so a wide region takes a vertex every 90 degrees of longitude, short of the antimeridian.
+    let world = Geometry::new(Kind::Polygon, Coords::Lines(vec![vec![
+        [-179.0, -60.0], [-90.0, -60.0], [0.0, -60.0], [90.0, -60.0], [179.0, -60.0],
+        [179.0, 60.0], [90.0, 60.0], [0.0, 60.0], [-90.0, 60.0], [-179.0, 60.0], [-179.0, -60.0],
+    ]]), wgs84.clone());
     let (mut every, _) = ids(&db, region(&world, None, 10));
     every.sort_unstable();
     // Each shape is read once, however many of its cells the region meets; the empty geometry meets nothing.
     assert_eq!(every, vec![1, 2, 3]);
     // The hole is outside the polygon, so a region inside it meets only the point.
-    let inside_hole = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(8.0, 8.0, 12.0, 12.0)]]), wgs84.clone());
+    let inside_hole = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(8.0, 8.0, 12.0, 12.0)]), wgs84.clone());
     assert_eq!(ids(&db, region(&inside_hole, None, 10)).0, vec![3]);
     // The line crosses the antimeridian: a box on its far side meets it.
-    let east = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(-179.5, 0.0, -179.0, 2.0)]]), wgs84.clone());
+    let east = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(-179.5, 0.0, -179.0, 2.0)]), wgs84.clone());
     assert_eq!(ids(&db, region(&east, None, 10)).0, vec![2]);
     // A region within a distance of the polygon's edge meets it from outside.
     let beside = Geometry::new(Kind::Point, Coords::Point([20.5, 10.0]), wgs84.clone());
@@ -2351,7 +2355,7 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
     assert_eq!(ids(&db, near(10.0, 10.0, 600_000.0)).0, vec![3, 1]);
 
     // Moving the polygon away and deleting the line retracts every cell posting of their old versions.
-    let moved = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring(100.0, 70.0, 110.0, 75.0)]]), wgs84);
+    let moved = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring(100.0, 70.0, 110.0, 75.0)]), wgs84);
     apply(&mut db, 3, vec![shape(1, &moved), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![2] }]);
     assert_eq!(ids(&db, region(&world, None, 10)).0, vec![3]);
     assert!(ids(&db, region(&east, None, 10)).0.is_empty());

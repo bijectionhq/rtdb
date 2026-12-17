@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn a_shape_posts_every_cell_of_its_cover_with_the_whole_cover_and_a_point_geometry_posts_as_a_point() {
         let polygon = Geometry::new(Kind::Polygon,
-            Coords::Polygons(vec![vec![vec![[0.0, 0.0], [30.0, 0.0], [30.0, 30.0], [0.0, 30.0], [0.0, 0.0]]]]), GeometrySpace::wgs84_xy());
+            Coords::Lines(vec![vec![[0.0, 0.0], [30.0, 0.0], [30.0, 30.0], [0.0, 30.0], [0.0, 0.0]]]), GeometrySpace::wgs84_xy());
         let mut posted = Vec::new();
         SpatialImage::Shape(&polygon.wkb()).project(|key, payload| posted.push((key.to_vec(), payload.to_vec())));
         let cover = shape_cover(&polygon);

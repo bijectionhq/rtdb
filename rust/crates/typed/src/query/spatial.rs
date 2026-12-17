@@ -547,7 +547,7 @@ mod tests {
         assert_eq!(shape(&area, GeometryKind::LineString, line(&[[1.5, 12.0], [2.5, 12.0]])), None);
         // A polygon that holds the whole region meets it, though none of its vertices lies in it.
         let around = vec![vec![[-10.0, 0.0], [10.0, 0.0], [10.0, 20.0], [-10.0, 20.0], [-10.0, 0.0]]];
-        assert_eq!(shape(&area, GeometryKind::Polygon, Coords::Polygons(vec![around])), Some(0.0));
+        assert_eq!(shape(&area, GeometryKind::Polygon, Coords::Lines(around)), Some(0.0));
         assert_eq!(shape(&area, GeometryKind::LineString, Coords::Empty), None);
         let near = region(&[SHELL], Some(60_000.0)).prepare().unwrap();
         assert_eq!(shape(&near, GeometryKind::LineString, line(&[[4.5, 0.0], [4.5, 20.0]])), Some(0.0));
@@ -562,7 +562,7 @@ mod tests {
         // One and a half degrees of the WGS84 equator.
         assert!((distance - 166_979.24).abs() < 1.0, "{distance}");
         let around = vec![vec![[179.0, -1.0], [-179.0, -1.0], [-179.0, 1.0], [179.0, 1.0], [179.0, -1.0]]];
-        assert_eq!(shape(&near, GeometryKind::Polygon, Coords::Polygons(vec![around])), Some(0.0));
+        assert_eq!(shape(&near, GeometryKind::Polygon, Coords::Lines(around)), Some(0.0));
     }
 
     #[test]
