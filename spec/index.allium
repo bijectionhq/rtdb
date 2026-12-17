@@ -24,6 +24,11 @@ value RowVersion {
     version: Bytes
 }
 
+-- A sealed section encodes each ordered key relative only to its immediate predecessor in that section.
+-- The first key is complete and subsequent keys share their maximal common prefix up to 80 bytes.
+-- The serving reader admits omitted bytes before reconstruction and never treats admission failure as missing coverage.
+-- Reconstruction preserves every signed entry at every cut, including opaque payload bytes and duplicate keys.
+-- An erasure rewrite encodes survivors anew with no references to the replaced object.
 value SignedEntry {
     key: Bytes
     version: Bytes

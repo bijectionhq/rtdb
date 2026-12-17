@@ -335,9 +335,11 @@ pub async fn read_section(
     let mut admission = Admission::read(memory)?;
     admission.charge(size)?;
     match store.read_object(&object.key, read).await {
-        Ok(bytes) => Section::decode(&bytes).ok().map(|section| {
-            cap_run(owned_only(section, owned), key, cap)
-        }).transpose(),
+        Ok(bytes) => match Section::decode_charging(&bytes, |extra| admission.charge(extra)) {
+            Ok(section) => cap_run(owned_only(section, owned), key, cap).map(Some),
+            Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => Ok(None),
+            Err(error) => Err(error),
+        },
         Err(error) if repairable(&error) => Ok(None),
         Err(error) => Err(error.into()),
     }

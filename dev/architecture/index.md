@@ -2,6 +2,18 @@
 
 Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` · Crates: `rtdb-index`, `rtdb-value` (`index_key`).
 
+## Persisted signed keys
+
+The rtdbix v3 section codec stores the common prefix length in the high seven bits of the sign byte, followed by a length-prefixed key suffix.
+For example, adjacent keys `machine/20` and `machine/21` store the second key as nine shared bytes and the suffix `1`.
+The first key starts from empty and the shared length stops at 80 bytes, below the fixed entry overhead.
+The reader rejects impossible or nonmaximal prefixes and admits the omitted bytes before expanding the key.
+Each section still opens in full before range selection.
+The compression applies to all signed indexes, including ordered instant series, without interpreting timestamps, retractions or floating payloads.
+Flush, merge and erasure replacement each start an independent section.
+The live head and repaired entries use complete keys.
+Reset stores with earlier section encodings for this cut.
+
 ## Retained place occupancy
 
 R77 uses an intrinsic section of every typed table to index retained occupancy.

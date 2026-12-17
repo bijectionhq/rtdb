@@ -371,13 +371,18 @@ impl Section {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = SECTION_FORMAT.to_vec();
         out.extend_from_slice(&(self.entries.len() as u64).to_be_bytes());
+        let mut previous: &[u8] = &[];
         for entry in &self.entries {
-            out.extend_from_slice(&(entry.key.len() as u32).to_be_bytes());
-            out.extend_from_slice(&entry.key);
+            let shared = shared_prefix(previous, &entry.key);
+            let sign = match entry.sign { Sign::Minus => 0, Sign::Plus => 1 };
+            out.push((shared as u8) << 1 | sign);
+            let suffix = &entry.key[shared..];
+            out.extend_from_slice(&(suffix.len() as u32).to_be_bytes());
+            out.extend_from_slice(suffix);
+            previous = &entry.key;
             entry.version.encode(&mut out);
             out.extend_from_slice(&entry.at.to_be_bytes());
             out.extend_from_slice(&entry.time.to_be_bytes());
-            out.push(match entry.sign { Sign::Minus => 0, Sign::Plus => 1 });
             out.extend_from_slice(&(entry.payload.len() as u32).to_be_bytes());
             out.extend_from_slice(&entry.payload);
             out.extend_from_slice(&entry.summary.rows.to_be_bytes());
@@ -391,20 +396,31 @@ impl Section {
     /// Reads a stored section back, refusing `rtdb.index/corrupt-section` for bytes [`Section::encode`] did not write:
     /// another format tag, a truncated or trailing entry, or entries out of order.
     pub fn decode(bytes: &[u8]) -> Result<Section> {
+        Self::decode_charging(bytes, |_| Ok(()))
+    }
+
+    /// The caller already holds the stored bytes. Charge each omitted prefix before expanding it.
+    pub fn decode_charging(bytes: &[u8], mut charge: impl FnMut(u64) -> Result<()>) -> Result<Section> {
         let mut rest = bytes.strip_prefix(SECTION_FORMAT.as_slice()).ok_or_else(|| corrupt("An index section has another format"))?;
         let count = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
-        let mut entries = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(rest.len() / 64));
+        let mut entries: Vec<SignedEntry> = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(rest.len() / 64));
         for _ in 0..count {
-            let key = take_bytes(&mut rest)?;
+            let [header] = take_entry::<1>(&mut rest)?;
+            let sign = if header & 1 == 0 { Sign::Minus } else { Sign::Plus };
+            let shared = usize::from(header >> 1);
+            let previous = entries.last().map_or(&[][..], |entry| entry.key.as_slice());
+            let prefix = previous.get(..shared).filter(|_| shared <= MAX_PREFIX)
+                .ok_or_else(|| corrupt("An index key prefix exceeds its predecessor or limit"))?;
+            let suffix = take_bytes(&mut rest)?;
+            if shared < MAX_PREFIX && suffix.first().is_some_and(|byte| previous.get(shared) == Some(byte)) {
+                return Err(corrupt("An index key prefix is not maximal"));
+            }
+            if shared != 0 { charge(shared as u64)?; }
+            let key = [prefix, suffix].concat();
             let version = VersionId::decode(&take_entry::<{ VersionId::ENCODED }>(&mut rest)?);
             let at = u64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let time = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
-            let sign = match take_entry::<1>(&mut rest)? {
-                [0] => Sign::Minus,
-                [1] => Sign::Plus,
-                _ => return Err(corrupt("An index entry has no sign")),
-            };
-            let payload = take_bytes(&mut rest)?;
+            let payload = take_bytes(&mut rest)?.to_vec();
             let rows = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let length = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let width = u32::from_be_bytes(take_entry::<4>(&mut rest)?);
@@ -546,7 +562,15 @@ impl SummaryBlock {
 }
 
 /// The tag every stored section starts with.
-const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x02";
+const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x03";
+
+// The sign byte leaves seven bits. Keep expansion below the 85 fixed bytes per entry
+// even for arbitrarily long, identical keys. No prefix crosses a sealed section.
+const MAX_PREFIX: usize = 80;
+
+fn shared_prefix(previous: &[u8], key: &[u8]) -> usize {
+    previous.iter().zip(key).take(MAX_PREFIX).take_while(|(a, b)| a == b).count()
+}
 
 fn corrupt(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::CORRUPT_SECTION, message) }
 
@@ -554,11 +578,11 @@ fn take_entry<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N]> {
     take(rest).ok_or_else(|| corrupt("An index section ends inside an entry"))
 }
 
-fn take_bytes(rest: &mut &[u8]) -> Result<Vec<u8>> {
+fn take_bytes<'a>(rest: &mut &'a [u8]) -> Result<&'a [u8]> {
     let length = usize::try_from(u32::from_be_bytes(take_entry::<4>(rest)?)).map_err(|_| corrupt("An index field is too long"))?;
     let (head, tail) = rest.split_at_checked(length).ok_or_else(|| corrupt("An index section ends inside an entry"))?;
     *rest = tail;
-    Ok(head.to_vec())
+    Ok(head)
 }
 
 /// Optional O(1) section-level zone-map pruning filter attached to an [`IndexRead`].
@@ -1186,6 +1210,60 @@ mod tests {
         let read = read(&sections, 3, &mask).with_admitted_versions(Some(&admitted));
         assert_eq!(read.signed_writes(&ranges, 1).collect::<Vec<_>>(), [&visible, &removed]);
         assert_eq!(read.signed_writes(&ranges, 2).collect::<Vec<_>>(), [&removed]);
+    }
+
+    #[test]
+    fn series_prefixes_preserve_corrections_at_each_cut_and_restart_after_erasure() {
+        let series = vec![42; MAX_PREFIX + 10];
+        let key = |at: i64| [series.as_slice(), &at.to_be_bytes()].concat();
+        let mut old = entry(&key(20), 1, 5, Sign::Plus, 0);
+        old.payload = (-0.0_f64).to_bits().to_be_bytes().to_vec();
+        let retract = SignedEntry { sign: Sign::Minus, at: 9, time: 90, ..old.clone() };
+        let mut corrected = entry(&key(20), 2, 9, Sign::Plus, 0);
+        corrected.payload = 0x7ff8_0000_0000_0001_u64.to_be_bytes().to_vec();
+        let next = entry(&key(21), 3, 10, Sign::Plus, 0);
+        let section = Section::new(vec![old.clone(), retract, corrected.clone(), next.clone()]);
+        let bytes = section.encode();
+        let mut charged = 0_u64;
+        let restored = Section::decode_charging(&bytes, |n| { charged += n; Ok(()) }).unwrap();
+        assert_eq!(charged, 3 * MAX_PREFIX as u64);
+        let header = SECTION_FORMAT.len() + size_of::<u64>();
+        let separate: usize = section.entries().iter().map(|entry| {
+            Section::new(vec![entry.clone()]).encode().len() - header
+        }).sum();
+        assert_eq!(bytes.len() + charged as usize, header + separate);
+        assert_eq!(restored, section);
+        assert_eq!(restored.encode(), bytes);
+        let sections = [restored];
+        let range = (key(20), key(21));
+        let mask = EraseMask::default();
+        assert_eq!(read(&sections, 8, &mask).scan(&range), [&old]);
+        assert_eq!(read(&sections, 10, &mask).scan(&range), [&corrected]);
+        let erased = EraseMask::new([corrected.version]);
+        assert!(read(&sections, 10, &erased).scan(&range).is_empty());
+        let kept = section.retaining(|entry| entry.version == next.version);
+        assert_eq!(Section::decode(&kept.encode()).unwrap().entries(), &[next]);
+    }
+
+    #[test]
+    fn shared_key_bytes_must_be_admitted_and_cannot_reference_another_section() {
+        let section = Section::new(vec![entry(b"place/1", 1, 1, Sign::Plus, 0), entry(b"place/2", 2, 2, Sign::Plus, 0)]);
+        let mut bytes = section.encode();
+        let mut requested = 0;
+        assert!(Section::decode_charging(&bytes, |n| {
+            requested = n;
+            Err(corrupt("Refused prefix"))
+        }).is_err());
+        assert_eq!(requested, 6);
+        let first = SECTION_FORMAT.len() + size_of::<u64>();
+        let header = bytes[first];
+        bytes[first] |= 2;
+        assert!(Section::decode(&bytes).is_err());
+        bytes[first] = 0xff;
+        assert!(Section::decode(&bytes).is_err());
+        bytes[first] = header;
+        bytes[SECTION_FORMAT.len() - 1] = 2;
+        assert!(Section::decode(&bytes).is_err());
     }
 
     #[test]
