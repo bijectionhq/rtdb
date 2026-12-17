@@ -8837,6 +8837,7 @@
    "ChildEnumeration.@ContainerName",
    "ChildName.$value",
    "ChildNameText.$value",
+   "ChildNameText.@Encoded",
    "ChildNames.$value",
    "Cut.database_id",
    "Cut.position",

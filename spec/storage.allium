@@ -65,6 +65,10 @@
 -- Erasure checks the whole page and its advancing continuation before deleting any exact-key generation.
 -- A missing generation never authorizes an unqualified delete.
 -- Azure inventory and retirement require a flat blob enumeration and an explicit end or advancing marker matching the requested scope and page bound.
+-- Successful Azure blob, direct-child and uncommitted block list responses must carry one complete XML document with HTTP 200.
+-- A partial response or trailing document cannot establish absence or authorize a delete.
+-- Blob inventory and retirement refuse encoded names, listing scopes and continuations.
+-- A direct-child listing preserves independently readable names, counts encoded blob names as unreadable and refuses to advance on encoded scope or marker evidence.
 -- Retirement validates all exact-key targets on the page before deleting by version identifier or, for an unversioned current blob, by its strong ETag.
 -- A lost ETag precondition refuses retirement and an empty exact inventory settles without a delete.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.

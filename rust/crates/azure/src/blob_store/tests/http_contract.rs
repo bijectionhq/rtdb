@@ -277,6 +277,33 @@ async fn azure_retirement_never_deletes_a_replacement_after_listing() {
 }
 
 #[tokio::test]
+async fn azure_partial_enumerations_cannot_establish_absence() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let serve = async {
+        respond(&listener, "200 OK", "x-ms-versioning-enabled: true\r\n", "").await;
+        for _ in 0..3 {
+            respond(&listener, "206 Partial Content", "", "<EnumerationResults><Blobs/><NextMarker/></EnumerationResults>").await;
+        }
+        respond(&listener, "206 Partial Content", "", "<BlockList><UncommittedBlocks/></BlockList>").await;
+        respond(&listener, "200 OK", "", "<BlockList/><BlockList/>").await;
+    };
+    let exercise = async {
+        let (store, _) = fixture_store(&endpoint).await;
+        let key = ObjectKey::new("key").unwrap();
+        let children = ChildRequest { limit: NonZeroUsize::new(1).unwrap(), cursor: None };
+        assert!(matches!(store.erase(&key).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.list_versions(None, None, 1).await, Err(Error::Remote { .. })));
+        assert!(matches!(store.list_children(&key, children, &ReadContext::foreground()).await, Err(Error::Remote { .. })));
+        let url = store.blob_url(&key).unwrap();
+        for _ in 0..2 {
+            assert!(matches!(store.uncommitted_blocks(&key, &url).await, Err(Error::Remote { .. })));
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+}
+
+#[tokio::test]
 async fn azure_retirement_checks_the_entire_version_page_before_delete() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -291,6 +318,10 @@ async fn azure_retirement_checks_the_entire_version_page_before_delete() {
         "<EnumerationResults ContainerName=\"other\"><Blobs/><NextMarker/></EnumerationResults>",
         "<EnumerationResults><Marker>skipped</Marker><Blobs/><NextMarker/></EnumerationResults>",
         "<EnumerationResults><MaxResults>0</MaxResults><Blobs/><NextMarker/></EnumerationResults>",
+        "<EnumerationResults><Blobs/><NextMarker/></EnumerationResults><Other/>",
+        r#"<EnumerationResults><Blobs><Blob><Name Encoded="true">key</Name><VersionId>v1</VersionId></Blob></Blobs><NextMarker/></EnumerationResults>"#,
+        r#"<EnumerationResults><Prefix Encoded="true">key</Prefix><Blobs/><NextMarker/></EnumerationResults>"#,
+        r#"<EnumerationResults><Blobs/><NextMarker Encoded="true"/></EnumerationResults>"#,
         "<Other><Blobs/><NextMarker/></Other>",
     ];
     let serve = async {

@@ -251,19 +251,7 @@ impl AzureBlobStore {
         let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
         let status = response.status().as_u16();
         let text = response.text().await.unwrap_or_default();
-        if status < 200 || status >= 300 {
-            return Err(map_status(key, status, &text));
-        }
-        let AzureListResponse::EnumerationResults(page) = quick_xml::de::from_str(&text).map_err(|error| {
-            let name = match listing {
-                Listing::Versions(_) => "version list",
-                Listing::Current(_) | Listing::Retirement => "list",
-            };
-            Error::Remote {
-                key: key.to_string(),
-                message: format!("malformed Azure {name} XML: {error}"),
-            }
-        })?;
+        let AzureListResponse::EnumerationResults(page) = azure_listing_xml(status, &text, key)?;
         page.into_page(key, &self.container, physical_prefix, continuation, limit)
     }
 
@@ -558,6 +546,22 @@ fn require_etag(key: &ObjectKey, headers: &HeaderMap) -> Result<Tag> {
     require_strong_etag(key, headers.get("etag").and_then(|value| value.to_str().ok()))
 }
 
+fn azure_listing_xml<T: serde::de::DeserializeOwned>(status: u16, text: &str, key: &ObjectKey) -> Result<T> {
+    if status != 200 {
+        return Err(map_status(key, status, text));
+    }
+    let mut xml = quick_xml::de::Deserializer::from_str(text.trim_end_matches([' ', '\t', '\r', '\n']));
+    let listing = T::deserialize(&mut xml).map_err(|error| Error::Remote {
+        key: key.to_string(), message: format!("malformed Azure listing XML: {error}"),
+    })?;
+    if !xml.is_empty() {
+        return Err(Error::Remote {
+            key: key.to_string(), message: "trailing data after Azure listing".into(),
+        });
+    }
+    Ok(listing)
+}
+
 #[derive(Deserialize)]
 enum AzureChildResponse {
     EnumerationResults(ChildEnumeration),
@@ -595,12 +599,7 @@ impl ChildEnumeration {
                 ChildEnumerationField::Marker(echo) => (&mut marker_seen, echo, continuation.unwrap_or("")),
                 _ => continue,
             };
-            let matches = match echo.parts.as_slice() {
-                [] => expected.is_empty(),
-                [ChildNamePart::Text(value)] => value.as_str() == expected,
-                _ => false,
-            };
-            if *seen || !matches {
+            if *seen || echo.literal() != Some(expected) {
                 return false;
             }
             *seen = true;
@@ -632,18 +631,17 @@ impl ChildEnumeration {
 
     fn tail(&self) -> ChildTail {
         let mut markers = self.fields.iter().filter_map(|field| match field {
-            ChildEnumerationField::NextMarker(marker) => Some(marker.parts.as_slice()),
+            ChildEnumerationField::NextMarker(marker) => Some(marker.literal()),
             _ => None,
         });
         let first = markers.next();
         if markers.next().is_some() {
             return ChildTail::Unknown;
         }
-        match first {
-            Some([]) => ChildTail::End,
-            Some([ChildNamePart::Text(marker)]) if marker.is_empty() => ChildTail::End,
-            Some([ChildNamePart::Text(marker)]) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(marker.as_str()))),
-            _ => ChildTail::Unknown,
+        match first.flatten() {
+            Some("") => ChildTail::End,
+            Some(marker) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(marker))),
+            None => ChildTail::Unknown,
         }
     }
 }
@@ -677,6 +675,8 @@ enum ChildNameField {
 
 #[derive(Deserialize)]
 struct ChildNameText {
+    #[serde(rename = "@Encoded")]
+    encoded: Option<bool>,
     #[serde(rename = "$value", default)]
     parts: Vec<ChildNamePart>,
 }
@@ -689,14 +689,32 @@ enum ChildNamePart {
     Element,
 }
 
+impl ChildNameText {
+    fn literal(&self) -> Option<&str> {
+        if self.encoded == Some(true) {
+            return None;
+        }
+        match self.parts.as_slice() {
+            [] => Some(""),
+            [ChildNamePart::Text(value)] => Some(value),
+            _ => None,
+        }
+    }
+
+    fn required<'de, D: serde::Deserializer<'de>>(field: D) -> std::result::Result<String, D::Error> {
+        let value = Self::deserialize(field)?;
+        value.literal().map(str::to_owned).ok_or_else(|| serde::de::Error::custom("expected literal Azure listing text"))
+    }
+}
+
 impl ChildName {
     fn unambiguous_name(&self) -> Option<&str> {
         let mut names = self.fields.iter().filter_map(|field| match field {
             ChildNameField::Name(name) => Some(name),
             ChildNameField::Other => None,
         });
-        let [ChildNamePart::Text(name)] = names.next()?.parts.as_slice() else { return None };
-        names.next().is_none().then_some(name.as_str())
+        let name = names.next()?.literal().filter(|name| !name.is_empty())?;
+        names.next().is_none().then_some(name)
     }
 }
 
@@ -710,16 +728,16 @@ struct EnumerationResults {
     #[serde(rename = "@ContainerName")]
     container_name: Option<String>,
     #[serde(rename = "Prefix")]
-    prefix: Option<String>,
+    prefix: Option<ChildNameText>,
     #[serde(rename = "Marker")]
-    marker: Option<String>,
+    marker: Option<ChildNameText>,
     #[serde(rename = "Delimiter")]
-    delimiter: Option<String>,
+    delimiter: Option<ChildNameText>,
     #[serde(rename = "MaxResults")]
     max_results: Option<usize>,
     #[serde(rename = "Blobs")]
     blobs: BlobsElement,
-    #[serde(rename = "NextMarker")]
+    #[serde(rename = "NextMarker", deserialize_with = "ChildNameText::required")]
     next_marker: String,
 }
 
@@ -730,9 +748,9 @@ impl EnumerationResults {
         let items = self.blobs.blob;
         let next = (!self.next_marker.is_empty()).then(|| ListContinuation::new(self.next_marker));
         if self.container_name.as_deref().is_some_and(|name| name != container)
-            || self.prefix.as_deref().is_some_and(|listed| listed != prefix.unwrap_or_default())
-            || self.marker.as_deref().is_some_and(|marker| marker != after.map_or("", ListContinuation::as_str))
-            || self.delimiter.as_deref().is_some_and(|delimiter| !delimiter.is_empty())
+            || self.prefix.as_ref().is_some_and(|listed| listed.literal() != Some(prefix.unwrap_or_default()))
+            || self.marker.as_ref().is_some_and(|marker| marker.literal() != Some(after.map_or("", ListContinuation::as_str)))
+            || self.delimiter.as_ref().is_some_and(|delimiter| delimiter.literal() != Some(""))
             || self.max_results.is_some_and(|max| max == 0 || items.len() > max)
             || limit.is_some_and(|max| items.len() > max)
             || next.as_ref().is_some_and(|marker| Some(marker) == after)
@@ -762,7 +780,7 @@ struct BlobsElement {
 
 #[derive(Deserialize)]
 struct BlobItem {
-    #[serde(rename = "Name")]
+    #[serde(rename = "Name", deserialize_with = "ChildNameText::required")]
     name: String,
     #[serde(rename = "VersionId", default)]
     version_id: Option<String>,
@@ -971,12 +989,7 @@ impl BlobStore for AzureBlobStore {
             let response = store.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
             let status = response.status().as_u16();
             let text = response.text().await.unwrap_or_default();
-            if !(200..300).contains(&status) {
-                return Err(map_status(prefix, status, &text));
-            }
-            let AzureChildResponse::EnumerationResults(page) = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
-                key: prefix.to_string(), message: format!("malformed Azure list XML: {error}"),
-            })?;
+            let AzureChildResponse::EnumerationResults(page) = azure_listing_xml(status, &text, prefix)?;
             let bound = page.matches_request(&store.container, &directory, continuation.as_ref().map(ListContinuation::as_str));
             let tail = if bound { page.tail() } else { ChildTail::Unknown };
             Ok(ChildPage::from_provider_entries(
@@ -1207,12 +1220,7 @@ impl AzureBlobStore {
         let text = response.text().await.map_err(|error| Error::Remote {
             key: key.to_string(), message: error.to_string(),
         })?;
-        if !(200..300).contains(&status) {
-            return Err(map_status(key, status, &text));
-        }
-        let AzureBlockListResponse::BlockList(list) = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
-            key: key.to_string(), message: format!("malformed Azure block list XML: {error}"),
-        })?;
+        let AzureBlockListResponse::BlockList(list) = azure_listing_xml(status, &text, key)?;
         Ok(list.uncommitted_blocks.blocks)
     }
 }
@@ -1507,6 +1515,22 @@ mod tests {
         assert!(quick_xml::de::from_str::<AzureChildResponse>(
             "<Unexpected><Blobs/><NextMarker/></Unexpected>",
         ).is_err());
+    }
+
+    #[test]
+    fn child_enumeration_distinguishes_encoded_and_literal_names() {
+        let AzureChildResponse::EnumerationResults(page) = quick_xml::de::from_str(concat!(
+            r#"<EnumerationResults><Prefix Encoded="true">pool/</Prefix><Blobs>"#,
+            r#"<Blob><Name Encoded="true">pool/a%2Fb</Name></Blob>"#,
+            r#"<BlobPrefix><Name Encoded="true">pool/a%2Fb/</Name></BlobPrefix>"#,
+            r#"<Blob><Name Encoded="false">pool/literal%2F</Name></Blob>"#,
+            r#"</Blobs><NextMarker Encoded="true">more</NextMarker></EnumerationResults>"#,
+        )).unwrap();
+        assert_eq!(page.entries().collect::<Vec<_>>(), [
+            ProviderChild::Object(None), ProviderChild::Prefix(None), ProviderChild::Object(Some("pool/literal%2F")),
+        ]);
+        assert!(!page.matches_request("container", "pool/", None));
+        assert!(matches!(page.tail(), ChildTail::Unknown));
     }
 
     #[test]
