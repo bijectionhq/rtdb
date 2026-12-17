@@ -151,19 +151,14 @@ impl Query {
 
     /// The right read of the `per` facts nearest one left fact's origin within the radius. Its window looks one
     /// fact ahead, so its cursor is set exactly when another fact lies within the radius. None when the origin
-    /// holds no position: it is null or an empty point. Any other origin is refused, since a distance read ranks
-    /// from one position.
+    /// is null. The origin is a point column, which `check_nearest` requires, so no stored fact holds a line or
+    /// polygon there and no one fact can refuse the page.
     pub fn nearest_right(&self, origin: Option<&Value>) -> Result<Option<Query>, String> {
         let Shape::NearestJoin { right, radius_m, per, .. } = &self.shape else { unreachable!() };
         let [lon, lat] = match origin {
             None | Some(Value::Null) => return Ok(None),
             Some(Value::Point { lon, lat }) => [lon.0, lat.0],
-            Some(Value::Geometry(wkb)) => match rtdb_index::spatial::stored_shape(wkb) {
-                Some(geometry) if matches!(geometry.kind, GeometryKind::Point) && geometry.is_empty() => return Ok(None),
-                Some(Geometry { kind: GeometryKind::Point, coords: Coords::Point(position), .. }) => position,
-                _ => return Err("A correlated nearest origin is a point".into()),
-            },
-            Some(_) => return Err("A correlated nearest origin is a point".into()),
+            Some(_) => return Err("A correlated nearest origin is a point column".into()),
         };
         Ok(Some(Query {
             predicate: right.predicate.clone(),
@@ -206,7 +201,8 @@ impl Query {
         if after.as_ref().is_some_and(|after| after.skip != 0 || after.right.is_some()) {
             return Err("A correlated nearest cursor resumes only its left ranking".into());
         }
-        if !matches!(left_def.column(origin).map(|column| &column.ty), Some(ColumnType::Point | ColumnType::Geometry)) {
+        // Only a point column: a geometry column could hold a line or polygon, which has no one origin.
+        if !matches!(left_def.column(origin).map(|column| &column.ty), Some(ColumnType::Point)) {
             return Err(format!("Table {} has no point column {origin}", left_def.table));
         }
         if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {

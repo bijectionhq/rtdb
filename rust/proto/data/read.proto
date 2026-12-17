@@ -343,9 +343,9 @@ message Query {
   // select the left side. The left Text, exact Vector or Spatial ranks 1 to 32
   // facts and names no cursor of its own: `after` resumes it. Its projection
   // applies to the returned left facts; the read itself sees every column.
-  // Each right read is a Near read of one origin at the same cut. A left fact
-  // whose origin is null or an empty point has an empty right page; any other
-  // origin that is not a point is refused. Answer.Joined holds one right page
+  // Each right read is a Near read of one origin at the same cut. `origin`
+  // names a point column; a geometry column is refused. A left fact whose
+  // origin is null has an empty right page. Answer.Joined holds one right page
   // per left fact, whose cursor only says that more facts lie within the
   // radius. Neither side may name an indexed place set.
   message NearestJoin {

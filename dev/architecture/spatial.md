@@ -88,7 +88,7 @@ A correlated nearest read (`Shape::NearestJoin`, same module) composes a ranked 
 The left ranking is text, exact vector or spatial, at most 32 facts, read with every column; the caller's left projection applies to the returned facts.
 For each left fact, in rank order, the point in its `origin` column is the centre of one ordinary `Near` read of at most `per` (1 to 64) right facts within the closed radius, nearest first, ties in the index's order.
 The window's one-fact lookahead sets the right page's cursor exactly when another fact lies within the radius, so it is has-more evidence and never resumed.
-A null or empty-point origin yields an empty right page without a cursor; any other non-point origin refuses the read.
+The origin is a point column: a geometry column could hold a line or polygon and is refused before any fact is read, so no one fact refuses a page. A null origin yields an empty right page without a cursor.
 Every right read completes, so `Answer::Joined.resume` holds only the left ranked cursor, bound to the whole request by its generation.
 An approximate or fused left ranking is refused, since one right read per fact would drop its served evidence.
 

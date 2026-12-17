@@ -2659,24 +2659,23 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
 
 #[test]
 fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_resumes_only_its_ranking() {
-    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
     use rtdb_typed::{model::{F32, F64}, query::{JoinRight, Nearness}};
     use rtdb_value::labels::LabelScope;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns.push(ColumnDef { name: "shape".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
+    def.columns.push(ColumnDef { name: "shape".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.columns.push(ColumnDef { name: "area".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
     def.indexes.push(IndexDef {
         name: "by_shape".into(),
         kind: IndexKind::Spatial { column: "shape".into(), partition_fields: Vec::new() },
     });
     apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let wgs84 = GeometrySpace::wgs84_xy();
-    let point = |lon, lat| Geometry::new(Kind::Point, Coords::Point([lon, lat]), wgs84.clone());
-    let fact = |id: u8, place: &[u8], body: &str, geometry: Option<&Geometry>| {
+    let point = |lon: f64, lat: f64| Value::Point { lon: F64(lon), lat: F64(lat) };
+    let fact = |id: u8, place: &[u8], body: &str, location: Option<&Value>| {
         let Mutation::Put { table, mut row } = put(id, body, b"unit/subject") else { unreachable!() };
         row.place = place.to_vec();
-        if let Some(geometry) = geometry { row.columns.insert("shape".into(), Term::Value(Value::Geometry(geometry.wkb()))); }
+        if let Some(location) = location { row.columns.insert("shape".into(), Term::Value(location.clone())); }
         Mutation::Put { table, row }
     };
     // Left, in place one, every report matching "fox": one on the antimeridian, one without a location and one
@@ -2821,10 +2820,12 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
     let fresh = db.cut().basis.position();
     let (_, closer, _) = by_id(&pages(&db, &unrestricted, fresh, nearest(5_000.0, 2, 8)).unwrap().0, 3);
     assert_eq!(closer[0].0, 15);
-    // An origin that is not a point is refused rather than ranked from an arbitrary position.
-    let line = Geometry::new(Kind::LineString, Coords::Points(vec![[0.0, 0.0], [1.0, 1.0]]), wgs84.clone());
-    apply(&mut db, 4, vec![fact(4, b"one", "fox", Some(&line))]);
-    assert!(pages(&db, &unrestricted, db.cut().basis.position(), nearest(5_000.0, 2, 8)).is_err());
+    // A geometry column, which may hold a line or polygon, is refused as an origin before any fact is read, so no
+    // one fact's shape can refuse a whole page.
+    let mut shaped = nearest(5_000.0, 2, 8);
+    let Shape::NearestJoin { origin, .. } = &mut shaped.shape else { unreachable!() };
+    *origin = "area".into();
+    assert!(pages(&db, &unrestricted, fresh, shaped).is_err());
 }
 
 fn point_wkb_with_negative_zero() -> Vec<u8> {

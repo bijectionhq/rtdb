@@ -130,7 +130,7 @@ pub enum Shape {
         after: Option<JoinCursor>,
     },
     /// For each fact of a left ranked page (`Text`, exact `Vector` or `Spatial`, its own `after` unset), in its rank
-    /// order, at most `per` facts of the right spatial index nearest the point in its `origin` column, within
+    /// order, at most `per` facts of the right spatial index nearest the point in its `origin` point column, within
     /// `radius_m` closed geodesic metres, nearest first. Each right read is complete: its cursor says only that more
     /// facts lie within the radius. `after` resumes the left page; it never holds a skip or a right cursor.
     NearestJoin {
