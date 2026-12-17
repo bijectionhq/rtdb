@@ -426,13 +426,14 @@ fn insert_observed_epochs(metadata: &mut MetadataMap, observed: &ObservedEpochs)
     }
 }
 
-fn epoch_mismatch_status(observed: &ObservedEpochs) -> Status {
+fn epoch_mismatch_status(head: proto::Cut) -> Status {
+    let observed = ObservedEpochs(head.position);
     let mut metadata = MetadataMap::new();
-    insert_observed_epochs(&mut metadata, observed);
+    insert_observed_epochs(&mut metadata, &observed);
     crate::protocol::status::status_with_metadata(
         tonic::Code::FailedPrecondition,
         "Epoch expectation mismatch",
-        proto::Refusal::new(Reason::HeadMoved(proto::refusal::HeadMoved::default()), RefusalEffect::NotApplied),
+        proto::Refusal::new(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(head), ..Default::default() }), RefusalEffect::NotApplied),
         metadata,
     )
 }
@@ -1041,7 +1042,7 @@ impl DataService {
             if let ExpectedEpochs::At(position) = expected {
                 let current = observed.ok_or_else(|| unsupported_status("typed.head-epoch", "No independent root head"))?;
                 if current.0 != position {
-                    return Err(epoch_mismatch_status(&current));
+                    return Err(epoch_mismatch_status(page.cut.clone().expect("epoch matched the served cut")));
                 }
             }
             if let Some(current) = observed {
@@ -2254,8 +2255,8 @@ mod tests {
 
         // Mismatch status carries FAILED_PRECONDITION, NotApplied typed refusal, and x-rtdb-observed-epochs
         // which survives `read_status` wrapping intact.
-        let observed = ObservedEpochs(3);
-        let status = epoch_mismatch_status(&observed);
+        let head = proto::Cut { position: 3, ..Default::default() };
+        let status = epoch_mismatch_status(head.clone());
         assert_eq!(status.code(), tonic::Code::FailedPrecondition);
         assert_eq!(
             status.metadata().get(OBSERVED_EPOCHS_HEADER).unwrap().to_str().unwrap(),
@@ -2263,6 +2264,7 @@ mod tests {
         );
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        assert!(matches!(refusal.reason, Some(Reason::HeadMoved(moved)) if moved.head == Some(head)));
         let wrapped = read_status(status, &ReadReport::default());
         assert_eq!(wrapped.code(), tonic::Code::FailedPrecondition);
         assert_eq!(
