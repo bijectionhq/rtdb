@@ -530,12 +530,13 @@ impl WriterCore {
         match cold {
             ColdRoot::Fork(fork) => {
                 let version = cold_birth_version.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_PARENT, "The fork birth has no inherited version"))?;
-                let time_micros = match fork.cut {
-                    rtdb_fold_persisted::durable_roots::ForkCut::Exact { time, .. } => Some(time.0),
-                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { inherited: Some(cut), .. } => Some(cut.time.0),
-                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { inherited: None, .. } =>
-                        fork.as_of().or(cold_cut_time).map(|time| time.0),
-                    _ => fork.as_of().map(|time| time.0),
+                use rtdb_fold_persisted::durable_roots::ForkCut;
+                let system_time = match (&fork.filtered, fork.cut) {
+                    (Some(image), _) => image.time,
+                    (None, ForkCut::Exact { time, .. }) => time,
+                    (None, ForkCut::DeclaredLoss { inherited: Some(cut), .. }) => cut.time,
+                    (None, ForkCut::DeclaredLoss { inherited: None, .. }) => fork.as_of().or(cold_cut_time).unwrap_or(Timestamp::MIN),
+                    (None, ForkCut::Head) => Timestamp::MIN,
                 };
                 let child = self.options.database;
                 use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
@@ -545,7 +546,7 @@ impl WriterCore {
                 let point = ForkPoint {
                     cut: TimedCut {
                         basis: Cut::new(fork.parent.into_bytes(), version.0),
-                        system_time: selected.map_or_else(|| time_micros.map_or(Timestamp::MIN, Timestamp), |image| image.time),
+                        system_time,
                     },
                     filter: selected.map(|image| image.filter_digest.into()),
                 };

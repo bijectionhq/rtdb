@@ -618,6 +618,7 @@ rule RecordInPlaceRestore {
     -- A declared-loss restore floor equals the signed start version recorded in folded ancestry, or zero for an empty start.
     -- The fork's folded ancestry ends at its selected cut even when it references a later checkpoint.
     -- An unflushed loss successor of a fork inherits the original fork cut even when its checkpoint extends past that cut.
+    -- For a filtered fork the successor signs the recorded time of the projected rows and census even though the original child owns the filter opening.
     -- A fork inherits the parent's raised version floor along its inherited version line.
     -- The definition fold, file reads, signed sections and compaction preserve that cut.
     -- Census reconstruction selects each table definition at the rebuilt version.

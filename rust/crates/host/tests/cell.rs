@@ -607,6 +607,49 @@ async fn an_uncheckpointed_fork_loss_keeps_the_selected_parent_prefix_on_wake() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() {
+    use rtdb_history::fork_filter::ForkFilter;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"id", "at cut"), (&[2, 0, b'b'], b"id", "excluded")], true).await.unwrap();
+    let (position, time) = node.put_recorded(parent, &[(1, "cut")]).await.unwrap();
+    node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"id", "after cut")], false).await.unwrap();
+    let (_, later) = node.put_recorded(parent, &[(2, "checkpoint")]).await.unwrap();
+    assert!(later > time);
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
+    let (child, _) = node.fork(parent, "child", Some(position), Some(filter)).await.unwrap();
+    node.put(child, &[(3, "lost")]).await.unwrap();
+    let keepers: Vec<_> = segment_members(node.log(), child).await.unwrap().into_iter().take(2).collect();
+    for keeper in &keepers {
+        cell.keepers().stop(*keeper);
+    }
+    let evidence = LossEvidence {
+        keepers: keepers.iter().map(|keeper| keeper.0).collect(),
+        terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
+        statement: "both instances terminated by the operator".into(),
+        confirmed: true,
+    };
+    let outcome = node.declare_lost(child, "child", Db(uuid::Uuid::new_v4()), evidence).await.unwrap();
+    let LifecycleOutcome::Lost { successor, .. } = outcome else { panic!("expected a successor") };
+    assert_eq!(node.session(successor).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
+    node.put(successor, &[(4, "new")]).await.unwrap();
+    let scope = node.serving_scope(successor).await.unwrap().r#ref;
+    let observed = node.scoped_head_evidence(successor, scope.writer_epoch).await.unwrap();
+    let rtdb_cell::head_evidence::ConfirmedKind::Awake {
+        restorable_floor: rtdb_cell_records::floor_evidence::FloorEvidence::Fork(birth), ..
+    } = observed.kind else { panic!("expected the signed loss birth") };
+    let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let rtdb_history::lineage::ForkOrigin::SucceedsLoss {
+        lost, start: rtdb_history::lineage::LossStart::At(point),
+    } = fork.origin() else { panic!("expected loss origin") };
+    assert_eq!(lost.0, child.0.into_bytes());
+    assert_eq!((point.cut.basis.position(), point.time_micros()), (position, Some(time)));
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_loss_successor_rewinds_to_its_reported_basis_after_writes() {
     rewind_loss_floor(false).await;
 }

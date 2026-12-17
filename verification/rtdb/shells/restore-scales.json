@@ -244,7 +244,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?let version = cold_birth_version\\.ok_or_else\\(.*?let point = ForkPoint \\{\\s*cut: TimedCut \\{\\s*basis: Cut::new\\(fork\\.parent\\.into_bytes\\(\\), version\\.0\\),.*?self\\.db_log\\.set_fork_birth\\(ForkedBirth::new\\(child\\.into\\(\\), origin\\)\\?, staged\\);.*?let cold_birth_version = state\\.transactions\\.head\\(\\).meta\\.inherited_birth_version\\(\\);.*?self\\.database\\.prepare_birth_append\\(&cold, cold_birth_version, cold_cut_time, unwritten\\)\\.await\\? \\{"
+        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?let version = cold_birth_version\\.ok_or_else\\(.*?let system_time = match \\(&fork\\.filtered, fork\\.cut\\) \\{\\s*\\(Some\\(image\\), _\\) => image\\.time,.*?\\(None, ForkCut::DeclaredLoss \\{ inherited: Some\\(cut\\), \\.\\. \\}\\) => cut\\.time,.*?let point = ForkPoint \\{\\s*cut: TimedCut \\{\\s*basis: Cut::new\\(fork\\.parent\\.into_bytes\\(\\), version\\.0\\),\\s*system_time,.*?self\\.db_log\\.set_fork_birth\\(ForkedBirth::new\\(child\\.into\\(\\), origin\\)\\?, staged\\);.*?let cold_birth_version = state\\.transactions\\.head\\(\\).meta\\.inherited_birth_version\\(\\);.*?self\\.database\\.prepare_birth_append\\(&cold, cold_birth_version, cold_cut_time, unwritten\\)\\.await\\? \\{"
       }
     }
   ]
